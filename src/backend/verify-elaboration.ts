@@ -47,6 +47,9 @@ export function verifyElaboration(e: Elaboration): void {
                 if (t.fields.some((f, i) => i && t.fields[i - 1].name >= f.name))
                     fail('Record fields must be unique and sorted');
                 return;
+            case 'union':
+                type(t.row);
+                return;
             case 'fn':
                 t.args.forEach(flow);
                 flow(t.result);

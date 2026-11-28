@@ -20,6 +20,7 @@ type Shape<V> =
     | { tag: 'tuple'; items: Shape<V>[] }
     | { tag: 'record'; fields: { type: Shape<V> }[]; rest?: Shape<V> }
     | { tag: 'needs' }
+    | { tag: 'union'; row: Shape<V> }
     | { tag: 'con'; name: string; args: Shape<V>[] };
 /** Return the variable obligations, or undefined when the concrete shape cannot satisfy it. */
 export function requirements<V>(
@@ -54,6 +55,11 @@ export function requirements<V>(
             // The remainder is a variable until it is known, so it carries the obligation.
             children = type.fields.map((f) => f.type);
             if (type.rest) children.push(type.rest);
+            break;
+        case 'union':
+            if (predicate === 'Display') return undefined;
+            // The row is a record of payloads, or the variable standing for it.
+            children = [type.row];
             break;
         case 'con': {
             if (predicate === 'Display')

@@ -477,6 +477,8 @@ function variables(type: SemanticType): string[] {
                 ...type.fields.flatMap((f) => variables(f.type)),
                 ...(type.rest ? variables(type.rest) : []),
             ];
+        case 'union':
+            return variables(type.row);
         case 'fn':
         case 'needs':
             return [];

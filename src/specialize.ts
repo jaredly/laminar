@@ -183,7 +183,7 @@ export function specializeProgram(
             )
                 throw new BackendDiagnostic(
                     'unsatisfied-constraint',
-                    `Parameter ${r.parameter + 1} of ${source} must be a record without ${r.lacks.join(', ') || 'other constraints'}`,
+                    `Parameter ${r.parameter + 1} of ${source} must be a ${r.kind === 'union' ? 'row of cases' : 'record'} without ${r.lacks.join(', ') || 'other constraints'}`,
                 );
         }
         const identity = unit?.definition ?? unit?.id ?? source;

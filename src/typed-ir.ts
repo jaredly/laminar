@@ -1,6 +1,7 @@
 import type { Bound } from './constraints.ts';
 import {
     semanticRecord,
+    semanticUnion,
     semanticNeeds,
     needsProperty,
     type BindingRecord,
@@ -206,6 +207,8 @@ export function mapSemantic(
                 type.fields.map((f) => ({ name: f.name, type: mapSemantic(f.type, variable) })),
                 type.rest && mapSemantic(type.rest, variable),
             );
+        case 'union':
+            return semanticUnion(mapSemantic(type.row, variable));
         case 'fn':
             return {
                 tag: 'fn',
@@ -250,6 +253,8 @@ export function typeKey(type: SemanticType): string {
                 type.fields.map((f) => [f.name, typeKey(f.type)]),
                 type.rest ? typeKey(type.rest) : null,
             ]);
+        case 'union':
+            return JSON.stringify(['union', typeKey(type.row)]);
         case 'fn':
             return JSON.stringify([
                 'fn',
@@ -284,6 +289,8 @@ export function ownershipKey(type: SemanticType): string {
             return `[${type.items.map(ownershipKey).join()}]`;
         case 'record':
             return `{${type.fields.map((f) => `${f.name}:${ownershipKey(f.type)}`).join()}${type.rest ? ownershipKey(type.rest) : ''}}`;
+        case 'union':
+            return `|${ownershipKey(type.row)}`;
         case 'fn':
             return `fn(${type.args.map(flows).join()})${flows(type.result)}${type.needs ? ownershipKey(type.needs) : ''}`;
         case 'needs':

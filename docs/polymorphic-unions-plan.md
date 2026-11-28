@@ -1,8 +1,7 @@
 # Plan: polymorphic unions
 
-Status: proposed (2026-11-27). Nothing here is implemented. It follows
+Status: in progress. The decisions at the end are confirmed (2026-11-27). It follows
 [row-polymorphic records](done/row-polymorphic-records-plan.md) and reuses their row machinery.
-The [decisions](#decisions) at the end are recommendations until confirmed.
 
 ## What we are building
 
@@ -269,7 +268,7 @@ Phases 2 and 3 can be tested through inferred schemes before phase 4 adds the sy
 
 ## Decisions
 
-Recommended answers. The first four change the language, so confirm them before phase 1.
+Confirmed before phase 1.
 
 1. **No marker for structural constructors.** An OCaml-style `` `Circle `` would catch typos, but
    the aim is to write constructors without ceremony. Alternative: require the marker.

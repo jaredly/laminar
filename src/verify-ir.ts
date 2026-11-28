@@ -182,6 +182,15 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
                     validType(t.rest);
                 }
                 return;
+            case 'union':
+                if (t.row.tag !== 'variable') {
+                    if (t.row.tag !== 'record') fail('A union needs a row of cases');
+                    const cases = (t.row as SemanticType & { tag: 'record' }).fields;
+                    if (cases.some((f) => f.type.tag !== 'tuple'))
+                        fail('A union case holds the tuple of its arguments');
+                }
+                validType(t.row);
+                return;
             case 'fn':
                 t.args.forEach(validFlow);
                 validFlow(t.result);
@@ -944,7 +953,7 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
             for (const r of scheme.rows ?? []) {
                 const row = args.get(scheme.quantified[r.parameter]!)!;
                 if (row.tag === 'record' && row.fields.some((f) => r.lacks.includes(f.name)))
-                    fail('Row argument has a field it must lack');
+                    fail('Row argument has a label it must lack');
             }
             const type = mapSemantic(scheme.type, (id) => args.get(id));
             eq(type, i.type);

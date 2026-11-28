@@ -28,6 +28,7 @@ import {
     TypeDiagnostic,
     con,
     tuple,
+    union,
     record,
     fn,
     fn as fnType,
@@ -257,6 +258,8 @@ export class Inferencer {
                     t.fields.map((f) => ({ name: f.name, type: this.replace(f.type, vars) })),
                     t.rest && this.replace(t.rest, vars),
                 );
+            case 'union':
+                return union(this.replace(t.row, vars));
             case 'fn':
                 return fn(
                     t.args.map((v) => mapFlow(v, (t) => this.replace(t, vars))),
@@ -1550,6 +1553,7 @@ export class Inferencer {
         }
         else if (a.tag === 'tuple' && b.tag === 'tuple') each(a.items, b.items);
         else if (a.tag === 'con' && b.tag === 'con') each(a.args, b.args);
+        else if (a.tag === 'union' && b.tag === 'union') this.statedModes(a.row, b.row);
         else if (a.tag === 'record' && b.tag === 'record')
             for (const f of a.fields) {
                 const match = b.fields.find((g) => g.name === f.name);
@@ -2689,6 +2693,8 @@ export class Inferencer {
                 ),
             }));
             result = record(fields, t.rest);
+        } else if (t.tag === 'union') {
+            result = union(each(t.row, e?.tag === 'union' ? e.row : undefined));
         } else if (t.tag === 'con' && t.name !== CHANNEL) {
             const args = t.args.map((v, i) => each(v, e?.tag === 'con' ? e.args[i] : undefined));
             result = con(t.name, ...args);

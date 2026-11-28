@@ -82,6 +82,8 @@ export function lconcrete(program: ConcreteProgram, options: ConcretePrintOption
                 return tuple(t.items.map(semantic));
             case 'record':
                 return tuple(t.fields.map((f) => typed(f.name, semantic(f.type))));
+            case 'union':
+                return call('union', [semantic(t.row)]);
             case 'fn':
                 return words(
                     tuple(

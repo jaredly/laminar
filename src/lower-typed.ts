@@ -1,6 +1,7 @@
 import type { Linear, Lens, Pat } from './ast.ts';
 import type { Elaboration, SemanticFlow, SemanticType, BindingRecord } from './elaborated.ts';
-import { freezeTree, semanticRecord, semanticNeeds, needsProperty } from './elaborated.ts';
+import { freezeTree, semanticRecord,
+    semanticUnion, semanticNeeds, needsProperty } from './elaborated.ts';
 import { Solver, type Ty, type Scheme } from './types.ts';
 import { builtinTypes, constructorTypes } from './builtins.ts';
 import { BackendDiagnostic } from './backend/target.ts';
@@ -55,6 +56,8 @@ export function importScheme(definition: string, scheme: Scheme): IRScheme {
                     t.fields.map((f) => ({ name: f.name, type: type(f.type) })),
                     t.rest && type(t.rest),
                 );
+            case 'union':
+                return semanticUnion(type(t.row));
             case 'fn':
                 return {
                     tag: 'fn',
