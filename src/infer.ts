@@ -609,6 +609,16 @@ export class Inferencer {
                 const args = types.map((t) => reads(t));
                 for (const type of types)
                     mapType(type, (t) => {
+                        if (t.tag === 'union') {
+                            const row = this.solver.prune(t.row);
+                            // A parameter stands for a whole union, and prints as one.
+                            if (row.tag !== 'record' || row.rest)
+                                this.error(
+                                    'open-union-in-union',
+                                    item.loc,
+                                    'A union constructor cannot hold an open structural union yet; make the whole union a type parameter',
+                                );
+                        }
                         if (t.tag === 'record' && t.rest)
                             this.error(
                                 'open-record-in-union',
@@ -619,6 +629,13 @@ export class Inferencer {
                     });
                 constructors.set(constructor, this.solver.generalize(fn(args, result), []));
             }
+            for (const item of node.items)
+                if (this.structuralNames.has(item.name.text))
+                    this.error(
+                        'constructor-declared-after-use',
+                        item.loc,
+                        `Constructor ${item.name.text} is used without a declaration within ${name}, which declares it`,
+                    );
             this.refuseLinearResults(constructors);
         } finally {
             this.typeDefinitions = previous;
@@ -744,11 +761,14 @@ export class Inferencer {
                     v.tag === 'rigid' ? contractVariables.get(v.id) : undefined,
                 );
             // What the body needs a row to lack is part of the contract, as its bounds are.
-            for (const [from, id] of rigid)
-                for (const label of this.solver.rowLacks(from) ?? [])
-                    this.solver.requireLacks({ tag: 'meta', id }, label, declaration.loc);
-            for (const [from, id] of rigid)
-                if (this.solver.rowLacks(from)) this.solver.markRow({ tag: 'meta', id });
+            for (const [from, id] of rigid) {
+                const kind = this.solver.rowKind(from);
+                if (!kind) continue;
+                const row = { tag: 'meta' as const, id };
+                this.solver.markRow(row, kind, declaration.loc);
+                for (const label of this.solver.rowLacks(from)!)
+                    this.solver.requireLacks(row, label, declaration.loc, kind);
+            }
             this.solver.frozen.clear();
             const contract = this.solver.generalize(named(contractInstance.type), []);
             for (const [id, instance] of inferredInstance.arguments) {
@@ -901,6 +921,8 @@ export class Inferencer {
                       : this.valueAnnotation(t.rest, vars, closed);
                 return plain(this.solver.row(fields, rest, t.loc));
             }
+            case 'union':
+                return plain(this.unionAnnotation(t, vars, closed));
             case 'mut':
                 this.error(
                     'invalid-mut',
@@ -923,6 +945,51 @@ export class Inferencer {
                 return plain(fn(args, result, capture, needed));
             }
         }
+    }
+    private unionAnnotation(
+        t: Type & { type: 'union' },
+        vars: Map<string, Ty>,
+        closed: boolean,
+    ): Ty {
+        const seen = new Set<string>();
+        const cases = t.cases.map((c) => {
+            if (seen.has(c.name))
+                this.error('duplicate-case', c.loc, `Duplicate union case ${c.name}`);
+            seen.add(c.name);
+            if (this.constructors.has(c.name))
+                this.error(
+                    'declared-constructor-in-union',
+                    c.loc,
+                    `${c.name} is a declared constructor, so it cannot be a case of a structural union`,
+                );
+            this.structuralNames.add(c.name);
+            return { name: c.name, args: c.args.map((a) => this.valueAnnotation(a, vars, closed)) };
+        });
+        const rest = !t.rest
+            ? undefined
+            : t.rest.text === '_' && !closed
+              ? this.solver.fresh()
+              : this.unionRow(this.valueAnnotation(t.rest, vars, closed), t.rest.loc);
+        return this.solver.cases(cases, rest, t.loc);
+    }
+    /**
+     * The row `...r` splices: `r` names a union, as `{...r}` names a record. A name seen
+     * nowhere else yet becomes a union over a new row.
+     */
+    private unionRow(spliced: Ty, loc: number): Ty {
+        const t = this.solver.prune(spliced);
+        if (t.tag === 'union') return t.row;
+        if (t.tag === 'meta' && this.solver.rowKind(t.id) === undefined) {
+            const row = this.solver.fresh() as Ty & { tag: 'meta' };
+            this.solver.markRow(row, 'union', loc);
+            this.solver.unify(t, union(row), loc);
+            return row;
+        }
+        return this.error(
+            'type-mismatch',
+            loc,
+            `Only a union can be spliced into a union, found ${printType(this.solver.resolve(t), undefined, this.options.linearTypes)}`,
+        );
     }
     /**
      * A parameter of a written function type. In dual mode, as in a definition, an unmarked one

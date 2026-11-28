@@ -703,7 +703,21 @@ export class Solver {
                     );
             }
         }
-        this.unify(left, right, loc);
+        // What a case holds comes first, so a mismatch there is reported as itself.
+        if (left.tag === 'record' && right.tag === 'record')
+            for (const f of left.fields) {
+                const match = right.fields.find((g) => g.name === f.name);
+                if (match) this.unify(f.type, match.type, loc);
+            }
+        const shown = [this.printed(a), this.printed(b)];
+        try {
+            this.unify(left, right, loc);
+        } catch (e) {
+            // What is left is a mismatch between the rows, which print as unions.
+            if (e instanceof TypeDiagnostic && e.code === 'type-mismatch')
+                throw new TypeDiagnostic(e.code, loc, `Cannot unify ${shown[0]} with ${shown[1]}`);
+            throw e;
+        }
     }
     private unifyRecords(a: Ty, b: Ty, loc: number): void {
         const mismatch = (): never => {

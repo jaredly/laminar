@@ -19,6 +19,8 @@ const show = (t: Type): string => {
             return `${t.name.text}[${all(t.args ?? [])}]`;
         case 'record':
             return `record[${t.fields.map((f) => `${f.name}: ${show(f.type)}`).join(', ')}]`;
+        case 'union':
+            return `union[${t.cases.map((c) => `${c.name}(${all(c.args)})`).join(', ')}]`;
         case 'fn':
             return `${t.kind ? `${t.kind} ` : ''}fn[${all(t.args)}]${t.needs ? `={${t.needs.length}}` : ''}[${show(t.body)}]`;
     }

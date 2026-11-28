@@ -168,4 +168,41 @@ fn both(x) {
             ['2', '2'],
         ],
     },
+    {
+        // Recursion has to pass through a declared union.
+        name: 'a declared union recursing through a structural one',
+        source: `type Tree {
+    Tree([Leaf(Number), Node(Tree, Tree)])
+}
+fn sum(t) {
+    match t {
+        Tree(v) -> match v {
+            Leaf(n) -> n
+            Node(l, r) -> sum(l) + sum(r)
+        }
+    }
+}
+fn leaf(n) {
+    Tree(Leaf(n))
+}
+(sum(Tree(Node(leaf(1), Tree(Node(leaf(2), leaf(3)))))), leaf(4))`,
+        expected: [6, variant('Tree', variant('Leaf', 4))],
+    },
+    {
+        name: 'a signature closing a union wider than the body builds',
+        source: `type Light = [Red, Amber, Green]
+start :: () => Light
+fn start() {
+    Red
+}
+fn advance(l) {
+    match l {
+        Red -> Green
+        Amber -> Red
+        Green -> Amber
+    }
+}
+(start(), advance(advance(start())))`,
+        expected: [variant('Red'), variant('Amber')],
+    },
 ];

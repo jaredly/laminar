@@ -22,6 +22,7 @@ import {
     TypeField,
     Needs,
     NeedsItem,
+    UnionPart,
     PatField,
     RecordField,
     RecordItem,
@@ -559,6 +560,48 @@ grammar.add('NeedsItem', [
     })),
 ]);
 
+grammar.add('UnionPart', [
+    // UnionPart:1
+    option(list('', lit('...'), lit('_')), ({ node }: { node: Node }): UnionPart => ({
+        rest: { type: 'id', text: '_', loc: node.loc } as Id,
+        loc: node.loc,
+    })),
+    // UnionPart:2
+    option(
+        list('', lit('...'), b('rest', 'id')),
+        ({ rest, node }: { rest: Id; node: Node }): UnionPart => ({ rest, loc: node.loc }),
+    ),
+    // UnionPart:3
+    option(b('name', /^[A-Z]/), ({ name, node }: { name: Id; node: Node }): UnionPart => ({
+        name: name.text,
+        args: [],
+        loc: node.loc,
+    })),
+    // UnionPart:4
+    option(
+        list('', b('name', /^[A-Z]/), wrapper('(', list(',', many('args', 'Type')))),
+        ({ name, args, node }: { name: Id; args: Type[]; node: Node }): UnionPart => ({
+            name: name.text,
+            args,
+            loc: node.loc,
+        }),
+    ),
+]);
+
+function tunion(items: UnionPart[], loc: number): Type {
+    const last = items[items.length - 1];
+    const rest = last && 'rest' in last ? last.rest : undefined;
+    const cases = rest ? items.slice(0, -1) : items;
+    if (cases.some((c) => 'rest' in c))
+        throw new Error('`...` must be the last part of a union type');
+    return {
+        type: 'union',
+        cases: cases as Extract<UnionPart, { name: string }>[],
+        ...(rest ? { rest } : {}),
+        loc,
+    };
+}
+
 function mutType(value: Type, loc: number): Type {
     return value.type === 'lens' && !value.owned
         ? { ...value, owned: true }
@@ -790,33 +833,45 @@ grammar.add('Type', [
             items.length === 1 ? items[0] : ({ type: 'tuple', items } as Type),
     ),
     // Type:8
+    option(wrapper('[', null), ({ node }: { node: Node }): Type => tunion([], node.loc)),
+    // Type:9
+    option(
+        wrapper('[', list(',', many('items', 'UnionPart'))),
+        ({ items, node }: { items: UnionPart[]; node: Node }): Type => tunion(items, node.loc),
+    ),
+    // Type:10
+    option(
+        wrapper('[', b('one', 'UnionPart')),
+        ({ one, node }: { one: UnionPart; node: Node }): Type => tunion([one], node.loc),
+    ),
+    // Type:11
     option(
         wrapper('{', list(',', many('fields', 'TypeField'))),
         ({ fields, node }: { fields: TypeField[]; node: Node }): Type => trecord(fields, node.loc),
     ),
-    // Type:9
+    // Type:12
     option(
         wrapper('{', b('one', 'TypeField')),
         ({ one, node }: { one: TypeField; node: Node }): Type => trecord([one], node.loc),
     ),
-    // Type:10
+    // Type:13
     option(wrapper('(', null), ({ node }: { node: Node }): Type => ({ type: 'tuple', items: [] })),
-    // Type:11
+    // Type:14
     option(
         list(' ', lit('mut'), rest('value', 'Type', false)),
         ({ value, node }: { value: Type; node: Node }): Type => mutType(value, node.loc),
     ),
-    // Type:12
+    // Type:15
     option(
         list(' ', lit('once'), rest('value', 'Type', false)),
         ({ value, node }: { value: Type; node: Node }): Type => kinded(value, 'once'),
     ),
-    // Type:13
+    // Type:16
     option(
         list(' ', lit('linear'), rest('value', 'Type', false)),
         ({ value, node }: { value: Type; node: Node }): Type => kinded(value, 'linear'),
     ),
-    // Type:14
+    // Type:17
     option(
         list(
             ' ',
@@ -830,7 +885,7 @@ grammar.add('Type', [
             body,
         }),
     ),
-    // Type:15
+    // Type:18
     option(
         list(
             ' ',
@@ -850,7 +905,7 @@ grammar.add('Type', [
             node: Node;
         }): Type => ({ type: 'fn', args, needs, body }),
     ),
-    // Type:16
+    // Type:19
     option(list(' ', b('one', 'Type')), ({ one, node }: { one: Type; node: Node }): Type => one),
 ]);
 

@@ -43,6 +43,8 @@ export type Type =
     | { type: 'tuple'; items: Type[] }
     /** `rest` names the row of other fields; `_` is an anonymous one. */
     | { type: 'record'; fields: { name: string; type: Type; loc: Loc }[]; rest?: Id; loc: Loc }
+    /** `[A(T), B, ...rest]`: a structural union, closed without a `rest`. */
+    | { type: 'union'; cases: { name: string; args: Type[]; loc: Loc }[]; rest?: Id; loc: Loc }
     /**
      * `needs` absent means inferred; empty means the function needs nothing. `kind` absent
      * means reusable; `once` is a closure with state, and `linear` one that must be called.
@@ -393,6 +395,8 @@ export const getFree = (
 
 export type TypeEntry = { name: string; type: Type; loc: Loc };
 export type PatEntry = { name: string; pat: Pat; loc: Loc };
+/** A part of a union type while parsing: a case, or the `...rest` that ends it. */
+export type UnionPart = { name: string; args: Type[]; loc: Loc } | { rest: Id; loc: Loc };
 /** A part of a record type or pattern while parsing: a field, or the `...rest` that ends it. */
 export type TypeField = TypeEntry | { rest: Id; loc: Loc };
 export type PatField = PatEntry | { rest: Pat; loc: Loc };

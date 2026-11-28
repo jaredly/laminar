@@ -214,13 +214,14 @@ export class Checker {
                 node.loc,
                 'A linear type must be a union: an alias is transparent, so it cannot keep its own linearity',
             );
-        const { definition, constructors } = new Inferencer(
+        const inferencer = new Inferencer(
             this.environment,
             this.constructors,
             undefined,
             this.types,
             { linearTypes: this.policy.linearTypes, structural: this.structural },
-        ).typeDeclaration(node);
+        );
+        const { definition, constructors } = inferencer.typeDeclaration(node);
         if (this.policy.linearTypes && !node.linear)
             for (const scheme of constructors.values())
                 if (
@@ -234,6 +235,7 @@ export class Checker {
                         node.loc,
                         `Type ${node.name.text} holds a linear value, so it must be declared \`type linear ${node.name.text}\``,
                     );
+        for (const name of inferencer.structuralNames) this.structural.add(name);
         this.types.set(node.name.text, definition);
         for (const [name, scheme] of constructors) this.constructors.set(name, scheme);
     }

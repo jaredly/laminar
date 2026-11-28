@@ -233,3 +233,111 @@ name(User({name: "x", age: 1}))`),
         ).toBe('x');
     });
 });
+
+describe('unions: signatures', () => {
+    const parsed = (source: string) => {
+        const result = grammar.parse<FileItem>('FileItem', readLines(source).nodes[0]!);
+        if (result.type === 'failure') throw new Error(`Parse failed: ${source}`);
+        return result.value;
+    };
+    const signature = (written: string, body: string) => typeOf(`f :: ${written}\n${body}`);
+    const constant = 'fn f(x) {\n    1\n}';
+    const identity = 'fn f(x) {\n    x\n}';
+
+    it('parses every shape of union type', () => {
+        expect(parsed('type S = []')).toMatchObject({ alias: { type: 'union', cases: [] } });
+        expect(parsed('type S = [A]')).toMatchObject({
+            alias: { cases: [{ name: 'A', args: [] }] },
+        });
+        expect(parsed('type S = [A(Number, Bool)]')).toMatchObject({
+            alias: { cases: [{ name: 'A', args: [{}, {}] }] },
+        });
+        expect(parsed('type S = [...r]')).toMatchObject({
+            alias: { cases: [], rest: { text: 'r' } },
+        });
+        expect(parsed('type S = [A, B(String), ..._]')).toMatchObject({
+            alias: { cases: [{ name: 'A' }, { name: 'B' }], rest: { text: '_' } },
+        });
+        expect(() => parsed('type S = [...r, A]')).toThrow('must be the last part');
+    });
+    it('accepts what it prints', () => {
+        for (const written of [
+            '([A, B(Number)]) => Number',
+            '([]) => Number',
+            '([A(a), ...b]) => Number',
+            '([...a]) => Number',
+            '({x: [A, ...a]}) => Number',
+        ])
+            expect(signature(written, constant)).toBe(written);
+        expect(signature('([A((Number, Bool))]) => Number', constant)).toBe(
+            '([A((Number, Bool))]) => Number',
+        );
+    });
+    it('keeps what a declared row must lack', () => {
+        expect(signature('([...a]) => [...a]', identity)).toBe('([...a]) => [...a]');
+        expect(
+            signature('([...a]) => [...a]', 'fn f(x) {\n    match x {\n        other -> other\n    }\n}'),
+        ).toBe('([...a]) => [...a]');
+    });
+    it('holds the body to a rigid remainder', () => {
+        // The match closes the row before the signature is applied, which then disagrees.
+        const error = failure(
+            `f :: ([A, ...r]) => Number\nfn f(x) {\n    match x {\n        A -> 1\n    }\n}`,
+        );
+        expect(error.code).toBe('type-mismatch');
+        expect(error.message).toContain('Cannot unify [A] with [A, ...');
+        expect(
+            signature(
+                '([A, ...r]) => Number',
+                'fn f(x) {\n    match x {\n        A -> 1\n        _ -> 2\n    }\n}',
+            ),
+        ).toBe('([A, ...a]) => Number');
+        expect(
+            code(
+                `f :: ([A, ...r]) => Number\nfn f(x) {\n    match x {\n        B -> 1\n        _ -> 2\n    }\n}`,
+            ),
+        ).toBe('type-mismatch');
+    });
+    it('says which case a signature has that the body cannot take', () => {
+        const error = failure(
+            `f :: ([A, B]) => Number\nfn f(x) {\n    match x {\n        A -> 1\n    }\n}`,
+        );
+        expect(error.code).toBe('type-mismatch');
+        expect(error.message).toContain('[A] has no case B');
+    });
+    it('narrows an exported type to the signature', () => {
+        expect(typeOf('f :: () => [A, B]\nfn f() {\n    A\n}\nf()')).toBe('[A, B]');
+    });
+    it('splices an alias parameter', () => {
+        const shapes = 'type Shape(r) = [Circle(Number), ...r]\n';
+        expect(typeOf(`${shapes}f :: (Shape([Square])) => Number\n${constant}`)).toBe(
+            '([Circle(Number), Square]) => Number',
+        );
+        expect(typeOf(`${shapes}f :: (Shape([])) => Number\n${constant}`)).toBe(
+            '([Circle(Number)]) => Number',
+        );
+        expect(code(`${shapes}f :: (Shape(Number)) => Number\n${constant}`)).toBe('type-mismatch');
+        expect(code(`${shapes}f :: (Shape([Circle])) => Number\n${constant}`)).toBe('row-lacks');
+    });
+    it('does not mix a record remainder with a union one', () => {
+        expect(['row-kind', 'type-mismatch']).toContain(
+            code(`f :: ({x: Number, ...r}, [A, ...r]) => Number\nfn f(x, y) {\n    1\n}`),
+        );
+        expect(['row-kind', 'type-mismatch']).toContain(
+            code(`f :: ([A, ...r], {x: Number, ...r}) => Number\nfn f(x, y) {\n    1\n}`),
+        );
+    });
+    it('lets a declared union hold a closed one, or take one as a parameter', () => {
+        expect(typeOf('type T {\n    Wrap([A, B(Number)])\n}\nWrap(A)')).toBe('T');
+        expect(code('type T {\n    Wrap([A, B(Number)])\n}\nWrap(C)')).toBe('type-mismatch');
+        expect(typeOf('type Box(a) {\n    Box(a)\n}\nBox(A)')).toBe('Box([A, ...a])');
+        expect(code('type T {\n    Wrap([A, ..._])\n}')).toBe('unknown-type');
+        expect(code('type T(r) {\n    Wrap([A, ...r])\n}')).toBe('open-union-in-union');
+    });
+    it('keeps declared constructors out of structural types', () => {
+        expect(code('type T {\n    A\n}\ntype S = [A, B]')).toBe('declared-constructor-in-union');
+        expect(code('type S = [A, B]\ntype T {\n    A\n}')).toBe('constructor-declared-after-use');
+        expect(code('type T {\n    A([B])\n    B\n}')).toBe('constructor-declared-after-use');
+        expect(code('type S = [A, A]')).toBe('duplicate-case');
+    });
+});

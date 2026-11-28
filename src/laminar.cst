@@ -95,6 +95,22 @@ NeedsItem {
 }
 
 // `mut ~A` and `mut A/B` are owned lenses; `mut` on anything else says who owns a value.
+// A case of a union type, or the `...r` that ends one.
+UnionPart {
+    ["" "..." "_"] -> ({rest: {type: "id", text: "_", loc: node.loc} as Id, loc: node.loc})
+    ["" "..." rest:id] -> ({rest, loc: node.loc})
+    name:re"^[A-Z]" -> ({name: name.text, args: [], loc: node.loc})
+    ["" name:re"^[A-Z]" ["(," ...args:Type]] -> ({name: name.text, args, loc: node.loc})
+}
+
+function tunion(items: UnionPart[], loc: number): Type {
+    const last = items[items.length - 1]
+    const rest = last && "rest" in last ? last.rest : undefined
+    const cases = rest ? items.slice(0, -1) : items
+    if (cases.some((c) => "rest" in c)) throw new Error("`...` must be the last part of a union type")
+    return {type: "union", cases: cases as Extract<UnionPart, {name: string}>[], ...(rest ? {rest} : {}), loc}
+}
+
 function mutType(value: Type, loc: number): Type {
     return value.type === "lens" && !value.owned ? {...value, owned: true} : {type: "mut", value, loc}
 }
@@ -164,6 +180,9 @@ Type {
     ["" name:id ["(," ...args:Type]] -> ({type: "constr", name, args, loc: node.loc})
     // Parentheses around one type only group it.
     ["(," ...items:Type] -> items.length === 1 ? items[0] : ({type: "tuple", items} as Type)
+    ["["] -> tunion([], node.loc)
+    ["[," ...items:UnionPart] -> tunion(items, node.loc)
+    ["[" one:UnionPart] -> tunion([one], node.loc)
     ["{," ...fields:TypeField] -> trecord(fields, node.loc)
     ["{" one:TypeField] -> trecord([one], node.loc)
     ["("] -> ({type: "tuple", items: []})
