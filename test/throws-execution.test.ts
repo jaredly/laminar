@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'bun:test';
 import { checkSource } from '../src/frontend.ts';
+import { compileSource } from '../src/compiler.ts';
+import { wasm32Emscripten } from '../src/backend/target.ts';
 import { executeTypedProgram } from '../src/eval-typed.ts';
 import { backendAvailable, expectRun, normalize, selectedBackends } from './backend/backends.ts';
 import { nestedBlocks, type IRBlock, type UnwindStep } from '../src/typed-ir.ts';
@@ -23,7 +25,7 @@ describe('throwing programs in the reference evaluator', () => {
 
 // The reference runs the typed IR directly, so it does not share the backends' lowering. Each
 // backend must print and return what it does.
-for (const backend of selectedBackends().filter((b) => b === 'go'))
+for (const backend of selectedBackends().filter((b) => b !== 'reference'))
     for (const sample of throwsSamples)
         (backendAvailable(backend) ? it : it.skip)(
             `${backend} runs as the reference does: ${sample.name}`,
@@ -32,6 +34,14 @@ for (const backend of selectedBackends().filter((b) => b === 'go'))
                 await expectRun(backend, sample.source, { expected: normalize(value), output });
             },
         );
+
+// Wasm builds the same C through Emscripten.
+for (const sample of throwsSamples)
+    it(`emits C for wasm: ${sample.name}`, () => {
+        expect(() =>
+            compileSource(sample.source, { target: wasm32Emscripten('test') }),
+        ).not.toThrow();
+    });
 
 describe('throwing programs in the IR verifier', () => {
     /** The first instruction that unwinds through something, in a copy of the program. */
