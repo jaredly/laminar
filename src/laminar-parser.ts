@@ -36,6 +36,7 @@ import {
     LinearOps,
     FnArg,
     LinearCase,
+    CatchArms,
     LensCase,
     LinearInterp,
 } from './ast.ts';
@@ -1328,13 +1329,32 @@ grammar.add('Linear', [
         }),
     ),
     // Linear:22
+    option(
+        list(' ', lit('try'), b('body', 'Linear'), lit('catch'), b('cases', 'CatchArms')),
+        ({ body, cases, node }: { body: Linear; cases: CatchArms; node: Node }): Linear => ({
+            type: 'try',
+            body,
+            cases,
+            loc: node.loc,
+        }),
+    ),
+    // Linear:23
+    option(
+        list(' ', lit('throw'), rest('value', 'Linear', false)),
+        ({ value, node }: { value: Linear; node: Node }): Linear => ({
+            type: 'throw',
+            value,
+            loc: node.loc,
+        }),
+    ),
+    // Linear:24
     option(wrapper('[', null), ({ node }: { node: Node }): Linear => ({
         type: 'constructor',
         name: 'nil',
         args: [],
         loc: node.loc,
     })),
-    // Linear:23
+    // Linear:25
     option(
         wrapper('[', list(',', many('items', 'Linear'))),
         ({ items, node }: { items: Linear[]; node: Node }): Linear =>
@@ -1351,7 +1371,7 @@ grammar.add('Linear', [
                 node.loc,
             ),
     ),
-    // Linear:24
+    // Linear:26
     option(
         wrapper(
             '[',
@@ -1360,7 +1380,7 @@ grammar.add('Linear', [
         ({ items, tail, node }: { items: Linear[]; tail: Linear; node: Node }): Linear =>
             econs([...items, tail], node.loc),
     ),
-    // Linear:25
+    // Linear:27
     option(
         wrapper('[:', list(',', many('items', 'Linear'))),
         ({ items, node }: { items: Linear[]; node: Node }): Linear => ({
@@ -1369,7 +1389,7 @@ grammar.add('Linear', [
             loc: node.loc,
         }),
     ),
-    // Linear:26
+    // Linear:28
     option(
         list(
             ' ',
@@ -1402,7 +1422,7 @@ grammar.add('Linear', [
             loc: node.loc,
         }),
     ),
-    // Linear:27
+    // Linear:29
     option(
         list(
             ' ',
@@ -1428,7 +1448,7 @@ grammar.add('Linear', [
             loc: node.loc,
         }),
     ),
-    // Linear:28
+    // Linear:30
     option(
         list(
             ' ',
@@ -1448,7 +1468,7 @@ grammar.add('Linear', [
             node: Node;
         }): Linear => ({ type: 'fn', args, ann, body, loc: node.loc }),
     ),
-    // Linear:29
+    // Linear:31
     option(
         list(' ', lit('fn'), wrapper('(', list(',', many('args', 'FnArg'))), b('body', 'Term')),
         ({ args, body, node }: { args: FnArg[]; body: Term; node: Node }): Linear => ({
@@ -1458,7 +1478,7 @@ grammar.add('Linear', [
             loc: node.loc,
         }),
     ),
-    // Linear:30
+    // Linear:32
     option(
         list(' ', b('lens', 'Lens'), lit(':='), rest('value', 'Linear', false)),
         ({ lens, value, node }: { lens: Lens; value: Linear; node: Node }): Linear => ({
@@ -1468,7 +1488,7 @@ grammar.add('Linear', [
             loc: node.loc,
         }),
     ),
-    // Linear:31
+    // Linear:33
     option(
         list(' ', b('left', 'Linear'), manyItems('right', [b('op', 'op'), b('right', 'Linear')])),
         ({
@@ -1481,34 +1501,34 @@ grammar.add('Linear', [
             node: Node;
         }): Linear => partition(left, right),
     ),
-    // Linear:32
+    // Linear:34
     option(
         list(' ', lit('not'), rest('parts', 'IfPart', true)),
         ({ parts, node }: { parts: IfPart[]; node: Node }): Linear =>
             infixOf([{ kind: 'not' }, ...parts], node.loc),
     ),
-    // Linear:33
+    // Linear:35
     option(
         list(' ', b('left', 'Linear'), rest('parts', 'IfPart', true)),
         ({ left, parts, node }: { left: Linear; parts: IfPart[]; node: Node }): Linear =>
             infixOf([{ kind: 'value', value: left }, ...parts], node.loc),
     ),
-    // Linear:34
+    // Linear:36
     option(
         list(' ', lit('if'), rest('parts', 'IfPart', true)),
         ({ parts, node }: { parts: IfPart[]; node: Node }): Linear => ifExpr(parts, node.loc),
     ),
-    // Linear:35
+    // Linear:37
     option(
         list(' ', b('one', 'Linear')),
         ({ one, node }: { one: Linear; node: Node }): Linear => one,
     ),
-    // Linear:36
+    // Linear:38
     option(
         list('\n', b('one', 'Linear')),
         ({ one, node }: { one: Linear; node: Node }): Linear => one,
     ),
-    // Linear:37
+    // Linear:39
     option(
         wrapper(
             '{',
@@ -1536,7 +1556,7 @@ grammar.add('Linear', [
             loc: node.loc,
         }),
     ),
-    // Linear:38
+    // Linear:40
     option(
         list(
             '\n',
@@ -1561,7 +1581,7 @@ grammar.add('Linear', [
             loc: node.loc,
         }),
     ),
-    // Linear:39
+    // Linear:41
     option(
         wrapper(
             '{',
@@ -1583,7 +1603,7 @@ grammar.add('Linear', [
             node: Node;
         }): Linear => ({ type: 'let', pat, value, body, loc: node.loc }),
     ),
-    // Linear:40
+    // Linear:42
     option(
         list(
             '\n',
@@ -1602,7 +1622,7 @@ grammar.add('Linear', [
             node: Node;
         }): Linear => ({ type: 'let', pat, value, body, loc: node.loc }),
     ),
-    // Linear:41
+    // Linear:43
     option(
         wrapper(
             '{',
@@ -1638,7 +1658,7 @@ grammar.add('Linear', [
             loc: node.loc,
         }),
     ),
-    // Linear:42
+    // Linear:44
     option(
         list(
             '\n',
@@ -1671,17 +1691,17 @@ grammar.add('Linear', [
             loc: node.loc,
         }),
     ),
-    // Linear:43
+    // Linear:45
     option(
         wrapper('{', b('one', 'Linear')),
         ({ one, node }: { one: Linear; node: Node }): Linear => one,
     ),
-    // Linear:44
+    // Linear:46
     option(
         wrapper('{', list('\n', b('one', 'Linear'))),
         ({ one, node }: { one: Linear; node: Node }): Linear => one,
     ),
-    // Linear:45
+    // Linear:47
     option(
         wrapper('{', list('\n', b('value', 'Linear'), rest('body', 'Linear', false))),
         ({ value, body, node }: { value: Linear; body: Linear; node: Node }): Linear => ({
@@ -1692,7 +1712,7 @@ grammar.add('Linear', [
             loc: node.loc,
         }),
     ),
-    // Linear:46
+    // Linear:48
     option(
         list('\n', b('value', 'Linear'), rest('body', 'Linear', false)),
         ({ value, body, node }: { value: Linear; body: Linear; node: Node }): Linear => ({
@@ -1711,15 +1731,17 @@ grammar.add('IfPart', [
     // IfPart:2
     option(list('', lit('if')), ({ node }: { node: Node }): IfPart => ({ kind: 'if' })),
     // IfPart:3
-    option(list('', lit('then')), ({ node }: { node: Node }): IfPart => ({ kind: 'then' })),
+    option(list('', lit('throw')), ({ node }: { node: Node }): IfPart => ({ kind: 'throw' })),
     // IfPart:4
-    option(list('', lit('else')), ({ node }: { node: Node }): IfPart => ({ kind: 'else' })),
+    option(list('', lit('then')), ({ node }: { node: Node }): IfPart => ({ kind: 'then' })),
     // IfPart:5
+    option(list('', lit('else')), ({ node }: { node: Node }): IfPart => ({ kind: 'else' })),
+    // IfPart:6
     option(list('', b('op', 'op')), ({ op, node }: { op: Op; node: Node }): IfPart => ({
         kind: 'op',
         op,
     })),
-    // IfPart:6
+    // IfPart:7
     option(list('', b('one', 'Linear')), ({ one, node }: { one: Linear; node: Node }): IfPart => ({
         kind: 'value',
         value: one,
@@ -1961,6 +1983,24 @@ grammar.add('LinearCase', [
             body,
             mut: true,
         }),
+    ),
+]);
+
+grammar.add('CatchArms', [
+    // CatchArms:1
+    option(
+        wrapper('{', list('\n', many('cases', 'LinearCase'))),
+        ({ cases, node }: { cases: LinearCase[]; node: Node }): CatchArms => cases,
+    ),
+    // CatchArms:2
+    option(
+        wrapper('{', list(';', many('cases', 'LinearCase'))),
+        ({ cases, node }: { cases: LinearCase[]; node: Node }): CatchArms => cases,
+    ),
+    // CatchArms:3
+    option(
+        wrapper('{', b('one', 'LinearCase')),
+        ({ one, node }: { one: LinearCase; node: Node }): CatchArms => [one],
     ),
 ]);
 

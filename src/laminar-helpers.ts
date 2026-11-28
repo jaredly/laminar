@@ -90,6 +90,9 @@ export const partition = (left: Linear, rights: { op: Op; right: Linear }[]): Li
  * operand of the logical operators.
  */
 export const infixOf = (parts: IfPart[], loc: Linear['loc']): Linear => {
+    // A branch of an `if` may throw; `throw` takes all of it.
+    if (parts[0]?.kind === 'throw')
+        return { type: 'throw', value: infixOf(parts.slice(1), loc), loc };
     type Stretch = { negate: boolean; first?: Linear; rights: { op: Op; right: Linear }[] };
     const operands: { op?: Op; stretch: Stretch }[] = [];
     let current: Stretch = { negate: false, rights: [] };

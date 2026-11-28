@@ -398,6 +398,13 @@ export function lowerTypedUnit(e: Elaboration): IRUnit {
                     }),
                 });
             }
+            case 'throw':
+            case 'try':
+                throw new BackendDiagnostic(
+                    'unsupported-throws',
+                    'Programs that throw or catch errors cannot be run yet',
+                    id(n),
+                );
             case 'need':
                 return emit(b, n, { op: 'need', name: n.name });
             case 'inject': {

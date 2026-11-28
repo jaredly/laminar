@@ -57,6 +57,7 @@ import {
     NO_THROWS,
 } from './types.ts';
 import { Throws, type Sink } from './throws.ts';
+import { similarName } from './similar-name.ts';
 
 /** Whether a pattern takes every value of its type. */
 const irrefutable = (p: Pat): boolean =>
@@ -98,6 +99,16 @@ type Root = {
     /** The owned lens left for another holder, which also ends it. */
     moved?: boolean;
 };
+/** What a path may change about a place that outlives it. */
+type PathState = {
+    type: Ty;
+    empty: Step[][];
+    revisions: Map<string, number>;
+    moved?: boolean;
+    callsOnce?: OnceParameters;
+};
+/** One path through a branch. `run` may return the part whose effects are the path's own. */
+type BranchArm = { node: Linear; start?: () => PathState[]; run: () => void | (() => void) };
 type Binding = {
     id?: string;
     root: Root;
@@ -420,6 +431,10 @@ export class Inferencer {
     private external: Ty[] = [];
     /** The throws rows opened by `widen`, which are empty unless something fills them. */
     private widenedThrows: Ty[] = [];
+    /** The path being checked has thrown, so what follows on it never runs. */
+    private diverged = false;
+    /** The branches that always throw, which say nothing about what follows. */
+    private divergent = new WeakSet<object>();
     private sharedPattern = false;
     /** The expression being called, which is not used as a value of its own. */
     private callee?: object;
@@ -716,6 +731,7 @@ export class Inferencer {
         this.selfThrows = limit ?? this.throws.freshRow(ast.loc);
         let self: Ty | undefined;
         if (ast.type === 'fn' && ast.name) {
+            this.reserved(ast.name, ast.loc);
             self = this.solver.fresh();
             // Recursion is reusable at runtime, but monomorphic during inference.
             this.selfName = ast.name;
@@ -1286,7 +1302,12 @@ export class Inferencer {
         this.solver.unify(type, tuple(...items), loc);
         return items;
     }
+    private reserved(name: string, loc: number): void {
+        if (name === 'try' || name === 'catch' || name === 'throw')
+            this.error('reserved-word', loc, `\`${name}\` is a keyword, so it cannot be a name`);
+    }
     private pattern(p: Pat, type: Ty, env: Env, source?: Binding, seen = new Set<string>()): void {
+        if (p.type === 'id') this.reserved(p.text, p.loc);
         this.record(p, plain(type));
         switch (p.type) {
             case 'id': {
@@ -1621,7 +1642,11 @@ export class Inferencer {
                 // A plain binding's reads are shared; a dependency is read the same way.
                 return this.options.linearTypes ? SHARED : OWNED;
             case 'case':
-                return join(n.cases.map((c) => c.body));
+                return join(n.cases.map((c) => c.body).filter((b) => !this.divergent.has(b)));
+            case 'try':
+                return join(
+                    [n.body, ...n.cases.map((c) => c.body)].filter((b) => !this.divergent.has(b)),
+                );
             default:
                 return OWNED;
         }
@@ -1770,7 +1795,117 @@ export class Inferencer {
                 return this.lambda(n, env);
             case 'case':
                 return this.caseBody(n, env);
+            case 'throw':
+                return this.throwValue(n, env);
+            case 'try':
+                return this.tryBody(n, env);
         }
+    }
+    private throwValue(n: Linear & { type: 'throw' }, env: Env): Ty {
+        const value = this.linear(n.value, env);
+        let t = this.solver.prune(value);
+        if (t.tag === 'meta') {
+            this.solver.unify(t, union(this.throws.freshRow(n.loc)), n.loc);
+            t = this.solver.prune(value);
+        }
+        if (t.tag !== 'union') {
+            const shown = printType(this.solver.resolve(t), undefined, this.options.linearTypes);
+            return this.error(
+                'throw-not-union',
+                n.loc,
+                t.tag === 'con' && this.typeDefinitions.get(t.name)?.kind === 'union'
+                    ? `${shown} is a declared union, so it cannot be thrown; wrap it in a case of its own, as in \`throw Failed(e)\``
+                    : `Only a structural union can be thrown, and this is ${shown}`,
+            );
+        }
+        this.throws.include(this.sink, t.row, n.loc);
+        this.diverged = true;
+        // Nothing comes back, so this stands for any type.
+        return this.solver.fresh();
+    }
+    /** `try body catch {...}`: the arms match a union of everything the body can throw. */
+    private tryBody(n: Linear & { type: 'try' }, env: Env): Ty {
+        const surrounding = this.sink,
+            thrown = this.throws.sink(),
+            result = this.solver.fresh(),
+            caught = union(thrown.row);
+        if (!n.cases.length) this.error('empty-case', n.loc, '`catch` requires at least one arm');
+        const roots = [...new Set([...env.values()].map((b) => b.root))];
+        const entry = roots.map((r) => this.pathState(r));
+        this.joinArms(n, env, roots, [
+            {
+                node: n.body,
+                run: () => {
+                    this.sink = thrown;
+                    try {
+                        this.solver.unify(result, this.linear(n.body, env), n.body.loc);
+                    } finally {
+                        this.sink = surrounding;
+                    }
+                    this.settleTry(thrown);
+                },
+            },
+            ...n.cases.map((arm, at) => ({
+                node: arm.body,
+                start: () => entry,
+                run: () => {
+                    this.requireCatchable(arm.pat, thrown);
+                    const sub = new Map(env);
+                    this.armPattern(n.cases, at, caught, sub);
+                    this.solver.unify(result, this.linear(arm.body, sub), arm.body.loc);
+                    this.bindingScope(arm, sub);
+                },
+            })),
+        ]);
+        // A catch is never closed: what its arms do not match is thrown on.
+        this.closeMatch(
+            n.cases.map((arm) => arm.pat),
+            n.loc,
+            true,
+        );
+        this.rethrow(n, thrown, surrounding);
+        return result;
+    }
+    /** The `try` body is done: close the part of what it throws that nothing can add to. */
+    private settleTry(thrown: Sink): void {
+        const external = this.externalVariables();
+        this.throws.settle(thrown, external);
+        const tail = this.throws.tail(thrown.row);
+        if (tail?.tag === 'meta' && !external.has(tail.id)) this.solver.closeRow(tail, 0);
+    }
+    /** An arm for something that is never thrown is most likely a misspelled case. */
+    private requireCatchable(pat: Pat, thrown: Sink): void {
+        if (pat.type !== 'constructor' || this.constructors.has(pat.name)) return;
+        const row = this.solver.prune(thrown.row);
+        if (row.tag !== 'record' || row.rest) return;
+        const listed = row.fields.map((f) => f.name);
+        if (listed.includes(pat.name)) return;
+        const meant = similarName(pat.name, listed);
+        this.error(
+            'unreachable-catch',
+            pat.loc,
+            `Nothing in this \`try\` throws ${pat.name}${meant ? `. Did you mean ${meant}?` : ''}`,
+        );
+    }
+    private rethrow(n: Linear & { type: 'try' }, thrown: Sink, into: Sink): void {
+        if (n.cases.some((c) => ['id', 'drop', 'others'].includes(c.pat.type))) return;
+        // A case is caught if an arm takes it whatever it holds.
+        const handled = new Set(
+            n.cases.flatMap((c) =>
+                c.pat.type === 'constructor' && c.pat.args.every(irrefutable) ? [c.pat.name] : [],
+            ),
+        );
+        const row = this.solver.prune(thrown.row);
+        const rest =
+            row.tag === 'record'
+                ? this.solver.row(
+                      row.fields.filter((f) => !handled.has(f.name)),
+                      row.rest,
+                      n.loc,
+                      'union',
+                  )
+                : row;
+        this.throws.include(into, rest, n.loc);
     }
     /**
      * Pure mode: `#name` copies an entry each time, and a function value is never copied. A
@@ -2037,7 +2172,7 @@ export class Inferencer {
         }
         for (const branch of this.builder.branches)
             for (const after of branch.output)
-                for (const arm of branch.arms) {
+                for (const arm of branch.arms.filter((a) => !a.diverges)) {
                     const state = arm.output.find((s) => s.place === after.place);
                     for (const path of after.empty) {
                         if (!state || state.empty.some((p) => p.every((v, i) => path[i] === v)))
@@ -2327,6 +2462,8 @@ export class Inferencer {
         // Creating a closure needs nothing: its caller supplies what its body uses.
         const needed = (this.ambient = limited?.body ?? this.solver.fresh());
         // Nor does it throw anything: its caller catches what its body throws.
+        const surroundingDiverged = this.diverged;
+        this.diverged = false;
         const surroundingSink = this.sink,
             own = n === this.rootFunction,
             thrown = (this.sink = this.throws.sink(own ? this.selfThrows : undefined)),
@@ -2445,6 +2582,7 @@ export class Inferencer {
         this.throws.settle(thrown, variables);
         this.external.length = outside;
         this.sink = surroundingSink;
+        this.diverged = surroundingDiverged;
         return fn(args, result, capture, limited?.type ?? needed, thrown.row);
     }
     /**
@@ -3496,6 +3634,145 @@ export class Inferencer {
             },
         };
     }
+    /** An arm is the scope of what its pattern binds. */
+    private bindingScope(arm: { pat: Pat; body: Linear }, sub: Env): void {
+        const bound = names(arm.pat).map((name) => sub.get(name)!);
+        if (bound.length)
+            this.builder.scopes.push({
+                node: this.builder.node(arm.body),
+                bindings: bound.map((b) => b.id!),
+                exit: bound.map((b) => this.state(b.root)),
+            });
+    }
+    /** What a path may change about a place that outlives it. */
+    private pathState(r: Root): PathState {
+        return {
+            type: r.type,
+            empty: [...r.empty],
+            revisions: new Map(r.revisions),
+            moved: r.moved,
+            callsOnce: r.callsOnce,
+        };
+    }
+    private restorePaths(roots: Root[], states: PathState[]): void {
+        roots.forEach((r, i) => {
+            const state = states[i]!;
+            r.type = state.type;
+            r.empty = [...state.empty];
+            r.revisions = new Map(state.revisions);
+            r.moved = state.moved;
+            r.callsOnce = state.callsOnce;
+        });
+    }
+    /**
+     * One state for the places `roots` after any of several paths, each given as how they
+     * leave them. A place a path emptied is empty, and what the others kept there is dropped.
+     */
+    private joinStates(states: PathState[][], loc: number): PathState[] {
+        return states.slice(1).reduce((joined, next) => {
+            return joined.map((before, i) => {
+                const after = next[i]!;
+                try {
+                    const empty = [...before.empty, ...after.empty];
+                    const erase = (type: Ty): Ty => {
+                        const root: Root = {
+                            type,
+                            empty: [],
+                            borrows: new Set(),
+                            revisions: new Map(),
+                        };
+                        for (const path of empty.sort((a, b) => b.length - a.length)) {
+                            // An empty ancestor subsumes all of its descendants.
+                            if (
+                                !empty.some(
+                                    (p) => p.length < path.length && this.overlaps(p, path),
+                                )
+                            )
+                                this.put({ root, path }, tuple(), loc);
+                        }
+                        return root.type;
+                    };
+                    const type = erase(before.type);
+                    this.solver.unify(type, erase(after.type), loc);
+                    return {
+                        callsOnce: commonOnceParameters(before.callsOnce, after.callsOnce),
+                        type,
+                        empty,
+                        revisions: this.joinRevisions([before.revisions, after.revisions]),
+                        moved: before.moved || after.moved,
+                    };
+                } catch (e) {
+                    if (e instanceof TypeDiagnostic)
+                        this.error(
+                            'branch-state',
+                            loc,
+                            `Branches leave incompatible binding types: ${e.message}`,
+                        );
+                    throw e;
+                }
+            });
+        }, states[0]!);
+    }
+    /**
+     * Check the paths of a branch one after another, each from the state it starts in, and
+     * join what they leave. A path that throws leaves nothing behind.
+     */
+    private joinArms(n: Linear, env: Env, roots: Root[], arms: BranchArm[]): void {
+        const branchRecord: (typeof this.builder.branches)[number] = {
+            node: this.builder.node(n),
+            input: this.states(env),
+            arms: [],
+            output: [],
+        };
+        const initial = roots.map((r) => this.pathState(r));
+        // Per outer place: whether some arm moved it, and whether some arm left it unrestorable.
+        const moved = roots.map(() => false),
+            unrestorable = roots.map(() => false);
+        const before = this.diverged;
+        const finished: PathState[][] = [],
+            all: PathState[][] = [];
+        for (const arm of arms) {
+            this.restorePaths(roots, arm.start?.() ?? initial);
+            this.diverged = false;
+            // A `match` binds its pattern before what the arm itself does is recorded.
+            const firstTransition = this.builder.transitions.length;
+            const body = arm.run();
+            const start = body ? this.builder.transitions.length : firstTransition;
+            body?.();
+            const diverges = this.diverged;
+            if (diverges) this.divergent.add(arm.node);
+            else {
+                finished.push(roots.map((r) => this.pathState(r)));
+                roots.forEach((r, i) => {
+                    if (r.moved) moved[i] = true;
+                    else if (r.empty.length) unrestorable[i] = true;
+                });
+            }
+            all.push(roots.map((r) => this.pathState(r)));
+            branchRecord.arms.push({
+                node: this.builder.node(arm.node),
+                output: this.states(env),
+                transitions: [start, this.builder.transitions.length],
+                ...(diverges ? { diverges: true as const } : {}),
+            });
+        }
+        // Where every path throws, nothing follows, and any state will do.
+        const joined = this.joinStates(finished.length ? finished : [all[0]!], n.loc);
+        this.diverged = before || !finished.length;
+        this.restorePaths(roots, joined);
+        roots.forEach((r, i) => {
+            // Moved on one path is moved afterwards; the other paths end it at the branch edge.
+            if (moved[i] && unrestorable[i])
+                this.error(
+                    'unrestored-lens',
+                    n.loc,
+                    'An owned lens that one branch moves must hold a value in the others',
+                );
+            r.moved = moved[i] || initial[i]!.moved;
+        });
+        branchRecord.output = this.states(env);
+        this.builder.branches.push(branchRecord);
+    }
     private caseBody(n: Linear & { type: 'case' }, env: Env): Ty {
         if (n.value.type === 'lens')
             return this.error(
@@ -3507,127 +3784,30 @@ export class Inferencer {
             result = this.solver.fresh();
         if (!n.cases.length) this.error('empty-case', n.loc, 'Case requires at least one branch');
         const roots = [...new Set([...env.values()].map((b) => b.root))];
-        const branchRecord: (typeof this.builder.branches)[number] = {
-            node: this.builder.node(n),
-            input: this.states(env),
-            arms: [],
-            output: [],
-        };
-        const initial = roots.map((r) => ({
-            type: r.type,
-            empty: [...r.empty],
-            revisions: new Map(r.revisions),
-            moved: r.moved,
-            callsOnce: r.callsOnce,
-        }));
-        // Per outer place: whether some arm moved it, and whether some arm left it unrestorable.
-        const moved = roots.map(() => false),
-            unrestorable = roots.map(() => false);
-        let joined:
-            | {
-                  type: Ty;
-                  empty: Step[][];
-                  revisions: Map<string, number>;
-                  callsOnce: OnceParameters;
-              }[]
-            | undefined;
-        for (const [at, branch] of n.cases.entries()) {
-            roots.forEach((r, i) => {
-                r.type = initial[i].type;
-                r.empty = [...initial[i].empty];
-                r.revisions = new Map(initial[i].revisions);
-                r.moved = initial[i].moved;
-                r.callsOnce = initial[i].callsOnce;
-            });
-            const sub = new Map(env);
-            this.armPattern(n.cases, at, scrutinee, sub);
-            const firstTransition = this.builder.transitions.length;
-            this.solver.unify(result, this.linear(branch.body, sub), branch.body.loc);
-            // An arm is the scope of what its pattern binds.
-            const bound = names(branch.pat).map((name) => sub.get(name)!);
-            if (bound.length)
-                this.builder.scopes.push({
-                    node: this.builder.node(branch.body),
-                    bindings: bound.map((b) => b.id!),
-                    exit: bound.map((b) => this.state(b.root)),
-                });
-            roots.forEach((r, i) => {
-                if (r.moved) moved[i] = true;
-                else if (r.empty.length) unrestorable[i] = true;
-            });
-            branchRecord.arms.push({
-                node: this.builder.node(branch.body),
-                output: this.states(env),
-                transitions: [firstTransition, this.builder.transitions.length],
-            });
-            if (!joined)
-                joined = roots.map((r) => ({
-                    type: r.type,
-                    callsOnce: r.callsOnce,
-                    empty: [...r.empty],
-                    revisions: new Map(r.revisions),
-                }));
-            else
-                roots.forEach((r, i) => {
-                    try {
-                        const empty = [...joined![i].empty, ...r.empty];
-                        const erase = (type: Ty): Ty => {
-                            const root: Root = {
-                                type,
-                                empty: [],
-                                borrows: new Set(),
-                                revisions: new Map(),
-                            };
-                            for (const path of empty.sort((a, b) => b.length - a.length)) {
-                                // An empty ancestor subsumes all of its descendants.
-                                if (
-                                    !empty.some(
-                                        (p) => p.length < path.length && this.overlaps(p, path),
-                                    )
-                                )
-                                    this.put({ root, path }, tuple(), n.loc);
-                            }
-                            return root.type;
-                        };
-                        const type = erase(joined![i].type);
-                        this.solver.unify(type, erase(r.type), n.loc);
-                        joined![i] = {
-                            callsOnce: commonOnceParameters(joined![i].callsOnce, r.callsOnce),
-                            type,
-                            empty,
-                            revisions: this.joinRevisions([joined![i].revisions, r.revisions]),
-                        };
-                    } catch (e) {
-                        if (e instanceof TypeDiagnostic)
-                            this.error(
-                                'branch-state',
-                                n.loc,
-                                `Branches leave incompatible binding types: ${e.message}`,
-                            );
-                        throw e;
-                    }
-                });
-        }
+        this.joinArms(
+            n,
+            env,
+            roots,
+            n.cases.map((branch, at) => ({
+                node: branch.body,
+                run: () => {
+                    const sub = new Map(env);
+                    this.armPattern(n.cases, at, scrutinee, sub);
+                    return () => {
+                        this.solver.unify(
+                            result,
+                            this.linear(branch.body, sub),
+                            branch.body.loc,
+                        );
+                        this.bindingScope(branch, sub);
+                    };
+                },
+            })),
+        );
         this.closeMatch(
             n.cases.map((arm) => arm.pat),
             n.loc,
         );
-        roots.forEach((r, i) => {
-            r.type = joined![i].type;
-            r.callsOnce = joined![i].callsOnce;
-            r.empty = joined![i].empty;
-            r.revisions = new Map(joined![i].revisions);
-            // Moved on one path is moved afterwards; the other paths end it at the branch edge.
-            if (moved[i] && unrestorable[i])
-                this.error(
-                    'unrestored-lens',
-                    n.loc,
-                    'An owned lens that one branch moves must hold a value in the others',
-                );
-            r.moved = moved[i] || initial[i].moved;
-        });
-        branchRecord.output = this.states(env);
-        this.builder.branches.push(branchRecord);
         this.callsOnce.set(
             n,
             n.cases.map((arm) => this.callsOnce.get(arm.body)).reduce(commonOnceParameters),

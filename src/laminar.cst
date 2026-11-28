@@ -274,6 +274,8 @@ Linear {
     ["\"" head:id ...interp:**LinearInterp] -> ({type: "string", head: head.text, interp,loc:node.loc})
     [" " "match" value:Term ["{\n" ...cases:LinearCase]] -> ({type: "case", value, cases,loc:node.loc})
     [" " "match" value:Term ["{;" ...cases:LinearCase]] -> ({type: "case", value, cases,loc:node.loc})
+    [" " "try" body:Linear "catch" cases:CatchArms] -> ({type: "try", body, cases, loc: node.loc})
+    [" " "throw" ...value:*Linear] -> ({type: "throw", value, loc: node.loc})
 
     ["["] -> ({type: "constructor", name: "nil",args:[], loc: node.loc})
     ["[," ...items:Linear] -> econs([...items, ({type: "constructor", name: "nil",args:[], loc: node.loc})], node.loc)
@@ -310,6 +312,7 @@ Linear {
 IfPart {
     ["" "not"] -> ({kind: "not"})
     ["" "if"] -> ({kind: "if"})
+    ["" "throw"] -> ({kind: "throw"})
     ["" "then"] -> ({kind: "then"})
     ["" "else"] -> ({kind: "else"})
     ["" op:op] -> ({kind: "op", op})
@@ -366,6 +369,13 @@ LinearCase {
     [" " ["" "..." rest:Pat] "->" ...body:*Linear] -> ({pat: {type: "others", inner: rest, loc: node.loc} as Pat, body})
     [" " pat:Pat "->" ...body:*Linear] -> ({pat, body})
     [" " "mut" pat:Pat "->" ...body:*Linear] -> ({pat, body, mut: true})
+}
+
+// The arms of a `catch`, which match what its `try` body throws.
+CatchArms {
+    ["{\n" ...cases:LinearCase] -> cases
+    ["{;" ...cases:LinearCase] -> cases
+    ["{" one:LinearCase] -> [one]
 }
 
 LensCase {

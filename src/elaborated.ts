@@ -180,6 +180,8 @@ export type Elaboration = {
             restored?: PlaceState[];
             output: PlaceState[];
             transitions: [number, number];
+            /** The arm always throws, so what follows the branch does not come from it. */
+            diverges?: true;
         }[];
         output: PlaceState[];
     }[];
@@ -266,6 +268,7 @@ export class ElaborationBuilder {
             restored?: RawState[];
             output: RawState[];
             transitions: [number, number];
+            diverges?: true;
         }[];
         output: RawState[];
     }[] = [];

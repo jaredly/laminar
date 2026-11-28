@@ -52,6 +52,13 @@ export function captureUses(body: Term, bound: Set<string>) {
                 return;
             case 'need':
                 return;
+            case 'throw':
+                linear(n.value, scope);
+                return;
+            case 'try':
+                linear(n.body, scope);
+                n.cases.forEach((c) => linear(c.body, bind(scope, c.pat)));
+                return;
             case 'inject':
                 linear(n.value, scope);
                 linear(n.body, scope);

@@ -120,3 +120,145 @@ describe('throws: printed types', () => {
         expect(scheme(`${name} :: ${written}\n${definition}`)).toBe(expected);
     });
 });
+
+const example = `${errors}someFn :: (Number) ={HttpError}> Number
+fn someFn(input) {
+    if input < 12 then throw NotFound(23) else ()
+    15
+}
+`;
+const handled = `try {
+    someFn(5)
+} catch {
+    NotFound(value) -> 10
+    Unauthorized(value) -> 14
+}`;
+/** A function that throws `A` or `B`. */
+const two = `fn two(n) {
+    if n < 1 then throw A else throw B
+}
+`;
+
+describe('throws: throw', () => {
+    it.each([
+        ['fn f() { throw A }', '() ={[A]}> a'],
+        ['fn f(x) { if x then throw NotFound(23) else 1 }', '(Bool) ={[NotFound(Number)]}> Number'],
+        [
+            'fn f(x, y) {\n if x then throw A else ()\n if y then throw B("no") else 2\n }',
+            '(Bool, Bool) ={[A, B(String)]}> Number',
+        ],
+        // Creating a closure throws nothing: calling it does.
+        ['fn f() { fn () { throw A } }', '() => () ={[A]}> a'],
+        ['fn f(g) { g() }\nfn go() { f(fn () { throw A }) }', '() ={[A]}> a'],
+    ])('%s', (source, expected) => expect(scheme(source, 'pure')).toBe(expected));
+
+    it('takes a union held in a variable', () => {
+        const source = 'f :: ([A, B]) => Number\nfn f(e) { throw e }';
+        expect(code(source)).toBe('accepted');
+        expect(scheme('fn f(e) { throw e }', 'pure')).toBe('([...a]) ={[...a]}> b');
+    });
+    it('takes only structural unions', () => {
+        expect(code('fn f() { throw 1 }')).toBe('throw-not-union');
+        expect(code('type E {\n Gone\n }\nfn f() { throw Gone }')).toBe('throw-not-union');
+        expect(code('type E {\n Gone\n }\nfn f() { throw Failed(Gone) }')).toBe('accepted');
+    });
+    it('gives one name one payload', () => {
+        expect(code('fn f(x) { if x then throw A(1) else throw A("a") }')).toBe('type-mismatch');
+    });
+    it('holds a body to its signature', () => {
+        expect(code('f :: () ={[A]}> Number\nfn f() { throw B }')).toBe('undeclared-throw');
+        expect(code('f :: () ={}> Number\nfn f() { throw B }')).toBe('undeclared-throw');
+        expect(code('f :: () => Number\nfn f() { throw B }')).toBe('accepted');
+    });
+    it('reserves the three words', () => {
+        expect(code('fn f(throw) { 1 }')).toBe('reserved-word');
+        expect(code('fn catch() { 1 }')).toBe('reserved-word');
+    });
+});
+
+describe('throws: try and catch', () => {
+    it('checks the example at the top of the plan', () => {
+        expect(scheme(`${example}${handled}`)).toBe('Number');
+    });
+    it('knows without a signature that Unauthorized is never thrown', () => {
+        const unsigned = example.replace(/someFn ::.*\n/, '');
+        expect(code(`${unsigned}${handled}`)).toBe('unreachable-catch');
+    });
+    it('rejects a call that nothing catches', () => {
+        expect(code(`${example}someFn(5)`)).toBe('uncaught-error');
+        expect(code('throw A')).toBe('uncaught-error');
+    });
+    it('throws on what no arm matches', () => {
+        const source = `${two}fn f(n) {
+    try {
+        two(n)
+    } catch {
+        A -> 0
+    }
+}`;
+        expect(scheme(source, 'pure')).toBe('(Number) ={[B]}> Number');
+    });
+    it('keeps a case that an arm only takes sometimes', () => {
+        const source = `fn f(x) {
+    try {
+        if x then throw A(1) else 2
+    } catch {
+        A(1) -> 0
+    }
+}`;
+        expect(scheme(source, 'pure')).toBe('(Bool) ={[A(Number)]}> Number');
+    });
+    it('narrows a `...rest` arm and rethrows it', () => {
+        const source = `${two}fn f(n) {
+    try {
+        two(n)
+    } catch {
+        A -> 0
+        ...rest -> throw rest
+    }
+}`;
+        expect(scheme(source, 'pure')).toBe('(Number) ={[B]}> Number');
+    });
+    it('catches everything with a catch-all', () => {
+        expect(
+            scheme(`${two}fn f(n) {\n try { two(n) } catch {\n _ -> 0\n }\n }`, 'pure'),
+        ).toBe('(Number) => Number');
+    });
+    it('sends a throw in an arm outward', () => {
+        const source = `fn f() {
+    try {
+        throw A
+    } catch {
+        A -> throw B
+    }
+}`;
+        expect(scheme(source, 'pure')).toBe('() ={[B]}> a');
+    });
+    it('catches what a callback throws, and passes on the rest', () => {
+        const source = `fn safe(g) {
+    try {
+        g()
+    } catch {
+        A -> 0
+    }
+}
+`;
+        expect(scheme(source, 'pure')).toBe('(() ={a, [A, ...b]}> Number) ={a, [...b]}> Number');
+        expect(
+            scheme(`${source}fn go() { safe(fn () { throw B }) }`, 'pure'),
+        ).toBe('() ={[B]}> Number');
+        expect(scheme(`${source}safe(fn () { 1 })`, 'pure')).toBe('Number');
+    });
+    it('joins the types of the body and the arms', () => {
+        expect(code('try { if true then throw A else 1 } catch {\n A -> "no"\n }')).toBe(
+            'type-mismatch',
+        );
+    });
+    it('cannot throw from the cleanup of a lens', () => {
+        const source = `fn held(n) ~{
+    lens x <- n
+    throw A
+}`;
+        expect(code(source)).toBe('throw-in-cleanup');
+    });
+});

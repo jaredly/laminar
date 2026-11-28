@@ -151,6 +151,18 @@ export function desugarPlain(source: Linear): PlainResult {
                 return n;
             case 'inject':
                 return { ...n, value: linear(n.value, scope), body: linear(n.body, scope) };
+            case 'throw':
+                // The handler owns what it catches, so a plain binding is thrown as a copy.
+                return { ...n, value: unshared(linear(n.value, scope)) as Linear };
+            case 'try':
+                return {
+                    ...n,
+                    body: linear(n.body, scope),
+                    cases: n.cases.map(({ mut, ...c }) => ({
+                        ...c,
+                        body: linear(c.body, bind(scope, c.pat, mut ? 'mut' : 'plain')),
+                    })),
+                };
             case 'assign':
                 place(n.lens, scope);
                 return { ...n, lens: lens(n.lens, scope), value: linear(n.value, scope) };
