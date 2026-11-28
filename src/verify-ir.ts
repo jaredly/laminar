@@ -499,7 +499,7 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
                     fields.set(p, final.slot);
                     return;
                 }
-                if (p.kind === 'constructor' && p.items.length === 1) {
+                if ((p.kind === 'constructor' || p.kind === 'variant') && p.items.length === 1) {
                     matchFields(p.items[0]!, final, initial);
                     return;
                 }
@@ -507,7 +507,7 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
                 const items =
                     p.kind === 'literal'
                         ? []
-                        : p.kind === 'tuple' || p.kind === 'constructor'
+                        : p.kind === 'tuple' || p.kind === 'constructor' || p.kind === 'variant'
                           ? p.items
                           : p.kind === 'record' && !p.rest
                             ? p.fields.map((f) => f.pattern)
@@ -555,11 +555,16 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
                                 (i as Extract<Instruction, { op: 'tuple' }>).items[n]!,
                             ),
                         );
-                } else if (p.kind === 'constructor' || p.kind === 'tuple') {
+                } else if (
+                    p.kind === 'constructor' ||
+                    p.kind === 'variant' ||
+                    p.kind === 'tuple'
+                ) {
                     if (
-                        (p.kind === 'constructor'
-                            ? i!.op !== 'construct' || i!.name !== p.name
-                            : i!.op !== 'tuple') ||
+                        (p.kind === 'tuple'
+                            ? i!.op !== 'tuple'
+                            : i!.op !== (p.kind === 'variant' ? 'variant' : 'construct') ||
+                              i!.name !== p.name) ||
                         !('items' in i!) ||
                         i!.items.length !== p.items.length
                     )
@@ -567,7 +572,8 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
                     p.items.forEach((child, n) =>
                         rebuild(
                             child,
-                            (i as Extract<Instruction, { op: 'tuple' | 'construct' }>).items[n],
+                            (i as Extract<Instruction, { op: 'tuple' | 'construct' | 'variant' }>)
+                                .items[n],
                         ),
                     );
                 } else if (p.kind === 'literal') {
@@ -729,6 +735,15 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
                       : c.kind === 'scope'
                         ? targets(c.inner)
                         : c.effects.flatMap((e) => targets(e.cap));
+        const constructorTargets = (c: Cap): void => {
+            const refs = targets(c);
+            refs.forEach((a, n) =>
+                refs.slice(n + 1).forEach((b) => {
+                    if (a.place === b.place && overlap(a.path, b.path))
+                        fail('Overlapping constructor lens fields');
+                }),
+            );
+        };
         const read = (s: State, c: Cap): SemanticType =>
             c.kind === 'given'
                 ? c.read
@@ -1285,6 +1300,32 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
                         );
                         break;
                     }
+                    case 'lens-variant': {
+                        const items = i.items.map((id) => take(s, id));
+                        const out = i.out.type;
+                        if (items.some((v) => v.type.tag !== 'flow') || out.tag !== 'flow')
+                            return fail('Invalid constructor lens modes');
+                        if (out.replaceable !== false)
+                            fail('A lens into a structural union cannot be replaced');
+                        const inputs = items.map((v) => v.type as SemanticFlow & { tag: 'flow' });
+                        if (inputs.some((v) => v.replaceable === false))
+                            fail('A non-replaceable lens cannot be a constructor lens field');
+                        const reads = unionCase(out.read, i.name, items.length),
+                            writes = unionCase(out.write, i.name, items.length);
+                        inputs.forEach((v, n) => {
+                            eq(v.read, reads[n]!);
+                            eq(v.write, writes[n]!);
+                        });
+                        result.cap = {
+                            kind: 'constructor',
+                            read: out.read,
+                            write: out.write,
+                            fields: writes,
+                            items: items.map(cap),
+                        };
+                        constructorTargets(result.cap);
+                        break;
+                    }
                     case 'lens-construct': {
                         if (
                             !constructs(i.instance, i.name) ||
@@ -1317,13 +1358,7 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
                             fields: writeSig.args.map(valueType),
                             items: items.map(cap),
                         };
-                        const refs = targets(result.cap);
-                        refs.forEach((a, n) =>
-                            refs.slice(n + 1).forEach((b) => {
-                                if (a.place === b.place && overlap(a.path, b.path))
-                                    fail('Overlapping constructor lens fields');
-                            }),
-                        );
+                        constructorTargets(result.cap);
                         break;
                     }
                     case 'give': {

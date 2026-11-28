@@ -460,6 +460,7 @@ export function inferRepresentations(
                 case 'record':
                     return fail('Specialization erases records');
                 case 'variant':
+                case 'lens-variant':
                     return fail('Specialization erases structural unions');
                 case 'need':
                 case 'inject':

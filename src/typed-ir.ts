@@ -121,6 +121,8 @@ export type Instruction =
      * write types; `out` is a lens from the first result type to the second. Over a
      * multi-constructor type `out` is not replaceable.
      */
+    /** A constructor of lenses into a structural union. Specialization turns it into one. */
+    | (Output & { op: 'lens-variant'; name: string; items: ValueId[] })
     | (Output & {
           op: 'lens-construct';
           name: string;

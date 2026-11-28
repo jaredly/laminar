@@ -896,6 +896,7 @@ export function* startTypedProgram(
                 case 'lens-tuple':
                     result = tupleLens(i.items.map((id) => lens(take(f, id))));
                     break;
+                case 'lens-variant':
                 case 'lens-construct':
                     result = constructorLens(
                         i.name,

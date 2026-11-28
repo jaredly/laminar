@@ -182,7 +182,11 @@ export type Linear =
     | { type: 'inject'; name: string; value: Linear; body: Linear; loc: Loc }
     /** A record built from spreads and field operations, applied left to right. */
     | { type: 'update'; items: RecordItem[]; loc: Loc }
-    | { type: 'constructor'; name: string; args: Linear[]; loc: Loc }
+    /**
+     * `rebuilds` is set by `normalizeBorrowed`, which puts a borrowed match's value back
+     * together: the pattern whose constructor this one restores.
+     */
+    | { type: 'constructor'; name: string; args: Linear[]; rebuilds?: Pat; loc: Loc }
     | { type: 'case'; value: Term; cases: { pat: Pat; body: Linear; mut?: boolean }[]; loc: Loc };
 
 export type RecordOp = 'extend' | 'update' | 'remove' | 'replace';

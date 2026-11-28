@@ -205,4 +205,100 @@ fn advance(l) {
 (start(), advance(advance(start())))`,
         expected: [variant('Red'), variant('Amber')],
     },
+    {
+        name: 'a borrowed match updates a payload in place',
+        source: `fn bump(~s) {
+    match ~s {
+        Count(n) -> {
+            n := dup(~n) + 1
+            ()
+        }
+        _ -> ()
+    }
+}
+fn start(c) {
+    match c {
+        true -> Count(1)
+        false -> Other("s")
+    }
+}
+{
+    let x = start(true)
+    let y = start(false)
+    bump(~x)
+    bump(~x)
+    bump(~y)
+    (x, y)
+}`,
+        expected: [variant('Count', 3), variant('Other', 's')],
+    },
+    {
+        name: 'a nested borrowed match, with a string payload',
+        source: `{
+    let x = Keep(User("a", 1))
+    match ~x {
+        Keep(User(name, age)) -> {
+            name := "b"
+            age := dup(~age) + 1
+            ()
+        }
+    }
+    x
+}`,
+        expected: variant('Keep', variant('User', 'b', 2)),
+    },
+    {
+        name: 'destructuring a borrowed single case, in a binding and a parameter',
+        source: `fn double(~(Boxed(n))) {
+    n := dup(~n) * 2
+    ()
+}
+{
+    let x = Boxed(2)
+    double(~x)
+    {
+        let Boxed(m) = ~x
+        m := dup(~m) + 1
+        ()
+    }
+    x
+}`,
+        expected: variant('Boxed', 5),
+    },
+    {
+        name: 'a lens-valued search into a list',
+        source: `fn find(needle, ~l) ~{
+    match ~l {
+        [x, ...rest] -> {
+            match (dup(~x) == dup(~needle)) {
+                true -> {
+                    Found(x)
+                }
+                false -> {
+                    find(needle, ~rest)
+                }
+            }
+        }
+        [] -> {
+            Missing
+        }
+    }
+}
+fn set(needle, value, ~l) {
+    match ~find(needle, ~l) {
+        Found(y) -> {
+            y := value
+            true
+        }
+        Missing -> false
+    }
+}
+{
+    let x = [1, 2, 3]
+    let a = set(2, 20, ~x)
+    let b = set(9, 90, ~x)
+    (a, b, x)
+}`,
+        expected: [true, false, [1, 20, 3]],
+    },
 ];

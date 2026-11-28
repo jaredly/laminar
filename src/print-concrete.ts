@@ -425,6 +425,7 @@ export function lconcrete(program: ConcreteProgram, options: ConcretePrintOption
                     throw new Error('Constructor lenses have no concrete form yet');
                 case 'record':
                     throw new Error('Specialization erases record updates');
+                case 'lens-variant':
                 case 'variant':
                     throw new Error('Specialization erases structural unions');
                 case 'need':

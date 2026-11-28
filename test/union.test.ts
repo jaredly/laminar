@@ -193,12 +193,6 @@ describe('unions: ownership', () => {
             ),
         ).toContain('Droppable');
     });
-    it('does not yet borrow or build lenses', () => {
-        expect(code('fn f(~x) {\n    match ~x {\n        A(n) -> n := 1\n    }\n}')).toBe(
-            'unsupported-union-borrow',
-        );
-        expect(code('fn f(~x) ~{\n    A(x)\n}')).toBe('unsupported-union-lens');
-    });
 });
 
 describe('unions: reference evaluator', () => {
@@ -276,7 +270,10 @@ describe('unions: signatures', () => {
     it('keeps what a declared row must lack', () => {
         expect(signature('([...a]) => [...a]', identity)).toBe('([...a]) => [...a]');
         expect(
-            signature('([...a]) => [...a]', 'fn f(x) {\n    match x {\n        other -> other\n    }\n}'),
+            signature(
+                '([...a]) => [...a]',
+                'fn f(x) {\n    match x {\n        other -> other\n    }\n}',
+            ),
         ).toBe('([...a]) => [...a]');
     });
     it('holds the body to a rigid remainder', () => {
@@ -339,5 +336,126 @@ describe('unions: signatures', () => {
         expect(code('type S = [A, B]\ntype T {\n    A\n}')).toBe('constructor-declared-after-use');
         expect(code('type T {\n    A([B])\n    B\n}')).toBe('constructor-declared-after-use');
         expect(code('type S = [A, A]')).toBe('duplicate-case');
+    });
+});
+
+describe('unions: borrowed matches', () => {
+    const bump = `fn bump(~s) {
+    match ~s {
+        Count(n) -> {
+            n := dup(~n) + 1
+            ()
+        }
+        _ -> ()
+    }
+}`;
+    it('keeps the type of what it borrows, the unknown cases included', () => {
+        expect(typeOf(bump)).toBe('(~[Count(Number), ...a]) => ()');
+        expect(
+            typeOf(`${bump}
+{
+    let x = match true {
+        true -> Count(1)
+        false -> Other("s")
+    }
+    bump(~x)
+    match x {
+        Count(n) -> n
+        Other(_) -> 0
+    }
+}`),
+        ).toBe('Number');
+    });
+    it('closes a borrowed match without a catch-all', () => {
+        expect(
+            typeOf(`fn reset(~s) {
+    match ~s {
+        A(n) -> {
+            n := 0
+            ()
+        }
+        B -> ()
+    }
+}`),
+        ).toBe('(~[A(Number), B]) => ()');
+    });
+    it('does not change what a case holds', () => {
+        const error = failure(`fn f(~s) {
+    match ~s {
+        A(n) -> {
+            n := dup(~n) == 0
+            ()
+        }
+        _ -> ()
+    }
+}`);
+        expect(error.code).toBe('union-borrow-retype');
+        expect(error.message).toContain('changes A');
+    });
+    it('requires a moved payload to be put back', () => {
+        expect(
+            code(`fn f(~s) {
+    match ~s {
+        A(n) -> n
+        _ -> 0
+    }
+}`),
+        ).toBe('unrestored-lens');
+    });
+});
+
+describe('unions: constructor lenses', () => {
+    const find = `fn find(needle, ~l) ~{
+    match ~l {
+        [x, ...rest] -> {
+            match (dup(~x) == dup(~needle)) {
+                true -> {
+                    Found(x)
+                }
+                false -> {
+                    find(needle, ~rest)
+                }
+            }
+        }
+        [] -> {
+            Missing
+        }
+    }
+}`;
+    it('shares the other cases between what is read and what is written', () => {
+        expect(typeOf('fn pick(~a) ~{\n    Picked(a)\n}')).toBe(
+            '(a/b) => [Picked(a), ...c]/=[Picked(b), ...c]',
+        );
+    });
+    it('joins the cases of its branches', () => {
+        expect(typeOf(find)).toBe(
+            '(a, ~List(a)) => =[Found(a), Missing, ...b] where Comparable(a), Copyable(a)',
+        );
+    });
+    it('is not replaceable, even with one case', () => {
+        const wrap = 'fn wrap(~a) ~{\n    Wrapped(a)\n}\n';
+        expect(
+            code(`${wrap}{
+    let x = 1
+    wrap(~x) := Wrapped(2)
+    x
+}`),
+        ).toBe('not-replaceable');
+    });
+    it('writes through a field it matches', () => {
+        expect(
+            typeOf(`${find}
+{
+    let x = [1, 2, 3]
+    match ~find(2, ~x) {
+        Found(y) -> {
+            y := 20
+            ()
+        }
+        Missing -> ()
+    }
+    x
+}`),
+        ).toBe('List(Number)');
     });
 });

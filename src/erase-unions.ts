@@ -165,6 +165,15 @@ export class UnionEraser {
                     instance: this.instance(i.out.type.value, i.name, i.origin),
                 };
             }
+            if (i.op === 'lens-variant') {
+                if (i.out.type.tag !== 'flow') return fail('A lens case produced data', i.origin);
+                return {
+                    ...i,
+                    op: 'lens-construct',
+                    instance: this.instance(i.out.type.read, i.name, i.origin),
+                    writeInstance: this.instance(i.out.type.write, i.name, i.origin),
+                };
+            }
             if (i.op === 'bind') return { ...i, pattern: pattern(i.pattern, i.origin) };
             if (i.op === 'scope' || i.op === 'inject') return { ...i, body: block(i.body) };
             if (i.op === 'aslens')

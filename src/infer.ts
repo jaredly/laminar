@@ -205,8 +205,6 @@ export class Inferencer {
     private deferred: (() => void)[] = [];
     /** The undeclared constructors this item uses. */
     readonly structuralNames = new Set<string>();
-    /** Checking a pattern of a borrowed match, whose value is rebuilt afterwards. */
-    private borrowedPattern = false;
     private globalParameters = new Map<string, { local: number; parameter: string }[]>();
     private constructors: Map<string, Scheme>;
     constructor(
@@ -1118,15 +1116,6 @@ export class Inferencer {
         return items;
     }
     private pattern(p: Pat, type: Ty, env: Env, source?: Binding, seen = new Set<string>()): void {
-        if (p.reconstructionOwner && !this.borrowedPattern) {
-            this.borrowedPattern = true;
-            try {
-                this.pattern(p, type, env, source, seen);
-            } finally {
-                this.borrowedPattern = false;
-            }
-            return;
-        }
         this.record(p, plain(type));
         switch (p.type) {
             case 'id': {
@@ -1216,12 +1205,7 @@ export class Inferencer {
                         'Constructor aliases require restoration checking',
                     );
                 const args = p.args.map(() => this.solver.fresh());
-                if (!this.constructorType(p.name, args, type, p.loc, p) && this.borrowedPattern)
-                    this.error(
-                        'unsupported-union-borrow',
-                        p.loc,
-                        `A borrowed match cannot destructure the undeclared constructor ${p.name} yet`,
-                    );
+                this.constructorType(p.name, args, type, p.loc, p);
                 p.args.forEach((v, i) => this.pattern(v, args[i], env, undefined, seen));
                 return;
             }
@@ -1238,6 +1222,33 @@ export class Inferencer {
         if (this.options.linearTypes)
             this.solver.require('Droppable', type, loc, ['linear-unconsumed', message]);
     }
+    /**
+     * Rebuild a case a borrowed match took apart. The value goes back with the type it had,
+     * the other cases of an open union included, so what the case holds keeps its types.
+     */
+    private restoreCase(name: string, args: Ty[], type: Ty, loc: number): Ty {
+        const matched = this.solver.prune(type);
+        const row = matched.tag === 'union' && this.solver.prune(matched.row);
+        const payload =
+            row && row.tag === 'record'
+                ? this.solver.prune(row.fields.find((f) => f.name === name)!.type)
+                : undefined;
+        if (payload?.tag !== 'tuple') throw new Error(`Rebuilt case ${name} was never matched`);
+        args.forEach((a, i) => {
+            try {
+                this.solver.unify(payload.items[i]!, a, loc);
+            } catch (e) {
+                if (e instanceof TypeDiagnostic && e.code === 'type-mismatch')
+                    this.error(
+                        'union-borrow-retype',
+                        loc,
+                        `A borrowed match cannot change the types a case of a structural union holds, and this changes ${name}: ${e.message}`,
+                    );
+                throw e;
+            }
+        });
+        return type;
+    }
     /** Returns whether `name` is declared; an undeclared one makes `result` a structural union. */
     private constructorType(
         name: string,
@@ -1245,6 +1256,8 @@ export class Inferencer {
         result: Ty,
         loc: number,
         node: object,
+        /** The other cases of a structural union, if some other type must share them. */
+        rest: Ty = this.solver.fresh(),
     ): boolean {
         const scheme = this.constructors.get(name);
         if (!scheme) {
@@ -1254,7 +1267,7 @@ export class Inferencer {
             this.structuralNames.add(name);
             this.solver.unify(
                 result,
-                this.solver.cases([{ name, args }], this.solver.fresh(), loc),
+                this.solver.cases([{ name, args }], rest, loc),
                 loc,
             );
             return false;
@@ -1476,7 +1489,10 @@ export class Inferencer {
             }
             case 'constructor': {
                 const args = n.args.map((v) => this.linear(v, env)),
-                    result = this.solver.fresh();
+                    matched = n.rebuilds && this.types.get(n.rebuilds);
+                if (matched?.tag === 'plain' && !this.constructors.has(n.name))
+                    return this.restoreCase(n.name, args, matched.value, n.loc);
+                const result = this.solver.fresh();
                 this.constructorType(n.name, args, result, n.loc, n);
                 return result;
             }
@@ -2571,33 +2587,11 @@ export class Inferencer {
                     this.requireReplaceable(v, n.args[i].loc, 'nest it in a constructor'),
                 );
                 // The read side is the constructor applied to the fields' read types. The
-                // write side is a second, independent instance applied to their write types.
-                const read = this.solver.fresh();
-                const declared = this.constructorType(
-                    n.name,
-                    views.map((v) => v.read),
-                    read,
-                    n.loc,
-                    n,
-                );
-                if (!declared)
-                    this.error(
-                        'unsupported-union-lens',
-                        n.loc,
-                        `A constructor of lenses needs a declared constructor for now, and ${n.name} is not one`,
-                    );
-                const scheme = this.constructors.get(n.name)!;
-                const writeFields = views.map(() => this.solver.fresh()),
-                    write = this.solver.fresh();
-                // Recorded as a second instantiation of the same node: the write instance.
-                this.solver.unify(
-                    this.instantiate(n.name, scheme, n, true),
-                    fn(
-                        writeFields.map((a) => plain(a, this.solver.freshMode())),
-                        plain(write),
-                    ),
-                    n.loc,
-                );
+                // write side applies it to their write types.
+                const writeFields = views.map(() => this.solver.fresh());
+                const { read, write } = this.constructors.has(n.name)
+                    ? this.declaredLensType(n, views, writeFields)
+                    : this.unionLensType(n, views, writeFields);
                 const targets = views.flatMap((v) => v.targets);
                 this.disjoint(targets, n.loc);
                 return {
@@ -2607,16 +2601,58 @@ export class Inferencer {
                     },
                     targets,
                     provenance: views.flatMap((v) => v.provenance ?? v.targets),
+                    // The cases of a structural union are not all known here, so it is
+                    // treated as having more than one.
                     replaceable: this.constructorCount(n.name) === 1 ? REPLACEABLE : FIXED,
                     put: (t) => {
                         this.solver.unify(t, write, n.loc);
-                        views.forEach((v, i) => v.put(writeFields[i]));
+                        views.forEach((v, i) => v.put(writeFields[i]!));
                     },
                 };
             }
             case 'aslens':
                 return this.aslens(n, env);
         }
+    }
+    private declaredLensType(
+        n: Lens & { type: 'constructor' },
+        views: View[],
+        writeFields: Ty[],
+    ): { read: Ty; write: Ty } {
+        const read = this.solver.fresh(),
+            write = this.solver.fresh();
+        this.constructorType(
+            n.name,
+            views.map((v) => v.read),
+            read,
+            n.loc,
+            n,
+        );
+        // Recorded as a second instantiation of the same node: the write instance, which is
+        // independent of the read one.
+        this.solver.unify(
+            this.instantiate(n.name, this.constructors.get(n.name)!, n, true),
+            fn(
+                writeFields.map((a) => plain(a, this.solver.freshMode())),
+                plain(write),
+            ),
+            n.loc,
+        );
+        return { read, write };
+    }
+    /** What is written may differ in what the case holds, but not in the other cases. */
+    private unionLensType(
+        n: Lens & { type: 'constructor' },
+        views: View[],
+        writeFields: Ty[],
+    ): { read: Ty; write: Ty } {
+        const rest = this.solver.fresh();
+        const side = (args: Ty[]) => {
+            const result = this.solver.fresh();
+            this.constructorType(n.name, args, result, n.loc, n, rest);
+            return result;
+        };
+        return { read: side(views.map((v) => v.read)), write: side(writeFields) };
     }
     /** Operations on the whole value of a lens (`:=`, aliasing, nesting) need it replaceable. */
     private requireReplaceable(view: View, loc: number, what: string): void {
@@ -2637,6 +2673,7 @@ export class Inferencer {
     }
     /** How many constructors the data type of `name` has (1 means no tag to change). */
     private constructorCount(name: string): number {
+        if (!this.constructors.has(name)) return Infinity;
         const resultName = (s: Scheme): string | undefined => {
             const body = this.solver.resolve(s.body);
             if (body.tag !== 'fn' || body.result.tag !== 'plain') return undefined;

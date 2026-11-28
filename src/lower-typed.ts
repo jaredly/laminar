@@ -604,6 +604,12 @@ export function lowerTypedUnit(e: Elaboration): IRUnit {
             case 'tuple':
                 return emit(b, n, { op: 'lens-tuple', items: n.items.map((v) => lens(v, b).id) });
             case 'constructor': {
+                if (!declared(n))
+                    return emit(b, n, {
+                        op: 'lens-variant',
+                        name: n.name,
+                        items: n.args.map((v) => lens(v, b).id),
+                    });
                 const [read, write] = e.instantiations.filter((i) => i.node === id(n));
                 if (!read || !write) return fail('Missing constructor lens instantiations', n);
                 const generic = (i: typeof read): Instance => ({
