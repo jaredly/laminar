@@ -25,6 +25,7 @@
     "@types/prompt-sync": "^4.2.3",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
+    "codejar": "^5.0.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "react-simple-code-editor": "^0.14.1",

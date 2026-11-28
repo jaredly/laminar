@@ -5,6 +5,11 @@ We need to organize our docs/ folder. Move everything that has been completed to
 
 ---
 
+TOP LEVEL CONSTS pls. Also not just consts. Might as well support DI-free execution.
+yeah, top level `let`s.
+
+---
+
 Ok my good people,
 let's do exception handling now.
 we're going to go with 'checked exceptions', with return-value wrapping under the hood.
