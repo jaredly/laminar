@@ -57,6 +57,12 @@ export type IRPattern = {
     | { kind: 'constructor'; name: string; items: IRPattern[]; instance: Instance }
     /** A case of a structural union. Specialization turns it into a constructor pattern. */
     | { kind: 'variant'; name: string; items: IRPattern[] }
+    /**
+     * A case arm that binds, at a narrower structural union, what earlier arms leave: its type
+     * is the whole union, `inner`'s the one without the cases in `excluded`. Specialization
+     * turns it into a conversion.
+     */
+    | { kind: 'others'; excluded: string[]; inner: IRPattern }
 );
 /** The patterns nested directly in a record pattern. */
 export const subpatterns = (p: IRPattern & { kind: 'record' }): IRPattern[] => [

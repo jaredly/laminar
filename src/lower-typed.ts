@@ -104,6 +104,10 @@ export function defaultIRImports(): IRScheme[] {
     ];
 }
 
+/** The cases a structural union lists. */
+const caseNames = (type: SemanticType): string[] =>
+    type.tag === 'union' && type.row.tag === 'record' ? type.row.fields.map((f) => f.name) : [];
+
 /** Source typing has finished. This pass only consumes retained, verified elaboration. */
 export function lowerTypedUnit(e: Elaboration): IRUnit {
     verifyElaboration(e);
@@ -191,6 +195,16 @@ export function lowerTypedUnit(e: Elaboration): IRUnit {
         if (p.type === 'lens') return pattern(p.inner);
         const t = plainType(p);
         switch (p.type) {
+            case 'others': {
+                const inner = pattern(p.inner);
+                const kept = new Set(caseNames(inner.type));
+                return {
+                    kind: 'others',
+                    type: t,
+                    excluded: caseNames(t).filter((name) => !kept.has(name)),
+                    inner,
+                };
+            }
             case 'id':
                 return { kind: 'bind', type: t, slot: ref(declaration(p)) };
             case 'drop':
@@ -225,7 +239,9 @@ export function lowerTypedUnit(e: Elaboration): IRUnit {
     const slots = (p: IRPattern): SlotRef[] =>
         p.kind === 'bind'
             ? [p.slot]
-            : p.kind === 'tuple' || p.kind === 'constructor' || p.kind === 'variant'
+            : p.kind === 'others'
+              ? slots(p.inner)
+              : p.kind === 'tuple' || p.kind === 'constructor' || p.kind === 'variant'
               ? p.items.flatMap(slots)
               : p.kind === 'record'
                 ? subpatterns(p).flatMap(slots)

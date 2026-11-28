@@ -1939,13 +1939,21 @@ grammar.add('FnArg', [
 grammar.add('LinearCase', [
     // LinearCase:1
     option(
+        list(' ', list('', lit('...'), b('rest', 'Pat')), lit('->'), rest('body', 'Linear', false)),
+        ({ rest, body, node }: { rest: Pat; body: Linear; node: Node }): LinearCase => ({
+            pat: { type: 'others', inner: rest, loc: node.loc } as Pat,
+            body,
+        }),
+    ),
+    // LinearCase:2
+    option(
         list(' ', b('pat', 'Pat'), lit('->'), rest('body', 'Linear', false)),
         ({ pat, body, node }: { pat: Pat; body: Linear; node: Node }): LinearCase => ({
             pat,
             body,
         }),
     ),
-    // LinearCase:2
+    // LinearCase:3
     option(
         list(' ', lit('mut'), b('pat', 'Pat'), lit('->'), rest('body', 'Linear', false)),
         ({ pat, body, node }: { pat: Pat; body: Linear; node: Node }): LinearCase => ({
@@ -1959,10 +1967,18 @@ grammar.add('LinearCase', [
 grammar.add('LensCase', [
     // LensCase:1
     option(
+        list(' ', list('', lit('...'), b('rest', 'Pat')), lit('->'), rest('body', 'Lens', false)),
+        ({ rest, body, node }: { rest: Pat; body: Lens; node: Node }): LensCase => ({
+            pat: { type: 'others', inner: rest, loc: node.loc } as Pat,
+            body,
+        }),
+    ),
+    // LensCase:2
+    option(
         list(' ', b('pat', 'Pat'), lit('->'), rest('body', 'Lens', false)),
         ({ pat, body, node }: { pat: Pat; body: Lens; node: Node }): LensCase => ({ pat, body }),
     ),
-    // LensCase:2
+    // LensCase:3
     option(
         list(' ', lit('mut'), b('pat', 'Pat'), lit('->'), rest('body', 'Lens', false)),
         ({ pat, body, node }: { pat: Pat; body: Lens; node: Node }): LensCase => ({

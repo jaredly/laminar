@@ -168,7 +168,7 @@ describe('unions: matching', () => {
             'type-mismatch',
         );
     });
-    it('passes unmatched values on with their full type, for now', () => {
+    it('passes a value on at its full type through a named catch-all', () => {
         expect(
             typeOf(`fn f(x) {
     match x {
@@ -457,5 +457,98 @@ describe('unions: constructor lenses', () => {
     x
 }`),
         ).toBe('List(Number)');
+    });
+});
+
+describe('unions: narrowing', () => {
+    const areaOr = `fn areaOr(s, other) {
+    match s {
+        Circle(r) -> 3 * r
+        ...rest -> other(rest)
+    }
+}`;
+    const upgrade = `fn upgrade(x) {
+    match x {
+        Old(v) -> New(v)
+        ...others -> others
+    }
+}`;
+    it('binds the cases the earlier arms leave', () => {
+        expect(typeOf(areaOr)).toBe('([Circle(Number), ...a], ([...a]) ={b}> Number) ={b}> Number');
+    });
+    it('lets a rewrite say which case is gone', () => {
+        expect(typeOf(upgrade)).toBe('([New(a), Old(a), ...b]) => [New(a), ...b]');
+    });
+    it('leaves a plain name at the full type, so a case can be updated', () => {
+        expect(
+            typeOf(`fn tick(c) {
+    match c {
+        Count(n) -> Count(n + 1)
+        other -> other
+    }
+}`),
+        ).toBe('([Count(Number), ...a]) => [Count(Number), ...a]');
+        expect(
+            code(`fn tick(c) {
+    match c {
+        Count(n) -> Count(n + 1)
+        ...other -> other
+    }
+}`),
+        ).toBe('row-lacks');
+    });
+    it('keeps a case an earlier arm only takes sometimes', () => {
+        // `A(1)` can leave another `A`; `B` cannot leave a `B`.
+        expect(
+            typeOf(`fn f(x) {
+    match x {
+        A(1) -> A(2)
+        B -> A(3)
+        ...r -> r
+    }
+}`),
+        ).toBe('([A(Number), B, ...a]) => [A(Number), ...a]');
+    });
+    it('hands the rest to a match that need not handle what is gone', () => {
+        const source = `fn one(x) {
+    match x {
+        A -> 1
+        ...r -> two(r)
+    }
+}`;
+        const two = 'fn two(x) {\n    match x {\n        B -> 2\n        C -> 3\n    }\n}\n';
+        expect(typeOf(two + source)).toBe('([A, B, C]) => Number');
+    });
+    it('can leave nothing over', () => {
+        expect(
+            typeOf(`fn none(x) {
+    match x {
+        ...r -> 0
+    }
+}
+fn f(x) {
+    match x {
+        A -> 1
+        ...r -> none(r)
+    }
+}
+f(A)`),
+        ).toBe('Number');
+    });
+    it('is only the last arm of a match on a structural union', () => {
+        expect(code('fn f(x) {\n    match x {\n        ...r -> 1\n        A -> 2\n    }\n}')).toBe(
+            'invalid-rest',
+        );
+        expect(
+            code(
+                'type T {\n    P\n    Q\n}\nfn f(x) {\n    match x {\n        P -> 1\n        ...r -> 2\n    }\n}',
+            ),
+        ).toBe('invalid-rest');
+        expect(code('fn f(x) {\n    match x {\n        1 -> 1\n        ...r -> 2\n    }\n}')).toBe(
+            'invalid-rest',
+        );
+        expect(
+            code('fn f(~x) {\n    match ~x {\n        A -> ()\n        ...r -> ()\n    }\n}'),
+        ).toBe('unsupported-lens-rest');
     });
 });

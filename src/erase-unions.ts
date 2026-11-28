@@ -10,6 +10,7 @@
 import type { SemanticType } from './elaborated.ts';
 import { BackendDiagnostic } from './backend/target.ts';
 import type {
+    Cleanup,
     Instance,
     Instruction,
     IRBlock,
@@ -17,6 +18,7 @@ import type {
     IRScheme,
     IRUnit,
     TypedProgram,
+    ValueId,
 } from './typed-ir.ts';
 
 type Shape = { name: string; cases: { label: string; arity: number }[] };
@@ -63,6 +65,7 @@ function constructorsOf(shape: Shape): IRScheme[] {
 
 export class UnionEraser {
     private readonly shapes = new Map<string, Shape>();
+    private next = 0;
 
     /** Every union within `value`, a type or something holding types, as a nominal one. */
     types<T>(value: T): T {
@@ -123,6 +126,99 @@ export class UnionEraser {
     }
 
     /**
+     * A `...rest` arm over a union with fewer cases than the value it takes. Their tags
+     * differ, so the value is bound as it is and rebuilt, case by case, in the smaller union.
+     */
+    private narrowed(
+        whole: SemanticType,
+        inner: IRPattern,
+        body: IRBlock,
+        unit: IRUnit,
+        origin: string,
+    ): { pattern: IRPattern; body: IRBlock } {
+        const fresh = (kind: string) => `${unit.id}/union-${kind}${this.next++}`;
+        const output = (type: SemanticType) => ({
+            id: fresh('value'),
+            type: { tag: 'plain' as const, value: type },
+        });
+        const move = (into: Instruction[], place: string, type: SemanticType): ValueId => {
+            const out = output(type);
+            into.push({ op: 'move', slot: { place, path: [] }, origin, out });
+            return out.id;
+        };
+        const drop = (place: string): Cleanup => ({
+            kind: 'drop-place',
+            slot: { place, path: [] },
+        });
+        const held = fresh('held');
+        const prefix: Instruction[] = [];
+        const value = move(prefix, held, whole);
+        const converted = output(inner.type);
+        prefix.push({
+            op: 'case',
+            origin,
+            value,
+            out: converted,
+            cases: this.casesOf(inner.type, origin).map((label) => {
+                // A case holds the same types in both unions.
+                const taken = this.instance(whole, label, origin),
+                    made = this.instance(inner.type, label, origin);
+                const items = (made.type as SemanticType & { tag: 'fn' }).args.map((a) => ({
+                    type: (a as { value: SemanticType }).value,
+                    place: fresh('item'),
+                }));
+                const instructions: Instruction[] = [];
+                const values = items.map((item) => move(instructions, item.place, item.type));
+                const out = output(inner.type);
+                instructions.push({
+                    op: 'construct',
+                    name: label,
+                    items: values,
+                    instance: made,
+                    origin,
+                    out,
+                });
+                return {
+                    pattern: {
+                        kind: 'constructor',
+                        type: whole,
+                        name: label,
+                        instance: taken,
+                        items: items.map(
+                            (item): IRPattern => ({
+                                kind: 'bind',
+                                type: item.type,
+                                slot: { place: item.place, path: [] },
+                            }),
+                        ),
+                    },
+                    body: {
+                        origin,
+                        instructions,
+                        result: out.id,
+                        cleanup: items.map((item) => drop(item.place)),
+                    },
+                };
+            }),
+        });
+        prefix.push({ op: 'bind', origin, value: converted.id, pattern: inner });
+        return {
+            pattern: { kind: 'bind', type: whole, slot: { place: held, path: [] } },
+            body: {
+                ...body,
+                instructions: [...prefix, ...body.instructions],
+                cleanup: [drop(held), ...body.cleanup],
+            },
+        };
+    }
+    private casesOf(type: SemanticType, origin: string): string[] {
+        const shape =
+            (type.tag === 'con' ? this.shapes.get(type.name) : undefined) ??
+            fail('Expected a union', origin);
+        return shape.cases.map((c) => c.label);
+    }
+
+    /**
      * `program` holds no row variables. The result includes the imports of every union erased,
      * here or earlier.
      */
@@ -156,7 +252,22 @@ export class UnionEraser {
                     return p;
             }
         };
-        const instruction = (i: Instruction): Instruction => {
+        const arms = (
+            i: Instruction & { op: 'case' },
+            unit: IRUnit,
+        ): (Instruction & { op: 'case' })['cases'] =>
+            i.cases.flatMap((arm) => {
+                const p = arm.pattern;
+                const body = block(arm.body, unit);
+                if (p.kind !== 'others')
+                    return [{ ...arm, pattern: pattern(p, i.origin), body }];
+                const inner = pattern(p.inner, i.origin);
+                if (!p.excluded.length) return [{ ...arm, pattern: inner, body }];
+                // Nothing is left over, so no value reaches the arm.
+                if (inner.type.tag === 'tuple') return [];
+                return [{ ...arm, ...this.narrowed(p.type, inner, body, unit, i.origin) }];
+            });
+        const instruction = (i: Instruction, unit: IRUnit): Instruction => {
             if (i.op === 'variant') {
                 if (i.out.type.tag !== 'plain') return fail('A case produced a lens', i.origin);
                 return {
@@ -175,40 +286,32 @@ export class UnionEraser {
                 };
             }
             if (i.op === 'bind') return { ...i, pattern: pattern(i.pattern, i.origin) };
-            if (i.op === 'scope' || i.op === 'inject') return { ...i, body: block(i.body) };
+            if (i.op === 'scope' || i.op === 'inject') return { ...i, body: block(i.body, unit) };
             if (i.op === 'aslens')
                 return {
                     ...i,
-                    cleanup: block(i.cleanup),
+                    cleanup: block(i.cleanup, unit),
                     ...(i.reconstruction
                         ? { reconstruction: pattern(i.reconstruction, i.origin) }
                         : {}),
                 };
-            if (i.op === 'case')
-                return {
-                    ...i,
-                    cases: i.cases.map((arm) => ({
-                        ...arm,
-                        pattern: pattern(arm.pattern, i.origin),
-                        body: block(arm.body),
-                    })),
-                };
+            if (i.op === 'case') return { ...i, cases: arms(i, unit) };
             return i;
         };
-        const block = (b: IRBlock): IRBlock => ({
+        const block = (b: IRBlock, unit: IRUnit): IRBlock => ({
             ...b,
-            instructions: b.instructions.map(instruction),
+            instructions: b.instructions.map((i) => instruction(i, unit)),
         });
         const unit = (u: IRUnit): IRUnit => ({
             ...u,
-            entry: block(u.entry),
+            entry: block(u.entry, u),
             functions: u.functions.map((f) => ({
                 ...f,
                 parameters: f.parameters.map((p) => ({
                     ...p,
                     pattern: pattern(p.pattern, f.origin),
                 })),
-                body: block(f.body),
+                body: block(f.body, u),
             })),
         });
         const units = typed.units.map(unit);

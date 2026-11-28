@@ -33,6 +33,7 @@ const ids = (pat: Pat): Id[] => {
         case 'record':
             return pat.fields.flatMap((f) => ids(f.pat)).concat(pat.rest ? ids(pat.rest) : []);
         case 'lens':
+        case 'others':
             return ids(pat.inner);
         default:
             return [];

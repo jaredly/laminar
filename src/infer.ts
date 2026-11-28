@@ -56,6 +56,12 @@ import {
     type RecordTy,
 } from './types.ts';
 
+/** Whether a pattern takes every value of its type. */
+const irrefutable = (p: Pat): boolean =>
+    p.type === 'id' ||
+    p.type === 'drop' ||
+    (p.type === 'tuple' && p.items.every(irrefutable)) ||
+    (p.type === 'record' && p.fields.every((f) => irrefutable(f.pat)));
 /** Whether a written type lists needs anywhere. */
 const statesNeeds = (type: unknown): boolean =>
     !!type &&
@@ -1209,6 +1215,8 @@ export class Inferencer {
                 p.args.forEach((v, i) => this.pattern(v, args[i], env, undefined, seen));
                 return;
             }
+            case 'others':
+                this.error('invalid-rest', p.loc, '`...rest` is only a whole match arm');
             case 'lens':
                 this.error(
                     'invalid-lens-pattern',
@@ -1298,7 +1306,9 @@ export class Inferencer {
      */
     private closeMatch(patterns: (Pat | undefined)[], loc: number, caught = false): void {
         const at = patterns.map((p) => (p?.type === 'lens' ? p.inner : p));
-        const open = caught || at.some((p) => !p || p.type === 'id' || p.type === 'drop');
+        const open =
+            caught ||
+            at.some((p) => !p || p.type === 'id' || p.type === 'drop' || p.type === 'others');
         const constructors = at.flatMap((p) => (p?.type === 'constructor' ? [p] : []));
         if (constructors.length) {
             const type = this.types.get(constructors[0]!);
@@ -1336,6 +1346,51 @@ export class Inferencer {
                 loc,
                 open,
             );
+    }
+    /** The pattern of arm `at` of a match on a value of type `scrutinee`. */
+    private armPattern(arms: { pat: Pat }[], at: number, scrutinee: Ty, env: Env): void {
+        const pat = arms[at]!.pat;
+        if (pat.type !== 'others') return this.pattern(pat, scrutinee, env);
+        if (at !== arms.length - 1)
+            this.error('invalid-rest', pat.loc, 'A `...rest` arm must be the last one');
+        if (pat.inner.type !== 'id' && pat.inner.type !== 'drop')
+            this.error('invalid-rest', pat.loc, '`...` takes a name or `_`');
+        this.record(pat, plain(scrutinee));
+        // A case is handled if an arm takes it whatever it holds.
+        const handled = new Set(
+            arms
+                .slice(0, at)
+                .flatMap((arm) =>
+                    arm.pat.type === 'constructor' && arm.pat.args.every(irrefutable)
+                        ? [arm.pat.name]
+                        : [],
+                ),
+        );
+        this.pattern(pat.inner, this.otherCases(scrutinee, handled, pat.loc), env);
+    }
+    /** The structural union `type` without the cases in `handled`, which it is known to list. */
+    private otherCases(type: Ty, handled: Set<string>, loc: number): Ty {
+        let t = this.solver.prune(type);
+        if (t.tag === 'meta') {
+            this.solver.unify(t, this.solver.cases([], this.solver.fresh(), loc), loc);
+            t = this.solver.prune(type);
+        }
+        if (t.tag !== 'union')
+            return this.error(
+                'invalid-rest',
+                loc,
+                `Only a structural union has other cases to bind with \`...\`, and this is ${printType(this.solver.resolve(t), undefined, this.options.linearTypes)}`,
+            );
+        const row = this.solver.prune(t.row);
+        if (row.tag !== 'record') return t;
+        return union(
+            this.solver.row(
+                row.fields.filter((f) => !handled.has(f.name)),
+                row.rest,
+                loc,
+                'union',
+            ),
+        );
     }
     /** Nothing handles another case of `type`, so it has no cases but those in `handled`. */
     private closeUnion(type: Ty & { tag: 'union' }, handled: Set<string>, loc: number): void {
@@ -3147,10 +3202,10 @@ export class Inferencer {
             output: [],
         };
         const replaceable = this.solver.fresh();
-        const arms = n.cases.map((arm) => {
+        const arms = n.cases.map((arm, at) => {
             restore(initial);
             const sub = new Map(env);
-            this.pattern(arm.pat, scrutinee, sub);
+            this.armPattern(n.cases, at, scrutinee, sub);
             const start = this.builder.transitions.length;
             const view = this.lens(arm.body, sub);
             this.solver.unify(read, view.read, arm.body.loc);
@@ -3263,7 +3318,7 @@ export class Inferencer {
                   callsOnce: OnceParameters;
               }[]
             | undefined;
-        for (const branch of n.cases) {
+        for (const [at, branch] of n.cases.entries()) {
             roots.forEach((r, i) => {
                 r.type = initial[i].type;
                 r.empty = [...initial[i].empty];
@@ -3272,7 +3327,7 @@ export class Inferencer {
                 r.callsOnce = initial[i].callsOnce;
             });
             const sub = new Map(env);
-            this.pattern(branch.pat, scrutinee, sub);
+            this.armPattern(n.cases, at, scrutinee, sub);
             const firstTransition = this.builder.transitions.length;
             this.solver.unify(result, this.linear(branch.body, sub), branch.body.loc);
             // An arm is the scope of what its pattern binds.

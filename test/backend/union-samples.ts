@@ -301,4 +301,116 @@ fn set(needle, value, ~l) {
 }`,
         expected: [true, false, [1, 20, 3]],
     },
+    {
+        // `B` and `C` have other tags once `A` is gone.
+        name: 'the rest of a union, handed on in a smaller one',
+        source: `fn two(x) {
+    match x {
+        B(s) -> s
+        C(a, b) -> "\${a}\${b}"
+    }
+}
+fn one(x) {
+    match x {
+        A(n) -> "\${n}"
+        ...r -> two(r)
+    }
+}
+fn make(n) {
+    match n {
+        0 -> A(1)
+        1 -> B("b")
+        _ -> C(2, true)
+    }
+}
+(one(make(0)), one(make(1)), one(make(2)))`,
+        expected: ['1', 'b', '2true'],
+    },
+    {
+        name: 'rewriting one case and keeping the rest',
+        source: `fn upgrade(x) {
+    match x {
+        Old(v) -> New(v)
+        ...others -> others
+    }
+}
+fn make(n) {
+    match n {
+        0 -> Old("a")
+        1 -> New("b")
+        _ -> Same(1)
+    }
+}
+(upgrade(make(0)), upgrade(make(1)), upgrade(make(2)))`,
+        expected: [variant('New', 'a'), variant('New', 'b'), variant('Same', 1)],
+    },
+    {
+        name: 'a rest that no value reaches, with a closure in it',
+        source: `fn apply(f, n) {
+    f(n)
+}
+fn none(x) {
+    match x {
+        ...r -> 0
+    }
+}
+fn f(x) {
+    match x {
+        A -> 1
+        ...r -> {
+            let g = fn (n) {
+                n + none(r)
+            }
+            apply(g, 2)
+        }
+    }
+}
+f(A)`,
+        expected: 1,
+    },
+    {
+        name: 'a rest of one case from a recursive payload',
+        source: `type Box(a) {
+    Box(a)
+}
+fn amount(x) {
+    match x {
+        Items(l) -> match l {
+            [] -> 0
+            [y, ..._] -> y
+        }
+        ...r -> match r {
+            Held(b) -> match b {
+                Box(n) -> n
+            }
+        }
+    }
+}
+(amount(Items([4])), amount(Held(Box(5))))`,
+        expected: [4, 5],
+    },
+    {
+        name: 'dual mode: the rest of a plain value',
+        source: `// laminar: dual
+fn name(x) {
+    match x {
+        Named(s) -> "\${s}"
+        _ -> "?"
+    }
+}
+fn show(x) {
+    match x {
+        Id(n) -> "\${n}"
+        ...r -> name(r)
+    }
+}
+fn make(b) {
+    match b {
+        true -> Id(1)
+        false -> Named("n")
+    }
+}
+(show(make(true)), show(make(false)))`,
+        expected: ['1', 'n'],
+    },
 ];

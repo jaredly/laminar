@@ -93,6 +93,7 @@ export function eraseRecordForms(program: TypedProgram): TypedProgram {
                     places: items.flatMap((i) => i.places),
                 };
             }
+            if (p.kind === 'others') return fail('Specialization erases `...rest` arms', origin);
             if (p.kind !== 'record') return { pattern: p, after: [], places: [] };
             const after: Instruction[] = [],
                 places: string[] = [],

@@ -417,6 +417,7 @@ export function* startTypedProgram(
         switch (p.kind) {
             case 'bind':
             case 'drop':
+            case 'others':
                 return true;
             case 'literal':
                 return (typeof p.value === 'object' ? decodeNumber(p.value) : p.value) === v;
@@ -458,6 +459,10 @@ export function* startTypedProgram(
         switch (p.kind) {
             case 'bind':
                 f.places.set(p.slot.place, cell(v));
+                return;
+            // A value is a label and what it holds, whatever type it has.
+            case 'others':
+                bind(f, p.inner, v);
                 return;
             case 'drop':
             case 'literal':

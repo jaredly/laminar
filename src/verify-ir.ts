@@ -4,7 +4,7 @@ import {
     linearUnions,
     type Predicate,
 } from './constraints.ts';
-import { semanticRecord, semanticNeeds, type SemanticFlow, type SemanticType, type Step } from './elaborated.ts';
+import { semanticRecord, semanticUnion, semanticNeeds, type SemanticFlow, type SemanticType, type Step } from './elaborated.ts';
 import { BackendDiagnostic } from './backend/target.ts';
 import {
     typeKey,
@@ -167,6 +167,33 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
             result.tag === 'con' &&
             i.definition === `constructor/${result.name}/${name}`
         );
+    };
+    /** Whether a pattern takes every value of its type. */
+    const irrefutable = (p: IRPattern): boolean =>
+        p.kind === 'bind' ||
+        p.kind === 'drop' ||
+        (p.kind === 'tuple' && p.items.every(irrefutable)) ||
+        (p.kind === 'record' && subpatterns(p).every(irrefutable));
+    /** A `...rest` arm leaves out only cases that the arms before it always take. */
+    const narrows = (p: IRPattern & { kind: 'others' }, earlier: IRPattern[]): void => {
+        if (p.type.tag !== 'union') return fail('`...rest` needs a structural union');
+        const row = p.type.row;
+        const fields = row.tag === 'record' ? row.fields : [];
+        for (const name of p.excluded)
+            if (
+                !fields.some((f) => f.name === name) ||
+                !earlier.some(
+                    (a) => a.kind === 'variant' && a.name === name && a.items.every(irrefutable),
+                )
+            )
+                fail(`\`...rest\` leaves out ${name}, which no earlier arm always takes`);
+        const narrowed = semanticUnion(
+            semanticRecord(
+                fields.filter((f) => !p.excluded.includes(f.name)),
+                row.tag === 'record' ? row.rest : row,
+            ),
+        );
+        if (typeKey(p.inner.type) !== typeKey(narrowed)) fail('`...rest` binds the wrong union');
     };
     /** The argument types of case `name` of the structural union `t`. */
     const unionCase = (t: SemanticType, name: string, arity: number): SemanticType[] => {
@@ -387,6 +414,7 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
             if (p.kind === 'tuple' || p.kind === 'constructor' || p.kind === 'variant')
                 p.items.forEach(indexPattern);
             if (p.kind === 'record') subpatterns(p).forEach(indexPattern);
+            if (p.kind === 'others') indexPattern(p.inner);
         };
         const backingPlaces = new Set<string>();
         const backingTransfers = new Set<Instruction>();
@@ -468,7 +496,9 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
                                   p.fields.map((f) => [f.name, patternKey(f.pattern)]),
                                   p.rest ? patternKey(p.rest) : null,
                               ]
-                            : null,
+                            : p.kind === 'others'
+                              ? [p.excluded, patternKey(p.inner)]
+                              : null,
             ]);
         indexBlock(u.entry);
         u.functions.forEach((f) => indexBlock(f.body));
@@ -1507,6 +1537,7 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
                             scopedLoans = new Set<string>();
                         const patternPlaces = (p: IRPattern): void => {
                             if (p.kind === 'bind') local.add(p.slot.place);
+                            else if (p.kind === 'others') patternPlaces(p.inner);
                             else if (
                                 p.kind === 'tuple' ||
                                 p.kind === 'constructor' ||
@@ -1631,7 +1662,14 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
                             )
                                 fail('Branch normalization must only discard places');
                             const branch = clone(s);
-                            pattern(branch, c.pattern, t);
+                            if (c.pattern.kind === 'others') {
+                                eq(c.pattern.type, t);
+                                const earlier = i.cases.slice(0, i.cases.indexOf(c));
+                                narrows(c.pattern, earlier.map((a) => a.pattern));
+                                if (earlier.length !== i.cases.length - 1)
+                                    fail('A `...rest` arm must be the last one');
+                                pattern(branch, c.pattern.inner, c.pattern.inner.type);
+                            } else pattern(branch, c.pattern, t);
                             const v = verifyBlock(c.body, branch);
                             feq(v.type, i.out.type);
                             cleanup(branch, c.setup ?? []);

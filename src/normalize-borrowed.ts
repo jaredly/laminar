@@ -121,6 +121,12 @@ export function normalizeBorrowed(source: Linear): Linear {
                 restore: copy(final),
             };
         }
+        if (p.type === 'others')
+            throw new TypeDiagnostic(
+                'unsupported-lens-rest',
+                p.loc,
+                'A borrowed match cannot bind `...rest`; use a plain name for the whole value',
+            );
         // Literal constraints select a branch, and their contents are preserved.
         if (p.type === 'lens')
             throw new TypeDiagnostic(

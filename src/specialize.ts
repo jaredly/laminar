@@ -64,7 +64,8 @@ function rewrite<T>(
         if (Array.isArray(value)) return value.map(visit);
         if (!value || typeof value !== 'object') return value;
         const object = value as Record<string, unknown>;
-        if (['variable', 'con', 'tuple', 'record', 'fn'].includes(String(object.tag)))
+        // A union goes whole, so that a row left unsolved becomes the union with no cases.
+        if (['variable', 'con', 'tuple', 'record', 'union', 'fn'].includes(String(object.tag)))
             return type(value as SemanticType);
         if (instance && 'definition' in object && 'arguments' in object && 'type' in object)
             return instance(value as Instance);

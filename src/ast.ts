@@ -24,6 +24,11 @@ export type Pat = (
     | { type: 'string'; text: string; loc: Loc }
     // | { type: 'list'; items: Pat[]; tail?: Pat; loc: Loc }
     | { type: 'lens'; inner: Pat; loc: Loc }
+    /**
+     * `...rest`, a whole match arm: any value no earlier arm takes, bound at a structural
+     * union without the cases those arms handle.
+     */
+    | { type: 'others'; inner: Pat; loc: Loc }
 ) & {
     /** Internal link from a selected owned pattern to its reconstruction target. */ reconstructionOwner?: Id;
 };
@@ -217,6 +222,7 @@ export const names = (pat: Pat): string[] => {
                 .flatMap((f) => names(f.pat))
                 .concat(pat.rest ? names(pat.rest) : []);
         case 'lens':
+        case 'others':
             return names(pat.inner);
     }
 };

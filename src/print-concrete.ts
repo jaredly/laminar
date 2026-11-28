@@ -279,6 +279,7 @@ export function lconcrete(program: ConcreteProgram, options: ConcretePrintOption
                     return call(p.name, p.items.map(pattern));
                 case 'record':
                     throw new Error('Specialization erases record patterns');
+                case 'others':
                 case 'variant':
                     throw new Error('Specialization erases structural unions');
             }

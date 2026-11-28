@@ -8,6 +8,7 @@ import { compileConcreteProgram } from '../src/lower-concrete.ts';
 import { typedProgram } from './backend/typed-program.ts';
 import { wasm32Emscripten } from '../src/backend/target.ts';
 import { deriveNominalLayoutDefinitions } from '../src/layout-definitions.ts';
+import { verifyTypedProgram } from '../src/verify-ir.ts';
 
 describe('structural unions: layouts', () => {
     const compile = (source: string) => {
@@ -33,6 +34,31 @@ describe('structural unions: layouts', () => {
             (d) => d.name === '$A.1',
         )!;
         expect(union.fields.every((f) => !f.indirect)).toBe(true);
+    });
+});
+
+describe('structural unions: the IR verifier', () => {
+    const source = `fn f(x) {
+    match x {
+        A(1) -> 1
+        B -> 2
+        ...r -> 3
+    }
+}
+f(B)`;
+    it('does not let `...rest` leave out a case that may still arrive', () => {
+        const p = structuredClone(typedProgram(source));
+        verifyTypedProgram(p);
+        const find = (value: unknown): { excluded: string[] } | undefined => {
+            if (!value || typeof value !== 'object') return undefined;
+            if ((value as { kind?: string }).kind === 'others')
+                return value as { excluded: string[] };
+            return Object.values(value).map(find).find(Boolean);
+        };
+        const arm = find(p)!;
+        expect(arm.excluded).toEqual(['B']);
+        arm.excluded.push('A');
+        expect(() => verifyTypedProgram(p)).toThrow('no earlier arm always takes');
     });
 });
 
