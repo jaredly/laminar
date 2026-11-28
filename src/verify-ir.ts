@@ -158,6 +158,16 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
         const type = t.items[step];
         return type && { type, at: step };
     };
+    /** The argument types of case `name` of the structural union `t`. */
+    const unionCase = (t: SemanticType, name: string, arity: number): SemanticType[] => {
+        if (t.tag !== 'union' || t.row.tag !== 'record')
+            return fail(`Expected a union with a case ${name}`);
+        const payload = t.row.fields.find((f) => f.name === name)?.type;
+        if (!payload) return fail(`The union has no case ${name}`);
+        if (payload.tag !== 'tuple' || payload.items.length !== arity)
+            return fail(`Case ${name} arity mismatch`);
+        return payload.items;
+    };
     const validType = (t: SemanticType): void => {
         if (!t || typeof t !== 'object') fail('Missing semantic type');
         switch (t.tag) {
@@ -364,7 +374,8 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
                 source(p.reconstructionId!);
                 reconstructionPatterns.set(p.reconstructionId!, p);
             }
-            if (p.kind === 'tuple' || p.kind === 'constructor') p.items.forEach(indexPattern);
+            if (p.kind === 'tuple' || p.kind === 'constructor' || p.kind === 'variant')
+                p.items.forEach(indexPattern);
             if (p.kind === 'record') subpatterns(p).forEach(indexPattern);
         };
         const backingPlaces = new Set<string>();
@@ -428,7 +439,9 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
                     ? slotKey(p.slot)
                     : p.kind === 'literal'
                       ? p.value
-                      : p.kind === 'constructor'
+                      : p.kind === 'variant'
+                        ? [p.name, p.items.map(patternKey)]
+                        : p.kind === 'constructor'
                         ? [
                               p.name,
                               p.items.map(patternKey),
@@ -1050,6 +1063,12 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
                     p.items.forEach((v, i) => pattern(s, v, valueType(sig.args[i])));
                     return;
                 }
+                case 'variant': {
+                    if (alias) fail('Constructor alias patterns are unsupported');
+                    const payload = unionCase(t, p.name, p.items.length);
+                    p.items.forEach((v, i) => pattern(s, v, payload[i]!));
+                    return;
+                }
                 default:
                     fail('Unknown pattern kind');
             }
@@ -1199,6 +1218,12 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
                                 rest,
                             ),
                         );
+                        break;
+                    }
+                    case 'variant': {
+                        const items = i.items.map((v) => plain(take(s, v)));
+                        const payload = unionCase(valueType(i.out.type), i.name, items.length);
+                        items.forEach((t, n) => eq(t, payload[n]!));
                         break;
                     }
                     case 'construct': {
@@ -1437,7 +1462,11 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
                             scopedLoans = new Set<string>();
                         const patternPlaces = (p: IRPattern): void => {
                             if (p.kind === 'bind') local.add(p.slot.place);
-                            else if (p.kind === 'tuple' || p.kind === 'constructor')
+                            else if (
+                                p.kind === 'tuple' ||
+                                p.kind === 'constructor' ||
+                                p.kind === 'variant'
+                            )
                                 p.items.forEach(patternPlaces);
                         };
                         const scan = (b: IRBlock): void => {

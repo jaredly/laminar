@@ -36,7 +36,7 @@ export class NameAllocator {
 export const patternSlots = (p: IRPattern): SlotRef[] =>
     p.kind === 'bind'
         ? [p.slot]
-        : p.kind === 'tuple' || p.kind === 'constructor'
+        : p.kind === 'tuple' || p.kind === 'constructor' || p.kind === 'variant'
           ? p.items.flatMap(patternSlots)
           : [];
 export const sourceBinding = (bindings: readonly BindingRecord[], slot: SlotRef) =>

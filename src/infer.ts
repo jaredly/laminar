@@ -138,6 +138,8 @@ export type InferOptions = {
     /** Linear types exist, so a closure may take an owned lens or become linear. */
     linearTypes?: boolean;
     plainBinders?: ReadonlySet<number>;
+    /** Constructors that earlier items used without declaring, which cannot be declared now. */
+    structural?: ReadonlySet<string>;
 };
 export type TypeEnvironment = ReadonlyMap<string, Scheme>;
 /** User-declared type names. Unions are nominal; aliases expand at each use. */
@@ -201,6 +203,10 @@ export class Inferencer {
      * that passed it has been checked, when a channel carries it further on.
      */
     private deferred: (() => void)[] = [];
+    /** The undeclared constructors this item uses. */
+    readonly structuralNames = new Set<string>();
+    /** Checking a pattern of a borrowed match, whose value is rebuilt afterwards. */
+    private borrowedPattern = false;
     private globalParameters = new Map<string, { local: number; parameter: string }[]>();
     private constructors: Map<string, Scheme>;
     constructor(
@@ -592,6 +598,12 @@ export class Inferencer {
                         'duplicate-constructor',
                         item.loc,
                         `Constructor ${constructor} already exists`,
+                    );
+                if (this.options.structural?.has(constructor))
+                    this.error(
+                        'constructor-declared-after-use',
+                        item.loc,
+                        `Constructor ${constructor} was already used without a declaration; declare ${name} before its first use`,
                     );
                 const types = (item.args ?? []).map((t) => this.valueAnnotation(t, params, true));
                 const args = types.map((t) => reads(t));
@@ -1039,6 +1051,15 @@ export class Inferencer {
         return items;
     }
     private pattern(p: Pat, type: Ty, env: Env, source?: Binding, seen = new Set<string>()): void {
+        if (p.reconstructionOwner && !this.borrowedPattern) {
+            this.borrowedPattern = true;
+            try {
+                this.pattern(p, type, env, source, seen);
+            } finally {
+                this.borrowedPattern = false;
+            }
+            return;
+        }
         this.record(p, plain(type));
         switch (p.type) {
             case 'id': {
@@ -1128,7 +1149,12 @@ export class Inferencer {
                         'Constructor aliases require restoration checking',
                     );
                 const args = p.args.map(() => this.solver.fresh());
-                this.constructorType(p.name, args, type, p.loc, p);
+                if (!this.constructorType(p.name, args, type, p.loc, p) && this.borrowedPattern)
+                    this.error(
+                        'unsupported-union-borrow',
+                        p.loc,
+                        `A borrowed match cannot destructure the undeclared constructor ${p.name} yet`,
+                    );
                 p.args.forEach((v, i) => this.pattern(v, args[i], env, undefined, seen));
                 return;
             }
@@ -1145,10 +1171,27 @@ export class Inferencer {
         if (this.options.linearTypes)
             this.solver.require('Droppable', type, loc, ['linear-unconsumed', message]);
     }
-    private constructorType(name: string, args: Ty[], result: Ty, loc: number, node: object): void {
-        const scheme =
-            this.constructors.get(name) ??
-            this.error('unknown-constructor', loc, `Unknown constructor ${name}`);
+    /** Returns whether `name` is declared; an undeclared one makes `result` a structural union. */
+    private constructorType(
+        name: string,
+        args: Ty[],
+        result: Ty,
+        loc: number,
+        node: object,
+    ): boolean {
+        const scheme = this.constructors.get(name);
+        if (!scheme) {
+            // Only a capitalized name is taken as new, so a misspelled `cons` is not one.
+            if (!/^[A-Z]/.test(name))
+                this.error('unknown-constructor', loc, `Unknown constructor ${name}`);
+            this.structuralNames.add(name);
+            this.solver.unify(
+                result,
+                this.solver.cases([{ name, args }], this.solver.fresh(), loc),
+                loc,
+            );
+            return false;
+        }
         const instance = this.instantiate(name, scheme, node, true);
         const made = this.solver.prune(instance);
         this.solver.unify(
@@ -1165,6 +1208,76 @@ export class Inferencer {
             ),
             loc,
         );
+        return true;
+    }
+    /**
+     * Close the structural unions a match leaves nothing else for. `patterns` are those at one
+     * position, one for each arm that says something about it; `undefined` stands for an arm
+     * that matches anything there. A position is judged apart from the others, except that a
+     * catch-all covers everything below it.
+     */
+    private closeMatch(patterns: (Pat | undefined)[], loc: number, caught = false): void {
+        const at = patterns.map((p) => (p?.type === 'lens' ? p.inner : p));
+        const open = caught || at.some((p) => !p || p.type === 'id' || p.type === 'drop');
+        const constructors = at.flatMap((p) => (p?.type === 'constructor' ? [p] : []));
+        if (constructors.length) {
+            const type = this.types.get(constructors[0]!);
+            const t = type?.tag === 'plain' && this.solver.prune(type.value);
+            if (!open && t && t.tag === 'union')
+                this.closeUnion(
+                    t,
+                    new Set(constructors.map((p) => p.name)),
+                    constructors[0]!.loc ?? loc,
+                );
+            for (const name of new Set(constructors.map((p) => p.name))) {
+                const named = constructors.filter((p) => p.name === name);
+                named[0]!.args.forEach((_, i) =>
+                    this.closeMatch(
+                        named.map((p) => p.args[i]),
+                        loc,
+                        open,
+                    ),
+                );
+            }
+        }
+        const tuples = at.flatMap((p) => (p?.type === 'tuple' ? [p] : []));
+        tuples[0]?.items.forEach((_, i) =>
+            this.closeMatch(
+                tuples.map((p) => p.items[i]),
+                loc,
+                open,
+            ),
+        );
+        const records = at.flatMap((p) => (p?.type === 'record' ? [p] : []));
+        for (const name of new Set(records.flatMap((p) => p.fields.map((f) => f.name))))
+            this.closeMatch(
+                // A record pattern that does not name a field matches anything there.
+                records.map((p) => p.fields.find((f) => f.name === name)?.pat),
+                loc,
+                open,
+            );
+    }
+    /** Nothing handles another case of `type`, so it has no cases but those in `handled`. */
+    private closeUnion(type: Ty & { tag: 'union' }, handled: Set<string>, loc: number): void {
+        const shown = () =>
+            printType(this.solver.resolve(type), undefined, this.options.linearTypes);
+        let row: Ty | undefined = this.solver.prune(type.row);
+        if (row.tag === 'record') {
+            const missing = row.fields.filter((f) => !handled.has(f.name)).map((f) => f.name);
+            if (missing.length)
+                this.error(
+                    'non-exhaustive-match',
+                    loc,
+                    `This match does not handle ${missing.join(', ')} of ${shown()}; add an arm for it, or a catch-all`,
+                );
+            row = row.rest && this.solver.prune(row.rest);
+        }
+        if (row && !this.solver.closeRow(row, loc))
+            this.error(
+                'non-exhaustive-match',
+                loc,
+                `${shown()} may have cases this match does not handle; add a catch-all`,
+            );
     }
     private modeOf(n: object): Ty {
         return this.modes.get(n) ?? OWNED;
@@ -1912,12 +2025,14 @@ export class Inferencer {
                     write = this.solver.fresh();
                 if (a.ownedLens) root.root.ownedLens = {};
                 this.pattern(a.pat.inner, read, sub, root, seen);
+                this.closeMatch([a.pat], n.loc);
                 exits.push({ root, read, write });
                 type = flow(read, write, REPLACEABLE, a.ownedLens ? OWNED_LENS : BORROWED_LENS);
             } else {
                 // A plain parameter's value is not the function's to drop.
                 this.sharedPattern = !!a.shared;
                 this.pattern(a.pat, read, sub, undefined, seen);
+                this.closeMatch([a.pat], n.loc);
                 this.sharedPattern = false;
                 type = plain(
                     read,
@@ -2175,6 +2290,7 @@ export class Inferencer {
                 replaceable: n.borrowedOwner ? undefined : b.replaceable,
             };
             this.pattern(p, type, sub, alias);
+            this.closeMatch([p], n.loc);
             const close = () => {
                 // End the borrow before checking the owner's restored state.
                 const before = this.state(b.root);
@@ -2213,6 +2329,7 @@ export class Inferencer {
                 'A plain (shared) value cannot initialize a `mut` binding; `dup(x)` it first',
             );
         this.pattern(p, type, sub);
+        this.closeMatch([p], n.loc);
         if (p.type === 'id') sub.get(p.text)!.root.callsOnce = this.callsOnce.get(n.value);
         // First-class functions are affine monotypes; only top-level definitions are reusable schemes.
         const close = () =>
@@ -2277,6 +2394,7 @@ export class Inferencer {
         });
         focus.root.borrows.add(loan);
         this.pattern(p, read, sub, { ...focus, permit: loan });
+        this.closeMatch([p], n.loc);
         const close = () => {
             focus.root.borrows.delete(loan);
             const final = this.ending(focus, n.loc);
@@ -2388,13 +2506,19 @@ export class Inferencer {
                 // The read side is the constructor applied to the fields' read types. The
                 // write side is a second, independent instance applied to their write types.
                 const read = this.solver.fresh();
-                this.constructorType(
+                const declared = this.constructorType(
                     n.name,
                     views.map((v) => v.read),
                     read,
                     n.loc,
                     n,
                 );
+                if (!declared)
+                    this.error(
+                        'unsupported-union-lens',
+                        n.loc,
+                        `A constructor of lenses needs a declared constructor for now, and ${n.name} is not one`,
+                    );
                 const scheme = this.constructors.get(n.name)!;
                 const writeFields = views.map(() => this.solver.fresh()),
                     write = this.solver.fresh();
@@ -2795,6 +2919,7 @@ export class Inferencer {
             const final = this.consume(temporary, n.loc);
             const sub = new Map(env);
             this.pattern(n.pat, final, sub);
+            this.closeMatch([n.pat], n.loc);
             // A cleanup runs when its lens ends, perhaps outside the block that created it.
             const surrounding = this.ambient;
             this.ambient = NO_NEEDS;
@@ -2938,6 +3063,10 @@ export class Inferencer {
             });
             return { view, state, empty: view.empty?.map((p) => [...p]) ?? [] };
         });
+        this.closeMatch(
+            n.cases.map((arm) => arm.pat),
+            n.loc,
+        );
         const setup = join(arms.map((a) => a.state));
         restore(setup);
         record.output = this.states(env);
@@ -3107,6 +3236,10 @@ export class Inferencer {
                     }
                 });
         }
+        this.closeMatch(
+            n.cases.map((arm) => arm.pat),
+            n.loc,
+        );
         roots.forEach((r, i) => {
             r.type = joined![i].type;
             r.callsOnce = joined![i].callsOnce;

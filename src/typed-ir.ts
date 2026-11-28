@@ -55,6 +55,8 @@ export type IRPattern = {
      */
     | { kind: 'record'; fields: { name: string; pattern: IRPattern }[]; rest?: IRPattern }
     | { kind: 'constructor'; name: string; items: IRPattern[]; instance: Instance }
+    /** A case of a structural union. Specialization turns it into a constructor pattern. */
+    | { kind: 'variant'; name: string; items: IRPattern[] }
 );
 /** The patterns nested directly in a record pattern. */
 export const subpatterns = (p: IRPattern & { kind: 'record' }): IRPattern[] => [
@@ -107,6 +109,8 @@ export type Instruction =
     /** The converse: a function that needs nothing, as one with needs, which it ignores. */
     | (Output & { op: 'widen'; value: ValueId })
     | (Output & { op: 'construct'; name: string; items: ValueId[]; instance: Instance })
+    /** A case of a structural union. Specialization turns it into a `construct`. */
+    | (Output & { op: 'variant'; name: string; items: ValueId[] })
     | (Output & { op: 'global'; instance: Instance })
     | (Output & { op: 'move'; slot: SlotRef })
     | (Output & { op: 'acquire'; slot: SlotRef })

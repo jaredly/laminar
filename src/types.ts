@@ -635,6 +635,13 @@ export class Solver {
             );
         return set;
     }
+    /** Say a row variable stands for nothing more. False where something else decides that. */
+    closeRow(row: Ty, loc: number): boolean {
+        const t = this.prune(row);
+        if (t.tag !== 'meta' || this.frozen.has(t.id)) return false;
+        this.unify(t, record([]), loc);
+        return true;
+    }
     /** An open or closed row whose remainder lacks every one of `fields`. */
     row(
         fields: { name: string; type: Ty }[],

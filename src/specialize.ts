@@ -131,6 +131,11 @@ export function specializeProgram(
             'invalid-specialization-root',
             'Explicit entry roots are required',
         );
+    if (JSON.stringify(input).includes('"tag":"union"'))
+        throw new BackendDiagnostic(
+            'unsupported-union',
+            'Compiling undeclared constructors is not supported yet',
+        );
     // Records stay until a unit's rows are substituted, so each instance has its own layout.
     const units = new Map(input.units.map((u) => [u.id, u]));
     const definitions = new Map(

@@ -399,7 +399,7 @@ export function* startTypedProgram(
                 : others.map((i) => v[i]!);
             return [...p.fields.map((f) => v[at(f.name)]!), ...unnamed];
         }
-        if (p.kind === 'constructor') {
+        if (p.kind === 'constructor' || p.kind === 'variant') {
             if (p.name === 'nil') return [];
             if (p.name === 'cons' && Array.isArray(v) && v.length) return [v[0], v.slice(1)];
             if (
@@ -432,6 +432,7 @@ export function* startTypedProgram(
                     Array.isArray(v) &&
                     p.fields.every((f) => matches(f.pattern, v[position(v, f.name)]!))
                 );
+            case 'variant':
             case 'constructor': {
                 if (p.name === 'nil') return Array.isArray(v) && !v.length;
                 if (p.name === 'cons')
@@ -463,7 +464,8 @@ export function* startTypedProgram(
                 dispose(v);
                 return;
             case 'tuple':
-            case 'constructor': {
+            case 'constructor':
+            case 'variant': {
                 if (!p.items.length) {
                     dispose(v);
                     return;
@@ -860,6 +862,7 @@ export function* startTypedProgram(
                     );
                     break;
                 }
+                case 'variant':
                 case 'construct':
                     result = construct(
                         i.name,

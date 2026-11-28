@@ -279,6 +279,8 @@ export function lconcrete(program: ConcreteProgram, options: ConcretePrintOption
                     return call(p.name, p.items.map(pattern));
                 case 'record':
                     throw new Error('Specialization erases record patterns');
+                case 'variant':
+                    throw new Error('Specialization erases structural unions');
             }
         };
         const cleanup = (c: Cleanup): Node =>
@@ -423,6 +425,8 @@ export function lconcrete(program: ConcreteProgram, options: ConcretePrintOption
                     throw new Error('Constructor lenses have no concrete form yet');
                 case 'record':
                     throw new Error('Specialization erases record updates');
+                case 'variant':
+                    throw new Error('Specialization erases structural unions');
                 case 'need':
                 case 'inject':
                 case 'supply':

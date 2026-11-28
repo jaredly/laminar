@@ -459,6 +459,8 @@ export function inferRepresentations(
             switch (i.op) {
                 case 'record':
                     return fail('Specialization erases records');
+                case 'variant':
+                    return fail('Specialization erases structural unions');
                 case 'need':
                 case 'inject':
                 case 'supply':

@@ -136,6 +136,8 @@ export function lowerTypedUnit(e: Elaboration): IRUnit {
             ? { definition: i.definition, arguments: i.arguments, type: i.type }
             : fail('Missing generic instantiation', node);
     };
+    /** Whether a constructor is a declared one; the others make structural unions. */
+    const declared = (node: object): boolean => e.instantiations.some((i) => i.node === id(node));
     /** Where an owned lens binding keeps its lens: a scope's loan, or a parameter or capture. */
     const holder = (b: BindingRecord): { loan: string } | { place: string } =>
         b.borrow ? { loan: b.borrow } : { place: b.place };
@@ -209,19 +211,21 @@ export function lowerTypedUnit(e: Elaboration): IRUnit {
                     ...(p.rest ? { rest: pattern(p.rest) } : {}),
                 };
             case 'constructor':
-                return {
-                    kind: 'constructor',
-                    type: t,
-                    name: p.name,
-                    items: p.args.map(pattern),
-                    instance: instance(p),
-                };
+                return declared(p)
+                    ? {
+                          kind: 'constructor',
+                          type: t,
+                          name: p.name,
+                          items: p.args.map(pattern),
+                          instance: instance(p),
+                      }
+                    : { kind: 'variant', type: t, name: p.name, items: p.args.map(pattern) };
         }
     };
     const slots = (p: IRPattern): SlotRef[] =>
         p.kind === 'bind'
             ? [p.slot]
-            : p.kind === 'tuple' || p.kind === 'constructor'
+            : p.kind === 'tuple' || p.kind === 'constructor' || p.kind === 'variant'
               ? p.items.flatMap(slots)
               : p.kind === 'record'
                 ? subpatterns(p).flatMap(slots)
@@ -391,6 +395,12 @@ export function lowerTypedUnit(e: Elaboration): IRUnit {
                 return emit(b, n, { op: 'inject', name: n.name, value: value.id, body });
             }
             case 'constructor':
+                if (!declared(n))
+                    return emit(b, n, {
+                        op: 'variant',
+                        name: n.name,
+                        items: n.args.map((v) => linear(v, b).id),
+                    });
                 return emit(b, n, {
                     op: 'construct',
                     name: n.name,
@@ -627,6 +637,7 @@ export function lowerTypedUnit(e: Elaboration): IRUnit {
                 const refutable = (p: IRPattern): boolean =>
                     p.kind === 'literal' ||
                     p.kind === 'constructor' ||
+                    p.kind === 'variant' ||
                     (p.kind === 'tuple' && p.items.some(refutable)) ||
                     (p.kind === 'record' && subpatterns(p).some(refutable));
                 if (refutable(p)) {

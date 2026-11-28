@@ -30,6 +30,8 @@ export class Checker {
     private environment: Map<string, Scheme>;
     private constructors: Map<string, Scheme>;
     private types = new Map<string, TypeDefinition>();
+    /** Constructors that checked items used without declaring. */
+    private structural = new Set<string>();
     private definitionIds = new Map<string, string>();
     private nextExpression = 0;
     private checked = new WeakMap<
@@ -217,7 +219,7 @@ export class Checker {
             this.constructors,
             undefined,
             this.types,
-            { linearTypes: this.policy.linearTypes },
+            { linearTypes: this.policy.linearTypes, structural: this.structural },
         ).typeDeclaration(node);
         if (this.policy.linearTypes && !node.linear)
             for (const scheme of constructors.values())
@@ -255,7 +257,7 @@ export class Checker {
             if (mut !== undefined)
                 throw new TypeDiagnostic('dual-only', mut, '`mut` needs dual mode');
         }
-        const inference = new Inferencer(
+        const inferencer = new Inferencer(
             this.environment,
             this.constructors,
             { id, definitions: this.definitionIds },
@@ -264,7 +266,8 @@ export class Checker {
                 linearTypes: this.policy.linearTypes,
                 plainBinders,
             },
-        ).infer(ast, declaration);
+        );
+        const inference = inferencer.infer(ast, declaration);
         verifyElaboration(inference.elaboration);
         const bounds: Bound[] = [...(inference.scheme.bounds ?? [])];
         if (this.policy.linearTypes) {
@@ -287,6 +290,7 @@ export class Checker {
                   },
               })
             : inference.elaboration;
+        for (const name of inferencer.structuralNames) this.structural.add(name);
         const result = { ...inference, scheme, elaboration, ast: elaboration.source };
         this.checked.set(result, {
             ast: inference.elaboration.source,
