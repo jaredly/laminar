@@ -515,7 +515,17 @@ My recommendation comes first in each.
   escapes, and nothing says that a declared list fixes it. When a callback has been required to
   throw nothing, passing a throwing one reports `throws-mismatch` without saying why.
 - **Else-less `if`** (decision 8) was not part of this work.
-- **Speed was not measured.** Phase 6 was to measure the cost of the C result struct.
+- **Cost.** Measured on one program on arm64: a binary tree of about 300 million small calls, in
+  which every call may throw and none does, against the same program without the throw. Best of
+  five runs, optimized builds:
+
+  | | direct calls | calls through a function value |
+  | --- | --- | --- |
+  | C | 14% slower | 2% slower |
+  | Go | 8% slower | 5% slower |
+
+  Each function does almost nothing, so this is near the worst case. I did not measure a path that
+  does throw, wasm, or x86-64, and I did not try the out-parameter alternative.
 - **An older bug** turned up: in dual mode, a recursive function with a signature whose result is
   not `mut` fails IR verification, with or without errors.
 - **Tests** are `test/throws*.test.ts`. `test/throws-random.test.ts` compares seeded programs
