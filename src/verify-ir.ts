@@ -102,6 +102,22 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
               typeof v === 'object' &&
               'number' in v &&
               ['NaN', 'Infinity', '-Infinity', '-0'].includes(String(v.number));
+    /** Whether every error of the row `inner` is one of the row `outer`. */
+    const throwsWithin = (
+        inner: SemanticType | undefined,
+        outer: SemanticType | undefined,
+    ): boolean => {
+        if (!inner) return true;
+        if (!outer) return false;
+        if (typeKey(inner) === typeKey(outer)) return true;
+        if (inner.tag !== 'record' || outer.tag !== 'record') return false;
+        return (
+            inner.fields.every((f) =>
+                outer.fields.some((g) => g.name === f.name && typeKey(g.type) === typeKey(f.type)),
+            ) &&
+            (!inner.rest || (!!outer.rest && typeKey(inner.rest) === typeKey(outer.rest)))
+        );
+    };
     const valueType = (t: SemanticFlow): SemanticType =>
         t.tag === 'plain' ? t.value : fail('Expected an owned value type');
     const functionType = (t: SemanticType): SemanticType & { tag: 'fn' } =>
@@ -242,6 +258,7 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
                 t.args.forEach(validFlow);
                 validFlow(t.result);
                 if (t.needs) validType(t.needs);
+                if (t.throws) validType(t.throws);
                 return;
             case 'needs':
                 t.entries.forEach((e) => validType(e.type));
@@ -1626,9 +1643,16 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
                     case 'widen': {
                         const value = functionType(plain(take(s, i.value)));
                         const out = functionType(valueType(i.out.type));
-                        if (value.needs) fail('Only a function that needs nothing can be widened');
-                        const { needs: _, ...ignoring } = out;
-                        fits(irPlain(value), irPlain(ignoring));
+                        if (
+                            value.needs &&
+                            (!out.needs || typeKey(value.needs) !== typeKey(out.needs))
+                        )
+                            fail('Only a function that needs nothing can be given needs');
+                        if (!throwsWithin(value.throws, out.throws))
+                            fail('Widening cannot lose an error a function throws');
+                        const { needs: _, throws: __, ...was } = value;
+                        const { needs: ___, throws: ____, ...is } = out;
+                        fits(irPlain(was), irPlain(is));
                         break;
                     }
                     case 'inject': {

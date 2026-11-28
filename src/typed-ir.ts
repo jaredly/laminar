@@ -4,6 +4,7 @@ import {
     semanticUnion,
     semanticNeeds,
     needsProperty,
+    throwsProperty,
     type BindingRecord,
     type DefinitionId,
     type SemanticFlow,
@@ -228,6 +229,7 @@ export function mapSemantic(
                 result: mapSemanticFlow(type.result, variable),
                 ...(type.capture ? { capture: type.capture } : {}),
                 ...needsProperty(type.needs && mapSemantic(type.needs, variable)),
+                ...throwsProperty(type.throws && mapSemantic(type.throws, variable)),
             };
         case 'needs':
             return semanticNeeds(
@@ -273,6 +275,7 @@ export function typeKey(type: SemanticType): string {
                 type.args.map(flowKey),
                 flowKey(type.result),
                 ...(type.needs ? [typeKey(type.needs)] : []),
+                ...(type.throws ? ['throws', typeKey(type.throws)] : []),
             ]);
         case 'needs':
             return JSON.stringify([
@@ -304,7 +307,7 @@ export function ownershipKey(type: SemanticType): string {
         case 'union':
             return `|${ownershipKey(type.row)}`;
         case 'fn':
-            return `fn(${type.args.map(flows).join()})${flows(type.result)}${type.needs ? ownershipKey(type.needs) : ''}`;
+            return `fn(${type.args.map(flows).join()})${flows(type.result)}${type.needs ? ownershipKey(type.needs) : ''}${type.throws ? `!${ownershipKey(type.throws)}` : ''}`;
         case 'needs':
             return `<${type.entries.map((e) => `${e.name}:${ownershipKey(e.type)}`).join()}${type.rest ? ownershipKey(type.rest) : ''}>`;
     }
@@ -335,7 +338,8 @@ export function ownershipFits(from: SemanticType, into: SemanticType): boolean {
     return (
         from.args.every((a, n) => parameter(a, into.args[n]!)) &&
         result(from.result, into.result) &&
-        (!from.needs || !into.needs || ownershipKey(from.needs) === ownershipKey(into.needs))
+        (!from.needs || !into.needs || ownershipKey(from.needs) === ownershipKey(into.needs)) &&
+        (!from.throws || !into.throws || ownershipKey(from.throws) === ownershipKey(into.throws))
     );
 }
 /** A lens value against the position it fills: ownership belongs to the position alone. */

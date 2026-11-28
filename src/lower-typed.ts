@@ -1,7 +1,7 @@
 import type { Linear, Lens, Pat } from './ast.ts';
 import type { Elaboration, SemanticFlow, SemanticType, BindingRecord } from './elaborated.ts';
 import { freezeTree, semanticRecord,
-    semanticUnion, semanticNeeds, needsProperty } from './elaborated.ts';
+    semanticUnion, semanticNeeds, needsProperty, throwsProperty } from './elaborated.ts';
 import { Solver, type Ty, type Scheme } from './types.ts';
 import { builtinTypes, constructorTypes } from './builtins.ts';
 import { BackendDiagnostic } from './backend/target.ts';
@@ -23,6 +23,7 @@ import {
     type Instance,
     type IRScheme,
     type Cleanup,
+    typeKey,
 } from './typed-ir.ts';
 
 type Producing = Exclude<Instruction, { op: 'bind' | 'borrow' }>;
@@ -31,6 +32,8 @@ type Operation = Producing extends infer I
         ? Omit<I, 'out' | 'origin'>
         : never
     : never;
+
+const rowKey = (row: SemanticType | undefined): string => (row ? typeKey(row) : '');
 
 export function importScheme(definition: string, scheme: Scheme): IRScheme {
     const vars = new Map(scheme.quantified.map((id, i) => [id, `${definition}/q${i}`]));
@@ -65,6 +68,7 @@ export function importScheme(definition: string, scheme: Scheme): IRScheme {
                     result: flow(t.result),
                     ...(t.capture ? { capture: t.capture } : {}),
                     ...needsProperty(t.needs && type(t.needs)),
+                    ...throwsProperty(t.throws && type(t.throws)),
                 };
             case 'needs':
                 return semanticNeeds(
@@ -321,13 +325,14 @@ export function lowerTypedUnit(e: Elaboration): IRUnit {
                 if (!bound.definition) return emit(b, n, { op: 'move', slot: ref(bound) });
                 const global = instance(n),
                     used = type(n);
-                // One that needs nothing, used where its type has needs, gets an adapter.
+                // One that needs nothing, used where its type has needs, gets an adapter. So does
+                // one used where it may throw more than it does.
                 if (
                     used.tag === 'plain' &&
                     used.value.tag === 'fn' &&
-                    used.value.needs &&
                     global.type.tag === 'fn' &&
-                    !global.type.needs
+                    ((used.value.needs && !global.type.needs) ||
+                        rowKey(used.value.throws) !== rowKey(global.type.throws))
                 ) {
                     const value = emit(b, n, { op: 'global', instance: global }, {
                         ...used,

@@ -54,7 +54,9 @@ import {
     type FlowTy,
     type Scheme,
     type RecordTy,
+    NO_THROWS,
 } from './types.ts';
+import { Throws, type Sink } from './throws.ts';
 
 /** Whether a pattern takes every value of its type. */
 const irrefutable = (p: Pat): boolean =>
@@ -277,6 +279,7 @@ export class Inferencer {
                     mapFlow(t.result, (t) => this.replace(t, vars)),
                     t.capture,
                     t.needs && this.replace(t.needs, vars),
+                    t.throws && this.replace(t.throws, vars),
                 );
             case 'needs':
                 return needs(
@@ -405,6 +408,18 @@ export class Inferencer {
         return result.type;
     }
     private selfName?: string;
+    private readonly throws = new Throws(this.solver);
+    /** Where what is thrown by the code being checked goes. */
+    private sink!: Sink;
+    /** What the item itself throws: what a call of itself does. */
+    private selfThrows!: Ty;
+    /**
+     * Types that something outside the code being checked has a say in: parameters, and what
+     * the definition itself throws. See `Throws.settle`.
+     */
+    private external: Ty[] = [];
+    /** The throws rows opened by `widen`, which are empty unless something fills them. */
+    private widenedThrows: Ty[] = [];
     private sharedPattern = false;
     /** The expression being called, which is not used as a value of its own. */
     private callee?: object;
@@ -697,6 +712,8 @@ export class Inferencer {
                 type: entries.length ? needs(entries, rest) : NO_NEEDS,
             };
         }
+        const limit = declaration && ast.type === 'fn' ? this.statedThrows(declaration) : undefined;
+        this.selfThrows = limit ?? this.throws.freshRow(ast.loc);
         let self: Ty | undefined;
         if (ast.type === 'fn' && ast.name) {
             self = this.solver.fresh();
@@ -709,14 +726,22 @@ export class Inferencer {
         }
         this.rootFunction = ast;
         this.rootDeclaration = declaration;
+        const item = (this.sink = this.throws.sink());
         const type = this.linear(ast, env);
         if (self) this.solver.unify(self, type, ast.loc);
         this.deferred.forEach((check) => check());
         this.requireNoNeeds(root, ast.loc);
+        this.requireNoThrows(item);
         this.closeOwnNeeds(type);
+        // A signature that lists errors says what the definition's own arrow throws.
+        this.closeOwnThrows(
+            type,
+            declaration?.ann.type === 'fn' && declaration.ann.needs !== undefined,
+        );
         const omitted: number[] = (this.omitted = []);
         const declared = declaration && this.annotation(declaration.ann, new Map());
         this.omitted = undefined;
+        if (declared?.tag === 'plain') this.closeOwnVariable(declared.value, omitted);
         if (declared?.tag === 'plain') this.statedModes(declared.value, type);
         this.settleConversions();
         this.findAbandoned();
@@ -825,6 +850,69 @@ export class Inferencer {
         };
     }
     /**
+     * What a signature says its definition throws, which the body is held to. A row variable
+     * in it is the signature's, so the body cannot decide what it holds.
+     */
+    private statedThrows(declaration: Decl): Ty | undefined {
+        if (declaration.ann.type !== 'fn' || declaration.ann.needs === undefined) return undefined;
+        const stated = this.annotation(declaration.ann, new Map());
+        if (stated.tag !== 'plain' || stated.value.tag !== 'fn') return undefined;
+        this.closeOwnVariable(stated.value, []);
+        const row = this.solver.prune(stated.value.throws ?? NO_THROWS);
+        const tail = this.throws.tail(row);
+        if (tail?.tag === 'meta') this.solver.frozen.add(tail.id);
+        return row;
+    }
+    /** The item itself must not throw: nothing would catch it. */
+    private requireNoThrows(item: Sink): void {
+        this.throws.settle(item, new Set());
+        const row = this.solver.prune(item.row);
+        if (row.tag === 'record' && row.fields.length) {
+            const listed = row.fields.map((f) => f.name);
+            this.error(
+                'uncaught-error',
+                item.origins.get(listed[0]!) ?? 0,
+                `Nothing catches ${listed.join(', ')}, thrown here`,
+            );
+        }
+        const tail = this.throws.tail(row);
+        if (tail) this.solver.closeRow(tail, 0);
+    }
+    /**
+     * An arrow the definition answers with throws only what its body does: a remainder that
+     * nothing else mentions is empty. It can still go where more may be thrown: see `widen`.
+     */
+    private closeOwnThrows(type: Ty, stated: boolean): void {
+        const uses = new Map<number, number>();
+        mapType(this.solver.resolve(type), (v) => {
+            if (v.tag === 'meta') uses.set(v.id, (uses.get(v.id) ?? 0) + 1);
+            return undefined;
+        });
+        const visit = (type: Ty, own: boolean): void => {
+            const t = this.solver.prune(type);
+            if (t.tag === 'tuple') t.items.forEach((v) => visit(v, false));
+            if (t.tag !== 'fn') return;
+            const tail = t.throws && this.throws.tail(t.throws);
+            if (tail && uses.get(tail.id) === 1 && !(own && stated))
+                this.solver.closeRow(tail, 0);
+            if (t.result.tag === 'plain') visit(t.result.value, false);
+        };
+        visit(type, true);
+        // What `widen` opened and no use filled, and the item's type does not mention.
+        const mentioned = this.solver.free(type);
+        for (const row of this.widenedThrows) {
+            const tail = this.throws.tail(row);
+            if (tail && !mentioned.has(tail.id)) this.solver.closeRow(tail, 0);
+        }
+        this.widenedThrows = [];
+    }
+    /** The variables that something outside the code being checked has a say in. */
+    private externalVariables(): Set<number> {
+        return new Set(
+            [...this.external, this.selfThrows].flatMap((t) => [...this.solver.free(t)]),
+        );
+    }
+    /**
      * A self-call sees only a type variable while the body is checked, and an unknown callee
      * borrows. Where the signature says otherwise, give the recursion that shape up front.
      */
@@ -846,6 +934,7 @@ export class Inferencer {
                 n.body.type === 'lens' ? lens(this.resultOwnership(n)) : value(),
                 undefined,
                 this.limit?.type ?? this.solver.fresh(),
+                this.selfThrows,
             ),
             n.loc,
         );
@@ -936,18 +1025,21 @@ export class Inferencer {
                 );
             case 'fn': {
                 const args = t.args.map((v) => this.parameterType(v, vars, closed));
-                let needed: Ty | undefined;
-                if (t.needs) needed = this.needsAnnotation(t.needs, vars, closed);
+                let needed: Ty | undefined, thrown: Ty | undefined;
+                if (t.needs)
+                    ({ needed, thrown } = this.effectsAnnotation(t.needs, vars, closed));
                 else if (this.inferOmitted) {
                     needed = this.solver.fresh();
-                    this.omitted?.push((needed as Ty & { tag: 'meta' }).id);
+                    thrown = this.freshThrows(0);
+                    for (const row of [needed, thrown])
+                        this.omitted?.push((row as Ty & { tag: 'meta' }).id);
                 }
                 const result = this.resultType(t.body, args, vars, closed);
                 if (t.kind && !this.options.linearTypes)
                     this.error('dual-only', 0, `\`${t.kind}\` needs dual mode`);
                 const capture: Capture | undefined =
                     t.kind === 'once' ? 'state' : t.kind ? 'linear' : undefined;
-                return plain(fn(args, result, capture, needed));
+                return plain(fn(args, result, capture, needed, thrown));
             }
         }
     }
@@ -1063,10 +1155,27 @@ export class Inferencer {
             !this.typeDefinitions.has(type.text)
         );
     }
-    /** `={...}>`: record aliases and fields, merged, and at most one row variable. */
-    private needsAnnotation(items: NeedsItem[], vars: Map<string, Ty>, closed: boolean): Ty {
+    /** A throws row that nothing has said anything about yet. */
+    private freshThrows(loc: number): Ty {
+        const row = this.solver.fresh() as Ty & { tag: 'meta' };
+        this.solver.markRow(row, 'union', loc);
+        return row;
+    }
+    /**
+     * `={...}>`. Records and fields are what a function needs, merged, with at most one row
+     * variable. Unions are what it throws. Where there is a union, the unions are all it
+     * throws; otherwise a row variable stands for what is needed and for what is thrown.
+     */
+    private effectsAnnotation(
+        items: NeedsItem[],
+        vars: Map<string, Ty>,
+        closed: boolean,
+    ): { needed: Ty; thrown?: Ty } {
         const entries: Need[] = [];
         let rest: Ty | undefined;
+        /** The name of the row variable, which names a throws row too. */
+        let variable: Id | undefined;
+        const thrown: { row: Ty; loc: number }[] = [];
         const add = (name: string, type: Ty, loc: number) => {
             if (entries.some((e) => e.name === name))
                 this.error('duplicate-dependency', loc, `The dependency ${name} is listed twice`);
@@ -1075,6 +1184,7 @@ export class Inferencer {
         };
         const remainder = (id: Id) => {
             if (rest) this.error('invalid-needs', id.loc, 'At most one row variable can be listed');
+            variable = id;
             rest =
                 id.text === '_' && !closed
                     ? this.solver.fresh()
@@ -1087,16 +1197,70 @@ export class Inferencer {
             else if (this.isRowName(item.include)) remainder(item.include);
             else {
                 const type = this.solver.prune(this.valueAnnotation(item.include, vars, closed));
-                if (type.tag !== 'record' || type.rest)
+                if (type.tag === 'union') thrown.push({ row: type.row, loc: item.loc });
+                else if (type.tag !== 'record' || type.rest)
                     this.error(
                         'invalid-needs',
                         item.loc,
-                        'A list of needs names closed record types, fields and one row variable',
+                        'A list in `={...}>` names closed record types, fields, unions that are thrown, and one row variable',
                     );
                 else type.fields.forEach((f) => add(f.name, f.type, item.loc));
             }
         }
-        return needs(entries, rest);
+        const needed = needs(entries, rest);
+        if (thrown.length) return { needed, thrown: this.mergedThrows(thrown) };
+        // A union declaration infers nothing, so there a variable only stands for needs.
+        if (!variable || closed) return { needed };
+        const key = `$throws:${variable.text}`;
+        let row = variable.text === '_' ? undefined : vars.get(key);
+        if (!row) {
+            row = this.freshThrows(variable.loc);
+            if (variable.text !== '_') vars.set(key, row);
+        }
+        return { needed, thrown: row };
+    }
+    /** Several unions as one throws row: no case twice, and at most one of them open. */
+    private mergedThrows(unions: { row: Ty; loc: number }[]): Ty {
+        if (unions.length === 1) return this.solver.prune(unions[0]!.row);
+        const fields = new Map<string, Ty>();
+        let rest: Ty | undefined;
+        for (const { row, loc } of unions) {
+            let t: Ty | undefined = this.solver.prune(row);
+            if (t.tag === 'record') {
+                for (const f of t.fields) {
+                    if (fields.has(f.name))
+                        this.error('duplicate-case', loc, `The error ${f.name} is listed twice`);
+                    fields.set(f.name, f.type);
+                }
+                t = t.rest;
+            }
+            if (!t) continue;
+            if (rest)
+                this.error('invalid-needs', loc, 'At most one of the unions thrown can be open');
+            rest = t;
+        }
+        return this.solver.row(
+            [...fields].map(([name, type]) => ({ name, type })),
+            rest,
+            unions[0]!.loc,
+            'union',
+        );
+    }
+    /**
+     * A throws row that only the signature's own arrow mentions brings nothing: no argument
+     * can say what is in it.
+     */
+    private closeOwnVariable(signature: Ty, omitted: readonly number[]): void {
+        const t = this.solver.prune(signature);
+        const row = t.tag === 'fn' && t.throws && this.solver.prune(t.throws);
+        const tail = row ? (row.tag === 'record' ? row.rest : row) : undefined;
+        if (!tail || tail.tag !== 'meta' || omitted.includes(tail.id)) return;
+        let uses = 0;
+        mapType(this.solver.resolve(t), (v) => {
+            if (v.tag === 'meta' && v.id === tail.id) uses++;
+            return undefined;
+        });
+        if (uses === 1) this.solver.closeRow(tail, 0);
     }
     private valueAnnotation(t: Type, vars: Map<string, Ty>, closed = false): Ty {
         const a = this.annotation(t, vars, closed);
@@ -1661,7 +1825,7 @@ export class Inferencer {
                 );
             this.requireEntries(row.entries, loc);
         }
-        return fn(type.args, type.result, type.capture);
+        return fn(type.args, type.result, type.capture, undefined, type.throws);
     }
     /** The surrounding code must hold the first entry of each name, at these types. */
     private requireEntries(entries: Need[], loc: number): void {
@@ -1750,7 +1914,9 @@ export class Inferencer {
         };
         const args = t.args.map((a) => position(a, true)),
             result = position(t.result, false);
-        return changed ? this.solver.alike(fn(args, result, t.capture, t.needs), t) : t;
+        return changed
+            ? this.solver.alike(fn(args, result, t.capture, t.needs, t.throws), t)
+            : t;
     }
     /** What a conversion that happened requires of the values it passes. */
     private settleConversions(): void {
@@ -1777,9 +1943,17 @@ export class Inferencer {
      */
     private widen(type: Ty): Ty {
         const t = this.solver.prune(type);
-        return t.tag === 'fn' && !t.needs && t.args.every((a) => a.tag === 'plain')
-            ? { ...t, needs: this.solver.fresh() }
-            : type;
+        if (t.tag !== 'fn' || !t.args.every((a) => a.tag === 'plain')) return type;
+        const thrown = this.solver.prune(t.throws ?? NO_THROWS);
+        const closed = !this.throws.tail(thrown) && thrown.tag === 'record';
+        if (t.needs && !closed) return type;
+        let wider = thrown;
+        if (closed) {
+            const rest = this.throws.freshRow(0);
+            wider = this.solver.row(thrown.fields, rest, 0, 'union');
+            this.widenedThrows.push(rest);
+        }
+        return { ...t, needs: t.needs ?? this.solver.fresh(), throws: wider };
     }
     /**
      * A call of a parameter says nothing about who owns its arguments or its result, so a
@@ -2152,6 +2326,11 @@ export class Inferencer {
         const limited = n === this.rootFunction ? this.limit : undefined;
         // Creating a closure needs nothing: its caller supplies what its body uses.
         const needed = (this.ambient = limited?.body ?? this.solver.fresh());
+        // Nor does it throw anything: its caller catches what its body throws.
+        const surroundingSink = this.sink,
+            own = n === this.rootFunction,
+            thrown = (this.sink = this.throws.sink(own ? this.selfThrows : undefined)),
+            outside = this.external.length;
         const exits: { root: Binding; read: Ty; write: Ty }[] = [];
         const seen = new Set<string>();
         const parameters: string[][] = [],
@@ -2178,6 +2357,7 @@ export class Inferencer {
                     a.shared === undefined ? this.solver.freshMode() : a.shared ? SHARED : OWNED,
                 );
             }
+            this.external.push(...(type.tag === 'plain' ? [type.value] : [type.read, type.write]));
             parameters.push(names(a.pat).map((name) => sub.get(name)!.id!));
             parameterPlaces.push(
                 a.pat.type === 'lens'
@@ -2258,7 +2438,14 @@ export class Inferencer {
                 ? 'state'
                 : undefined;
         this.ambient = surrounding;
-        return fn(args, result, capture, limited?.type ?? needed);
+        this.external.push(...(result.tag === 'plain' ? [result.value] : [result.read, result.write]));
+        const variables = this.externalVariables();
+        // What the definition itself throws is settled by its own body.
+        if (own) variables.delete(this.throws.tail(this.selfThrows)?.id ?? -1);
+        this.throws.settle(thrown, variables);
+        this.external.length = outside;
+        this.sink = surroundingSink;
+        return fn(args, result, capture, limited?.type ?? needed, thrown.row);
     }
     /**
      * Whether a value of this type might be changed by whoever holds it, so that two holders
@@ -2834,16 +3021,24 @@ export class Inferencer {
             resultOwned = this.solver.fresh();
         const needed = this.calleeNeeds(callee, recursive, n.loc);
         const known = this.solver.prune(callee);
+        // A call of the definition throws what the definition does.
+        const thrown = recursive
+            ? this.selfThrows
+            : known.tag === 'fn'
+              ? (known.throws ?? NO_THROWS)
+              : this.throws.freshRow(n.loc);
         const used = fn(
             args,
             lensResult ? flow(read, write, replaceable, resultOwned) : plain(read, resultMode),
             known.tag === 'fn' ? known.capture : undefined,
             needed,
+            recursive && known.tag === 'fn' ? known.throws : thrown,
         ) as Ty & { tag: 'fn' };
         // A call says nothing about the kind of what it calls.
         if (known.tag === 'fn') this.solver.alike(used, known);
         else used.unstated = true;
         this.solver.unify(callee, used, n.loc);
+        this.throws.include(this.sink, thrown, n.loc);
         // A callee that says nothing borrows.
         for (const flag of [
             ...[...lenses.values()].map((l) => l.owned),
@@ -2922,7 +3117,7 @@ export class Inferencer {
         if (t.tag === 'fn') {
             if (t.open) return value;
             if (e?.tag === 'fn' && !e.open) return this.fitKind(t, e);
-            const copy = fn(t.args, t.result, 'linear', t.needs) as Ty & { tag: 'fn' };
+            const copy = fn(t.args, t.result, 'linear', t.needs, t.throws) as Ty & { tag: 'fn' };
             if (!e || e.tag !== 'fn') {
                 this.solver.openKind(copy, kindRank(t.capture));
                 return copy;
@@ -2944,7 +3139,7 @@ export class Inferencer {
                 !t.open &&
                 !e.open &&
                 kindRank(t.capture) < kindRank(e.capture)
-                ? fn(t.args, t.result, e.capture, t.needs)
+                ? fn(t.args, t.result, e.capture, t.needs, t.throws)
                 : value;
         return e ? this.withParts(value, e, (v, w) => this.fitKind(v, w)) : value;
     }
@@ -3037,7 +3232,7 @@ export class Inferencer {
         if (expected.tag !== 'fn') return value;
         if (argument.open) return value;
         const as = (capture: Capture | undefined) =>
-            fn(argument.args, argument.result, capture, argument.needs);
+            fn(argument.args, argument.result, capture, argument.needs, argument.throws);
         if (expected.open) {
             expected.open.floor = Math.max(expected.open.floor, kindRank(argument.capture));
             return this.solver.alike(as(expected.capture), expected);
@@ -3048,6 +3243,18 @@ export class Inferencer {
         if (expected.capture === 'linear' || !argument.capture) return as(expected.capture);
         if (!accepts?.includes(index)) this.unaccepted(node, argument.capture);
         return as(expected.capture);
+    }
+    /** A cleanup runs while an error may already be on its way out. */
+    private requireNoCleanupThrows(cleanup: Sink, loc: number): void {
+        const row = this.solver.prune(cleanup.row);
+        const names = row.tag === 'record' ? row.fields.map((f) => f.name) : [];
+        const tail = this.throws.tail(row);
+        if (names.length || (tail && !this.solver.closeRow(tail, loc)))
+            this.error(
+                'throw-in-cleanup',
+                cleanup.origins.get(names[0]!) ?? loc,
+                'The cleanup of a lens cannot throw; catch the error inside it',
+            );
     }
     private aslens(n: Lens & { type: 'aslens' }, env: Env): View {
         const read = this.linear(n.value, env);
@@ -3083,8 +3290,12 @@ export class Inferencer {
             // A cleanup runs when its lens ends, perhaps outside the block that created it.
             const surrounding = this.ambient;
             this.ambient = NO_NEEDS;
+            const surroundingSink = this.sink,
+                cleanupThrows = (this.sink = this.throws.sink());
             try {
                 this.linear(n.body, sub);
+                this.throws.settle(cleanupThrows, this.externalVariables());
+                this.requireNoCleanupThrows(cleanupThrows, n.loc);
             } catch (e) {
                 if (e instanceof TypeDiagnostic && e.code === 'missing-dependency')
                     this.error(
@@ -3094,6 +3305,7 @@ export class Inferencer {
                     );
                 throw e;
             } finally {
+                this.sink = surroundingSink;
                 this.ambient = surrounding;
             }
             const locals = names(n.pat).map((name) => sub.get(name)!);

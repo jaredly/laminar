@@ -399,7 +399,14 @@ export function lowerNeeds(program: TypedProgram, imports: readonly IRScheme[]):
                 } else if (i.op === 'supply' || i.op === 'widen') {
                     const held = functionType(typeOf(i.value, i.origin), i.origin);
                     const target = functionType(typeOf(i.out.id, i.origin), i.origin);
-                    const wanted = readable(i.op === 'supply' ? held.needs : target.needs);
+                    // A widening that only lets it throw more leaves its needs as they were.
+                    const wanted = readable(
+                        i.op === 'supply'
+                            ? held.needs
+                            : readable(held.needs).length
+                              ? undefined
+                              : target.needs,
+                    );
                     if (!wanted.length) renamed.set(i.out.id, i.value);
                     else if (i.op === 'widen') adapter(out, i.origin, i.out, i.value);
                     else {
