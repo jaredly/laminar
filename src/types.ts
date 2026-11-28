@@ -20,7 +20,7 @@ export type Ty =
      */
     | { tag: 'record'; fields: { name: string; type: Ty }[]; rest?: Ty }
     /**
-     * A structural union (docs/polymorphic-unions-plan.md). `row` is a record whose fields are
+     * A structural union (docs/done/polymorphic-unions-plan.md). `row` is a record whose fields are
      * the constructor labels, each holding the tuple of that constructor's arguments, or a row
      * variable standing for the whole row. The empty record is the union with no cases.
      */

@@ -1,4 +1,4 @@
-/** Structural unions, erased to nominal ones: docs/polymorphic-unions-plan.md, phase 3. */
+/** Structural unions, erased to nominal ones: docs/done/polymorphic-unions-plan.md, phase 3. */
 const variant = (name: string, ...items: unknown[]) => ({ kind: 'variant', name, items });
 
 export const unionSamples = [

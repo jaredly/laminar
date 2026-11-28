@@ -1,9 +1,9 @@
 # Plan: polymorphic unions
 
 Status: implemented, apart from the differences listed under [As built](#as-built). It follows
-[row-polymorphic records](done/row-polymorphic-records-plan.md) and reuses their row machinery. The
+[row-polymorphic records](row-polymorphic-records-plan.md) and reuses their row machinery. The
 text up to there is the plan as agreed, with narrowing revised at phase 6. For how the language
-behaves, see [type inference](type-inference.md#structural-unions).
+behaves, see [type inference](../type-inference.md#structural-unions).
 
 ## What we are building
 
@@ -52,10 +52,10 @@ Checked by running unless marked "read".
   The expression and pattern grammars treat uppercase names as constructors.
 - (read) Records are `{tag: 'record', fields, rest?}`. `unifyRecords`, the `lacks` map,
   `Scheme.rows`, generalization and instantiation already do the row work.
-- (read) Layouts come from [`deriveNominalLayoutDefinitions`](../src/layout-definitions.ts), which
+- (read) Layouts come from [`deriveNominalLayoutDefinitions`](../../src/layout-definitions.ts), which
   reads constructor imports: one tag per constructor, and a payload is boxed when the generic
   declaration mentions a nominal type.
-- (read) [`erase-records.ts`](../src/erase-records.ts) removes records after specialization, so
+- (read) [`erase-records.ts`](../../src/erase-records.ts) removes records after specialization, so
   backends never see rows.
 
 ## Semantics
@@ -159,7 +159,7 @@ project, affecting unification, printing, specialization keys and layouts.
 - Its read and write types have separate payload types and the same remainder.
 - A borrowed match restores the scrutinee at the type it had. Moving a payload out and refilling
   it is fine; changing its type is an error in this version. The reconstruction built by
-  [`normalizeBorrowed`](../src/normalize-borrowed.ts) must be tied to the original row. Checked as
+  [`normalizeBorrowed`](../../src/normalize-borrowed.ts) must be tied to the original row. Checked as
   an ordinary construction, it would get a fresh remainder, and the owner's type would no longer
   be the one that came in.
 

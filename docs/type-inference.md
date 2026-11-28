@@ -142,7 +142,7 @@ fn areaOr(shape, other) {
 After specialization each set of labels and arities becomes an ordinary tagged union, cases in
 label order, so one definition can get a different layout at each use. A `...rest` arm rebuilds
 its value in the smaller union, since the tags differ. See
-[the plan](polymorphic-unions-plan.md).
+[the plan](done/polymorphic-unions-plan.md).
 
 ## Ownership in function types
 
