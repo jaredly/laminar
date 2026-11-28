@@ -86,6 +86,8 @@ export type FlowTy =
 export type Scheme = {
     quantified: number[];
     bounds?: Bound[];
+    /** The parameters bounded because a value of one is held where a throw could drop it. */
+    heldAcrossThrow?: number[];
     /** Callback parameters this callable invokes or forwards exactly once on every path. */
     callsOnce?: readonly number[];
     /** Quantified parameters that are row variables, with the labels each must lack. */
@@ -248,7 +250,8 @@ export class Solver {
         unions: ReturnType<typeof comparableUnions>,
         linear: (name: string) => boolean,
     ): void {
-        const bounds: Bound[] = [];
+        const bounds: Bound[] = [],
+            held = new Set<number>();
         for (const { predicate, type, loc, diagnostic } of this.obligations) {
             const resolved = mapType(this.resolve(type), (t) =>
                 t.tag === 'meta' ? bodyVariables.get(t.id) : undefined,
@@ -281,6 +284,8 @@ export class Solver {
             }
             for (const variable of remaining) {
                 const parameter = scheme.quantified.indexOf(variable);
+                if (parameter >= 0 && diagnostic?.[0] === 'linear-live-at-throw')
+                    held.add(parameter);
                 if (
                     parameter >= 0 &&
                     !bounds.some((b) => b.parameter === parameter && b.predicate === predicate)
@@ -289,6 +294,7 @@ export class Solver {
             }
         }
         if (bounds.length) scheme.bounds = bounds;
+        if (held.size) scheme.heldAcrossThrow = [...held];
         this.obligations = [];
     }
     private substitutions = new Map<number, Ty>();
@@ -891,7 +897,17 @@ export class Solver {
                     loc,
                     'Constraint on an unquantified parameter',
                 );
-            this.require(b.predicate, value, loc);
+            this.require(
+                b.predicate,
+                value,
+                loc,
+                b.predicate === 'Droppable' && s.heldAcrossThrow?.includes(b.parameter)
+                    ? [
+                          'linear-live-at-throw',
+                          'This holds the value across a call that may throw, so it cannot be linear. A signature in which that call throws nothing, as in `={e, []}>`, would allow it',
+                      ]
+                    : undefined,
+            );
         }
         return { type, arguments: vars };
     }

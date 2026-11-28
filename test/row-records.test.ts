@@ -64,7 +64,7 @@ describe('row records: inferred schemes', () => {
         [
             'fn mapName(f, m) { {...m, -name = f(m.name)} }',
             // The callback's needs are the caller's, so both show them.
-            '((a) ={b}> c, {name: a, ...d}) ={b}> {name: c, ...d}',
+            '((a) ={b}> c, {name: a, ...d}) ={b}> {name: c, ...d} where Droppable(d)',
         ],
         [
             'fn addX(r) { {...r, x: 1} }\nfn addY(r) { {...r, y: true} }\nfn addBoth(r) { addX(addY(r)) }',

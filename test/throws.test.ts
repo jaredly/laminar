@@ -262,3 +262,181 @@ describe('throws: try and catch', () => {
         expect(code(source)).toBe('throw-in-cleanup');
     });
 });
+
+const conn = `type linear Conn {
+    Conn(Number)
+}
+fn finish(mut c) {
+    match c {
+        Conn(_) -> ()
+    }
+}
+fn mightThrow(n) { if n < 1 then throw Bad else () }
+fn parse(n) { if n < 1 then throw Bad else n * 1 }
+`;
+const rule = (source: string) => code(`${conn}${source}`);
+
+describe('throws: lenses that end are ended', () => {
+    it('rejects a hole in a borrowed lens parameter', () => {
+        expect(rule('fn update(~x) { x := parse(x) }')).toBe('unrestored-lens-on-throw');
+    });
+    it('accepts it once the lens is full whenever a throw can happen', () => {
+        expect(
+            rule('fn update(~x) {\n let mut next = parse(dup(~x))\n x := next\n ()\n }'),
+        ).toBe('accepted');
+    });
+    it('requires a callback that would find a hole to throw nothing', () => {
+        const source = 'fn mapInPlace(~x, mut f) { x := f(x)\n () }';
+        expect(scheme(`${conn}fn mapInPlace(~x, f) { x := f(x) }`)).toMatch(/\(mut a\) =\{c, \[\]\}> mut b\) =\{c\}>/);
+        expect(
+            rule(`${source}\nfn go() {\n let mut n = 1\n mapInPlace(~n, fn (v) { parse(v) })\n }`),
+        ).toBe('throws-mismatch');
+    });
+    it('checks the same hole inside a `try` that catches everything', () => {
+        // `x` outlives the `try`, so the arm may fill it.
+        expect(
+            rule(
+                'fn f(~x) {\n try { x := parse(x)\n () } catch {\n Bad -> { x := 0\n () }\n }\n }',
+            ),
+        ).toBe('accepted');
+        // Left empty by the arm, it is empty when the function returns.
+        expect(
+            rule('fn f(~x) {\n try { x := parse(x)\n () } catch {\n Bad -> ()\n }\n }'),
+        ).not.toBe('accepted');
+        // A borrow made inside the `try` would end on the way out.
+        expect(
+            rule(
+                'fn f() {\n let mut a = 1\n try {\n let b = ~a\n b := parse(b)\n ()\n } catch {\n Bad -> ()\n }\n }',
+            ),
+        ).toBe('unrestored-lens-on-throw');
+    });
+    it('rebuilds a borrowed match on the way out', () => {
+        const source = `fn f(~pair, n) {
+    match ~pair {
+        (a, b) -> {
+            mightThrow(n)
+            a := 1
+            ()
+        }
+    }
+}`;
+        expect(rule(source)).toBe('accepted');
+        const hole = `type Box { Box(Number) }
+fn f(~box) {
+    match ~box {
+        Box(n) -> {
+            n := parse(n)
+            ()
+        }
+    }
+}`;
+        expect(rule(hole)).toBe('unrestored-lens-on-throw');
+    });
+    it('keeps the caller’s storage at one type', () => {
+        const source = `fn f(~x, n) {
+    mightThrow(n)
+    x := "\${dup(~x) + 1}"
+    ()
+}`;
+        expect(rule(source)).toBe('unrestored-lens-on-throw');
+    });
+});
+
+describe('throws: nothing linear is lost', () => {
+    it('rejects a linear value live where a call throws', () => {
+        expect(rule('fn f(n) {\n let mut c = Conn(1)\n mightThrow(n)\n finish(c)\n }')).toBe(
+            'linear-live-at-throw',
+        );
+        expect(rule('fn f(mut c) {\n finish(c)\n throw Bad\n }')).toBe('accepted');
+    });
+    it('rejects a linear temporary', () => {
+        expect(rule('fn f(n) { (Conn(1), mightThrow(n)) }')).toBe('linear-live-at-throw');
+        expect(rule('fn g(mut c, n) { finish(c) }\nfn f(n) { g(Conn(1), parse(n)) }')).toBe(
+            'linear-live-at-throw',
+        );
+    });
+    it('leaves a value already given away to the callee', () => {
+        expect(
+            rule(
+                'fn g(mut c, n) {\n finish(c)\n mightThrow(n)\n }\nfn f(n) { g(Conn(1), n) }',
+            ),
+        ).toBe('accepted');
+    });
+    it('lets the arms finish what the body did not', () => {
+        const body = (arm: string) => `fn f(n) {
+    let mut c = Conn(1)
+    try {
+        mightThrow(n)
+        finish(c)
+    } catch {
+        _ -> ${arm}
+    }
+}`;
+        expect(rule(body('finish(c)'))).toBe('accepted');
+        expect(rule(body('()'))).toBe('linear-unconsumed');
+    });
+    it('rejects a value one throw leaves and another took', () => {
+        const source = `fn f(n) {
+    let mut c = Conn(1)
+    try {
+        mightThrow(n)
+        finish(c)
+        mightThrow(n)
+    } catch {
+        _ -> ()
+    }
+}`;
+        expect(rule(source)).toBe('linear-live-at-throw');
+    });
+});
+
+describe('throws: generic functions', () => {
+    const after = 'fn after(mut value, f) {\n f()\n value\n }\n';
+    it('requires a generic value held across a call to be droppable', () => {
+        expect(scheme(after)).toBe(
+            '(mut a, () ={b}> mut c) ={b}> mut a where Droppable(c), Droppable(a)',
+        );
+    });
+    it('says what to write to hold a linear value', () => {
+        expect(rule(`${after}fn go() { finish(after(Conn(1), fn () { () })) }`)).toBe(
+            'linear-live-at-throw',
+        );
+        const strict = `after :: (mut a, () ={e, []}> ()) ={e}> mut a\n${after}`;
+        expect(rule(`${strict}fn go() { finish(after(Conn(1), fn () { () })) }`)).toBe('accepted');
+        expect(
+            rule(`${strict}fn go() { finish(after(Conn(1), fn () { throw Bad })) }`),
+        ).toBe('throws-mismatch');
+    });
+    it('does not think a function that throws nothing might, because it recurses', () => {
+        expect(scheme('fn count(value, n) {\n if n < 1 then value else count(value, n - 1)\n }'))
+            .not.toContain('Droppable');
+        expect(
+            rule(
+                'fn spin(n) {\n let mut c = Conn(1)\n if n < 1 then finish(c) else {\n spin(n - 1)\n finish(c)\n }\n }',
+            ),
+        ).toBe('accepted');
+    });
+    it('adds no bound where nothing is held', () => {
+        expect(scheme('fn run(f) { f() }')).not.toContain('where');
+    });
+    it('does not promise to call a closure that a throw could skip', () => {
+        const source = `fn run(mut f, g) {
+    g()
+    f()
+}
+fn go() {
+    let mut c = Conn(1)
+    run(fn () { finish(c) }, fn () { () })
+}`;
+        expect(rule(source)).toBe('linear-unconsumed');
+    });
+});
+
+describe('throws: tasks', () => {
+    it('cannot throw out of a spawned task', () => {
+        expect(code('fn go() { spawn(fn () { throw A }) }')).toBe('throw-in-task');
+        expect(
+            code('fn go() { spawn(fn () { try { throw A } catch {\n A -> ()\n } }) }'),
+        ).toBe('accepted');
+    });
+});
