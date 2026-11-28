@@ -175,6 +175,8 @@ export type Elaboration = {
         node: NodeId;
         input: PlaceState[];
         restored?: PlaceState[];
+        /** For a `try`: the places outside it as its `catch` finds them. */
+        caught?: PlaceState[];
         arms: {
             node: NodeId;
             restored?: PlaceState[];
@@ -263,6 +265,7 @@ export class ElaborationBuilder {
         node: NodeId;
         input: RawState[];
         restored?: RawState[];
+        caught?: RawState[];
         arms: {
             node: NodeId;
             restored?: RawState[];
@@ -480,6 +483,7 @@ export class ElaborationBuilder {
                 ...b,
                 input: b.input.map(state),
                 restored: b.restored?.map(state),
+                caught: b.caught?.map(state),
                 output: b.output.map(state),
                 arms: b.arms.map((a) => ({
                     ...a,

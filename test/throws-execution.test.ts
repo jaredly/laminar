@@ -1,0 +1,80 @@
+import { describe, expect, it } from 'bun:test';
+import { checkSource } from '../src/frontend.ts';
+import { executeTypedProgram } from '../src/eval-typed.ts';
+import { nestedBlocks, type IRBlock, type UnwindStep } from '../src/typed-ir.ts';
+import { verifyTypedProgram } from '../src/verify-ir.ts';
+import { throwsSamples } from './backend/throws-samples.ts';
+
+export const reference = (source: string) => {
+    let output = '';
+    const value = executeTypedProgram(checkSource(source, { mode: 'dual' }), {
+        stdout: (text) => (output += text),
+    });
+    return { output, value };
+};
+
+describe('throwing programs in the reference evaluator', () => {
+    for (const sample of throwsSamples)
+        it(sample.name, () => {
+            expect(reference(sample.source)).toMatchSnapshot();
+        });
+});
+
+describe('throwing programs in the IR verifier', () => {
+    /** The first instruction that unwinds through something, in a copy of the program. */
+    const tampered = (name: string, change: (steps: UnwindStep[]) => void) => {
+        const sample = throwsSamples.find((s) => s.name === name)!;
+        const program = structuredClone(checkSource(sample.source, { mode: 'dual' }));
+        const found: UnwindStep[][] = [];
+        const visit = (b: IRBlock): void =>
+            b.instructions.forEach((i) => {
+                if ((i.op === 'throw' || i.op === 'call') && i.unwind?.length)
+                    found.push(i.unwind);
+                nestedBlocks(i).forEach(visit);
+            });
+        for (const unit of program.units) unit.functions.forEach((f) => visit(f.body));
+        return found.map((_, n) => () => {
+            const copy = structuredClone(program);
+            const again: UnwindStep[][] = [];
+            const walk = (b: IRBlock): void =>
+                b.instructions.forEach((i) => {
+                    if ((i.op === 'throw' || i.op === 'call') && i.unwind?.length)
+                        again.push(i.unwind);
+                    nestedBlocks(i).forEach(walk);
+                });
+            for (const unit of copy.units) unit.functions.forEach((f) => walk(f.body));
+            change(again[n]!);
+            verifyTypedProgram(copy);
+        });
+    };
+    const rejected = (run: () => void) => {
+        try {
+            run();
+        } catch (e) {
+            return (e as { code?: string }).code === 'invalid-ir';
+        }
+        return false;
+    };
+
+    it('rejects a throw that leaves a lens pending', () => {
+        const runs = tampered('cleanups run innermost first on the way out', (steps) => {
+            const at = steps.findIndex((s) => s.kind === 'release');
+            if (at >= 0) steps.splice(at, 1);
+            else steps.length = 0;
+        });
+        expect(runs.length).toBeGreaterThan(0);
+        expect(runs.some(rejected)).toBe(true);
+    });
+    it('rejects a throw that leaves an owned lens unended', () => {
+        const runs = tampered('an owned lens captured by a closure that throws ends once', (steps) => {
+            steps.splice(0, steps.length, ...steps.filter((s) => s.kind !== 'end'));
+        });
+        expect(runs.some(rejected)).toBe(true);
+    });
+    it('rejects a throw that keeps a temporary', () => {
+        const runs = tampered('heap values in scope are dropped on the way out', (steps) => {
+            steps.splice(0, steps.length, ...steps.filter((s) => s.kind !== 'discard'));
+        });
+        expect(runs.some(rejected)).toBe(true);
+    });
+});

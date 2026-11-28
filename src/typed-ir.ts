@@ -95,7 +95,14 @@ export type IRBlock = {
     instructions: Instruction[];
     result: ValueId;
     cleanup: Cleanup[];
+    /** The block ends in something that always throws, so nothing follows it. */
+    diverges?: true;
 };
+/**
+ * One thing done on the way out of a scope when an error is thrown: a cleanup, or giving up a
+ * temporary that nothing will now use. A temporary lens is ended with what it holds.
+ */
+export type UnwindStep = Cleanup | { kind: 'discard'; value: ValueId };
 type Output = { origin: string; out: IRValue };
 export type Instruction =
     | (Output & { op: 'constant'; value: EncodedNumber | boolean | null })
@@ -156,7 +163,26 @@ export type Instruction =
      * mode is `shared`) instead of a fresh owned copy. A backend may alias it; until then it
      * is still a `dup`.
      */
-    | (Output & { op: 'call'; callee: ValueId; args: ValueId[]; share?: true; detached?: true })
+    /**
+     * `unwind` is there when the callee may throw: what to do, newest first, before the error
+     * reaches the nearest enclosing `try` or leaves the function. The callee's own lens
+     * arguments are ended first, as after a return.
+     */
+    | (Output & {
+          op: 'call';
+          callee: ValueId;
+          args: ValueId[];
+          share?: true;
+          detached?: true;
+          unwind?: UnwindStep[];
+      })
+    /** Throw the union `value`. The instruction's output is never produced. */
+    | (Output & { op: 'throw'; value: ValueId; unwind: UnwindStep[] })
+    /**
+     * Run `body`. An error thrown in it and not caught further in is bound to `caught`, a
+     * union of everything `body` can throw, and `handler` runs. Both give the result.
+     */
+    | (Output & { op: 'try'; body: IRBlock; caught: IRValue; handler: IRBlock })
     | (Output & { op: 'closure'; function: string; captures: { place: string; value: ValueId }[] })
     | (Output & { op: 'scope'; body: IRBlock })
     | (Output & {
@@ -166,6 +192,22 @@ export type Instruction =
       })
     | { op: 'bind'; origin: string; value: ValueId; pattern: IRPattern }
     | { op: 'borrow'; origin: string; loan: string; lens: ValueId };
+/** The blocks an instruction holds. */
+export function nestedBlocks(i: Instruction): IRBlock[] {
+    switch (i.op) {
+        case 'scope':
+        case 'inject':
+            return [i.body];
+        case 'aslens':
+            return [i.cleanup];
+        case 'case':
+            return i.cases.map((c) => c.body);
+        case 'try':
+            return [i.body, i.handler];
+        default:
+            return [];
+    }
+}
 export type IRFunction = {
     id: string;
     origin: string;

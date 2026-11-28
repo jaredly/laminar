@@ -467,6 +467,9 @@ export function inferRepresentations(
                 case 'supply':
                 case 'widen':
                     return fail('Specialization passes dependencies as arguments');
+                case 'throw':
+                case 'try':
+                    return fail('Throwing programs cannot be compiled yet');
                 case 'constant':
                 case 'string':
                 case 'construct':

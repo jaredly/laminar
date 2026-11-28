@@ -434,6 +434,9 @@ export function lconcrete(program: ConcreteProgram, options: ConcretePrintOption
                 case 'supply':
                 case 'widen':
                     throw new Error('Specialization passes dependencies as arguments');
+                case 'throw':
+                case 'try':
+                    throw new Error('Throwing programs cannot be compiled yet');
                 default: {
                     const unknown: never = i;
                     throw new Error(`Unknown concrete operation: ${JSON.stringify(unknown)}`);

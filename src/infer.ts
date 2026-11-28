@@ -2046,7 +2046,9 @@ export class Inferencer {
         );
         // What is thrown on leaves from the state the arms start in.
         const after = roots.map((r) => this.pathState(r));
+        const joined = this.builder.branches.at(-1)!;
         this.restorePaths(roots, found);
+        joined.caught = this.states(env);
         this.rethrow(n, thrown, surrounding);
         this.restorePaths(roots, after);
         return result;
@@ -2084,6 +2086,18 @@ export class Inferencer {
             reaching.map((r) => r.states),
             loc,
         );
+        // An owned lens that one throw leaves behind and another has moved ends on the way.
+        for (const { point, states } of reaching)
+            joined.forEach((after, i) => {
+                if (after.moved && !states[i]!.moved && states[i]!.empty.length)
+                    this.hazards.push({
+                        kind: 'hole',
+                        row: point.row,
+                        loc: point.loc,
+                        what: point.what,
+                        name: this.places.get(roots[i]!)?.name ?? 'an owned lens',
+                    });
+            });
         for (const { point, states } of reaching)
             joined.forEach((after, i) => {
                 const place = this.places.get(roots[i]!);

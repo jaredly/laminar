@@ -1,8 +1,11 @@
+import type { SemanticFlow } from './elaborated.ts';
 import { comparableUnions, linearUnions, requirements } from './constraints.ts';
 import { createHash } from 'node:crypto';
 import { freezeTree, type SemanticType } from './elaborated.ts';
 import { BackendDiagnostic, targetConfig, targetKey, type TargetConfig } from './backend/target.ts';
 import {
+    type IRBlock,
+    nestedBlocks,
     eraseRecords,
     mapSemantic,
     typeKey,
@@ -103,6 +106,38 @@ export function withEmptyNeeds(
     if (args.length !== scheme.quantified.length - rows.size) return args;
     const given = [...args];
     return scheme.quantified.map((p) => (rows.has(p) ? unitType : given.shift()!));
+}
+
+/**
+ * With every row known, drop the unwinding of calls that turn out to throw nothing. A program
+ * with anything left that throws cannot be compiled yet.
+ */
+function settleThrows(unit: IRUnit): void {
+    const types = new Map<string, SemanticFlow>();
+    const index = (b: IRBlock): void =>
+        b.instructions.forEach((i) => {
+            if ('out' in i) types.set(i.out.id, i.out.type);
+            if (i.op === 'try') types.set(i.caught.id, i.caught.type);
+            nestedBlocks(i).forEach(index);
+        });
+    const visit = (b: IRBlock): void =>
+        b.instructions.forEach((i) => {
+            if (i.op === 'call' && i.unwind) {
+                const callee = types.get(i.callee);
+                if (callee?.tag === 'plain' && callee.value.tag === 'fn' && !callee.value.throws)
+                    delete i.unwind;
+            }
+            if (i.op === 'throw' || i.op === 'try' || (i.op === 'call' && i.unwind))
+                throw new BackendDiagnostic(
+                    'unsupported-throws',
+                    'Programs that throw or catch errors cannot be compiled yet',
+                    i.origin,
+                );
+            nestedBlocks(i).forEach(visit);
+        });
+    const blocks = [unit.entry, ...unit.functions.map((f) => f.body)];
+    blocks.forEach(index);
+    blocks.forEach(visit);
 }
 
 /** Reachable semantic specialization. Representation arguments and concrete ABIs are a later pass. */
@@ -256,6 +291,7 @@ export function specializeProgram(
                 ? applied
                 : { definition: dependency.id, arguments: [], type: applied.type };
         });
+        settleThrows(specialized);
         record.dependencies = [...new Set(record.dependencies)].sort();
         emitted.push(specialized);
         return record;

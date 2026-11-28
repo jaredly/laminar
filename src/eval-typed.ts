@@ -1,7 +1,7 @@
 import { displayValue } from './display.ts';
 import type { SemanticType, Step } from './elaborated.ts';
 import { freezeTree } from './elaborated.ts';
-import { decodeNumber, subpatterns } from './typed-ir.ts';
+import { decodeNumber, nestedBlocks, subpatterns } from './typed-ir.ts';
 import { BackendDiagnostic } from './backend/target.ts';
 import type {
     TypedProgram,
@@ -12,6 +12,7 @@ import type {
     SlotRef,
     Cleanup,
     Instruction,
+    UnwindStep,
 } from './typed-ir.ts';
 import { verifyTypedProgram } from './verify-ir.ts';
 import {
@@ -70,6 +71,11 @@ type Lens = {
     project(path: Step[]): Lens;
 };
 type Argument = Data | Lens;
+/**
+ * What code that threw gives instead of a result. By then it has done its unwinding, so each
+ * caller only has to do its own and pass this on, up to a `try`.
+ */
+type Raised = { kind: 'raised'; error: Data };
 type Frame = {
     places: Map<string, Lens>;
     values: Map<string, Argument>;
@@ -176,9 +182,8 @@ export function* startTypedProgram(
         const index = (b: IRBlock): void =>
             b.instructions.forEach((i) => {
                 if ('out' in i) types.set(i.out.id, i.out.type);
-                if (i.op === 'scope' || i.op === 'inject') index(i.body);
-                else if (i.op === 'aslens') index(i.cleanup);
-                else if (i.op === 'case') i.cases.forEach((c) => index(c.body));
+                if (i.op === 'try') types.set(i.caught.id, i.caught.type);
+                nestedBlocks(i).forEach(index);
             });
         index(unit.entry);
         unit.functions.forEach((f) => index(f.body));
@@ -618,7 +623,7 @@ export function* startTypedProgram(
         callee: Data,
         args: Argument[],
         needs: ReadonlyMap<string, Data>,
-    ): { run: Run<Argument> } | { value: Argument } => {
+    ): { run: Run<Argument | Raised> } | { value: Argument } => {
         if (
             !callee ||
             typeof callee !== 'object' ||
@@ -763,7 +768,7 @@ export function* startTypedProgram(
         callee: FunctionValue,
         args: Argument[],
         needs: ReadonlyMap<string, Data>,
-    ): Run<Argument> {
+    ): Run<Argument | Raised> {
         if (!callee.reusable && callee.used) return error('Closure invoked twice');
         if (!callee.reusable) callee.used = true;
         const f = frame();
@@ -789,14 +794,29 @@ export function* startTypedProgram(
             if (f.held.size) error('A function kept an owned lens without ending it');
         };
         // A returned lens may still rest on one, until its own restoration ends it.
-        if (isLens(result))
+        if (!isRaised(result) && isLens(result))
             return scoped(result, function* () {
                 settled();
             });
         settled();
         return result;
     };
-    const executeBlock = function* (u: IRUnit, b: IRBlock, f: Frame): Run<Argument> {
+    const isRaised = (v: Argument | Raised): v is Raised =>
+        !!v && typeof v === 'object' && !Array.isArray(v) && v.kind === 'raised';
+    /** Leave the scopes between a throw point and its handler. */
+    const unwind = function* (f: Frame, steps: readonly UnwindStep[]): Run<void> {
+        for (const step of steps) {
+            if (step.kind !== 'discard') {
+                const pending = cleanup(f, [step]);
+                if (pending) yield* enter(pending);
+                continue;
+            }
+            const v = take(f, step.value);
+            if (!isLens(v)) dispose(v);
+            else if (v.finish !== nothing) yield* enter(v.finish());
+        }
+    };
+    const executeBlock = function* (u: IRUnit, b: IRBlock, f: Frame): Run<Argument | Raised> {
         const oldPlaces = new Set(f.places.keys());
         for (const i of b.instructions) {
             if (++steps > (options.maxSteps ?? 1_000_000))
@@ -982,7 +1002,7 @@ export function* startTypedProgram(
                             op: 'spawn',
                             task: (function* (): Run<void> {
                                 const called = invoke(fn, args, supplied);
-                                const returned =
+                                const returned: Argument | Raised =
                                     'run' in called ? yield* enter(called.run) : called.value;
                                 // Generic code only shows what it returns here.
                                 if (returned !== null)
@@ -993,13 +1013,13 @@ export function* startTypedProgram(
                         break;
                     }
                     const called = invoke(fn, args, f.needs);
-                    result = 'run' in called ? yield* enter(called.run) : called.value;
+                    const returned: Argument | Raised =
+                        'run' in called ? yield* enter(called.run) : called.value;
                     // An owned argument is the callee's to end.
                     const borrowed = args.filter((arg, n): arg is Lens => {
                         const t = signature.args[n]!;
                         return isLens(arg) && !(t.tag === 'flow' && t.owned);
                     });
-                    if (!borrowed.length) break;
                     const finish = function* (): Run<void> {
                         // Lenses end like nested scopes, the last argument first.
                         for (const arg of [...borrowed].reverse()) {
@@ -1007,6 +1027,14 @@ export function* startTypedProgram(
                             if (arg.finish !== nothing) yield* enter(arg.finish());
                         }
                     };
+                    if (isRaised(returned)) {
+                        // A callee that threw left its lenses as a return would have.
+                        yield* enter(finish());
+                        yield* enter(unwind(f, i.unwind ?? error('Unexpected throw', i.origin)));
+                        return returned;
+                    }
+                    result = returned;
+                    if (!borrowed.length) break;
                     if (isLens(result)) result = scoped(result, finish);
                     else yield* enter(finish());
                     break;
@@ -1015,14 +1043,38 @@ export function* startTypedProgram(
                     const backing = cell(owned(data(take(f, i.initial))));
                     f.places.set(i.backing, backing);
                     result = scoped(backing, function* () {
-                        dispose(owned(data(yield* enter(executeBlock(u, i.cleanup, f)))));
+                        const ran = yield* enter(executeBlock(u, i.cleanup, f));
+                        if (isRaised(ran)) return error('A cleanup threw', i.origin);
+                        dispose(owned(data(ran)));
                         f.places.delete(i.backing);
                     });
                     break;
                 }
-                case 'scope':
-                    result = yield* enter(executeBlock(u, i.body, f));
+                case 'scope': {
+                    const inner = yield* enter(executeBlock(u, i.body, f));
+                    if (isRaised(inner)) return inner;
+                    result = inner;
                     break;
+                }
+                case 'throw': {
+                    const thrown = owned(data(take(f, i.value)));
+                    yield* enter(unwind(f, i.unwind));
+                    return { kind: 'raised', error: thrown };
+                }
+                case 'try': {
+                    const before = new Set(f.places.keys());
+                    let inner = yield* enter(executeBlock(u, i.body, f));
+                    if (isRaised(inner)) {
+                        // The way here emptied whatever the body declared.
+                        for (const key of f.places.keys())
+                            if (!before.has(key)) f.places.delete(key);
+                        f.values.set(i.caught.id, inner.error);
+                        inner = yield* enter(executeBlock(u, i.handler, f));
+                        if (isRaised(inner)) return inner;
+                    }
+                    result = inner;
+                    break;
+                }
                 case 'need': {
                     const held = f.needs.get(i.name);
                     if (held === undefined) return error(`No dependency ${i.name}`, i.origin);
@@ -1047,9 +1099,11 @@ export function* startTypedProgram(
                     const value = owned(data(take(f, i.value)));
                     const surrounding = f.needs;
                     f.needs = new Map(surrounding).set(i.name, value);
-                    result = yield* enter(executeBlock(u, i.body, f));
+                    const inner = yield* enter(executeBlock(u, i.body, f));
                     f.needs = surrounding;
                     dispose(value);
+                    if (isRaised(inner)) return inner;
+                    result = inner;
                     break;
                 }
                 case 'case': {
@@ -1063,7 +1117,13 @@ export function* startTypedProgram(
                         );
                     const before = new Set(f.places.keys());
                     bind(f, arm.pattern, value);
-                    result = yield* enter(executeBlock(u, arm.body, f));
+                    const inner = yield* enter(executeBlock(u, arm.body, f));
+                    if (isRaised(inner)) {
+                        for (const key of f.places.keys())
+                            if (!before.has(key)) f.places.delete(key);
+                        return inner;
+                    }
+                    result = inner;
                     const setup = cleanup(f, arm.setup ?? []);
                     if (setup) yield* enter(setup);
                     const close = function* (): Run<void> {
@@ -1101,7 +1161,9 @@ export function* startTypedProgram(
             // Earlier expression roots are affine results discarded by this last-result test runner.
             // Reusable definitions own no captures and are not disposed here.
             dispose(data(result));
-            result = yield* enter(executeBlock(u, u.entry, frame()));
+            const ran: Argument | Raised = yield* enter(executeBlock(u, u.entry, frame()));
+            if (isRaised(ran)) return error('An error nothing caught');
+            result = ran;
             if (u.definition) {
                 const value = data(result);
                 if (
