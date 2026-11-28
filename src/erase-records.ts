@@ -85,7 +85,7 @@ export function eraseRecordForms(program: TypedProgram): TypedProgram {
         });
 
         const pattern = (p: IRPattern, origin: string): ErasedPattern => {
-            if (p.kind === 'tuple' || p.kind === 'constructor') {
+            if (p.kind === 'tuple' || p.kind === 'constructor' || p.kind === 'variant') {
                 const items = p.items.map((item) => pattern(item, origin));
                 return {
                     pattern: { ...p, items: items.map((i) => i.pattern) },
@@ -93,6 +93,7 @@ export function eraseRecordForms(program: TypedProgram): TypedProgram {
                     places: items.flatMap((i) => i.places),
                 };
             }
+            if (p.kind === 'others') return fail('Specialization erases `...rest` arms', origin);
             if (p.kind !== 'record') return { pattern: p, after: [], places: [] };
             const after: Instruction[] = [],
                 places: string[] = [],

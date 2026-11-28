@@ -434,6 +434,9 @@ const variables = (t: Ty | FlowTy, into = new Set<number>()): Set<number> => {
             t.fields.forEach((f) => variables(f.type, into));
             if (t.rest) variables(t.rest, into);
             break;
+        case 'union':
+            variables(t.row, into);
+            break;
         case 'fn':
             t.args.forEach((a) => variables(a, into));
             variables(t.result, into);

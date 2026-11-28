@@ -141,6 +141,8 @@ function holdsLinearClosure(type: SemanticType): boolean {
                 type.fields.some((f) => holdsLinearClosure(f.type)) ||
                 (!!type.rest && holdsLinearClosure(type.rest))
             );
+        case 'union':
+            return holdsLinearClosure(type.row);
         case 'variable':
         case 'needs':
             return false;

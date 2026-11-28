@@ -1,0 +1,63 @@
+// Unions that need no declaration (docs/type-inference.md).
+
+// A match with no catch-all must handle every case its argument may be.
+fn area(shape) {
+    match shape {
+        Circle(r) -> 3 * dup(~r) * r
+        Square(w) -> dup(~w) * w
+    }
+}
+
+// `...rest` is the shapes the arms above it leave, so `other` never sees a rectangle.
+fn rectOr(shape, other) {
+    match shape {
+        Rect(w, h) -> w * h
+        ...rest -> other(rest)
+    }
+}
+
+// A plain catch-all keeps the whole type, so one case can be updated and the others kept.
+fn grow(shape) {
+    match shape {
+        Circle(r) -> Circle(r + 1)
+        other -> other
+    }
+}
+
+// A borrowed match writes through to the value, whatever else it might be.
+fn double(~shape) {
+    match ~shape {
+        Square(w) -> {
+            w := dup(~w) * 2
+            ()
+        }
+        _ -> ()
+    }
+}
+
+// Recursive data goes through a declared type, which may hold a union written out.
+type Tree {
+    Tree([Leaf(Number), Node(Tree, Tree)])
+}
+
+fn total(tree) {
+    match tree {
+        Tree(t) -> match t {
+            Leaf(n) -> n
+            Node(l, r) -> total(l) + total(r)
+        }
+    }
+}
+
+fn leaf(n) {
+    Tree(Leaf(n))
+}
+
+{
+    let rect = rectOr(Rect(2, 5), area)
+    let circle = rectOr(grow(Circle(1)), area)
+    let side = Square(3)
+    double(~side)
+    let tree = Tree(Node(leaf(1), Tree(Node(leaf(2), leaf(3)))))
+    (rect, circle, side, total(tree))
+}

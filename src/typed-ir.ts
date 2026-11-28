@@ -1,6 +1,7 @@
 import type { Bound } from './constraints.ts';
 import {
     semanticRecord,
+    semanticUnion,
     semanticNeeds,
     needsProperty,
     type BindingRecord,
@@ -54,6 +55,14 @@ export type IRPattern = {
      */
     | { kind: 'record'; fields: { name: string; pattern: IRPattern }[]; rest?: IRPattern }
     | { kind: 'constructor'; name: string; items: IRPattern[]; instance: Instance }
+    /** A case of a structural union. Specialization turns it into a constructor pattern. */
+    | { kind: 'variant'; name: string; items: IRPattern[] }
+    /**
+     * A case arm that binds, at a narrower structural union, what earlier arms leave: its type
+     * is the whole union, `inner`'s the one without the cases in `excluded`. Specialization
+     * turns it into a conversion.
+     */
+    | { kind: 'others'; excluded: string[]; inner: IRPattern }
 );
 /** The patterns nested directly in a record pattern. */
 export const subpatterns = (p: IRPattern & { kind: 'record' }): IRPattern[] => [
@@ -106,6 +115,8 @@ export type Instruction =
     /** The converse: a function that needs nothing, as one with needs, which it ignores. */
     | (Output & { op: 'widen'; value: ValueId })
     | (Output & { op: 'construct'; name: string; items: ValueId[]; instance: Instance })
+    /** A case of a structural union. Specialization turns it into a `construct`. */
+    | (Output & { op: 'variant'; name: string; items: ValueId[] })
     | (Output & { op: 'global'; instance: Instance })
     | (Output & { op: 'move'; slot: SlotRef })
     | (Output & { op: 'acquire'; slot: SlotRef })
@@ -116,6 +127,8 @@ export type Instruction =
      * write types; `out` is a lens from the first result type to the second. Over a
      * multi-constructor type `out` is not replaceable.
      */
+    /** A constructor of lenses into a structural union. Specialization turns it into one. */
+    | (Output & { op: 'lens-variant'; name: string; items: ValueId[] })
     | (Output & {
           op: 'lens-construct';
           name: string;
@@ -206,6 +219,8 @@ export function mapSemantic(
                 type.fields.map((f) => ({ name: f.name, type: mapSemantic(f.type, variable) })),
                 type.rest && mapSemantic(type.rest, variable),
             );
+        case 'union':
+            return semanticUnion(mapSemantic(type.row, variable));
         case 'fn':
             return {
                 tag: 'fn',
@@ -250,6 +265,8 @@ export function typeKey(type: SemanticType): string {
                 type.fields.map((f) => [f.name, typeKey(f.type)]),
                 type.rest ? typeKey(type.rest) : null,
             ]);
+        case 'union':
+            return JSON.stringify(['union', typeKey(type.row)]);
         case 'fn':
             return JSON.stringify([
                 'fn',
@@ -284,6 +301,8 @@ export function ownershipKey(type: SemanticType): string {
             return `[${type.items.map(ownershipKey).join()}]`;
         case 'record':
             return `{${type.fields.map((f) => `${f.name}:${ownershipKey(f.type)}`).join()}${type.rest ? ownershipKey(type.rest) : ''}}`;
+        case 'union':
+            return `|${ownershipKey(type.row)}`;
         case 'fn':
             return `fn(${type.args.map(flows).join()})${flows(type.result)}${type.needs ? ownershipKey(type.needs) : ''}`;
         case 'needs':
@@ -332,6 +351,19 @@ export function eraseRecords<T>(value: T): T {
     if (Array.isArray(value)) return value.map(eraseRecords) as T;
     if (!value || typeof value !== 'object') return value;
     const node = value as Record<string, unknown>;
+    // A union's row keeps its labels; only what its cases hold is erased.
+    const row = node.tag === 'union' ? (node.row as Record<string, unknown>) : undefined;
+    if (row?.tag === 'record')
+        return {
+            tag: 'union',
+            row: {
+                ...row,
+                fields: (row.fields as { name: string; type: unknown }[]).map((f) => ({
+                    name: f.name,
+                    type: eraseRecords(f.type),
+                })),
+            },
+        } as T;
     if (node.tag === 'record' && Array.isArray(node.fields) && !node.rest)
         return {
             tag: 'tuple',

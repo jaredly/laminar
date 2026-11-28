@@ -399,7 +399,7 @@ export function* startTypedProgram(
                 : others.map((i) => v[i]!);
             return [...p.fields.map((f) => v[at(f.name)]!), ...unnamed];
         }
-        if (p.kind === 'constructor') {
+        if (p.kind === 'constructor' || p.kind === 'variant') {
             if (p.name === 'nil') return [];
             if (p.name === 'cons' && Array.isArray(v) && v.length) return [v[0], v.slice(1)];
             if (
@@ -417,6 +417,7 @@ export function* startTypedProgram(
         switch (p.kind) {
             case 'bind':
             case 'drop':
+            case 'others':
                 return true;
             case 'literal':
                 return (typeof p.value === 'object' ? decodeNumber(p.value) : p.value) === v;
@@ -432,6 +433,7 @@ export function* startTypedProgram(
                     Array.isArray(v) &&
                     p.fields.every((f) => matches(f.pattern, v[position(v, f.name)]!))
                 );
+            case 'variant':
             case 'constructor': {
                 if (p.name === 'nil') return Array.isArray(v) && !v.length;
                 if (p.name === 'cons')
@@ -458,12 +460,17 @@ export function* startTypedProgram(
             case 'bind':
                 f.places.set(p.slot.place, cell(v));
                 return;
+            // A value is a label and what it holds, whatever type it has.
+            case 'others':
+                bind(f, p.inner, v);
+                return;
             case 'drop':
             case 'literal':
                 dispose(v);
                 return;
             case 'tuple':
-            case 'constructor': {
+            case 'constructor':
+            case 'variant': {
                 if (!p.items.length) {
                     dispose(v);
                     return;
@@ -860,6 +867,7 @@ export function* startTypedProgram(
                     );
                     break;
                 }
+                case 'variant':
                 case 'construct':
                     result = construct(
                         i.name,
@@ -893,6 +901,7 @@ export function* startTypedProgram(
                 case 'lens-tuple':
                     result = tupleLens(i.items.map((id) => lens(take(f, id))));
                     break;
+                case 'lens-variant':
                 case 'lens-construct':
                     result = constructorLens(
                         i.name,

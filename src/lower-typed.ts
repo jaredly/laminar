@@ -1,6 +1,7 @@
 import type { Linear, Lens, Pat } from './ast.ts';
 import type { Elaboration, SemanticFlow, SemanticType, BindingRecord } from './elaborated.ts';
-import { freezeTree, semanticRecord, semanticNeeds, needsProperty } from './elaborated.ts';
+import { freezeTree, semanticRecord,
+    semanticUnion, semanticNeeds, needsProperty } from './elaborated.ts';
 import { Solver, type Ty, type Scheme } from './types.ts';
 import { builtinTypes, constructorTypes } from './builtins.ts';
 import { BackendDiagnostic } from './backend/target.ts';
@@ -55,6 +56,8 @@ export function importScheme(definition: string, scheme: Scheme): IRScheme {
                     t.fields.map((f) => ({ name: f.name, type: type(f.type) })),
                     t.rest && type(t.rest),
                 );
+            case 'union':
+                return semanticUnion(type(t.row));
             case 'fn':
                 return {
                     tag: 'fn',
@@ -101,6 +104,10 @@ export function defaultIRImports(): IRScheme[] {
     ];
 }
 
+/** The cases a structural union lists. */
+const caseNames = (type: SemanticType): string[] =>
+    type.tag === 'union' && type.row.tag === 'record' ? type.row.fields.map((f) => f.name) : [];
+
 /** Source typing has finished. This pass only consumes retained, verified elaboration. */
 export function lowerTypedUnit(e: Elaboration): IRUnit {
     verifyElaboration(e);
@@ -133,6 +140,8 @@ export function lowerTypedUnit(e: Elaboration): IRUnit {
             ? { definition: i.definition, arguments: i.arguments, type: i.type }
             : fail('Missing generic instantiation', node);
     };
+    /** Whether a constructor is a declared one; the others make structural unions. */
+    const declared = (node: object): boolean => e.instantiations.some((i) => i.node === id(node));
     /** Where an owned lens binding keeps its lens: a scope's loan, or a parameter or capture. */
     const holder = (b: BindingRecord): { loan: string } | { place: string } =>
         b.borrow ? { loan: b.borrow } : { place: b.place };
@@ -186,6 +195,16 @@ export function lowerTypedUnit(e: Elaboration): IRUnit {
         if (p.type === 'lens') return pattern(p.inner);
         const t = plainType(p);
         switch (p.type) {
+            case 'others': {
+                const inner = pattern(p.inner);
+                const kept = new Set(caseNames(inner.type));
+                return {
+                    kind: 'others',
+                    type: t,
+                    excluded: caseNames(t).filter((name) => !kept.has(name)),
+                    inner,
+                };
+            }
             case 'id':
                 return { kind: 'bind', type: t, slot: ref(declaration(p)) };
             case 'drop':
@@ -206,19 +225,23 @@ export function lowerTypedUnit(e: Elaboration): IRUnit {
                     ...(p.rest ? { rest: pattern(p.rest) } : {}),
                 };
             case 'constructor':
-                return {
-                    kind: 'constructor',
-                    type: t,
-                    name: p.name,
-                    items: p.args.map(pattern),
-                    instance: instance(p),
-                };
+                return declared(p)
+                    ? {
+                          kind: 'constructor',
+                          type: t,
+                          name: p.name,
+                          items: p.args.map(pattern),
+                          instance: instance(p),
+                      }
+                    : { kind: 'variant', type: t, name: p.name, items: p.args.map(pattern) };
         }
     };
     const slots = (p: IRPattern): SlotRef[] =>
         p.kind === 'bind'
             ? [p.slot]
-            : p.kind === 'tuple' || p.kind === 'constructor'
+            : p.kind === 'others'
+              ? slots(p.inner)
+              : p.kind === 'tuple' || p.kind === 'constructor' || p.kind === 'variant'
               ? p.items.flatMap(slots)
               : p.kind === 'record'
                 ? subpatterns(p).flatMap(slots)
@@ -388,6 +411,12 @@ export function lowerTypedUnit(e: Elaboration): IRUnit {
                 return emit(b, n, { op: 'inject', name: n.name, value: value.id, body });
             }
             case 'constructor':
+                if (!declared(n))
+                    return emit(b, n, {
+                        op: 'variant',
+                        name: n.name,
+                        items: n.args.map((v) => linear(v, b).id),
+                    });
                 return emit(b, n, {
                     op: 'construct',
                     name: n.name,
@@ -591,6 +620,12 @@ export function lowerTypedUnit(e: Elaboration): IRUnit {
             case 'tuple':
                 return emit(b, n, { op: 'lens-tuple', items: n.items.map((v) => lens(v, b).id) });
             case 'constructor': {
+                if (!declared(n))
+                    return emit(b, n, {
+                        op: 'lens-variant',
+                        name: n.name,
+                        items: n.args.map((v) => lens(v, b).id),
+                    });
                 const [read, write] = e.instantiations.filter((i) => i.node === id(n));
                 if (!read || !write) return fail('Missing constructor lens instantiations', n);
                 const generic = (i: typeof read): Instance => ({
@@ -624,6 +659,7 @@ export function lowerTypedUnit(e: Elaboration): IRUnit {
                 const refutable = (p: IRPattern): boolean =>
                     p.kind === 'literal' ||
                     p.kind === 'constructor' ||
+                    p.kind === 'variant' ||
                     (p.kind === 'tuple' && p.items.some(refutable)) ||
                     (p.kind === 'record' && subpatterns(p).some(refutable));
                 if (refutable(p)) {

@@ -60,18 +60,19 @@ export function normalizeBorrowed(source: Linear): Linear {
             ).map((v) => prepare(v));
             const singleton =
                 p.type === 'constructor' && children.length === 1 ? children[0] : undefined;
+            const owned: Pat =
+                p.type === 'constructor'
+                    ? { ...p, args: children.map((c) => c.owned) }
+                    : p.type === 'record'
+                      ? {
+                            ...p,
+                            // Rebuilt from the named fields, so there must be no others.
+                            exact: true,
+                            fields: p.fields.map((f, i) => ({ ...f, pat: children[i].owned })),
+                        }
+                      : { ...p, items: children.map((c) => c.owned) };
             return {
-                owned:
-                    p.type === 'constructor'
-                        ? { ...p, args: children.map((c) => c.owned) }
-                        : p.type === 'record'
-                          ? {
-                                ...p,
-                                // Rebuilt from the named fields, so there must be no others.
-                                exact: true,
-                                fields: p.fields.map((f, i) => ({ ...f, pat: children[i].owned })),
-                            }
-                          : { ...p, items: children.map((c) => c.owned) },
+                owned,
                 public: singleton?.public ?? {
                     type: 'tuple',
                     items: children.map((c) => c.public),
@@ -93,6 +94,7 @@ export function normalizeBorrowed(source: Linear): Linear {
                               type: 'constructor',
                               name: p.name,
                               args: children.map((c) => c.restore),
+                              rebuilds: owned,
                               loc: p.loc,
                           }
                         : p.type === 'record'
@@ -119,6 +121,12 @@ export function normalizeBorrowed(source: Linear): Linear {
                 restore: copy(final),
             };
         }
+        if (p.type === 'others')
+            throw new TypeDiagnostic(
+                'unsupported-lens-rest',
+                p.loc,
+                'A borrowed match cannot bind `...rest`; use a plain name for the whole value',
+            );
         // Literal constraints select a branch, and their contents are preserved.
         if (p.type === 'lens')
             throw new TypeDiagnostic(

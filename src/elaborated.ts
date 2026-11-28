@@ -42,6 +42,13 @@ export function semanticRecord(
     const sorted = [...fields].sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
     return { tag: 'record', fields: sorted, ...(rest ? { rest } : {}) };
 }
+/** A structural union over `row`. A row nothing constrained is the union with no cases. */
+export function semanticUnion(row: SemanticType): SemanticType {
+    return {
+        tag: 'union',
+        row: row.tag === 'tuple' && !row.items.length ? semanticRecord([]) : row,
+    };
+}
 export type TypeVariableId = string;
 export type SemanticType =
     | { tag: 'variable'; id: TypeVariableId; rigid: boolean }
@@ -52,6 +59,11 @@ export type SemanticType =
      * replaces it, after which the runtime shape is the tuple of the fields in name order.
      */
     | { tag: 'record'; fields: { name: string; type: SemanticType }[]; rest?: SemanticType }
+    /**
+     * A structural union. `row` is a record from constructor labels to the tuple of their
+     * arguments, or the row variable standing for all of them.
+     */
+    | { tag: 'union'; row: SemanticType }
     /**
      * `capture`: a closure restricted by what it captured. Not part of type identity.
      * `needs`: the dependencies a call supplies; absent means none. Specialization turns them
@@ -350,6 +362,8 @@ export class ElaborationBuilder {
                     // `type` may expand a body variable, so absorb a remainder that became known.
                     return semanticRecord(fields, t.rest && type(t.rest));
                 }
+                case 'union':
+                    return semanticUnion(type(t.row));
                 case 'fn':
                     return {
                         tag: 'fn',
@@ -393,6 +407,7 @@ export class ElaborationBuilder {
                 if (!generic.has(t.id)) unresolved.add(t.id);
             } else if (t.tag === 'con') t.args.forEach(scan);
             else if (t.tag === 'tuple') t.items.forEach(scan);
+            else if (t.tag === 'union') scan(t.row);
             else if (t.tag === 'record') {
                 t.fields.forEach((f) => scan(f.type));
                 if (t.rest) scan(t.rest);

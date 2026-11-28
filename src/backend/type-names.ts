@@ -1,13 +1,16 @@
 import { createHash } from 'node:crypto';
 import type { ConcreteProgram } from '../concrete-ir.ts';
 import type { NameAllocator } from './names.ts';
+import { presentationName } from '../layout-definitions.ts';
 
 export const fingerprint = (key: string) =>
     createHash('sha256').update(key).digest('hex').slice(0, 10);
 const semantic = (key: string): string => {
     const t = JSON.parse(key);
-    if (t[0] === 'con')
-        return [t[1][0].toUpperCase() + t[1].slice(1), ...t[2].map(semantic)].join('_');
+    if (t[0] === 'con') {
+        const name = presentationName(t[1]);
+        return [name[0]!.toUpperCase() + name.slice(1), ...t[2].map(semantic)].join('_');
+    }
     if (t[0] === 'tuple') return t[1].length ? `Tuple_${t[1].map(semantic).join('_')}` : 'Unit';
     return 'Function';
 };

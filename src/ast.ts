@@ -24,6 +24,11 @@ export type Pat = (
     | { type: 'string'; text: string; loc: Loc }
     // | { type: 'list'; items: Pat[]; tail?: Pat; loc: Loc }
     | { type: 'lens'; inner: Pat; loc: Loc }
+    /**
+     * `...rest`, a whole match arm: any value no earlier arm takes, bound at a structural
+     * union without the cases those arms handle.
+     */
+    | { type: 'others'; inner: Pat; loc: Loc }
 ) & {
     /** Internal link from a selected owned pattern to its reconstruction target. */ reconstructionOwner?: Id;
 };
@@ -43,6 +48,8 @@ export type Type =
     | { type: 'tuple'; items: Type[] }
     /** `rest` names the row of other fields; `_` is an anonymous one. */
     | { type: 'record'; fields: { name: string; type: Type; loc: Loc }[]; rest?: Id; loc: Loc }
+    /** `[A(T), B, ...rest]`: a structural union, closed without a `rest`. */
+    | { type: 'union'; cases: { name: string; args: Type[]; loc: Loc }[]; rest?: Id; loc: Loc }
     /**
      * `needs` absent means inferred; empty means the function needs nothing. `kind` absent
      * means reusable; `once` is a closure with state, and `linear` one that must be called.
@@ -180,7 +187,11 @@ export type Linear =
     | { type: 'inject'; name: string; value: Linear; body: Linear; loc: Loc }
     /** A record built from spreads and field operations, applied left to right. */
     | { type: 'update'; items: RecordItem[]; loc: Loc }
-    | { type: 'constructor'; name: string; args: Linear[]; loc: Loc }
+    /**
+     * `rebuilds` is set by `normalizeBorrowed`, which puts a borrowed match's value back
+     * together: the pattern whose constructor this one restores.
+     */
+    | { type: 'constructor'; name: string; args: Linear[]; rebuilds?: Pat; loc: Loc }
     | { type: 'case'; value: Term; cases: { pat: Pat; body: Linear; mut?: boolean }[]; loc: Loc };
 
 export type RecordOp = 'extend' | 'update' | 'remove' | 'replace';
@@ -211,6 +222,7 @@ export const names = (pat: Pat): string[] => {
                 .flatMap((f) => names(f.pat))
                 .concat(pat.rest ? names(pat.rest) : []);
         case 'lens':
+        case 'others':
             return names(pat.inner);
     }
 };
@@ -393,6 +405,8 @@ export const getFree = (
 
 export type TypeEntry = { name: string; type: Type; loc: Loc };
 export type PatEntry = { name: string; pat: Pat; loc: Loc };
+/** A part of a union type while parsing: a case, or the `...rest` that ends it. */
+export type UnionPart = { name: string; args: Type[]; loc: Loc } | { rest: Id; loc: Loc };
 /** A part of a record type or pattern while parsing: a field, or the `...rest` that ends it. */
 export type TypeField = TypeEntry | { rest: Id; loc: Loc };
 export type PatField = PatEntry | { rest: Pat; loc: Loc };

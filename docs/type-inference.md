@@ -85,6 +85,65 @@ its fields in name order, so one definition can get a different layout at each u
 empty record prints as unit does. The legacy decomposition supports only closed records with
 complete patterns. See [the plan](done/row-polymorphic-records-plan.md).
 
+## Structural unions
+
+A capitalized constructor that no `type` declares needs no declaration. It is a case of a
+structural union, written `[Circle(Number), Empty, ...r]`: the cases it lists, and those of the
+row `r`. Without `...r` it lists them all. Declared unions are unchanged and stay nominal, and
+their constructors cannot appear in a structural one.
+
+- `Circle(1)` has type `[Circle(Number), ...a]`. Branches that build different constructors join.
+- A name has no global arity or type. Within one union it has one of each.
+- A misspelled constructor is a new one. It usually surfaces as a type error that suggests the
+  close name, but behind a catch-all the misspelled arm simply never matches.
+
+A match with no catch-all must handle every case: it closes the union to the constructors its
+arms list, so passing a value that may be anything else is a type error. Nested positions are
+judged separately. This covers constructors, not what they hold: `A(1)` alone still traps on
+`A(2)`. `let A(x) = v` closes `v` to `[A]`.
+
+```
+fn isEmpty(s) {              // ([Empty, ...a]) => Bool
+    match s {
+        Empty -> true
+        _ -> false
+    }
+}
+```
+
+A last arm `...name` binds the union without the cases that earlier arms always take, so they
+can be handed on to something that does not handle them. `A(x)` always takes `A`; `A(1)` does
+not. A plain catch-all keeps the full type, which is what updating one case and passing the rest
+through needs.
+
+```
+fn areaOr(shape, other) {
+    match shape {
+        Circle(r) -> 3 * r
+        ...rest -> other(rest)     // `rest` is never a Circle
+    }
+}
+```
+
+- Only top-level definitions are polymorphic, and there is no subtyping: two unions match once
+  their rows are solved, or not at all.
+- A structural union cannot be recursive. Recurse through a declared type, whose constructors may
+  hold a closed structural union. They cannot hold an open one; a type parameter can stand for a
+  whole union.
+- `type Shape(r) = [Circle(Number), ...r]` splices the union `r`. Labels a row must lack are not
+  written; those the type does not show print as `where a lacks Circle`.
+- A union is linear, droppable, copyable or comparable according to every case. In dual mode,
+  dropping an open union requires the unknown cases to be droppable.
+- A borrowed match restores each case at the type it matched, so it cannot change the types a
+  case holds, and it cannot bind `...rest`.
+- A constructor of lenses into a structural union is never replaceable as a whole, even with one
+  case: assign through a match on it instead.
+
+After specialization each set of labels and arities becomes an ordinary tagged union, cases in
+label order, so one definition can get a different layout at each use. A `...rest` arm rebuilds
+its value in the smaller union, since the tags differ. See
+[the plan](done/polymorphic-unions-plan.md).
+
 ## Ownership in function types
 
 In dual mode a written function type says what a definition would: an unmarked position is shared,

@@ -77,7 +77,8 @@ describe('AST inference', () => {
         expect(type('[]')).toBe('List(a)');
         rejects('[1, true]', 'type-mismatch');
         rejects('1 + true', 'type-mismatch');
-        rejects('Missing(1)', 'unknown-constructor');
+        // A capitalized constructor needs no declaration.
+        expect(type('Missing(1)')).toBe('[Missing(Number), ...a]');
         rejects('round(1, 2)', 'arity-mismatch');
     });
     it('keeps first-class functions affine while top-level schemes remain reusable', () => {

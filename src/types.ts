@@ -6,6 +6,7 @@ import {
     type Bound,
     type Predicate,
 } from './constraints.ts';
+import { similarName } from './similar-name.ts';
 /** Solver types are deliberately separate from parsed annotation syntax. */
 export type Ty =
     | { tag: 'meta'; id: number }
@@ -18,6 +19,12 @@ export type Ty =
      * field: a record that is only its remainder is written as the row variable itself.
      */
     | { tag: 'record'; fields: { name: string; type: Ty }[]; rest?: Ty }
+    /**
+     * A structural union (docs/done/polymorphic-unions-plan.md). `row` is a record whose fields are
+     * the constructor labels, each holding the tuple of that constructor's arguments, or a row
+     * variable standing for the whole row. The empty record is the union with no cases.
+     */
+    | { tag: 'union'; row: Ty }
     /**
      * `capture` restricts a closure because of what it captured (see `Capture`). It is decided
      * where the closure is written, never inferred.
@@ -82,7 +89,9 @@ export type Scheme = {
     rows?: RowConstraint[];
     body: Ty;
 };
-export type RowConstraint = { parameter: number; lacks: string[] };
+export type RowKind = 'record' | 'union';
+/** `kind` absent means the row is a record's remainder. */
+export type RowConstraint = { parameter: number; lacks: string[]; kind?: 'union' };
 export const con = (name: string, ...args: Ty[]): Ty => ({ tag: 'con', name, args });
 export const tuple = (...items: Ty[]): Ty => ({ tag: 'tuple', items });
 const byName = (a: { name: string }, b: { name: string }) =>
@@ -94,6 +103,15 @@ export const record = (fields: { name: string; type: Ty }[], rest?: Ty): Ty => {
     return { tag: 'record', fields: [...fields].sort(byName), ...(rest ? { rest } : {}) };
 };
 export type RecordTy = Ty & { tag: 'record' };
+export const union = (row: Ty): Ty => ({ tag: 'union', row });
+/** A closed or open union of the listed constructors. Use `Solver.cases` to check lacks. */
+export const unionOf = (cases: { name: string; args: Ty[] }[], rest?: Ty): Ty =>
+    union(
+        record(
+            cases.map((c) => ({ name: c.name, type: tuple(...c.args) })),
+            rest,
+        ),
+    );
 export const plain = (value: Ty, mode: Ty = OWNED): FlowTy => ({ tag: 'plain', value, mode });
 /** A parameter that only reads its argument, so it accepts shared and owned values alike. */
 export const reads = (value: Ty): FlowTy => plain(value, SHARED);
@@ -175,6 +193,8 @@ export function mapType(t: Ty, replace: (t: Ty) => Ty | undefined): Ty {
                 t.fields.map((f) => ({ name: f.name, type: mapType(f.type, replace) })),
                 t.rest && mapType(t.rest, replace),
             );
+        case 'union':
+            return union(mapType(t.row, replace));
         case 'fn':
             return fn(
                 t.args.map((a) => mapFlow(a, (v) => mapType(v, replace))),
@@ -262,6 +282,8 @@ export class Solver {
     private modeDefaults = new Map<number, Ty>();
     /** Row variables, metas and rigids alike, with the labels each must lack. */
     private lacks = new Map<number, Set<string>>();
+    /** The row variables that are rows of constructors; the others are rows of fields. */
+    private unionRows = new Set<number>();
     /** Variables that may not be bound while a body is checked against a limit on its needs. */
     readonly frozen = new Set<number>();
     private isRigid(t: Ty): boolean {
@@ -269,6 +291,8 @@ export class Solver {
     }
     /** Variables standing for part of a dependency's type: see `selfContained`. */
     private entryMetas = new Set<number>();
+    /** The declared constructors, which a misspelled one may have meant: see `misspelled`. */
+    declaredConstructors: readonly string[] = [];
     /** Pure mode: a function value is used once, so nothing that holds one can be copied. */
     singleUseFunctions = false;
     /** Dual mode: a function stored as a dependency reads its plain arguments. */
@@ -295,7 +319,8 @@ export class Solver {
         else if (t.tag === 'record') {
             t.fields.forEach((f) => this.carried(f.type));
             if (t.rest) this.carried(t.rest);
-        } else if (t.tag === 'con' && t.name !== CHANNEL) t.args.forEach((v) => this.carried(v));
+        } else if (t.tag === 'union') this.carried(t.row);
+        else if (t.tag === 'con' && t.name !== CHANNEL) t.args.forEach((v) => this.carried(v));
     }
     /**
      * `t` is part of a dependency. A function there cannot itself need dependencies, or the
@@ -329,6 +354,9 @@ export class Solver {
             case 'record':
                 p.fields.forEach((f) => this.selfContained(f.type, loc));
                 if (p.rest) this.selfContained(p.rest, loc);
+                return;
+            case 'union':
+                this.selfContained(p.row, loc);
                 return;
             case 'con':
                 p.args.forEach((v) => this.selfContained(v, loc));
@@ -494,6 +522,7 @@ export class Solver {
             if (p.open) p.open.abandoned = true;
         } else if (p.tag === 'tuple') p.items.forEach((v) => this.abandoned(v));
         else if (p.tag === 'record') p.fields.forEach((f) => this.abandoned(f.type));
+        else if (p.tag === 'union') this.abandoned(p.row);
         else if (p.tag === 'con' && p.name !== CHANNEL) p.args.forEach((v) => this.abandoned(v));
     }
     /**
@@ -507,6 +536,7 @@ export class Solver {
             if (p.tag === 'fn') return p.open === open;
             if (p.tag === 'tuple') return p.items.some((v) => holds(v, open));
             if (p.tag === 'record') return p.fields.some((f) => holds(f.type, open));
+            if (p.tag === 'union') return holds(p.row, open);
             return p.tag === 'con' && p.name !== CHANNEL && p.args.some((v) => holds(v, open));
         };
         for (const open of [...this.openKinds]) {
@@ -550,52 +580,162 @@ export class Solver {
     rowLacks(id: number): ReadonlySet<string> | undefined {
         return this.lacks.get(id);
     }
-    /** Require that `row` is a record, or a row variable, without a field `label`. */
-    requireLacks(row: Ty, label: string, loc: number): void {
+    /** What a row variable stands for, or undefined for a variable that is not a row. */
+    rowKind(id: number): RowKind | undefined {
+        if (!this.lacks.has(id)) return undefined;
+        return this.unionRows.has(id) ? 'union' : 'record';
+    }
+    /** The kind of whichever of these row variables has one. */
+    private kindOfRows(...rows: (Ty | undefined)[]): RowKind {
+        for (const row of rows) {
+            const t = row && this.prune(row);
+            if (t && (t.tag === 'meta' || t.tag === 'rigid')) {
+                const kind = this.rowKind(t.id);
+                if (kind) return kind;
+            }
+        }
+        return 'record';
+    }
+    private expectedRow(kind: RowKind, found: Ty, loc: number): never {
+        throw new TypeDiagnostic(
+            'type-mismatch',
+            loc,
+            `Expected ${kind === 'union' ? 'a union' : 'a record'}, found ${this.printed(found)}`,
+        );
+    }
+    /** Require that `row` is a row, or a row variable, without the label `label`. */
+    requireLacks(row: Ty, label: string, loc: number, kind: RowKind = 'record'): void {
         const t = this.prune(row);
         if (t.tag === 'record') {
             if (t.fields.some((f) => f.name === label))
                 throw new TypeDiagnostic(
                     'row-lacks',
                     loc,
-                    `Record already has a field ${label}, which this use requires it to lack`,
+                    kind === 'union'
+                        ? `Union already has a case ${label}, which this use requires it to lack`
+                        : `Record already has a field ${label}, which this use requires it to lack`,
                 );
-            if (t.rest) this.requireLacks(t.rest, label, loc);
+            if (t.rest) this.requireLacks(t.rest, label, loc, kind);
         } else if (t.tag === 'meta' || t.tag === 'rigid') {
-            this.markRow(t).add(label);
-        } else
-            throw new TypeDiagnostic(
-                'type-mismatch',
-                loc,
-                `Expected a record, found ${printType(this.resolve(t), undefined, !this.singleUseFunctions)}`,
-            );
+            this.markRow(t, kind, loc).add(label);
+        } else this.expectedRow(kind, t, loc);
     }
-    /** Record that a variable stands for the fields of a record. */
-    markRow(t: Ty & { tag: 'meta' | 'rigid' }): Set<string> {
+    /** Record that a variable stands for the fields of a record, or the cases of a union. */
+    markRow(
+        t: Ty & { tag: 'meta' | 'rigid' },
+        kind: RowKind = 'record',
+        loc = 0,
+    ): Set<string> {
         let set = this.lacks.get(t.id);
-        if (!set) this.lacks.set(t.id, (set = new Set()));
+        if (!set) {
+            this.lacks.set(t.id, (set = new Set()));
+            if (kind === 'union') this.unionRows.add(t.id);
+        } else if (this.unionRows.has(t.id) !== (kind === 'union'))
+            throw new TypeDiagnostic(
+                'row-kind',
+                loc,
+                'One type variable cannot stand for both the other fields of a record and the other cases of a union',
+            );
         return set;
     }
-    /** An open or closed record whose remainder lacks every one of `fields`. */
-    row(fields: { name: string; type: Ty }[], rest: Ty | undefined, loc: number): Ty {
+    /** Say a row variable stands for nothing more. False where something else decides that. */
+    closeRow(row: Ty, loc: number): boolean {
+        const t = this.prune(row);
+        if (t.tag !== 'meta' || this.frozen.has(t.id)) return false;
+        this.unify(t, record([]), loc);
+        return true;
+    }
+    /** An open or closed row whose remainder lacks every one of `fields`. */
+    row(
+        fields: { name: string; type: Ty }[],
+        rest: Ty | undefined,
+        loc: number,
+        kind: RowKind = 'record',
+    ): Ty {
         if (!rest) return record(fields);
         const tail = this.prune(rest);
-        if (tail.tag === 'meta' || tail.tag === 'rigid') this.markRow(tail);
-        else if (tail.tag !== 'record')
-            throw new TypeDiagnostic(
-                'type-mismatch',
-                loc,
-                `Expected a record, found ${printType(this.resolve(tail), undefined, !this.singleUseFunctions)}`,
-            );
-        for (const f of fields) this.requireLacks(tail, f.name, loc);
+        if (tail.tag === 'meta' || tail.tag === 'rigid') this.markRow(tail, kind, loc);
+        else if (tail.tag !== 'record') this.expectedRow(kind, tail, loc);
+        for (const f of fields) this.requireLacks(tail, f.name, loc, kind);
         return record(fields, tail);
+    }
+    /** A union of the listed constructors, open to the cases of `rest` if there is one. */
+    cases(cases: { name: string; args: Ty[] }[], rest: Ty | undefined, loc: number): Ty {
+        return union(
+            this.row(
+                cases.map((c) => ({ name: c.name, type: tuple(...c.args) })),
+                rest,
+                loc,
+                'union',
+            ),
+        );
+    }
+    /** Two unions unify as their rows do. What they most often differ in is said in their terms. */
+    private unifyUnions(a: Ty & { tag: 'union' }, b: Ty & { tag: 'union' }, loc: number): void {
+        const left = this.prune(a.row),
+            right = this.prune(b.row);
+        if (left.tag === 'record' && right.tag === 'record') {
+            for (const f of left.fields) {
+                const match = right.fields.find((g) => g.name === f.name);
+                const one = this.prune(f.type),
+                    other = match && this.prune(match.type);
+                if (
+                    one.tag === 'tuple' &&
+                    other?.tag === 'tuple' &&
+                    one.items.length !== other.items.length
+                )
+                    throw new TypeDiagnostic(
+                        'constructor-arity',
+                        loc,
+                        `Constructor ${f.name} takes ${one.items.length} argument${one.items.length === 1 ? '' : 's'} in ${this.printed(a)} and ${other.items.length} in ${this.printed(b)}`,
+                    );
+            }
+            for (const [closed, open, shown] of [
+                [left, right, a],
+                [right, left, b],
+            ] as const) {
+                if (closed.rest) continue;
+                const extra = open.fields.filter(
+                    (f) => !closed.fields.some((g) => g.name === f.name),
+                );
+                if (extra.length)
+                    throw new TypeDiagnostic(
+                        'type-mismatch',
+                        loc,
+                        `Cannot unify ${this.printed(a)} with ${this.printed(b)}: ${this.printed(shown)} has no case ${extra.map((f) => f.name).join(', ')}${this.misspelled(
+                            extra.map((f) => f.name),
+                            closed.fields.map((f) => f.name),
+                        )}`,
+                    );
+            }
+        }
+        // What a case holds comes first, so a mismatch there is reported as itself.
+        if (left.tag === 'record' && right.tag === 'record')
+            for (const f of left.fields) {
+                const match = right.fields.find((g) => g.name === f.name);
+                if (match) this.unify(f.type, match.type, loc);
+            }
+        const shown = [this.printed(a), this.printed(b)];
+        try {
+            this.unify(left, right, loc);
+        } catch (e) {
+            // What is left is a mismatch between the rows, which print as unions.
+            if (e instanceof TypeDiagnostic && e.code === 'type-mismatch')
+                throw new TypeDiagnostic(e.code, loc, `Cannot unify ${shown[0]} with ${shown[1]}`);
+            throw e;
+        }
     }
     private unifyRecords(a: Ty, b: Ty, loc: number): void {
         const mismatch = (): never => {
+            const kind = this.kindOfRows(
+                a.tag === 'record' ? a.rest : a,
+                b.tag === 'record' ? b.rest : b,
+            );
+            const shown = (t: Ty) => this.printed(kind === 'union' ? union(t) : t);
             throw new TypeDiagnostic(
                 'type-mismatch',
                 loc,
-                `Cannot unify ${this.printed(a)} with ${this.printed(b)}`,
+                `Cannot unify ${shown(a)} with ${shown(b)}`,
             );
         };
         const left = this.prune(a),
@@ -625,6 +765,7 @@ export class Solver {
             if (missing.length || open.tag !== 'meta') mismatch();
             return this.unify(open, record(surplus), loc);
         }
+        const kind = this.kindOfRows(l, r);
         if ((l.tag === 'meta' || l.tag === 'rigid') && (r.tag === 'meta' || r.tag === 'rigid')) {
             if (l.id === r.id) {
                 if (onlyLeft.length || onlyRight.length) mismatch();
@@ -637,19 +778,49 @@ export class Solver {
         // A rigid side cannot gain a field, so the flexible side may bring none of its own.
         if (l.tag === 'rigid') {
             if (onlyRight.length) mismatch();
-            return this.unify(r, this.row(onlyLeft, l, loc), loc);
+            return this.unify(r, this.row(onlyLeft, l, loc, kind), loc);
         }
         if (r.tag === 'rigid') {
             if (onlyLeft.length) mismatch();
-            return this.unify(l, this.row(onlyRight, r, loc), loc);
+            return this.unify(l, this.row(onlyRight, r, loc, kind), loc);
         }
         // With one side's surplus empty, its remainder is all of the other side.
-        if (!onlyLeft.length) return this.unify(l, this.row(onlyRight, r, loc), loc);
-        if (!onlyRight.length) return this.unify(r, this.row(onlyLeft, l, loc), loc);
+        if (!onlyLeft.length) return this.unify(l, this.row(onlyRight, r, loc, kind), loc);
+        if (!onlyRight.length) return this.unify(r, this.row(onlyLeft, l, loc, kind), loc);
         const tail = this.fresh() as Ty & { tag: 'meta' };
-        this.markRow(tail);
-        this.unify(l, this.row(onlyRight, tail, loc), loc);
-        this.unify(r, this.row(onlyLeft, tail, loc), loc);
+        this.markRow(tail, kind, loc);
+        this.unify(l, this.row(onlyRight, tail, loc, kind), loc);
+        this.unify(r, this.row(onlyLeft, tail, loc, kind), loc);
+    }
+    /** A hint for the first of `names` that looks like one of `meant` written wrong. */
+    private misspelled(names: readonly string[], meant: readonly string[]): string {
+        for (const name of names) {
+            const found = similarName(name, meant);
+            if (found) return `. Did you mean ${found} rather than ${name}?`;
+        }
+        return '';
+    }
+    /**
+     * A declared type meeting a structural union usually means that a constructor of one is
+     * not among the other's: say which names are taken as new.
+     */
+    private undeclared(a: Ty, b: Ty): string {
+        const [named, other] = a.tag === 'con' ? [a, b] : [b, a];
+        if (named.tag !== 'con' || other.tag !== 'union') return '';
+        const row = this.prune(other.row);
+        if (row.tag !== 'record') return '';
+        const names = row.fields.map((f) => f.name);
+        if (!names.length) return '';
+        return `. ${names.join(', ')} ${names.length === 1 ? 'is' : 'are'} not declared, so ${names.length === 1 ? 'it makes' : 'they make'} a structural union, which is never ${named.name}${this.misspelled(names, this.declaredConstructors)}`;
+    }
+    /** Whether a union is anywhere within `t`. */
+    private holdsUnion(t: Ty): boolean {
+        let found = false;
+        mapType(this.resolve(t), (v) => {
+            if (v.tag === 'union') found = true;
+            return undefined;
+        });
+        return found;
     }
     resolve(t: Ty): Ty {
         return mapType(t, (v) => {
@@ -693,7 +864,7 @@ export class Solver {
                     loc,
                     'Row constraint on an unquantified parameter',
                 );
-            const lacks = this.markRow(value);
+            const lacks = this.markRow(value, r.kind ?? 'record', loc);
             r.lacks.forEach((label) => lacks.add(label));
         }
         for (const b of s.bounds ?? []) {
@@ -726,7 +897,10 @@ export class Solver {
     rowConstraints(ids: readonly number[]): RowConstraint[] {
         return ids.flatMap((id, parameter) => {
             const lacks = this.lacks.get(id);
-            return lacks ? [{ parameter, lacks: [...lacks].sort() }] : [];
+            if (!lacks) return [];
+            const row: RowConstraint = { parameter, lacks: [...lacks].sort() };
+            if (this.unionRows.has(id)) row.kind = 'union';
+            return [row];
         });
     }
     /** `unknown` while the flag is still a meta; callers decide how to treat it. */
@@ -893,18 +1067,20 @@ export class Solver {
             const variable = (bindable(a) ? a : b) as Ty & { tag: 'meta' };
             const value = variable === a ? b : a;
             if (this.free(value).has(variable.id))
-                throw new TypeDiagnostic('infinite-type', loc, 'Type contains itself');
+                throw new TypeDiagnostic(
+                    'infinite-type',
+                    loc,
+                    this.holdsUnion(value) || this.rowKind(variable.id) === 'union'
+                        ? 'Type contains itself. A structural union cannot be recursive; declare it with `type`'
+                        : 'Type contains itself',
+                );
             // A row variable only ever becomes fields of a record, and keeps what it lacks.
             const required = this.lacks.get(variable.id);
             if (required) {
-                if (value.tag === 'meta' || value.tag === 'rigid') this.markRow(value);
-                else if (value.tag !== 'record')
-                    throw new TypeDiagnostic(
-                        'type-mismatch',
-                        loc,
-                        `Expected a record, found ${printType(this.resolve(value), undefined, !this.singleUseFunctions)}`,
-                    );
-                required.forEach((label) => this.requireLacks(value, label, loc));
+                const kind = this.rowKind(variable.id)!;
+                if (value.tag === 'meta' || value.tag === 'rigid') this.markRow(value, kind, loc);
+                else if (value.tag !== 'record') this.expectedRow(kind, value, loc);
+                required.forEach((label) => this.requireLacks(value, label, loc, kind));
             }
             this.substitutions.set(variable.id, value);
             const fallback = this.modeDefaults.get(variable.id);
@@ -933,6 +1109,7 @@ export class Solver {
             return;
         }
         if (a.tag === 'record' && b.tag === 'record') return this.unifyRecords(a, b, loc);
+        if (a.tag === 'union' && b.tag === 'union') return this.unifyUnions(a, b, loc);
         if (a.tag === 'needs' && b.tag === 'needs') return this.unifyNeeds(a, b, loc);
         if (a.tag === 'fn' && b.tag === 'fn') {
             if (a.args.length !== b.args.length)
@@ -969,7 +1146,7 @@ export class Solver {
         throw new TypeDiagnostic(
             'type-mismatch',
             loc,
-            `Cannot unify ${this.printed(a)} with ${this.printed(b)}`,
+            `Cannot unify ${this.printed(a)} with ${this.printed(b)}${this.undeclared(a, b)}`,
         );
     }
 }
@@ -993,6 +1170,11 @@ export function printType(t: Ty, scheme?: Scheme, marks = false): string {
     const rows = new Map(
         (scheme?.rows ?? []).map((r) => [scheme!.quantified[r.parameter]!, new Set(r.lacks)]),
     );
+    const unionRows = new Set(
+        (scheme?.rows ?? [])
+            .filter((r) => r.kind === 'union')
+            .map((r) => scheme!.quantified[r.parameter]!),
+    );
     const shown = new Map<number, Set<string>>();
     /** A needs row that appears nowhere else says nothing, so it is not printed. */
     const occurrences = new Map<number, number>();
@@ -1013,6 +1195,15 @@ export function printType(t: Ty, scheme?: Scheme, marks = false): string {
         if (row.rest) parts.push(`...${show(row.rest, true)}`);
         return `{${parts.join(', ')}}`;
     };
+    /** The remainder of a row that shows `fields`, which says it lacks them. */
+    const showRest = (rest: Ty, fields: { name: string }[]): string => {
+        if (rest.tag === 'meta' || rest.tag === 'rigid') {
+            const labels = shown.get(rest.id) ?? new Set<string>();
+            fields.forEach((f) => labels.add(f.name));
+            shown.set(rest.id, labels);
+        }
+        return show(rest, true);
+    };
     const show = (t: Ty, asRest = false): string => {
         switch (t.tag) {
             case 'meta':
@@ -1025,7 +1216,21 @@ export function printType(t: Ty, scheme?: Scheme, marks = false): string {
                     );
                 }
                 const name = (t.tag === 'rigid' ? '!' : '') + names.get(t.id);
-                return !asRest && rows.has(t.id) ? `{...${name}}` : name;
+                if (asRest || !rows.has(t.id)) return name;
+                return unionRows.has(t.id) ? `[...${name}]` : `{...${name}}`;
+            }
+            case 'union': {
+                const row = t.row;
+                if (row.tag !== 'record') return `[...${show(row, true)}]`;
+                const parts = row.fields.map((f) => {
+                    const payload = f.type;
+                    if (payload.tag !== 'tuple') return `${f.name}(...${show(payload)})`;
+                    return payload.items.length
+                        ? `${f.name}(${payload.items.map((a) => show(a)).join(', ')})`
+                        : f.name;
+                });
+                if (row.rest) parts.push(`...${showRest(row.rest, row.fields)}`);
+                return `[${parts.join(', ')}]`;
             }
             case 'con':
                 return t.name + (t.args.length ? `(${t.args.map((a) => show(a)).join(', ')})` : '');
@@ -1033,14 +1238,7 @@ export function printType(t: Ty, scheme?: Scheme, marks = false): string {
                 return `(${t.items.map((a) => show(a)).join(', ')})`;
             case 'record': {
                 const parts = t.fields.map((f) => `${f.name}: ${show(f.type)}`);
-                if (t.rest) {
-                    if (t.rest.tag === 'meta' || t.rest.tag === 'rigid') {
-                        const labels = shown.get(t.rest.id) ?? new Set<string>();
-                        t.fields.forEach((f) => labels.add(f.name));
-                        shown.set(t.rest.id, labels);
-                    }
-                    parts.push(`...${show(t.rest, true)}`);
-                }
+                if (t.rest) parts.push(`...${showRest(t.rest, t.fields)}`);
                 return `{${parts.join(', ')}}`;
             }
             case 'fn': {

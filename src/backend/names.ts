@@ -1,3 +1,4 @@
+import { presentationName } from '../layout-definitions.ts';
 import type { ConcreteCode, ConcreteProgram } from '../concrete-ir.ts';
 import type { BindingRecord, SemanticType } from '../elaborated.ts';
 import type { IRBlock, IRPattern, SlotRef } from '../typed-ir.ts';
@@ -36,7 +37,9 @@ export class NameAllocator {
 export const patternSlots = (p: IRPattern): SlotRef[] =>
     p.kind === 'bind'
         ? [p.slot]
-        : p.kind === 'tuple' || p.kind === 'constructor'
+        : p.kind === 'others'
+          ? patternSlots(p.inner)
+          : p.kind === 'tuple' || p.kind === 'constructor' || p.kind === 'variant'
           ? p.items.flatMap(patternSlots)
           : [];
 export const sourceBinding = (bindings: readonly BindingRecord[], slot: SlotRef) =>
@@ -53,7 +56,7 @@ export const sourceBinding = (bindings: readonly BindingRecord[], slot: SlotRef)
 const compare = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 const semanticName = (t: SemanticType): string =>
     t.tag === 'con'
-        ? [t.name.toLowerCase(), ...t.args.map(semanticName)].join('_')
+        ? [presentationName(t.name).toLowerCase(), ...t.args.map(semanticName)].join('_')
         : t.tag === 'tuple'
           ? t.items.length
               ? `tuple_${t.items.map(semanticName).join('_')}`

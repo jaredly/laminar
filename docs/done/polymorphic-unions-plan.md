@@ -1,8 +1,9 @@
 # Plan: polymorphic unions
 
-Status: proposed (2026-11-27). Nothing here is implemented. It follows
-[row-polymorphic records](done/row-polymorphic-records-plan.md) and reuses their row machinery.
-The [decisions](#decisions) at the end are recommendations until confirmed.
+Status: implemented, apart from the differences listed under [As built](#as-built). It follows
+[row-polymorphic records](row-polymorphic-records-plan.md) and reuses their row machinery. The
+text up to there is the plan as agreed, with narrowing revised at phase 6. For how the language
+behaves, see [type inference](../type-inference.md#structural-unions).
 
 ## What we are building
 
@@ -27,8 +28,8 @@ fn isEmpty(s) {                   // ([Empty, ...a]) => Bool
 
 fn areaOr(s, other) {             // handles Circle and passes the rest on
     match s {
-        Circle(r) -> 3 * r * r
-        rest -> other(rest)       // rest : [...a] where a lacks Circle
+        Circle(r) -> 3 * r
+        ...rest -> other(rest)    // rest : [...a] where a lacks Circle
     }
 }
 ```
@@ -51,10 +52,10 @@ Checked by running unless marked "read".
   The expression and pattern grammars treat uppercase names as constructors.
 - (read) Records are `{tag: 'record', fields, rest?}`. `unifyRecords`, the `lacks` map,
   `Scheme.rows`, generalization and instantiation already do the row work.
-- (read) Layouts come from [`deriveNominalLayoutDefinitions`](../src/layout-definitions.ts), which
+- (read) Layouts come from [`deriveNominalLayoutDefinitions`](../../src/layout-definitions.ts), which
   reads constructor imports: one tag per constructor, and a payload is boxed when the generic
   declaration mentions a nominal type.
-- (read) [`erase-records.ts`](../src/erase-records.ts) removes records after specialization, so
+- (read) [`erase-records.ts`](../../src/erase-records.ts) removes records after specialization, so
   backends never see rows.
 
 ## Semantics
@@ -96,24 +97,28 @@ constructor names. `Pair(A, _)` and `Pair(_, B)` leave both positions open.
 
 `let A(x) = v` closes the row to `[A]`.
 
-### Narrowing in a catch-all
+### Narrowing with `...rest`
 
-In a top-level catch-all arm, the bound name's type omits every label that an earlier arm matched
-with irrefutable arguments. `A(x)` removes `A`; `A(1)` does not. Naming the scrutinee itself in
-the arm still gives the full type.
+A last arm written `...name` binds the scrutinee's union without every label that an earlier arm
+matched with irrefutable arguments. `A(x)` removes `A`; `A(1)` does not. A plain catch-all keeps
+the full type, as does naming the scrutinee.
 
 This is what lets a function handle some cases and hand off the rest. It also types a rewrite:
 
 ```
-fn upgrade(x) {          // ([Old(a), New(a), ...r]) => [New(a), ...r]
+fn upgrade(x) {          // ([New(a), Old(a), ...r]) => [New(a), ...r]
     match x {
         Old(v) -> New(v)
-        other -> other
+        ...others -> others
     }
 }
 ```
 
-Nested catch-alls do not narrow in this version. Declared unions never narrow.
+The first draft of this plan narrowed every named catch-all. That rejects the common update of one
+case with the others passed through: after `Count(n) -> Count(n + 1)`, a narrowed `other` cannot
+join a result that includes `Count`, because its remainder lacks that label. So narrowing is
+explicit, matching `...rest` in a record pattern. `...rest` is only a whole arm, not available in
+a borrowed match, and only for structural unions.
 
 ### Types and signatures
 
@@ -154,7 +159,7 @@ project, affecting unification, printing, specialization keys and layouts.
 - Its read and write types have separate payload types and the same remainder.
 - A borrowed match restores the scrutinee at the type it had. Moving a payload out and refilling
   it is fine; changing its type is an error in this version. The reconstruction built by
-  [`normalizeBorrowed`](../src/normalize-borrowed.ts) must be tied to the original row. Checked as
+  [`normalizeBorrowed`](../../src/normalize-borrowed.ts) must be tied to the original row. Checked as
   an ordinary construction, it would get a fresh remainder, and the owner's type would no longer
   be the one that came in.
 
@@ -242,7 +247,7 @@ Each phase ends with its targeted tests passing (`bun test <files>`, not the who
    first that `[` in a type lexes as the grammar needs, especially `[A]` and `[...r]`.
 5. **Borrowed matches and constructor lenses,** including scattered lenses and in-place box reuse
    on the synthesized layouts.
-6. **Narrowing,** including its erasure, dropped unreachable arms and ownership joins.
+6. **Narrowing** with `...rest`, including its erasure, dropped unreachable arms and ownership joins.
 7. **Finish.** Diagnostics for typos, recursion and missing cases, host export with union type
    arguments, `examples/unions.lm`, the playground and `docs/type-inference.md`.
 
@@ -267,9 +272,29 @@ Phases 2 and 3 can be tested through inferred schemes before phase 4 adds the sy
 - Narrowing: passing the rest to another function, the `upgrade` rewrite, `A(1)` not removing `A`,
   and a remainder that specializes to empty.
 
+## As built
+
+These differ from the text above.
+
+- **Synthesized constructors need no qualified names.** Only the definition a constructor is
+  imported as names its union, `constructor/<union>/<label>`. Layout fields, tags and printed
+  results keep the bare label.
+- **A signature that disagrees with a match is a `type-mismatch`.** A signature is applied after
+  the body is checked, by which time the match has closed its row. The message names the missing
+  case. `non-exhaustive-match` is reported when the cases are known before the match closes.
+- **Splicing an alias parameter takes a whole union:** `Shape([Square])` for
+  `type Shape(r) = [Circle(Number), ...r]`.
+- **Host handles** are named for each case followed by what it holds, so `[A(Number), B]` is
+  `laminar_Union_A_Number_B`.
+- **The legacy decomposition** runs owned matches on structural constructors as it does on
+  declared ones. It rejects `...rest`, and still has no constructor lenses.
+- **The playground** was not given an example. The checker it uses handles unions.
+- **Fixed along the way:** specialization left a bare union row that nothing constrained as unit
+  instead of the empty union. Phase 6 found it.
+
 ## Decisions
 
-Recommended answers. The first four change the language, so confirm them before phase 1.
+Confirmed before phase 1.
 
 1. **No marker for structural constructors.** An OCaml-style `` `Circle `` would catch typos, but
    the aim is to write constructors without ceremony. Alternative: require the marker.
@@ -278,8 +303,8 @@ Recommended answers. The first four change the language, so confirm them before 
 3. **`[...]` for union types,** mirroring `{...}` for records. `[A | B | ...r]` would need `|` in
    the type grammar and would not match records.
 4. **No structural recursion.**
-5. **Narrowing is in the plan but comes late.** It is the main reason to want open unions, and the
-   only part that needs a run-time conversion.
+5. **Narrowing is explicit, with `...rest`,** and comes late. It is the main reason to want open
+   unions, and the only part that needs a run-time conversion. (Decided at phase 6.)
 6. **Borrowed matches cannot change payload types** at first.
 7. **Constructor lenses are always `FIXED`.**
 
@@ -287,5 +312,5 @@ Recommended answers. The first four change the language, so confirm them before 
 
 Equirecursive types, subtyping or implicit widening of closed unions, presence polymorphism (a
 function that accepts a union whether or not it contains a matched case), merging two unknown
-unions, narrowing in nested patterns, exhaustiveness for declared unions or payload values, and
+unions, narrowing in nested patterns or borrowed matches, exhaustiveness for declared unions or payload values, and
 effects.

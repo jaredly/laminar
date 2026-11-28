@@ -30,6 +30,8 @@ export class Checker {
     private environment: Map<string, Scheme>;
     private constructors: Map<string, Scheme>;
     private types = new Map<string, TypeDefinition>();
+    /** Constructors that checked items used without declaring. */
+    private structural = new Set<string>();
     private definitionIds = new Map<string, string>();
     private nextExpression = 0;
     private checked = new WeakMap<
@@ -212,13 +214,14 @@ export class Checker {
                 node.loc,
                 'A linear type must be a union: an alias is transparent, so it cannot keep its own linearity',
             );
-        const { definition, constructors } = new Inferencer(
+        const inferencer = new Inferencer(
             this.environment,
             this.constructors,
             undefined,
             this.types,
-            { linearTypes: this.policy.linearTypes },
-        ).typeDeclaration(node);
+            { linearTypes: this.policy.linearTypes, structural: this.structural },
+        );
+        const { definition, constructors } = inferencer.typeDeclaration(node);
         if (this.policy.linearTypes && !node.linear)
             for (const scheme of constructors.values())
                 if (
@@ -232,6 +235,7 @@ export class Checker {
                         node.loc,
                         `Type ${node.name.text} holds a linear value, so it must be declared \`type linear ${node.name.text}\``,
                     );
+        for (const name of inferencer.structuralNames) this.structural.add(name);
         this.types.set(node.name.text, definition);
         for (const [name, scheme] of constructors) this.constructors.set(name, scheme);
     }
@@ -255,7 +259,7 @@ export class Checker {
             if (mut !== undefined)
                 throw new TypeDiagnostic('dual-only', mut, '`mut` needs dual mode');
         }
-        const inference = new Inferencer(
+        const inferencer = new Inferencer(
             this.environment,
             this.constructors,
             { id, definitions: this.definitionIds },
@@ -264,7 +268,8 @@ export class Checker {
                 linearTypes: this.policy.linearTypes,
                 plainBinders,
             },
-        ).infer(ast, declaration);
+        );
+        const inference = inferencer.infer(ast, declaration);
         verifyElaboration(inference.elaboration);
         const bounds: Bound[] = [...(inference.scheme.bounds ?? [])];
         if (this.policy.linearTypes) {
@@ -287,6 +292,7 @@ export class Checker {
                   },
               })
             : inference.elaboration;
+        for (const name of inferencer.structuralNames) this.structural.add(name);
         const result = { ...inference, scheme, elaboration, ast: elaboration.source };
         this.checked.set(result, {
             ast: inference.elaboration.source,
@@ -477,6 +483,8 @@ function variables(type: SemanticType): string[] {
                 ...type.fields.flatMap((f) => variables(f.type)),
                 ...(type.rest ? variables(type.rest) : []),
             ];
+        case 'union':
+            return variables(type.row);
         case 'fn':
         case 'needs':
             return [];

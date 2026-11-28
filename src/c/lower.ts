@@ -1,3 +1,4 @@
+import { constructorArity, spellNominal } from '../layout-definitions.ts';
 import { Declaration, References, reachableNames, typeDependencies } from '../backend/reachable.ts';
 import type { ConcreteProgram, ConcreteBlock } from '../concrete-ir.ts';
 import type { SemanticFlow } from '../elaborated.ts';
@@ -3325,11 +3326,11 @@ export function lowerC(
                         `fputs("{\\"kind\\":\\"variant\\",\\"name\\":\\"${member(f.name)}\\",\\"items\\":[", stdout);`,
                     ];
                     const contents = payload('value', id, n);
-                    const arity = (
-                        program.semantic.generic.imports.find(
-                            (s) => s.definition === `constructor/${f.name}`,
-                        )?.type as { args?: unknown[] } | undefined
-                    )?.args?.length;
+                    const arity = constructorArity(
+                        program.semantic.generic.imports,
+                        l.key,
+                        f.name,
+                    );
                     if (arity === undefined) return unsupported(`Unknown constructor ${f.name}`);
                     if (arity === 1) print(contents, v.layout, arm);
                     else
@@ -3411,8 +3412,10 @@ export function lowerC(
             const key = JSON.parse(layout(id).key) as unknown[];
             const describe = (k: string): string => {
                 const [tag, ...rest] = JSON.parse(k) as [string, ...unknown[]];
-                if (tag === 'con')
-                    return [rest[0] as string, ...(rest[1] as string[]).map(describe)].join('_');
+                if (tag === 'con') {
+                    const args = (rest[1] as string[]).map(describe);
+                    return spellNominal(rest[0] as string, args).join('_');
+                }
                 if (tag === 'tuple')
                     return ['Tuple', ...(rest[0] as string[]).map(describe)].join('_');
                 return type(id);

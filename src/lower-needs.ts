@@ -54,6 +54,8 @@ function lowerType(t: SemanticType): SemanticType {
             return { ...t, args: t.args.map(lowerType) };
         case 'tuple':
             return { ...t, items: t.items.map(lowerType) };
+        case 'union':
+            return { ...t, row: lowerType(t.row) };
         case 'record':
             return {
                 ...t,

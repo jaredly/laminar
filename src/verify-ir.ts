@@ -4,7 +4,7 @@ import {
     linearUnions,
     type Predicate,
 } from './constraints.ts';
-import { semanticRecord, semanticNeeds, type SemanticFlow, type SemanticType, type Step } from './elaborated.ts';
+import { semanticRecord, semanticUnion, semanticNeeds, type SemanticFlow, type SemanticType, type Step } from './elaborated.ts';
 import { BackendDiagnostic } from './backend/target.ts';
 import {
     typeKey,
@@ -158,6 +158,53 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
         const type = t.items[step];
         return type && { type, at: step };
     };
+    /** Whether `i` is the constructor `name`: a declared one, or one of an erased union. */
+    const constructs = (i: Instance, name: string): boolean => {
+        if (i.definition === `constructor/${name}`) return true;
+        const result = i.type.tag === 'fn' && i.type.result.tag === 'plain' && i.type.result.value;
+        return (
+            !!result &&
+            result.tag === 'con' &&
+            i.definition === `constructor/${result.name}/${name}`
+        );
+    };
+    /** Whether a pattern takes every value of its type. */
+    const irrefutable = (p: IRPattern): boolean =>
+        p.kind === 'bind' ||
+        p.kind === 'drop' ||
+        (p.kind === 'tuple' && p.items.every(irrefutable)) ||
+        (p.kind === 'record' && subpatterns(p).every(irrefutable));
+    /** A `...rest` arm leaves out only cases that the arms before it always take. */
+    const narrows = (p: IRPattern & { kind: 'others' }, earlier: IRPattern[]): void => {
+        if (p.type.tag !== 'union') return fail('`...rest` needs a structural union');
+        const row = p.type.row;
+        const fields = row.tag === 'record' ? row.fields : [];
+        for (const name of p.excluded)
+            if (
+                !fields.some((f) => f.name === name) ||
+                !earlier.some(
+                    (a) => a.kind === 'variant' && a.name === name && a.items.every(irrefutable),
+                )
+            )
+                fail(`\`...rest\` leaves out ${name}, which no earlier arm always takes`);
+        const narrowed = semanticUnion(
+            semanticRecord(
+                fields.filter((f) => !p.excluded.includes(f.name)),
+                row.tag === 'record' ? row.rest : row,
+            ),
+        );
+        if (typeKey(p.inner.type) !== typeKey(narrowed)) fail('`...rest` binds the wrong union');
+    };
+    /** The argument types of case `name` of the structural union `t`. */
+    const unionCase = (t: SemanticType, name: string, arity: number): SemanticType[] => {
+        if (t.tag !== 'union' || t.row.tag !== 'record')
+            return fail(`Expected a union with a case ${name}`);
+        const payload = t.row.fields.find((f) => f.name === name)?.type;
+        if (!payload) return fail(`The union has no case ${name}`);
+        if (payload.tag !== 'tuple' || payload.items.length !== arity)
+            return fail(`Case ${name} arity mismatch`);
+        return payload.items;
+    };
     const validType = (t: SemanticType): void => {
         if (!t || typeof t !== 'object') fail('Missing semantic type');
         switch (t.tag) {
@@ -181,6 +228,15 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
                         fail('A record remainder must be a row variable');
                     validType(t.rest);
                 }
+                return;
+            case 'union':
+                if (t.row.tag !== 'variable') {
+                    if (t.row.tag !== 'record') fail('A union needs a row of cases');
+                    const cases = (t.row as SemanticType & { tag: 'record' }).fields;
+                    if (cases.some((f) => f.type.tag !== 'tuple'))
+                        fail('A union case holds the tuple of its arguments');
+                }
+                validType(t.row);
                 return;
             case 'fn':
                 t.args.forEach(validFlow);
@@ -355,8 +411,10 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
                 source(p.reconstructionId!);
                 reconstructionPatterns.set(p.reconstructionId!, p);
             }
-            if (p.kind === 'tuple' || p.kind === 'constructor') p.items.forEach(indexPattern);
+            if (p.kind === 'tuple' || p.kind === 'constructor' || p.kind === 'variant')
+                p.items.forEach(indexPattern);
             if (p.kind === 'record') subpatterns(p).forEach(indexPattern);
+            if (p.kind === 'others') indexPattern(p.inner);
         };
         const backingPlaces = new Set<string>();
         const backingTransfers = new Set<Instruction>();
@@ -419,7 +477,9 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
                     ? slotKey(p.slot)
                     : p.kind === 'literal'
                       ? p.value
-                      : p.kind === 'constructor'
+                      : p.kind === 'variant'
+                        ? [p.name, p.items.map(patternKey)]
+                        : p.kind === 'constructor'
                         ? [
                               p.name,
                               p.items.map(patternKey),
@@ -436,7 +496,9 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
                                   p.fields.map((f) => [f.name, patternKey(f.pattern)]),
                                   p.rest ? patternKey(p.rest) : null,
                               ]
-                            : null,
+                            : p.kind === 'others'
+                              ? [p.excluded, patternKey(p.inner)]
+                              : null,
             ]);
         indexBlock(u.entry);
         u.functions.forEach((f) => indexBlock(f.body));
@@ -467,7 +529,7 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
                     fields.set(p, final.slot);
                     return;
                 }
-                if (p.kind === 'constructor' && p.items.length === 1) {
+                if ((p.kind === 'constructor' || p.kind === 'variant') && p.items.length === 1) {
                     matchFields(p.items[0]!, final, initial);
                     return;
                 }
@@ -475,7 +537,7 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
                 const items =
                     p.kind === 'literal'
                         ? []
-                        : p.kind === 'tuple' || p.kind === 'constructor'
+                        : p.kind === 'tuple' || p.kind === 'constructor' || p.kind === 'variant'
                           ? p.items
                           : p.kind === 'record' && !p.rest
                             ? p.fields.map((f) => f.pattern)
@@ -523,11 +585,16 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
                                 (i as Extract<Instruction, { op: 'tuple' }>).items[n]!,
                             ),
                         );
-                } else if (p.kind === 'constructor' || p.kind === 'tuple') {
+                } else if (
+                    p.kind === 'constructor' ||
+                    p.kind === 'variant' ||
+                    p.kind === 'tuple'
+                ) {
                     if (
-                        (p.kind === 'constructor'
-                            ? i!.op !== 'construct' || i!.name !== p.name
-                            : i!.op !== 'tuple') ||
+                        (p.kind === 'tuple'
+                            ? i!.op !== 'tuple'
+                            : i!.op !== (p.kind === 'variant' ? 'variant' : 'construct') ||
+                              i!.name !== p.name) ||
                         !('items' in i!) ||
                         i!.items.length !== p.items.length
                     )
@@ -535,7 +602,8 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
                     p.items.forEach((child, n) =>
                         rebuild(
                             child,
-                            (i as Extract<Instruction, { op: 'tuple' | 'construct' }>).items[n],
+                            (i as Extract<Instruction, { op: 'tuple' | 'construct' | 'variant' }>)
+                                .items[n],
                         ),
                     );
                 } else if (p.kind === 'literal') {
@@ -697,6 +765,15 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
                       : c.kind === 'scope'
                         ? targets(c.inner)
                         : c.effects.flatMap((e) => targets(e.cap));
+        const constructorTargets = (c: Cap): void => {
+            const refs = targets(c);
+            refs.forEach((a, n) =>
+                refs.slice(n + 1).forEach((b) => {
+                    if (a.place === b.place && overlap(a.path, b.path))
+                        fail('Overlapping constructor lens fields');
+                }),
+            );
+        };
         const read = (s: State, c: Cap): SemanticType =>
             c.kind === 'given'
                 ? c.read
@@ -944,7 +1021,7 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
             for (const r of scheme.rows ?? []) {
                 const row = args.get(scheme.quantified[r.parameter]!)!;
                 if (row.tag === 'record' && row.fields.some((f) => r.lacks.includes(f.name)))
-                    fail('Row argument has a field it must lack');
+                    fail('Row argument has a label it must lack');
             }
             const type = mapSemantic(scheme.type, (id) => args.get(id));
             eq(type, i.type);
@@ -1032,13 +1109,19 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
                 }
                 case 'constructor': {
                     if (alias) fail('Constructor alias patterns are unsupported');
-                    if (p.instance.definition !== `constructor/${p.name}`)
+                    if (!constructs(p.instance, p.name))
                         fail('Constructor pattern tag/signature mismatch');
                     const sig = functionType(instantiate(p.instance));
                     if (sig.args.length !== p.items.length)
                         fail('Invalid constructor pattern arity');
                     eq(valueType(sig.result), t);
                     p.items.forEach((v, i) => pattern(s, v, valueType(sig.args[i])));
+                    return;
+                }
+                case 'variant': {
+                    if (alias) fail('Constructor alias patterns are unsupported');
+                    const payload = unionCase(t, p.name, p.items.length);
+                    p.items.forEach((v, i) => pattern(s, v, payload[i]!));
                     return;
                 }
                 default:
@@ -1192,8 +1275,14 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
                         );
                         break;
                     }
+                    case 'variant': {
+                        const items = i.items.map((v) => plain(take(s, v)));
+                        const payload = unionCase(valueType(i.out.type), i.name, items.length);
+                        items.forEach((t, n) => eq(t, payload[n]!));
+                        break;
+                    }
                     case 'construct': {
-                        if (i.instance.definition !== `constructor/${i.name}`)
+                        if (!constructs(i.instance, i.name))
                             fail('Constructor tag/signature mismatch');
                         const f = functionType(instantiate(i.instance));
                         if (f.args.length !== i.items.length) fail('Constructor arity mismatch');
@@ -1241,9 +1330,35 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
                         );
                         break;
                     }
+                    case 'lens-variant': {
+                        const items = i.items.map((id) => take(s, id));
+                        const out = i.out.type;
+                        if (items.some((v) => v.type.tag !== 'flow') || out.tag !== 'flow')
+                            return fail('Invalid constructor lens modes');
+                        if (out.replaceable !== false)
+                            fail('A lens into a structural union cannot be replaced');
+                        const inputs = items.map((v) => v.type as SemanticFlow & { tag: 'flow' });
+                        if (inputs.some((v) => v.replaceable === false))
+                            fail('A non-replaceable lens cannot be a constructor lens field');
+                        const reads = unionCase(out.read, i.name, items.length),
+                            writes = unionCase(out.write, i.name, items.length);
+                        inputs.forEach((v, n) => {
+                            eq(v.read, reads[n]!);
+                            eq(v.write, writes[n]!);
+                        });
+                        result.cap = {
+                            kind: 'constructor',
+                            read: out.read,
+                            write: out.write,
+                            fields: writes,
+                            items: items.map(cap),
+                        };
+                        constructorTargets(result.cap);
+                        break;
+                    }
                     case 'lens-construct': {
                         if (
-                            i.instance.definition !== `constructor/${i.name}` ||
+                            !constructs(i.instance, i.name) ||
                             i.writeInstance.definition !== i.instance.definition
                         )
                             fail('Constructor lens tag/signature mismatch');
@@ -1273,13 +1388,7 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
                             fields: writeSig.args.map(valueType),
                             items: items.map(cap),
                         };
-                        const refs = targets(result.cap);
-                        refs.forEach((a, n) =>
-                            refs.slice(n + 1).forEach((b) => {
-                                if (a.place === b.place && overlap(a.path, b.path))
-                                    fail('Overlapping constructor lens fields');
-                            }),
-                        );
+                        constructorTargets(result.cap);
                         break;
                     }
                     case 'give': {
@@ -1428,7 +1537,12 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
                             scopedLoans = new Set<string>();
                         const patternPlaces = (p: IRPattern): void => {
                             if (p.kind === 'bind') local.add(p.slot.place);
-                            else if (p.kind === 'tuple' || p.kind === 'constructor')
+                            else if (p.kind === 'others') patternPlaces(p.inner);
+                            else if (
+                                p.kind === 'tuple' ||
+                                p.kind === 'constructor' ||
+                                p.kind === 'variant'
+                            )
                                 p.items.forEach(patternPlaces);
                         };
                         const scan = (b: IRBlock): void => {
@@ -1548,7 +1662,14 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
                             )
                                 fail('Branch normalization must only discard places');
                             const branch = clone(s);
-                            pattern(branch, c.pattern, t);
+                            if (c.pattern.kind === 'others') {
+                                eq(c.pattern.type, t);
+                                const earlier = i.cases.slice(0, i.cases.indexOf(c));
+                                narrows(c.pattern, earlier.map((a) => a.pattern));
+                                if (earlier.length !== i.cases.length - 1)
+                                    fail('A `...rest` arm must be the last one');
+                                pattern(branch, c.pattern.inner, c.pattern.inner.type);
+                            } else pattern(branch, c.pattern, t);
                             const v = verifyBlock(c.body, branch);
                             feq(v.type, i.out.type);
                             cleanup(branch, c.setup ?? []);

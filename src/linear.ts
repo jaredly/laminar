@@ -1,6 +1,6 @@
 /**
  * Linear types (dual mode): values that cannot be copied. A type is linear when it is declared
- * `type linear`, or when it contains a linear type as a type argument, tuple item or record field.
+ * `type linear`, or when it contains a linear type as a type argument, tuple item, record field or constructor argument.
  * A closure is linear when it captured a linear value or an owned lens (docs/owned-lenses.md).
  */
 type Shape = {
@@ -10,6 +10,7 @@ type Shape = {
     items?: Shape[];
     fields?: { type: Shape }[];
     rest?: Shape;
+    row?: Shape;
     capture?: string;
 };
 
@@ -29,6 +30,8 @@ export function isLinear(type: Shape, isDeclaredLinear: (name: string) => boolea
                 any(type.fields?.map((f) => f.type)) ||
                 (!!type.rest && isLinear(type.rest, isDeclaredLinear))
             );
+        case 'union':
+            return isLinear(type.row!, isDeclaredLinear);
         case 'fn':
             return type.capture === 'linear';
         default:

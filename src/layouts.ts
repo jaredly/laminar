@@ -72,6 +72,11 @@ export class LayoutTable {
                 'unsupported-layout',
                 'Record types are erased to tuples before layout',
             );
+        if (type.tag === 'union')
+            throw new BackendDiagnostic(
+                'unsupported-layout',
+                'Structural unions are erased to nominal ones before layout',
+            );
         if (type.tag === 'needs')
             throw new BackendDiagnostic(
                 'unsupported-layout',
