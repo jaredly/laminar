@@ -332,4 +332,276 @@ try { count(0) } catch {
 }
 `),
     },
+    {
+        name: 'a tuple lens parameter is written back on the way out',
+        source: dual(`fn check(n) { if n > 5 then throw Big else () }
+fn bump(~(a, b), n) {
+    a := n + 0
+    check(n)
+    b := n + 0
+    ()
+}
+fn run(n) {
+    let mut pair = (0, 0)
+    try { bump(~pair, n) } catch {
+        Big -> ()
+    }
+    pair
+}
+(run(3), run(9))
+`),
+    },
+    {
+        name: 'a record field lens keeps what was written before a throw',
+        source: dual(`fn check(n) { if n > 5 then throw Big else () }
+fn grow(~world, n) {
+    world.count := n + 0
+    world.names[0] := "seen \${n}"
+    check(n)
+    world.count := n * 2
+    ()
+}
+fn run(n) {
+    let mut world = {count: 0, names: [:"none":]}
+    try { grow(~world, n) } catch {
+        Big -> ()
+    }
+    "\${dup(~world.count)} \${dup(~world.names[0])}"
+}
+(run(3), run(9))
+`),
+    },
+    {
+        name: 'a lens producer that throws before it yields',
+        source: dual(`fn check(n) { if n > 5 then throw Big else () }
+fn checked(n) {
+    check(n)
+    n + 100
+}
+fn opened(n) ~{
+    lens x <- checked(n)
+    print("closed \${x}")
+}
+fn run(n) {
+    try {
+        let h = ~opened(n)
+        print("using \${dup(~h)}")
+    } catch {
+        Big -> print("never opened \${n}")
+    }
+}
+{
+    run(1)
+    run(9)
+}
+`),
+    },
+    {
+        name: 'a definition passed where more may be thrown',
+        source: dual(`fn double(n) { n * 2 }
+fn small(n) { if n > 5 then throw Big else n * 1 }
+fn apply(f, n) {
+    try { f(n) } catch {
+        Big -> 0 - 1
+        Odd -> 0 - 2
+    }
+}
+choose :: (Bool) => (Number) ={[Big, Odd]}> mut Number
+fn choose(which) {
+    if which then double else small
+}
+fn run(which, n) {
+    let f = choose(which)
+    apply(f, n)
+}
+(run(true, 9), run(false, 9), run(false, 2))
+`),
+    },
+    {
+        name: 'a try inside a handler, and one inside a branch of a try',
+        source: dual(`fn fail(n) {
+    if n < 1 then throw A("first \${n}") else if n < 2 then throw B("second \${n}") else "ok \${n}"
+}
+fn run(n) {
+    let mut log = "start"
+    let result = try {
+        let first = fail(n)
+        match n {
+            2 -> {
+                try {
+                    let _ = fail(0)
+                    ()
+                } catch {
+                    A(why) -> {
+                        log := "inner \${why}"
+                        ()
+                    }
+                }
+                first
+            }
+            _ -> first
+        }
+    } catch {
+        A(why) -> {
+            try { fail(1) } catch {
+                B(other) -> "\${why} then \${other}"
+                _ -> why
+            }
+        }
+        B(why) -> why
+    }
+    "\${result}; \${log}"
+}
+(run(0), run(1), run(2), run(3))
+`),
+    },
+    {
+        name: 'errors that carry heap data through several frames',
+        source: dual(`type Trail {
+    Start
+    Step(String, Trail)
+}
+fn descend(n, mut trail) {
+    if n < 1 then throw Lost([:"a", "b":], trail) else descend(n - 1, Step("at \${n}", trail))
+}
+fn name(mut trail) {
+    match trail {
+        Start -> "start"
+        Step(here, rest) -> here
+    }
+}
+fn middle(n) {
+    let kept = [:"kept \${n}":]
+    let out = descend(n, Start)
+    "\${dup(kept[0])} \${out}"
+}
+fn run(n) {
+    try { middle(n) } catch {
+        Lost(items, trail) -> {
+            let mut got = dup(items)
+            "\${dup(~got[1])} \${name(dup(trail))}"
+        }
+    }
+}
+(run(0), run(3), run(20))
+`),
+    },
+    {
+        name: 'half-built values of every kind are freed',
+        source: dual(`type Tree {
+    Leaf
+    Node(Tree, String, Tree)
+}
+fn label(n) { if n > 5 then throw Big("big \${n}") else "node \${n}" }
+fn count(n) { if n > 5 then throw Big("count \${n}") else n * 1 }
+fn use(a, b, c) { "\${a} \${c}" }
+fn attempt(which, n) {
+    try {
+        match which {
+            0 -> {
+                let t = Node(Node(Leaf, "inner \${n}", Leaf), label(n), Leaf)
+                "tree"
+            }
+            1 -> use("first \${n}", count(n), "third \${n}")
+            2 -> {
+                let r = {name: "record \${n}", size: count(n)}
+                "record"
+            }
+            3 -> {
+                let mut v = [:"a \${n}", label(n), "c":]
+                !v[1]
+            }
+            _ -> {
+                let both = ([:"tuple \${n}":], Node(Leaf, "x \${n}", Leaf), label(n))
+                "tuple"
+            }
+        }
+    } catch {
+        Big(why) -> why
+    }
+}
+(
+    attempt(0, 1), attempt(0, 9), attempt(1, 1), attempt(1, 9), attempt(2, 1),
+    attempt(2, 9), attempt(3, 1), attempt(3, 9), attempt(4, 1), attempt(4, 9),
+)
+`),
+    },
+    {
+        name: 'closures that hold heap data are freed or shared correctly',
+        source: dual(`fn check(n) { if n > 5 then throw Big else () }
+fn run(n) {
+    let word = "one \${n}"
+    let plain = fn (i) {
+        check(i)
+        "\${word}"
+    }
+    let mut held = [:"mut \${n}":]
+    let mut once = fn () {
+        let mut mine = held
+        check(n)
+        mine[0] := "changed"
+        !mine[0]
+    }
+    try {
+        let a = plain(n)
+        let b = once()
+        "\${a} \${b} \${plain(n + 10)}"
+    } catch {
+        Big -> "caught"
+    }
+}
+(run(1), run(9))
+`),
+    },
+    {
+        name: 'a throw while other lens arguments are set up',
+        source: dual(`fn check(n) { if n > 5 then throw Big else n * 1 }
+fn set(~a, ~b, n) {
+    a := "set \${n}"
+    b := "also \${n}"
+    ()
+}
+fn run(n) {
+    let mut pair = {left: "l", right: "r"}
+    let mut names = [:"x", "y":]
+    try {
+        set(~pair.left, ~names[0], check(n))
+    } catch {
+        Big -> ()
+    }
+    try {
+        set(~pair.right, ~names[check(n)], 0)
+    } catch {
+        Big -> ()
+    }
+    "\${dup(~pair.left)} \${dup(~pair.right)} \${dup(~names[0])} \${dup(~names[1])}"
+}
+(run(1), run(9))
+`),
+    },
+    {
+        name: 'a shared value read before a throw is released',
+        source: dual(`type Box { Box(String) }
+fn check(n) { if n > 5 then throw Big else () }
+fn peek(box, n) {
+    let copy = box
+    let again = copy
+    check(n)
+    match again {
+        Box(s) -> "\${s}"
+    }
+}
+fn run(n) {
+    let box = Box("boxed \${n}")
+    let first = try { peek(box, n) } catch {
+        Big -> "caught"
+    }
+    let second = try { peek(box, n - 8) } catch {
+        Big -> "caught"
+    }
+    "\${first} / \${second}"
+}
+(run(1), run(9))
+`),
+    },
 ];

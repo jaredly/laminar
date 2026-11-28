@@ -5,7 +5,7 @@ import type {
     RepresentationAnalysis,
     ValueRepresentation,
 } from './infer-representations.ts';
-import type { IRBlock, Instruction, IRPattern, Cleanup, SlotRef } from './typed-ir.ts';
+import type { IRBlock, Instruction, IRPattern, Cleanup, SlotRef, UnwindStep } from './typed-ir.ts';
 
 export type ConcreteField = { name: string } & (
     | { kind: 'value'; layout: string }
@@ -27,6 +27,8 @@ export type ConcreteABI = {
     environment: 'opaque-pointer';
     arguments: string[];
     result: string;
+    /** A call returns either `result` or an error of this layout. */
+    error?: string;
 };
 export type ConcreteWrapper = {
     id: string;
@@ -79,7 +81,8 @@ export type ConcreteInstruction =
                   | 'global'
                   | 'closure'
                   | 'aslens'
-                  | 'construct';
+                  | 'construct'
+                  | 'try';
           }
       > &
           ConcreteOutput)
@@ -105,6 +108,14 @@ export type ConcreteInstruction =
           op: 'scope';
           origin: string;
           body: ConcreteBlock;
+      } & ConcreteOutput)
+    | ({
+          op: 'try';
+          origin: string;
+          body: ConcreteBlock;
+          /** The value the handler is given: the error, in the layout of everything caught. */
+          caught: { id: string; layout: string };
+          handler: ConcreteBlock;
       } & ConcreteOutput)
     | ({
           op: 'case';
@@ -134,6 +145,8 @@ export type ConcreteInstruction =
           share?: true;
           /** The call runs as its own task: its result is not waited for. */
           detached?: true;
+          /** Present when the call may throw: see the typed call. */
+          unwind?: UnwindStep[];
           abi: string;
           /** The callee record's entry for an indirect call; absent for a direct call
            * of statically known code, which alone names a `wrapper`. */
@@ -145,12 +158,29 @@ export type ConcreteInstruction =
           callable: string;
           captures: { place: string; value: string }[];
       } & ConcreteOutput);
+/** The blocks a concrete instruction holds. */
+export function concreteBlocks(i: ConcreteInstruction): ConcreteBlock[] {
+    switch (i.op) {
+        case 'scope':
+            return [i.body];
+        case 'aslens':
+            return [i.cleanup];
+        case 'case':
+            return i.cases.map((c) => c.body);
+        case 'try':
+            return [i.body, i.handler];
+        default:
+            return [];
+    }
+}
 export type ConcreteBlock = {
     origin: string;
     instructions: ConcreteInstruction[];
     result: string;
     layout: string;
     cleanup: Cleanup[];
+    /** The block ends in something that always throws. */
+    diverges?: true;
 };
 export type ConcreteCode = {
     id: string;

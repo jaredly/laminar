@@ -29,6 +29,7 @@ import {
     type UnwindStep,
 } from './typed-ir.ts';
 import { diverges } from './ir-unwind.ts';
+import { erasedCases } from './erase-unions.ts';
 
 type Revisions = Map<string, number>;
 type Slot = { type: SemanticType; empty: Step[][]; version: Revisions };
@@ -113,6 +114,17 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
         if (!inner) return true;
         if (!outer) return false;
         if (typeKey(inner) === typeKey(outer)) return true;
+        const narrow = erasedCases(inner),
+            wide = erasedCases(outer);
+        if (narrow && wide)
+            return [...narrow].every(([label, holds]) => {
+                const there = wide.get(label);
+                return (
+                    !!there &&
+                    there.length === holds.length &&
+                    holds.every((t, i) => typeKey(t) === typeKey(there[i]!))
+                );
+            });
         if (inner.tag !== 'record' || outer.tag !== 'record') return false;
         return (
             inner.fields.every((f) =>
@@ -1045,6 +1057,9 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
         });
         let handler: Handler = nowhere();
         const thrownBy = (t: SemanticType): SemanticType | undefined => {
+            // Erased, a thrown union is a nominal one, or unit if it has no cases.
+            if (erasedCases(t)) return t;
+            if (t.tag === 'tuple' && !t.items.length) return undefined;
             const row = t.tag === 'union' ? t.row : fail('Only a structural union can be thrown');
             return row.tag === 'record' && !row.fields.length && !row.rest ? undefined : row;
         };

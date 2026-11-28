@@ -16,7 +16,9 @@ import {
     type SpecializationRoot,
 } from './specialize.ts';
 import type { TargetConfig } from './backend/target.ts';
-import { typeKey, type TypedProgram } from './typed-ir.ts';
+import { nestedBlocks, typeKey, type TypedProgram } from './typed-ir.ts';
+import { errorTypes } from './error-types.ts';
+import { concreteBlocks } from './concrete-ir.ts';
 import {
     layoutDefinitionsKey,
     relevantDefinitions,
@@ -160,9 +162,7 @@ export function lowerConcreteProgram(
                     // Indirect calls are entries of the callee type's record; direct
                     // calls use their member's exact wrapper.
                     if (!call.callee) addContract(typeGroup(callee.type), call);
-                } else if (i.op === 'scope') walk(i.body);
-                else if (i.op === 'aslens') walk(i.cleanup);
-                else if (i.op === 'case') i.cases.forEach((c) => walk(c.body));
+                } else nestedBlocks(i).forEach(walk);
             }
         };
         walk(body);
@@ -248,8 +248,17 @@ export function lowerConcreteProgram(
         shapeLayouts.set(v.shape, id);
         return id;
     };
+    const thrown = errorTypes(semantic.program);
+    /** The layout of what calls of the function type `type` may throw. */
+    const errorLayout = (type: string): string | undefined => {
+        const t = thrown.get(type);
+        return t && table.data(t);
+    };
+    /** The ABI of one contract of the function type `g` holds values of. */
+    const contractAbi = (g: Group, c: Contract): string =>
+        table.abi(c.arguments.map(layout), layout(c.result), errorLayout(g.type));
     function wrapper(g: Group, c: Contract, environment: string): ConcreteWrapper {
-        const abi = table.abi(c.arguments.map(layout), layout(c.result));
+        const abi = contractAbi(g, c);
         const key = JSON.stringify([
             'wrapper',
             targetKey(semantic.target),
@@ -349,9 +358,7 @@ export function lowerConcreteProgram(
     function typeLayout(g: Group): string {
         const prior = typeLayouts.get(g.key);
         if (prior) return prior;
-        const abis = sortedContracts(g).map((c) =>
-            table.abi(c.arguments.map(layout), layout(c.result)),
-        );
+        const abis = sortedContracts(g).map((c) => contractAbi(g, c));
         const physical = table.record(['callable', abis], 'record', [
             { name: 'environment', kind: 'pointer' },
             { name: 'dispose', kind: 'code', abi: table.abi([], unitLayout) },
@@ -373,7 +380,7 @@ export function lowerConcreteProgram(
             // The type record declares its indirect-call ABIs without naming code.
             physical = typeLayout(g);
             entries = sortedContracts(g).map((c, index) => ({
-                abi: table.abi(c.arguments.map(layout), layout(c.result)),
+                abi: contractAbi(g, c),
                 field: `invoke${index}`,
             }));
         } else {
@@ -429,6 +436,7 @@ export function lowerConcreteProgram(
             result: b.result,
             layout: layout(values.get(b.result)!),
             cleanup: structuredClone(b.cleanup),
+            ...(b.diverges ? { diverges: true as const } : {}),
             instructions: b.instructions.map((i): ConcreteInstruction => {
                 if (i.op === 'borrow' || i.op === 'bind') return structuredClone(i);
                 const out = { ...i.out, layout: layout(values.get(i.out.id)!) };
@@ -438,6 +446,15 @@ export function lowerConcreteProgram(
                         ...i,
                         out,
                         body: lower(i.body),
+                    };
+                if (i.op === 'try')
+                    return {
+                        op: 'try',
+                        origin: i.origin,
+                        out,
+                        body: lower(i.body),
+                        caught: { id: i.caught.id, layout: layout(values.get(i.caught.id)!) },
+                        handler: lower(i.handler),
                     };
                 if (i.op === 'case')
                     return {
@@ -509,6 +526,7 @@ export function lowerConcreteProgram(
                             args: i.args,
                             ...(i.share ? { share: true as const } : {}),
                             ...(i.detached ? { detached: true as const } : {}),
+                            ...(i.unwind ? { unwind: structuredClone(i.unwind) } : {}),
                             wrapper: w.id,
                             abi: w.abi,
                         };
@@ -527,6 +545,7 @@ export function lowerConcreteProgram(
                         args: i.args,
                         ...(i.share ? { share: true as const } : {}),
                             ...(i.detached ? { detached: true as const } : {}),
+                        ...(i.unwind ? { unwind: structuredClone(i.unwind) } : {}),
                         abi: entry.abi,
                         field: entry.field,
                     };
@@ -546,7 +565,7 @@ export function lowerConcreteProgram(
             id: codeName(v.id),
             unit: u.id,
             function: fn.id,
-            abi: table.abi(v.arguments.map(layout), layout(v.result)),
+            abi: table.abi(v.arguments.map(layout), layout(v.result), errorLayout(typeKey(fn.type))),
             environment: c.environment,
             captures: fn.captures.map((c, i) => ({
                 place: c.place,
@@ -658,7 +677,13 @@ function markBoxReuse(bodies: ConcreteBlock[], layouts: Map<string, ConcreteLayo
             if (i.op === 'bind' || i.op === 'borrow') continue;
             valueLayouts.set(i.out.id, i.out.layout);
             if (i.op === 'scope') visit(i.body, open, reconstructing, valueLayouts);
-            else if (i.op === 'aslens') {
+            else if (i.op === 'try') {
+                valueLayouts.set(i.caught.id, i.caught.layout);
+                // A box retained outside must be reused on every way out, which a throw
+                // inside would skip.
+                visit(i.body, new Map(), undefined, valueLayouts);
+                visit(i.handler, new Map(), undefined, valueLayouts);
+            } else if (i.op === 'aslens') {
                 visit(i.cleanup, open, i.reconstruction?.reconstructionId, valueLayouts);
                 const r = i.reconstruction;
                 if (
@@ -707,9 +732,7 @@ function markBoxReuse(bodies: ConcreteBlock[], layouts: Map<string, ConcreteLayo
         for (const i of block.instructions) {
             if (i.op === 'bind' || i.op === 'borrow') continue;
             if (i.op === 'construct' && i.reuses) reused.add(i.reuses);
-            if (i.op === 'scope') collect(i.body);
-            else if (i.op === 'aslens') collect(i.cleanup);
-            else if (i.op === 'case') i.cases.forEach((a) => collect(a.body));
+            concreteBlocks(i).forEach(collect);
         }
     };
     bodies.forEach(collect);

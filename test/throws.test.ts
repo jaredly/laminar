@@ -332,6 +332,22 @@ fn f(~box) {
 }`;
         expect(rule(hole)).toBe('unrestored-lens-on-throw');
     });
+    it('rules out the throw before it narrows a lens that may change type', () => {
+        const apply = 'fn apply(f, ~p) ~f(~p)';
+        // The callback must throw nothing, and may still hand back a lens of another type.
+        expect(scheme(apply)).toBe('((a/b) ={c, []}> d/e, a/b) ={c}> d/e');
+    });
+    it('ends a captured lens at the type its holder expects', () => {
+        const source = (rest: string) => `fn f(mut ~c, n) {
+    let mut task = fn () {
+        mightThrow(n)
+        ${rest}
+    }
+    task()
+}`;
+        expect(rule(source('()'))).toBe('accepted');
+        expect(rule(source('c := "${dup(~c) + 1}"\n ()'))).toBe('unrestored-lens-on-throw');
+    });
     it('keeps the caller’s storage at one type', () => {
         const source = `fn f(~x, n) {
     mightThrow(n)

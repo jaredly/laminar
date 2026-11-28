@@ -54,6 +54,37 @@ export function pruneDeadCode(block: IRBlock): void {
     }
 }
 
+/**
+ * For a later pass that gives a block a place of its own, alive from instruction `from` on:
+ * every throw there that leaves the block has to drop it too.
+ */
+export function alsoDropping(block: IRBlock, drops: readonly Cleanup[], from = 0): IRBlock {
+    if (!drops.length) return block;
+    const extend = (b: IRBlock, start: number): IRBlock => ({
+        ...b,
+        instructions: b.instructions.map((i, at) => (at < start ? i : change(i))),
+    });
+    const change = (i: Instruction): Instruction => {
+        switch (i.op) {
+            case 'throw':
+                return { ...i, unwind: [...i.unwind, ...drops] };
+            case 'call':
+                return i.unwind ? { ...i, unwind: [...i.unwind, ...drops] } : i;
+            case 'scope':
+            case 'inject':
+                return { ...i, body: extend(i.body, 0) };
+            case 'case':
+                return { ...i, cases: i.cases.map((c) => ({ ...c, body: extend(c.body, 0) })) };
+            // What its body throws stops at its handler, which may throw further.
+            case 'try':
+                return { ...i, handler: extend(i.handler, 0) };
+            default:
+                return i;
+        }
+    };
+    return extend(block, from);
+}
+
 /** The values an instruction consumes. */
 function operands(i: Instruction): ValueId[] {
     switch (i.op) {
@@ -127,13 +158,19 @@ const step = (o: Owed): UnwindStep => {
             ? { kind: 'end', slot: slot(o.place) }
             : { kind: 'drop-place', slot: slot(o.place) };
 };
+/** The lens a cleanup ends, as something owed. */
+const ended = (c: Cleanup): string | undefined =>
+    c.kind === 'release' ? `l:${c.loan}` : c.kind === 'end' ? `p:${c.slot.place}` : undefined;
 /** The lens a `give` moves away, as something owed. */
 const given = (i: Instruction & { op: 'give' }): string =>
     'loan' in i.from ? `l:${i.from.loan}` : `p:${i.from.place}`;
 
 type Handler = {
-    /** How much of what is owed lies outside, and stays. */
-    depth: number;
+    /**
+     * What was owed outside, which stays. By identity, since the body may give some of it
+     * away.
+     */
+    outer: ReadonlySet<string>;
     /** Lenses from outside that the `try` body gives away on some path. */
     moved: ReadonlySet<string>;
     /** What the `catch` expects to find emptied outside. */
@@ -152,9 +189,12 @@ export function insertUnwind(
         return t?.tag === 'plain' && t.value.tag === 'fn' && !!t.value.throws;
     };
     const unwinding = (owed: Owed[], handler: Handler): UnwindStep[] => {
-        const outside = owed.slice(0, handler.depth);
+        const outside = owed.filter((o) => handler.outer.has(keyOf(o)));
         return [
-            ...owed.slice(handler.depth).reverse().map(step),
+            ...owed
+                .filter((o) => !handler.outer.has(keyOf(o)))
+                .reverse()
+                .map(step),
             // A lens the body would have given away is ended here instead.
             ...outside
                 .filter((o) => o.kind !== 'value' && handler.moved.has(keyOf(o)))
@@ -162,6 +202,21 @@ export function insertUnwind(
                 .map(step),
             ...handler.drops,
         ];
+    };
+    /** The places of the function being walked. */
+    let local = new Set<string>();
+    const placesOf = (body: IRBlock, bound: readonly string[]): Set<string> => {
+        const found = new Set(bound);
+        const find = (b: IRBlock): void =>
+            b.instructions.forEach((i) => {
+                if (i.op === 'bind') places(i.pattern).forEach((p) => found.add(p));
+                if (i.op === 'case')
+                    i.cases.forEach((c) => places(c.pattern).forEach((p) => found.add(p)));
+                if (i.op === 'aslens') found.add(i.backing);
+                nestedBlocks(i).forEach(find);
+            });
+        find(body);
+        return found;
     };
     /** Walk a block, changing `owed` only by what the block takes from outside it. */
     const walk = (block: IRBlock, owed: Owed[], handler: Handler, first: Owed[] = []): void => {
@@ -208,34 +263,62 @@ export function insertUnwind(
                         })),
                     ),
                 );
-                gone.forEach((keys) => keys.forEach(consume));
+                // What only a path that throws gave away, the others still hold.
+                const reaching = gone.filter((_, n) => !i.cases[n]!.body.diverges);
+                (reaching.length ? reaching : gone).forEach((keys) => keys.forEach(consume));
             } else if (i.op === 'try') {
                 const moved = new Set<string>();
-                const find = (b: IRBlock): void =>
+                const find = (b: IRBlock): void => {
                     b.instructions.forEach((v) => {
                         if (v.op === 'give') moved.add(given(v));
                         nestedBlocks(v).forEach(find);
                     });
+                    for (const action of b.cleanup) {
+                        const key = ended(action);
+                        if (key) moved.add(key);
+                    }
+                };
                 find(i.body);
                 const inside: Handler = {
-                    depth: mine.length,
+                    outer: new Set(mine.map(keyOf)),
                     moved,
-                    drops: catches.get(i.out.id) ?? [],
+                    // The checker lists every place in view, and those of an enclosing
+                    // function are not this one's to drop.
+                    drops: (catches.get(i.out.id) ?? []).filter(
+                        (d) => d.kind === 'release' || local.has(d.slot.place),
+                    ),
                 };
-                const gone = [
-                    nested(i.body, inside),
-                    nested(i.handler, handler, [{ kind: 'value', id: i.caught.id }]),
+                const left = nested(i.body, inside);
+                // Every way into the handler has moved or ended what the body moves.
+                const held = mine.filter((o) => o.kind !== 'value' && moved.has(keyOf(o)));
+                const kept = [...mine];
+                for (const o of held) mine.splice(mine.indexOf(o), 1);
+                const handled = nested(i.handler, handler, [{ kind: 'value', id: i.caught.id }]);
+                mine.splice(0, mine.length, ...kept);
+                const reaching = [
+                    ...(i.body.diverges ? [] : [left]),
+                    ...(i.handler.diverges
+                        ? []
+                        : [new Set([...handled, ...held.map(keyOf)])]),
                 ];
-                gone.forEach((keys) => keys.forEach(consume));
+                (reaching.length ? reaching : [left, handled]).forEach((keys) =>
+                    keys.forEach(consume),
+                );
             }
             // A cleanup throws nothing, so there is nothing to work out inside one.
             if ('out' in i) mine.push({ kind: 'value', id: i.out.id });
+        }
+        // A branch edge ends a lens that another path moves.
+        for (const action of block.cleanup) {
+            const key = ended(action);
+            if (key) consume(key);
         }
         // What the block took from outside is gone for its surroundings too.
         for (let at = owed.length - 1; at >= 0; at--)
             if (taken.has(keyOf(owed[at]!))) owed.splice(at, 1);
     };
-    const nowhere: Handler = { depth: 0, moved: new Set(), drops: [] };
+    const nowhere: Handler = { outer: new Set(), moved: new Set(), drops: [] };
+    local = placesOf(entry, []);
     walk(entry, [], nowhere);
     for (const f of functions) {
         const owed: Owed[] = f.captures.map((c) =>
@@ -249,6 +332,13 @@ export function insertUnwind(
             else if (argument.tag === 'flow' && argument.owned)
                 owed.push({ kind: 'held', place: p.lensPlace });
         });
+        local = placesOf(f.body, [
+            ...f.captures.map((c) => c.place),
+            ...f.parameters.flatMap((p) => [
+                ...places(p.pattern),
+                ...(p.lensPlace ? [p.lensPlace] : []),
+            ]),
+        ]);
         walk(f.body, owed, nowhere);
     }
 }

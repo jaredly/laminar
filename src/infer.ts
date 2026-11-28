@@ -700,6 +700,20 @@ export class Inferencer {
                     `${this.describe(hazard)}. To hold a linear value across it, write a signature in which it throws nothing, as in \`={e, []}>\``,
                 ]);
             } else if (hazard.kind === 'retyped') {
+                const same = (a: Ty, b: Ty) =>
+                    JSON.stringify(this.solver.resolve(a)) ===
+                    JSON.stringify(this.solver.resolve(b));
+                if (same(hazard.found, hazard.expected)) continue;
+                // A row not yet known gives way before the types do: a lens that may change
+                // type stays able to, and what it is given has to throw nothing.
+                const row = this.solver.prune(hazard.row);
+                const tail = this.throws.tail(row);
+                if (
+                    !(row.tag === 'record' && row.fields.length) &&
+                    tail &&
+                    this.solver.closeRow(tail, hazard.loc)
+                )
+                    continue;
                 try {
                     this.solver.unify(hazard.found, hazard.expected, hazard.loc);
                 } catch (e) {
@@ -922,11 +936,7 @@ export class Inferencer {
         this.requireNoNeeds(root, ast.loc);
         this.requireNoThrows(item);
         this.closeOwnNeeds(type);
-        // A signature that lists errors says what the definition's own arrow throws.
-        this.closeOwnThrows(
-            type,
-            declaration?.ann.type === 'fn' && declaration.ann.needs !== undefined,
-        );
+        this.closeOwnThrows(type, declaration?.ann);
         this.resolveHazards(type);
         const omitted: number[] = (this.omitted = []);
         const declared = declaration && this.annotation(declaration.ann, new Map());
@@ -1072,22 +1082,28 @@ export class Inferencer {
      * An arrow the definition answers with throws only what its body does: a remainder that
      * nothing else mentions is empty. It can still go where more may be thrown: see `widen`.
      */
-    private closeOwnThrows(type: Ty, stated: boolean): void {
+    private closeOwnThrows(type: Ty, written: Type | undefined): void {
         const uses = new Map<number, number>();
         mapType(this.solver.resolve(type), (v) => {
             if (v.tag === 'meta') uses.set(v.id, (uses.get(v.id) ?? 0) + 1);
             return undefined;
         });
-        const visit = (type: Ty, own: boolean): void => {
+        // Where a signature lists errors, it says what that arrow throws.
+        const visit = (type: Ty, said: Type | undefined): void => {
             const t = this.solver.prune(type);
-            if (t.tag === 'tuple') t.items.forEach((v) => visit(v, false));
+            const written = said?.type === 'mut' ? said.value : said;
+            if (t.tag === 'tuple')
+                t.items.forEach((v, i) =>
+                    visit(v, written?.type === 'tuple' ? written.items[i] : undefined),
+                );
             if (t.tag !== 'fn') return;
+            const arrow = written?.type === 'fn' ? written : undefined;
             const tail = t.throws && this.throws.tail(t.throws);
-            if (tail && uses.get(tail.id) === 1 && !(own && stated))
+            if (tail && uses.get(tail.id) === 1 && arrow?.needs === undefined)
                 this.solver.closeRow(tail, 0);
-            if (t.result.tag === 'plain') visit(t.result.value, false);
+            if (t.result.tag === 'plain') visit(t.result.value, arrow?.body);
         };
-        visit(type, true);
+        visit(type, written);
         // What `widen` opened and no use filled, and the item's type does not mention.
         const mentioned = this.solver.free(type);
         for (const row of this.widenedThrows) {
@@ -2651,10 +2667,26 @@ export class Inferencer {
         handler: Handler<Root>,
         exits: { root: Binding; read: Ty; write: Ty }[],
         returnsLens: boolean,
+        /** The owned lenses the closure captured, which it ends as it leaves. */
+        captured: { captured: Binding; final: Ty }[],
     ): void {
         for (const point of handler.points) {
             if (this.neverThrows(point.row)) continue;
             const { states } = this.unwound(point, handler);
+            for (const { captured: lens, final } of captured) {
+                const state = states.get(lens.root);
+                // An empty one is a hole, which the unwinding has found already.
+                if (state && !state.moved && !state.empty.length)
+                    this.hazards.push({
+                        row: point.row,
+                        loc: point.loc,
+                        what: point.what,
+                        kind: 'retyped',
+                        name: this.places.get(lens.root)?.name ?? 'a captured lens',
+                        found: state.type,
+                        expected: final,
+                    });
+            }
             for (const exit of exits) {
                 const state = states.get(exit.root.root);
                 if (!state || state.moved) continue;
@@ -2855,7 +2887,7 @@ export class Inferencer {
             result = plain(value, this.modeOf(n.body));
         }
         this.handlers.pop();
-        this.leaveByThrowing(handler, exits, n.body.type === 'lens');
+        this.leaveByThrowing(handler, exits, n.body.type === 'lens', lensEnds);
         exits.forEach((v) => this.solver.unify(v.write, this.ending(v.root, n.loc), n.loc));
         lensEnds.forEach((v) => this.solver.unify(v.final, this.ending(v.captured, n.loc), n.loc));
         if (n.ann) this.solver.unifyFlow(result, this.annotation(n.ann, vars), n.loc, false);

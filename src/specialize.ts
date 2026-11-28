@@ -109,8 +109,8 @@ export function withEmptyNeeds(
 }
 
 /**
- * With every row known, drop the unwinding of calls that turn out to throw nothing. A program
- * with anything left that throws cannot be compiled yet.
+ * With every row known, drop what only matters where something can be thrown: the unwinding
+ * of calls that turn out to throw nothing, and a `try` whose body cannot reach its `catch`.
  */
 function settleThrows(unit: IRUnit): void {
     const types = new Map<string, SemanticFlow>();
@@ -120,21 +120,24 @@ function settleThrows(unit: IRUnit): void {
             if (i.op === 'try') types.set(i.caught.id, i.caught.type);
             nestedBlocks(i).forEach(index);
         });
-    const visit = (b: IRBlock): void =>
-        b.instructions.forEach((i) => {
+    const thrown = (b: IRBlock): boolean =>
+        b.instructions.some((i) => i.op === 'throw' || nestedBlocks(i).some(thrown));
+    const visit = (b: IRBlock): void => {
+        b.instructions = b.instructions.map((i) => {
             if (i.op === 'call' && i.unwind) {
                 const callee = types.get(i.callee);
                 if (callee?.tag === 'plain' && callee.value.tag === 'fn' && !callee.value.throws)
                     delete i.unwind;
             }
-            if (i.op === 'throw' || i.op === 'try' || (i.op === 'call' && i.unwind))
-                throw new BackendDiagnostic(
-                    'unsupported-throws',
-                    'Programs that throw or catch errors cannot be compiled yet',
-                    i.origin,
-                );
             nestedBlocks(i).forEach(visit);
+            if (i.op !== 'try' || i.caught.type.tag !== 'plain') return i;
+            const union = i.caught.type.value;
+            const row = union.tag === 'union' ? union.row : undefined;
+            return row?.tag === 'record' && !row.fields.length && !row.rest && !thrown(i.body)
+                ? { op: 'scope', origin: i.origin, out: i.out, body: i.body }
+                : i;
         });
+    };
     const blocks = [unit.entry, ...unit.functions.map((f) => f.body)];
     blocks.forEach(index);
     blocks.forEach(visit);

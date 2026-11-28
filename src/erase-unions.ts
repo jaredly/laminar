@@ -27,6 +27,25 @@ const fail = (message: string, origin?: string): never => {
     throw new BackendDiagnostic('union-erasure', message, origin);
 };
 
+/**
+ * The cases of an erased union and what each holds, read from its type: its name lists them
+ * with their arities, and its arguments are what they hold, in that order.
+ */
+export function erasedCases(type: SemanticType): Map<string, SemanticType[]> | undefined {
+    if (type.tag !== 'con' || !type.name.startsWith('$')) return undefined;
+    let at = 0;
+    return new Map(
+        type.name
+            .slice(1)
+            .split('$')
+            .map((part) => {
+                const dot = part.lastIndexOf('.');
+                const arity = Number(part.slice(dot + 1));
+                return [part.slice(0, dot), type.args.slice(at, (at += arity))] as const;
+            }),
+    );
+}
+
 /** Names start with `$`, which no declared type's name can. */
 const shapeName = (cases: Shape['cases']): string =>
     `$${cases.map((c) => `${c.label}.${c.arity}`).join('$')}`;
@@ -73,6 +92,16 @@ export class UnionEraser {
         if (!value || typeof value !== 'object') return value;
         const node = value as Record<string, unknown>;
         if (node.tag === 'union') return this.union(node.row as SemanticType) as T;
+        // What a function throws is a union too, laid out as any other.
+        const thrown = node.tag === 'fn' ? (node.throws as SemanticType | undefined) : undefined;
+        if (thrown?.tag === 'record') {
+            const { throws: _, ...fn } = node;
+            const erased = this.union(thrown);
+            return {
+                ...(this.types(fn as Record<string, unknown>) as object),
+                ...(erased.tag === 'con' ? { throws: erased } : {}),
+            } as T;
+        }
         return Object.fromEntries(Object.entries(node).map(([k, v]) => [k, this.types(v)])) as T;
     }
     private union(row: SemanticType): SemanticType {
@@ -207,7 +236,8 @@ export class UnionEraser {
             body: {
                 ...body,
                 instructions: [...prefix, ...body.instructions],
-                cleanup: [drop(held), ...body.cleanup],
+                // Moved out above, so a block that never returns has nothing left to drop.
+                cleanup: body.diverges ? body.cleanup : [drop(held), ...body.cleanup],
             },
         };
     }
@@ -287,6 +317,8 @@ export class UnionEraser {
             }
             if (i.op === 'bind') return { ...i, pattern: pattern(i.pattern, i.origin) };
             if (i.op === 'scope' || i.op === 'inject') return { ...i, body: block(i.body, unit) };
+            if (i.op === 'try')
+                return { ...i, body: block(i.body, unit), handler: block(i.handler, unit) };
             if (i.op === 'aslens')
                 return {
                     ...i,

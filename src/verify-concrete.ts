@@ -8,7 +8,8 @@ import { BackendDiagnostic, targetKey } from './backend/target.ts';
 import { concreteName, sumLensFields } from './concrete-layouts.ts';
 import { memberKey, representationKey } from './representation-key.ts';
 import { verifyRepresentations } from './verify-representations.ts';
-import { typeKey, type IRBlock } from './typed-ir.ts';
+import { nestedBlocks, typeKey, type IRBlock } from './typed-ir.ts';
+import { errorTypes } from './error-types.ts';
 import type { SemanticType } from './elaborated.ts';
 import type {
     CallableMember,
@@ -67,8 +68,18 @@ export function verifyConcreteProgram(p: ConcreteProgram): void {
     const wrapper = (id: string) => ws.get(id) ?? fail('Absent concrete wrapper');
     const physicalKey = (parts: unknown[]) => JSON.stringify(['physical-layout', target, ...parts]);
     const lid = (parts: unknown[]) => concreteName('layout', physicalKey(parts));
-    const aid = (args: string[], result: string) =>
-        concreteName('abi', JSON.stringify(['call-abi', target, 'opaque-pointer', args, result]));
+    const aid = (args: string[], result: string, error?: string) =>
+        concreteName(
+            'abi',
+            JSON.stringify([
+                'call-abi',
+                target,
+                'opaque-pointer',
+                args,
+                result,
+                ...(error ? ['throws', error] : []),
+            ]),
+        );
     const concreteFields = (id: string, kind: ConcreteLayout['kind'], fields: ConcreteField[]) => {
         const l = layout(id);
         if (l.kind !== kind) fail('Incorrect concrete storage kind');
@@ -118,7 +129,15 @@ export function verifyConcreteProgram(p: ConcreteProgram): void {
         if (a.environment !== 'opaque-pointer') fail('Unresolved environment ABI');
         a.arguments.forEach(layout);
         layout(a.result);
-        const key = JSON.stringify(['call-abi', target, 'opaque-pointer', a.arguments, a.result]);
+        if (a.error) layout(a.error);
+        const key = JSON.stringify([
+            'call-abi',
+            target,
+            'opaque-pointer',
+            a.arguments,
+            a.result,
+            ...(a.error ? ['throws', a.error] : []),
+        ]);
         if (a.key !== key || a.id !== concreteName('abi', key)) fail('Noncanonical call ABI');
     }
     const unitType: SemanticType = { tag: 'tuple', items: [] };
@@ -348,9 +367,7 @@ export function verifyConcreteProgram(p: ConcreteProgram): void {
                     if (callee.kind !== 'callable') return fail('Call operand is not callable');
                     // Indirect calls are entries of the callee type's record.
                     if (!call.callee) addContract(callee.type, call);
-                } else if (i.op === 'scope') walk(i.body);
-                else if (i.op === 'aslens') walk(i.cleanup);
-                else if (i.op === 'case') i.cases.forEach((c) => walk(c.body));
+                } else nestedBlocks(i).forEach(walk);
             }
         };
         walk(b);
@@ -389,10 +406,19 @@ export function verifyConcreteProgram(p: ConcreteProgram): void {
         arguments: ValueRepresentation[];
         result: ValueRepresentation;
     };
+    const thrown = errorTypes(p.semantic.program);
+    const errorLayout = (type: string): string | undefined => {
+        const t = thrown.get(type);
+        return t && data(t);
+    };
     /** Checks one wrapper of record `c` for `contract`, including its sources. */
     function checkEntry(c: CallableLayout, w: ConcreteWrapper, contract: EntryContract): void {
         const k = groupKeyOf(c);
-        const expectedABI = aid(contract.arguments.map(storage), storage(contract.result));
+        const expectedABI = aid(
+            contract.arguments.map(storage),
+            storage(contract.result),
+            errorLayout(c.type),
+        );
         const wk = JSON.stringify([
             'wrapper',
             target,
@@ -423,7 +449,11 @@ export function verifyConcreteProgram(p: ConcreteProgram): void {
                 from.id === to.id
             )
                 fail('Invalid lens result normalization');
-            const rawABI = aid(contract.arguments.map(storage), storage(raw));
+            const rawABI = aid(
+                contract.arguments.map(storage),
+                storage(raw),
+                errorLayout(c.type),
+            );
             const rawContract = { ...contract, result: raw };
             const rawKey = JSON.stringify([
                 'wrapper',
@@ -509,7 +539,11 @@ export function verifyConcreteProgram(p: ConcreteProgram): void {
             eq(
                 c.entries,
                 expectedContracts.map((contract, i) => ({
-                    abi: aid(contract.arguments.map(storage), storage(contract.result)),
+                    abi: aid(
+                        contract.arguments.map(storage),
+                        storage(contract.result),
+                        errorLayout(c.type),
+                    ),
                     field: `invoke${i}`,
                 })),
                 'Callable entry coverage or ABI changed',
@@ -580,9 +614,7 @@ export function verifyConcreteProgram(p: ConcreteProgram): void {
             for (const i of b.instructions) {
                 if ('out' in i && i.out.type.tag === 'plain' && i.out.type.mode === 'shared')
                     shared.add(i.out.id);
-                if (i.op === 'scope') collect(i.body);
-                else if (i.op === 'aslens') collect(i.cleanup);
-                else if (i.op === 'case') i.cases.forEach((c) => collect(c.body));
+                nestedBlocks(i).forEach(collect);
             }
         };
         collect(original);
@@ -603,12 +635,14 @@ export function verifyConcreteProgram(p: ConcreteProgram): void {
                     result: dst.result,
                     layout: dst.layout,
                     cleanup: dst.cleanup,
+                    diverges: dst.diverges,
                 },
                 {
                     origin: src.origin,
                     result: src.result,
                     layout: storage(reps.get(src.result)!),
                     cleanup: src.cleanup,
+                    diverges: src.diverges,
                 },
                 'Concrete block contract mismatch',
             );
@@ -662,6 +696,21 @@ export function verifyConcreteProgram(p: ConcreteProgram): void {
                     eq(o.origin, i.origin, 'Scope origin changed');
                     if ('retainedStorage' in o) fail('Unexpected retained storage contract');
                     walk(i.body, o.body, open, reconstructing);
+                } else if (i.op === 'try') {
+                    if (o.op !== 'try') return fail('`try` operation changed');
+                    eq(
+                        { origin: o.origin, caught: o.caught },
+                        {
+                            origin: i.origin,
+                            caught: {
+                                id: i.caught.id,
+                                layout: storage(reps.get(i.caught.id)!),
+                            },
+                        },
+                        '`try` contract changed',
+                    );
+                    walk(i.body, o.body, new Map(), undefined);
+                    walk(i.handler, o.handler, new Map(), undefined);
                 } else if (i.op === 'case') {
                     if (o.op !== 'case') return fail('Case operation changed');
                     if (
@@ -770,6 +819,7 @@ export function verifyConcreteProgram(p: ConcreteProgram): void {
                     const expectedABI = aid(
                         contract.arguments.map(storage),
                         storage(contract.result),
+                        errorLayout(callee.type),
                     );
                     if (contract.callee) {
                         // A direct call invokes its known member's exact wrapper.
@@ -796,6 +846,7 @@ export function verifyConcreteProgram(p: ConcreteProgram): void {
                                 args: i.args,
                                 ...(i.share ? { share: true } : {}),
                                 ...(i.detached ? { detached: true } : {}),
+                                ...(i.unwind ? { unwind: i.unwind } : {}),
                                 wrapper: w.id,
                                 abi: w.abi,
                             },
@@ -822,6 +873,7 @@ export function verifyConcreteProgram(p: ConcreteProgram): void {
                             args: i.args,
                             ...(i.share ? { share: true } : {}),
                                 ...(i.detached ? { detached: true } : {}),
+                            ...(i.unwind ? { unwind: i.unwind } : {}),
                             abi: entry.abi,
                             field: entry.field,
                         },
@@ -880,7 +932,7 @@ export function verifyConcreteProgram(p: ConcreteProgram): void {
             {
                 unit: v.unit,
                 function: v.function,
-                abi: aid(v.arguments.map(storage), storage(v.result)),
+                abi: aid(v.arguments.map(storage), storage(v.result), errorLayout(typeKey(fn.type))),
                 environment: callable.environment,
                 captures: fn.captures.map((x, i) => ({
                     place: x.place,

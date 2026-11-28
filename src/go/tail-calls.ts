@@ -71,18 +71,62 @@ const closureText = (text: string, open: number): string | undefined => {
 const flatten = (list: Statement[]): Statement[] =>
     list.flatMap((s) => (Array.isArray(s) ? flatten(s) : [s]));
 
+/**
+ * A call that may throw, ending `before` and giving the value `value`, whose error is passed
+ * on exactly as it is: nothing is unwound or converted on the way. Calling itself like that
+ * is still a tail call.
+ */
+const passedOn = (
+    before: Statement[],
+    value: string,
+    name: string,
+): { rest: Statement[]; args: string[] } | undefined => {
+    const raised = /^(\w+)_value$/.exec(value)?.[1];
+    if (!raised) return undefined;
+    const [call, ignore, failure] = before.slice(-3);
+    if (call === undefined || !isExpr(call) || ignore === undefined || !isExpr(ignore))
+        return undefined;
+    const prefix = `${raised}_value, ${raised}_error, ${raised}_failed := `;
+    if (!String(call).startsWith(prefix)) return undefined;
+    if (!failure || isExpr(failure) || !('head' in failure)) return undefined;
+    if (String(failure.head) !== `if ${raised}_failed`) return undefined;
+    const exit = flatten(failure.body);
+    if (exit.length !== 1) return undefined;
+    const line = isExpr(exit[0]!) ? String(exit[0]) : undefined;
+    const parts = line?.startsWith('return ') ? splitTop(line.slice(7)) : [];
+    if (parts.length !== 3 || parts[1] !== `${raised}_error` || parts[2] !== 'true')
+        return undefined;
+    const args = callArguments(String(call).slice(prefix.length), name);
+    return args && { rest: before.slice(0, -3), args };
+};
+
+/** The text between the parentheses that open at the start of `text`. */
+const parenthesized = (text: string): string | undefined => {
+    let depth = 0;
+    for (let i = 0; i < text.length; i++) {
+        if (text[i] === '(') depth++;
+        else if (text[i] === ')' && --depth === 0) return text.slice(1, i);
+    }
+    return undefined;
+};
+
 export function loopSelfTailCalls(fn: GoFunction): GoFunction {
-    const header = /^func ([A-Za-z_]\w*)\((.*)\)(?: (.+))?$/s.exec(fn.signature);
-    if (!header) return fn;
+    const header = /^func ([A-Za-z_]\w*)(?=\()/.exec(fn.signature);
+    // A result may be parenthesized too, so the parameters end where their own do.
+    const listed = header && parenthesized(fn.signature.slice(header[0].length));
+    if (!header || listed === null || listed === undefined) return fn;
     const name = header[1]!;
-    const parameters = splitTop(header[2]!).map((p) => p.split(/\s+/)[0]!);
+    const parameters = splitTop(listed).map((p) => p.split(/\s+/)[0]!);
     if (parameters.includes('environment') || parameters.includes('_')) return fn;
 
     const body = flatten(fn.body);
     const last = body[body.length - 1];
     if (last === undefined || !isExpr(last)) return fn;
-    const returned = /^return (.+)$/s.exec(String(last))?.[1];
-    if (returned === undefined) return fn;
+    const spelled = /^return (.+)$/s.exec(String(last))?.[1];
+    if (spelled === undefined) return fn;
+    // A function that may throw returns its result with no error beside it.
+    const parts = splitTop(spelled);
+    const returned = parts.length === 3 && parts[2] === 'false' ? parts[0]! : spelled;
     const effect = returned === 'Unit{}';
     if (!effect && !/^[A-Za-z_]\w*$/.test(returned)) return fn;
 
@@ -123,6 +167,11 @@ export function loopSelfTailCalls(fn: GoFunction): GoFunction {
         }
         if (isLocal(end)) {
             if (effect || end.kind !== 'set' || end.name !== returned) return flat;
+            const raising = passedOn(before, String(end.value), name);
+            if (raising) {
+                const out = jump(raising.args);
+                return out ? [...raising.rest, ...out] : flat;
+            }
             const args = callArguments(String(end.value), name);
             const out = args && jump(args);
             return out ? [...before, ...out] : flat;

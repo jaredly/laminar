@@ -180,3 +180,123 @@ exports[`throwing programs in the reference evaluator recursion that throws from
   "value": 51,
 }
 `;
+
+exports[`throwing programs in the reference evaluator a tuple lens parameter is written back on the way out 1`] = `
+{
+  "output": "",
+  "value": [
+    [
+      3,
+      3,
+    ],
+    [
+      9,
+      0,
+    ],
+  ],
+}
+`;
+
+exports[`throwing programs in the reference evaluator a record field lens keeps what was written before a throw 1`] = `
+{
+  "output": "",
+  "value": [
+    "6 seen 3",
+    "9 seen 9",
+  ],
+}
+`;
+
+exports[`throwing programs in the reference evaluator a lens producer that throws before it yields 1`] = `
+{
+  "output": 
+"using 101
+closed 101
+never opened 9
+"
+,
+  "value": null,
+}
+`;
+
+exports[`throwing programs in the reference evaluator a definition passed where more may be thrown 1`] = `
+{
+  "output": "",
+  "value": [
+    18,
+    -1,
+    2,
+  ],
+}
+`;
+
+exports[`throwing programs in the reference evaluator a try inside a handler, and one inside a branch of a try 1`] = `
+{
+  "output": "",
+  "value": [
+    "first 0 then second 1; start",
+    "second 1; start",
+    "ok 2; inner first 0",
+    "ok 3; start",
+  ],
+}
+`;
+
+exports[`throwing programs in the reference evaluator errors that carry heap data through several frames 1`] = `
+{
+  "output": "",
+  "value": [
+    "b start",
+    "b at 1",
+    "b at 1",
+  ],
+}
+`;
+
+exports[`throwing programs in the reference evaluator half-built values of every kind are freed 1`] = `
+{
+  "output": "",
+  "value": [
+    "tree",
+    "big 9",
+    "first 1 third 1",
+    "count 9",
+    "record",
+    "count 9",
+    "node 1",
+    "big 9",
+    "tuple",
+    "big 9",
+  ],
+}
+`;
+
+exports[`throwing programs in the reference evaluator closures that hold heap data are freed or shared correctly 1`] = `
+{
+  "output": "",
+  "value": [
+    "caught",
+    "caught",
+  ],
+}
+`;
+
+exports[`throwing programs in the reference evaluator a throw while other lens arguments are set up 1`] = `
+{
+  "output": "",
+  "value": [
+    "set 1 set 0 also 1 also 0",
+    "l r x y",
+  ],
+}
+`;
+
+exports[`throwing programs in the reference evaluator a shared value read before a throw is released 1`] = `
+{
+  "output": "",
+  "value": [
+    "boxed 1 / boxed 1",
+    "caught / boxed 9",
+  ],
+}
+`;

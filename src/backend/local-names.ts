@@ -1,3 +1,4 @@
+import { concreteBlocks } from '../concrete-ir.ts';
 import type { ConcreteBlock, ConcreteCode, ConcreteProgram } from '../concrete-ir.ts';
 import type { SlotRef } from '../typed-ir.ts';
 import { patternSlots, sourceBinding, type NameAllocator } from './names.ts';
@@ -44,9 +45,7 @@ export function localNames(program: ConcreteProgram, c: ConcreteCode, allocator:
                 sourceSlots.push(...patternSlots(i.pattern));
             }
             if (i.op === 'move' || i.op === 'acquire') sourceSlots.push(i.slot);
-            if (i.op === 'scope') scan(i.body);
-            if (i.op === 'aslens') scan(i.cleanup);
-            if (i.op === 'case') i.cases.forEach((a) => scan(a.body));
+            concreteBlocks(i).forEach(scan);
         }
     };
     scan(c.body);

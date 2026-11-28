@@ -18,6 +18,7 @@ import {
     type TypedProgram,
     type ValueId,
 } from './typed-ir.ts';
+import { alsoDropping } from './ir-unwind.ts';
 import { verifyTypedProgram } from './verify-ir.ts';
 
 type RecordUpdate = Extract<Instruction, { op: 'record' }>;
@@ -231,14 +232,27 @@ export function eraseRecordForms(program: TypedProgram): TypedProgram {
 
         const block = (b: IRBlock): IRBlock => {
             const instructions: Instruction[] = [],
-                places: string[] = [];
+                places: string[] = [],
+                /** Where each group of new places is first alive. */
+                created: { from: number; places: string[] }[] = [];
+            const keep = (added: string[]) => {
+                if (!added.length) return;
+                places.push(...added);
+                created.push({ from: instructions.length, places: added });
+            };
             for (const i of b.instructions) {
-                if (i.op === 'record') places.push(...update(i, instructions));
+                if (i.op === 'record') keep(update(i, instructions));
                 else if (i.op === 'bind') {
                     const erased = pattern(i.pattern, i.origin);
                     instructions.push({ ...i, pattern: erased.pattern }, ...erased.after);
-                    places.push(...erased.places);
+                    keep(erased.places);
                 } else if (i.op === 'scope') instructions.push({ ...i, body: block(i.body) });
+                else if (i.op === 'try')
+                    instructions.push({
+                        ...i,
+                        body: block(i.body),
+                        handler: block(i.handler),
+                    });
                 else if (i.op === 'aslens')
                     instructions.push({
                         ...i,
@@ -261,13 +275,24 @@ export function eraseRecordForms(program: TypedProgram): TypedProgram {
                     });
                 else instructions.push(i);
             }
-            return { ...b, instructions, cleanup: [...drops(places), ...b.cleanup] };
+            return created.reduce(
+                (block, group) => alsoDropping(block, drops(group.places), group.from),
+                {
+                    ...b,
+                    instructions,
+                    cleanup: b.diverges ? [] : [...drops(places), ...b.cleanup],
+                },
+            );
         };
-        const prefixed = (b: IRBlock, patterns: ErasedPattern[]): IRBlock => ({
-            ...b,
-            instructions: [...patterns.flatMap((p) => p.after), ...b.instructions],
-            cleanup: [...drops(patterns.flatMap((p) => p.places)), ...b.cleanup],
-        });
+        const prefixed = (b: IRBlock, patterns: ErasedPattern[]): IRBlock => {
+            const added = drops(patterns.flatMap((p) => p.places));
+            const extended = alsoDropping(b, added);
+            return {
+                ...extended,
+                instructions: [...patterns.flatMap((p) => p.after), ...extended.instructions],
+                cleanup: b.diverges ? [] : [...added, ...b.cleanup],
+            };
+        };
 
         const rewritten: IRUnit = {
             ...unit,

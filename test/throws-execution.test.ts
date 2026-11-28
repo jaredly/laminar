@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'bun:test';
 import { checkSource } from '../src/frontend.ts';
 import { executeTypedProgram } from '../src/eval-typed.ts';
+import { backendAvailable, expectRun, normalize, selectedBackends } from './backend/backends.ts';
 import { nestedBlocks, type IRBlock, type UnwindStep } from '../src/typed-ir.ts';
 import { verifyTypedProgram } from '../src/verify-ir.ts';
 import { throwsSamples } from './backend/throws-samples.ts';
@@ -19,6 +20,18 @@ describe('throwing programs in the reference evaluator', () => {
             expect(reference(sample.source)).toMatchSnapshot();
         });
 });
+
+// The reference runs the typed IR directly, so it does not share the backends' lowering. Each
+// backend must print and return what it does.
+for (const backend of selectedBackends().filter((b) => b === 'go'))
+    for (const sample of throwsSamples)
+        (backendAvailable(backend) ? it : it.skip)(
+            `${backend} runs as the reference does: ${sample.name}`,
+            async () => {
+                const { output, value } = reference(sample.source);
+                await expectRun(backend, sample.source, { expected: normalize(value), output });
+            },
+        );
 
 describe('throwing programs in the IR verifier', () => {
     /** The first instruction that unwinds through something, in a copy of the program. */

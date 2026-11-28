@@ -1,3 +1,4 @@
+import { nestedBlocks } from '../typed-ir.ts';
 import { presentationName } from '../layout-definitions.ts';
 import type { ConcreteCode, ConcreteProgram } from '../concrete-ir.ts';
 import type { BindingRecord, SemanticType } from '../elaborated.ts';
@@ -81,9 +82,7 @@ export function functionNames(
             for (const i of b.instructions) {
                 if ('out' in i) producers.set(i.out.id, i);
                 if (i.op === 'bind') bindings.push(i);
-                if (i.op === 'scope') scan(i.body);
-                if (i.op === 'aslens') scan(i.cleanup);
-                if (i.op === 'case') i.cases.forEach((a) => scan(a.body));
+                nestedBlocks(i).forEach(scan);
             }
         };
         scan(u.entry);
@@ -96,7 +95,9 @@ export function functionNames(
                   ? closures(i.body.result)
                   : i?.op === 'case'
                     ? i.cases.flatMap((a) => closures(a.body.result))
-                    : [];
+                    : i?.op === 'try'
+                      ? [...closures(i.body.result), ...closures(i.handler.result)]
+                      : [];
         };
         if (owner)
             closures(u.entry.result).forEach((id) => source.set(id, { name: owner, priority: 0 }));

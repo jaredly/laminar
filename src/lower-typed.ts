@@ -25,6 +25,7 @@ import {
     type Cleanup,
     typeKey,
     type ValueId,
+    nestedBlocks,
 } from './typed-ir.ts';
 import { insertUnwind, pruneDeadCode } from './ir-unwind.ts';
 
@@ -163,6 +164,8 @@ export function lowerTypedUnit(e: Elaboration): IRUnit {
     /** Holders that have given their lens away on the path being lowered. */
     type Given = { from: { loan: string } | { place: string }; declared: number };
     let given = new Map<string, Given>();
+    /** Every lens given away, in the order lowered, whatever path gave it. */
+    const gives: Given[] = [];
     const holderKey = (h: { loan: string } | { place: string }) => JSON.stringify(h);
     /** The cleanup that ends a lens its holder still has. */
     const endHolder = (h: { loan: string } | { place: string }): Cleanup =>
@@ -178,7 +181,9 @@ export function lowerTypedUnit(e: Elaboration): IRUnit {
         const b =
             e.bindings.find((v) => v.id === bindingId) ?? fail('Missing moved lens binding', node);
         const from = holder(b);
-        given.set(holderKey(from), { from, declared: e.bindings.indexOf(b) });
+        const moved = { from, declared: e.bindings.indexOf(b) };
+        given.set(holderKey(from), moved);
+        gives.push(moved);
         return emit(block, node, { op: 'give', from }, result);
     };
     const emit = (
@@ -483,7 +488,8 @@ export function lowerTypedUnit(e: Elaboration): IRUnit {
                         return { place: to.place, value: value.id, type: c.type, lens: { write } };
                     });
                 // The body is its own path: it holds what it captured and was passed.
-                const outer = given;
+                const outer = given,
+                    outerGives = gives.length;
                 given = new Map();
                 const body = block(n.body);
                 body.result = (
@@ -525,6 +531,8 @@ export function lowerTypedUnit(e: Elaboration): IRUnit {
                     ),
                 );
                 given = outer;
+                // What the body moved is no concern of the paths around the closure.
+                gives.length = outerGives;
                 const functionId = `${id(n)}/function`;
                 functions.push({
                     id: functionId,
@@ -578,7 +586,14 @@ export function lowerTypedUnit(e: Elaboration): IRUnit {
      */
     const joinEdges = (
         join: Elaboration['branches'][number],
-        arms: { body: IRBlock; at?: number; lower: () => void; drops: () => Cleanup[] }[],
+        arms: {
+            body: IRBlock;
+            at?: number;
+            /** Lenses already gone when the arm starts, besides those gone before the branch. */
+            gone?: () => Given[];
+            lower: () => void;
+            drops: () => Cleanup[];
+        }[],
     ): void => {
         const before = new Map(given);
         const armGiven: (typeof given)[] = [];
@@ -587,6 +602,7 @@ export function lowerTypedUnit(e: Elaboration): IRUnit {
         );
         arms.forEach((arm, i) => {
             given = new Map(before);
+            for (const g of arm.gone?.() ?? []) given.set(holderKey(g.from), g);
             arm.lower();
             armGiven.push(given);
             // Drop live branch-edge values that the affine join makes unavailable.
@@ -619,18 +635,34 @@ export function lowerTypedUnit(e: Elaboration): IRUnit {
             pattern: pattern(arm.pat),
             body: block(arm.body),
         }));
+        /** The lenses from outside that the body gives away, on any of its paths. */
+        let movedByBody: Given[] = [];
+        const movedBeforeCatch = () => movedByBody;
         const paths = [
             {
                 body,
                 at: 0,
                 lower: () => {
+                    const from = gives.length;
                     body.result = linear(n.body, body).id;
+                    const inner = new Set<string>();
+                    const find = (b: IRBlock): void =>
+                        b.instructions.forEach((v) => {
+                            if (v.op === 'borrow') inner.add(holderKey({ loan: v.loan }));
+                            nestedBlocks(v).forEach(find);
+                        });
+                    find(body);
+                    movedByBody = gives
+                        .slice(from)
+                        .filter((g) => !inner.has(holderKey(g.from)));
                 },
                 drops: (): Cleanup[] => [],
             },
             ...lowered.map(({ pattern: p, body: arm }, i) => ({
                 body: arm,
                 at: i + 1,
+                // Whatever reaches the `catch` has moved or ended what the body moves.
+                gone: movedBeforeCatch,
                 lower: () => {
                     arm.result = linear(n.cases[i]!.body, arm).id;
                 },
@@ -643,7 +675,14 @@ export function lowerTypedUnit(e: Elaboration): IRUnit {
         joinEdges(join, [
             ...paths,
             ...(rest
-                ? [{ body: rest.body, lower: rest.lower, drops: (): Cleanup[] => [] }]
+                ? [
+                      {
+                          body: rest.body,
+                          gone: movedBeforeCatch,
+                          lower: rest.lower,
+                          drops: (): Cleanup[] => [],
+                      },
+                  ]
                 : []),
         ]);
         const cases = [
