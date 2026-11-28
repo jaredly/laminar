@@ -223,6 +223,7 @@ export class Inferencer {
         this.builder = new ElaborationBuilder(context);
         this.solver.plainEntries = !!options.linearTypes;
         this.solver.singleUseFunctions = !options.linearTypes;
+        this.solver.declaredConstructors = [...constructors.keys()];
         // Re-home externally supplied variables so solver IDs never collide.
         const imports = (table: TypeEnvironment, constructor = false) =>
             new Map(

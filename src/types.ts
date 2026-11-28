@@ -6,6 +6,7 @@ import {
     type Bound,
     type Predicate,
 } from './constraints.ts';
+import { similarName } from './similar-name.ts';
 /** Solver types are deliberately separate from parsed annotation syntax. */
 export type Ty =
     | { tag: 'meta'; id: number }
@@ -290,6 +291,8 @@ export class Solver {
     }
     /** Variables standing for part of a dependency's type: see `selfContained`. */
     private entryMetas = new Set<number>();
+    /** The declared constructors, which a misspelled one may have meant: see `misspelled`. */
+    declaredConstructors: readonly string[] = [];
     /** Pure mode: a function value is used once, so nothing that holds one can be copied. */
     singleUseFunctions = false;
     /** Dual mode: a function stored as a dependency reads its plain arguments. */
@@ -699,7 +702,10 @@ export class Solver {
                     throw new TypeDiagnostic(
                         'type-mismatch',
                         loc,
-                        `Cannot unify ${this.printed(a)} with ${this.printed(b)}: ${this.printed(shown)} has no case ${extra.map((f) => f.name).join(', ')}`,
+                        `Cannot unify ${this.printed(a)} with ${this.printed(b)}: ${this.printed(shown)} has no case ${extra.map((f) => f.name).join(', ')}${this.misspelled(
+                            extra.map((f) => f.name),
+                            closed.fields.map((f) => f.name),
+                        )}`,
                     );
             }
         }
@@ -785,6 +791,36 @@ export class Solver {
         this.markRow(tail, kind, loc);
         this.unify(l, this.row(onlyRight, tail, loc, kind), loc);
         this.unify(r, this.row(onlyLeft, tail, loc, kind), loc);
+    }
+    /** A hint for the first of `names` that looks like one of `meant` written wrong. */
+    private misspelled(names: readonly string[], meant: readonly string[]): string {
+        for (const name of names) {
+            const found = similarName(name, meant);
+            if (found) return `. Did you mean ${found} rather than ${name}?`;
+        }
+        return '';
+    }
+    /**
+     * A declared type meeting a structural union usually means that a constructor of one is
+     * not among the other's: say which names are taken as new.
+     */
+    private undeclared(a: Ty, b: Ty): string {
+        const [named, other] = a.tag === 'con' ? [a, b] : [b, a];
+        if (named.tag !== 'con' || other.tag !== 'union') return '';
+        const row = this.prune(other.row);
+        if (row.tag !== 'record') return '';
+        const names = row.fields.map((f) => f.name);
+        if (!names.length) return '';
+        return `. ${names.join(', ')} ${names.length === 1 ? 'is' : 'are'} not declared, so ${names.length === 1 ? 'it makes' : 'they make'} a structural union, which is never ${named.name}${this.misspelled(names, this.declaredConstructors)}`;
+    }
+    /** Whether a union is anywhere within `t`. */
+    private holdsUnion(t: Ty): boolean {
+        let found = false;
+        mapType(this.resolve(t), (v) => {
+            if (v.tag === 'union') found = true;
+            return undefined;
+        });
+        return found;
     }
     resolve(t: Ty): Ty {
         return mapType(t, (v) => {
@@ -1031,7 +1067,13 @@ export class Solver {
             const variable = (bindable(a) ? a : b) as Ty & { tag: 'meta' };
             const value = variable === a ? b : a;
             if (this.free(value).has(variable.id))
-                throw new TypeDiagnostic('infinite-type', loc, 'Type contains itself');
+                throw new TypeDiagnostic(
+                    'infinite-type',
+                    loc,
+                    this.holdsUnion(value) || this.rowKind(variable.id) === 'union'
+                        ? 'Type contains itself. A structural union cannot be recursive; declare it with `type`'
+                        : 'Type contains itself',
+                );
             // A row variable only ever becomes fields of a record, and keeps what it lacks.
             const required = this.lacks.get(variable.id);
             if (required) {
@@ -1104,7 +1146,7 @@ export class Solver {
         throw new TypeDiagnostic(
             'type-mismatch',
             loc,
-            `Cannot unify ${this.printed(a)} with ${this.printed(b)}`,
+            `Cannot unify ${this.printed(a)} with ${this.printed(b)}${this.undeclared(a, b)}`,
         );
     }
 }

@@ -552,3 +552,34 @@ f(A)`),
         ).toBe('unsupported-lens-rest');
     });
 });
+
+describe('unions: diagnostics', () => {
+    it('suggests the declared constructor a new one is close to', () => {
+        const error = failure(`fn f(o) {
+    match o {
+        Soem(x) -> x
+        None -> 0
+    }
+}`);
+        expect(error.code).toBe('type-mismatch');
+        expect(error.message).toContain('Soem is not declared');
+        expect(error.message).toContain('Did you mean Some rather than Soem?');
+    });
+    it('suggests the case a union has', () => {
+        const error = failure(`${area}\narea(Sqare(1))`);
+        expect(error.message).toContain('Did you mean Square rather than Sqare?');
+    });
+    it('does not guess where nothing is close', () => {
+        expect(failure(`${area}\narea(Triangle(1))`).message).not.toContain('Did you mean');
+    });
+    it('says to declare a recursive type', () => {
+        const error = failure(`fn depth(t) {
+    match t {
+        Leaf -> 1
+        Node(l, r) -> depth(l) + depth(r)
+    }
+}`);
+        expect(error.code).toBe('infinite-type');
+        expect(error.message).toContain('declare it with `type`');
+    });
+});

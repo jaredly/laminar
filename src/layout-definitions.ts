@@ -44,6 +44,23 @@ export const presentationName = (name: string): string => {
     const labels = name.slice(1).split('$').filter(Boolean);
     return ['Union', ...labels.map((l) => l.slice(0, l.lastIndexOf('.')))].join('_');
 };
+/**
+ * A nominal type applied to arguments spelled `args`, as the parts of a name that identifies it.
+ * An erased union lists what each case holds after its label, so that two unions with the same
+ * labels and arguments, held by different cases, are spelled apart.
+ */
+export const spellNominal = (name: string, args: readonly string[]): string[] => {
+    if (!name.startsWith('$')) return [name, ...args];
+    let at = 0;
+    const cases = name.slice(1).split('$').filter(Boolean);
+    return [
+        'Union',
+        ...cases.flatMap((c) => {
+            const dot = c.lastIndexOf('.');
+            return [c.slice(0, dot), ...args.slice(at, (at += Number(c.slice(dot + 1))))];
+        }),
+    ];
+};
 /** How many arguments the case `label` takes in the union whose layout has `key`. */
 export function constructorArity(
     imports: readonly { definition: string; type: SemanticType }[],

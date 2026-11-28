@@ -1,7 +1,9 @@
 # Plan: polymorphic unions
 
-Status: in progress. The decisions at the end are confirmed (2026-11-27). It follows
-[row-polymorphic records](done/row-polymorphic-records-plan.md) and reuses their row machinery.
+Status: implemented, apart from the differences listed under [As built](#as-built). It follows
+[row-polymorphic records](done/row-polymorphic-records-plan.md) and reuses their row machinery. The
+text up to there is the plan as agreed, with narrowing revised at phase 6. For how the language
+behaves, see [type inference](type-inference.md#structural-unions).
 
 ## What we are building
 
@@ -269,6 +271,26 @@ Phases 2 and 3 can be tested through inferred schemes before phase 4 adds the sy
   rejected.
 - Narrowing: passing the rest to another function, the `upgrade` rewrite, `A(1)` not removing `A`,
   and a remainder that specializes to empty.
+
+## As built
+
+These differ from the text above.
+
+- **Synthesized constructors need no qualified names.** Only the definition a constructor is
+  imported as names its union, `constructor/<union>/<label>`. Layout fields, tags and printed
+  results keep the bare label.
+- **A signature that disagrees with a match is a `type-mismatch`.** A signature is applied after
+  the body is checked, by which time the match has closed its row. The message names the missing
+  case. `non-exhaustive-match` is reported when the cases are known before the match closes.
+- **Splicing an alias parameter takes a whole union:** `Shape([Square])` for
+  `type Shape(r) = [Circle(Number), ...r]`.
+- **Host handles** are named for each case followed by what it holds, so `[A(Number), B]` is
+  `laminar_Union_A_Number_B`.
+- **The legacy decomposition** runs owned matches on structural constructors as it does on
+  declared ones. It rejects `...rest`, and still has no constructor lenses.
+- **The playground** was not given an example. The checker it uses handles unions.
+- **Fixed along the way:** specialization left a bare union row that nothing constrained as unit
+  instead of the empty union. Phase 6 found it.
 
 ## Decisions
 

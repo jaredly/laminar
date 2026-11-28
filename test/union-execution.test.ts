@@ -2,6 +2,11 @@
  * Structural unions on every selected backend (`LAMINAR_BACKENDS=reference,native,go`).
  */
 import { describe, expect, it } from 'bun:test';
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { compileLibrary } from '../src/compiler.ts';
 import { backendAvailable, expectRun, selectedBackends } from './backend/backends.ts';
 import { unionSamples } from './backend/union-samples.ts';
 import { compileConcreteProgram } from '../src/lower-concrete.ts';
@@ -60,6 +65,104 @@ f(B)`;
         arm.excluded.push('A');
         expect(() => verifyTypedProgram(p)).toThrow('no earlier arm always takes');
     });
+});
+
+describe('structural unions: host exports', () => {
+    const source = `fn make(b) {
+    match b {
+        true -> Empty
+        false -> Full(7)
+    }
+}
+get :: ([Empty, Full(Number)]) => Number
+fn get(x) {
+    match x {
+        Empty -> 0
+        Full(n) -> n
+    }
+}
+fn first(x) {
+    match x {
+        A -> 1
+        ...r -> 2
+    }
+}
+a :: () => [A(Number), B]
+fn a() {
+    B
+}
+b :: () => [A, B(Number)]
+fn b() {
+    A
+}`;
+    const number = { tag: 'con' as const, name: 'Number', args: [] };
+    const library = () =>
+        compileLibrary(source, {
+            target: wasm32Emscripten('test'),
+            exports: [
+                // A row nothing constrains is empty: `make` builds just its own two cases.
+                { name: 'make', typeArguments: [{ tag: 'record', fields: [] }] },
+                { name: 'get' },
+                {
+                    name: 'first',
+                    typeArguments: [
+                        {
+                            tag: 'record',
+                            fields: [{ name: 'B', type: { tag: 'tuple', items: [number] } }],
+                        },
+                    ],
+                },
+                { name: 'a' },
+                { name: 'b' },
+            ],
+        });
+    it('names a handle after its cases and what each holds', () => {
+        const { header } = library();
+        for (const line of [
+            'laminar_Union_Empty_Full_Number *laminar_make(bool arg0);',
+            'double laminar_get(laminar_Union_Empty_Full_Number *arg0);',
+            'double laminar_first(laminar_Union_A_B_Number *arg0);',
+            'laminar_Union_A_Number_B *laminar_a(void);',
+            'laminar_Union_A_B_Number *laminar_b(void);',
+        ])
+            expect(header).toContain(line);
+    });
+    (process.env.LAMINAR_EXEC ? it : it.skip)(
+        'runs a native C host against the library',
+        () => {
+            const directory = mkdtempSync(join(tmpdir(), 'laminar-union-host-'));
+            const { code, header } = library();
+            writeFileSync(join(directory, 'laminar.c'), code);
+            writeFileSync(join(directory, 'laminar.h'), header);
+            writeFileSync(
+                join(directory, 'host.c'),
+                `#include <stdio.h>
+#include "laminar.h"
+int main(void) {
+    printf("%g %g\\n", laminar_get(laminar_make(true)), laminar_get(laminar_make(false)));
+    printf("%g\\n", laminar_first(laminar_b()));
+    laminar_drop_Union_A_Number_B(laminar_a());
+    return laminar_live_allocations() != 0;
+}
+`,
+            );
+            const flags = ['-std=c11', '-Wall', '-Wextra', '-Werror', '-pedantic'];
+            // Include paths from the environment break a strict build.
+            const env = { ...process.env };
+            delete env.CPATH;
+            delete env.C_INCLUDE_PATH;
+            const build = spawnSync(
+                'clang',
+                [...flags, '-fsanitize=address,undefined', 'host.c', 'laminar.c', '-o', 'host'],
+                { cwd: directory, encoding: 'utf8', env },
+            );
+            expect(build.stderr).toBe('');
+            const run = spawnSync(join(directory, 'host'), { encoding: 'utf8' });
+            expect([run.status, run.stdout]).toEqual([0, '0 7\n1\n']);
+            rmSync(directory, { recursive: true });
+        },
+        60_000,
+    );
 });
 
 for (const backend of selectedBackends())

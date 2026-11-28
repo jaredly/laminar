@@ -76,3 +76,12 @@ it('mandelbrot: writes a well-formed bmp', () => {
     expect([...bmp.subarray(corner, corner + 3)]).not.toEqual([0, 0, 0]);
     expect([...bmp.subarray(54 + 30, 54 + 32)]).toEqual([0, 0]);
 });
+
+it('unions: handles shapes that were never declared', () => {
+    expect(play('unions.lm', '').result).toEqual([
+        10,
+        12,
+        { kind: 'variant', name: 'Square', items: [6] },
+        6,
+    ]);
+});
