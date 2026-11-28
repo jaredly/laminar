@@ -12,6 +12,7 @@ import {
 } from './typed-ir.ts';
 import { verifyTypedProgram } from './verify-ir.ts';
 import { eraseRecordForms } from './erase-records.ts';
+import { UnionEraser } from './erase-unions.ts';
 import { lowerImportNeeds, lowerNeeds } from './lower-needs.ts';
 
 export type SpecializationRoot = { unit: string; arguments: SemanticType[] };
@@ -112,9 +113,9 @@ export function specializeProgram(
 ): SpecializedProgram {
     const detached = structuredClone(input);
     // Layouts are derived from these, so they must say what the specialized program does.
-    const generic = freezeTree(
-        eraseRecords({ ...detached, imports: lowerImportNeeds(detached.imports) }),
-    );
+    // That includes the unions a declared one holds; its units keep theirs, which may be open.
+    const unions = new UnionEraser();
+    const declared = unions.types(lowerImportNeeds(detached.imports));
     verifyTypedProgram(input);
     const nominal = comparableUnions(input.imports);
     const linear = linearUnions(input.imports);
@@ -130,11 +131,6 @@ export function specializeProgram(
         throw new BackendDiagnostic(
             'invalid-specialization-root',
             'Explicit entry roots are required',
-        );
-    if (JSON.stringify(input).includes('"tag":"union"'))
-        throw new BackendDiagnostic(
-            'unsupported-union',
-            'Compiling undeclared constructors is not supported yet',
         );
     // Records stay until a unit's rows are substituted, so each instance has its own layout.
     const units = new Map(input.units.map((u) => [u.id, u]));
@@ -264,25 +260,22 @@ export function specializeProgram(
         return record;
     };
     const rootIds = roots.map((r) => request(r.unit, r.arguments, [], true).id);
-    const program: TypedProgram = eraseRecordForms(
-        lowerNeeds(
-            {
-                schemaVersion: 1,
-                imports: input.imports.filter((i) => usedImports.has(i.definition)),
-                units: emitted,
-            },
-            input.imports,
-        ),
+    const lowered = lowerNeeds(
+        {
+            schemaVersion: 1,
+            imports: input.imports.filter((i) => usedImports.has(i.definition)),
+            units: emitted,
+        },
+        input.imports,
     );
+    // Verified with its cases while they are there to be checked.
+    verifyTypedProgram(lowered);
+    // Unions first: erasing records would take the labels off a union's row.
+    const program: TypedProgram = eraseRecordForms(unions.program(lowered));
     // Self recursion is visible before verification of a unit; dependencies precede consumers.
     verifyTypedProgram(program);
-    return freezeTree({
-        schemaVersion: 1,
-        target: config,
-        generic,
-        program,
-        roots: rootIds,
-        instances: eraseRecords(
+    const instances = eraseRecords(
+        unions.types(
             [...cache.values()]
                 .sort((a, b) => a.id.localeCompare(b.id))
                 .map((i) => ({
@@ -291,5 +284,20 @@ export function specializeProgram(
                         .type,
                 })),
         ),
+    );
+    // Taken last, to hold every union the instances reach.
+    const generic = freezeTree(
+        eraseRecords({
+            ...detached,
+            imports: [...declared, ...unions.constructors()],
+        }),
+    );
+    return freezeTree({
+        schemaVersion: 1,
+        target: config,
+        generic,
+        program,
+        roots: rootIds,
+        instances,
     });
 }

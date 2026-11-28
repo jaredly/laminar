@@ -1,3 +1,4 @@
+import { constructorArity } from '../layout-definitions.ts';
 import type { SemanticFlow } from '../elaborated.ts';
 import { Declaration, typeDependencies } from '../backend/reachable.ts';
 import { unionTagNames } from '../backend/type-names.ts';
@@ -3369,11 +3370,11 @@ ${joinCode(
                         const arm: Statement[] = [
                             go`fmt.Print("{\\"kind\\":\\"variant\\",\\"name\\":\\"${field(f.name)}\\",\\"items\\":[")`,
                         ];
-                        const arity = (
-                            program.semantic.generic.imports.find(
-                                (s) => s.definition === `constructor/${f.name}`,
-                            )?.type as { args?: unknown[] } | undefined
-                        )?.args?.length;
+                        const arity = constructorArity(
+                            program.semantic.generic.imports,
+                            l.key,
+                            f.name,
+                        );
                         if (arity === undefined)
                             return unsupported(goText`Unknown constructor ${f.name}`);
                         const contents = payload('value', id, n);

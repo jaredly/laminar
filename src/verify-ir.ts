@@ -158,6 +158,16 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
         const type = t.items[step];
         return type && { type, at: step };
     };
+    /** Whether `i` is the constructor `name`: a declared one, or one of an erased union. */
+    const constructs = (i: Instance, name: string): boolean => {
+        if (i.definition === `constructor/${name}`) return true;
+        const result = i.type.tag === 'fn' && i.type.result.tag === 'plain' && i.type.result.value;
+        return (
+            !!result &&
+            result.tag === 'con' &&
+            i.definition === `constructor/${result.name}/${name}`
+        );
+    };
     /** The argument types of case `name` of the structural union `t`. */
     const unionCase = (t: SemanticType, name: string, arity: number): SemanticType[] => {
         if (t.tag !== 'union' || t.row.tag !== 'record')
@@ -1054,7 +1064,7 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
                 }
                 case 'constructor': {
                     if (alias) fail('Constructor alias patterns are unsupported');
-                    if (p.instance.definition !== `constructor/${p.name}`)
+                    if (!constructs(p.instance, p.name))
                         fail('Constructor pattern tag/signature mismatch');
                     const sig = functionType(instantiate(p.instance));
                     if (sig.args.length !== p.items.length)
@@ -1227,7 +1237,7 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
                         break;
                     }
                     case 'construct': {
-                        if (i.instance.definition !== `constructor/${i.name}`)
+                        if (!constructs(i.instance, i.name))
                             fail('Constructor tag/signature mismatch');
                         const f = functionType(instantiate(i.instance));
                         if (f.args.length !== i.items.length) fail('Constructor arity mismatch');
@@ -1277,7 +1287,7 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
                     }
                     case 'lens-construct': {
                         if (
-                            i.instance.definition !== `constructor/${i.name}` ||
+                            !constructs(i.instance, i.name) ||
                             i.writeInstance.definition !== i.instance.definition
                         )
                             fail('Constructor lens tag/signature mismatch');

@@ -35,6 +35,27 @@ export function scatterVariants(
             : { name: f.name, tuple: false, fields: [payload] };
     });
 }
+/** A definition is `constructor/<name>`, or `constructor/<union>/<name>` for an erased union. */
+const constructorName = (definition: string): string =>
+    definition.slice(definition.lastIndexOf('/') + 1);
+/** How a nominal type is spelled in names meant to be read. */
+export const presentationName = (name: string): string => {
+    if (!name.startsWith('$')) return name;
+    const labels = name.slice(1).split('$').filter(Boolean);
+    return ['Union', ...labels.map((l) => l.slice(0, l.lastIndexOf('.')))].join('_');
+};
+/** How many arguments the case `label` takes in the union whose layout has `key`. */
+export function constructorArity(
+    imports: readonly { definition: string; type: SemanticType }[],
+    key: string,
+    label: string,
+): number | undefined {
+    const union = JSON.parse(JSON.parse(key)[3])[1] as string;
+    const found =
+        imports.find((s) => s.definition === `constructor/${union}/${label}`) ??
+        imports.find((s) => s.definition === `constructor/${label}`);
+    return found?.type.tag === 'fn' ? found.type.args.length : undefined;
+}
 /** Field name of a scattered lens's pointer to field `i` of variant `k`. */
 export const scatterFieldName = (k: number, tuple: boolean, i: number): string =>
     tuple ? `v${k}_${i}` : `v${k}`;
@@ -114,7 +135,7 @@ export function deriveNominalLayoutDefinitions(
                 : false;
     for (const scheme of imports) {
         if (!scheme.definition.startsWith('constructor/')) continue;
-        const name = scheme.definition.slice('constructor/'.length);
+        const name = constructorName(scheme.definition);
         const t = scheme.type;
         if (t.tag !== 'fn' || t.result.tag !== 'plain' || t.result.value.tag !== 'con')
             return fail(`Constructor ${name} lacks a nominal result`);

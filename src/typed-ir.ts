@@ -343,6 +343,19 @@ export function eraseRecords<T>(value: T): T {
     if (Array.isArray(value)) return value.map(eraseRecords) as T;
     if (!value || typeof value !== 'object') return value;
     const node = value as Record<string, unknown>;
+    // A union's row keeps its labels; only what its cases hold is erased.
+    const row = node.tag === 'union' ? (node.row as Record<string, unknown>) : undefined;
+    if (row?.tag === 'record')
+        return {
+            tag: 'union',
+            row: {
+                ...row,
+                fields: (row.fields as { name: string; type: unknown }[]).map((f) => ({
+                    name: f.name,
+                    type: eraseRecords(f.type),
+                })),
+            },
+        } as T;
     if (node.tag === 'record' && Array.isArray(node.fields) && !node.rest)
         return {
             tag: 'tuple',
