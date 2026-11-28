@@ -1,5 +1,5 @@
 /**
- * What each throw has to do on its way out (docs/exceptions-plan.md). This runs over a unit's
+ * What each throw has to do on its way out (docs/done/exceptions-plan.md). This runs over a unit's
  * finished IR. Code after something that always throws is dropped, so no later stage sees a
  * path that cannot run. Then each throw point is given the steps that leave, newest first,
  * everything the scopes between it and its handler hold: temporaries, loans, places and

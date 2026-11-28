@@ -149,6 +149,26 @@ function holdsLinearClosure(type: SemanticType): boolean {
     }
 }
 
+/**
+ * What calling an export, or a function it returns, can throw. Undefined if nothing can:
+ * what its parameters throw is the program's to pass on, which the first case covers.
+ */
+function errorsOf(type: SemanticType): string[] | undefined {
+    switch (type.tag) {
+        case 'fn': {
+            const row = type.throws;
+            if (row) return row.tag === 'record' ? row.fields.map((f) => f.name) : [];
+            return type.result.tag === 'plain' ? errorsOf(type.result.value) : undefined;
+        }
+        case 'tuple':
+            return type.items.map(errorsOf).find((v) => v !== undefined);
+        case 'record':
+            return type.fields.map((f) => errorsOf(f.type)).find((v) => v !== undefined);
+        default:
+            return undefined;
+    }
+}
+
 export function compileLibrary(
     source: string,
     options: {
@@ -179,6 +199,13 @@ export function compileLibrary(
                 'backend',
                 'unsupported-export',
                 `${e.name} returns a closure that must be called, which a host could drop instead`,
+            );
+        const thrown = errorsOf(type);
+        if (thrown)
+            throw new CompileError(
+                'backend',
+                'unsupported-export',
+                `${e.name} can throw ${thrown.join(', ') || 'errors'}${type.throws ? '' : ', through a function it returns'}, which a host cannot catch yet`,
             );
         if (type.needs?.tag === 'needs')
             throw new CompileError(

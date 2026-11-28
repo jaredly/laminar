@@ -300,3 +300,23 @@ exports[`throwing programs in the reference evaluator a shared value read before
   ],
 }
 `;
+
+exports[`throwing programs in the reference evaluator a dependency that lists what it throws 1`] = `
+{
+  "output": "",
+  "value": [
+    0,
+    2,
+  ],
+}
+`;
+
+exports[`throwing programs in the reference evaluator a union that holds a throwing function 1`] = `
+{
+  "output": "",
+  "value": [
+    "too big: 9",
+    "2",
+  ],
+}
+`;

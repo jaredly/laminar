@@ -1,5 +1,5 @@
 /**
- * Where errors go (docs/exceptions-plan.md). Needs flow by equality; errors flow by
+ * Where errors go (docs/done/exceptions-plan.md). Needs flow by equality; errors flow by
  * inclusion, so that a caller may throw more than what it calls. Each function body and `try`
  * body collects what is thrown in it. Cases that are known are added at once. A row that is
  * not known yet waits until the body is done.
@@ -66,7 +66,7 @@ export class Throws {
         const rest = this.freshRow(loc);
         this.solver.unify(open, this.solver.row([{ name, type }], rest, loc, 'union'), loc);
     }
-    /** The one limit of rows with unique names (docs/exceptions-plan.md). */
+    /** The one limit of rows with unique names (docs/done/exceptions-plan.md). */
     private collision(name: string | undefined, loc: number): never {
         throw new TypeDiagnostic(
             'throws-lacks',

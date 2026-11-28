@@ -94,6 +94,13 @@ export class UnionEraser {
         if (node.tag === 'union') return this.union(node.row as SemanticType) as T;
         // What a function throws is a union too, laid out as any other.
         const thrown = node.tag === 'fn' ? (node.throws as SemanticType | undefined) : undefined;
+        // Union layouts are derived before specialization, so a declared union cannot take
+        // what its functions throw as a parameter.
+        if (thrown?.tag === 'variable' || (thrown?.tag === 'record' && thrown.rest))
+            throw new BackendDiagnostic(
+                'unsupported-throws-in-union',
+                'A union holding a function whose errors are a type parameter cannot be compiled yet',
+            );
         if (thrown?.tag === 'record') {
             const { throws: _, ...fn } = node;
             const erased = this.union(thrown);

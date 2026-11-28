@@ -236,6 +236,76 @@ fn main() {
 
 See [the plan](done/dependency-injection-plan.md), including its list of current limits.
 
+## Errors
+
+A function type says what a call can throw. `throw e` throws a structural union, and
+`try ... catch` matches what its body throws.
+
+```
+type HttpError = [NotFound(Number), Unauthorized(String)]
+
+someFn :: (Number) ={HttpError}> Number
+fn someFn(input) {
+    if input < 12 then throw NotFound(23) else ()
+    15
+}
+
+try {
+    someFn(5)
+} catch {
+    NotFound(value) -> value
+    Unauthorized(_) -> 14
+}
+```
+
+- Errors are inferred. A caller throws at least what it calls, and may throw more, whether or not
+  the callee's list is closed. `throw` and `catch` take structural unions only (`throw-not-union`).
+- A `catch` arm for something the body cannot throw is `unreachable-catch`. What no arm matches
+  goes on to the caller. `...rest` binds the cases the other arms leave, and a plain name binds all
+  of them.
+- Nothing catches what a top-level expression throws (`uncaught-error`). Spawned tasks
+  (`throw-in-task`), lens cleanups (`throw-in-cleanup`) and host exports cannot throw.
+- Signatures list errors in the needs braces. A record there is a dependency and a union is thrown.
+  `={}>` and `={[]}>` throw nothing, and `={HttpError}>` throws at most those. If the braces hold
+  any union, that is all the arrow throws, and a variable there covers only needs, as in
+  `={e, []}>`. With no union, a lone `={e}>` stands for both what is needed and what is thrown. On
+  a definition, a listed row is a limit on the body. In a union declaration and in a dependency's
+  type, `=>` throws nothing.
+
+### What a throw may leave behind
+
+Wherever a throw can leave a scope, whether or not a `try` further out catches it:
+
+- every lens that ends on the way must hold a value, and its cleanup runs, innermost first
+  (`unrestored-lens-on-throw`);
+- no linear value may be live (`linear-live-at-throw`), half-built values included;
+- a function that borrowed a lens leaves it as if it had returned, with a value of the type it
+  writes back.
+
+So `fn update(~x) { x := parse(x) }` is rejected if `parse` can throw, since `x` is empty while it
+runs. Write `let mut next = parse(dup(~x))` and then `x := next`. A resource that must survive a
+throw belongs in a lens, whose cleanup closes it.
+
+A callback's errors are usually unknown while its caller is checked. Where a throw from it would
+leave a hole, lose a linear value, or end a lens at the wrong type, the callback must throw
+nothing, and its type says so: in dual mode `fn mapInPlace(~x, f) { x := f(x) }` is
+`(a/b, (mut a) ={c, []}> mut b) ={c}> mut ()`. A generic value held across the call instead gets a
+`Droppable` bound, so errors pass through and linear values do not. A signature with `={e, []}>`
+on the callback makes the other choice.
+
+### One limit
+
+Error names are unique within a row. A function that throws what is left of a callback's errors
+plus an `A` of its own, say after catching `A`, cannot be given a callback that itself throws
+that `A` (`throws-lacks`).
+
+### Compiled code
+
+A function that cannot throw compiles as before. One that can returns its result or its error:
+multiple returns in Go, and a tagged struct in C and wasm. Each call tests for the error, then
+runs what the scopes it leaves still owe. See [the plan](done/exceptions-plan.md), including what
+differs from it.
+
 ## Vectors
 
 `[:a, b, c:]` builds a homogeneous `Vector<a>` (`[::]` is `Vector<a>`),

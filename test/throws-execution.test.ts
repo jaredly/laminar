@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'bun:test';
 import { checkSource } from '../src/frontend.ts';
-import { compileSource } from '../src/compiler.ts';
+import { compileLibrary, compileSource } from '../src/compiler.ts';
 import { wasm32Emscripten } from '../src/backend/target.ts';
 import { executeTypedProgram } from '../src/eval-typed.ts';
 import { backendAvailable, expectRun, normalize, selectedBackends } from './backend/backends.ts';
@@ -42,6 +42,46 @@ for (const sample of throwsSamples)
             compileSource(sample.source, { target: wasm32Emscripten('test') }),
         ).not.toThrow();
     });
+
+describe('what cannot be compiled yet', () => {
+    const rejection = (run: () => unknown) => {
+        try {
+            run();
+        } catch (e) {
+            return (e as { code?: string }).code;
+        }
+        return 'accepted';
+    };
+    const throwing = '// laminar: dual\nfn f(n) { if n > 5 then throw Big else n * 1 }';
+    const library = (source: string) => () =>
+        compileLibrary(source, { target: wasm32Emscripten('test'), exports: [{ name: 'f' }] });
+
+    it('a host export that can throw', () => {
+        expect(rejection(library(throwing))).toBe('unsupported-export');
+        expect(
+            rejection(library('// laminar: dual\nfn f() { fn () { throw Big } }')),
+        ).toBe('unsupported-export');
+        expect(rejection(library('// laminar: dual\nfn f(n) { n + 1 }'))).toBe('accepted');
+    });
+    it('a union whose function takes its errors as a parameter', () => {
+        const source = `// laminar: dual
+type Job(x) {
+    Job(() ={[...x]}> Number)
+}
+fn start(job) {
+    match job {
+        Job(f) -> {
+            try { f() } catch { _ -> 0 }
+        }
+    }
+}
+start(Job(fn () { throw Big }))
+`;
+        expect(
+            rejection(() => compileSource(source, { target: wasm32Emscripten('test') })),
+        ).toBe('unsupported-throws-in-union');
+    });
+});
 
 describe('throwing programs in the IR verifier', () => {
     /** The first instruction that unwinds through something, in a copy of the program. */

@@ -1,5 +1,5 @@
 /**
- * Random programs that throw through owned lenses (docs/exceptions-plan.md). Every cleanup
+ * Random programs that throw through owned lenses (docs/done/exceptions-plan.md). Every cleanup
  * prints what its lens held, so the output records when each lens ended and with what, on the
  * way out of a throw as much as at a normal exit. There is no expected output: the reference
  * evaluator is the oracle for the compiled backends.

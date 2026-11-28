@@ -85,3 +85,19 @@ it('unions: handles shapes that were never declared', () => {
         6,
     ]);
 });
+
+it('errors: catches, cleans up on the way out, and passes errors through', () => {
+    expect(play('errors.lm', '').output.split('\n')).toEqual([
+        '42',
+        '0',
+        'not a number: x',
+        'closing the log, read 7',
+        'done',
+        "closing the log, reading 'seven'",
+        "stopped at 's'",
+        '18',
+        '3',
+        '3 is odd',
+        '',
+    ]);
+});

@@ -29,7 +29,7 @@ export type Ty =
      * `capture` restricts a closure because of what it captured (see `Capture`). It is decided
      * where the closure is written, never inferred.
      * `needs` is the row of dependencies a call supplies; absent means the function needs none.
-     * `throws` is the row of errors a call may throw (docs/exceptions-plan.md): a union row, so
+     * `throws` is the row of errors a call may throw (docs/done/exceptions-plan.md): a union row, so
      * a record from labels to argument tuples, or a row variable. Absent means it throws none.
      */
     | {

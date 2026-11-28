@@ -1,5 +1,5 @@
 /**
- * What a throw leaves behind (docs/exceptions-plan.md, "Cleanup safety").
+ * What a throw leaves behind (docs/done/exceptions-plan.md, "Cleanup safety").
  *
  * A throw point leaves every scope between itself and its handler. The checker records what is
  * in scope there, which values are half built, and which lens ends are still pending. Replaying

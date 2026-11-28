@@ -1,5 +1,5 @@
 /**
- * Programs that throw and catch (docs/exceptions-plan.md). Lens cleanups print, so the output
+ * Programs that throw and catch (docs/done/exceptions-plan.md). Lens cleanups print, so the output
  * says in what order they ran on the way out. Every backend must print and return the same.
  */
 const dual = (source: string) => `// laminar: dual\n${source}`;
@@ -602,6 +602,41 @@ fn run(n) {
     "\${first} / \${second}"
 }
 (run(1), run(9))
+`),
+    },
+    {
+        name: 'a dependency that lists what it throws',
+        source: dual(`type Svc = {get: (Number) ={[Big]}> Number}
+use :: (Number) ={Svc, [Big]}> Number
+fn use(n) { #get(n) }
+fn bounded(n) { if n > 5 then throw Big else n * 1 }
+fn run(n) {
+    inject get = bounded
+    try { use(n) } catch {
+        Big -> 0
+    }
+}
+(run(9), run(2))
+`),
+    },
+    {
+        name: 'a union that holds a throwing function',
+        source: dual(`type Job {
+    Job(() ={[Big(String)]}> Number)
+}
+fn make(n) {
+    Job(fn () { if n > 5 then throw Big("too big: \${n}") else n * 1 })
+}
+fn start(job) {
+    match job {
+        Job(f) -> {
+            try { "\${f()}" } catch {
+                Big(why) -> why
+            }
+        }
+    }
+}
+(start(make(9)), start(make(2)))
 `),
     },
 ];
