@@ -373,7 +373,7 @@ order of cost:
 ## 10. Files
 
 ```text
-docs/ts-codegen-plan.md       this plan
+docs/plans/ts-codegen-plan.md       this plan
 docs/ts-backend.md            reference, after Phase 6
 src/ts/runtime.ts             Lens, ref, project, tupleLens, scoped, natives, checks
 src/ts/types.ts               semantic type → TS type, nominal unions

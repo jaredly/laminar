@@ -129,8 +129,8 @@ from its own permuted fields.
 
 ### Verified (Zig 0.17.0-dev.1902+896bd9e15, macOS arm64)
 
-[`test/zig/fixtures/strictness.zig`](../test/zig/fixtures/strictness.zig) is
-checked by [`test/zig/phase0.test.ts`](../test/zig/phase0.test.ts). It is written
+[`test/zig/fixtures/strictness.zig`](../../test/zig/fixtures/strictness.zig) is
+checked by [`test/zig/phase0.test.ts`](../../test/zig/phase0.test.ts). It is written
 in the shape `lower.ts` will emit, and builds and runs cleanly in Debug and
 ReleaseSafe with `-lc`. Confirmed:
 
@@ -331,7 +331,7 @@ locally only when the toolchain is missing. In CI they are required.
 ## 6. Files
 
 ```text
-docs/zig-codegen-plan.md      this plan
+docs/plans/zig-codegen-plan.md      this plan
 docs/zig-backend.md           reference, after Phase 6
 src/backend/target.ts         'zig' ABI, toolchain, runtime, and zigTarget()
 src/backend/storage.ts        shared Storage (moved from src/backends/c/storage.ts)

@@ -1,5 +1,5 @@
 /**
- * Borrowed matches that return a lens (docs/direct-field-lenses.md, "Lens-valued cases").
+ * Borrowed matches that return a lens (docs/plans/direct-field-lenses.md, "Lens-valued cases").
  * The matched box stays in the list and the returned lens points into it, so a search
  * returns a pointer, with no payload copy, rebuild or restoration. Execution cases run
  * natively (ASan/UBSan at -O0, and -O2) when LAMINAR_EXEC is set.

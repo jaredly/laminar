@@ -2,7 +2,7 @@
 
 Status: implemented. [As built](#as-built) lists where it differs from the text below, which is
 kept as the plan was written. The current rules are in
-[type inference](type-inference.md#ownership-in-function-types).
+[type inference](../type-inference.md#ownership-in-function-types).
 
 This finishes phase 5a of [the mut and linear plan](mut-and-linear-plan.md). Everything here is
 about dual mode unless it says otherwise.
@@ -147,7 +147,7 @@ What needs work:
 - **Reusable functions between tasks.** Receivers could then copy and call them. Their captures
   cannot change, but this needs a run under Go's race detector.
 - **Existing code.** `Chan(() => ())` in a signature or union field changes meaning and needs
-  `linear`. The channel tests and [concurrency](concurrency.md) describe the old rule.
+  `linear`. The channel tests and [concurrency](../concurrency.md) describe the old rule.
 - The special rule also covers functions inside tuples, records and other data that is sent. A
   written kind covers these as long as it can appear inside any type.
 
@@ -156,7 +156,7 @@ What needs work:
 **Decided: a lens result states its ownership**, as a parameter does. `~T` is borrowed and
 `mut ~T` is owned.
 
-Who owns a returned lens still follows from the parameters, as [owned lenses](owned-lenses.md)
+Who owns a returned lens still follows from the parameters, as [owned lenses](../owned-lenses.md)
 describes: it is owned exactly when the function borrows no lens. The written form must agree with
 that, or it is an error. Today `~T` means whichever the parameters imply, so every written result
 that is owned has to gain `mut`. `(a) => mut ~b` does not parse yet.
@@ -239,7 +239,7 @@ so that a later linear instantiation is rejected.
 **Closures with their own state are now refused.** Before this, one could be moved into a plain
 binding and copied. The reference evaluator and C gave each copy its own captures, but Go shared
 them, so the copies saw each other's writes, and two tasks calling them raced. [Owned
-lenses](owned-lenses.md) describes the rule as built. Two limits matter for this plan:
+lenses](../owned-lenses.md) describes the rule as built. Two limits matter for this plan:
 
 - Such a function type matches only another with state. A written function type cannot say it
   until kinds have a syntax (phase 6). An earlier idea was to let an owned (`mut`) position hold
@@ -405,7 +405,7 @@ Each phase leaves the targeted tests passing.
   a lambda.
 - **Found and fixed afterwards:** in dual mode, calling a plain binding used it up, so a second
   call or any later use failed. A call now reads it, like any other use
-  ([`desugar-plain.ts`](../src/frontend/desugar-plain.ts)). This predated the plan.
+  ([`desugar-plain.ts`](../../src/frontend/desugar-plain.ts)). This predated the plan.
 
 ## Not in this plan
 

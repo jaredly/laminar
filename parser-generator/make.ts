@@ -4,10 +4,10 @@
 
 import { readFileSync, writeFileSync } from 'fs';
 import { File } from './grammar-lexer.ts';
-import { toFile } from '../src/toFile.ts';
+import { toFile } from './toFile.ts';
 import { findDeepest, showDeepest, showFailure } from './debugFailures.ts';
 import { grammar as self } from './self-lexer.ts';
-import { readFile } from './lexer.ts';
+import { grammarConfig, readFile } from './lexer.ts';
 
 const [_, __, infile, outfile, types, lib = './grammar.ts'] = process.argv;
 
@@ -17,7 +17,7 @@ if (!infile || !outfile || !types) {
 }
 
 const text = readFileSync(infile, 'utf-8');
-const { node, pos } = readFile(text);
+const { node, pos } = readFile(text, grammarConfig);
 
 const file = self.parse<File>('File', node);
 if (file.type === 'failure') {

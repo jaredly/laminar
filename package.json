@@ -9,8 +9,8 @@
   "main": "index.js",
   "scripts": {
     "test": "bun test",
-    "self": "bun src/make.ts src/self.cst src/self-lexer.ts ./grammar-lexer.ts ./grammar-lexer.ts && oxfmt src/self-lexer.ts",
-    "laminar-parser": "bun src/make.ts src/frontend/laminar.cst src/frontend/laminar-parser.ts ./ast.ts ../grammar-lexer.ts && oxfmt src/frontend/laminar-parser.ts",
+    "self": "bun parser-generator/make.ts parser-generator/self.cst parser-generator/self-lexer.ts ./grammar-lexer.ts ./grammar-lexer.ts && oxfmt parser-generator/self-lexer.ts",
+    "laminar-parser": "bun parser-generator/make.ts src/frontend/laminar.cst src/frontend/laminar-parser.ts ./ast.ts ../../parser-generator/grammar-lexer.ts && oxfmt src/frontend/laminar-parser.ts",
     "irp": "bun parser-generator/make.ts src/ir.cst src/ir-parser.ts ./expr.ts ../parser-generator/grammar-lexer.ts && oxfmt src/ir-parser.ts",
     "r": "bun cli/run.ts",
     "laminar": "bun cli/laminar.ts"

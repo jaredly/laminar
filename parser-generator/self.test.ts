@@ -1,12 +1,12 @@
 import { expect, it } from 'bun:test';
-import { read, readFile, readLine, readLines } from './lexer.ts';
+import { grammarConfig, read, readFile, readLine, readLines } from './lexer.ts';
 import { grammar as self } from './self-lexer.ts';
 import { Grammar, RawRule } from './grammar-lexer.ts';
 import { readFileSync } from 'fs';
-import { asDSL } from '../src/toFile.ts';
+import { asDSL } from './toFile.ts';
 
 const loadGrammar = (text: string) => {
-    const parsed = readLines(text);
+    const parsed = readLines(text, grammarConfig);
     const grammar = new Grammar();
     parsed.nodes.forEach((node) => {
         const rule = self.parse<RawRule>('RawRule', node);
@@ -206,7 +206,7 @@ it('should parse a full thing', () => {
 });
 
 it('should parse the full shebang', () => {
-    const parsed = readLines(readFileSync(import.meta.dirname + '/self.cst', 'utf-8'));
+    const parsed = readLines(readFileSync(import.meta.dirname + '/self.cst', 'utf-8'), grammarConfig);
     const grammar = new Grammar();
     parsed.nodes.forEach((node) => {
         const rule = self.parse<RawRule>('RawRule', node);

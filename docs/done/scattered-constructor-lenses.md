@@ -282,7 +282,7 @@ The verifier re-derives the same rule independently, as it does for the escape c
 replacement and move-out of a multi-constructor constructor `Cap` are invalid. This is
 a second check, not the first.
 
-`case-focus` ([focus-spec.md](../focus-spec.md)) takes an owner lens and enters a focus in
+`case-focus` ([focus-spec.md](../plans/focus-spec.md)) takes an owner lens and enters a focus in
 place. A constructor `Cap` has no owner place, so matching one dispatches on the stored
 tag and binds the component lenses directly. Whether that is a second owner form of
 `case-focus` or a separate instruction is open.

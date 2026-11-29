@@ -4,7 +4,7 @@ The public command-line entry point is `cli/laminar.ts`; `src/compiler.ts` expos
 
 The main path through the compiler is:
 
-1. `src/frontend/`: syntax tree, generated Laminar parser, checking, inference and elaboration. The parser uses the grammar runtime in `src/grammar-lexer.ts`.
+1. `src/frontend/`: syntax tree, generated Laminar parser, checking, inference and elaboration. The parser uses the grammar runtime in `parser-generator/grammar-lexer.ts`.
 2. `src/typed-ir/`: lowering to typed IR and verification of its invariants. `src/eval-typed.ts` is the reference evaluator.
 3. `src/specialize/`: specialization of the program and its lens and callable behavior.
 4. `src/representations/`: representation inference and its verifier.
@@ -15,7 +15,9 @@ The main path through the compiler is:
 
 ## Parser generation
 
-The Laminar grammar is `src/frontend/laminar.cst`; regenerate its checked-in parser with `bun run laminar-parser`. `bun run self` regenerates the parser generator's self parser in `src/`, and `bun run irp` regenerates the legacy IR parser. `parser-generator/` contains an earlier variant of the generator; its grammar and runtime differ from the variant used by Laminar, so changes to either need their respective tests.
+The shared lexer, grammar runtime, generator, and its tests live in `parser-generator/`. Laminar source uses the default lexer configuration, which recognizes character literals. The generator uses `grammarConfig` when reading grammar files so their embedded JavaScript can contain single-quoted strings.
+
+The Laminar grammar is `src/frontend/laminar.cst`; regenerate its checked-in parser with `bun run laminar-parser`. `bun run self` regenerates the generator's self parser, and `bun run irp` regenerates the legacy IR parser. Run all three after changes to generator behavior and commit any resulting parser changes.
 
 ## Tests
 

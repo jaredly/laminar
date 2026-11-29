@@ -1,6 +1,6 @@
 # Backend contract, revision 1
 
-This is the phase-0 contract for [the C/Wasm plan](c-codegen-plan.md). The compiler front end is the existing affine AST checker. The active pointer-based evaluator/decomposition is the behavior reference; `src/value-passing/` is prior work, not a second interchangeable backend contract.
+This is the phase-0 contract for [the C/Wasm plan](plans/c-codegen-plan.md). The compiler front end is the existing affine AST checker. The active pointer-based evaluator/decomposition is the behavior reference; `src/value-passing/` is prior work, not a second interchangeable backend contract.
 
 ## Units and identities
 

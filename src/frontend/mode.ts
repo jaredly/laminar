@@ -1,5 +1,5 @@
 /**
- * Laminar has two languages that are never mixed in one program (docs/mut-and-linear-plan.md):
+ * Laminar has two languages that are never mixed in one program (docs/plans/mut-and-linear-plan.md):
  *
  * - `pure`: the paper's language. Every binding is consume-once and `dup` is explicit.
  * - `dual`: adds `mut`, `linear`, scalar copying and shared immutable values.

@@ -11,7 +11,7 @@ import {
     list,
     manyItems,
     rest,
-} from '../grammar-lexer.ts';
+} from '../../parser-generator/grammar-lexer.ts';
 import { Expr, Stmt, Patd, Swap, Idd } from './expr1.ts';
 
 export const grammar = new Grammar({});

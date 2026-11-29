@@ -78,7 +78,7 @@ export type Need = { name: string; type: Ty; from?: number };
  * `BORROWED_LENS` stays with the caller. It only means something on a function's parameters
  * and result. Also a `Ty`, so that a call to a callee not yet known can leave it open.
  *
- * `mode` is the ownership of a plain position (docs/mut-and-linear-plan.md, 5a): `OWNED` for a
+ * `mode` is the ownership of a plain position (docs/plans/mut-and-linear-plan.md, 5a): `OWNED` for a
  * `mut` value that nothing else can read, `SHARED` for a plain value. Like `replaceable` it is a
  * `Ty`, so it unifies, generalizes and instantiates with the existing machinery.
  */

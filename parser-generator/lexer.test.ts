@@ -1,5 +1,5 @@
 import { it, expect } from 'bun:test';
-import { compact, read, readFile, readLine, stringify } from './lexer.ts';
+import { compact, grammarConfig, read, readFile, readLine, stringify } from './lexer.ts';
 
 it('should do a basic', () => {
     expect(read('hello')).toEqual({ type: 'id', text: 'hello', loc: 0 });
@@ -25,6 +25,14 @@ it('should do a wrapper', () => {
       }
     `);
 });
+
+it('should do vectors', () => {
+    expect(compact(read('[:1,2,3:]'))).toEqual(['[:,', '1', '2', '3']);
+});
+
+// it('should do record with op', () => {
+//     expect(compact(read('{x: a + 1}'))).toEqual(['{:,', 'x', [' ', 'a', '+', '1']]);
+// });
 
 it('should ignore newlines between elemesn', () => {
     expect(
@@ -358,4 +366,12 @@ it('three levels deep', () => {
         "type": "wrapper",
       }
     `);
+});
+
+it('distinguishes Laminar character literals from apostrophes in grammar actions', () => {
+    expect(compact(read("'a'"))).toBe("'a'");
+    expect(compact(read("'\\n'"))).toBe("'\\n'");
+    expect(() => read("'ab'")).toThrow('exactly one character');
+    expect(compact(read("'hello'", grammarConfig))).toBe("'hello'");
+    expect(compact(read("name'", grammarConfig))).toBe("name'");
 });

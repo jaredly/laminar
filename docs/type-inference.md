@@ -61,7 +61,7 @@ definition generic:
 
 A literal must fit its type: in 64 bits as an `Int`, and exactly as a `Float`. A type nothing
 else decides that must be `Numeric` or `Ordered`, such as that of a parameter of a closure
-nothing calls, is `Int`. [The plan](numeric-types-plan.md) records why.
+nothing calls, is `Int`. [The plan](plans/numeric-types-plan.md) records why.
 
 Patterns cannot be negative numbers.
 

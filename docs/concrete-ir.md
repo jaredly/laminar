@@ -371,7 +371,7 @@ by-value conversion of the extracted old owner into its replacement.
 
 The list is absent for descriptor-preserving cleanup, including consumption alone.
 It does not encode availability, compose nested effects, or authorize a callable
-ABI change in continuation code. See [the plan](c-codegen-plan.md) for the remaining
+ABI change in continuation code. See [the plan](plans/c-codegen-plan.md) for the remaining
 release-aware propagation and selected normalization requirements.
 
 Direct lexical manual completion now applies verified descriptor transitions at

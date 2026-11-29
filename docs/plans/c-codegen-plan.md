@@ -4,26 +4,26 @@ Status: phases 0–6 are complete for the checked subset (phase 6 closed
 2026-11-20). Phases 0–3 are implemented through the concrete-IR exit gate; phases
 4–5 execute the documented scalar/tuple native C and Emscripten/Node subset. Phase 6
 executes affine closures, typed indirect calls and representation joins through
-[ABI-keyed, type-determined callable representations](done/abi-callable-representations.md);
+[ABI-keyed, type-determined callable representations](../done/abi-callable-representations.md);
 see [*Phase 6 completion*](#phase-6-completion-2026-11-20). Phase 7 runtime and host
 integration is complete locally: its exit gate passes on this machine, and the CI
 workflow that enforces it has not yet run remotely (see
 [*Phase 7 completion*](#phase-7-completion-2026-11-20)). Phase 8 optimization remains.
-The user guide is [the compiler](compiler.md).
+The user guide is [the compiler](../compiler.md).
 
 The scoped lens extensions are complete as of `707521c`; see the
-[completion record and follow-up mapping](done/checker-completeness-handoff.md).
+[completion record and follow-up mapping](../done/checker-completeness-handoff.md).
 Latest local verification (phase 6 close): **2072 pass / 1303 skip / 0 failures
 across 48 files**, all 38 snapshots passing; TypeScript and diff checks pass. The
 native/Wasm corpus passes 1262 cases and the Go tests 662, without retries. Remote
-CI was not run for these slices. See also [the implementation record](backend-progress.md),
-[backend contract](backend-contract.md), [typed IR API](typed-ir.md), and
-[C backend](c-backend.md). Each further slice should be independently reviewable
+CI was not run for these slices. See also [the implementation record](../backend-progress.md),
+[backend contract](../backend-contract.md), [typed IR API](../typed-ir.md), and
+[C backend](../c-backend.md). Each further slice should be independently reviewable
 and preserve checked and unchecked execution paths.
 
 > **Direction change (2026-11-20):** phase 6 moved callables to ABI-keyed,
 > type-determined representations. See
-> [ABI-keyed callable representations](done/abi-callable-representations.md). The
+> [ABI-keyed callable representations](../done/abi-callable-representations.md). The
 > identity-precise callable machinery recorded in the historical phase-6 sections
 > below (focus endpoints, demands, dispatch and join adapters, recursion hypotheses)
 > was removed by that migration; the shared execution samples remain the
@@ -93,7 +93,7 @@ Use exact typed indirect-call signatures for closures and restoration adapters. 
 
 Separate the internal specialized ABI from the host interface. Export deliberate scalar operations, buffers with lengths, and opaque owned handles. Specify allocation, disposal, ownership transfer, and whether imports may reenter the module. Initially keep borrowed lenses internal; do not expose a borrow that can survive a host call or outlive its storage. A stable host ABI is not a memory dump of target-dependent internal structs. Host bindings must refresh memory views when the chosen runtime requires it after memory growth.
 
-Choose one executable Wasm profile in phase 0. Implementation decision: the initial profile is Emscripten/Node, based on the available toolchain, as recorded in [the backend contract](backend-contract.md#initial-target-profiles). The original recommendation was: wasm32 with a pinned [WASI SDK](https://github.com/WebAssembly/wasi-sdk) and a compatible pinned runtime. Record the actual supported WASI ABI/profile rather than assuming all WASI versions are interchangeable. For browser deployment, add an [Emscripten](https://emscripten.org/docs/compiling/Building-Projects.html) or explicit JavaScript-import profile. These share source semantics but have distinct platform adapters. Do not require both profiles for the first milestone.
+Choose one executable Wasm profile in phase 0. Implementation decision: the initial profile is Emscripten/Node, based on the available toolchain, as recorded in [the backend contract](../backend-contract.md#initial-target-profiles). The original recommendation was: wasm32 with a pinned [WASI SDK](https://github.com/WebAssembly/wasi-sdk) and a compatible pinned runtime. Record the actual supported WASI ABI/profile rather than assuming all WASI versions are interchangeable. For browser deployment, add an [Emscripten](https://emscripten.org/docs/compiling/Building-Projects.html) or explicit JavaScript-import profile. These share source semantics but have distinct platform adapters. Do not require both profiles for the first milestone.
 
 Printing, files, clocks, allocation, and traps belong to explicit runtime interfaces. The core language runtime should not assume POSIX access or browser globals. Wasm testing complements native warning/sanitizer builds; passing Wasm validation alone does not establish memory or ownership safety.
 
@@ -192,7 +192,7 @@ Work:
 
 ## Phase 3 — Infer representations and specialize reachable definitions
 
-Implemented through the concrete-IR exit gate; see [the concrete IR contract](concrete-ir.md) and [implementation record](backend-progress.md). Unsupported joins and unresolved reachable contracts remain explicit diagnostics; this milestone does not emit or execute C/Wasm.
+Implemented through the concrete-IR exit gate; see [the concrete IR contract](../concrete-ir.md) and [implementation record](../backend-progress.md). Unsupported joins and unresolved reachable contracts remain explicit diagnostics; this milestone does not emit or execute C/Wasm.
 
 **Goal:** produce concrete typed IR with no unresolved ABI choices.
 
@@ -215,8 +215,8 @@ Work:
 
 ## Phase 4 — Emit and execute the first native C and Wasm subset
 
-Implemented for the milestone subset; see [C backend](c-backend.md) and the
-[implementation record](backend-progress.md). Native and Emscripten/Node execution
+Implemented for the milestone subset; see [C backend](../c-backend.md) and the
+[implementation record](../backend-progress.md). Native and Emscripten/Node execution
 are tested locally; the pinned backend CI workflow is checked in.
 
 **Goal:** deliver an early end-to-end C backend and prove its portability by executing the same generated-language subset natively and as Wasm.
@@ -244,7 +244,7 @@ Work:
 
 Implemented for accepted typed/concrete IR, including thin/scattered and nested
 returned-lens execution on native C and Emscripten/Node. See
-[C backend](c-backend.md) for storage versions, restoration lifetimes and remaining
+[C backend](../c-backend.md) for storage versions, restoration lifetimes and remaining
 checker/phase-6 restrictions.
 
 **Goal:** compile the defining `A/B` behavior safely and predictably.
@@ -392,7 +392,7 @@ intrinsic alternatives, different returned callable environments, and normalized
 lens results. Owned callable tuple storage executes; callable focus storage/replacement remains. Continue with that
 phase-6 adapter or
 phase-7 runtime/host integration,
-using the [scoped completion record](done/checker-completeness-handoff.md#separate-broader-work-and-c-codegen-plan-mapping)
+using the [scoped completion record](../done/checker-completeness-handoff.md#separate-broader-work-and-c-codegen-plan-mapping)
 to distinguish completed restoration support from remaining backend work.
 Callable focus storage/replacement needs an explicit adapter slice spanning the
 phase-5 storage and phase-6 closure contracts; general closure storage in phase 6
@@ -1303,7 +1303,7 @@ cases in 468.82 seconds without retries. TypeScript checks pass. Remote CI was n
 
 Phase 6 is closed. The sections above starting at *Phase 6 next boundary* are a
 historical record of the identity-precise model; the
-[ABI migration](done/abi-callable-representations.md) (M0–M5, with M6 measured and
+[ABI migration](../done/abi-callable-representations.md) (M0–M5, with M6 measured and
 closed) replaced it. The two boundaries the last section left open, scattered
 dispatch arguments with differing contracts and recursion with alternating inputs,
 compile and execute under that model.
@@ -1371,7 +1371,7 @@ the builtin `List`/`Option` compile and execute on native C, Wasm and Go.
 Storage schemas are derived from constructor imports, recursive variants are boxed,
 and C has recursive drop, deep `dup` and protocol printing. Borrowed constructor
 matches and `aslens` constructor patterns execute through their existing explicit
-reconstruction IR. See [the C backend](c-backend.md#phase-7-nominal-union-data)
+reconstruction IR. See [the C backend](../c-backend.md#phase-7-nominal-union-data)
 for the representation.
 
 Layout identities now include only the schemas a type reaches, so derived builtins
@@ -1407,7 +1407,7 @@ interpolation and comparison: `String` is a primitive owned layout on C (native
 execution; Wasm builds the same C) and Go. Literals, interpolation, literal patterns, drop, `dup`, captures,
 strings inside tuples, lists and user unions, borrowed and `aslens` patterns over
 them, `charList`, and JSON result printing execute. See
-[the C backend](c-backend.md#phase-7-strings) for the representation.
+[the C backend](../c-backend.md#phase-7-strings) for the representation.
 
 Documented semantics: interpolation accepts `String`, `Number` and `Bool` parts.
 Numbers follow ECMAScript `Number::toString`, matching the evaluator; other part
@@ -1453,7 +1453,7 @@ Every registered import is now implemented on all three: this slice adds `round`
 `getInput` to C and Go. Host output shares stdout with the result protocol; programs
 with host imports mark result lines with U+001E. Browser Emscripten has no `stdin`
 capability, so `getInput` is rejected there at compile time. See
-[the C backend](c-backend.md#phase-7-runtime-import-registry).
+[the C backend](../c-backend.md#phase-7-runtime-import-registry).
 
 The evaluator's `print` now returns unit as `null`, as other unit values are; it
 returned `[]`.
@@ -1484,7 +1484,7 @@ Work item 5: `src/compiler.ts` checks, specializes and emits C or Go
 (`src/backend/host.ts`). Errors are `CompileError`s with stage, stable code and
 source position, reported as `file:line:column: stage error [code]: message`;
 emitted symbol names are deterministic. See
-[the C backend](c-backend.md#phase-7-compiler-command-and-api).
+[the C backend](../c-backend.md#phase-7-compiler-command-and-api).
 
 A sample program reading input, printing and returning a list ran with the same
 output and result on the reference evaluator, native C, Go and Wasm through
@@ -1515,7 +1515,7 @@ is the shared execution samples plus the 63 checker-accepted test cases of the
 existing fixture runner's `.test.lm` files, extracted with that runner's pairing
 rules. Wasm is not a corpus backend (see slice 2). Ordinary runs now execute the
 whole corpus on the reference and check C and Go emission for every case. See
-[the C backend](c-backend.md#phase-7-corpus-runner-and-backend-selection).
+[the C backend](../c-backend.md#phase-7-corpus-runner-and-backend-selection).
 
 Negative checker results are separate from backend restrictions: a snapshot
 classifies the `.test.lm` corpus into accepted cases, rejected cases and rejected
@@ -1538,7 +1538,7 @@ gate.
 Work item 7: `compileLibrary` and `laminar emit --export` compile definitions into a
 C library and header with a host ABI of scalars, length-delimited string buffers and
 opaque owned handles (`laminar_drop_<T>`, ownership transfer into exports,
-`laminar_live_allocations`). See [the C backend](c-backend.md#phase-7-host-exports).
+`laminar_live_allocations`). See [the C backend](../c-backend.md#phase-7-host-exports).
 Lens parameters and results, generic exports without type arguments and non-C
 targets are diagnosed.
 
@@ -1560,7 +1560,7 @@ inspection (work item 8), and the CI exit gate.
 
 ### Phase 7 completion (2026-11-20)
 
-Work item 8: [the compiler](compiler.md) documents usage, supported features,
+Work item 8: [the compiler](../compiler.md) documents usage, supported features,
 target assumptions and runtime linking (C standard library and `libm` only; no
 separate runtime library), backend restrictions, parser-only lens features, host
 exports, and how to inspect emitted C, Go, Wasm and concrete IR. `laminar emit
@@ -1569,7 +1569,7 @@ exports, and how to inspect emitted C, Go, Wasm and concrete IR. `laminar emit
 Parser-only lens features: the checker keeps three explicit lens diagnostics
 (`unsupported-lens-pattern`, `unsupported-alias`, `unsupported-lens-case`). Source
 probes did not reach them, and no test does; they are recorded as defensive checks
-in [the compiler](compiler.md#lens-support-and-defensive-diagnostics).
+in [the compiler](../compiler.md#lens-support-and-defensive-diagnostics).
 
 Exit gate. Every checker-accepted corpus case compiles and matches the reference
 on native C and Go, or is a listed, tested backend restriction: non-scalar

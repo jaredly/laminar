@@ -1,7 +1,7 @@
 # Plan: row-polymorphic records
 
 Status: implemented, apart from the differences listed under [As built](#as-built). This plans the record half of
-[row-polymorphism-and-effects.md](../row-polymorphism-and-effects.md). Effects are out of scope and get
+[row-polymorphism-and-effects.md](../plans/row-polymorphism-and-effects.md). Effects are out of scope and get
 their own design later. Where this plan and that spec disagree, this plan wins.
 
 ## What we are building

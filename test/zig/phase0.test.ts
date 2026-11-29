@@ -4,7 +4,7 @@ import { mkdtempSync, writeFileSync, copyFileSync, readFileSync, rmSync } from '
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-// Phase 0 of docs/zig-codegen-plan.md: prove the emission idioms on the local Zig
+// Phase 0 of docs/plans/zig-codegen-plan.md: prove the emission idioms on the local Zig
 // before any lowering exists. Skips only when Zig is missing.
 const zigVersion = spawnSync('zig', ['version'], { encoding: 'utf8' });
 const zigAvailable = zigVersion.status === 0;

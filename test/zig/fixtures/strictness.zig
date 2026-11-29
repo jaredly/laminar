@@ -1,4 +1,4 @@
-// Phase-0 strictness fixture for the planned Zig backend (docs/zig-codegen-plan.md §3).
+// Phase-0 strictness fixture for the planned Zig backend (docs/plans/zig-codegen-plan.md §3).
 // Hand-written in the shape lower.ts will emit. It must compile with zero errors on
 // the pinned Zig version; if a Zig release rejects an idiom here, the plan's
 // uniform-discard rule needs revisiting before any lowering work.

@@ -79,7 +79,7 @@ we can replace all of the lenses with, like, lambda functions. right?
 
 import { Lens, Linear, Pat } from '../frontend/ast.ts';
 import { Expr, Idd, Patd, Stmt, Swap } from './expr1.ts';
-import { Node } from '../lexer.ts';
+import { Node } from '../../parser-generator/lexer.ts';
 
 type Ctx = { scope: Record<string, number>; counter: { current: number } };
 
@@ -176,7 +176,7 @@ export const unwrap = (expr: Expr): null | { items: Expr[]; tail: null | Expr } 
     return null;
 };
 
-import { dsl as l } from '../lexer.ts';
+import { dsl as l } from '../../parser-generator/lexer.ts';
 
 export const lpat = (pat: Patd): Node => {
     switch (pat.type) {

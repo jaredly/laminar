@@ -1,6 +1,6 @@
 
 This is the original design sketch; the settled rules below supersede it. Implementation status
-and phases are in [mut-and-linear-plan.md](mut-and-linear-plan.md).
+and phases are in [mut-and-linear-plan.md](plans/mut-and-linear-plan.md).
 
 The language gains shared immutable values and scalars that copy implicitly, as a separate "dual"
 mode next to the paper's "pure" one:
@@ -17,7 +17,7 @@ mode next to the paper's "pure" one:
 
 These rules define a separate "dual" language. The paper's language ("pure": every binding
 consume-once, explicit `dup`) stays as it is, and the two are never mixed in one program. See
-"Two languages" in [mut-and-linear-plan.md](mut-and-linear-plan.md).
+"Two languages" in [mut-and-linear-plan.md](plans/mut-and-linear-plan.md).
 
 Entries marked **accepted** change or extend the notes above and have the author's sign-off.
 

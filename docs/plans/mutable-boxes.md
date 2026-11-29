@@ -59,7 +59,7 @@ fn bump(~xs) {
 
 Borrowed-pattern normalization moves the owner into private storage, binds its
 fields, and rebuilds the constructor at restoration (see
-[owned temporary lenses](aslens-core-ir.md)). The emitted C for the `cons` arm
+[owned temporary lenses](../aslens-core-ir.md)). The emitted C for the `cons` arm
 frees the old cell and allocates an identical one at every level (trimmed):
 
 ```c

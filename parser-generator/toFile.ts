@@ -4,8 +4,8 @@ import {
     Grammar,
     Pat,
     collectBindings,
-} from '../parser-generator/grammar-lexer.ts';
-import { stringify } from '../parser-generator/lexer.ts';
+} from './grammar-lexer.ts';
+import { stringify } from './lexer.ts';
 
 export const toFile = (items: FileItem[], config: ToFileConfig) => {
     const imports = new Set<string>();

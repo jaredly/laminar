@@ -1,6 +1,6 @@
 import { readFileSync } from 'fs';
 import { typedProgram } from '../test/backend/typed-program.ts';
-import { locLines, readFile, readLines } from '../src/lexer.ts';
+import { locLines, readFile, readLines } from '../parser-generator/lexer.ts';
 import { executeTypedProgram } from '../src/eval-typed.ts';
 import { nodeHost } from '../src/node-host.ts';
 import { TypedProgram } from '../src/typed-ir/typed-ir.ts';

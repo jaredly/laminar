@@ -566,18 +566,17 @@ export const parsePat = (
                                     break;
                                 }
                                 if (advanced === i) {
-                                    console.log(failures);
                                     return {
                                         type: 'failure',
                                         failure: {
                                             loc: node.loc,
                                             path,
                                             reason: `No option consumed children in **${item.rule.text}`,
-                                            children: failures.map((f, j) => ({
+                                            children: failures.map((f, option) => ({
                                                 ...f,
                                                 rule: {
                                                     name: item.rule.text,
-                                                    option: j,
+                                                    option,
                                                     node: {
                                                         ...node,
                                                         children: node.children.slice(i),

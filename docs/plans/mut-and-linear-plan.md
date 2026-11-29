@@ -1,6 +1,6 @@
 # Plan: `mut`, `linear` and shared immutable values
 
-Status: proposal. Design notes live in [mut-and-linear.md](mut-and-linear.md). Nothing here is
+Status: proposal. Design notes live in [mut-and-linear.md](../mut-and-linear.md). Nothing here is
 implemented.
 
 ## Where we start

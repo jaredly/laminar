@@ -141,6 +141,9 @@ export const defaultConfig: Config = {
     multiComment: multiCommentrx,
 };
 
+// Grammar actions contain JavaScript single-quoted strings, which are not Laminar Char literals.
+export const grammarConfig: Config = { ...defaultConfig, id: /[0-9a-zA-Z_']+/y };
+
 export const read = (text: string, config = defaultConfig) => {
     const result = read_(0, text, config);
     if (!result) throw new Error(`failed to lex`);

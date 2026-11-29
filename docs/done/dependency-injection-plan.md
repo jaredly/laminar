@@ -1,7 +1,7 @@
 # Plan: dependency injection
 
 Status: implemented, apart from the differences listed under [As built](#as-built). This replaces the effects half of
-[row-polymorphism-and-effects.md](../row-polymorphism-and-effects.md) for now. There is no `resume`.
+[row-polymorphism-and-effects.md](../plans/row-polymorphism-and-effects.md) for now. There is no `resume`.
 Abort and checked exceptions are wanted later and are not planned here. It builds on
 [row-polymorphic records](row-polymorphic-records-plan.md).
 

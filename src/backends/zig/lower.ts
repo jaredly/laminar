@@ -40,7 +40,7 @@ const arithmetic: Record<string, string> = {
 const definitionName = (id: string | undefined) => id?.match(/^unit\/definition\/([^/]+)\//)?.[1];
 
 /**
- * Lower ConcreteProgram to a Zig syntax tree: phase 1 of docs/zig-codegen-plan.md
+ * Lower ConcreteProgram to a Zig syntax tree: phase 1 of docs/plans/zig-codegen-plan.md
  * (scalars, records, direct calls, native arithmetic). Later-phase operations raise
  * `unsupported-zig` diagnostics instead of emitting partial code.
  *
