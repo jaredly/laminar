@@ -1,0 +1,6 @@
+type error [orphan-declaration]: Declaration has no implementation
+  --> codes/orphan-declaration.lm:1:1
+    |
+  1 | f :: () => ()
+    | ^
+  = help: put the function it names right after the signature

@@ -1,0 +1,5 @@
+type error [missing-dependency]: Nothing provides x, needed here; `inject` it before this is reached
+  --> codes/missing-dependency.lm:1:1
+    |
+  1 | #x
+    | ^

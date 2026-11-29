@@ -1,0 +1,6 @@
+type error [undeclared-throw]: B can be thrown here, and it is not among the errors this may throw
+  --> codes/undeclared-throw.lm:2:10
+    |
+  2 | fn f() { throw B }
+    |          ^^^^^^^
+  = help: list it in the `={...}>` of the signature, or catch it first

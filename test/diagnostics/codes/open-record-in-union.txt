@@ -1,0 +1,5 @@
+type error [open-record-in-union]: A union constructor cannot hold an open record yet; make the whole record a type parameter
+  --> codes/open-record-in-union.lm:1:13
+    |
+  1 | type U(r) { U({a: Int, ...r}) }
+    |             ^

@@ -1,0 +1,6 @@
+type error [duplicate-pattern]: Duplicate pattern name x
+  --> codes/duplicate-pattern.lm:1:8
+    |
+  1 | fn (x, x) x
+    |        ^
+    |     - it is first here

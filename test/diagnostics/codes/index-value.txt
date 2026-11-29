@@ -1,0 +1,5 @@
+type error [index-value]: Vector elements are accessed through a lens, e.g. dup(~v[i]) or v[i] := x
+  --> codes/index-value.lm:1:8
+    |
+  1 | fn (v) v[0]
+    |        ^^^^

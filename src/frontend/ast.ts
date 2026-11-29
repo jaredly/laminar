@@ -47,11 +47,18 @@ export type Type =
      * `~A` is `A/A`; `=A` is `A/=A`. `replaceable: false` marks a lens whose whole value
      * cannot be replaced (a constructor of borrowed fields); absent means replaceable.
      */
-    | { type: 'lens'; left: Type; right?: Type; replaceable?: boolean; owned?: boolean }
+    | {
+          type: 'lens';
+          left: Type;
+          right?: Type;
+          replaceable?: boolean;
+          owned?: boolean;
+          loc?: Loc;
+      }
     | { type: 'constr'; name: Id; args?: Type[]; loc: Loc }
     /** `mut T`, a parameter of a function type that its callee takes ownership of. */
     | { type: 'mut'; value: Type; loc: Loc }
-    | { type: 'tuple'; items: Type[] }
+    | { type: 'tuple'; items: Type[]; loc?: Loc }
     /** `rest` names the row of other fields; `_` is an anonymous one. */
     | { type: 'record'; fields: { name: string; type: Type; loc: Loc }[]; rest?: Id; loc: Loc }
     /** `[A(T), B, ...rest]`: a structural union, closed without a `rest`. */
@@ -60,7 +67,14 @@ export type Type =
      * `needs` absent means inferred; empty means the function needs nothing. `kind` absent
      * means reusable; `once` is a closure with state, and `linear` one that must be called.
      */
-    | { type: 'fn'; args: Type[]; needs?: NeedsItem[]; body: Type; kind?: FunctionKind };
+    | {
+          type: 'fn';
+          args: Type[];
+          needs?: NeedsItem[];
+          body: Type;
+          kind?: FunctionKind;
+          loc?: Loc;
+      };
 export type FunctionKind = 'once' | 'linear';
 /** One part of `={...}>`: a field, `...row`, or a record alias or row variable by name. */
 export type NeedsItem = TypeField | { include: Type; loc: Loc };

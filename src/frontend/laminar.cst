@@ -188,25 +188,25 @@ function erecord(items: RecordItem[], loc: number): Linear {
 
 Type {
     text:id -> ({type: "id", text: text.text, loc: node.loc})
-    ["" "~" left:Type] -> ({type: "lens", left})
-    ["" "=" left:Type] -> ({type: "lens", left, replaceable: false})
-    ["" left:Type "/" right:Type] -> ({type: "lens", left, right})
-    ["" left:Type "/=" right:Type] -> ({type: "lens", left, right, replaceable: false})
+    ["" "~" left:Type] -> ({type: "lens", left, loc: node.loc})
+    ["" "=" left:Type] -> ({type: "lens", left, replaceable: false, loc: node.loc})
+    ["" left:Type "/" right:Type] -> ({type: "lens", left, right, loc: node.loc})
+    ["" left:Type "/=" right:Type] -> ({type: "lens", left, right, replaceable: false, loc: node.loc})
     ["" name:id ["(," ...args:Type]] -> ({type: "constr", name, args, loc: node.loc})
     // Parentheses around one type only group it.
-    ["(," ...items:Type] -> items.length === 1 ? items[0] : ({type: "tuple", items} as Type)
+    ["(," ...items:Type] -> items.length === 1 ? items[0] : ({type: "tuple", items, loc: node.loc} as Type)
     ["["] -> tunion([], node.loc)
     ["[," ...items:UnionPart] -> tunion(items, node.loc)
     ["[" one:UnionPart] -> tunion([one], node.loc)
     ["{," ...fields:TypeField] -> trecord(fields, node.loc)
     ["{" one:TypeField] -> trecord([one], node.loc)
-    ["("] -> ({type: "tuple", items: []})
+    ["("] -> ({type: "tuple", items: [], loc: node.loc})
     // Spaced types lex as one flat list, so each of these takes the rest of it.
     [" " "mut" ...value:*Type] -> mutType(value, node.loc)
     [" " "once" ...value:*Type] -> kinded(value, "once")
     [" " "linear" ...value:*Type] -> kinded(value, "linear")
-    [" " ["(," ...args:Type] "=>" ...body:*Type] -> ({type: "fn", args, body})
-    [" " ["(," ...args:Type] ["" "=" needs:Needs ">"] ...body:*Type] -> ({type: "fn", args, needs, body})
+    [" " ["(," ...args:Type] "=>" ...body:*Type] -> ({type: "fn", args, body, loc: node.loc})
+    [" " ["(," ...args:Type] ["" "=" needs:Needs ">"] ...body:*Type] -> ({type: "fn", args, needs, body, loc: node.loc})
     [" " one:Type] -> one
 }
 

@@ -1,0 +1,5 @@
+type error [shared-into-mut]: A plain (shared) value cannot initialize a `mut` binding; `dup(x)` it first
+  --> codes/shared-into-mut.lm:3:14
+    |
+  3 |  let mut v = #v
+    |              ^

@@ -1,0 +1,5 @@
+type error [linear-dependency]: A dependency is read any number of times, so it cannot be linear
+  --> codes/linear-dependency.lm:6:13
+    |
+  6 |  inject h = H(1)
+    |             ^

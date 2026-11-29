@@ -1,0 +1,6 @@
+type error [declaration-name]: Declaration must name its implementation
+  --> codes/declaration-name.lm:1:1
+    |
+  1 | other :: (a) => a
+    | ^^^^^
+  = help: put the function it names right after the signature

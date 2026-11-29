@@ -1,0 +1,5 @@
+type error [not-ordered]: `<`, `>`, `<=` and `>=` need an Int, a Float or a Char
+  --> codes/not-ordered.lm:2:2
+    |
+  2 | {less(true, false)}
+    |  ^^^^

@@ -1,0 +1,4 @@
+type Http = {get: (String) => String, put: (String, String) => String}
+type Clock = {now: () => String}
+f :: () ={Clock, Clock}> String
+fn f() { #now() }

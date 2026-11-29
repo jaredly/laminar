@@ -1,0 +1,5 @@
+type error [stateful-closure-mismatch]: One of these functions captured a `mut` value, so it is called only once, and the other can be called again. They cannot be mixed yet
+  --> codes/stateful-closure-mismatch.lm:2:1
+    |
+  2 | f :: () => () => Vector(Int)
+    | ^

@@ -1,0 +1,5 @@
+type error [dependency-in-cleanup]: The cleanup of a lens cannot use a dependency yet; read it into a binding before the lens
+  --> codes/dependency-in-cleanup.lm:3:11
+    |
+  3 |  print("${#a}")
+    |           ^

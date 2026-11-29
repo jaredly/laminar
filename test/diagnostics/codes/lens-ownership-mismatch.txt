@@ -1,0 +1,5 @@
+type error [lens-ownership-mismatch]: This function borrows a lens, so the lens it returns is borrowed: write it without `mut`
+  --> codes/lens-ownership-mismatch.lm:1:26
+    |
+  1 | through :: (~Int) => mut ~Int
+    |                          ^

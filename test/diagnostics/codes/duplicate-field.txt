@@ -1,0 +1,6 @@
+type error [duplicate-field]: Duplicate record field x
+  --> codes/duplicate-field.lm:1:8
+    |
+  1 | {x: 1, x: 2}
+    |        ^
+    |  - it is first here

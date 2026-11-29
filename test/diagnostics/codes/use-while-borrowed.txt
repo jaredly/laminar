@@ -1,0 +1,7 @@
+type error [use-while-borrowed]: Binding is exclusively borrowed until its aliases leave scope
+  --> codes/use-while-borrowed.lm:3:1
+    |
+  2 | let x = ~v[0]
+    | ------------- it is borrowed here
+  3 | v}
+    | ^

@@ -1,0 +1,9 @@
+fn f(b) {
+    let v = match b {
+        true -> A
+        false -> B
+    }
+    match v {
+        A -> 1
+    }
+}

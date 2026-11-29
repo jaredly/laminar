@@ -1,0 +1,12 @@
+// laminar: dual
+fn connection(listener) ~{
+    lens fd <- accept(listener)
+    closeHandle(fd)
+}
+fn peek(~conn) { recv(dup(~conn)) }
+fn handle(text, mut ~conn) {
+    let request = peek(~conn)
+    send(dup(~conn), text)
+}
+fn f(~c) { handle("a", ~c) }
+0

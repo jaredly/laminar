@@ -1,0 +1,2 @@
+other :: (a) => a
+fn id(x) x

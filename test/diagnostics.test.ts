@@ -21,7 +21,11 @@ function report(source: string, file: string): string {
     return `${file}: ok\n`;
 }
 
-for (const file of readdirSync(directory).filter((f) => f.endsWith('.lm'))) {
+const programs = (readdirSync(directory, { recursive: true }) as string[])
+    .filter((f) => f.endsWith('.lm'))
+    .sort();
+
+for (const file of programs) {
     it(file, () => {
         const found = report(readFileSync(join(directory, file), 'utf8'), file),
             expected = join(directory, file.replace(/\.lm$/, '.txt'));

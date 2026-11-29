@@ -1,0 +1,6 @@
+// laminar: dual
+type linear Fd {
+    Fd(Float)
+}
+{let mut f = Fd(1)
+ !f}

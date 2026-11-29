@@ -1,0 +1,2 @@
+fn withName(m) { {...m, name: "Yes"} }
+withName({name: 42})

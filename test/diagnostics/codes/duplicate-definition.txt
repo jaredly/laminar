@@ -1,0 +1,5 @@
+type error [duplicate-definition]: Definition fst already exists
+  --> codes/duplicate-definition.lm:4:1
+    |
+  4 | fn fst(~(x, y)) ~x
+    | ^^^^^^

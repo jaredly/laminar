@@ -1,0 +1,5 @@
+type error [unsupported-dependency]: A function with dependencies cannot be injected if it takes a lens
+  --> codes/unsupported-dependency.lm:4:13
+    |
+  4 |  inject f = bump
+    |             ^^^^

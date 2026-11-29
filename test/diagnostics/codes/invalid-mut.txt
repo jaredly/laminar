@@ -1,0 +1,5 @@
+type error [invalid-mut]: `mut` marks a parameter in a function type, as in `(mut a) => b`
+  --> codes/invalid-mut.lm:1:12
+    |
+  1 | f :: (Chan(mut Int)) => ()
+    |            ^^^^^^^

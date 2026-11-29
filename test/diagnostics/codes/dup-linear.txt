@@ -1,0 +1,5 @@
+type error [dup-linear]: This function may copy the argument, so it cannot be linear
+  --> codes/dup-linear.lm:6:2
+    |
+  6 |  !f}
+    |  ^

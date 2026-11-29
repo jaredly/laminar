@@ -76,7 +76,7 @@ const statesNeeds = (type: unknown): boolean =>
     !!type &&
     typeof type === 'object' &&
     ((type as { needs?: unknown }).needs !== undefined || Object.values(type).some(statesNeeds));
-type Borrow = { path: Step[]; parent?: Borrow; id: string };
+type Borrow = { path: Step[]; parent?: Borrow; id: string; at?: Spot };
 type OnceParameters = readonly number[] | undefined;
 const commonOnceParameters = (a: OnceParameters, b: OnceParameters): OnceParameters =>
     a && b && a.filter((i) => b.includes(i));
@@ -104,6 +104,9 @@ type Root = {
     ownedLens?: { permit?: Borrow };
     /** The owned lens left for another holder, which also ends it. */
     moved?: boolean;
+    /** Where each emptied path was last moved from, and the lens as a whole. */
+    vacatedAt?: Map<string, Spot>;
+    movedAt?: Spot;
 };
 /** What a path may change about a place that outlives it. */
 type PathState = {
@@ -334,8 +337,36 @@ export class Inferencer {
                 );
         }
     }
-    private error(code: string, loc: number, message: string): never {
-        throw new TypeDiagnostic(code, loc, message);
+    private error(
+        code: string,
+        loc: number,
+        message: string,
+        /** Other places that explain it, where they are known. */
+        ...related: ({ at: Spot; label: string } | undefined)[]
+    ): never {
+        const error = new TypeDiagnostic(code, loc, message);
+        for (const found of related)
+            if (found && found.at.loc >= 0)
+                error.related.push({ loc: found.at.loc, end: found.at.end, label: found.label });
+        throw error;
+    }
+    /** A label on `at`, if there is such a place. */
+    private labelled(at: Spot | undefined, label: string) {
+        return at && { at, label };
+    }
+    /** "Did you mean ...?", when `name` looks like one of `known` written wrong. */
+    private meant(name: string, known: Iterable<string>): string {
+        const found = similarName(name, known);
+        return found ? `. Did you mean ${found}?` : '';
+    }
+    /** Where each type and constructor was declared. */
+    private declarations = new Map<string, Spot>();
+    /** Where what `path` held was moved from `root`, if that is known. */
+    private movedAt(root: Root, path: Step[]) {
+        let at: Spot | undefined;
+        for (const [moved, spot] of root.vacatedAt ?? [])
+            if (this.overlaps(JSON.parse(moved), path)) at = spot;
+        return this.labelled(at, 'it is moved here');
     }
     /** Do `work`, and if two types turn out to differ, say why they had to match. */
     private matching<T>(why: (mismatch: Mismatch) => Reason | undefined, work: () => T): T {
@@ -656,11 +687,17 @@ export class Inferencer {
     /** Collects the rows made for such arrows while a signature is read. */
     private omitted?: number[];
     /** A name a closure captures is unbound where the body first uses it. */
-    private found(env: Env, name: string, uses: ReadonlyMap<string, object>): void {
+    private found(
+        env: Env,
+        name: string,
+        uses: ReadonlyMap<string, object>,
+        /** What the closure itself binds, one of which the name may have meant. */
+        own: readonly string[],
+    ): void {
         const use = uses.get(name) as { loc: number } | undefined;
         if (!use || env.has(name)) return;
         try {
-            this.lookup(env, name, use.loc);
+            this.lookup(env, name, use.loc, own);
         } catch (e) {
             throw endingAt(e, use);
         }
@@ -704,8 +741,15 @@ export class Inferencer {
             return { subject: name, expected: 1, related };
         });
     }
-    private lookup(env: Env, name: string, loc: number): Binding {
-        return env.get(name) ?? this.error('unbound-name', loc, `Unbound name ${name}`);
+    private lookup(env: Env, name: string, loc: number, near: readonly string[] = []): Binding {
+        return (
+            env.get(name) ??
+            this.error(
+                'unbound-name',
+                loc,
+                `Unbound name ${name}${this.meant(name, [...near, ...env.keys()])}`,
+            )
+        );
     }
     private overlaps(a: Step[], b: Step[]): boolean {
         return a.slice(0, Math.min(a.length, b.length)).every((v, i) => v === b[i]);
@@ -732,6 +776,7 @@ export class Inferencer {
                 'use-after-move',
                 loc,
                 'This owned lens has moved to another holder, which now ends it',
+                this.labelled(b.root.movedAt, 'it moves here'),
             );
         const permits = new Set<Borrow>();
         for (let p = b.permit; p; p = p.parent) permits.add(p);
@@ -741,6 +786,7 @@ export class Inferencer {
                     'use-while-borrowed',
                     loc,
                     'Binding is exclusively borrowed until its aliases leave scope',
+                    this.labelled(borrow.at, 'it is borrowed here'),
                 );
         }
     }
@@ -781,7 +827,12 @@ export class Inferencer {
         if (!b.path.length && b.replaceable) this.requireFlag(b.replaceable, loc, 'move it out');
         const type = this.get(b, loc);
         if (!this.available(b))
-            this.error('use-after-move', loc, 'Value has already been consumed');
+            this.error(
+                'use-after-move',
+                loc,
+                'Value has already been consumed',
+                this.movedAt(b.root, b.path),
+            );
         this.vacate(b, type, loc);
         return type;
     }
@@ -790,6 +841,8 @@ export class Inferencer {
         this.put(b, tuple(), loc, false);
         b.root.empty.push(b.path);
         (b.root.vacated ??= new Map()).set(JSON.stringify(b.path), type);
+        if (this.solver.at)
+            (b.root.vacatedAt ??= new Map()).set(JSON.stringify(b.path), this.solver.at);
         this.transition('move', b, before);
     }
     private restored(b: Binding, loc: number): void {
@@ -799,6 +852,7 @@ export class Inferencer {
                 'unrestored-lens',
                 loc,
                 'Lens must contain a value at the end of its lifetime',
+                this.movedAt(b.root, b.path),
             );
     }
     private isOwnedLens(b: Binding): boolean {
@@ -1009,7 +1063,13 @@ export class Inferencer {
     } {
         const name = node.name.text;
         if (isBuiltinTypeName(name) || this.typeDefinitions.has(name))
-            this.error('duplicate-type', node.name.loc, `Type ${name} already exists`);
+            this.error(
+                'duplicate-type',
+                node.name.loc,
+                `Type ${name} already exists`,
+                this.labelled(this.declarations.get(`type ${name}`), 'it is declared here'),
+            );
+        this.declarations.set(`type ${name}`, node.name);
         const params = new Map<string, Ty>();
         for (const arg of node.args ?? []) {
             if (params.has(arg.text))
@@ -1017,6 +1077,10 @@ export class Inferencer {
                     'duplicate-type-parameter',
                     arg.loc,
                     `Duplicate type parameter ${arg.text}`,
+                    this.labelled(
+                        node.args!.find((a) => a.text === arg.text),
+                        'it is first here',
+                    ),
                 );
             params.set(arg.text, this.solver.fresh());
         }
@@ -1049,7 +1113,12 @@ export class Inferencer {
                         'duplicate-constructor',
                         item.loc,
                         `Constructor ${constructor} already exists`,
+                        this.labelled(
+                            this.declarations.get(`constructor ${constructor}`),
+                            'it is declared here',
+                        ),
                     );
+                this.declarations.set(`constructor ${constructor}`, item);
                 if (this.options.structural?.has(constructor))
                     this.error(
                         'constructor-declared-after-use',
@@ -1542,7 +1611,11 @@ export class Inferencer {
             );
         }
         if (args.length || !/^[a-z]/.test(id.text) || (closed && !vars.has(id.text)))
-            this.error('unknown-type', id.loc, `Unknown type ${id.text}`);
+            this.error(
+                'unknown-type',
+                id.loc,
+                `Unknown type ${id.text}${this.meant(id.text, [...Object.keys(builtinTypeArity), ...this.typeDefinitions.keys()])}`,
+            );
         if (!vars.has(id.text)) vars.set(id.text, this.solver.fresh());
         return plain(vars.get(id.text)!);
     }
@@ -1616,11 +1689,17 @@ export class Inferencer {
         vars: Map<string, Ty>,
         closed: boolean,
     ): Ty {
-        const seen = new Set<string>();
+        const seen = new Map<string, Spot>();
         const cases = t.cases.map((c) => {
-            if (seen.has(c.name))
-                this.error('duplicate-case', c.loc, `Duplicate union case ${c.name}`);
-            seen.add(c.name);
+            const first = seen.get(c.name);
+            if (first)
+                this.error(
+                    'duplicate-case',
+                    c.loc,
+                    `Duplicate union case ${c.name}`,
+                    this.labelled(first, 'it is first here'),
+                );
+            seen.set(c.name, c);
             if (this.constructors.has(c.name))
                 this.error(
                     'declared-constructor-in-union',
@@ -1677,7 +1756,7 @@ export class Inferencer {
      */
     private resultType(t: Type, args: FlowTy[], vars: Map<string, Ty>, closed: boolean): FlowTy {
         const dual = this.options.linearTypes;
-        const loc = 'loc' in t ? t.loc : NOWHERE;
+        const loc = t.loc ?? NOWHERE;
         if (t.type === 'mut') {
             if (!dual) this.error('dual-only', loc, '`mut` needs dual mode');
             return plain(this.valueAnnotation(t.value, vars, closed), OWNED);
@@ -1835,17 +1914,23 @@ export class Inferencer {
         if (a.tag !== 'plain')
             return this.error(
                 'mode-mismatch',
-                'loc' in t ? t.loc : NOWHERE,
+                t.loc ?? NOWHERE,
                 'Lens types are only allowed in function argument/result positions',
             );
         return a.value;
     }
     private uniqueFields<F extends { name: string; loc: number }>(fields: F[], loc: number): F[] {
-        const seen = new Set<string>();
+        const seen = new Map<string, F>();
         for (const f of fields) {
-            if (seen.has(f.name))
-                this.error('duplicate-field', f.loc ?? loc, `Duplicate record field ${f.name}`);
-            seen.add(f.name);
+            const first = seen.get(f.name);
+            if (first)
+                this.error(
+                    'duplicate-field',
+                    f.loc ?? loc,
+                    `Duplicate record field ${f.name}`,
+                    this.labelled(first, 'it is first here'),
+                );
+            seen.set(f.name, f);
         }
         return fields;
     }
@@ -1922,7 +2007,13 @@ export class Inferencer {
                 );
         }
     }
-    private pattern(p: Pat, type: Ty, env: Env, source?: Binding, seen = new Set<string>()): void {
+    private pattern(
+        p: Pat,
+        type: Ty,
+        env: Env,
+        source?: Binding,
+        seen = new Map<string, Spot>(),
+    ): void {
         try {
             this.patternInner(p, type, env, source, seen);
         } catch (e) {
@@ -1934,15 +2025,20 @@ export class Inferencer {
         type: Ty,
         env: Env,
         source: Binding | undefined,
-        seen: Set<string>,
+        seen: Map<string, Spot>,
     ): void {
         if (p.type === 'id') this.reserved(p.text, p.loc);
         this.record(p, plain(type));
         switch (p.type) {
             case 'id': {
                 if (seen.has(p.text))
-                    this.error('duplicate-pattern', p.loc, `Duplicate pattern name ${p.text}`);
-                seen.add(p.text);
+                    this.error(
+                        'duplicate-pattern',
+                        p.loc,
+                        `Duplicate pattern name ${p.text}`,
+                        this.labelled(seen.get(p.text), 'it is first here'),
+                    );
+                seen.set(p.text, p);
                 const b = source ? { ...source } : this.freshBinding(type);
                 this.declare(b, p.text, p, source ? 'alias' : 'local');
                 env.set(p.text, b);
@@ -2067,6 +2163,11 @@ export class Inferencer {
             try {
                 this.solver.unify(payload.items[i]!, a, loc);
             } catch (e) {
+                explainMismatch(this.solver, e, () => ({
+                    subject: 'what the case holds',
+                    expected: 0,
+                    sentence: (held, put) => `it holds \`${held}\`, and would hold \`${put}\``,
+                }));
                 if (e instanceof TypeDiagnostic && e.code === 'type-mismatch')
                     this.error(
                         'union-borrow-retype',
@@ -2092,7 +2193,11 @@ export class Inferencer {
         if (!scheme) {
             // Only a capitalized name is taken as new, so a misspelled `cons` is not one.
             if (!/^[A-Z]/.test(name))
-                this.error('unknown-constructor', loc, `Unknown constructor ${name}`);
+                this.error(
+                    'unknown-constructor',
+                    loc,
+                    `Unknown constructor ${name}${this.meant(name, this.constructors.keys())}`,
+                );
             this.structuralNames.add(name);
             this.solver.unify(result, this.solver.cases([{ name, args }], rest, loc), loc);
             return false;
@@ -3111,7 +3216,11 @@ export class Inferencer {
             if (!fields.has(name)) {
                 const tail = rest && this.solver.prune(rest);
                 if (tail?.tag !== 'meta')
-                    this.error('unknown-field', loc, `Record has no field ${name}`);
+                    this.error(
+                        'unknown-field',
+                        loc,
+                        `Record has no field ${name}${this.meant(name, fields.keys())}`,
+                    );
                 this.requireField(tail!, name, loc);
                 settle();
             }
@@ -3251,14 +3360,20 @@ export class Inferencer {
         const captureRoots: Root[] = [];
         const lensCaptures = new Map<string, Binding>();
         for (const name of borrowed) {
-            this.found(env, name, firstUses);
+            this.found(
+                env,
+                name,
+                firstUses,
+                n.args.flatMap((a) => names(a.pat)),
+            );
             const b = this.lookup(env, name, n.loc);
             if (b.scheme) continue;
             if (!this.options.linearTypes || !this.isOwnedLens(b))
                 this.error(
                     'borrowed-capture',
-                    n.loc,
+                    (firstUses.get(name) as Spot | undefined)?.loc ?? n.loc,
                     `Closure cannot borrow outer binding ${name}`,
+                    this.labelled(n as Spot, 'in this closure'),
                 );
             lensCaptures.set(name, b);
         }
@@ -3275,6 +3390,7 @@ export class Inferencer {
             // Whatever ends the lens in the body is what the producer's cleanup receives.
             this.put(b, final, n.loc);
             b.root.moved = true;
+            b.root.movedAt = this.solver.at;
             captured.root.ownedLens = {};
             this.declare(captured, name, n, 'capture');
             this.builder.captures.push({
@@ -3294,7 +3410,12 @@ export class Inferencer {
         }
         for (const name of captures) {
             if (lensCaptures.has(name)) continue;
-            this.found(env, name, firstUses);
+            this.found(
+                env,
+                name,
+                firstUses,
+                n.args.flatMap((a) => names(a.pat)),
+            );
             const b = this.lookup(env, name, n.loc);
             if (!b.scheme) {
                 const once = !b.path.length ? b.root.callsOnce : undefined;
@@ -3327,7 +3448,7 @@ export class Inferencer {
             thrown = (this.sink = this.throws.sink(own ? this.selfThrows : undefined)),
             outside = this.external.length;
         const exits: { root: Binding; read: Ty; write: Ty }[] = [];
-        const seen = new Set<string>();
+        const seen = new Map<string, Spot>();
         const parameters: string[][] = [],
             parameterPlaces: string[][] = [];
         const args = n.args.map((a, i): FlowTy => {
@@ -3594,7 +3715,10 @@ export class Inferencer {
         this.error(
             'unknown-field',
             loc,
-            `Record has no field ${name} (it has ${t.fields.map((f) => f.name).join(', ') || 'none'})`,
+            `Record has no field ${name} (it has ${t.fields.map((f) => f.name).join(', ') || 'none'})${this.meant(
+                name,
+                t.fields.map((f) => f.name),
+            )}`,
         );
     }
     private alias(n: Lens, env: Env): Binding {
@@ -3627,7 +3751,12 @@ export class Inferencer {
             const type = this.get(b, n.loc);
             this.use(n.value.lens, b, 'lens');
             const before = this.state(b.root);
-            const borrow: Borrow = { path: b.path, parent: b.permit, id: this.builder.borrow() };
+            const borrow: Borrow = {
+                path: b.path,
+                parent: b.permit,
+                id: this.builder.borrow(),
+                at: n,
+            };
             this.builder.borrows.push({
                 id: borrow.id,
                 node: this.builder.node(n),
@@ -3745,7 +3874,12 @@ export class Inferencer {
             focus.root.ownedLens = { permit: loan };
         const protections = view.targets.map((target) => {
             this.accessible(target, n.loc);
-            const borrow: Borrow = { path: target.path, parent: target.permit, id: loan.id };
+            const borrow: Borrow = {
+                path: target.path,
+                parent: target.permit,
+                id: loan.id,
+                at: n,
+            };
             target.root.borrows.add(borrow);
             return { target, borrow };
         });
@@ -4203,6 +4337,7 @@ export class Inferencer {
         view.put(replacement);
         if (view.holder) {
             view.holder.root.moved = true;
+            view.holder.root.movedAt = this.solver.at;
             this.builder.lensMoves.push({
                 node: this.builder.node(source),
                 binding: view.holder.id!,
@@ -4492,6 +4627,12 @@ export class Inferencer {
                     try {
                         this.solver.unify(type, erase(state[i].type), n.loc);
                     } catch (e) {
+                        explainMismatch(this.solver, e, () => ({
+                            subject: 'a binding',
+                            expected: 0,
+                            sentence: (one, other) =>
+                                `one branch leaves it \`${one}\` and another \`${other}\``,
+                        }));
                         if (e instanceof TypeDiagnostic)
                             this.error(
                                 'branch-state',

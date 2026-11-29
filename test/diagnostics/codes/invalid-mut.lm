@@ -1,0 +1,3 @@
+f :: (Chan(mut Int)) => ()
+fn f(c) { () }
+1

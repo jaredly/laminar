@@ -1,0 +1,5 @@
+type error [unsupported-lens-rest]: A lens pattern cannot bind `...rest`; name the fields it focuses
+  --> codes/unsupported-lens-rest.lm:1:14
+    |
+  1 | fn f(~{x, ...r}) { 1 }
+    |              ^

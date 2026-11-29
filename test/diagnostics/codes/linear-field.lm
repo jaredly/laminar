@@ -1,0 +1,8 @@
+// laminar: dual
+type linear Fd {
+    Fd(Float)
+}
+type Box {
+    Box(Fd)
+}
+1

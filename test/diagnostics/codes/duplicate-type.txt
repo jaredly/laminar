@@ -1,0 +1,5 @@
+type error [duplicate-type]: Type Float already exists
+  --> codes/duplicate-type.lm:1:6
+    |
+  1 | type Float = Bool
+    |      ^^^^^

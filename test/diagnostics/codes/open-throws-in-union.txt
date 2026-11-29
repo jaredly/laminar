@@ -1,0 +1,5 @@
+type error [open-throws-in-union]: A function that a union constructor holds may throw listed errors or a type parameter, not both yet
+  --> codes/open-throws-in-union.lm:2:5
+    |
+  2 |     Job(() ={[Extra, ...x]}> Int)
+    |     ^^^

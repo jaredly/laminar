@@ -1,0 +1,6 @@
+fn bump(~x) { x := x + #k }
+{
+ inject k = 1
+ inject f = bump
+ 1
+ }

@@ -1,0 +1,4 @@
+fn later(f) {
+    spawn(fn () { f() })
+}
+later(fn () { throw Big })

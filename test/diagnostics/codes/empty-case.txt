@@ -1,0 +1,5 @@
+type error [empty-case]: Case requires at least one branch
+  --> codes/empty-case.lm:2:5
+    |
+  2 |     match x {}
+    |     ^^^^^^^^^^

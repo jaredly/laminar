@@ -1,0 +1,5 @@
+type error [dup-of-owned]: m is `mut`, so `dup(m)` would move it; write `dup(~m)` to copy it
+  --> codes/dup-of-owned.lm:3:18
+    |
+  3 |  let mut c = dup(m)
+    |                  ^

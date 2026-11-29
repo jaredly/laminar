@@ -860,7 +860,11 @@ grammar.add('Type', [
     // Type:2
     option(
         list('', lit('~'), b('left', 'Type')),
-        ({ left, node }: { left: Type; node: Node }): Type => ({ type: 'lens', left }),
+        ({ left, node }: { left: Type; node: Node }): Type => ({
+            type: 'lens',
+            left,
+            loc: node.loc,
+        }),
     ),
     // Type:3
     option(
@@ -869,6 +873,7 @@ grammar.add('Type', [
             type: 'lens',
             left,
             replaceable: false,
+            loc: node.loc,
         }),
     ),
     // Type:4
@@ -878,6 +883,7 @@ grammar.add('Type', [
             type: 'lens',
             left,
             right,
+            loc: node.loc,
         }),
     ),
     // Type:5
@@ -888,6 +894,7 @@ grammar.add('Type', [
             left,
             right,
             replaceable: false,
+            loc: node.loc,
         }),
     ),
     // Type:6
@@ -904,7 +911,7 @@ grammar.add('Type', [
     option(
         wrapper('(', list(',', many('items', 'Type'))),
         ({ items, node }: { items: Type[]; node: Node }): Type =>
-            items.length === 1 ? items[0] : ({ type: 'tuple', items } as Type),
+            items.length === 1 ? items[0] : ({ type: 'tuple', items, loc: node.loc } as Type),
     ),
     // Type:8
     option(wrapper('[', null), ({ node }: { node: Node }): Type => tunion([], node.loc)),
@@ -929,7 +936,11 @@ grammar.add('Type', [
         ({ one, node }: { one: TypeField; node: Node }): Type => trecord([one], node.loc),
     ),
     // Type:13
-    option(wrapper('(', null), ({ node }: { node: Node }): Type => ({ type: 'tuple', items: [] })),
+    option(wrapper('(', null), ({ node }: { node: Node }): Type => ({
+        type: 'tuple',
+        items: [],
+        loc: node.loc,
+    })),
     // Type:14
     option(
         list(' ', lit('mut'), rest('value', 'Type', false)),
@@ -957,6 +968,7 @@ grammar.add('Type', [
             type: 'fn',
             args,
             body,
+            loc: node.loc,
         }),
     ),
     // Type:18
@@ -977,7 +989,7 @@ grammar.add('Type', [
             needs: Needs;
             body: Type;
             node: Node;
-        }): Type => ({ type: 'fn', args, needs, body }),
+        }): Type => ({ type: 'fn', args, needs, body, loc: node.loc }),
     ),
     // Type:19
     option(list(' ', b('one', 'Type')), ({ one, node }: { one: Type; node: Node }): Type => one),

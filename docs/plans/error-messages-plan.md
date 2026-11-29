@@ -1,6 +1,6 @@
 # Plan: better parse and type errors
 
-Status: in progress (2026-11-29). Phases 1 to 5 are done. The [decisions](#decisions) are
+Status: in progress (2026-11-29). Phases 1 to 6 are done. The [decisions](#decisions) are
 accepted.
 
 ## What we are building
@@ -266,6 +266,11 @@ entry.
 
 **Done when:** a test fails if a code has no corpus entry and is not listed as unreachable from
 source.
+
+As built, each code has a program in `test/diagnostics/codes/`, most of them taken from the
+existing tests. The [coverage test](../../test/diagnostics-coverage.test.ts) lists the codes with
+none. Some of those are "no program found", which is weaker than unreachable. Messages that
+were already clear keep their wording.
 
 ### 7. Several errors
 

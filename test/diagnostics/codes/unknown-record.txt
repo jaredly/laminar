@@ -1,0 +1,5 @@
+type error [unknown-record]: Cannot access field x on Int, which is not a record
+  --> codes/unknown-record.lm:3:2
+    |
+  3 |  r.x
+    |  ^^^

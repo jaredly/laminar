@@ -1,0 +1,5 @@
+type error [borrowed-lens-move]: This lens is borrowed, so it cannot move into a `mut ~` parameter. A lens is owned when it comes from a function that borrows no lens, or is itself a `mut ~` parameter
+  --> codes/borrowed-lens-move.lm:11:12
+     |
+  11 | fn f(~c) { handle("a", ~c) }
+     |            ^^^^^^^^^^^^^^^

@@ -1,0 +1,5 @@
+type error [invalid-needs]: A list in `={...}>` names closed record types, fields, unions that are thrown, and one row variable
+  --> codes/invalid-needs.lm:1:11
+    |
+  1 | f :: () ={Int}> Int
+    |           ^^^

@@ -1,0 +1,5 @@
+type error [escaping-lens]: Returned lens must refer to a lens parameter
+  --> codes/escaping-lens.lm:1:1
+    |
+  1 | fn (x) ~x
+    | ^^^^^^^^^

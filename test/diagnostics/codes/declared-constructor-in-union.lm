@@ -1,0 +1,4 @@
+type T {
+    A
+}
+type S = [A, B]

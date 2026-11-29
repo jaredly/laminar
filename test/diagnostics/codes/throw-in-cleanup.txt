@@ -1,0 +1,5 @@
+type error [throw-in-cleanup]: The cleanup of a lens cannot throw; catch the error inside it
+  --> codes/throw-in-cleanup.lm:3:5
+    |
+  3 |     throw A
+    |     ^^^^^

@@ -1,0 +1,5 @@
+type error [not-numeric]: Arithmetic needs an Int or a Float
+  --> codes/not-numeric.lm:2:5
+    |
+  2 |     -"a"
+    |     ^

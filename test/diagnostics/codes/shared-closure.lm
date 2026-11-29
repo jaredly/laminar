@@ -1,0 +1,11 @@
+// laminar: dual
+fn go() {
+ let mut v = [:0:]
+ let g = fn () {
+  let mut w = v
+  w[0] := 1
+  w
+ }
+ (g(), g())
+ }
+go()

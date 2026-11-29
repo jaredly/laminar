@@ -1,0 +1,5 @@
+type error [union-borrow-retype]: A borrowed match cannot change the types a case of a structural union holds, and this changes A: it holds `Int`, and would hold `Bool`
+  --> codes/union-borrow-retype.lm:3:9
+    |
+  3 |         A(n) -> {
+    |         ^

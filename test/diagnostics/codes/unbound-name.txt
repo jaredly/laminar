@@ -1,0 +1,5 @@
+type error [unbound-name]: Unbound name x
+  --> codes/unbound-name.lm:1:8
+    |
+  1 | round(~x)
+    |        ^

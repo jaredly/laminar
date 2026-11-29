@@ -11,6 +11,7 @@ import {
     type SourceLocation,
 } from './diagnostics.ts';
 import { syntaxDiagnostic } from './frontend/syntax-errors.ts';
+import { helpFor } from './frontend/help.ts';
 import { grammar } from './frontend/laminar-parser.ts';
 import type { Decl, RejectsItem, TopItem } from './frontend/ast.ts';
 import { Checker } from './frontend/check.ts';
@@ -65,9 +66,34 @@ export class CompileError extends Error {
     }
 }
 
+/** A fault in the compiler, met while checking the item at `loc`. */
+function internalDiagnostic(source: string, loc: number, error: unknown): Diagnostic {
+    const { message, stack } = error as Error;
+    const environment = (globalThis as { process?: { env?: Record<string, string> } }).process?.env;
+    const span = spanAt(source, loc);
+    return {
+        stage: 'type',
+        code: 'internal',
+        message: `the compiler failed while checking this item. This is a bug in the compiler: ${message}`,
+        ...(span ? { primary: { span } } : {}),
+        related: [],
+        help: [
+            environment?.LAMINAR_DEBUG && stack
+                ? stack
+                : 'set `LAMINAR_DEBUG=1` to see where the compiler failed',
+        ],
+    };
+}
+
 /** What the checker found wrong, as it is reported. */
 export function typeDiagnostic(source: string, error: TypeDiagnostic): Diagnostic {
     const span = spanAt(source, error.loc, error.end);
+    // An item is better pointed at by what it is called than by its keyword alone.
+    const named = /(fn|type|test)(\s+linear)?\s+("[^"\n]*"|\w+)/y;
+    named.lastIndex = span?.start ?? source.length;
+    const item = span && /^(fn|type|test)$/.test(source.slice(span.start, span.end));
+    const found = item ? named.exec(source) : null;
+    if (span && found) span.end = span.start + found[0].length;
     return {
         stage: 'type',
         code: error.code,
@@ -77,7 +103,7 @@ export function typeDiagnostic(source: string, error: TypeDiagnostic): Diagnosti
             const at = spanAt(source, loc, end);
             return at ? [{ span: at, label }] : [];
         }),
-        help: error.help,
+        help: error.help.length ? error.help : helpFor(error.code),
     };
 }
 
@@ -284,7 +310,7 @@ function analyze(source: string, options: { mode?: Mode }) {
           })
         | { rejects: RejectsItem; checker: Checker }
     )[] = [];
-    const names = new Set<string>();
+    const names = new Map<string, number>();
     let declaration: Decl | undefined;
     for (const node of nodes) {
         const parsed = grammar.parse<TopItem>('TopItem', node);
@@ -306,13 +332,17 @@ function analyze(source: string, options: { mode?: Mode }) {
                         declaration.loc,
                         'Declaration has no implementation',
                     );
-                if (names.has(item.name))
-                    throw new TypeDiagnostic(
+                const first = names.get(item.name);
+                if (first !== undefined) {
+                    const error = new TypeDiagnostic(
                         'duplicate-test',
                         item.loc,
                         `There is already a test named "${item.name}"`,
                     );
-                names.add(item.name);
+                    error.related.push({ loc: first, label: 'the first one is here' });
+                    throw error;
+                }
+                names.set(item.name, item.loc);
                 const { checked, imports } = checker.checkTest(item);
                 tests.push({
                     name: item.name,
@@ -330,12 +360,7 @@ function analyze(source: string, options: { mode?: Mode }) {
         } catch (error) {
             if (error instanceof TypeDiagnostic)
                 throw CompileError.of(source, [typeDiagnostic(source, error)]);
-            throw new CompileError(
-                'type',
-                'internal',
-                (error as Error).message,
-                locate(source, node.loc),
-            );
+            throw CompileError.of(source, [internalDiagnostic(source, node.loc, error)]);
         }
         declaration = undefined;
     }

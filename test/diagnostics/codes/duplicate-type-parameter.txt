@@ -1,0 +1,6 @@
+type error [duplicate-type-parameter]: Duplicate type parameter a
+  --> codes/duplicate-type-parameter.lm:1:11
+    |
+  1 | type t(a, a) = a
+    |           ^
+    |        - it is first here

@@ -866,7 +866,11 @@ export class Solver {
                     throw new TypeDiagnostic(
                         'constructor-arity',
                         loc,
-                        `Constructor ${f.name} takes ${one.items.length} argument${one.items.length === 1 ? '' : 's'} in ${this.printed(a)} and ${other.items.length} in ${this.printed(b)}`,
+                        `Constructor ${f.name} is given ${one.items.length} argument${one.items.length === 1 ? '' : 's'} in one place and ${other.items.length} in another: ${this.printTogether(
+                            [a, b],
+                        )
+                            .map((t) => `\`${t}\``)
+                            .join(' and ')}`,
                     );
             }
             for (const [closed, open, shown] of [

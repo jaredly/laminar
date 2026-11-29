@@ -1,0 +1,5 @@
+type error [unknown-type]: Unknown type t
+  --> codes/unknown-type.lm:1:15
+    |
+  1 | type t = List(t)
+    |               ^

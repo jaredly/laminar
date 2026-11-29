@@ -1,0 +1,5 @@
+type error [unrestored-lens-on-throw]: `x` is empty where `f` may throw, so a throw there would leave nothing to restore. Put a value back first
+  --> codes/unrestored-lens-on-throw.lm:3:7
+    |
+  3 |  x := f(x)
+    |       ^

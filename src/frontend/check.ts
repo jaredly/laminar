@@ -28,6 +28,8 @@ export type CheckedExpression = Inference & { readonly ast: Linear };
 /** Owns persistent definition schemes. A failed check never publishes a definition. */
 export class Checker {
     private environment: Map<string, Scheme>;
+    /** Where each definition in the source was written. */
+    private definedAt = new Map<string, number>();
     private constructors: Map<string, Scheme>;
     private types = new Map<string, TypeDefinition>();
     /** Constructors that checked items used without declaring. */
@@ -267,12 +269,18 @@ export class Checker {
     }
 
     check(ast: Linear, declaration?: Decl): CheckedExpression {
-        if (ast.type === 'fn' && ast.name && this.environment.has(ast.name))
-            throw new TypeDiagnostic(
+        if (ast.type === 'fn' && ast.name && this.environment.has(ast.name)) {
+            const error = new TypeDiagnostic(
                 'duplicate-definition',
                 ast.loc,
                 `Definition ${ast.name} already exists`,
             );
+            const first = this.definedAt.get(ast.name);
+            if (first !== undefined)
+                error.related.push({ loc: first, label: 'it is first defined here' });
+            throw error;
+        }
+        if (ast.type === 'fn' && ast.name) this.definedAt.set(ast.name, ast.loc);
         const id =
             ast.type === 'fn' && ast.name
                 ? `${this.unitId}/definition/${encodeURIComponent(ast.name)}`

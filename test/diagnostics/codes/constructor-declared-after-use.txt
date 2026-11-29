@@ -1,0 +1,5 @@
+type error [constructor-declared-after-use]: Constructor B is used without a declaration within T, which declares it
+  --> codes/constructor-declared-after-use.lm:3:5
+    |
+  3 |     B
+    |     ^

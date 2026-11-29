@@ -1,0 +1,5 @@
+type error [record-literal-op]: A record without a spread can only add fields, written `name: value`
+  --> codes/record-literal-op.lm:1:1
+    |
+  1 | {a: 1, a = 2}
+    | ^^^^^^^^^^^^^

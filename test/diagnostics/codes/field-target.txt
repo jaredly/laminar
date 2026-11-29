@@ -1,0 +1,6 @@
+type error [field-target]: Fields can only be accessed on a variable or another field
+  --> codes/field-target.lm:1:1
+    |
+  1 | f(1).x
+    | ^^^^^^
+  = help: bind the value with `let` first, then take the field of that name

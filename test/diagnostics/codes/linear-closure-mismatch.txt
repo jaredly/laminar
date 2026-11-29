@@ -1,0 +1,5 @@
+type error [linear-closure-mismatch]: A closure that captured a linear value or an owned lens must be called, or passed to a function that is known to consume it
+  --> codes/linear-closure-mismatch.lm:10:11
+     |
+  10 | fn u(c) { w(c) }
+     |           ^^^^

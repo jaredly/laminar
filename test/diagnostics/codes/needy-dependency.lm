@@ -1,0 +1,4 @@
+fn go() {
+ inject r = {f: (fn () { #a })}
+ 1
+ }

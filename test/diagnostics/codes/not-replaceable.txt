@@ -1,0 +1,5 @@
+type error [not-replaceable]: Cannot nest it in a constructor: this lens is built from a constructor of borrowed fields and has no storage for the whole value; match on it instead
+  --> codes/not-replaceable.lm:1:17
+    |
+  1 | fn f(~a) ~{Some(Some(a))}
+    |                 ^^^^

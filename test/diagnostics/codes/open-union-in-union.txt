@@ -1,0 +1,5 @@
+type error [open-union-in-union]: A union constructor cannot hold an open structural union yet; make the whole union a type parameter
+  --> codes/open-union-in-union.lm:2:5
+    |
+  2 |     Wrap([A, ...r])
+    |     ^^^^
