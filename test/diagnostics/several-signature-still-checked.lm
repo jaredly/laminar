@@ -1,0 +1,6 @@
+broken :: (Int) => Int
+fn broken(x) {
+    x + missing
+}
+
+fn caller() { broken("a") }

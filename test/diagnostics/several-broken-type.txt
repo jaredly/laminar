@@ -1,0 +1,12 @@
+type error [unknown-type]: Unknown type Sise
+  --> several-broken-type.lm:2:12
+    |
+  2 |     Square(Sise)
+    |            ^^^^
+
+type error [type-mismatch]: the right side of `+` must be `Int`, but it is `String`
+  --> several-broken-type.lm:11:18
+     |
+  11 | fn other() { 1 + "a" }
+     |                  ^^^ `String`
+     |              - the left side is `Int`

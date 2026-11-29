@@ -46,3 +46,41 @@ it('rejects a mistake deep in nested code quickly', () => {
     expect(report(source, 'deep.lm')).toContain('parse error');
     expect(performance.now() - started).toBeLessThan(1000);
 });
+
+const errors = (source: string) => {
+    try {
+        checkSource(source);
+    } catch (error) {
+        if (error instanceof CompileError) return error;
+        throw error;
+    }
+    throw Error('Expected a compile error');
+};
+
+it('reports each independent mistake once', () => {
+    const three = errors('fn a() { zzz }\nfn b() { 1 + true }\nfn c() { "x" + 1 }\n');
+    expect(three.diagnostics.map((d) => d.code)).toEqual([
+        'unbound-name',
+        'type-mismatch',
+        'type-mismatch',
+    ]);
+    const callers = Array.from({ length: 10 }, (_, i) => `fn c${i}() { broken(${i}) }`);
+    // One caller uses another, and a test uses one of those.
+    const chain = 'fn d() { c0() }\ntest "d" { d() }';
+    const one = errors(`fn broken(x) { x + missing }\n${callers.join('\n')}\n${chain}\n`);
+    expect(one.diagnostics.map((d) => d.code)).toEqual(['unbound-name']);
+});
+
+it('keeps at most twenty errors, and says how many more there are', () => {
+    const many = errors(Array.from({ length: 23 }, (_, i) => `fn f${i}() { nope }`).join('\n'));
+    expect([many.diagnostics.length, many.omitted]).toEqual([20, 3]);
+    expect(many.format('a.lm').split('\n')).toHaveLength(21);
+    expect(many.format('a.lm')).toEndWith('...and 3 more errors');
+    expect(many.render('a.lm')).toEndWith('\n\n...and 3 more errors');
+});
+
+it('forgets what a failed item did', () => {
+    // The failed definition may be written again, and its type variables bind nothing.
+    const again = errors('fn f(x) { x + nope }\nfn g() { "a" + 1 }\n');
+    expect(again.diagnostics.map((d) => d.code)).toEqual(['unbound-name', 'type-mismatch']);
+});

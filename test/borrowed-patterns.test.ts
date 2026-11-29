@@ -53,12 +53,13 @@ for (const [source, code] of [
                     'use-while-borrowed':
                         'Binding is exclusively borrowed until its aliases leave scope',
                     'unrestored-lens': 'Lens must contain a value at the end of its lifetime',
-                    'type-mismatch': 'Cannot unify Bool with Int',
+                    'type-mismatch':
+                        'the rest of the list must be `List(Bool)`, but it is `List(Int)`. They differ in what the `List` holds, where `Bool` is expected and `Int` is found',
                     'use-after-move': 'Value has already been consumed',
                     'borrowed-capture': 'Closure cannot borrow outer binding h',
                     'unbound-name': 'Unbound name h',
                     'branch-state':
-                        'Branches leave incompatible binding types: Cannot unify Bool with Int',
+                        'Branches leave incompatible binding types: one branch leaves it `List(Bool)` and another `List(Int)`. They differ in what the `List` holds, where `Bool` is expected and `Int` is found',
                 }[code],
             );
         }

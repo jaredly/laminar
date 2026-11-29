@@ -1,7 +1,9 @@
-type direction {
-    Higher
-    Lower
+type T {
+    A
 }
-type other {
-    Higher
+
+type U {
+    A
 }
+
+1

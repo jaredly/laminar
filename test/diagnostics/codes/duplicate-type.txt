@@ -1,5 +1,8 @@
-type error [duplicate-type]: Type Float already exists
-  --> codes/duplicate-type.lm:1:6
+type error [duplicate-type]: Type T already exists
+  --> codes/duplicate-type.lm:5:6
     |
-  1 | type Float = Bool
-    |      ^^^^^
+  1 | type T {
+    |      - it is declared here
+  ...
+  5 | type T {
+    |      ^

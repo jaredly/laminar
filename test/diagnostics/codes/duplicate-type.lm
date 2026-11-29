@@ -1,1 +1,9 @@
-type Float = Bool
+type T {
+    A
+}
+
+type T {
+    B
+}
+
+1

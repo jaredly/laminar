@@ -169,6 +169,8 @@ export type InferOptions = {
     plainBinders?: ReadonlySet<number>;
     /** Constructors that earlier items used without declaring, which cannot be declared now. */
     structural?: ReadonlySet<string>;
+    /** Where the types and constructors of earlier items were declared. */
+    declarations?: ReadonlyMap<string, { loc: number; end?: number }>;
 };
 export type TypeEnvironment = ReadonlyMap<string, Scheme>;
 /** User-declared type names. Unions are nominal; aliases expand at each use. */
@@ -272,6 +274,7 @@ export class Inferencer {
         private options: InferOptions = {},
     ) {
         this.builder = new ElaborationBuilder(context);
+        this.declarations = new Map(options.declarations);
         this.solver.plainEntries = !!options.linearTypes;
         this.solver.singleUseFunctions = !options.linearTypes;
         this.solver.declaredConstructors = [...constructors.keys()];
@@ -359,8 +362,8 @@ export class Inferencer {
         const found = similarName(name, known);
         return found ? `. Did you mean ${found}?` : '';
     }
-    /** Where each type and constructor was declared. */
-    private declarations = new Map<string, Spot>();
+    /** Where each type and constructor was declared, by `type X` and `constructor X`. */
+    readonly declarations: Map<string, Spot>;
     /** Where what `path` held was moved from `root`, if that is known. */
     private movedAt(root: Root, path: Step[]) {
         let at: Spot | undefined;
@@ -490,6 +493,14 @@ export class Inferencer {
             expected: 0,
             related: at > 0 ? this.typedBy(first, (type) => `the first ${arm} is \`${type}\``) : [],
         };
+    }
+    /** Two branches that leave one binding at different types. */
+    private explainBranchStates(error: unknown): void {
+        explainMismatch(this.solver, error, () => ({
+            subject: 'a binding',
+            expected: 0,
+            sentence: (one, other) => `one branch leaves it \`${one}\` and another \`${other}\``,
+        }));
     }
     /** Why a value being matched had to be what the pattern `p` takes. */
     private patternReason(): Reason {
@@ -4627,12 +4638,7 @@ export class Inferencer {
                     try {
                         this.solver.unify(type, erase(state[i].type), n.loc);
                     } catch (e) {
-                        explainMismatch(this.solver, e, () => ({
-                            subject: 'a binding',
-                            expected: 0,
-                            sentence: (one, other) =>
-                                `one branch leaves it \`${one}\` and another \`${other}\``,
-                        }));
+                        this.explainBranchStates(e);
                         if (e instanceof TypeDiagnostic)
                             this.error(
                                 'branch-state',
@@ -4815,6 +4821,7 @@ export class Inferencer {
                         moved: before.moved || after.moved,
                     };
                 } catch (e) {
+                    this.explainBranchStates(e);
                     if (e instanceof TypeDiagnostic)
                         this.error(
                             'branch-state',

@@ -11,9 +11,10 @@ import {
     type SourceLocation,
 } from './diagnostics.ts';
 import { syntaxDiagnostic } from './frontend/syntax-errors.ts';
+import { Failed, signatureOnly } from './frontend/recovery.ts';
 import { helpFor } from './frontend/help.ts';
 import { grammar } from './frontend/laminar-parser.ts';
-import type { Decl, RejectsItem, TopItem } from './frontend/ast.ts';
+import type { Decl, Linear, RejectsItem, TopItem } from './frontend/ast.ts';
 import { Checker } from './frontend/check.ts';
 import { lowerTypedProgram } from './typed-ir/lower-typed.ts';
 import type { Elaboration } from './frontend/elaborated.ts';
@@ -24,45 +25,65 @@ import { declaredMode, modes, policyFor, type Mode, type Policy } from './fronte
 
 export type { CompileStage, Diagnostic, SourceLocation } from './diagnostics.ts';
 
+/** The most errors one run reports. */
+const mostErrors = 20;
+
 /** Every compiler failure, with its stage, stable code and (when known) source position. */
 export class CompileError extends Error {
     /** Everything that is wrong, in the order of the source. The first is this error. */
     readonly diagnostics: readonly Diagnostic[];
     /** The source they are about, when there is one to show. */
     readonly source?: string;
+    /** How many more were found than are kept. */
+    readonly omitted: number;
     constructor(
         readonly stage: CompileStage,
         readonly code: string,
         message: string,
         readonly location?: SourceLocation,
-        detail: { diagnostics?: readonly Diagnostic[]; source?: string } = {},
+        detail: { diagnostics?: readonly Diagnostic[]; source?: string; omitted?: number } = {},
     ) {
         super(message);
         this.name = 'CompileError';
         this.diagnostics = detail.diagnostics ?? [{ stage, code, message, related: [], help: [] }];
         this.source = detail.source;
+        this.omitted = detail.omitted ?? 0;
     }
-    /** The error for `diagnostics`, which are about `source`. */
-    static of(source: string, diagnostics: readonly Diagnostic[]): CompileError {
-        const first = diagnostics[0]!;
+    /** The error for `diagnostics`, which are about `source` and in its order. */
+    static of(source: string, found: readonly Diagnostic[]): CompileError {
+        const diagnostics = found.slice(0, mostErrors),
+            first = diagnostics[0]!;
         return new CompileError(
             first.stage,
             first.code,
             first.message,
             first.primary && locate(source, first.primary.span.start),
-            { diagnostics, source },
+            { diagnostics, source, omitted: found.length - diagnostics.length },
         );
     }
-    /** `file:line:column: stage error [code]: message`, as compilers conventionally report. */
+    /**
+     * `file:line:column: stage error [code]: message`, as compilers conventionally report,
+     * with a line for each error.
+     */
     format(file = '<source>'): string {
-        return shortForm(this, file, this.location);
+        if (this.diagnostics.length < 2 || this.source === undefined)
+            return shortForm(this, file, this.location);
+        const lines = this.diagnostics.map((d) =>
+            shortForm(d, file, d.primary && locate(this.source!, d.primary.span.start)),
+        );
+        return [...lines, ...this.more()].join('\n');
+    }
+    private more(): string[] {
+        const { omitted } = this;
+        return omitted ? [`...and ${omitted} more error${omitted === 1 ? '' : 's'}`] : [];
     }
     /** The message with the source it is about, for a person to read. */
     render(file = '<source>', options: { color?: boolean } = {}): string {
         if (this.source === undefined) return this.format(file);
-        return this.diagnostics
-            .map((d) => renderDiagnostic(d, this.source!, { file, ...options }))
-            .join('\n\n');
+        const shown = this.diagnostics.map((d) =>
+            renderDiagnostic(d, this.source!, { file, ...options }),
+        );
+        return [...shown, ...this.more()].join('\n\n');
     }
 }
 
@@ -311,10 +332,36 @@ function analyze(source: string, options: { mode?: Mode }) {
         | { rejects: RejectsItem; checker: Checker }
     )[] = [];
     const names = new Map<string, number>();
+    // A mistake in one item is no reason to say nothing about the others.
+    const problems: Diagnostic[] = [],
+        failed = new Failed();
+    /** Go on without what `item` defines, though not without its signature if that holds. */
+    const abandon = (item: TopItem, signature: Decl | undefined) => {
+        if (
+            item.type === 'fn' &&
+            item.name !== undefined &&
+            signature?.name.text === item.name &&
+            !failed.usedBy({ ...item, body: unitBody(item.loc) }, signature)
+        )
+            try {
+                checkItem(checker, signatureOnly(item) as typeof item, signature);
+                return;
+            } catch (error) {
+                if (!(error instanceof TypeDiagnostic)) throw error;
+            }
+        failed.add(item);
+    };
     let declaration: Decl | undefined;
     for (const node of nodes) {
         const parsed = grammar.parse<TopItem>('TopItem', node);
-        if (parsed.type === 'failure') throw CompileError.of(source, [syntaxDiagnostic(node)]);
+        if (parsed.type === 'failure') {
+            problems.push(syntaxDiagnostic(node));
+            failed.addUnparsed(node);
+            // A signature before this was for it.
+            if (declaration) failed.add(declaration);
+            declaration = undefined;
+            continue;
+        }
         const item = parsed.value;
         if (item.type === 'decl') {
             declaration = item;
@@ -322,6 +369,14 @@ function analyze(source: string, options: { mode?: Mode }) {
         }
         if (item.type === 'rejects') {
             tests.push({ rejects: item, checker: checker.fork(`unit/rejects/${item.loc}`) });
+            continue;
+        }
+        // A type leaves a signature waiting for its function.
+        const isType = item.type === 'type-alias' || item.type === 'union';
+        const signature = isType ? undefined : declaration;
+        if (failed.usedBy(item, signature)) {
+            abandon(item, signature);
+            if (!isType) declaration = undefined;
             continue;
         }
         try {
@@ -353,19 +408,31 @@ function analyze(source: string, options: { mode?: Mode }) {
                 continue;
             }
             const elaboration = checkItem(checker, item, declaration);
-            // A type leaves a signature waiting for its function.
             if (!elaboration) continue;
             elaborations.push(elaboration);
             if (item.type === 'fn' && item.name) definitions.push(elaboration);
         } catch (error) {
-            if (error instanceof TypeDiagnostic)
-                throw CompileError.of(source, [typeDiagnostic(source, error)]);
-            throw CompileError.of(source, [internalDiagnostic(source, node.loc, error)]);
+            problems.push(
+                error instanceof TypeDiagnostic
+                    ? typeDiagnostic(source, error)
+                    : internalDiagnostic(source, node.loc, error),
+            );
+            abandon(item, signature);
         }
-        declaration = undefined;
+        if (!isType) declaration = undefined;
+    }
+    if (problems.length) {
+        // Some are found only after a later item has been read.
+        const at = (d: Diagnostic) => d.primary?.span.start ?? 0;
+        throw CompileError.of(
+            source,
+            problems.sort((a, b) => at(a) - at(b)),
+        );
     }
     return { elaborations, tests, imports: checker.imports };
 }
+
+const unitBody = (loc: number): Linear => ({ type: 'tuple', items: [], loc });
 
 /** Map a backend diagnostic to its source position through the typed IR origin table. */
 export function backendError(error: unknown, source: string, program?: TypedProgram): CompileError {

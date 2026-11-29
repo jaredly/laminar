@@ -28,8 +28,9 @@ export type CheckedExpression = Inference & { readonly ast: Linear };
 /** Owns persistent definition schemes. A failed check never publishes a definition. */
 export class Checker {
     private environment: Map<string, Scheme>;
-    /** Where each definition in the source was written. */
+    /** Where each definition, type and constructor in the source was written. */
     private definedAt = new Map<string, number>();
+    private declaredAt: ReadonlyMap<string, { loc: number; end?: number }> = new Map();
     private constructors: Map<string, Scheme>;
     private types = new Map<string, TypeDefinition>();
     /** Constructors that checked items used without declaring. */
@@ -221,7 +222,11 @@ export class Checker {
             this.constructors,
             undefined,
             this.types,
-            { linearTypes: this.policy.linearTypes, structural: this.structural },
+            {
+                linearTypes: this.policy.linearTypes,
+                structural: this.structural,
+                declarations: this.declaredAt,
+            },
         );
         const { definition, constructors } = inferencer.typeDeclaration(node);
         if (this.policy.linearTypes && !node.linear)
@@ -238,6 +243,7 @@ export class Checker {
                         `Type ${node.name.text} holds a linear value, so it must be declared \`type linear ${node.name.text}\``,
                     );
         for (const name of inferencer.structuralNames) this.structural.add(name);
+        this.declaredAt = inferencer.declarations;
         this.types.set(node.name.text, definition);
         for (const [name, scheme] of constructors) this.constructors.set(name, scheme);
     }
@@ -248,6 +254,8 @@ export class Checker {
         copy.types = structuredClone(this.types);
         copy.structural = new Set(this.structural);
         copy.definitionIds = new Map(this.definitionIds);
+        copy.declaredAt = new Map(this.declaredAt);
+        copy.definedAt = new Map(this.definedAt);
         return copy;
     }
 
@@ -280,7 +288,6 @@ export class Checker {
                 error.related.push({ loc: first, label: 'it is first defined here' });
             throw error;
         }
-        if (ast.type === 'fn' && ast.name) this.definedAt.set(ast.name, ast.loc);
         const id =
             ast.type === 'fn' && ast.name
                 ? `${this.unitId}/definition/${encodeURIComponent(ast.name)}`
@@ -379,6 +386,7 @@ export class Checker {
                 stored.ast.loc,
                 `Definition ${stored.ast.name} already exists`,
             );
+        this.definedAt.set(stored.ast.name, stored.ast.loc);
         this.environment.set(stored.ast.name, structuredClone(stored.scheme));
         this.definitionIds.set(stored.ast.name, stored.definitionId);
     }

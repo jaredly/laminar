@@ -1,6 +1,6 @@
 # Plan: better parse and type errors
 
-Status: in progress (2026-11-29). Phases 1 to 6 are done. The [decisions](#decisions) are
+Status: implemented (2026-11-29). Each phase notes where it differs from the text. The [decisions](#decisions) are
 accepted.
 
 ## What we are building
@@ -38,7 +38,7 @@ type error [type-mismatch]: the right side of `+` must be a Number, but this is 
 - One run reports the errors of every independent top-level item.
 - Error codes stay as they are. Message text changes.
 
-## Where we are
+## Where we started
 
 These come from running `laminar check` on small broken programs.
 
@@ -278,6 +278,10 @@ Add recovery between items.
 
 **Done when:** a file with three independent mistakes reports three errors, and one broken
 definition with ten callers reports one.
+
+As built, [recovery.ts](../../src/frontend/recovery.ts) does this. No fork or rollback was
+needed, since a check publishes nothing unless it succeeds. A signature is kept by checking the
+function with a body that only calls `panic`. A lexer error still stops the run.
 
 Phases 5 to 7 need only phase 3, so they can come before phase 4.
 

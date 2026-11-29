@@ -3,3 +3,17 @@ type error [unbound-name]: Unbound name zzz
     |
   1 | fn a() { zzz }
     |          ^^^
+
+type error [type-mismatch]: the right side of `+` must be `Int`, but it is `Bool`
+  --> several-errors.lm:3:14
+    |
+  3 | fn b() { 1 + true }
+    |              ^^^^ `Bool`
+    |          - the left side is `Int`
+
+type error [type-mismatch]: the right side of `+` must be `String`, but it is `Int`
+  --> several-errors.lm:5:16
+    |
+  5 | fn c() { "x" + 1 }
+    |                ^ `Int`
+    |          --- the left side is `String`
