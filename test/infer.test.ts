@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'bun:test';
 import { readLines } from '../parser-generator/lexer.ts';
-import { grammar } from '../src/laminar-parser.ts';
-import type { FileItem, Linear } from '../src/ast.ts';
-import { dualMode } from '../src/mode.ts';
-import { Checker, checkFile } from '../src/check.ts';
+import { grammar } from '../src/frontend/laminar-parser.ts';
+import type { FileItem, Linear } from '../src/frontend/ast.ts';
+import { dualMode } from '../src/frontend/mode.ts';
+import { Checker, checkFile } from '../src/frontend/check.ts';
 import {
     Solver,
     TypeDiagnostic,
@@ -13,7 +13,7 @@ import {
     plain,
     printType,
     printScheme,
-} from '../src/types.ts';
+} from '../src/frontend/types.ts';
 import { runSnapshot } from './fixtures.ts';
 
 function parse(source: string): FileItem[] {
@@ -397,7 +397,7 @@ describe('checked compilation', () => {
     it('exports the declared contract when it is narrower than the implementation', () => {
         const checker = new Checker();
         const [decl, ast] = parse('id :: (Float) => Float\nfn id(x) x');
-        checker.define(ast as Linear & { type: 'fn' }, decl as import('../src/ast.ts').Decl);
+        checker.define(ast as Linear & { type: 'fn' }, decl as import('../src/frontend/ast.ts').Decl);
         expect(type('id(1)', checker)).toBe('Float');
         rejects('id(true)', 'type-mismatch', checker);
     });

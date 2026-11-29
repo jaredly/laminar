@@ -32,8 +32,8 @@ Paths below are relative to `ts/` unless prefixed with `../`.
 
 | Area | Evidence and consequence |
 | --- | --- |
-| Source AST | `src/ast.ts:3–84` defines `Pat`, `Type`, `FileItem`, `Linear`, `Lens`, and `Term`. `Term` explicitly marks a lens with `{type: 'lens', lens}`. There is no inferred type representation or scheme. |
-| Annotations | `src/laminar.cst` has declarations `name :: Type`, argument annotations, and function return annotations. `Type` supports names, tuples, functions, `~A`, and `A/B`, but no type application or explicit quantifiers. These are syntax objects, not solver types. |
+| Source AST | `src/frontend/ast.ts:3–84` defines `Pat`, `Type`, `FileItem`, `Linear`, `Lens`, and `Term`. `Term` explicitly marks a lens with `{type: 'lens', lens}`. There is no inferred type representation or scheme. |
+| Annotations | `src/frontend/laminar.cst` has declarations `name :: Type`, argument annotations, and function return annotations. `Type` supports names, tuples, functions, `~A`, and `A/B`, but no type application or explicit quantifiers. These are syntax objects, not solver types. |
 | Desugaring | The grammar already turns lists into `nil`/`cons`, operators into applications, and blocks into nested lets. Inference can operate on that AST without reconstructing surface syntax. |
 | Lowering | `src/decompose.ts:171` (`linearToExpr`) and `:419` (`lensToRvalue`) resolve names and generate references, swaps, cleanup blocks, and closures. Function annotations do not constrain lowering. Lens arguments must be last. Lens-valued function bodies lower to a pointer/cleanup pair. |
 | Driver | `test/fixtures.ts:101–144` parses and classifies declarations and snapshot examples. At `:280–345`, it lowers/evaluates definitions and both sides of examples. Declarations are printed but do not check implementations; the harness associates the pending declaration with the next named function without verifying the name. There is no central checked compiler entry point yet. |
@@ -143,10 +143,10 @@ Create a builtin/constructor signature registry independent of JavaScript `any` 
 
 Proposed modules:
 
-- `src/types.ts`: solver types, schemes, substitutions, instantiation/generalization, pretty-printing.
-- `src/infer.ts`: lexical IDs, pattern checking, AST rules, context states and restoration obligations.
-- `src/builtins.ts`: checked source signatures paired with runtime registrations where practical.
-- `src/check.ts`: checked entry point taking a file/definition plus an environment; it calls inference before decomposition and does not lower on errors.
+- `src/frontend/types.ts`: solver types, schemes, substitutions, instantiation/generalization, pretty-printing.
+- `src/frontend/infer.ts`: lexical IDs, pattern checking, AST rules, context states and restoration obligations.
+- `src/frontend/builtins.ts`: checked source signatures paired with runtime registrations where practical.
+- `src/frontend/check.ts`: checked entry point taking a file/definition plus an environment; it calls inference before decomposition and does not lower on errors.
 
 The result should retain the original AST and expose finalized types in a side table, plus schemes and resolved bindings. A branded checked handle can prevent accidental unchecked lowering at the driver boundary; the existing low-level lowering functions can remain useful to IR tests. Do not attach a single generalized scheme to every occurrence: occurrence types are instantiated monotypes.
 

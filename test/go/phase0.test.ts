@@ -2,8 +2,8 @@ import { describe, it, expect } from 'bun:test';
 import { spawnSync } from 'node:child_process';
 import { rm } from 'node:fs/promises';
 import { goTarget, targetConfig, targetKey, BackendDiagnostic } from '../../src/backend/target.ts';
-import { printGo, identifier } from '../../src/go/syntax.ts';
-import { buildAndRunGo, getVersion } from '../../src/go/build.ts';
+import { printGo, identifier } from '../../src/backends/go/syntax.ts';
+import { buildAndRunGo, getVersion } from '../../src/backends/go/build.ts';
 
 const goAvailable = spawnSync('go', ['version']).status === 0;
 

@@ -1,13 +1,13 @@
-import { verifyConcreteProgram } from '../src/verify-concrete.ts';
-import { emitC } from '../src/c/emit.ts';
+import { verifyConcreteProgram } from '../src/concrete-ir/verify-concrete.ts';
+import { emitC } from '../src/backends/c/emit.ts';
 import { expect, it } from 'bun:test';
 import { typedProgram } from './backend/typed-program.ts';
 import { legacyReference } from './backend/legacy-reference.ts';
 import { executeTypedProgram } from '../src/eval-typed.ts';
-import { specializeProgram } from '../src/specialize.ts';
-import { inferRepresentations } from '../src/infer-representations.ts';
-import { verifyRepresentations } from '../src/verify-representations.ts';
-import { lowerConcreteProgram } from '../src/lower-concrete.ts';
+import { specializeProgram } from '../src/specialize/specialize.ts';
+import { inferRepresentations } from '../src/representations/infer-representations.ts';
+import { verifyRepresentations } from '../src/representations/verify-representations.ts';
+import { lowerConcreteProgram } from '../src/concrete-ir/lower-concrete.ts';
 import { wasm32Emscripten } from '../src/backend/target.ts';
 
 import { callableStorageSamples } from './backend/callable-storage-samples.ts';

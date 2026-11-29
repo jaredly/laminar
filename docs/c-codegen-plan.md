@@ -56,14 +56,14 @@ semantics incidentally while implementing the backend.
 
 ## Original starting point (historical)
 
-- `src/types.ts` separates solver types, flow endpoints, and rank-1 schemes from parsed annotations.
-- `src/infer.ts` records occurrence types and binding objects, but storage, availability, and borrow state are mutable analysis data. The exported binding table is `ReadonlyMap<object, object>`, rather than a durable compiler interface.
+- `src/frontend/types.ts` separates solver types, flow endpoints, and rank-1 schemes from parsed annotations.
+- `src/frontend/infer.ts` records occurrence types and binding objects, but storage, availability, and borrow state are mutable analysis data. The exported binding table is `ReadonlyMap<object, object>`, rather than a durable compiler interface.
 - Instantiation does not return its quantified-variable substitution. Declared contracts can have a different set of type-variable IDs from the inferred definition body.
-- `src/captures.ts` identifies value captures and illegal outer lens uses. `src/decompose.ts` lowers captures, aliases, pointer tuples, and cleanup functions for the interpreter.
-- `src/check.ts` clones the checked AST before lowering and does not carry the occurrence type tables into that clone or generated IR.
+- `src/frontend/captures.ts` identifies value captures and illegal outer lens uses. `src/decompose.ts` lowers captures, aliases, pointer tuples, and cleanup functions for the interpreter.
+- `src/frontend/check.ts` clones the checked AST before lowering and does not carry the occurrence type tables into that clone or generated IR.
 - `src/expr.ts` is untyped interpreter IR. JavaScript values and the evaluator's pointer representation supply information a C backend cannot assume implicitly.
 - `src/value-passing/` contains another lowering/evaluation approach. It is useful prior work, but the active `Checker.lower` calls `src/decompose.ts`. Choose and document one backend contract; do not accidentally combine the semantics of both implementations.
-- `src/builtins.ts` contains a limited signature registry, and `test/fixtures.ts` supplies interpreter implementations. Source signatures, native implementations, and data ownership conventions are not yet one checked registry. (Resolved in phase 7 slice 3: `src/runtime-imports.ts`.)
+- `src/frontend/builtins.ts` contains a limited signature registry, and `test/fixtures.ts` supplies interpreter implementations. Source signatures, native implementations, and data ownership conventions are not yet one checked registry. (Resolved in phase 7 slice 3: `src/runtime-imports.ts`.)
 
 ## Architecture and recommended decisions
 
@@ -155,7 +155,7 @@ Work:
 
 **Goal:** make checking produce all semantic information needed downstream, without changing accepted programs.
 
-Likely files: `src/infer.ts`, `src/types.ts`, `src/check.ts`, `src/captures.ts`, and a new `src/elaborated.ts`.
+Likely files: `src/frontend/infer.ts`, `src/frontend/types.ts`, `src/frontend/check.ts`, `src/frontend/captures.ts`, and a new `src/frontend/elaborated.ts`.
 
 Work:
 
@@ -175,7 +175,7 @@ Work:
 
 **Goal:** establish a typed execution model before introducing C layouts.
 
-Likely additions: `src/typed-ir.ts`, `src/lower-typed.ts`, `src/verify-ir.ts`, and a small test interpreter or adapter.
+Likely additions: `src/typed-ir/typed-ir.ts`, `src/typed-ir/lower-typed.ts`, `src/typed-ir/verify-ir.ts`, and a small test interpreter or adapter.
 
 Work:
 
@@ -196,7 +196,7 @@ Implemented through the concrete-IR exit gate; see [the concrete IR contract](co
 
 **Goal:** produce concrete typed IR with no unresolved ABI choices.
 
-Likely additions: `src/representations.ts`, `src/layouts.ts`, `src/specialize.ts`.
+Likely additions: `src/representations/representations.ts`, `src/concrete-ir/layouts.ts`, `src/specialize/specialize.ts`.
 
 Work:
 
@@ -221,7 +221,7 @@ are tested locally; the pinned backend CI workflow is checked in.
 
 **Goal:** deliver an early end-to-end C backend and prove its portability by executing the same generated-language subset natively and as Wasm.
 
-Likely additions: `src/c/emit.ts`, `src/c/names.ts`, a compile driver, and `test/c/`.
+Likely additions: `src/backends/c/emit.ts`, `src/backends/c/names.ts`, a compile driver, and `test/c/`.
 
 Supported at this milestone: numbers, booleans, unit, tuples, ordinary control flow, direct calls, recursion, and homogeneous lens input/output layouts in both thin and tuple-of-pointers forms. Temporarily empty slots are allowed; a numeric slot consumed and then replenished with a number does not require reading empty storage. Heap-owning values and indirect calls can remain explicit backend errors until later phases.
 
@@ -1329,7 +1329,7 @@ such as `g` in `apply(fn (y) y, fn (z) 1, 3)` or an unused local `fn (y) y`, lef
 an unsolved type variable, so specialization rejected a checked program with
 `unsolved-specialization`. That conflicted with this plan's rule that
 specialization must not change which programs pass checking. Body variables still
-unsolved after instance substitution now default to unit (`src/specialize.ts`):
+unsolved after instance substitution now default to unit (`src/specialize/specialize.ts`):
 no value of such a type is ever produced, and choosing unit uniformly keeps every
 occurrence and dependent instance consistent. Explicit root type arguments must
 still be concrete. Four execution samples (`unconstrainedClosureSamples`) and

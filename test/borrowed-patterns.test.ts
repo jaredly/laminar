@@ -2,7 +2,7 @@ import { expect, it } from 'bun:test';
 import { typedProgram } from './backend/typed-program.ts';
 import { legacyReference } from './backend/legacy-reference.ts';
 import { executeTypedProgram } from '../src/eval-typed.ts';
-import { verifyTypedProgram } from '../src/verify-ir.ts';
+import { verifyTypedProgram } from '../src/typed-ir/verify-ir.ts';
 
 import { borrowedNominalSamples as samples } from './backend/nominal-pattern-samples.ts';
 for (const [name, source, expected] of samples)
@@ -13,8 +13,8 @@ for (const [name, source, expected] of samples)
         expect(legacyReference(source)).toEqual(expected);
     });
 
-import { TypeDiagnostic } from '../src/types.ts';
-import { specializeProgram } from '../src/specialize.ts';
+import { TypeDiagnostic } from '../src/frontend/types.ts';
+import { specializeProgram } from '../src/specialize/specialize.ts';
 import { wasm32Emscripten } from '../src/backend/target.ts';
 
 for (const [source, code] of [
@@ -84,8 +84,8 @@ for (const [name, source, expected] of samples)
 
 function reconstructed(p: ReturnType<typeof typedProgram>) {
     const visit = (
-        b: import('../src/typed-ir.ts').IRBlock,
-    ): Extract<import('../src/typed-ir.ts').Instruction, { op: 'aslens' }> | undefined => {
+        b: import('../src/typed-ir/typed-ir.ts').IRBlock,
+    ): Extract<import('../src/typed-ir/typed-ir.ts').Instruction, { op: 'aslens' }> | undefined => {
         for (const i of b.instructions) {
             if (i.op === 'aslens' && i.reconstruction) return i;
             if (i.op === 'scope') {
@@ -144,7 +144,7 @@ for (const mutation of ['contract', 'tag', 'fields', 'target', 'cleanup', 'permi
 it('rejects changing which matched field initializes the temporary', () => {
     const p = structuredClone(typedProgram(samples[0][1]));
     const temporary = reconstructed(p);
-    const corrupt = (b: import('../src/typed-ir.ts').IRBlock): boolean => {
+    const corrupt = (b: import('../src/typed-ir/typed-ir.ts').IRBlock): boolean => {
         for (const i of b.instructions) {
             if (i.op === 'tuple' && i.out.id === temporary.initial) {
                 i.items.reverse();
@@ -173,8 +173,8 @@ it('traps an unmatched borrowed pattern before running its body', () => {
 });
 
 import { borrowedPatternSamples } from './backend/borrowed-pattern-samples.ts';
-import { compileConcreteProgram } from '../src/lower-concrete.ts';
-import { verifyConcreteProgram } from '../src/verify-concrete.ts';
+import { compileConcreteProgram } from '../src/concrete-ir/lower-concrete.ts';
+import { verifyConcreteProgram } from '../src/concrete-ir/verify-concrete.ts';
 for (const sample of borrowedPatternSamples)
     it(`concrete borrowed pattern: ${sample.name}`, () => {
         const p = typedProgram(sample.source);
@@ -208,10 +208,10 @@ it('lowers borrowed string literal patterns through explicit reconstruction', ()
     expect(executeTypedProgram(p)).toBe('a');
 });
 
-import { Checker } from '../src/check.ts';
+import { Checker } from '../src/frontend/check.ts';
 import { readLines } from '../parser-generator/lexer.ts';
-import { grammar } from '../src/laminar-parser.ts';
-import type { Linear } from '../src/ast.ts';
+import { grammar } from '../src/frontend/laminar-parser.ts';
+import type { Linear } from '../src/frontend/ast.ts';
 import { verifyElaboration } from '../src/backend/verify-elaboration.ts';
 it('retains and independently checks selected reconstruction elaboration', () => {
     const parsed = grammar.parse<Linear>('Linear', readLines(samples[0][1]).nodes[0]);
@@ -295,7 +295,7 @@ it('independently rejects a lost permit on a selected reconstructed field', () =
     const source = samples.find(([name]) => name === 'branch over reconstructed field true')![1];
     const p = JSON.parse(JSON.stringify(typedProgram(source)));
     let changed = false;
-    const visit = (b: import('../src/typed-ir.ts').IRBlock): void => {
+    const visit = (b: import('../src/typed-ir/typed-ir.ts').IRBlock): void => {
         for (const i of b.instructions) {
             if (i.op === 'scope') visit(i.body);
             if (i.op === 'case') {
@@ -312,7 +312,7 @@ it('independently rejects a lost permit on a selected reconstructed field', () =
             }
         }
     };
-    p.units.forEach((u: import('../src/typed-ir.ts').IRUnit) => visit(u.entry));
+    p.units.forEach((u: import('../src/typed-ir/typed-ir.ts').IRUnit) => visit(u.entry));
     expect(changed).toBe(true);
     let steps = 0;
     expect(() => executeTypedProgram(p, { onStep: () => steps++ })).toThrow(

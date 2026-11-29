@@ -1,13 +1,13 @@
 import { expect, it } from 'bun:test';
 import { typedProgram } from './backend/typed-program.ts';
 import { backendCorpus } from './backend/corpus.ts';
-import { specializeProgram } from '../src/specialize.ts';
-import { lowerConcreteProgram, compileConcreteProgram } from '../src/lower-concrete.ts';
-import { verifyConcreteProgram } from '../src/verify-concrete.ts';
+import { specializeProgram } from '../src/specialize/specialize.ts';
+import { lowerConcreteProgram, compileConcreteProgram } from '../src/concrete-ir/lower-concrete.ts';
+import { verifyConcreteProgram } from '../src/concrete-ir/verify-concrete.ts';
 import { wasm32Emscripten, BackendDiagnostic } from '../src/backend/target.ts';
-import { inferRepresentations } from '../src/infer-representations.ts';
-import { ConcreteLayoutTable } from '../src/concrete-layouts.ts';
-import type { ConcreteProgram, ConcreteBlock, ConcreteInstruction } from '../src/concrete-ir.ts';
+import { inferRepresentations } from '../src/representations/infer-representations.ts';
+import { ConcreteLayoutTable } from '../src/concrete-ir/concrete-layouts.ts';
+import type { ConcreteProgram, ConcreteBlock, ConcreteInstruction } from '../src/concrete-ir/concrete-ir.ts';
 const target = wasm32Emscripten('test');
 function compile(text: string, specializeLenses?: readonly string[]) {
     const p = typedProgram(text);
@@ -256,7 +256,7 @@ it('gives returned closures typed wrappers and environment layouts', () => {
     expect(p.wrappers.filter((w) => w.kind === 'invoke')).toHaveLength(2);
     expect(p.code.some((c) => c.captures.length === 1)).toBe(true);
 });
-const listSchemas: import('../src/layout-definitions.ts').NominalLayoutDefinition[] = [
+const listSchemas: import('../src/concrete-ir/layout-definitions.ts').NominalLayoutDefinition[] = [
     {
         name: 'List',
         parameters: ['T'],
@@ -308,8 +308,8 @@ it('layout cache identities include normalized schema definitions', () => {
     const renamed = structuredClone(listSchemas);
     renamed[0]!.parameters = ['X'];
     const rename = (
-        t: import('../src/elaborated.ts').SemanticType,
-    ): import('../src/elaborated.ts').SemanticType =>
+        t: import('../src/frontend/elaborated.ts').SemanticType,
+    ): import('../src/frontend/elaborated.ts').SemanticType =>
         t.tag === 'variable'
             ? { ...t, id: 'X' }
             : t.tag === 'con'

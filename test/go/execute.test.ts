@@ -3,11 +3,11 @@ import { spawnSync } from 'node:child_process';
 import { rm } from 'node:fs/promises';
 import { goTarget } from '../../src/backend/target.ts';
 import { typedProgram } from '../backend/typed-program.ts';
-import { compileConcreteProgram } from '../../src/lower-concrete.ts';
+import { compileConcreteProgram } from '../../src/concrete-ir/lower-concrete.ts';
 import { executeTypedProgram } from '../../src/eval-typed.ts';
-import { emitGo } from '../../src/go/emit.ts';
-import { buildAndRunGo } from '../../src/go/build.ts';
-import { printGo } from '../../src/go/syntax.ts';
+import { emitGo } from '../../src/backends/go/emit.ts';
+import { buildAndRunGo } from '../../src/backends/go/build.ts';
+import { printGo } from '../../src/backends/go/syntax.ts';
 import { backendCorpus } from '../backend/corpus.ts';
 
 // Bun schedules concurrent tests in groups; cap expensive compiler jobs at four.

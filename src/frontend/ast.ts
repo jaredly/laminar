@@ -1,0 +1,476 @@
+// import { Patd } from '../expr1.ts';
+
+export type Id = { type: 'id'; text: string; loc: Loc };
+
+export type Pat = (
+    | Id
+    | { type: 'bool'; value: boolean; loc: Loc }
+    /** A `Char` literal; `value` is its one code point. */
+    | { type: 'char'; value: string; loc: Loc }
+    /**
+     * A number literal. `int` is the digits, with any sign, of one written without a point: it
+     * is an `Int` or a `Float` as its surroundings decide, and `value` is only approximate.
+     */
+    | { type: 'number'; value: number; int?: string; loc: Loc }
+    | { type: 'drop'; loc: Loc }
+    | { type: 'tuple'; items: Pat[]; loc: Loc }
+    | { type: 'constructor'; name: string; args: Pat[]; loc: Loc }
+    /**
+     * A record with at least these fields; field order is never significant. `rest` binds the
+     * others; without it an owned pattern drops them. `exact` is set by `normalizeBorrowed`,
+     * which rebuilds the record from the fields the pattern names.
+     */
+    | {
+          type: 'record';
+          fields: { name: string; pat: Pat; loc: Loc }[];
+          rest?: Pat;
+          exact?: boolean;
+          loc: Loc;
+      }
+    | { type: 'string'; text: string; loc: Loc }
+    // | { type: 'list'; items: Pat[]; tail?: Pat; loc: Loc }
+    | { type: 'lens'; inner: Pat; loc: Loc }
+    /**
+     * `...rest`, a whole match arm: any value no earlier arm takes, bound at a structural
+     * union without the cases those arms handle.
+     */
+    | { type: 'others'; inner: Pat; loc: Loc }
+) & {
+    /** Internal link from a selected owned pattern to its reconstruction target. */ reconstructionOwner?: Id;
+};
+
+export type Loc = number;
+
+export type Type =
+    | Id
+    /**
+     * `~A` is `A/A`; `=A` is `A/=A`. `replaceable: false` marks a lens whose whole value
+     * cannot be replaced (a constructor of borrowed fields); absent means replaceable.
+     */
+    | { type: 'lens'; left: Type; right?: Type; replaceable?: boolean; owned?: boolean }
+    | { type: 'constr'; name: Id; args?: Type[]; loc: Loc }
+    /** `mut T`, a parameter of a function type that its callee takes ownership of. */
+    | { type: 'mut'; value: Type; loc: Loc }
+    | { type: 'tuple'; items: Type[] }
+    /** `rest` names the row of other fields; `_` is an anonymous one. */
+    | { type: 'record'; fields: { name: string; type: Type; loc: Loc }[]; rest?: Id; loc: Loc }
+    /** `[A(T), B, ...rest]`: a structural union, closed without a `rest`. */
+    | { type: 'union'; cases: { name: string; args: Type[]; loc: Loc }[]; rest?: Id; loc: Loc }
+    /**
+     * `needs` absent means inferred; empty means the function needs nothing. `kind` absent
+     * means reusable; `once` is a closure with state, and `linear` one that must be called.
+     */
+    | { type: 'fn'; args: Type[]; needs?: NeedsItem[]; body: Type; kind?: FunctionKind };
+export type FunctionKind = 'once' | 'linear';
+/** One part of `={...}>`: a field, `...row`, or a record alias or row variable by name. */
+export type NeedsItem = TypeField | { include: Type; loc: Loc };
+export type Needs = NeedsItem[];
+
+export type TypeDecl =
+    | { type: 'type-alias'; name: Id; alias: Type; loc: Loc; args?: Id[]; linear?: boolean }
+    | { type: 'union'; name: Id; args?: Id[]; items: TypeConstr[]; loc: Loc; linear?: boolean };
+export type TypeConstr = { name: Id; loc: Loc; args?: Type[] };
+
+export type File = TopItem[];
+/** An item of a program. */
+export type FileItem = Linear | Decl | TypeDecl;
+/** Anything written at the top of a file. */
+export type TopItem = FileItem | TestItem | RejectsItem;
+/** `test "name" { body }`, which only a test run executes. */
+export type TestItem = { type: 'test'; name: string; body: Linear; loc: Loc };
+/**
+ * `rejects "code" { items }`: all but the last of the items must check, and the last must be
+ * refused with that code, and with `message` somewhere in what it says.
+ */
+export type RejectedItems = FileItem[];
+export type RejectsItem = {
+    type: 'rejects';
+    code: string;
+    message?: string;
+    items: RejectedItems;
+    loc: Loc;
+};
+export type Decl = { type: 'decl'; name: Id; ann: Type; loc: number };
+
+export type Lens =
+    | Id
+    | {
+          type: 'aslens';
+          pat: Pat;
+          value: Linear;
+          body: Linear;
+          loc: Loc;
+          reconstructionPattern?: Pat;
+      }
+    | {
+          type: 'let';
+          pat: Pat;
+          value: Term;
+          body: Lens;
+          loc: Loc;
+          borrowedOwner?: boolean;
+          mut?: boolean;
+      }
+    | { type: 'apply'; fn: Linear; args: Term[]; share?: boolean; loc: Loc }
+    /** Field `name` of the record focused by `target`. */
+    | { type: 'field'; target: Lens; name: string; loc: Loc }
+    /** Element `index` of the vector focused by `target`. */
+    | { type: 'index'; target: Lens; index: Term; loc: Loc }
+    | { type: 'tuple'; items: Lens[]; loc: Loc }
+    /**
+     * A constructor of lenses. Not a lens to a stored value: over a multi-constructor
+     * type it is not replaceable as a whole (see docs/done/scattered-constructor-lenses.md).
+     */
+    | { type: 'constructor'; name: string; args: Lens[]; loc: Loc }
+    | { type: 'case'; value: Term; cases: { pat: Pat; body: Lens; mut?: boolean }[]; loc: Loc };
+
+export type Term = Linear | { type: 'lens'; lens: Lens };
+
+export type LinearCase = { pat: Pat; body: Linear; mut?: boolean };
+/** The arms of a `catch`. */
+export type CatchArms = LinearCase[];
+export type LensCase = { pat: Pat; body: Lens; mut?: boolean };
+
+export type LinearOps =
+    | { type: 'index'; index: Term }
+    | { type: 'apply'; args: Term[] }
+    // `r.x` lexes as `r`, `.`, `x`; handleSuffixes pairs a dot with the name after it.
+    | { type: 'dot' }
+    | { type: 'name'; text: string };
+
+export type LensOp =
+    | { type: 'index'; index: Term }
+    | { type: 'dot' }
+    | { type: 'name'; text: string };
+
+export type Op = { type: 'op'; text: string; loc: Loc };
+/** `mut` (dual mode) makes the parameter exclusive and lensable; otherwise it is plain. */
+/**
+ * `shared` is set by the dual-mode desugar on a plain parameter, whose value is shared and
+ * immutable. A pure parameter is never shared.
+ */
+export type FnArg = {
+    pat: Pat;
+    typ?: Type;
+    mut?: boolean;
+    shared?: boolean;
+    /** `mut ~x`: the function receives the lens and its restore obligation. */
+    ownedLens?: boolean;
+};
+export type LinearInterp = { value: Linear; tail: string };
+
+export type Linear =
+    | Id
+    | Op
+    | { type: 'assign'; lens: Lens; value: Linear; loc: Loc }
+    /**
+     * A number literal. `int` is the digits, with any sign, of one written without a point: it
+     * is an `Int` or a `Float` as its surroundings decide, and `value` is only approximate.
+     */
+    | { type: 'number'; value: number; int?: string; loc: Loc }
+    | { type: 'bool'; value: boolean; loc: Loc }
+    /** A `Char` literal; `value` is its one code point. */
+    | { type: 'char'; value: string; loc: Loc }
+    | {
+          type: 'string';
+          head: string;
+          interp: { value: Linear; tail: string }[];
+          loc: Loc;
+      }
+    // unlens???
+    /** `borrowedOwner`: generated by `normalizeBorrowed` to name the lens a match borrows. */
+    | {
+          type: 'let';
+          pat: Pat;
+          value: Term;
+          body: Linear;
+          loc: Loc;
+          borrowedOwner?: boolean;
+          mut?: boolean;
+      }
+    | {
+          type: 'fn';
+          name?: string | null;
+          args: FnArg[];
+          ann?: Type | null;
+          body: Term;
+          loc: Loc;
+      }
+    | { type: 'index'; target: Linear; index: Term; loc: Loc }
+    /** Move field `name` out of a variable's record: `r.x`, `r.a.b`. */
+    | { type: 'field'; target: Linear; name: string; loc: Loc }
+    /** `detached`: the call runs as its own task and its result is not waited for (`spawn`). */
+    | {
+          type: 'apply';
+          fn: Linear;
+          args: Term[];
+          isLens?: boolean;
+          share?: boolean;
+          detached?: boolean;
+          loc: Loc;
+      }
+    | { type: 'tuple'; items: Linear[]; loc: Loc }
+    | { type: 'vector'; items: Linear[]; loc: Loc }
+    | { type: 'record'; fields: { name: string; value: Linear; loc: Loc }[]; loc: Loc }
+    /** `#name`: the entry `name` of what the enclosing function needs. */
+    | { type: 'need'; name: string; loc: Loc }
+    /** `inject name = value`: `body` runs with that entry added or replaced. */
+    | { type: 'inject'; name: string; value: Linear; body: Linear; loc: Loc }
+    /** A record built from spreads and field operations, applied left to right. */
+    | { type: 'update'; items: RecordItem[]; loc: Loc }
+    /**
+     * `rebuilds` is set by `normalizeBorrowed`, which puts a borrowed match's value back
+     * together: the pattern whose constructor this one restores.
+     */
+    | { type: 'constructor'; name: string; args: Linear[]; rebuilds?: Pat; loc: Loc }
+    | { type: 'case'; value: Term; cases: { pat: Pat; body: Linear; mut?: boolean }[]; loc: Loc }
+    /** `throw e`: leaves with the structural union `e`, caught by a `try` or by a caller. */
+    | { type: 'throw'; value: Linear; loc: Loc }
+    /** `try body catch {...}`: the arms match what `body` throws. The rest is thrown on. */
+    | { type: 'try'; body: Linear; cases: LinearCase[]; loc: Loc };
+
+export type RecordOp = 'extend' | 'update' | 'remove' | 'replace';
+export type RecordItem =
+    | { kind: 'spread'; value: Linear; loc: Loc }
+    /** `remove` is the only operation without a value. */
+    | { kind: 'field'; op: RecordOp; name: string; value?: Linear; loc: Loc };
+export const itemValues = (items: readonly RecordItem[]): Linear[] =>
+    items.flatMap((i) => (i.value ? [i.value] : []));
+
+export const names = (pat: Pat): string[] => {
+    switch (pat.type) {
+        case 'id':
+            return [pat.text];
+        case 'number':
+        case 'drop':
+        case 'char':
+        case 'bool':
+        case 'string':
+            return [];
+        // case 'list':
+        //     return pat.items.flatMap(names).concat(pat.tail ? names(pat.tail) : []);
+        case 'tuple':
+            return pat.items.flatMap(names);
+        case 'constructor':
+            return pat.args.flatMap(names);
+        case 'record':
+            return pat.fields.flatMap((f) => names(f.pat)).concat(pat.rest ? names(pat.rest) : []);
+        case 'lens':
+        case 'others':
+            return names(pat.inner);
+    }
+};
+
+export const free = (expr: Term | Lens): string[] => {
+    switch (expr.type) {
+        case 'aslens': {
+            const one = free(expr.value);
+            const bound = names(expr.pat);
+            const two = free(expr.body);
+            return one.concat(two.filter((t) => !one.includes(t) && !bound.includes(t)));
+        }
+        case 'string': {
+            let res: string[] = [];
+            expr.interp.forEach((item) => {
+                free(item.value).forEach((name) => {
+                    if (!res.includes(name)) res.push(name);
+                });
+            });
+            return res;
+        }
+        case 'id':
+        case 'op':
+            return [expr.text];
+        case 'char':
+        case 'bool':
+        case 'number':
+            return [];
+        case 'let': {
+            const one = free(expr.value);
+            const bound = names(expr.pat);
+            const two = free(expr.body);
+            return one.concat(two.filter((t) => !one.includes(t) && !bound.includes(t)));
+        }
+        case 'case': {
+            const res = free(expr.value);
+            expr.cases.forEach((kase) => {
+                const bound = names(kase.pat);
+                free(kase.body)
+                    .filter((t) => !bound.includes(t))
+                    .forEach((name) => {
+                        if (!res.includes(name)) res.push(name);
+                    });
+            });
+            return res;
+        }
+        // case "additive_product":
+        //     throw new Error("not uet");
+        case 'vector':
+        case 'tuple':
+            return expr.items.flatMap(free);
+        // case "ifs":
+        //     throw new Error("nop");
+        case 'fn': {
+            const bound = expr.args.flatMap((arg) => names(arg.pat));
+            return free(expr.body).filter((t) => !bound.includes(t));
+        }
+        case 'apply': {
+            return free(expr.fn).concat(expr.args.flatMap(free));
+        }
+        case 'index':
+            return free(expr.target).concat(free(expr.index));
+        case 'field':
+            return free(expr.target);
+        case 'lens':
+            return free(expr.lens);
+        case 'constructor': {
+            return expr.args.flatMap(free);
+        }
+        case 'record':
+            return expr.fields.flatMap((f) => free(f.value));
+        case 'update':
+            return itemValues(expr.items).flatMap(free);
+        case 'need':
+            return [];
+        case 'inject':
+            return free(expr.value).concat(free(expr.body));
+        case 'throw':
+            return free(expr.value);
+        case 'try':
+            return free(expr.body).concat(
+                expr.cases.flatMap((c) => {
+                    const bound = names(c.pat);
+                    return free(c.body).filter((t) => !bound.includes(t));
+                }),
+            );
+        case 'assign': {
+            return free(expr.value).concat(free(expr.lens));
+        }
+    }
+};
+
+export const getFree = (
+    bound: Set<string>,
+    expr: Term | Lens,
+    ref: Set<string>,
+    deref: Set<string>,
+) => {
+    switch (expr.type) {
+        case 'aslens': {
+            getFree(bound, expr.value, ref, deref);
+            const lbound = names(expr.pat);
+            getFree(bound.union(new Set(lbound)), expr.body, ref, deref);
+            return;
+        }
+        case 'string': {
+            expr.interp.forEach((item) => {
+                getFree(bound, item.value, ref, deref);
+            });
+            return;
+        }
+        case 'id':
+        case 'op':
+            if (!bound.has(expr.text)) ref.add(expr.text);
+            return;
+        case 'char':
+        case 'bool':
+        case 'number':
+            return;
+        case 'let': {
+            getFree(bound, expr.value, ref, deref);
+            const lbound = names(expr.pat);
+            getFree(bound.union(new Set(lbound)), expr.body, ref, deref);
+            return;
+        }
+        case 'case': {
+            getFree(bound, expr.value, ref, deref);
+            expr.cases.forEach((kase) => {
+                const lbound = names(kase.pat);
+                getFree(bound.union(new Set(lbound)), kase.body, ref, deref);
+            });
+            return;
+        }
+        // case "additive_product":
+        //     throw new Error("not uet");
+        case 'vector':
+        case 'tuple':
+            expr.items.forEach((item) => getFree(bound, item, ref, deref));
+            return;
+        case 'index':
+            getFree(bound, expr.target, ref, deref);
+            getFree(bound, expr.index, ref, deref);
+            return;
+        case 'field':
+            getFree(bound, expr.target, ref, deref);
+            return;
+        // case "ifs":
+        //     throw new Error("nop");
+        case 'fn': {
+            const lbound = expr.args.flatMap((arg) => names(arg.pat));
+            getFree(bound.union(new Set(lbound)), expr.body, ref, deref);
+            return;
+        }
+        case 'apply': {
+            getFree(bound, expr.fn, ref, deref);
+            expr.args.forEach((item) => getFree(bound, item, ref, deref));
+            return;
+        }
+        case 'lens': {
+            const ign = new Set<string>();
+            getFree(bound, expr.lens, deref, ign);
+            if (ign.size) {
+                // console.log(deref, ign);
+                console.warn('lens has derefs?');
+            }
+            return;
+        }
+        case 'constructor': {
+            expr.args.forEach((item) => getFree(bound, item, ref, deref));
+            return;
+        }
+        case 'record':
+            expr.fields.forEach((f) => getFree(bound, f.value, ref, deref));
+            return;
+        case 'update':
+            itemValues(expr.items).forEach((v) => getFree(bound, v, ref, deref));
+            return;
+        case 'need':
+            return;
+        case 'throw':
+            getFree(bound, expr.value, ref, deref);
+            return;
+        case 'try':
+            getFree(bound, expr.body, ref, deref);
+            expr.cases.forEach((c) =>
+                getFree(bound.union(new Set(names(c.pat))), c.body, ref, deref),
+            );
+            return;
+        case 'inject':
+            getFree(bound, expr.value, ref, deref);
+            getFree(bound, expr.body, ref, deref);
+            return;
+        case 'assign': {
+            getFree(bound, expr.value, ref, deref);
+            getFree(bound, expr.lens, deref, new Set());
+            return;
+        }
+    }
+};
+
+export type TypeEntry = { name: string; type: Type; loc: Loc };
+export type PatEntry = { name: string; pat: Pat; loc: Loc };
+/** A part of a union type while parsing: a case, or the `...rest` that ends it. */
+export type UnionPart = { name: string; args: Type[]; loc: Loc } | { rest: Id; loc: Loc };
+/** A part of a record type or pattern while parsing: a field, or the `...rest` that ends it. */
+export type TypeField = TypeEntry | { rest: Id; loc: Loc };
+export type PatField = PatEntry | { rest: Pat; loc: Loc };
+export type RecordExtend = { kind: 'field'; op: 'extend'; name: string; value: Linear; loc: Loc };
+export type RecordField = RecordExtend;
+export type SoleRecordItem = RecordItem;
+
+/** A token of `if c then a else b`: the keywords, operators and operands in source order. */
+export type IfPart =
+    | { kind: 'then' | 'else' | 'not' | 'if' | 'throw' }
+    | { kind: 'op'; op: Op }
+    /** `braced` is written as a `{...}`, which an `if` without `then` takes as a block. */
+    | { kind: 'value'; value: Linear; braced?: boolean };

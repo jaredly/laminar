@@ -1,19 +1,19 @@
 import { readLines } from '../parser-generator/lexer.ts';
-import { grammar } from '../src/laminar-parser.ts';
-import type { Linear } from '../src/ast.ts';
-import { Checker } from '../src/check.ts';
+import { grammar } from '../src/frontend/laminar-parser.ts';
+import type { Linear } from '../src/frontend/ast.ts';
+import { Checker } from '../src/frontend/check.ts';
 import { verifyElaboration } from '../src/backend/verify-elaboration.ts';
 import { expect, it } from 'bun:test';
 import { typedProgram } from './backend/typed-program.ts';
 import { legacyReference } from './backend/legacy-reference.ts';
 import { executeTypedProgram } from '../src/eval-typed.ts';
-import { verifyTypedProgram } from '../src/verify-ir.ts';
-import { TypeDiagnostic } from '../src/types.ts';
+import { verifyTypedProgram } from '../src/typed-ir/verify-ir.ts';
+import { TypeDiagnostic } from '../src/frontend/types.ts';
 import { BackendDiagnostic, wasm32Emscripten } from '../src/backend/target.ts';
-import { compileConcreteProgram } from '../src/lower-concrete.ts';
+import { compileConcreteProgram } from '../src/concrete-ir/lower-concrete.ts';
 
 import { lensBranchSamples as samples } from './backend/lens-branch-samples.ts';
-import { verifyConcreteProgram } from '../src/verify-concrete.ts';
+import { verifyConcreteProgram } from '../src/concrete-ir/verify-concrete.ts';
 const first = 'fn first(~(x, y)) ~x\n';
 for (const sample of samples)
     it(`lens branch: ${sample.name}`, () => {
@@ -83,8 +83,8 @@ it('defers selected branch closure disposal until restoration', () => {
 
 function lensCase(p: ReturnType<typeof typedProgram>) {
     const visit = (
-        b: import('../src/typed-ir.ts').IRBlock,
-    ): import('../src/typed-ir.ts').Instruction | undefined => {
+        b: import('../src/typed-ir/typed-ir.ts').IRBlock,
+    ): import('../src/typed-ir/typed-ir.ts').Instruction | undefined => {
         for (const i of b.instructions) {
             if (i.op === 'case' && i.out.type.tag === 'flow') return i;
             if (i.op === 'scope') {
@@ -161,9 +161,9 @@ it('independently rejects missing or corrupted selected-branch adapters', () => 
     ]);
     const find = (c: typeof original) => {
         const visit = (
-            b: import('../src/concrete-ir.ts').ConcreteBlock,
+            b: import('../src/concrete-ir/concrete-ir.ts').ConcreteBlock,
         ):
-            | Extract<import('../src/concrete-ir.ts').ConcreteInstruction, { op: 'case' }>
+            | Extract<import('../src/concrete-ir/concrete-ir.ts').ConcreteInstruction, { op: 'case' }>
             | undefined => {
             for (const i of b.instructions) {
                 if (i.op === 'case' && i.lensJoin) return i;
@@ -213,7 +213,7 @@ it('rejects lost normalization at the concrete boundary', () => {
             ]),
         ),
     );
-    const visit = (b: import('../src/concrete-ir.ts').ConcreteBlock): boolean => {
+    const visit = (b: import('../src/concrete-ir/concrete-ir.ts').ConcreteBlock): boolean => {
         for (const i of b.instructions) {
             if (i.op === 'case' && i.lensJoin) {
                 i.cases[1]!.setup = [];
@@ -224,7 +224,7 @@ it('rejects lost normalization at the concrete boundary', () => {
         return false;
     };
     expect(
-        c.code.some((code: import('../src/concrete-ir.ts').ConcreteCode) => visit(code.body)),
+        c.code.some((code: import('../src/concrete-ir/concrete-ir.ts').ConcreteCode) => visit(code.body)),
     ).toBe(true);
     expect(() => verifyConcreteProgram(c)).toThrow('Case setup normalization changed');
 });

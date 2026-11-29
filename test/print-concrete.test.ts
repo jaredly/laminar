@@ -1,10 +1,10 @@
 import { expect, it } from 'bun:test';
 import { stringify } from '../parser-generator/lexer.ts';
-import { lconcrete, printConcreteProgram } from '../src/print-concrete.ts';
-import { compileConcreteProgram } from '../src/lower-concrete.ts';
+import { lconcrete, printConcreteProgram } from '../src/concrete-ir/print-concrete.ts';
+import { compileConcreteProgram } from '../src/concrete-ir/lower-concrete.ts';
 import { wasm32Emscripten } from '../src/backend/target.ts';
 import { typedProgram } from './backend/typed-program.ts';
-import type { ConcreteBlock, ConcreteInstruction } from '../src/concrete-ir.ts';
+import type { ConcreteBlock, ConcreteInstruction } from '../src/concrete-ir/concrete-ir.ts';
 const compile = (text: string) => {
     const p = typedProgram(text);
     return compileConcreteProgram(p, wasm32Emscripten('test'), [

@@ -1,6 +1,6 @@
-import { concreteBlocks } from '../concrete-ir.ts';
-import type { ConcreteBlock, ConcreteCode, ConcreteProgram } from '../concrete-ir.ts';
-import type { SlotRef } from '../typed-ir.ts';
+import { concreteBlocks } from '../concrete-ir/concrete-ir.ts';
+import type { ConcreteBlock, ConcreteCode, ConcreteProgram } from '../concrete-ir/concrete-ir.ts';
+import type { SlotRef } from '../typed-ir/typed-ir.ts';
 import { patternSlots, sourceBinding, type NameAllocator } from './names.ts';
 
 type Instruction = ConcreteBlock['instructions'][number];

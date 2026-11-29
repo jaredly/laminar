@@ -5,7 +5,7 @@ So "eval expr" takes a Gamma and an Expr and returns a Value and a Gamma
 */
 
 import { free } from './flowparse.ts';
-import { Term, Pat, Type } from './ast.ts';
+import { Term, Pat, Type } from './frontend/ast.ts';
 
 export class EvalError extends Error {
     value: Term | Pat | Type | Value;

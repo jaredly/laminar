@@ -1,8 +1,8 @@
 import { isScalarStorage, type ScalarStorage } from '../scalars.ts';
 import { createHash } from 'node:crypto';
-import type { ConcreteProgram } from '../concrete-ir.ts';
+import type { ConcreteProgram } from '../concrete-ir/concrete-ir.ts';
 import type { NameAllocator } from './names.ts';
-import { presentationName } from '../layout-definitions.ts';
+import { presentationName } from '../concrete-ir/layout-definitions.ts';
 
 export const fingerprint = (key: string) =>
     createHash('sha256').update(key).digest('hex').slice(0, 10);

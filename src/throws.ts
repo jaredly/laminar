@@ -4,7 +4,7 @@
  * body collects what is thrown in it. Cases that are known are added at once. A row that is
  * not known yet waits until the body is done.
  */
-import { NO_THROWS, TypeDiagnostic, record, type Solver, type Ty } from './types.ts';
+import { NO_THROWS, TypeDiagnostic, record, type Solver, type Ty } from './frontend/types.ts';
 
 export type Sink = {
     /** Everything thrown here: a union's row. */

@@ -282,7 +282,7 @@ Two consequences:
 ### How the checker converts
 
 Inference unifies, so it has no subtyping. It already handles a similar case for dependencies
-(`widen` in `src/infer.ts`). Do the same here: when a function value whose type is already known
+(`widen` in `src/frontend/infer.ts`). Do the same here: when a function value whose type is already known
 is used as a value, replace each position that may convert with an open mode that **defaults back
 to what it was**.
 
@@ -405,7 +405,7 @@ Each phase leaves the targeted tests passing.
   a lambda.
 - **Found and fixed afterwards:** in dual mode, calling a plain binding used it up, so a second
   call or any later use failed. A call now reads it, like any other use
-  ([`desugar-plain.ts`](../src/desugar-plain.ts)). This predated the plan.
+  ([`desugar-plain.ts`](../src/frontend/desugar-plain.ts)). This predated the plan.
 
 ## Not in this plan
 

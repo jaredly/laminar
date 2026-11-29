@@ -1,5 +1,5 @@
 import { expect, it } from 'bun:test';
-import { similarName } from '../src/similar-name.ts';
+import { similarName } from '../src/frontend/similar-name.ts';
 
 it('finds a name one edit away', () => {
     expect(similarName('Soem', ['None', 'Some'])).toBe('Some');

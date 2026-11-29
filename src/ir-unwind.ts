@@ -14,9 +14,9 @@ import type {
     SlotRef,
     UnwindStep,
     ValueId,
-} from './typed-ir.ts';
-import { nestedBlocks, subpatterns } from './typed-ir.ts';
-import type { SemanticFlow } from './elaborated.ts';
+} from './typed-ir/typed-ir.ts';
+import { nestedBlocks, subpatterns } from './typed-ir/typed-ir.ts';
+import type { SemanticFlow } from './frontend/elaborated.ts';
 
 /** Whether control never gets past `i`. */
 export function diverges(i: Instruction): boolean {

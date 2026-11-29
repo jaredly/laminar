@@ -1,11 +1,11 @@
 import { describe, it, expect } from 'bun:test';
 import { spawnSync } from 'node:child_process';
 import { typedProgram } from '../backend/typed-program.ts';
-import { compileConcreteProgram } from '../../src/lower-concrete.ts';
+import { compileConcreteProgram } from '../../src/concrete-ir/lower-concrete.ts';
 import { executeTypedProgram } from '../../src/eval-typed.ts';
-import { emitZig } from '../../src/zig/emit.ts';
-import { buildAndRunZig } from '../../src/zig/build.ts';
-import { zigTarget } from '../../src/zig/target.ts';
+import { emitZig } from '../../src/backends/zig/emit.ts';
+import { buildAndRunZig } from '../../src/backends/zig/build.ts';
+import { zigTarget } from '../../src/backends/zig/target.ts';
 import { backendCorpus } from '../backend/corpus.ts';
 
 // Cap concurrent compiler jobs, as the C and Go suites do.

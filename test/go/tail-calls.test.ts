@@ -1,8 +1,8 @@
 import { expect, it } from 'bun:test';
 import { compileSource } from '../../src/compiler.ts';
 import { goTarget } from '../../src/backend/target.ts';
-import type { GoFunction } from '../../src/go/syntax.ts';
-import { loopSelfTailCalls } from '../../src/go/tail-calls.ts';
+import type { GoFunction } from '../../src/backends/go/syntax.ts';
+import { loopSelfTailCalls } from '../../src/backends/go/tail-calls.ts';
 import { expectRun } from '../backend/backends.ts';
 const dual = (source: string) => `// laminar: dual\n${source}`;
 const emit = (source: string) =>

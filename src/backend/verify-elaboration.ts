@@ -1,4 +1,4 @@
-import type { Elaboration, PlaceState, SemanticFlow, SemanticType, Step } from '../elaborated.ts';
+import type { Elaboration, PlaceState, SemanticFlow, SemanticType, Step } from '../frontend/elaborated.ts';
 import { BackendDiagnostic } from './target.ts';
 
 /** Validate retained metadata without depending on solver objects or JavaScript identity. */

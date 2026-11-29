@@ -1,10 +1,10 @@
 import { expect, it } from 'bun:test';
 import { compileSource } from '../../src/compiler.ts';
 import { goTarget } from '../../src/backend/target.ts';
-import { buildAndRunGo } from '../../src/go/build.ts';
-import { printGo, type Statement } from '../../src/go/syntax.ts';
-import { lowerWritebacks, type PendingJoin } from '../../src/go/writeback.ts';
-import { expression, type Data } from '../../src/go/storage.ts';
+import { buildAndRunGo } from '../../src/backends/go/build.ts';
+import { printGo, type Statement } from '../../src/backends/go/syntax.ts';
+import { lowerWritebacks, type PendingJoin } from '../../src/backends/go/writeback.ts';
+import { expression, type Data } from '../../src/backends/go/storage.ts';
 const emit = (source: string) => compileSource(source, { target: goTarget('test') }).code;
 const execute = process.env.LAMINAR_EXEC ? it : it.skip;
 const update =

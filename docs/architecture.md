@@ -1,0 +1,22 @@
+# Compiler architecture
+
+The public command-line entry point is `cli/laminar.ts`; `src/compiler.ts` exposes checking and compilation and re-exports toolchain building from `src/build.ts`. `src/frontend.ts` provides a browser-safe checking entry point, and `src/node-host.ts` supplies Node-specific services for the reference evaluator.
+
+The main path through the compiler is:
+
+1. `src/frontend/`: syntax tree, generated Laminar parser, checking, inference and elaboration. The parser uses the grammar runtime in `src/grammar-lexer.ts`.
+2. `src/typed-ir/`: lowering to typed IR and verification of its invariants. `src/eval-typed.ts` is the reference evaluator.
+3. `src/specialize/`: specialization of the program and its lens and callable behavior.
+4. `src/representations/`: representation inference and its verifier.
+5. `src/concrete-ir/`: concrete layouts, lowering, verification and printing.
+6. `src/backend/`: target descriptions and shared backend machinery; `src/backends/c/`, `go/` and `zig/` contain target-specific code.
+
+`docs/typed-ir.md`, `docs/representations.md`, `docs/concrete-ir.md`, and `docs/backend-contract.md` describe the phase contracts. Some older experiments and evaluators remain at the root of `src/`; they are useful for comparison but are not the compiler pipeline above.
+
+## Parser generation
+
+The Laminar grammar is `src/frontend/laminar.cst`; regenerate its checked-in parser with `bun run laminar-parser`. `bun run self` regenerates the parser generator's self parser in `src/`, and `bun run irp` regenerates the legacy IR parser. `parser-generator/` contains an earlier variant of the generator; its grammar and runtime differ from the variant used by Laminar, so changes to either need their respective tests.
+
+## Tests
+
+Run `bun test` for the default suite and `bunx tsc --noEmit` for type checking. Shared backend sample programs and the reference/native/Go harness are in `test/backend/`; target-specific tests live in `test/c/`, `test/go/`, and `test/zig/`. The default corpus uses the reference evaluator. `LAMINAR_EXEC=1 bun test test/corpus.test.ts` also exercises available native C and Go toolchains. `LAMINAR_BACKENDS` can select individual corpus backends; CI treats missing selected toolchains as failures.

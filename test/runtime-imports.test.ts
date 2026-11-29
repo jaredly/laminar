@@ -1,10 +1,10 @@
 import { expect, it } from 'bun:test';
 import { typedProgram } from './backend/typed-program.ts';
-import { compileConcreteProgram } from '../src/lower-concrete.ts';
+import { compileConcreteProgram } from '../src/concrete-ir/lower-concrete.ts';
 import { goTarget, wasm32Emscripten } from '../src/backend/target.ts';
-import { emitC } from '../src/c/emit.ts';
-import { emitGo } from '../src/go/emit.ts';
-import { builtinTypes } from '../src/builtins.ts';
+import { emitC } from '../src/backends/c/emit.ts';
+import { emitGo } from '../src/backends/go/emit.ts';
+import { builtinTypes } from '../src/frontend/builtins.ts';
 import {
     checkConventions,
     checkReads,
@@ -13,7 +13,7 @@ import {
     type RuntimeImport,
 } from '../src/runtime-imports.ts';
 import { referenceRun } from './backend/reference-run.ts';
-import { Solver, fn, plain, reads, con } from '../src/types.ts';
+import { Solver, fn, plain, reads, con } from '../src/frontend/types.ts';
 
 const compile = (source: string, target = wasm32Emscripten('test')) => {
     const p = typedProgram(source);

@@ -1,4 +1,4 @@
-import { Loc } from '../ast.ts';
+import { Loc } from '../frontend/ast.ts';
 
 // pat w/ debruijn
 

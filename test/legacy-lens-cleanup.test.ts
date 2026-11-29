@@ -28,10 +28,10 @@ for (const c of cases)
 
 it('preserves cleanup order through unchecked decomposition', async () => {
     const { readLines } = await import('../parser-generator/lexer.ts');
-    const { grammar } = await import('../src/laminar-parser.ts');
+    const { grammar } = await import('../src/frontend/laminar-parser.ts');
     const { linearToExpr } = await import('../src/decompose.ts');
     const { evalExpr } = await import('../src/eval.ts');
-    const parsed = grammar.parse<import('../src/ast.ts').Linear>(
+    const parsed = grammar.parse<import('../src/frontend/ast.ts').Linear>(
         'Linear',
         readLines(cases[0]!.source).nodes[0]!,
     );

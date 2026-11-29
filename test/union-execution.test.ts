@@ -9,11 +9,11 @@ import { join } from 'node:path';
 import { compileLibrary } from '../src/compiler.ts';
 import { backendAvailable, expectRun, selectedBackends } from './backend/backends.ts';
 import { unionSamples } from './backend/union-samples.ts';
-import { compileConcreteProgram } from '../src/lower-concrete.ts';
+import { compileConcreteProgram } from '../src/concrete-ir/lower-concrete.ts';
 import { typedProgram } from './backend/typed-program.ts';
 import { wasm32Emscripten } from '../src/backend/target.ts';
-import { deriveNominalLayoutDefinitions } from '../src/layout-definitions.ts';
-import { verifyTypedProgram } from '../src/verify-ir.ts';
+import { deriveNominalLayoutDefinitions } from '../src/concrete-ir/layout-definitions.ts';
+import { verifyTypedProgram } from '../src/typed-ir/verify-ir.ts';
 
 describe('structural unions: layouts', () => {
     const compile = (source: string) => {

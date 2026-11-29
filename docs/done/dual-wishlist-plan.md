@@ -8,7 +8,7 @@ work. Each stage is independently shippable and ends with the example simplified
 - `dup(~p)` on a plain binding used to be allowed as a special case, but only a `mut` binding can
   be borrowed with `~`. The wishlist's gap is that there was no way to write the copy of a plain
   value as a value: `dup(p)` was rejected (`mode-mismatch`) because a bare `p` is a shared read.
-- `<`, `>`, `!=`, `%` and `!` already parse and have precedence (`src/laminar-helpers.ts`), but no
+- `<`, `>`, `!=`, `%` and `!` already parse and have precedence (`src/frontend/laminar-helpers.ts`), but no
   runtime import exists, so they fail with `unbound-name`.
 - `-1` is a syntax error (`0 - 1` works). `type Option<a> = ...` is a syntax error too, so
   generic unions need their real syntax checked before promising an `Option` example.
@@ -30,12 +30,12 @@ on a plain `p` are `plain-lens` errors that point to `dup(p)`.
     copy it, which is never what is meant. The message points to `dup(~m)`.
   - Scalars: `dup(1)` is a copy of a scalar, which the backends already make for free.
 
-Both rewrites happen in `src/desugar-plain.ts`, which already knows binding kinds, so inference and
+Both rewrites happen in `src/frontend/desugar-plain.ts`, which already knows binding kinds, so inference and
 the backends do not change. The `shared-into-mut` message gains "use `dup(x)`".
 
 ## Stages
 
-1. **`dup(value)`** (wishlist 1). **Done.** `dupValue` in `src/desugar-plain.ts`; `tic-tac-toe.lm` no longer has `claim`. The rewrite and the `dup-of-owned` error above. Tests in
+1. **`dup(value)`** (wishlist 1). **Done.** `dupValue` in `src/frontend/desugar-plain.ts`; `tic-tac-toe.lm` no longer has `claim`. The rewrite and the `dup-of-owned` error above. Tests in
    `test/ownership.test.ts`: plain binding, plain expression, mut binding error, `board[i] :=
    dup(player)`. Docs: `mut-and-linear.md`. Then `tic-tac-toe.lm` drops `claim`.
 2. **Numeric operators** (wishlist 2 and 4). **Done.** `<`, `>`, `!=` and `%` are runtime imports
@@ -55,8 +55,8 @@ the backends do not change. The `shared-into-mut` message gains "use `dup(x)`".
    looser than `&&`, which binds looser than the comparisons. `not` negates up to the next `&&` or
    `||` and may follow them (`a && not b`). `-1` and `-x` are unary minus: a literal negates in
    place, anything else is `-1 * x`, so `-0` stays right. `if`, `then` and `else` are reserved.
-   The tokens are parsed flat (`IfPart` in `src/laminar.cst`, `infixOf` and `ifExpr` in
-   `src/laminar-helpers.ts`). `tic-tac-toe.lm` uses `if` and `5 - player`.
+   The tokens are parsed flat (`IfPart` in `src/frontend/laminar.cst`, `infixOf` and `ifExpr` in
+   `src/frontend/laminar-helpers.ts`). `tic-tac-toe.lm` uses `if` and `5 - player`.
 4. **Reads from a shared vector** (wishlist 3). **Done**, and smaller than planned: no `get`
    native and no new import convention. A field read of a plain binding was already a `share` read
    of a borrowed place (`dup(~p.f)`, internal only), so `desugar-plain` now treats a value-position
@@ -71,10 +71,10 @@ the backends do not change. The `shared-into-mut` message gains "use `dup(x)`".
    any `a`, in both modes. Structural equality: numbers compare as IEEE doubles (so `NaN` is
    unequal to itself, also inside a tuple), strings by bytes, and tuples, records, unions and
    vectors recursively (union tags first). The reference evaluator has `equal`; C and Go generate
-   one function per layout (`equalValues` in `src/c/lower.ts` and `src/go/lower.ts`); scalars
+   one function per layout (`equalValues` in `src/backends/c/lower.ts` and `src/backends/go/lower.ts`); scalars
    (`Number`, `Bool`) keep the infix operator. Because the native convention consumes its operands,
    the C wrapper drops both after comparing, so shared reads balance their reference counts.
-   `checkComparable` (`src/check.ts`) rejects a function type with `not-comparable`; comparing a
+   `checkComparable` (`src/frontend/check.ts`) rejects a function type with `not-comparable`; comparing a
    linear value is `dup-linear` in dual mode. Not covered: a function type reaching `==` through a
    generic function or through a named type's fields is only caught by the backends
    (`unsupported`), not the checker. `tic-tac-toe.lm` now holds `"."`, `"X"` and `"O"` in the

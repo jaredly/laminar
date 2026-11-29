@@ -35,8 +35,8 @@ The source language and the checker do not change.
 ## Scope: every borrowed pattern
 
 `aslens` has two producers. User-written `lens pat <- value; body`
-(`src/laminar.cst`) is the real feature: an arbitrary put-back body, which `aslens`
-fits. The other is `src/normalize-borrowed.ts`, which expands every borrowed pattern
+(`src/frontend/laminar.cst`) is the real feature: an arbitrary put-back body, which `aslens`
+fits. The other is `src/frontend/normalize-borrowed.ts`, which expands every borrowed pattern
 the same way, through three entry points:
 
 - `match ~x { ... }` (a `case` over a lens value). It wraps every arm's pattern,
@@ -104,7 +104,7 @@ case List_Number_cons:
 
 ## Why `aslens` is the wrong form here
 
-`src/normalize-borrowed.ts` rewrites `match ~x { P -> body }` into:
+`src/frontend/normalize-borrowed.ts` rewrites `match ~x { P -> body }` into:
 
 ```
 let owner = ~x
@@ -119,13 +119,13 @@ constructor from the shape of the pattern alone. Then:
   constructor or shape changed`). The encoding lost the information that this was
   a projection and the verifier recovers it.
 - Inference gives the temporary a fresh `reps.thin(read, write)` unrelated to the
-  owner (`case 'aslens'` in `src/infer-representations.ts`). Nothing can say "a
+  owner (`case 'aslens'` in `src/representations/infer-representations.ts`). Nothing can say "a
   pointer into the owner's box".
 - To avoid the copy without changing the form, I would need an "in-place" mark on
   `aslens` and a cleanup block that is verified but never emitted. That is a sign
   the form is wrong.
 - The IR already has the right concept. `fst` and `[]` return lenses into parts of
-  an owner (`nativeCall` in `src/infer-representations.ts`), and `reps.project`
+  an owner (`nativeCall` in `src/representations/infer-representations.ts`), and `reps.project`
   composes them. These lenses carry separate read and replacement types, so type
   changes are already part of the lens model.
 
@@ -186,7 +186,7 @@ evaluator stays simple while backends use the in-place form.
 ### Representation inference
 
 No new `LensRep` kind is needed. `reps.thin(read, replacement)` in
-`src/representations.ts` is already a pointer pair keyed only by the two layouts, and
+`src/representations/representations.ts` is already a pointer pair keyed only by the two layouts, and
 its backing records `access: 'same-layout' | 'separate-slots'`. That is exactly the
 `in-place` / `rebuild` distinction, per field. A focus's field lenses are
 `thin(Ai, Bi)` shapes (a `tuple` of them for the whole focus), so a type-changing

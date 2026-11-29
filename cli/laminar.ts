@@ -30,10 +30,10 @@ import {
 } from '../src/compiler.ts';
 import { detectTarget, targetNames, type TargetName } from '../src/backend/host.ts';
 import { BackendDiagnostic } from '../src/backend/target.ts';
-import { modes, type Mode } from '../src/mode.ts';
+import { modes, type Mode } from '../src/frontend/mode.ts';
 import { executeTypedProgram } from '../src/eval-typed.ts';
 import { nodeHost } from '../src/node-host.ts';
-import { printConcreteProgram } from '../src/print-concrete.ts';
+import { printConcreteProgram } from '../src/concrete-ir/print-concrete.ts';
 import { formatReports, runTests } from '../src/test-runner.ts';
 import { runCompiledTests } from '../src/compiled-test-runner.ts';
 

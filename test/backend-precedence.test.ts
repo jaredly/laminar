@@ -6,8 +6,8 @@
  */
 import { expect, it } from 'bun:test';
 import { Locals } from '../src/backend/imperative/locals.ts';
-import { cSyntax, printStatements as printC } from '../src/c/syntax.ts';
-import { goSyntax, printGoStatements as printGo } from '../src/go/syntax.ts';
+import { cSyntax, printStatements as printC } from '../src/backends/c/syntax.ts';
+import { goSyntax, printGoStatements as printGo } from '../src/backends/go/syntax.ts';
 import type { Expr } from '../src/backend/imperative/code.ts';
 import type { Statement } from '../src/backend/imperative/statements.ts';
 

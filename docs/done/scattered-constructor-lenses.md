@@ -1,7 +1,7 @@
 # Constructor lenses: returning constructors of lenses
 
 Status: design sketch (2026-11-22). Nothing here is implemented. Statements about the
-checker come from reading `src/infer.ts`, `src/types.ts` and `src/laminar.cst`; items
+checker come from reading `src/frontend/infer.ts`, `src/frontend/types.ts` and `src/frontend/laminar.cst`; items
 not settled by that reading are in "Open questions".
 
 ## Status (steps 1-5 done, 2026-11-22)
@@ -122,7 +122,7 @@ match (find(1, ~x) := None) { ... }
 
 ## Why `Some(x)` is not a lens today
 
-`src/ast.ts` says "constructor cannot be a sound lens", and the `Lens` grammar has no
+`src/frontend/ast.ts` says "constructor cannot be a sound lens", and the `Lens` grammar has no
 constructor form. A lens means whole read plus whole replace. That is sound for a
 leaf lens at a place, and for `tuple`, where each component is independently
 replaceable. It is not sound for `Some(l)`: `Some(l) := None` would change the tag, and
@@ -151,7 +151,7 @@ to one by matching (`case-focus`). The reverse never works.
 
 ## The type
 
-Add one boolean to the lens form of `FlowTy` ([src/types.ts:8](../../src/types.ts)):
+Add one boolean to the lens form of `FlowTy` ([src/frontend/types.ts:8](../../src/frontend/types.ts)):
 
 ```
 flow(read, write, replaceable)       replaceable : a unifiable boolean
@@ -199,7 +199,7 @@ of the whole lens. Passing the result to a `~Option<A>` parameter fails the same
 at the parameter's own unification.
 
 **Return.** A function whose body is a lens expression gets `flow(read, write,
-replaceable)` taken from the body's view ([src/infer.ts:760](../../src/infer.ts)).
+replaceable)` taken from the body's view ([src/frontend/infer.ts:760](../../src/frontend/infer.ts)).
 
 **Explicit conversion from a stored value.** `match ~o { Some(x) -> Some(x), None ->
 None }` produces a non-replaceable lens from a stored one. There is no implicit
@@ -217,7 +217,7 @@ arm table is needed.
 
 Annotations need a way to say "not replaceable": to pin a function's result, and to
 accept such a lens as a parameter (open question 2). Today `~A` is `A/A` and `A/B` is a
-lens with distinct read and write types (`Type` in `src/laminar.cst`, AST
+lens with distinct read and write types (`Type` in `src/frontend/laminar.cst`, AST
 `{ type: "lens", left, right? }`).
 
 | syntax | type |
@@ -272,7 +272,7 @@ New pieces:
 ## Typed IR and verifier
 
 After inference, the typed IR needs a lens value that is a tag plus field lenses. The
-verifier's `Cap` union ([src/verify-ir.ts:22](../../src/verify-ir.ts)) already has `tuple`
+verifier's `Cap` union ([src/typed-ir/verify-ir.ts:22](../../src/typed-ir/verify-ir.ts)) already has `tuple`
 (scattered) and `choice` (a join of per-arm lenses). A constructor lens is a third
 scattered form: `{ kind: 'constructor', ctor, items: Cap[] }`, with `choice` joining
 branches as today. `tuple` can become its single-constructor instance.
@@ -303,9 +303,9 @@ Status: implemented for C and Go (step 5); Wasm shares the C output but was not 
 - The C `case` with `lensJoin: { kind: 'selected' }` handles arms with different lens
   shapes: each arm reads its lens's contents into one joined thin temporary and records
   the selected arm, and the restoration dispatches on that selector and writes the
-  replacement back through the selected arm's own lens (`src/c/lower.ts`). Scattered
+  replacement back through the selected arm's own lens (`src/backends/c/lower.ts`). Scattered
   (tuple) arms already go through this path.
-- Lenses in `src/c/lower.ts` are compile-time *views* (`lenses` map: a reference or an
+- Lenses in `src/backends/c/lower.ts` are compile-time *views* (`lenses` map: a reference or an
   array of views) over a storage model, not runtime pointers until they cross a call
   boundary.
 
@@ -333,7 +333,7 @@ backends read its field lenses lazily when they lower the instruction:
   or lens topologies, because a constructor lens never crosses a call as an argument
   (a stored-lens parameter rejects it by type) and results and joins already normalize
   to thin.
-- **C (`src/c/lower.ts`):** `lens-construct` creates a temporary cell (`storage.own`) whose
+- **C (`src/backends/c/lower.ts`):** `lens-construct` creates a temporary cell (`storage.own`) whose
   initial value is the constructor applied to the field lenses' *current* contents.
   This is a read, not a move: in the C storage model emptiness is symbolic and moves are
   explicit IR `move`s, so the field cells simply hold a stale copy until restoration
@@ -341,7 +341,7 @@ backends read its field lenses lazily when they lower the instruction:
   the payload from the replacement and `storage.put`s each field back, then runs the
   fields' own `finish`. Calls, restore callbacks and `lensJoin: selected` are unchanged.
   Boxed variants (recursive data) are reported as unsupported.
-- **Go (`src/go/lower.ts`):** the same, with `panic` for a tag mismatch.
+- **Go (`src/backends/go/lower.ts`):** the same, with `panic` for a tag mismatch.
 - **Why this avoids the problem that sank the `aslens` rewrite:** the aslens consumed
   the field when built, so the arms of a join disagreed about which places were empty.
   Here nothing is consumed until the caller's match moves the whole value out of the

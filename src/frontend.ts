@@ -1,14 +1,14 @@
 // The platform-neutral front end: this module and its imports must run in a browser.
 import { readLines } from '../parser-generator/lexer.ts';
-import { grammar } from './laminar-parser.ts';
-import type { Decl, RejectsItem, TopItem } from './ast.ts';
-import { Checker } from './check.ts';
-import { lowerTypedProgram } from './lower-typed.ts';
-import type { Elaboration } from './elaborated.ts';
-import type { TypedProgram } from './typed-ir.ts';
+import { grammar } from './frontend/laminar-parser.ts';
+import type { Decl, RejectsItem, TopItem } from './frontend/ast.ts';
+import { Checker } from './frontend/check.ts';
+import { lowerTypedProgram } from './typed-ir/lower-typed.ts';
+import type { Elaboration } from './frontend/elaborated.ts';
+import type { TypedProgram } from './typed-ir/typed-ir.ts';
 import { BackendDiagnostic } from './backend/target.ts';
-import { TypeDiagnostic } from './types.ts';
-import { declaredMode, modes, policyFor, type Mode, type Policy } from './mode.ts';
+import { TypeDiagnostic } from './frontend/types.ts';
+import { declaredMode, modes, policyFor, type Mode, type Policy } from './frontend/mode.ts';
 
 export type CompileStage = 'usage' | 'parse' | 'type' | 'backend' | 'build';
 export type SourceLocation = { line: number; column: number };

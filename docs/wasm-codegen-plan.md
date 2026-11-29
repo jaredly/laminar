@@ -1,7 +1,7 @@
 # Plan: Direct Wasm Backend for Laminar
 
 Status: **Draft, not started.** This is the fourth consumer of `ConcreteProgram`,
-beside C (`src/c/`), Go (`src/go/`), and Zig (`src/zig/`). Like them, it starts
+beside C (`src/backends/c/`), Go (`src/backends/go/`), and Zig (`src/backends/zig/`). Like them, it starts
 from verified concrete IR and does no semantic analysis, specialization, or
 representation inference. Nothing in this plan has been checked against a real
 engine yet. Phase 0 exists to do that checking.
@@ -17,9 +17,9 @@ subset.
 
 ```text
 Concrete IR (concrete-ir.ts, lower-concrete.ts)
-    ├──> C    (src/c/lower.ts    → emitC    → clang / emcc)
-    ├──> Go   (src/go/lower.ts   → emitGo   → gofmt → go build)
-    ├──> Zig  (src/zig/lower.ts  → emitZig  → zig fmt → zig build-exe)
+    ├──> C    (src/backends/c/lower.ts    → emitC    → clang / emcc)
+    ├──> Go   (src/backends/go/lower.ts   → emitGo   → gofmt → go build)
+    ├──> Zig  (src/backends/zig/lower.ts  → emitZig  → zig fmt → zig build-exe)
     └──> Wasm (src/wasm/lower.ts → emitWasm → WebAssembly.Module)
 ```
 
@@ -51,8 +51,8 @@ earns its cost by:
 
 Wasm has the C execution model: linear memory, manual allocation, typed
 function indices, no closures. So `src/wasm/lower.ts` starts as a port of
-`src/c/lower.ts`, keeping its disposal, context, staging, and restoration
-machinery, and shares `Storage` from `src/c/storage.ts`.
+`src/backends/c/lower.ts`, keeping its disposal, context, staging, and restoration
+machinery, and shares `Storage` from `src/backends/c/storage.ts`.
 
 C lowering builds expressions as nested C expression strings. Wasm is a stack
 machine, but its *folded* form is an expression tree:
@@ -266,7 +266,7 @@ runner works unchanged. JS's shortest-round-trip number formatting differs
 from `%.17g` textually, but the runner compares parsed JSON, so the values
 agree.
 
-**Runner** (`src/wasm/build.ts`, modelled on `src/go/build.ts`). Stages:
+**Runner** (`src/wasm/build.ts`, modelled on `src/backends/go/build.ts`). Stages:
 
 1. `wasm-encode`: lower and encode. Failures are lowering bugs.
 2. `wasm-validate`: `new WebAssembly.Module(bytes)`. V8's validation message
@@ -395,7 +395,7 @@ src/wasm/encode.ts            binary encoder
 src/wasm/print.ts             folded WAT printer
 src/wasm/layout.ts            wasm32 data-layout model
 src/wasm/runtime.ts           allocator, shadow stack, trap helpers
-src/wasm/lower.ts             ConcreteProgram → module (port of src/c/lower.ts)
+src/wasm/lower.ts             ConcreteProgram → module (port of src/backends/c/lower.ts)
 src/wasm/emit.ts              emitWasm
 src/wasm/build.ts             encode / validate / instantiate / compare
 test/wasm/phase0.test.ts      encoder and engine fixture
@@ -411,7 +411,7 @@ test/wasm/execute.test.ts     acceptance corpus
 | :--- | :--- | :--- |
 | Layout model disagrees with clang wasm32 | Silent wrong offsets in memory-resident data | Layout agreement test against `emcc` from Phase 1; one model file, keyed by target |
 | Union payload joining is the wrong choice | Rework in Phase 6 | Flagged as a decision; isolated in one flattening module; revisit before building on it |
-| Fourth port of `src/c/lower.ts` (C, Go, Zig, Wasm) | Fixes made in four places; ports drift | Before Phase 2, consider lifting target-neutral decisions (staging, restoration order, sequencing, naming) into `src/backend/` with per-target instruction selection. The Zig plan already lists this. Wasm is the port where it pays off most, because the folded tree is the least like C text. |
+| Fourth port of `src/backends/c/lower.ts` (C, Go, Zig, Wasm) | Fixes made in four places; ports drift | Before Phase 2, consider lifting target-neutral decisions (staging, restoration order, sequencing, naming) into `src/backend/` with per-target instruction selection. The Zig plan already lists this. Wasm is the port where it pays off most, because the folded tree is the least like C text. |
 | Encoder bugs | Confusing validation failures | `WebAssembly.Module` validation in every test, a `name` section, the WAT printer for failures, optional `wasm-tools` cross-check |
 | Stack overflow in deep recursion | Traps where native C succeeds | Same limits as Emscripten; opt-in `tail-call` for self tail calls; report as a distinct runtime diagnostic |
 | Feature support varies across browsers | Browser playground fails where Node works | Features are part of the target key; the baseline uses only widely shipped proposals; `tail-call` is opt-in |

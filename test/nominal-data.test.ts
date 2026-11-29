@@ -1,12 +1,12 @@
 import { expect, it } from 'bun:test';
 import { typedProgram } from './backend/typed-program.ts';
-import { compileConcreteProgram } from '../src/lower-concrete.ts';
+import { compileConcreteProgram } from '../src/concrete-ir/lower-concrete.ts';
 import { wasm32Emscripten } from '../src/backend/target.ts';
-import { verifyConcreteProgram } from '../src/verify-concrete.ts';
-import { emitC } from '../src/c/emit.ts';
-import { emitGo } from '../src/go/emit.ts';
-import { deriveNominalLayoutDefinitions, layoutSchemaKey } from '../src/layout-definitions.ts';
-import { irCon } from '../src/typed-ir.ts';
+import { verifyConcreteProgram } from '../src/concrete-ir/verify-concrete.ts';
+import { emitC } from '../src/backends/c/emit.ts';
+import { emitGo } from '../src/backends/go/emit.ts';
+import { deriveNominalLayoutDefinitions, layoutSchemaKey } from '../src/concrete-ir/layout-definitions.ts';
+import { irCon } from '../src/typed-ir/typed-ir.ts';
 
 const target = wasm32Emscripten('test');
 const tree = 'type tree(a) {\n    Leaf\n    Node(tree(a), a, tree(a))\n}\n';

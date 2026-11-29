@@ -2,7 +2,7 @@
 
 Status: **Phase 1 done** (scalars, records, direct calls). Phase 0 is done
 except the `target.ts` schema change, which has a stopgap (see Phase 0 below). A third consumer of `ConcreteProgram`, beside the C/Wasm
-backend (`src/c/`) and the Go backend (`src/go/`). Like them, it begins at
+backend (`src/backends/c/`) and the Go backend (`src/backends/go/`). Like them, it begins at
 verified concrete IR and does no semantic analysis, specialization, or
 representation inference.
 
@@ -16,16 +16,16 @@ plus returned lenses, callable joins, and scoped manual restoration).
 
 ```text
 Concrete IR (concrete-ir.ts, lower-concrete.ts)
-    ├──> C   (src/c/lower.ts   → emitC   → clang / emcc)
-    ├──> Go  (src/go/lower.ts  → emitGo  → gofmt → go build)
-    └──> Zig (src/zig/lower.ts → emitZig → zig fmt → zig build-exe)
+    ├──> C   (src/backends/c/lower.ts   → emitC   → clang / emcc)
+    ├──> Go  (src/backends/go/lower.ts  → emitGo  → gofmt → go build)
+    └──> Zig (src/backends/zig/lower.ts → emitZig → zig fmt → zig build-exe)
 ```
 
 ### Why a Zig target, given `zig cc`
 
 `zig cc` already compiles the existing C output, cross-compiles it, and targets
 `wasm32-wasi` without Emscripten. If portability or a second Wasm path is the
-only goal, use that: add a `zig-cc` compiler option to `src/c/build.ts`. That
+only goal, use that: add a `zig-cc` compiler option to `src/backends/c/build.ts`. That
 is Phase 0a below and does not require this plan.
 
 A native Zig target earns its cost by:
@@ -44,9 +44,9 @@ A native Zig target earns its cost by:
 Zig has manual memory, value structs, typed function pointers, an opaque data
 pointer, and **no closures**. That is C's execution model. The Go backend
 depends on GC and on function literals (for example, inline `restore: func(...)`
-callbacks), and neither exists in Zig. So `src/zig/lower.ts` starts as a port of
-`src/c/lower.ts` and keeps all of its disposal, context, and restoration
-machinery. `src/c/storage.ts` (logical cells, views, versions) is target-neutral
+callbacks), and neither exists in Zig. So `src/backends/zig/lower.ts` starts as a port of
+`src/backends/c/lower.ts` and keeps all of its disposal, context, and restoration
+machinery. `src/backends/c/storage.ts` (logical cells, views, versions) is target-neutral
 and should be shared, not copied: move it to `src/backend/storage.ts` or import
 it directly.
 
@@ -151,7 +151,7 @@ ReleaseSafe with `-lc`. Confirmed:
 - **Aliasing is real:** `x = .{ .a = x.b, .b = x.a }` yields `{2, 2}`, and the
   test pins this. Building into a temporary gives the correct `{2, 1}`.
 
-The runner (`src/zig/build.ts`) and syntax module (`src/zig/syntax.ts`) now
+The runner (`src/backends/zig/build.ts`) and syntax module (`src/backends/zig/syntax.ts`) now
 exist. The target config change is deferred (see Phase 0).
 
 ---
@@ -185,7 +185,7 @@ through `test/zig/execute.test.ts`. Results are compared with
 `executeTypedProgram` using the backend contract's JSON protocol.
 
 ### Phase 0a (optional, independent): `zig cc` for the C backend
-Add `compiler: 'zig-cc'` to `src/c/build.ts` (`zig cc` with the same flags,
+Add `compiler: 'zig-cc'` to `src/backends/c/build.ts` (`zig cc` with the same flags,
 minus unsupported sanitizers). **Gate:** the existing C execute tests pass under
 `zig cc` natively. Optionally also `-target wasm32-wasi` under `node:wasi`.
 
@@ -193,10 +193,10 @@ minus unsupported sanitizers). **Gate:** the existing C execute tests pass under
 1. `src/backend/target.ts`: add `'zig'` to `abi` and to `toolchain.compiler`,
    a `'zig'` runtime, a validation rule (Zig ABI requires the Zig toolchain),
    and a `zigTarget(version, options)` helper matching `goTarget`.
-2. `src/zig/syntax.ts`: the statement tree (`string | { head, body }`), a
+2. `src/backends/zig/syntax.ts`: the statement tree (`string | { head, body }`), a
    printer, and an `identifier()` that also rejects Zig keywords (`fn`,
    `const`, `var`, `error`, `type`, `test`, ...) or escapes them with `@"..."`.
-3. `src/zig/build.ts`: `buildAndRunZig` modelled on `src/go/build.ts`, with
+3. `src/backends/zig/build.ts`: `buildAndRunZig` modelled on `src/backends/go/build.ts`, with
    stages `zig-fmt`, `zig-build`, `zig-runtime`, and `zig-result`. It keeps the
    temporary directory and writes `build.json` on failure.
 4. **Strictness fixture:** a hand-written Zig file that uses the
@@ -221,12 +221,12 @@ against `executeTypedProgram`. Notes:
 
 - Phase 1 was built without touching existing non-Zig files, which forced two
   deviations from this plan:
-  - **Target:** `src/zig/target.ts` exports a stopgap `zigTarget()`. It is a
+  - **Target:** `src/backends/zig/target.ts` exports a stopgap `zigTarget()`. It is a
     validated native `c11` config with triple `native-zig`, toolchain version
     `zig <version>`, and feature `zig-stopgap`. Concrete IR uses the target only
     for layout-table identity and cache keys, so this is enough for lowering.
     Replace it once `target.ts` accepts `abi: 'zig'`.
-  - **Storage:** `src/zig/storage.ts` is a copy of `src/c/storage.ts` that holds
+  - **Storage:** `src/backends/zig/storage.ts` is a copy of `src/backends/c/storage.ts` that holds
     expression trees instead of strings. Merge the two once the shared one can
     be made generic.
 - Callable records give their pointer and code fields `= null` defaults.
@@ -234,7 +234,7 @@ against `executeTypedProgram`. Notes:
 
 ### Readable output
 
-Lowering builds a small expression and statement tree (`src/zig/ast.ts`) rather
+Lowering builds a small expression and statement tree (`src/backends/zig/ast.ts`) rather
 than strings. The printer runs a readability pass, `tidy`, over each function
 body. The phase-0 idiom (`var x = e; _ = &x;`) is no longer emitted at all.
 Today's output for `fn swap(p) {let (a, b) = p\n (b, a)}\nswap((1, true))`:
@@ -334,11 +334,11 @@ locally only when the toolchain is missing. In CI they are required.
 docs/zig-codegen-plan.md      this plan
 docs/zig-backend.md           reference, after Phase 6
 src/backend/target.ts         'zig' ABI, toolchain, runtime, and zigTarget()
-src/backend/storage.ts        shared Storage (moved from src/c/storage.ts)
-src/zig/syntax.ts             statement tree, printer, identifier/keyword escaping
-src/zig/lower.ts              ConcreteProgram → Zig (port of src/c/lower.ts)
-src/zig/emit.ts               emitZig
-src/zig/build.ts              zig fmt / build-exe / run
+src/backend/storage.ts        shared Storage (moved from src/backends/c/storage.ts)
+src/backends/zig/syntax.ts             statement tree, printer, identifier/keyword escaping
+src/backends/zig/lower.ts              ConcreteProgram → Zig (port of src/backends/c/lower.ts)
+src/backends/zig/emit.ts               emitZig
+src/backends/zig/build.ts              zig fmt / build-exe / run
 test/zig/phase0.test.ts       runner and strictness fixture
 test/zig/execute.test.ts      acceptance corpus
 ```

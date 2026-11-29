@@ -1,8 +1,8 @@
 import { it, expect } from 'bun:test';
 import { typedProgram } from '../backend/typed-program.ts';
-import { compileConcreteProgram } from '../../src/lower-concrete.ts';
+import { compileConcreteProgram } from '../../src/concrete-ir/lower-concrete.ts';
 import { wasm32Emscripten } from '../../src/backend/target.ts';
-import { emitC } from '../../src/c/emit.ts';
+import { emitC } from '../../src/backends/c/emit.ts';
 function compile(source: string, specializeLenses?: readonly string[]) {
     const p = typedProgram(source);
     return emitC(

@@ -48,14 +48,14 @@ M2–M5 are implemented below.
 
 ## What M1 changed (orientation for M2+)
 
-- **`src/infer-representations.ts`**
+- **`src/representations/infer-representations.ts`**
   - The `ValueRepresentation` callable is `{ kind: 'callable', type }` (type key from
     `typeKey`). `native` and `callable-choice` are gone as value kinds.
   - `CallableMember` (`closure` with type-determined captures, or `native`) describes
     code; analysis output `callables` lists members per type.
   - `typeRep(t)` gives the type-determined representation.
   - `State.known` maps SSA values from `global`/`closure` to their member. If the
-    value `escapes` (`src/callable-escape.ts`, also used by the verifier), the member
+    value `escapes` (`src/specialize/callable-escape.ts`, also used by the verifier), the member
     joins its type's set via `addMember`.
   - At calls, the `Callee` is the known member, a native that is its type's only
     member, or `{ kind: 'dispatch', options: membersOf(type) }`. Direct call records
@@ -64,11 +64,11 @@ M2–M5 are implemented below.
     results are type-determined up front.
   - The root loop runs inside a whole-program pass loop until `membersSnapshot()`
     is stable.
-- **`src/verify-representations.ts`** mirrors all of this: `fit` for callable types,
+- **`src/representations/verify-representations.ts`** mirrors all of this: `fit` for callable types,
   `fitMember`, derived escaping members compared to `analysis.callables` ("Callable
   member sets changed"), callee provenance ("Call callee provenance changed"), and
   root exports via the root state's known member.
-- **`src/lower-concrete.ts`**
+- **`src/concrete-ir/lower-concrete.ts`**
   - Groups are `typeGroup(T)` (key `['type', T]`; entries are dispatch wrappers for
     indirect-call contracts) and `memberGroup(m, T)` (key `['member', T, memberKey]`).
   - Member records reuse T's layout and entry order, with no entries if the member is
@@ -81,12 +81,12 @@ M2–M5 are implemented below.
   - The `graphKey` includes only type groups.
   - Raw-result contracts are no longer extra entries; adapter sources are checked and
     marked used by the verifier instead.
-- **`src/verify-concrete.ts`** re-derives the same groups.
+- **`src/concrete-ir/verify-concrete.ts`** re-derives the same groups.
   - `checkEntry(c, w, contract)` is a standalone function that also validates adapter
     sources and dispatch member wrappers.
   - Record coverage and unreferenced-wrapper checks moved to the end, after bodies,
     because `make-callable` members and direct-call wrappers are discovered there.
-- **C and Go** (`src/c/lower.ts`, `src/go/lower.ts`): a direct `invoke` calls the
+- **C and Go** (`src/backends/c/lower.ts`, `src/backends/go/lower.ts`): a direct `invoke` calls the
   wrapper's function name. `print-concrete.ts` prints invokes without a field.
 - **Tests.** 66 internal tests that forged or looked up identity-only distinctions were
   retired; the doc's M1 section lists the categories. Several others were restated in

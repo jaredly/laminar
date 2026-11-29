@@ -44,7 +44,7 @@ layouts. It never asked for closure identity in representations.
 
 ## Background: the current model
 
-`ValueRepresentation` (in `src/infer-representations.ts`) has these callable-related
+`ValueRepresentation` (in `src/representations/infer-representations.ts`) has these callable-related
 forms:
 
 | Form | Meaning |
@@ -418,7 +418,7 @@ reference, concrete verification, C emission and (once enabled) native/Wasm.
   no longer value representations.
 - **Known code.** A `global`/`closure` value used only as an immediate callee stays a
   direct call to its exact variant. Any other use escapes, and the member joins its
-  type's set (`src/callable-escape.ts`, shared with the verifier). A native that is the
+  type's set (`src/specialize/callable-escape.ts`, shared with the verifier). A native that is the
   only member of its type is also called directly, because it is lowered as an
   intrinsic.
 - **Indirect calls** dispatch over every member of the callee's type at the call's

@@ -1,4 +1,4 @@
-// import { Pat } from './ast.ts';
+// import { Pat } from './frontend/ast.ts';
 // import { Expr, Stmt } from './value-passing/expr1.ts';
 //
 // /*

@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'bun:test';
 import { typedProgram } from './backend/typed-program.ts';
 import { executeTypedProgram } from '../src/eval-typed.ts';
-import { verifyTypedProgram } from '../src/verify-ir.ts';
-import type { IRBlock, Instruction } from '../src/typed-ir.ts';
-import { specializeProgram } from '../src/specialize.ts';
-import { inferRepresentations } from '../src/infer-representations.ts';
+import { verifyTypedProgram } from '../src/typed-ir/verify-ir.ts';
+import type { IRBlock, Instruction } from '../src/typed-ir/typed-ir.ts';
+import { specializeProgram } from '../src/specialize/specialize.ts';
+import { inferRepresentations } from '../src/representations/infer-representations.ts';
 import { wasm32Emscripten } from '../src/backend/target.ts';
 
 // Step 4 of docs/done/scattered-constructor-lenses.md: constructor lenses lower to typed IR

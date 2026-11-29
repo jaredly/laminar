@@ -10,7 +10,7 @@ import {
     plain,
     printType,
     type FlowTy,
-} from '../src/types.ts';
+} from '../src/frontend/types.ts';
 
 // Step 2 of docs/done/scattered-constructor-lenses.md: the `replaceable` flag on lens types.
 // Nothing sets it to FIXED yet (constructor lenses are step 3), so these tests drive the

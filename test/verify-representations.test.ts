@@ -1,9 +1,9 @@
 import { expect, it } from 'bun:test';
 import { typedProgram } from './backend/typed-program.ts';
 import { backendCorpus } from './backend/corpus.ts';
-import { specializeProgram } from '../src/specialize.ts';
-import { inferRepresentations, type RepresentationAnalysis } from '../src/infer-representations.ts';
-import { verifyRepresentations } from '../src/verify-representations.ts';
+import { specializeProgram } from '../src/specialize/specialize.ts';
+import { inferRepresentations, type RepresentationAnalysis } from '../src/representations/infer-representations.ts';
+import { verifyRepresentations } from '../src/representations/verify-representations.ts';
 import { wasm32Emscripten, BackendDiagnostic } from '../src/backend/target.ts';
 const target = wasm32Emscripten('test');
 function fixture(text = 'fn id(x) x\n(id(1), id(true))') {
@@ -266,8 +266,8 @@ it('rejects a same-type branch whose code is not a listed member', () => {
     const other = source.instances.find((v) => v.source.endsWith('/other'))!;
     const unit = source.program.units.find((u) => u.id === source.roots[0])!;
     const findCase = (
-        b: import('../src/typed-ir.ts').IRBlock,
-    ): import('../src/typed-ir.ts').Instruction | undefined => {
+        b: import('../src/typed-ir/typed-ir.ts').IRBlock,
+    ): import('../src/typed-ir/typed-ir.ts').Instruction | undefined => {
         for (const i of b.instructions) {
             if (i.op === 'case') return i;
             if (i.op === 'scope') {

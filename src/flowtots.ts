@@ -1,6 +1,6 @@
 import { builtins } from '../test/runtime.ts';
-import { free, names } from './ast.ts';
-import type { Term, Pat, Lens, Linear } from './ast.ts';
+import { free, names } from './frontend/ast.ts';
+import type { Term, Pat, Lens, Linear } from './frontend/ast.ts';
 
 let id0 = 0;
 export const resetId0 = () => (id0 = 0);

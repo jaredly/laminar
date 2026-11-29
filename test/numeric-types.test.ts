@@ -2,7 +2,7 @@ import { describe, expect, it } from 'bun:test';
 import { checkSource } from '../src/compiler.ts';
 import { executeTypedProgram } from '../src/eval-typed.ts';
 import { goTarget, wasm32Emscripten } from '../src/backend/target.ts';
-import { specializeProgram } from '../src/specialize.ts';
+import { specializeProgram } from '../src/specialize/specialize.ts';
 
 const run = (source: string) => executeTypedProgram(checkSource(source));
 

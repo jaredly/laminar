@@ -6,8 +6,8 @@ import { tmpdir } from 'node:os';
 import { buildCompiled, checkSource, compileSource } from '../src/compiler.ts';
 import { detectTarget } from '../src/backend/host.ts';
 import { executeTypedProgram } from '../src/eval-typed.ts';
-import { verifyTypedProgram } from '../src/verify-ir.ts';
-import { specializeProgram } from '../src/specialize.ts';
+import { verifyTypedProgram } from '../src/typed-ir/verify-ir.ts';
+import { specializeProgram } from '../src/specialize/specialize.ts';
 import { wasm32Emscripten } from '../src/backend/target.ts';
 
 const label = 'fn label(x) { "${x}" }\n';

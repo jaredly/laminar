@@ -7,18 +7,18 @@ Direct field lenses and owned reuse are not, and no benchmark has been run.
 Implemented as follows:
 
 - Go `dup` copies every box and vector it reaches (`reachesHeap`/`copyValue` in
-  `src/go/lower.ts`). Leaves are copied lazily, so a duplicated field the program
+  `src/backends/go/lower.ts`). Leaves are copied lazily, so a duplicated field the program
   never reads is never copied.
 - `lower-concrete.ts` (`markBoxReuse`) sets `retains` on a case arm and `reuses` on
   the root `construct` of the matching reconstruction. It does so only for a
   plain-valued case with the same constructor and the same union layout.
   `verify-concrete.ts` checks the pairing (lexical containment, boxed variant,
   same constructor and layout, retained exactly once).
-- `src/c/lower.ts` keeps the box in a local and writes `*box = payload`. The
+- `src/backends/c/lower.ts` keeps the box in a local and writes `*box = payload`. The
   same-layout `bump` above has no `allocate_context` or `release_context`.
 - Lens-valued cases (`lensJoin`) retain and reuse the box in C and Go, and a returned lens
   points into it ([direct field lenses](direct-field-lenses.md), "Lens-valued cases").
-- `src/go/lower.ts` does the same: the bind keeps the owner's box in a local and the
+- `src/backends/go/lower.ts` does the same: the bind keeps the owner's box in a local and the
   construct writes `*box = payload`. A value constructed in place has no box, so its
   reconstruction allocates.
 
@@ -87,8 +87,8 @@ v47 := new(Tuple_Number_List_Number)
 
 `dup` differs between the backends:
 
-- **C** `duplicate()` in `src/c/lower.ts` deep-copies every box and vector buffer.
-- **Go** shares boxes. `src/go/lower.ts` relies on boxed payloads never being
+- **C** `duplicate()` in `src/backends/c/lower.ts` deep-copies every box and vector buffer.
+- **Go** shares boxes. `src/backends/go/lower.ts` relies on boxed payloads never being
   written in place ("binding copies them out and construction allocates"), so `dup`
   and moves may share them. Since vectors were added, `copyValue` deep-copies only
   values that reach a vector (`reachesVector`).

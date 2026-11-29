@@ -1,8 +1,8 @@
 import { readFileSync, openSync, writeFileSync, readSync, closeSync, existsSync } from 'fs';
 import { compact, defaultConfig, locLines, readFile, readLines, stringify } from '../lexer.ts';
-import { grammar } from '../laminar-parser.ts';
+import { grammar } from '../frontend/laminar-parser.ts';
 import { grammar as ir } from './ir-parser.ts';
-import { Decl, File, FileItem, Linear } from '../ast.ts';
+import { Decl, File, FileItem, Linear } from '../frontend/ast.ts';
 import { Expr } from './expr1.ts';
 import { showFailure, findDeepest, showDeepest } from '../debugFailures.ts';
 import * as g from '../grammar-lexer.ts';

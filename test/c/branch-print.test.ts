@@ -1,9 +1,9 @@
 import { it, expect } from 'bun:test';
 import { typedProgram } from '../backend/typed-program.ts';
-import { compileConcreteProgram } from '../../src/lower-concrete.ts';
+import { compileConcreteProgram } from '../../src/concrete-ir/lower-concrete.ts';
 import { wasm32Emscripten } from '../../src/backend/target.ts';
-import { emitC } from '../../src/c/emit.ts';
-import { printConcreteProgram } from '../../src/print-concrete.ts';
+import { emitC } from '../../src/backends/c/emit.ts';
+import { printConcreteProgram } from '../../src/concrete-ir/print-concrete.ts';
 function program() {
     const p = typedProgram(
         '{let x = 1\n let spare = 2\n {let f = ~{match false {true -> {spare\n x}; false -> x}}\n f := true}\n spare := 3\n (x, spare)}',

@@ -1,9 +1,9 @@
 import { describe, it, expect } from 'bun:test';
 import { typedProgram } from '../backend/typed-program.ts';
-import { compileConcreteProgram } from '../../src/lower-concrete.ts';
-import { emitZig } from '../../src/zig/emit.ts';
-import { zigTarget } from '../../src/zig/target.ts';
-import { tidy, printStmt, name, type Stmt, type Expr } from '../../src/zig/ast.ts';
+import { compileConcreteProgram } from '../../src/concrete-ir/lower-concrete.ts';
+import { emitZig } from '../../src/backends/zig/emit.ts';
+import { zigTarget } from '../../src/backends/zig/target.ts';
+import { tidy, printStmt, name, type Stmt, type Expr } from '../../src/backends/zig/ast.ts';
 
 // Golden output for the readability pass. These need no Zig toolchain; execute.test.ts
 // proves the same output compiles and runs.

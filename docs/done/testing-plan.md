@@ -176,15 +176,15 @@ traps. Input reads see end of input. Output is held back and shown only for a fa
 
 Each phase is usable by itself.
 
-1. **`test` and the runner.** Add the item to `src/ast.ts` and `src/laminar.cst`, and regenerate
+1. **`test` and the runner.** Add the item to `src/frontend/ast.ts` and `src/frontend/laminar.cst`, and regenerate
    with `pnpm laminar-parser`. Every loop over `FileItem` must handle it: `checkSource` in
-   `src/frontend.ts`, `checkItems` in `src/check.ts`, and the test helpers that parse items.
+   `src/frontend.ts`, `checkItems` in `src/frontend/check.ts`, and the test helpers that parse items.
    `checkSource` keeps its result type and leaves tests out; a new `checkTests` returns the
    program, the test units and their names. Add `test` to `cli/laminar.ts`. Add `panic` as a
    runtime import for the reference backend.
 2. **`assert` and `assertEqual`**, on the reference backend. This needs a printer for runtime
    values and the call's origin on the trap. Give `assertEqual` the bounds `==` gets in
-   `src/builtins.ts`.
+   `src/frontend/builtins.ts`.
 3. **`rejects`.** Add `Checker.fork()` and the grammar rule. This is independent of phase 2.
 4. **Compiled backends.** First the three natives in C and Go, so that ordinary programs can use
    them. A trap there must write its message to stderr. `assertEqual` can reuse the per-type

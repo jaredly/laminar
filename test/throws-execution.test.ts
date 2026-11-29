@@ -4,8 +4,8 @@ import { compileLibrary, compileSource } from '../src/compiler.ts';
 import { wasm32Emscripten } from '../src/backend/target.ts';
 import { executeTypedProgram } from '../src/eval-typed.ts';
 import { backendAvailable, expectRun, normalize, selectedBackends } from './backend/backends.ts';
-import { nestedBlocks, type IRBlock, type UnwindStep } from '../src/typed-ir.ts';
-import { verifyTypedProgram } from '../src/verify-ir.ts';
+import { nestedBlocks, type IRBlock, type UnwindStep } from '../src/typed-ir/typed-ir.ts';
+import { verifyTypedProgram } from '../src/typed-ir/verify-ir.ts';
 import { throwsSamples } from './backend/throws-samples.ts';
 
 export const reference = (source: string) => {

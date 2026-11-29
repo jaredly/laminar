@@ -5,15 +5,15 @@ implemented.
 
 ## Where we start
 
-- Every binding is already consume-once. `consume` in `src/infer.ts` marks a place empty and
-  reports `use-after-move`. `dup` (sugar: `!x`, `src/laminar.cst`) is the only way to get a
+- Every binding is already consume-once. `consume` in `src/frontend/infer.ts` marks a place empty and
+  reports `use-after-move`. `dup` (sugar: `!x`, `src/frontend/laminar.cst`) is the only way to get a
   second value. In effect, every value today is linear.
 - Lenses (`~x` parameters, `aslens`) are the exclusive-access mechanism. They are the borrow
   mechanism, so no `&`/`&mut` split is needed.
 - Backends assume single ownership of every heap allocation, and `dup` deep-copies
   ([mutable-boxes.md](mutable-boxes.md)). Box reuse (`retains`/`reuses`, checked in
-  `src/verify-concrete.ts`) depends on that.
-- Naming hazard: `Linear` in `src/ast.ts` means "ordinary expression" (as opposed to a lens
+  `src/concrete-ir/verify-concrete.ts`) depends on that.
+- Naming hazard: `Linear` in `src/frontend/ast.ts` means "ordinary expression" (as opposed to a lens
   expression), not a linear type. Use `mustConsume`/`owned` in code for the new notion, or rename
   the AST type first.
 
@@ -42,7 +42,7 @@ languages that are never mixed. Everything below applies to dual only; pure stay
 - **Policy object.** One `Mode`/policy value is passed to the checker and consulted at five
   points: `consume` (copy or move), `dup` (linear check), the default mode of a `let` or
   parameter, `type linear` declarations, and the freeze and re-`dup` checks. Pure answers every
-  one with today's behaviour. No other `if (dual)` branches in `src/infer.ts`.
+  one with today's behaviour. No other `if (dual)` branches in `src/frontend/infer.ts`.
 - **Shared back half.** Typed IR, concrete IR, verifiers and backends are shared. Pure programs
   never produce shared storage or implicit copies, so the new paths stay dormant for them.
 - **Tests.** The existing suite and snapshots run in pure mode, unchanged. Dual gets its own
@@ -101,11 +101,11 @@ Phase numbers below are kept so existing references stay valid.
 Status: done for unions (checker only). Dual mode is now selectable, and the checker consults
 `Policy.linearTypes`.
 
-- Grammar: `type linear X ...` in `src/laminar.cst` (union and alias forms), with a `linear` flag
-  on `TypeDecl` in `src/ast.ts` and on the union `TypeDefinition` in `src/infer.ts`.
-- `src/linear.ts` has `isLinear(type, isDeclaredLinear)`: a type is linear when declared so, or
+- Grammar: `type linear X ...` in `src/frontend/laminar.cst` (union and alias forms), with a `linear` flag
+  on `TypeDecl` in `src/frontend/ast.ts` and on the union `TypeDefinition` in `src/frontend/infer.ts`.
+- `src/frontend/linear.ts` has `isLinear(type, isDeclaredLinear)`: a type is linear when declared so, or
   when a type argument, tuple item or record field is.
-- Diagnostics (`src/check.ts`): `dual-only` (pure mode), `linear-alias` (an alias is transparent,
+- Diagnostics (`src/frontend/check.ts`): `dual-only` (pure mode), `linear-alias` (an alias is transparent,
   so it cannot carry its own linearity; declare a union), `linear-field` (a union holding a
   linear value must itself be `type linear`), `dup-linear` (`dup` or `!` of a linear value) and
   `linear-unconsumed` (a let-bound linear local that is not consumed by the end of its scope).
@@ -127,11 +127,11 @@ Exit: `type linear Fd { Fd(Number) }` parses, `dup` on it is a type error, and p
 
 Status: done for the checker and the reference evaluator. Backends are untouched.
 
-How it works. Binding modes are a rewrite in front of the pure checker (`src/desugar-plain.ts`),
+How it works. Binding modes are a rewrite in front of the pure checker (`src/frontend/desugar-plain.ts`),
 run by `Checker.check` in dual mode. The checker, typed IR, evaluators and backends only ever see
 the pure language.
 
-- Syntax: `let mut pat = ...` and `fn (mut x)` (`src/laminar.cst`, `mut` flag on `let` and
+- Syntax: `let mut pat = ...` and `fn (mut x)` (`src/frontend/laminar.cst`, `mut` flag on `let` and
   `FnArg`). In pure mode `mut` is a `dual-only` error.
 - Plain is the default. `mut` is: `let mut`, `fn (mut x)`, `~x` parameters, `let x = ~lens`
   aliases, owned `lens` temporaries, named local functions, and the names a borrowed `match ~x`
@@ -215,7 +215,7 @@ owned data. Real sharing needs four pieces, in this order:
     nothing. A call's result mode can still be open when it reaches `mut` storage (an unknown
     callee), so an owned position fixes an open mode to owned, and a shared argument fixes an open
     parameter mode to shared (`requireOwned`).
-- **5b. Concrete IR** (`src/concrete-ir.ts`, `src/lower-concrete.ts`, `src/verify-concrete.ts`):
+- **5b. Concrete IR** (`src/concrete-ir/concrete-ir.ts`, `src/concrete-ir/lower-concrete.ts`, `src/concrete-ir/verify-concrete.ts`):
   **done.** The storage class is the value's mode, which already survives into the typed and
   concrete IR (`out.type.mode: 'shared'`). A plain read is a `call`/`invoke` flagged `share: true`,
   the one place a backend may alias instead of copy (still a `dup` everywhere for now). The verifier
@@ -252,7 +252,7 @@ Status: done. Docs updated; `examples/dual-share.lm` shows shared reads, `dup` a
 
 ## Phase 0.5: mode plumbing
 
-Status: done. `src/mode.ts` holds `Mode`, `Policy` (just `mode` for now), the pragma reader and
+Status: done. `src/frontend/mode.ts` holds `Mode`, `Policy` (just `mode` for now), the pragma reader and
 `policyFor`, which returns nothing for dual, so dual reports `unimplemented-mode`. `Checker`
 takes the policy. `mut` and `linear` are reserved in the grammar, so using them as identifiers is
 a parse error. The `dual-only` checker error arrived with `type linear` in phase 2; `mut` gets the same in phase 3.

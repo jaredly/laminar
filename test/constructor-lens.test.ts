@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'bun:test';
 import { readLines } from '../parser-generator/lexer.ts';
-import { grammar } from '../src/laminar-parser.ts';
-import type { Decl, FileItem } from '../src/ast.ts';
-import { Checker } from '../src/check.ts';
-import { TypeDiagnostic, printType } from '../src/types.ts';
+import { grammar } from '../src/frontend/laminar-parser.ts';
+import type { Decl, FileItem } from '../src/frontend/ast.ts';
+import { Checker } from '../src/frontend/check.ts';
+import { TypeDiagnostic, printType } from '../src/frontend/types.ts';
 
 // Step 3 of docs/done/scattered-constructor-lenses.md: constructor lenses are typed, and a
 // constructor of lenses over a multi-constructor type is not replaceable as a whole.

@@ -1,7 +1,7 @@
-import { displayChar, displayValue } from './display.ts';
-import type { SemanticType, Step } from './elaborated.ts';
-import { freezeTree } from './elaborated.ts';
-import { decodeLiteral, nestedBlocks, subpatterns, type CharValue } from './typed-ir.ts';
+import { displayChar, displayValue } from './frontend/display.ts';
+import type { SemanticType, Step } from './frontend/elaborated.ts';
+import { freezeTree } from './frontend/elaborated.ts';
+import { decodeLiteral, nestedBlocks, subpatterns, type CharValue } from './typed-ir/typed-ir.ts';
 import { BackendDiagnostic } from './backend/target.ts';
 import type {
     TypedProgram,
@@ -13,8 +13,8 @@ import type {
     Cleanup,
     Instruction,
     UnwindStep,
-} from './typed-ir.ts';
-import { verifyTypedProgram } from './verify-ir.ts';
+} from './typed-ir/typed-ir.ts';
+import { verifyTypedProgram } from './typed-ir/verify-ir.ts';
 import {
     channel,
     enter,
@@ -210,9 +210,9 @@ export function* startTypedProgram(
     // Validate the entire compilation unit before executing any effects.
     verifyTypedProgram(program);
     const definitions = new Map<string, FunctionValue>();
-    const valueTypes = new Map<IRUnit, Map<string, import('./elaborated.ts').SemanticFlow>>();
+    const valueTypes = new Map<IRUnit, Map<string, import('./frontend/elaborated.ts').SemanticFlow>>();
     for (const unit of program.units) {
-        const types = new Map<string, import('./elaborated.ts').SemanticFlow>();
+        const types = new Map<string, import('./frontend/elaborated.ts').SemanticFlow>();
         const index = (b: IRBlock): void =>
             b.instructions.forEach((i) => {
                 if ('out' in i) types.set(i.out.id, i.out.type);

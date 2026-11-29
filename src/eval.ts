@@ -1,4 +1,4 @@
-import { displayValue } from './display.ts';
+import { displayValue } from './frontend/display.ts';
 import { Expr, Idd, Patd, Ref, Stmt } from './expr.ts';
 import { lexpr, lpat, unwrap } from './decompose.ts';
 import { Loc, stringify } from '../parser-generator/lexer.ts';

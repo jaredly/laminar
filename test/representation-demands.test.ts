@@ -4,9 +4,9 @@ import { callableFocusSamples } from './backend/callable-focus-samples.ts';
 import { typedProgram } from './backend/typed-program.ts';
 import { legacyReference } from './backend/legacy-reference.ts';
 import { executeTypedProgram } from '../src/eval-typed.ts';
-import { compileConcreteProgram } from '../src/lower-concrete.ts';
-import { verifyConcreteProgram } from '../src/verify-concrete.ts';
-import { emitC } from '../src/c/emit.ts';
+import { compileConcreteProgram } from '../src/concrete-ir/lower-concrete.ts';
+import { verifyConcreteProgram } from '../src/concrete-ir/verify-concrete.ts';
+import { emitC } from '../src/backends/c/emit.ts';
 import { wasm32Emscripten } from '../src/backend/target.ts';
 function concrete(source: string) {
     const p = typedProgram(source);

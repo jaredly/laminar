@@ -10,9 +10,9 @@ import {
     union,
     printScheme,
     type Ty,
-} from '../src/types.ts';
-import { comparableUnions, requirements } from '../src/constraints.ts';
-import { isLinear } from '../src/linear.ts';
+} from '../src/frontend/types.ts';
+import { comparableUnions, requirements } from '../src/frontend/constraints.ts';
+import { isLinear } from '../src/frontend/linear.ts';
 
 const int = con('Float'),
     bool = con('Bool');

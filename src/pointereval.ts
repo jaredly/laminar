@@ -1,4 +1,4 @@
-import { Linear } from './ast.ts';
+import { Linear } from './frontend/ast.ts';
 
 type Ctx = {};
 

@@ -1,7 +1,7 @@
 import { expect, it } from 'bun:test';
 import { typedProgram } from './backend/typed-program.ts';
-import { specializeProgram } from '../src/specialize.ts';
-import { inferRepresentations } from '../src/infer-representations.ts';
+import { specializeProgram } from '../src/specialize/specialize.ts';
+import { inferRepresentations } from '../src/representations/infer-representations.ts';
 import { wasm32Emscripten } from '../src/backend/target.ts';
 import { backendCorpus } from './backend/corpus.ts';
 const target = wasm32Emscripten('test');

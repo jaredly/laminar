@@ -1,5 +1,5 @@
 // import { compact, type Node } from './nnodes.ts';
-import type { Pat, Type, Term, Lens, Linear, Id } from './ast.ts';
+import type { Pat, Type, Term, Lens, Linear, Id } from './frontend/ast.ts';
 //
 // // | { type: "op"; op: Id; items: Expr[] }
 // // | { type: "additive_product"; left: Expr; right: Expr }

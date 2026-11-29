@@ -1,19 +1,19 @@
-import { Checker } from '../src/check.ts';
+import { Checker } from '../src/frontend/check.ts';
 import { verifyElaboration } from '../src/backend/verify-elaboration.ts';
-import { TypeDiagnostic } from '../src/types.ts';
+import { TypeDiagnostic } from '../src/frontend/types.ts';
 import { aslensSamples } from './backend/aslens-samples.ts';
-import { verifyTypedProgram } from '../src/verify-ir.ts';
-import { specializeProgram } from '../src/specialize.ts';
+import { verifyTypedProgram } from '../src/typed-ir/verify-ir.ts';
+import { specializeProgram } from '../src/specialize/specialize.ts';
 import { wasm32Emscripten } from '../src/backend/target.ts';
-import { inferRepresentations } from '../src/infer-representations.ts';
-import { verifyRepresentations } from '../src/verify-representations.ts';
-import { compileConcreteProgram } from '../src/lower-concrete.ts';
-import { verifyConcreteProgram } from '../src/verify-concrete.ts';
-import { lowerC } from '../src/c/lower.ts';
+import { inferRepresentations } from '../src/representations/infer-representations.ts';
+import { verifyRepresentations } from '../src/representations/verify-representations.ts';
+import { compileConcreteProgram } from '../src/concrete-ir/lower-concrete.ts';
+import { verifyConcreteProgram } from '../src/concrete-ir/verify-concrete.ts';
+import { lowerC } from '../src/backends/c/lower.ts';
 import { expect, it } from 'bun:test';
 import { readLines } from '../parser-generator/lexer.ts';
-import { grammar } from '../src/laminar-parser.ts';
-import type { Linear } from '../src/ast.ts';
+import { grammar } from '../src/frontend/laminar-parser.ts';
+import type { Linear } from '../src/frontend/ast.ts';
 import { linearToExpr } from '../src/decompose.ts';
 import { evalExpr, type Ctx } from '../src/eval.ts';
 import { typedProgram } from './backend/typed-program.ts';
@@ -212,8 +212,8 @@ it('disposes cleanup results and unused pattern contents exactly once', () => {
 
 function restoration(p: ReturnType<typeof typedProgram>) {
     const visit = (
-        b: import('../src/typed-ir.ts').IRBlock,
-    ): Extract<import('../src/typed-ir.ts').Instruction, { op: 'aslens' }> | undefined => {
+        b: import('../src/typed-ir/typed-ir.ts').IRBlock,
+    ): Extract<import('../src/typed-ir/typed-ir.ts').Instruction, { op: 'aslens' }> | undefined => {
         for (const i of b.instructions) {
             if (i.op === 'aslens') return i;
             if (i.op === 'scope') {
@@ -284,7 +284,7 @@ function temporaryElaboration() {
     if (parsed.type === 'failure') throw Error('Invalid source');
     return JSON.parse(
         JSON.stringify(new Checker().check(parsed.value).elaboration),
-    ) as import('../src/elaborated.ts').Elaboration;
+    ) as import('../src/frontend/elaborated.ts').Elaboration;
 }
 
 it('verifies detached temporary elaboration with final-content bindings', () => {
@@ -320,7 +320,7 @@ for (const mutation of ['metadata', 'backing', 'protection', 'staging', 'cleanup
 it('rejects direct access to backing during consumer setup', () => {
     const p = JSON.parse(JSON.stringify(typedProgram(aslensSamples[0].source)));
     const m = restoration(p);
-    const visit = (b: import('../src/typed-ir.ts').IRBlock): void => {
+    const visit = (b: import('../src/typed-ir/typed-ir.ts').IRBlock): void => {
         const index = b.instructions.indexOf(m);
         if (index >= 0)
             b.instructions.splice(

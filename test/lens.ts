@@ -1,8 +1,8 @@
 import { readFileSync, writeFileSync } from 'fs';
 import { type Ctx, resetId0, toTS } from '../src/flowtots.ts';
 import { Node, readFile, readLines } from '../src/lexer.ts';
-import { Linear } from '../src/ast.ts';
-import { grammar } from '../src/laminar-parser.ts';
+import { Linear } from '../src/frontend/ast.ts';
+import { grammar } from '../src/frontend/laminar-parser.ts';
 import { Failure, ParseResult } from '../src/grammar-lexer.ts';
 import { findDeepest, showDeepest, showFailure, showFull, showPos } from '../src/debugFailures.ts';
 

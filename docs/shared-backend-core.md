@@ -15,8 +15,8 @@ temporaries (`v13`), and a `(void)v13;` after every local. Most of the issues
 are the same in both languages. Only some depend on the target: ownership,
 closures, parallel assignment and string switches.
 
-Readability did not transfer because of how the code is built. `src/go/lower.ts`
-and `src/c/lower.ts` were forked from one lowerer. Each is one closure that goes
+Readability did not transfer because of how the code is built. `src/backends/go/lower.ts`
+and `src/backends/c/lower.ts` were forked from one lowerer. Each is one closure that goes
 straight from `ConcreteProgram` to target text. They still have the same
 per-instruction cases and the same `Storage`, `read`, `endpoint`, `incoming` and
 `flush` helpers. Go's readability work is attached to that code in four ways:
@@ -30,7 +30,7 @@ per-instruction cases and the same `Storage`, `read`, `endpoint`, `incoming` and
 | Package reachability | `backend/reachable.ts`, `go/reachable.ts` | Shared layout/ABI graph; Go still lexes functions and imports |
 | Demand-driven materialization, partial aggregates, backing reuse, match simplification, direct-call signatures | interleaved in `go/lower.ts` | Mostly neutral decisions, mixed into Go string building |
 
-Separately, `src/zig/ast.ts` already uses the intended architecture: a small
+Separately, `src/backends/zig/ast.ts` already uses the intended architecture: a small
 `Expr`/`Stmt` tree plus a `tidy` pass. It is a third, independent version of the
 same simplification idea.
 
@@ -125,7 +125,7 @@ byte-identical `ok.go` and the focused Go tests.
 
 Implementation:
 
-- `src/go/code.ts` defines `Node` (text, ref, scalar, binary, compose, opaque),
+- `src/backends/go/code.ts` defines `Node` (text, ref, scalar, binary, compose, opaque),
   `Code` (a node plus its Go spelling), `Expr = string | Code`, and `same`
   for comparing spellings. A plain string in an expression position is either a
   registered local name (a read) or literal text with no reads. Nothing looks up

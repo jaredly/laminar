@@ -2,9 +2,9 @@ import { describe, expect, it } from 'bun:test';
 import { spawnSync } from 'node:child_process';
 import { rmSync } from 'node:fs';
 import { readLines } from '../parser-generator/lexer.ts';
-import { grammar } from '../src/laminar-parser.ts';
-import type { Decl, FileItem } from '../src/ast.ts';
-import { Checker } from '../src/check.ts';
+import { grammar } from '../src/frontend/laminar-parser.ts';
+import type { Decl, FileItem } from '../src/frontend/ast.ts';
+import { Checker } from '../src/frontend/check.ts';
 import {
     CompileError,
     buildCompiled,
@@ -15,9 +15,9 @@ import {
 import { detectTarget } from '../src/backend/host.ts';
 import { wasm32Emscripten } from '../src/backend/target.ts';
 import { executeTypedProgram } from '../src/eval-typed.ts';
-import { policyFor, type Mode } from '../src/mode.ts';
-import { specializeProgram } from '../src/specialize.ts';
-import { TypeDiagnostic, printScheme } from '../src/types.ts';
+import { policyFor, type Mode } from '../src/frontend/mode.ts';
+import { specializeProgram } from '../src/specialize/specialize.ts';
+import { TypeDiagnostic, printScheme } from '../src/frontend/types.ts';
 
 /** The scheme of the last definition or expression. */
 const scheme = (source: string, mode: Mode = 'pure') => {

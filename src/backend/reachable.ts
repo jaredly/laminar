@@ -1,4 +1,4 @@
-import type { ConcreteProgram } from '../concrete-ir.ts';
+import type { ConcreteProgram } from '../concrete-ir/concrete-ir.ts';
 
 /** Package identity and dependencies, supplied by lowering rather than parsed text. */
 export class Declaration {

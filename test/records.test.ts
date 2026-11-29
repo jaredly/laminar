@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'bun:test';
 import { readLines } from '../parser-generator/lexer.ts';
-import { grammar } from '../src/laminar-parser.ts';
-import type { Decl, FileItem } from '../src/ast.ts';
-import { Checker, checkFile, checkTypedFile } from '../src/check.ts';
-import { TypeDiagnostic, printType } from '../src/types.ts';
+import { grammar } from '../src/frontend/laminar-parser.ts';
+import type { Decl, FileItem } from '../src/frontend/ast.ts';
+import { Checker, checkFile, checkTypedFile } from '../src/frontend/check.ts';
+import { TypeDiagnostic, printType } from '../src/frontend/types.ts';
 import { executeTypedProgram } from '../src/eval-typed.ts';
 
 const parseFile = (source: string): FileItem[] =>

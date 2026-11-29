@@ -5,8 +5,8 @@ Phase 3 now produces a frozen, serializable `ConcreteProgram`. It retains generi
 ## API
 
 ```ts
-import { checkTypedFile } from '../src/check.ts';
-import { compileConcreteProgram } from '../src/lower-concrete.ts';
+import { checkTypedFile } from '../src/frontend/check.ts';
+import { compileConcreteProgram } from '../src/concrete-ir/lower-concrete.ts';
 
 const { program } = checkTypedFile(file);
 const concrete = compileConcreteProgram(program, target, [
@@ -88,7 +88,7 @@ The diagnostic printer builds lexer nodes, like `lexpr`, and uses the existing l
 
 ```ts
 import { stringify } from '../parser-generator/lexer.ts';
-import { lconcrete, printConcreteProgram } from '../src/print-concrete.ts';
+import { lconcrete, printConcreteProgram } from '../src/concrete-ir/print-concrete.ts';
 
 console.log(stringify(lconcrete(concrete)));
 // Equivalent convenience API:

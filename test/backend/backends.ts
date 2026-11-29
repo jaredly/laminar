@@ -3,8 +3,8 @@ import { readFile, rm } from 'node:fs/promises';
 import { compileSource } from '../../src/compiler.ts';
 import { detectTarget } from '../../src/backend/host.ts';
 import { goTarget, type TargetConfig } from '../../src/backend/target.ts';
-import { buildAndRun } from '../../src/c/build.ts';
-import { buildAndRunGo } from '../../src/go/build.ts';
+import { buildAndRun } from '../../src/backends/c/build.ts';
+import { buildAndRunGo } from '../../src/backends/go/build.ts';
 import { checkSource } from '../../src/compiler.ts';
 import { referenceRun } from './reference-run.ts';
 

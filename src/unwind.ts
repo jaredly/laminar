@@ -7,8 +7,8 @@
  * wrong on the way. An end's effect is learnt by watching it happen on the normal path, so it
  * is known only once its scope has been checked.
  */
-import type { Step } from './elaborated.ts';
-import type { Ty } from './types.ts';
+import type { Step } from './frontend/elaborated.ts';
+import type { Ty } from './frontend/types.ts';
 
 /** A place's storage, as the checker holds it. */
 export type Storage = {

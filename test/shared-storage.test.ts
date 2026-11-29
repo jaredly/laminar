@@ -5,10 +5,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { CompileError, buildCompiled, checkSource, compileSource } from '../src/compiler.ts';
 import { detectTarget } from '../src/backend/host.ts';
-import { compileConcreteProgram } from '../src/lower-concrete.ts';
+import { compileConcreteProgram } from '../src/concrete-ir/lower-concrete.ts';
 import { wasm32Emscripten } from '../src/backend/target.ts';
-import { verifyConcreteProgram } from '../src/verify-concrete.ts';
-import type { ConcreteProgram } from '../src/concrete-ir.ts';
+import { verifyConcreteProgram } from '../src/concrete-ir/verify-concrete.ts';
+import type { ConcreteProgram } from '../src/concrete-ir/concrete-ir.ts';
 
 const compile = (source: string): ConcreteProgram => {
     const p = checkSource(source, { mode: 'dual' });

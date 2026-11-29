@@ -1,8 +1,8 @@
 import { it, expect } from 'bun:test';
 import { locLines, readFile, readLine, showPos, stringify } from '../lexer.ts';
-import { grammar } from '../laminar-parser.ts';
+import { grammar } from '../frontend/laminar-parser.ts';
 import { grammar as ir } from './ir-parser.ts';
-import { File, Linear } from '../ast.ts';
+import { File, Linear } from '../frontend/ast.ts';
 import { Expr } from './expr1.ts';
 import { lexpr, linearToExpr, sexpr } from './decompose.ts';
 import { evalExpr, valueToExpr } from './eval.ts';

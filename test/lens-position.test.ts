@@ -1,6 +1,6 @@
 import { expect, it } from 'bun:test';
 import { checkSource } from '../src/compiler.ts';
-import { verifyTypedProgram } from '../src/verify-ir.ts';
+import { verifyTypedProgram } from '../src/typed-ir/verify-ir.ts';
 import { backendAvailable, expectRun, selectedBackends } from './backend/backends.ts';
 import { legacyReference } from './backend/legacy-reference.ts';
 

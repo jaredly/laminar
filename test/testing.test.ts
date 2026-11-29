@@ -2,7 +2,7 @@ import { describe, expect, it } from 'bun:test';
 import { checkSource, compileSource, CompileError } from '../src/compiler.ts';
 import { goTarget } from '../src/backend/target.ts';
 import { formatReports, runTests } from '../src/test-runner.ts';
-import type { Mode } from '../src/mode.ts';
+import type { Mode } from '../src/frontend/mode.ts';
 
 /** Each test's name, with the code and message of its failure if it failed. */
 const outcomes = (source: string, mode?: Mode) =>

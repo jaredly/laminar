@@ -2,7 +2,7 @@ import { expect, it } from 'bun:test';
 import { compileSource } from '../../src/compiler.ts';
 import { wasm32Emscripten } from '../../src/backend/target.ts';
 import { unionTagNames } from '../../src/backend/type-names.ts';
-import { CNames } from '../../src/c/names.ts';
+import { CNames } from '../../src/backends/c/names.ts';
 import { expectRun } from '../backend/backends.ts';
 
 const compile = (source: string) => compileSource(source, { target: wasm32Emscripten('test') });

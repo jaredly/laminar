@@ -6,13 +6,13 @@ import { callableJoinSamples } from './backend/callable-join-samples.ts';
 import { typedProgram } from './backend/typed-program.ts';
 import { legacyReference } from './backend/legacy-reference.ts';
 import { executeTypedProgram } from '../src/eval-typed.ts';
-import { compileConcreteProgram } from '../src/lower-concrete.ts';
-import { verifyConcreteProgram } from '../src/verify-concrete.ts';
+import { compileConcreteProgram } from '../src/concrete-ir/lower-concrete.ts';
+import { verifyConcreteProgram } from '../src/concrete-ir/verify-concrete.ts';
 import { wasm32Emscripten } from '../src/backend/target.ts';
-import type { ConcreteBlock, ConcreteInstruction, ConcreteProgram } from '../src/concrete-ir.ts';
-import { verifyRepresentations } from '../src/verify-representations.ts';
-import { printConcreteProgram } from '../src/print-concrete.ts';
-import { emitC } from '../src/c/emit.ts';
+import type { ConcreteBlock, ConcreteInstruction, ConcreteProgram } from '../src/concrete-ir/concrete-ir.ts';
+import { verifyRepresentations } from '../src/representations/verify-representations.ts';
+import { printConcreteProgram } from '../src/concrete-ir/print-concrete.ts';
+import { emitC } from '../src/backends/c/emit.ts';
 
 for (const sample of [
     ...callableJoinSamples,

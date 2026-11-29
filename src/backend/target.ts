@@ -1,4 +1,4 @@
-import { freezeTree } from '../elaborated.ts';
+import { freezeTree } from '../frontend/elaborated.ts';
 
 export type TargetConfig = {
     schemaVersion: 1;

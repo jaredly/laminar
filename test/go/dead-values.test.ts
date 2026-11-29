@@ -1,7 +1,7 @@
 import { expect, it } from 'bun:test';
 import { compileSource } from '../../src/compiler.ts';
 import { goTarget } from '../../src/backend/target.ts';
-import { buildAndRunGo } from '../../src/go/build.ts';
+import { buildAndRunGo } from '../../src/backends/go/build.ts';
 const emit = (source: string) => compileSource(source, { target: goTarget('test') }).code;
 const execute = process.env.LAMINAR_EXEC ? it : it.skip;
 const effect = 'fn effect(n) {print("${dup(~n)}")\n n}\n';

@@ -12,7 +12,7 @@ import {
     tuple,
     union,
     type Ty,
-} from '../src/types.ts';
+} from '../src/frontend/types.ts';
 
 const int = con('Float'),
     bool = con('Bool');

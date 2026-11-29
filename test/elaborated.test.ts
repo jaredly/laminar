@@ -1,9 +1,9 @@
 import { expect, it } from 'bun:test';
 import { readLines } from '../parser-generator/lexer.ts';
-import { grammar } from '../src/laminar-parser.ts';
-import type { Decl, FileItem, Linear } from '../src/ast.ts';
-import { Checker } from '../src/check.ts';
-import type { Elaboration, SemanticType } from '../src/elaborated.ts';
+import { grammar } from '../src/frontend/laminar-parser.ts';
+import type { Decl, FileItem, Linear } from '../src/frontend/ast.ts';
+import { Checker } from '../src/frontend/check.ts';
+import type { Elaboration, SemanticType } from '../src/frontend/elaborated.ts';
 import { backendCorpus } from './backend/corpus.ts';
 import {
     BackendDiagnostic,

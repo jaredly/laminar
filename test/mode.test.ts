@@ -1,6 +1,6 @@
 import { expect, it } from 'bun:test';
 import { CompileError, checkSource } from '../src/compiler.ts';
-import { declaredMode } from '../src/mode.ts';
+import { declaredMode } from '../src/frontend/mode.ts';
 
 const failure = (work: () => unknown): CompileError => {
     try {

@@ -1,15 +1,15 @@
 # C backend: phases 4–6 and phase 7 nominal data
 
-`src/c/lower.ts` consumes independently verified concrete IR. It resolves logical
+`src/backends/c/lower.ts` consumes independently verified concrete IR. It resolves logical
 places, projections, thin/scattered lenses, typed storage versions, and restoration
-into a statement tree. `src/c/storage.ts` retains logical cell/path identities
-independently of C aggregate versions. `src/c/syntax.ts` only formats that tree; it does not infer
+into a statement tree. `src/backends/c/storage.ts` retains logical cell/path identities
+independently of C aggregate versions. `src/backends/c/syntax.ts` only formats that tree; it does not infer
 storage, inspect source, or execute language code. `emitC` composes these passes.
-Building and running are separate operations in `src/c/build.ts`.
+Building and running are separate operations in `src/backends/c/build.ts`.
 
 ```ts
-import { emitC } from '../src/c/emit.ts';
-import { buildAndRun } from '../src/c/build.ts';
+import { emitC } from '../src/backends/c/emit.ts';
+import { buildAndRun } from '../src/backends/c/build.ts';
 
 const source = emitC(concrete);
 const results = await buildAndRun(source, {
@@ -799,7 +799,7 @@ preserved.
 ## Phase 7: nominal union data
 
 Union storage is derived, not registered. `deriveNominalLayoutDefinitions`
-(`src/layout-definitions.ts`) groups the generic program's constructor imports by
+(`src/concrete-ir/layout-definitions.ts`) groups the generic program's constructor imports by
 result type. The checker imports every constructor of every union in declaration
 order, so each group is the union's complete variant list and its order is the tag
 order. Explicit `layoutDefinitions` still override derivation. A variant payload

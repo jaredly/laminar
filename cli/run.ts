@@ -3,10 +3,10 @@ import { typedProgram } from '../test/backend/typed-program.ts';
 import { locLines, readFile, readLines } from '../src/lexer.ts';
 import { executeTypedProgram } from '../src/eval-typed.ts';
 import { nodeHost } from '../src/node-host.ts';
-import { TypedProgram } from '../src/typed-ir.ts';
-import { checkFile } from '../src/check.ts';
-import { grammar } from '../src/laminar-parser.ts';
-import { File } from '../src/ast.ts';
+import { TypedProgram } from '../src/typed-ir/typed-ir.ts';
+import { checkFile } from '../src/frontend/check.ts';
+import { grammar } from '../src/frontend/laminar-parser.ts';
+import { File } from '../src/frontend/ast.ts';
 
 const [_, __, name] = process.argv;
 const source = readFileSync(name, 'utf-8');
@@ -35,12 +35,12 @@ process.exit(0);
 
 // Native eval, waiting on that
 
-// import { compileConcreteProgram } from '../src/lower-concrete.ts';
+// import { compileConcreteProgram } from '../src/concrete-ir/lower-concrete.ts';
 // import { spawnSync } from 'child_process';
 // import { targetConfig } from '../src/backend/target.ts';
-// import { buildAndRun } from '../src/c/build.ts';
-// import { emitC } from '../src/c/emit.ts';
-// import { constructorTypes } from '../src/builtins.ts';
+// import { buildAndRun } from '../src/backends/c/build.ts';
+// import { emitC } from '../src/backends/c/emit.ts';
+// import { constructorTypes } from '../src/frontend/builtins.ts';
 // const version = (cmd: string) => spawnSync(cmd, ['--version'], { encoding: 'utf8' });
 // const clang = version('clang'),
 //     emcc = version('emcc'),

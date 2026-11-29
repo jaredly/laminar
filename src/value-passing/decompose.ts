@@ -77,7 +77,7 @@ we can replace all of the lenses with, like, lambda functions. right?
 
 */
 
-import { Lens, Linear, Pat } from '../ast.ts';
+import { Lens, Linear, Pat } from '../frontend/ast.ts';
 import { Expr, Idd, Patd, Stmt, Swap } from './expr1.ts';
 import { Node } from '../lexer.ts';
 

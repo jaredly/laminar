@@ -9,7 +9,7 @@ import {
     type TestFailure,
 } from './frontend.ts';
 import { BackendDiagnostic } from './backend/target.ts';
-import type { Mode } from './mode.ts';
+import type { Mode } from './frontend/mode.ts';
 
 export type { TestFailure } from './frontend.ts';
 export type TestReport = {

@@ -1,10 +1,10 @@
 # AST type inference
 
-`src/check.ts` provides the checked compiler boundary. Inference runs on `ast.Linear` before `linearToExpr` produces IR. Existing low-level decomposition and evaluator APIs remain available for unchecked experiments.
+`src/frontend/check.ts` provides the checked compiler boundary. Inference runs on `ast.Linear` before `linearToExpr` produces IR. Existing low-level decomposition and evaluator APIs remain available for unchecked experiments.
 
 ```ts
-import { Checker, checkFile } from '../src/check.ts';
-import { printType } from '../src/types.ts';
+import { Checker, checkFile } from '../src/frontend/check.ts';
+import { printType } from '../src/frontend/types.ts';
 
 // `ast` is a parsed Linear; `file` is a parsed File.
 const checker = new Checker();
@@ -355,7 +355,7 @@ are only reached through an index lens: `dup(~v[i])`, `v[i] := x`, `f(~v[i])`,
 `let x = ~v[i]`, and chains such as `v[i][j]`. A bare `v[i]` in value position is
 rejected (`index-value`).
 
-`src/normalize-vectors.ts` expands this syntax before inference, so the checked
+`src/frontend/normalize-vectors.ts` expands this syntax before inference, so the checked
 snapshot, elaboration and typed IR contain only ordinary calls. `v[i]` becomes
 `[](i, ~v)`, a lens-returning runtime import typed
 `(Int, Vector<a>/Vector<a>) => a/a`, and a literal becomes
@@ -367,7 +367,7 @@ lens is set up before the index is evaluated.
 
 ## Backend elaboration
 
-Every successful check now includes `checked.elaboration`, the revision-1 serializable backend DTO defined in `src/elaborated.ts`. `Checker.check` structurally verifies it before issuing a lowering handle. It retains namespaced node/binding/place identities, definition-use edges, explicit type instantiations, annotated-contract/body correspondence, captures, borrow scopes, storage transitions, function regions, and branch availability snapshots. Empty storage is distinct from an initialized unit value. Generic source typing is still independent of target layout.
+Every successful check now includes `checked.elaboration`, the revision-1 serializable backend DTO defined in `src/frontend/elaborated.ts`. `Checker.check` structurally verifies it before issuing a lowering handle. It retains namespaced node/binding/place identities, definition-use edges, explicit type instantiations, annotated-contract/body correspondence, captures, borrow scopes, storage transitions, function regions, and branch availability snapshots. Empty storage is distinct from an initialized unit value. Generic source typing is still independent of target layout.
 
 ```ts
 const checker = new Checker(undefined, undefined, 'my-module');

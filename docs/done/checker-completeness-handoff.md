@@ -212,7 +212,7 @@ constructor identity, and restoration. Unmatched cases trap before the branch bo
 exhaustiveness policy is unchanged. A whole-value identifier pattern exposes a
 whole-value alias, while a constructor pattern exposes its field sublenses.
 
-`src/normalize-borrowed.ts` expands these source forms hygienically before inference:
+`src/frontend/normalize-borrowed.ts` expands these source forms hygienically before inference:
 exclusively borrow the scrutinee once; match an owned private copy of its contents;
 expose fields through scoped aliases over a retained manual lens; reconstruct the
 matched constructor into the borrowed owner at scope exit. Wildcard fields retain
@@ -290,16 +290,16 @@ Pending computed owners remain inaccessible before their restoration.
 
 Implementation anchors:
 
-- `src/infer.ts`: `View.stage`, `Inferencer.stage`, `manual`, `lensCase`,
+- `src/frontend/infer.ts`: `View.stage`, `Inferencer.stage`, `manual`, `lensCase`,
   `computedAlias`, and lens-valued `letBody`. `stage` returns a completion action;
   ordinary restoration still uses `put`. Manual ownership permits retained owned
   storage while preserving raw-local escape rejection elsewhere.
-- `src/elaborated.ts`: `manuals` records frontend/cleanup node IDs, dependency
+- `src/frontend/elaborated.ts`: `manuals` records frontend/cleanup node IDs, dependency
   binding IDs, scoped-literal mode, and staged/cleaned/restored states.
 - `src/backend/verify-elaboration.ts`: manual metadata coverage and phase checks.
-- `src/typed-ir.ts` and `src/lower-typed.ts`: `manual` consumes a frontend lens and
+- `src/typed-ir/typed-ir.ts` and `src/typed-ir/lower-typed.ts`: `manual` consumes a frontend lens and
   retains `holds: SlotRef[]` plus a deferred `cleanup: IRBlock`.
-- `src/verify-ir.ts`: manual capabilities, `stage`, `pending`, dependency scanning,
+- `src/typed-ir/verify-ir.ts`: manual capabilities, `stage`, `pending`, dependency scanning,
   protected-owner locks, deferred disposal, and explicit owned-focus retention.
   Dependencies are derived from cleanup instructions, excluding local places and
   normalizing nested permits, rather than trusted from `holds`.
@@ -311,7 +311,7 @@ Implementation anchors:
 
 ### Retained representations and physical adapters
 
-- `src/infer-representations.ts` and `src/verify-representations.ts` now cover
+- `src/representations/infer-representations.ts` and `src/representations/verify-representations.ts` now cover
   deferred cleanup regions, retaining frontend topology with manual endpoints and
   complete temporary/call coverage. Data moves use independently verified
   restoration-time semantic annotations; protected lexical callable dependencies
@@ -322,7 +322,7 @@ Implementation anchors:
   bodies. Existing typed/concrete indexers and printers traverse it; preserve this
   coverage when adding new walkers or executable regions. Semantic specialization
   recursively rewrites objects.
-- `src/concrete-ir.ts` and `src/lower-concrete.ts` retain a concrete `manual`
+- `src/concrete-ir/concrete-ir.ts` and `src/concrete-ir/lower-concrete.ts` retain a concrete `manual`
   operation with a recursively lowered cleanup block. Its independently checked
   restoration contract names frontend/result shapes, protected logical references,
   stage/cleanup/result-disposal/restore/release order, and retention through enclosing
@@ -331,7 +331,7 @@ Implementation anchors:
   these adapter records. Physical retained contexts reuse the existing C
   returned-lens machinery.
   Both concrete callable indexers and the printer traverse deferred regions.
-- `src/c/lower.ts` represents a lens with `view`, `finish`, and an optional
+- `src/backends/c/lower.ts` represents a lens with `view`, `finish`, and an optional
   `stage` action returning a completion. Manual lowering stages its frontend,
   lowers deferred cleanup against final logical storage, then runs completion.
   Tuple staging prepares every child before completion. Selected branches commit

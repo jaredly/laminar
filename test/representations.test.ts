@@ -1,9 +1,9 @@
 import { expect, it } from 'bun:test';
-import { LayoutTable } from '../src/layouts.ts';
-import { RepresentationTable } from '../src/representations.ts';
+import { LayoutTable } from '../src/concrete-ir/layouts.ts';
+import { RepresentationTable } from '../src/representations/representations.ts';
 import { targetConfig, wasm32Emscripten } from '../src/backend/target.ts';
-import { irCon, irUnit, irPlain } from '../src/typed-ir.ts';
-import type { SemanticType } from '../src/elaborated.ts';
+import { irCon, irUnit, irPlain } from '../src/typed-ir/typed-ir.ts';
+import type { SemanticType } from '../src/frontend/elaborated.ts';
 const native = targetConfig({
     schemaVersion: 1,
     triple: 'x86_64-unknown-linux-gnu',

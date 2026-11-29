@@ -126,14 +126,14 @@ and did not pass on.
 All in the checker, testable without touching a backend.
 
 1. **A mode on lens types.** `flow(read, write, replaceable)` gains an owned/borrowed marker, beside
-   the `OWNED`/`SHARED` mode that plain types carry in `src/types.ts`. It has to unify, print and
-   round-trip through `src/elaborated.ts` and the typed IR.
-2. **The `mut ~x` parameter.** `lambda` in `src/infer.ts` already handles `pat.type === 'lens'`,
+   the `OWNED`/`SHARED` mode that plain types carry in `src/frontend/types.ts`. It has to unify, print and
+   round-trip through `src/frontend/elaborated.ts` and the typed IR.
+2. **The `mut ~x` parameter.** `lambda` in `src/frontend/infer.ts` already handles `pat.type === 'lens'`,
    including the restore check at exit. An owned lens parameter
    skips the "borrowed from the caller" bookkeeping and gets its own place that it must end.
 3. **The producer rule.** A function whose result is an owned lens may take no borrowed lens
    parameter. An error otherwise, with a message that names the parameter.
-4. **Type-directed capture.** `captureUses` in `src/captures.ts` runs on the AST before types
+4. **Type-directed capture.** `captureUses` in `src/frontend/captures.ts` runs on the AST before types
    exist and files every `~name` in a closure as borrowed. `lambda` then rejects any borrowed
    name that is a local. This has to consult the binding: an owned-lens alias is captured by move
    (the same path as a captured `mut` value, with a lens type), and anything else is rejected as
@@ -178,7 +178,7 @@ That copy used to be a heap-use-after-free in C, and the reference evaluator ref
 and the closure body frees its environment on return, so the second call read freed memory. Fixed:
 
 - **Sharing a closure retains its environment.** A copy or shared read is one more holder of the
-  reference-counted environment (`shareCallable` in `src/c/lower.ts`). A closure with no captures has
+  reference-counted environment (`shareCallable` in `src/backends/c/lower.ts`). A closure with no captures has
   no environment and nothing to count.
 - **The sole holder moves its captures out; a holder of a shared environment copies them.** The
   closure body checks `unique_context` for each capture that reaches heap data. A call therefore owns

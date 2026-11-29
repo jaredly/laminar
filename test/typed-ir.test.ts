@@ -1,24 +1,24 @@
 import { expect, it } from 'bun:test';
 import { readLines } from '../parser-generator/lexer.ts';
-import { grammar } from '../src/laminar-parser.ts';
-import type { Decl, FileItem } from '../src/ast.ts';
-import { Checker, checkTypedFile } from '../src/check.ts';
-import { lowerTypedProgram } from '../src/lower-typed.ts';
-import { verifyTypedProgram } from '../src/verify-ir.ts';
-import type { Elaboration } from '../src/elaborated.ts';
+import { grammar } from '../src/frontend/laminar-parser.ts';
+import type { Decl, FileItem } from '../src/frontend/ast.ts';
+import { Checker, checkTypedFile } from '../src/frontend/check.ts';
+import { lowerTypedProgram } from '../src/typed-ir/lower-typed.ts';
+import { verifyTypedProgram } from '../src/typed-ir/verify-ir.ts';
+import type { Elaboration } from '../src/frontend/elaborated.ts';
 import { backendCorpus } from './backend/corpus.ts';
 import { executeTypedProgram } from '../src/eval-typed.ts';
 import { legacyReference } from './backend/legacy-reference.ts';
 import { BackendDiagnostic } from '../src/backend/target.ts';
-import { Solver, con, fn, plain } from '../src/types.ts';
-import { constructorTypes } from '../src/builtins.ts';
+import { Solver, con, fn, plain } from '../src/frontend/types.ts';
+import { constructorTypes } from '../src/frontend/builtins.ts';
 import {
     irCon,
     irPlain,
     type Instruction,
     type IRBlock,
     type TypedProgram,
-} from '../src/typed-ir.ts';
+} from '../src/typed-ir/typed-ir.ts';
 
 export function program(source: string) {
     const checker = new Checker(),
@@ -168,7 +168,7 @@ it('has an owned typed lowering API and a whole-file typed path', () => {
     const checker = new Checker(),
         ast = items[1];
     if (ast.type === 'decl') throw new Error('Expected expression');
-    const literal = grammar.parse<import('../src/ast.ts').Linear>(
+    const literal = grammar.parse<import('../src/frontend/ast.ts').Linear>(
         'Linear',
         readLines('1').nodes[0],
     );

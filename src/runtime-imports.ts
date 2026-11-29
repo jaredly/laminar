@@ -11,7 +11,7 @@ import {
     tuple,
     type FlowTy,
     type Ty,
-} from './types.ts';
+} from './frontend/types.ts';
 
 /** How a call boundary treats an argument or result: transferred data, or a lens capability. */
 export type ImportConvention = 'owned' | 'lens';

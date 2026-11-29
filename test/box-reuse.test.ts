@@ -1,11 +1,11 @@
 import { expect, it } from 'bun:test';
 import { typedProgram } from './backend/typed-program.ts';
-import { compileConcreteProgram } from '../src/lower-concrete.ts';
+import { compileConcreteProgram } from '../src/concrete-ir/lower-concrete.ts';
 import { wasm32Emscripten } from '../src/backend/target.ts';
-import { verifyConcreteProgram } from '../src/verify-concrete.ts';
-import { emitC } from '../src/c/emit.ts';
-import { emitGo } from '../src/go/emit.ts';
-import { printConcreteProgram } from '../src/print-concrete.ts';
+import { verifyConcreteProgram } from '../src/concrete-ir/verify-concrete.ts';
+import { emitC } from '../src/backends/c/emit.ts';
+import { emitGo } from '../src/backends/go/emit.ts';
+import { printConcreteProgram } from '../src/concrete-ir/print-concrete.ts';
 
 const target = wasm32Emscripten('test');
 const compile = (source: string) => {

@@ -1,13 +1,13 @@
 import { expect, it } from 'bun:test';
 import { readLines } from '../parser-generator/lexer.ts';
-import { grammar } from '../src/laminar-parser.ts';
-import type { Decl, FileItem, Linear, TypeDecl } from '../src/ast.ts';
-import { Checker } from '../src/check.ts';
+import { grammar } from '../src/frontend/laminar-parser.ts';
+import type { Decl, FileItem, Linear, TypeDecl } from '../src/frontend/ast.ts';
+import { Checker } from '../src/frontend/check.ts';
 import { checkSource } from '../src/compiler.ts';
-import { dualMode } from '../src/mode.ts';
-import { TypeDiagnostic } from '../src/types.ts';
+import { dualMode } from '../src/frontend/mode.ts';
+import { TypeDiagnostic } from '../src/frontend/types.ts';
 import { executeTypedProgram } from '../src/eval-typed.ts';
-import { verifyTypedProgram } from '../src/verify-ir.ts';
+import { verifyTypedProgram } from '../src/typed-ir/verify-ir.ts';
 import { net as printing } from './backend/owned-lens-samples.ts';
 
 /** The checker alone, so a rejection is the checker's. */

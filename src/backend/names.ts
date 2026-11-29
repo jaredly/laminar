@@ -1,8 +1,8 @@
-import { nestedBlocks } from '../typed-ir.ts';
-import { presentationName } from '../layout-definitions.ts';
-import type { ConcreteCode, ConcreteProgram } from '../concrete-ir.ts';
-import type { BindingRecord, SemanticType } from '../elaborated.ts';
-import type { IRBlock, IRPattern, SlotRef } from '../typed-ir.ts';
+import { nestedBlocks } from '../typed-ir/typed-ir.ts';
+import { presentationName } from '../concrete-ir/layout-definitions.ts';
+import type { ConcreteCode, ConcreteProgram } from '../concrete-ir/concrete-ir.ts';
+import type { BindingRecord, SemanticType } from '../frontend/elaborated.ts';
+import type { IRBlock, IRPattern, SlotRef } from '../typed-ir/typed-ir.ts';
 
 /** A target's identifier namespace: words it reserves (keywords, predeclared and
  * runtime names) and the spelling of compiler-generated symbols, which source

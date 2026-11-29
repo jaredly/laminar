@@ -1,9 +1,9 @@
 import { expect, it } from 'bun:test';
 import { compileSource } from '../../src/compiler.ts';
 import { goTarget } from '../../src/backend/target.ts';
-import { emitGo } from '../../src/go/emit.ts';
-import { buildAndRunGo } from '../../src/go/build.ts';
-import { GoNames } from '../../src/go/names.ts';
+import { emitGo } from '../../src/backends/go/emit.ts';
+import { buildAndRunGo } from '../../src/backends/go/build.ts';
+import { GoNames } from '../../src/backends/go/names.ts';
 
 const compile = (source: string, specializeLenses?: readonly string[]) =>
     compileSource(source, { target: goTarget('test'), specializeLenses });

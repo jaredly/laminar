@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { CompileError, checkSource, compileSource } from '../../src/compiler.ts';
 import { goTarget, wasm32Emscripten } from '../../src/backend/target.ts';
 import { detectTarget } from '../../src/backend/host.ts';
-import { buildAndRunGo } from '../../src/go/build.ts';
+import { buildAndRunGo } from '../../src/backends/go/build.ts';
 
 const execute = process.env.LAMINAR_EXEC ? it : it.skip;
 

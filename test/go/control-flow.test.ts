@@ -1,9 +1,9 @@
 import { expect, it } from 'bun:test';
 import { compileSource } from '../../src/compiler.ts';
 import { goTarget } from '../../src/backend/target.ts';
-import { buildAndRunGo } from '../../src/go/build.ts';
-import { GoLocals } from '../../src/go/locals.ts';
-import { printGoStatements } from '../../src/go/syntax.ts';
+import { buildAndRunGo } from '../../src/backends/go/build.ts';
+import { GoLocals } from '../../src/backends/go/locals.ts';
+import { printGoStatements } from '../../src/backends/go/syntax.ts';
 const emit = (source: string) => compileSource(source, { target: goTarget('test') }).code;
 const execute = process.env.LAMINAR_EXEC ? it : it.skip;
 

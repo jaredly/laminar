@@ -12,8 +12,8 @@ const root = resolve(process.argv.slice(2).find((arg) => !arg.startsWith('--')) 
 const objects = process.argv.includes('--objects');
 const load = (file: string) => import(pathToFileURL(join(root, file)).href);
 const { typedProgram } = await load('test/backend/typed-program.ts');
-const { compileConcreteProgram } = await load('src/lower-concrete.ts');
-const { emitC } = await load('src/c/emit.ts');
+const { compileConcreteProgram } = await load('src/concrete-ir/lower-concrete.ts');
+const { emitC } = await load('src/backends/c/emit.ts');
 const { wasm32Emscripten } = await load('src/backend/target.ts');
 const corpusHash = createHash('sha256').update(JSON.stringify(samples)).digest('hex');
 const clangVersion = objects

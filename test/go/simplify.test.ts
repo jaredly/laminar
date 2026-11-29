@@ -1,9 +1,9 @@
 import { expect, it } from 'bun:test';
-import { GoLocals } from '../../src/go/locals.ts';
-import { printGoStatements, type Statement } from '../../src/go/syntax.ts';
+import { GoLocals } from '../../src/backends/go/locals.ts';
+import { printGoStatements, type Statement } from '../../src/backends/go/syntax.ts';
 import { compileSource } from '../../src/compiler.ts';
 import { goTarget } from '../../src/backend/target.ts';
-import { buildAndRunGo } from '../../src/go/build.ts';
+import { buildAndRunGo } from '../../src/backends/go/build.ts';
 const print = (l: GoLocals, body: Statement[]) => printGoStatements(l.place(body)).join('\n');
 const emit = (source: string) => compileSource(source, { target: goTarget('test') }).code;
 const execute = process.env.LAMINAR_EXEC ? it : it.skip;

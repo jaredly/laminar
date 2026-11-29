@@ -106,8 +106,8 @@ Add two predicates beside `Comparable`, `Copyable`, `Droppable` and `Display`:
 - `==` and `!=` stay `Comparable`.
 - `String` is not `Ordered` for now.
 
-This reuses the existing bound machinery (`requirements` in `src/constraints.ts`, bound checks in
-`src/specialize.ts` and `src/verify-ir.ts`). We don't need user-defined type classes or separate
+This reuses the existing bound machinery (`requirements` in `src/frontend/constraints.ts`, bound checks in
+`src/specialize/specialize.ts` and `src/typed-ir/verify-ir.ts`). We don't need user-defined type classes or separate
 `+.` operators.
 
 ### Defaulting
@@ -132,10 +132,10 @@ nothing else has decided, before elaboration is finished.
 Errors should describe the literal. For example, using `2` as a `String` should report a type
 mismatch, not an unsatisfied `Numeric` bound.
 
-From reading `infer` in `src/infer.ts`, this order should work: elaboration is built after the
+From reading `infer` in `src/frontend/infer.ts`, this order should work: elaboration is built after the
 signature is applied. Nothing has been prototyped, so test the signature case early.
 
-**Negation:** `-x` currently becomes `(-1) * x` (`negate` in `src/laminar-helpers.ts`). Because a
+**Negation:** `-x` currently becomes `(-1) * x` (`negate` in `src/frontend/laminar-helpers.ts`). Because a
 literal never makes a definition generic, `fn flip(x) { -x }` would infer `(Int) => Int`. Add a
 `neg` native with type `(a) => a where Numeric(a)`. Negated literals still fold directly, and
 `-0.0` must remain negative zero, as must `-0` when it becomes a `Float`.

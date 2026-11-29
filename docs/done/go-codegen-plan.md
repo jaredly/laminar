@@ -1,6 +1,6 @@
 # Plan: Golang Backend for Laminar
 
-Status: **Proposed**. Sits parallel to the existing C/Wasm backend (`ts/src/c/`). Reuses the verified frontend, semantic inference, generic typed IR, specialization, and representation inference (phases 0–3) to emit standalone, idiomatic Golang.
+Status: **Proposed**. Sits parallel to the existing C/Wasm backend (`ts/src/backends/c/`). Reuses the verified frontend, semantic inference, generic typed IR, specialization, and representation inference (phases 0–3) to emit standalone, idiomatic Golang.
 
 ---
 
@@ -42,8 +42,8 @@ Reachable Specialization (specialize.ts)
 Representation Inference (infer-representations.ts)
     ↓
 Concrete IR (concrete-ir.ts, lower-concrete.ts)
-    ├──> C Backend  (ts/src/c/lower.ts  → emitC  → clang / emcc)
-    └──> Go Backend (ts/src/go/lower.ts → emitGo → gofmt → go run / go build)
+    ├──> C Backend  (ts/src/backends/c/lower.ts  → emitC  → clang / emcc)
+    └──> Go Backend (ts/src/backends/go/lower.ts → emitGo → gofmt → go run / go build)
 ```
 
 The Go backend begins at `ConcreteProgram`. It does not perform semantic analysis, monomorphization, or representation analysis.
@@ -91,9 +91,9 @@ func fn0(environment any, arg0 float64) float64 {
 
 ## 4. Syntax & Tooling Strategy: The `gofmt` Pipeline
 
-Rather than depending on a heavy or non-existent TypeScript-based Go AST parser, the Go backend will follow the proven strategy used by `ts/src/c/syntax.ts` paired with official Go tooling:
+Rather than depending on a heavy or non-existent TypeScript-based Go AST parser, the Go backend will follow the proven strategy used by `ts/src/backends/c/syntax.ts` paired with official Go tooling:
 
-1. **Lightweight Statement Tree (`ts/src/go/syntax.ts`)**:
+1. **Lightweight Statement Tree (`ts/src/backends/go/syntax.ts`)**:
    A ~30-line AST representing blocks, headers, and statements:
    ```typescript
    export type Statement = string | { head: string; body: Statement[] };
@@ -104,7 +104,7 @@ Rather than depending on a heavy or non-existent TypeScript-based Go AST parser,
        functions: { signature: string; body: Statement[] }[];
    };
    ```
-2. **Deterministic Emission (`ts/src/go/emit.ts`)**:
+2. **Deterministic Emission (`ts/src/backends/go/emit.ts`)**:
    Serializes the tree into raw Go source text.
 3. **Canonical Formatting via `gofmt`**:
    The emitted source is piped through `gofmt` (or `@wasm-fmt/gofmt`) before writing to disk or compiling. This:
@@ -123,10 +123,10 @@ Rather than depending on a heavy or non-existent TypeScript-based Go AST parser,
    - Add `abi: 'go'`.
    - Add `toolchain: { compiler: 'go'; version: string }`.
    - Add `goTargetConfig(version: string)` helper function.
-2. Implement `ts/src/go/syntax.ts`:
+2. Implement `ts/src/backends/go/syntax.ts`:
    - Tree representation for Go files, imports, declarations, and nested statement blocks.
    - Standard statement printer.
-3. Implement `ts/src/go/build.ts`:
+3. Implement `ts/src/backends/go/build.ts`:
    - Temporary directory workspace creation.
    - Formatting via `gofmt`.
    - Invocation of `go run` / `go build` via asynchronous subprocesses.
@@ -141,7 +141,7 @@ Rather than depending on a heavy or non-existent TypeScript-based Go AST parser,
 **Goal:** Execute simple expressions, direct functions, and arithmetic operations.
 
 **Tasks:**
-1. Implement `ts/src/go/lower.ts` base layouts:
+1. Implement `ts/src/backends/go/lower.ts` base layouts:
    - Map `f64` → `float64`, `bool` → `bool`, `unit` → `struct{}`.
    - Generate struct definitions for records and tuples.
 2. Port arithmetic intrinsics:
@@ -160,7 +160,7 @@ Rather than depending on a heavy or non-existent TypeScript-based Go AST parser,
 **Goal:** Support mutable lens views, interior pointers, and affine updates.
 
 **Tasks:**
-1. Adapt `ts/src/c/storage.ts` for Go:
+1. Adapt `ts/src/backends/c/storage.ts` for Go:
    - Retain cell/path identities and projections across version updates.
 2. Implement pointer layouts and lens generation:
    - Thin lenses (`Read *TRead`, `Replacement *TReplacement`).

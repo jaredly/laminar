@@ -6,10 +6,10 @@ The compiler now preserves the semantic information needed for typed lowering. T
 
 - [Backend contract](backend-contract.md): evaluation order, affine ownership, typed storage versions, source versus physical representation, closure ABIs, host boundaries, result protocol, and phased acceptance cases.
 - `src/backend/target.ts`: explicit native/Emscripten target configurations, validation, target-specific canonical cache keys, and distinct backend diagnostics.
-- `src/elaborated.ts`: frozen, serializable identified source and semantic metadata. IDs are namespaced by unit/definition, not source locations or solver-local numbers.
-- `src/types.ts`: instantiation can return its quantified-variable substitution. Existing `instantiate` callers remain supported.
-- `src/infer.ts`: emits immutable declarations/uses, alias projections and loan permissions, generic definition uses, closure captures, storage transitions, borrow scopes, function regions, and branch states. Exported annotation parameters are linked to inferred body variables; recursive uses carry identity type arguments.
-- `src/check.ts`: keeps the same identified checked snapshot for metadata and legacy lowering, verifies metadata before issuing a handle, and tracks definition identities alongside exported schemes. The caller's source object can still be changed without changing the checked snapshot.
+- `src/frontend/elaborated.ts`: frozen, serializable identified source and semantic metadata. IDs are namespaced by unit/definition, not source locations or solver-local numbers.
+- `src/frontend/types.ts`: instantiation can return its quantified-variable substitution. Existing `instantiate` callers remain supported.
+- `src/frontend/infer.ts`: emits immutable declarations/uses, alias projections and loan permissions, generic definition uses, closure captures, storage transitions, borrow scopes, function regions, and branch states. Exported annotation parameters are linked to inferred body variables; recursive uses carry identity type arguments.
+- `src/frontend/check.ts`: keeps the same identified checked snapshot for metadata and legacy lowering, verifies metadata before issuing a handle, and tracks definition identities alongside exported schemes. The caller's source object can still be changed without changing the checked snapshot.
 - `src/backend/verify-elaboration.ts`: validates identities, references, type-variable scope, parameter/place correspondence, borrow parents, and transition regions. This structural metadata verifier does not replace the phase-2 typed-IR verifier.
 - `test/backend/corpus.ts`: named acceptance inputs and expected results from scalars through closures and lists. Each records its first required codegen phase. Current tests establish that all samples elaborate and match the active evaluator.
 
@@ -25,8 +25,8 @@ New tests exercise cloning/serialization, immutable history, shadowed bindings w
 
 Phases 0–1 were committed as `f083de1` (`Retain durable typed elaboration for native and Wasm backends`). The current change adds phase 2:
 
-- `src/typed-ir.ts` and `src/lower-typed.ts`: ordered typed temporaries, logical place operations, explicit generic instantiations, constructor patterns, closure captures, lexical loans, deferred cleanup, and branch-edge disposal. Lowering consumes retained elaboration and does not rerun inference.
-- `src/verify-ir.ts`: independent type/resource verification on serialized IR, including SSA use, generic schemas, loan permissions, scoped places, capture ownership, branch availability, and restoration obligations. It rejects functions that fail to restore lens parameters even if cleanup annotations have been removed.
+- `src/typed-ir/typed-ir.ts` and `src/typed-ir/lower-typed.ts`: ordered typed temporaries, logical place operations, explicit generic instantiations, constructor patterns, closure captures, lexical loans, deferred cleanup, and branch-edge disposal. Lowering consumes retained elaboration and does not rerun inference.
+- `src/typed-ir/verify-ir.ts`: independent type/resource verification on serialized IR, including SSA use, generic schemas, loan permissions, scoped places, capture ownership, branch availability, and restoration obligations. It rejects functions that fail to restore lens parameters even if cleanup annotations have been removed.
 - `src/eval-typed.ts`: reference execution directly on a detached typed-IR snapshot, with no AST or legacy-evaluator fallback. It covers thin/scattered logical lenses, type changes, returned views, recursion, captures/refills, registered constructor patterns, strings, and lists. Physical layouts/ABIs remain undecided.
 - `Checker.lowerTyped` and `checkTypedFile`: owned checked lowering handles and a whole-file checked/verified path alongside the existing execution path.
 - `test/typed-ir.test.ts`: 54 tests spanning corpus verification/execution, legacy differential comparisons, corrupted IR rejection before effects, branch-sensitive closure disposal, numeric JSON round trips, constructor schemas, and lifetime/order regressions.
@@ -43,8 +43,8 @@ Subsequent phases remain as described in [the plan](c-codegen-plan.md): represen
 
 ## Started slice: concrete representation vocabulary (phase 3)
 
-- `src/layouts.ts`: target-specific interning of concrete scalar/unit/tuple storage descriptions, immutable detached semantic types, explicit dependencies, and deterministic dependency-first snapshots. Keys use structural semantic types and canonical target configuration; insertion order and source place identities do not participate. These descriptions do not calculate C sizes, alignment, or field offsets.
-- `src/representations.ts`: interned thin locations and recursive tuples of locations, including nested mixed shapes. Backing records retain independent read/replacement layout IDs and distinguish same-layout access from separate typed slots. Projection preserves scattered child shapes. Joins accept identical representations and explicitly diagnose shapes that need adapters.
+- `src/concrete-ir/layouts.ts`: target-specific interning of concrete scalar/unit/tuple storage descriptions, immutable detached semantic types, explicit dependencies, and deterministic dependency-first snapshots. Keys use structural semantic types and canonical target configuration; insertion order and source place identities do not participate. These descriptions do not calculate C sizes, alignment, or field offsets.
+- `src/representations/representations.ts`: interned thin locations and recursive tuples of locations, including nested mixed shapes. Backing records retain independent read/replacement layout IDs and distinguish same-layout access from separate typed slots. Projection preserves scattered child shapes. Joins accept identical representations and explicitly diagnose shapes that need adapters.
 - `test/representations.test.ts`: layout reuse, semantic distinctions, immutability, deterministic dependency ordering, target separation, thin/scattered distinction, mixed nested projection, type-changing/unit backing, and unsupported layout/join diagnostics.
 
 This is the first foundation of phase 3, not its exit gate. The tables are standalone and are not yet wired into generic typed lowering. Representation constraints, reachable specialization and recursion budgets, callable ABIs/wrappers, recursive nominal data definitions, deterministic emitted names, and independent concrete-IR verification remain to be implemented. Reachable type variables, functions without a closure representation, and nominal types without a storage definition are explicitly rejected by the layout API; no generic erasure or opaque pointer fallback is provided.
@@ -55,7 +55,7 @@ Verification: `bun test` passes with 394 passing tests, 39 existing skips, and z
 
 The representation vocabulary was committed as `8ea051b` (`Add concrete layout and recursive lens representation tables`). The next slice adds:
 
-- `src/specialize.ts`: explicit entry roots, retained semantic substitutions, a target-specific cache of reachable definition/import instances, deterministic SHA-256 names, dependency-first emission, and monomorphic user-definition references. Cache entries are reserved before body traversal for ordinary recursion. Changing-specialization recursion and instance-budget exhaustion report the definition chain. Generic IR remains frozen and available for diagnostics; unused top-level definitions/imports are omitted.
+- `src/specialize/specialize.ts`: explicit entry roots, retained semantic substitutions, a target-specific cache of reachable definition/import instances, deterministic SHA-256 names, dependency-first emission, and monomorphic user-definition references. Cache entries are reserved before body traversal for ordinary recursion. Changing-specialization recursion and instance-budget exhaustion report the definition chain. Generic IR remains frozen and available for diagnostics; unused top-level definitions/imports are omitted.
 - Specialized user units pass the existing typed-IR verifier. Global binding schemes are provenance-only metadata and are kept in the generic snapshot, rather than copied as unresolved storage annotations. Native/constructor import schemas remain generic for compatibility with typed verification/reference execution; the instance graph records their concrete uses separately.
 - `test/specialize.test.ts`: 27 tests covering reference execution of all acceptance cases after semantic specialization, instance reuse, numeric/boolean separation, recursion, first-class functions, reachability, deterministic target separation, explicit root/budget errors, unresolved local annotations, and verified generic IR with changing-specialization recursion.
 
@@ -67,7 +67,7 @@ Verification: 421 passing tests, 39 existing skips, zero failures across 19 file
 
 Semantic specialization was committed as `d78dbe7` (`Specialize reachable typed IR definitions by concrete semantic arguments`). The next slice adds:
 
-- `src/infer-representations.ts`: expression-rooted analysis over verified semantic-specialized IR. Layout/shape annotations cover temporaries, captures, arguments, results, and calls. Function variants are cached by target, semantic function identity, and incoming argument/capture representations, so thin and scattered calls at identical semantic types remain distinct. Ordinary recursive variants are reserved before body analysis; changing-representation recursion and budget exhaustion produce call-chain diagnostics.
+- `src/representations/infer-representations.ts`: expression-rooted analysis over verified semantic-specialized IR. Layout/shape annotations cover temporaries, captures, arguments, results, and calls. Function variants are cached by target, semantic function identity, and incoming argument/capture representations, so thin and scattered calls at identical semantic types remain distinct. Ordinary recursive variants are reserved before body analysis; changing-representation recursion and budget exhaustion produce call-chain diagnostics.
 - Lens acquisitions retain incoming parameter topology through projection and typed backing changes; owned acquisitions remain thin. Mixed recursive lens tuples and user-returned lens results propagate to consumers. `native/fst` has an explicit projection contract. Known first-class functions pass through places, higher-order parameters, captures, and results without being rewritten into direct source calls. Divergent callable joins require adapters and are explicitly unsupported.
 - `RepresentationTable.backingSnapshot()` exposes immutable backing records alongside layout/shape snapshots. `test/backend/typed-program.ts` shares source-to-typed-IR setup between semantic specialization and representation tests.
 - `test/infer-representations.test.ts`: 26 tests covering phase 4–6 corpus shape analysis, equivalent-call reuse, thin/scattered variants at identical endpoint types, mixed shapes and type-changing backing, known higher-order calls, ordinary and changing-shape recursion, user-returned lenses, target separation, serialization determinism, budgets, and explicit unsupported cases.
@@ -80,7 +80,7 @@ Verification: 447 passing tests, 39 existing skips, zero failures across 20 file
 
 Reachable representation analysis was committed as `5f86933` (`Infer reachable lens shapes and representation-specific function variants`). The next slice adds:
 
-- `src/verify-representations.ts`: independent validation of serialized analysis against verified semantic IR, without calling inference. It checks canonical target-specific layout/backing/shape identities, concrete storage kinds, layout dependency order, recursive shape endpoints, backing access conventions, variant names/keys, complete temporary/call coverage, type correspondence, callable provenance/captures, lens topology, call variant contracts, root coverage, and variant reachability.
+- `src/representations/verify-representations.ts`: independent validation of serialized analysis against verified semantic IR, without calling inference. It checks canonical target-specific layout/backing/shape identities, concrete storage kinds, layout dependency order, recursive shape endpoints, backing access conventions, variant names/keys, complete temporary/call coverage, type correspondence, callable provenance/captures, lens topology, call variant contracts, root coverage, and variant reachability.
 - `inferRepresentations` now verifies its completed analysis before returning its immutable snapshot. Representation consistency failures use `invalid-representation-analysis` diagnostics; semantic ownership/lifetime checking remains the typed-IR verifier's responsibility.
 - `test/verify-representations.test.ts`: 58 tests including serialized corpus analyses, higher-order/returned-lens/multiple-shape contracts, object-property reordering, target mismatch, malformed/missing/duplicate records, corrupted annotations and call contracts, unreachable variants, and adversarial same-type topology/callable substitutions. A coherent thin lens cannot replace a scattered tuple merely because its endpoint types match; a forged same-type callable branch join is independently rejected.
 
@@ -92,10 +92,10 @@ Verification: 505 passing tests, 39 existing skips, zero failures across 21 file
 
 The independent analysis verifier was committed as `8cdbf29` (`Verify serialized representation analysis independently`). Phase 3 now has its concrete output and independent exit-gate verification:
 
-- `src/concrete-ir.ts`, `src/lower-concrete.ts`: `compileConcreteProgram` accepts verified generic IR with explicit expression/function roots, semantic arguments, and incoming lens topology contracts. It emits concrete layout/ABI tables, typed invocation/disposer/native wrappers, reified callable construction, representation-specific code bodies, and forward declarations. Generic IR remains attached for diagnostics. Multiple thin/scattered exports of the same semantic function are supported.
-- `src/concrete-layouts.ts`, `src/layout-definitions.ts`: structural C storage kinds, typed pointer/code fields, normalized generic nominal schemas, recursive forward references, and separate by-value cycle verification. Both semantic and physical layout tables support registered recursive containers and diagnose infinite by-value storage or unbounded expansion. Constructor signatures are checked against registered storage payloads. Failed expansions do not leave partial cache records.
+- `src/concrete-ir/concrete-ir.ts`, `src/concrete-ir/lower-concrete.ts`: `compileConcreteProgram` accepts verified generic IR with explicit expression/function roots, semantic arguments, and incoming lens topology contracts. It emits concrete layout/ABI tables, typed invocation/disposer/native wrappers, reified callable construction, representation-specific code bodies, and forward declarations. Generic IR remains attached for diagnostics. Multiple thin/scattered exports of the same semantic function are supported.
+- `src/concrete-ir/concrete-layouts.ts`, `src/concrete-ir/layout-definitions.ts`: structural C storage kinds, typed pointer/code fields, normalized generic nominal schemas, recursive forward references, and separate by-value cycle verification. Both semantic and physical layout tables support registered recursive containers and diagnose infinite by-value storage or unbounded expansion. Constructor signatures are checked against registered storage payloads. Failed expansions do not leave partial cache records.
 - Every invocation selects a fixed typed slot, wrapper, and concrete ABI. A callable owns one environment plus a finite set of statically discovered invocation fields; this conservative representation avoids incompatible function-pointer casts while supporting distinct thin/scattered call contracts. Unused callables retain concrete capture/disposer storage and erase only unreachable invocation entries/bodies under an explicit tested rule. Later optimization can shrink single-entry cases.
-- `src/verify-concrete.ts`: independent serialized-artifact validation of physical fields, by-value cycles, ABIs, wrapper ownership, environment/capture layouts, code and parameter contracts, full instruction correspondence, output layouts, call targets, entries, and forward declarations. It does not call concrete lowering. Lowering runs it before returning frozen output.
+- `src/concrete-ir/verify-concrete.ts`: independent serialized-artifact validation of physical fields, by-value cycles, ABIs, wrapper ownership, environment/capture layouts, code and parameter contracts, full instruction correspondence, output layouts, call targets, entries, and forward declarations. It does not call concrete lowering. Lowering runs it before returning frozen output.
 - Concrete cache identities include the target, normalized schemas, physical callable fields, and reachable ABI graph. Tests establish target separation, property-order independence, source-local place-ID independence, recursive reuse, and equivalent-call sharing.
 - `test/concrete-ir.test.ts`: 53 tests covering all phase 4–6 corpus inputs at the concrete-IR boundary, explicit function exports, multiple lens-shape exports, higher-order functions, returned closures/lenses, disposal-only callables, registered recursive list layouts, corruption rejection, infinite-layout/expansion diagnostics, and the acceptance matrix above.
 
@@ -103,26 +103,26 @@ The phase-3 exit gate is met for accepted inputs: every emitted value/function h
 
 Verification: 558 passing tests, the same 39 existing skips, zero failures across 22 files; `bunx tsc --noEmit` and `git diff --check` pass. This is concrete-IR verification, not generated C/Wasm execution. Phase 4 is next. See [concrete-ir.md](concrete-ir.md) for API, ABI conventions, erasure rules, and the later-phase boundary.
 
-The concrete IR also has a lexer-node diagnostic printer (`src/print-concrete.ts`): `lconcrete` composes with the lexer's `stringify`, and `printConcreteProgram` is its convenience API. Compact source/SSA names, typed invocation slots, captures, loans, and deferred cleanup are visible by default; full canonical IDs and source origins are optional. All expected printer outputs are inline in `test/print-concrete.test.ts` (22 tests, 23 inline snapshots). Final verification including the printer: 580 passing tests, 39 existing skips, zero failures across 23 files; TypeScript and diff checks pass.
+The concrete IR also has a lexer-node diagnostic printer (`src/concrete-ir/print-concrete.ts`): `lconcrete` composes with the lexer's `stringify`, and `printConcreteProgram` is its convenience API. Compact source/SSA names, typed invocation slots, captures, loans, and deferred cleanup are visible by default; full canonical IDs and source origins are optional. All expected printer outputs are inline in `test/print-concrete.test.ts` (22 tests, 23 inline snapshots). Final verification including the printer: 580 passing tests, 39 existing skips, zero failures across 23 files; TypeScript and diff checks pass.
 
 ## Completed slice: first native C and Emscripten/Node execution (phase 4)
 
 Phase 3 was committed as `c312abb`; its baseline is 580 passing tests and 39
 existing skips. Phase 4 adds:
 
-- `src/c/lower.ts`: independently verifies the concrete input, then resolves
+- `src/backends/c/lower.ts`: independently verifies the concrete input, then resolves
   logical places, homogeneous thin/scattered lens backing, projections, moves,
   refills and swaps into explicit ordered statements. Empty swap results produce
   unit without loading storage; full swaps preserve the old value before writing.
   Homogeneous restoration updates caller storage directly. Type-changing backing,
   returned lenses, captured/indirect callables and heap/runtime data retain explicit
   backend diagnostics.
-- `src/c/syntax.ts`, `src/c/emit.ts`: syntax-only statement-tree printing and its
+- `src/backends/c/syntax.ts`, `src/backends/c/emit.ts`: syntax-only statement-tree printing and its
   composition with storage lowering. Emission declares concrete types, exact ABI
   pointer types, prototypes, capture-free direct function definitions, and an entry
   adapter. Direct calls preserve the opaque environment argument, use verified
   concrete wrapper contracts, and do not allocate callable environments.
-- `src/c/build.ts`: separate strict C11 compilation/execution, optimized builds,
+- `src/backends/c/build.ts`: separate strict C11 compilation/execution, optimized builds,
   optional native ASan/UBSan, Emscripten/Node builds, tagged special-number results,
   toolchain metadata, and retained C/JS/Wasm/commands/runtime diagnostics on failure.
 - `test/c/`: full inline expected printer output for tuple/thin/scattered examples;
@@ -155,11 +155,11 @@ output remains inline, with no generated snapshot files.
 Phase 4 was committed as `35173ae`, with 627 passing tests and 39 existing skips.
 Phase 5 extends that backend without changing the typed/concrete input contracts:
 
-- `src/c/storage.ts` retains logical cells and projection paths independently of
+- `src/backends/c/storage.ts` retains logical cells and projection paths independently of
   physical C storage. Replacements create typed versions; aliases resolve through
   the current version. Nested aggregate reconstruction preserves unaffected fields,
   and control-flow joins materialize typed merged versions.
-- `src/c/lower.ts` adapts thin, scattered and mixed call arguments using independent
+- `src/backends/c/lower.ts` adapts thin, scattered and mixed call arguments using independent
   typed input/output backing when layouts differ. Plain-result call backing is
   stack-resident. Lens-result call backing is heap-resident until restoration, so
   nested returned calls do not retain pointers into expired caller frames.

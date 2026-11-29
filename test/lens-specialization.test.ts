@@ -6,9 +6,9 @@ import { spawnSync } from 'node:child_process';
 import { compileSource } from '../src/compiler.ts';
 import { goTarget } from '../src/backend/target.ts';
 import { detectTarget } from '../src/backend/host.ts';
-import { buildAndRunGo } from '../src/go/build.ts';
-import { buildAndRun } from '../src/c/build.ts';
-import { verifyConcreteProgram } from '../src/verify-concrete.ts';
+import { buildAndRunGo } from '../src/backends/go/build.ts';
+import { buildAndRun } from '../src/backends/c/build.ts';
+import { verifyConcreteProgram } from '../src/concrete-ir/verify-concrete.ts';
 const source = `fn step(~(a, b)) {a := dup(~a) + 1
  ()}
 fn other(~(a, b)) {b := dup(~b) + 2

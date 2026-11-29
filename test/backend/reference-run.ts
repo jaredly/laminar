@@ -1,6 +1,6 @@
 import { executeTypedProgram } from '../../src/eval-typed.ts';
 import { nodeHost } from '../../src/node-host.ts';
-import type { TypedProgram } from '../../src/typed-ir.ts';
+import type { TypedProgram } from '../../src/typed-ir/typed-ir.ts';
 
 /** Run the reference with the sample's stdin, capturing host output. */
 export function referenceRun(program: TypedProgram, stdin = '') {

@@ -281,7 +281,7 @@ These differ from the text above, or were found while building it.
 - **A lens cleanup cannot use a dependency** (`dependency-in-cleanup`). It runs when the lens ends,
   perhaps outside the block that created it. Read the entry into a binding before the lens.
 - **An injected function that has needs cannot take a lens.** `mut` parameters are allowed.
-- **The step that writes dependencies out is** [`lower-needs.ts`](../../src/lower-needs.ts). The typed
+- **The step that writes dependencies out is** [`lower-needs.ts`](../../src/specialize/lower-needs.ts). The typed
   IR has a fourth operation, `widen`, beside reading, injecting and supplying.
 - **`#a.b` copies the whole entry** and then reads the field from the copy.
 - **Changed later:** written function types say who owns each position, and a function can be

@@ -1,11 +1,11 @@
 import { readLines } from '../../parser-generator/lexer.ts';
-import { grammar } from '../../src/laminar-parser.ts';
-import type { Decl, FileItem } from '../../src/ast.ts';
-import { Checker } from '../../src/check.ts';
-import { lowerTypedProgram } from '../../src/lower-typed.ts';
-import type { Elaboration } from '../../src/elaborated.ts';
-import type { TypeEnvironment } from '../../src/infer.ts';
-import { declaredMode, policyFor } from '../../src/mode.ts';
+import { grammar } from '../../src/frontend/laminar-parser.ts';
+import type { Decl, FileItem } from '../../src/frontend/ast.ts';
+import { Checker } from '../../src/frontend/check.ts';
+import { lowerTypedProgram } from '../../src/typed-ir/lower-typed.ts';
+import type { Elaboration } from '../../src/frontend/elaborated.ts';
+import type { TypeEnvironment } from '../../src/frontend/infer.ts';
+import { declaredMode, policyFor } from '../../src/frontend/mode.ts';
 export function typedProgram(
     source: string,
     opts?: { environment?: TypeEnvironment; constructors?: TypeEnvironment },

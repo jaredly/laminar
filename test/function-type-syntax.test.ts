@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'bun:test';
 import { readLines } from '../parser-generator/lexer.ts';
-import { grammar } from '../src/laminar-parser.ts';
-import type { FileItem, Type } from '../src/ast.ts';
+import { grammar } from '../src/frontend/laminar-parser.ts';
+import type { FileItem, Type } from '../src/frontend/ast.ts';
 
 /** A type as compact text, so the expected trees stay readable. */
 const show = (t: Type): string => {

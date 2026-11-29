@@ -2,9 +2,9 @@ import { Declaration } from '../../src/backend/reachable.ts';
 import { expect, it } from 'bun:test';
 import { compileSource } from '../../src/compiler.ts';
 import { goTarget } from '../../src/backend/target.ts';
-import { buildAndRunGo } from '../../src/go/build.ts';
-import { reachableGo } from '../../src/go/reachable.ts';
-import { goTypes } from '../../src/go/types.ts';
+import { buildAndRunGo } from '../../src/backends/go/build.ts';
+import { reachableGo } from '../../src/backends/go/reachable.ts';
+import { goTypes } from '../../src/backends/go/types.ts';
 const compile = (source: string) => compileSource(source, { target: goTarget('test') });
 const execute = process.env.LAMINAR_EXEC ? it : it.skip;
 

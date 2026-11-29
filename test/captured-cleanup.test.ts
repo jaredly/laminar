@@ -4,12 +4,12 @@ import { capturedCleanupSamples } from './backend/captured-cleanup-samples.ts';
 import { typedProgram } from './backend/typed-program.ts';
 import { legacyReference } from './backend/legacy-reference.ts';
 import { executeTypedProgram } from '../src/eval-typed.ts';
-import { verifyTypedProgram } from '../src/verify-ir.ts';
-import { compileConcreteProgram } from '../src/lower-concrete.ts';
-import { verifyConcreteProgram } from '../src/verify-concrete.ts';
+import { verifyTypedProgram } from '../src/typed-ir/verify-ir.ts';
+import { compileConcreteProgram } from '../src/concrete-ir/lower-concrete.ts';
+import { verifyConcreteProgram } from '../src/concrete-ir/verify-concrete.ts';
 import { wasm32Emscripten } from '../src/backend/target.ts';
-import { emitC } from '../src/c/emit.ts';
-import { specializeProgram } from '../src/specialize.ts';
+import { emitC } from '../src/backends/c/emit.ts';
+import { specializeProgram } from '../src/specialize/specialize.ts';
 
 for (const sample of capturedCleanupSamples)
     it(`retains captured cleanup: ${sample.name}`, () => {

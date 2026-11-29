@@ -1,5 +1,5 @@
-import { captureUses } from './captures.ts';
-import { free, Lens, Linear, names, Pat, type Term } from './ast.ts';
+import { captureUses } from './frontend/captures.ts';
+import { free, Lens, Linear, names, Pat, type Term } from './frontend/ast.ts';
 import { Expr, Idd, Patd, Ref, Stmt } from './expr.ts';
 import { string } from '../parser-generator/grammar-lexer.ts';
 

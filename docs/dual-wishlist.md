@@ -106,7 +106,7 @@ Still wanted:
 | 3000 x 2400 | 0.21 | 0.31 | 0.31 |
 
 Fixed along the way: C `writeFile` called `fputc` per byte (now one `fwrite`: 0.15s to 0.07s at
-1500 x 1200); Go made a real call for every self tail call (now a `for` loop, `src/go/tail-calls.ts`:
+1500 x 1200); Go made a real call for every self tail call (now a `for` loop, `src/backends/go/tail-calls.ts`:
 0.32s to 0.14s); and Go's `math.Mod` is a software loop, which `rowBytes()` paid for on every pixel
 (whole numbers now take an integer path: 0.57s to 0.31s at 3000 x 2400).
 

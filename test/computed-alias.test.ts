@@ -2,9 +2,9 @@ import { expect, it } from 'bun:test';
 import { typedProgram } from './backend/typed-program.ts';
 import { legacyReference } from './backend/legacy-reference.ts';
 import { executeTypedProgram } from '../src/eval-typed.ts';
-import { verifyTypedProgram } from '../src/verify-ir.ts';
+import { verifyTypedProgram } from '../src/typed-ir/verify-ir.ts';
 import { BackendDiagnostic } from '../src/backend/target.ts';
-import { TypeDiagnostic } from '../src/types.ts';
+import { TypeDiagnostic } from '../src/frontend/types.ts';
 
 import { computedAliases } from './backend/computed-alias-samples.ts';
 const first = 'fn first(~(x, y)) ~x\n';
@@ -66,7 +66,7 @@ it('preserves empty slots when a tuple lens becomes a persistent alias', () => {
 it('requires computed alias restoration and rejects premature release', () => {
     for (const premature of [false, true]) {
         const p = JSON.parse(JSON.stringify(typedProgram(computedAliases[0].source)));
-        const visit = (b: import('../src/typed-ir.ts').IRBlock): boolean => {
+        const visit = (b: import('../src/typed-ir/typed-ir.ts').IRBlock): boolean => {
             const borrow = b.instructions.find((i) => i.op === 'borrow');
             if (borrow?.op === 'borrow') {
                 b.cleanup = b.cleanup.filter((c) => c.kind !== 'release' || c.loan !== borrow.loan);
@@ -118,7 +118,7 @@ it('rejects an overlapping move and refill even when the final owner type is unc
     const p = JSON.parse(
         JSON.stringify(typedProgram(first + '{let pair = (1, 2)\n first(~pair) := 4\n pair}')),
     );
-    const visit = (b: import('../src/typed-ir.ts').IRBlock): boolean => {
+    const visit = (b: import('../src/typed-ir/typed-ir.ts').IRBlock): boolean => {
         const callIndex = b.instructions.findIndex(
             (i) => i.op === 'call' && i.out.type.tag === 'flow',
         );
@@ -130,7 +130,7 @@ it('rejects an overlapping move and refill even when the final owner type is unc
             );
             if (!source || source.op !== 'acquire' || source.out.type.tag !== 'flow')
                 throw Error('Missing computed owner');
-            const unit: import('../src/elaborated.ts').SemanticType = { tag: 'tuple', items: [] };
+            const unit: import('../src/frontend/elaborated.ts').SemanticType = { tag: 'tuple', items: [] };
             const owned = source.out.type.read;
             const origin = call.origin;
             b.instructions.splice(
