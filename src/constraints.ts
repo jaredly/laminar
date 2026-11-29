@@ -1,9 +1,12 @@
-import { isScalarType } from './scalars.ts';
+import { isNumericType, isOrderedType, isScalarType } from './scalars.ts';
 import type { SemanticType } from './elaborated.ts';
 import type { Ty } from './types.ts';
 
 /** A parameter index is stable across solver renaming and serialized IR. */
-export type Predicate = 'Comparable' | 'Copyable' | 'Droppable' | 'Display';
+export type Predicate = 'Comparable' | 'Copyable' | 'Droppable' | 'Display' | 'Numeric' | 'Ordered';
+/** The predicates only scalar types satisfy. A type nothing else decides is then `Int`. */
+export const isNumberPredicate = (predicate: Predicate): boolean =>
+    predicate === 'Numeric' || predicate === 'Ordered';
 /**
  * Why a closure is restricted. `linear`: it captured a linear value or an owned lens, so it must
  * be called, and cannot be copied. `state`: it captured a `mut` value it may change, so it cannot
@@ -32,6 +35,11 @@ export function requirements<V>(
     /** Pure mode: no function, however it is held, can be copied. */
     singleUseFunctions = false,
 ): V[] | undefined {
+    if (isNumberPredicate(predicate)) {
+        if (type.tag === 'meta' || type.tag === 'rigid' || type.tag === 'variable') return [type.id];
+        const satisfies = predicate === 'Numeric' ? isNumericType : isOrderedType;
+        return type.tag === 'con' && satisfies(type.name) ? [] : undefined;
+    }
     const ownership = predicate === 'Copyable' || predicate === 'Droppable';
     let children: Shape<V>[];
     switch (type.tag) {
@@ -156,9 +164,11 @@ export function linearUnions(
 }
 
 export const predicateErrors: Record<Predicate, [string, string]> = {
+    Numeric: ['not-numeric', 'Arithmetic needs an Int or a Float'],
+    Ordered: ['not-ordered', '`<`, `>`, `<=` and `>=` need an Int or a Float'],
     Display: [
         'not-displayable',
-        'Interpolation requires Display (String, Float, Bool, or a tuple of displayable values)',
+        'Interpolation requires Display (String, Int, Float, Bool, or a tuple of displayable values)',
     ],
     Comparable: [
         'not-comparable',

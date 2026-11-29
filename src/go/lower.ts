@@ -13,6 +13,7 @@ import {
 } from './storage.ts';
 import {
     decodeNumber,
+    isEncodedInt,
     type IRPattern,
     type SlotRef,
     type UnwindStep,
@@ -2459,7 +2460,11 @@ ${joinCode(
                         if (i.value !== null)
                             expr = locals.scalar(
                                 String(expr),
-                                typeof i.value === 'boolean' ? i.value : decodeNumber(i.value),
+                                typeof i.value === 'boolean'
+                                    ? i.value
+                                    : isEncodedInt(i.value)
+                                      ? unsupported('Int constants are not compiled yet')
+                                      : decodeNumber(i.value),
                             );
                         break;
                     case 'string':

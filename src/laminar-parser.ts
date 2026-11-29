@@ -399,6 +399,7 @@ grammar.add('Pat', [
     option(re(/^[0-9]+$/), ({ node }: { node: Node }): Pat => ({
         type: 'number',
         value: +(node as Id).text,
+        int: (node as Id).text,
         loc: node.loc,
     })),
     // Pat:5
@@ -1227,6 +1228,7 @@ grammar.add('Linear', [
     option(re(/^[0-9]+$/), ({ node }: { node: Node }): Linear => ({
         type: 'number',
         value: +(node as Id).text,
+        int: (node as Id).text,
         loc: node.loc,
     })),
     // Linear:3

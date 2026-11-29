@@ -8,7 +8,9 @@ import { BackendDiagnostic } from './backend/target.ts';
 import { verifyElaboration } from './backend/verify-elaboration.ts';
 import { verifyTypedProgram } from './verify-ir.ts';
 import {
+    encodeInt,
     encodeNumber,
+    type EncodedLiteral,
     irPlain,
     subpatterns,
     type RecordPart,
@@ -203,6 +205,11 @@ export function lowerTypedUnit(e: Elaboration): IRUnit {
         result: '',
         cleanup: [],
     });
+    /** Inference has settled which kind of number each literal is. */
+    const numberValue = (n: { value: number; int?: string }, t: SemanticType): EncodedLiteral =>
+        n.int !== undefined && t.tag === 'con' && t.name === 'Int'
+            ? encodeInt(BigInt(n.int))
+            : encodeNumber(n.value);
     const pattern = (p: Pat): IRPattern => {
         const result = patternInner(p);
         const owner = p.reconstructionOwner;
@@ -231,7 +238,7 @@ export function lowerTypedUnit(e: Elaboration): IRUnit {
             case 'drop':
                 return { kind: 'drop', type: t };
             case 'number':
-                return { kind: 'literal', type: t, value: encodeNumber(p.value) };
+                return { kind: 'literal', type: t, value: numberValue(p, t) };
             case 'bool':
                 return { kind: 'literal', type: t, value: p.value };
             case 'string':
@@ -333,7 +340,7 @@ export function lowerTypedUnit(e: Elaboration): IRUnit {
     const linear = (n: Linear, b: IRBlock): IRValue => {
         switch (n.type) {
             case 'number':
-                return emit(b, n, { op: 'constant', value: encodeNumber(n.value) });
+                return emit(b, n, { op: 'constant', value: numberValue(n, plainType(n)) });
             case 'bool':
                 return emit(b, n, { op: 'constant', value: n.value });
             case 'id':

@@ -1,4 +1,4 @@
-import { isScalarType } from './scalars.ts';
+import { isScalarType, maxInt, minInt } from './scalars.ts';
 import { comparableUnions, type Capture } from './constraints.ts';
 import {
     ElaborationBuilder,
@@ -170,6 +170,7 @@ export type TypeDefinition =
     | { kind: 'alias'; params: string[]; body: Type };
 export type TypeDefinitions = ReadonlyMap<string, TypeDefinition>;
 const builtinTypeArity: Record<string, number> = {
+    Int: 0,
     Float: 0,
     Bool: 0,
     String: 0,
@@ -224,6 +225,8 @@ export class Inferencer {
      * that passed it has been checked, when a channel carries it further on.
      */
     private deferred: (() => void)[] = [];
+    /** The literals written without a point, whose types are checked once they are settled. */
+    private integerLiterals: { digits: string; type: Ty; loc: number }[] = [];
     /** The undeclared constructors this item uses. */
     readonly structuralNames = new Set<string>();
     private globalParameters = new Map<string, { local: number; parameter: string }[]>();
@@ -1060,6 +1063,8 @@ export class Inferencer {
         this.settleConversions();
         this.findAbandoned();
         this.solver.settleOpenKinds();
+        this.defaultLiterals(declared ? this.solver.free(type) : undefined);
+        if (!declared) this.checkLiterals();
         let scheme = this.solver.generalize(type, [...this.globals.values()]);
         if (declaration && declared) {
             if (ast.type !== 'fn' || ast.name !== declaration.name.text)
@@ -1114,6 +1119,7 @@ export class Inferencer {
                     this.solver.requireLacks(row, label, declaration.loc, kind);
             }
             this.solver.frozen.clear();
+            this.checkLiterals((id) => inferredInstance.arguments.get(id));
             const contract = this.solver.generalize(named(contractInstance.type), []);
             for (const [id, instance] of inferredInstance.arguments) {
                 bodyVariables.set(
@@ -1612,6 +1618,69 @@ export class Inferencer {
         if (name === 'try' || name === 'catch' || name === 'throw')
             this.error('reserved-word', loc, `\`${name}\` is a keyword, so it cannot be a name`);
     }
+    /** `1.0` is a `Float`; `1` is whichever number its surroundings make it. */
+    private numberLiteral(n: { int?: string; loc: number }): Ty {
+        if (n.int === undefined) return con('Float');
+        const type = this.solver.fresh();
+        this.solver.require('Numeric', type, n.loc, [
+            'type-mismatch',
+            'A number literal must be an Int or a Float',
+        ]);
+        this.integerLiterals.push({ digits: n.int, type, loc: n.loc });
+        return type;
+    }
+    /**
+     * Make each literal that nothing has decided an `Int`, apart from those whose type is in
+     * `waiting`, which a signature may yet decide. A literal never makes a definition generic.
+     */
+    private defaultLiterals(waiting: ReadonlySet<number> = new Set()): void {
+        for (const { type, loc } of this.integerLiterals) {
+            const found = this.solver.prune(type);
+            if (found.tag === 'meta' && !waiting.has(found.id))
+                this.solver.unify(found, con('Int'), loc);
+        }
+    }
+    /**
+     * Check each literal against the type it has ended up with. `instance` says what a
+     * signature made of a variable of the inferred type.
+     */
+    private checkLiterals(instance: (id: number) => Ty | undefined = () => undefined): void {
+        for (const { digits, type, loc } of this.integerLiterals) {
+            let found = this.solver.prune(type);
+            const stated = found.tag === 'meta' ? instance(found.id) : undefined;
+            if (stated) {
+                found = this.solver.prune(stated);
+                if (found.tag === 'meta') {
+                    this.solver.unify(found, con('Int'), loc);
+                    found = con('Int');
+                }
+            }
+            const name = found.tag === 'con' ? found.name : undefined;
+            if (name === 'Int') {
+                const value = BigInt(digits);
+                if (value < minInt || value > maxInt)
+                    this.error('literal-range', loc, `${digits} does not fit in an Int`);
+            } else if (name === 'Float') {
+                if (BigInt(Number(digits)) !== BigInt(digits))
+                    this.error(
+                        'literal-range',
+                        loc,
+                        `A Float cannot hold ${digits} exactly; write it with a point to accept the nearest Float`,
+                    );
+            } else if (found.tag === 'rigid')
+                this.error(
+                    'type-mismatch',
+                    loc,
+                    `The literal ${digits} is an Int or a Float, so its type cannot be a type parameter`,
+                );
+            else
+                this.error(
+                    'type-mismatch',
+                    loc,
+                    `Cannot use the number ${digits} as ${printType(this.solver.resolve(found), undefined, this.options.linearTypes)}`,
+                );
+        }
+    }
     private pattern(p: Pat, type: Ty, env: Env, source?: Binding, seen = new Set<string>()): void {
         if (p.type === 'id') this.reserved(p.text, p.loc);
         this.record(p, plain(type));
@@ -1632,7 +1701,7 @@ export class Inferencer {
                 this.solver.unify(type, con('Bool'), p.loc);
                 return;
             case 'number':
-                this.solver.unify(type, con('Float'), p.loc);
+                this.solver.unify(type, this.numberLiteral(p), p.loc);
                 return;
             case 'string':
                 this.solver.unify(type, con('String'), p.loc);
@@ -1998,7 +2067,7 @@ export class Inferencer {
                     : this.widen(instance);
             }
             case 'number':
-                return con('Float');
+                return this.numberLiteral(n);
             case 'bool':
                 return con('Bool');
             case 'string':
@@ -3061,7 +3130,8 @@ export class Inferencer {
             case 'fn':
                 return !!t.capture;
             default:
-                return true;
+                // A number is never changed where it is, whichever kind it turns out to be.
+                return !this.solver.isNumberVariable(t);
         }
     }
     /**

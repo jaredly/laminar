@@ -16,6 +16,16 @@ import type { RowConstraint } from './types.ts';
 
 export type ValueId = string;
 export type EncodedNumber = number | { number: 'NaN' | 'Infinity' | '-Infinity' | '-0' };
+/** An `Int`, as digits: it can be outside what a JSON number holds exactly. */
+export type EncodedInt = { int: string };
+/** A `Float` or `Int` literal or pattern. */
+export type EncodedLiteral = EncodedNumber | EncodedInt;
+export const encodeInt = (value: bigint): EncodedInt => ({ int: String(value) });
+export const isEncodedInt = (value: unknown): value is EncodedInt =>
+    !!value && typeof value === 'object' && 'int' in value;
+/** An `Int` is a `bigint` and a `Float` a `number`. */
+export const decodeLiteral = (value: EncodedLiteral): number | bigint =>
+    isEncodedInt(value) ? BigInt(value.int) : decodeNumber(value);
 export function encodeNumber(value: number): EncodedNumber {
     return Number.isNaN(value)
         ? { number: 'NaN' }
@@ -48,7 +58,7 @@ export type IRPattern = {
 } & (
     | { kind: 'bind'; slot: SlotRef }
     | { kind: 'drop' }
-    | { kind: 'literal'; value: EncodedNumber | boolean | string }
+    | { kind: 'literal'; value: EncodedLiteral | boolean | string }
     | { kind: 'tuple'; items: IRPattern[] }
     /**
      * Matches a record by field name. Without `rest`, the unnamed fields are dropped, or in a
@@ -105,7 +115,7 @@ export type IRBlock = {
 export type UnwindStep = Cleanup | { kind: 'discard'; value: ValueId };
 type Output = { origin: string; out: IRValue };
 export type Instruction =
-    | (Output & { op: 'constant'; value: EncodedNumber | boolean | null })
+    | (Output & { op: 'constant'; value: EncodedLiteral | boolean | null })
     | (Output & { op: 'string'; head: string; parts: { value: ValueId; tail: string }[] })
     | (Output & { op: 'tuple'; items: ValueId[] })
     /**

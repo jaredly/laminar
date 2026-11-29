@@ -6,7 +6,7 @@ import type {
     ConcreteInstruction,
     ConcreteField,
 } from './concrete-ir.ts';
-import type { IRPattern, SlotRef, Cleanup, EncodedNumber } from './typed-ir.ts';
+import type { IRPattern, SlotRef, Cleanup, EncodedLiteral } from './typed-ir.ts';
 import type { SemanticType } from './elaborated.ts';
 
 export type ConcretePrintOptions = { ids?: 'short' | 'full'; origins?: boolean };
@@ -16,12 +16,18 @@ const braces = (items: Node[]): Node => l.l('{\n', items);
 const call = (name: Node | string, args: (Node | string)[]): Node => l.l('', [name, tuple(args)]);
 const typed = (name: Node | string, type: Node | string): Node => l.l(':', [name, type]);
 const quote = (value: string): Node => l.l('"', [value]);
-const literal = (value: EncodedNumber | string | boolean | null): Node =>
+const literal = (value: EncodedLiteral | string | boolean | null): Node =>
     typeof value === 'string'
         ? quote(value)
         : value === null
           ? tuple([])
-          : l.i(typeof value === 'object' ? value.number : String(value));
+          : l.i(
+              typeof value === 'object'
+                  ? 'int' in value
+                      ? value.int
+                      : value.number
+                  : String(value),
+          );
 
 /** Lexer-node view of emitted IR. Diagnostic generic snapshots and cache keys are intentionally omitted. */
 export function lconcrete(program: ConcreteProgram, options: ConcretePrintOptions = {}): Node {

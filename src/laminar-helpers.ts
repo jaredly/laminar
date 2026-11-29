@@ -43,16 +43,18 @@ export const branch = (cond: Linear, yes: Linear, no: Linear, loc: Linear['loc']
     loc,
 });
 
-/** `-x`: a literal negates in place; anything else multiplies by -1, which keeps -0 right. */
+const negated = (digits: string) => (digits.startsWith('-') ? digits.slice(1) : `-${digits}`);
+
+/** `-x`: a literal negates in place; anything else is the `~-` native. */
 export const negate = (arg: Linear, loc: Linear['loc']): Linear =>
     arg.type === 'number'
-        ? { ...arg, value: -arg.value, loc }
-        : {
-              type: 'apply',
-              fn: { type: 'id', text: '*', loc },
-              args: [{ type: 'number', value: -1, loc }, arg],
+        ? {
+              ...arg,
+              value: -arg.value,
+              ...(arg.int === undefined ? {} : { int: negated(arg.int) }),
               loc,
-          };
+          }
+        : { type: 'apply', fn: { type: 'id', text: '~-', loc }, args: [arg], loc };
 
 const dataToExpr = (data: Data<Linear> | Linear): Linear => {
     if (data.type !== 'tmp') return data;

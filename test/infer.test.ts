@@ -72,13 +72,13 @@ describe('unification', () => {
 
 describe('AST inference', () => {
     it('infers literals, tuples, strings, operators and homogeneous lists', () => {
-        expect(type('(1, true, "yes")')).toBe('(Float, Bool, String)');
-        expect(type('[1, 2 + 3]')).toBe('List(Float)');
+        expect(type('(1, true, "yes")')).toBe('(Int, Bool, String)');
+        expect(type('[1, 2 + 3]')).toBe('List(Int)');
         expect(type('[]')).toBe('List(a)');
         rejects('[1, true]', 'type-mismatch');
         rejects('1 + true', 'type-mismatch');
         // A capitalized constructor needs no declaration.
-        expect(type('Missing(1)')).toBe('[Missing(Float), ...a]');
+        expect(type('Missing(1)')).toBe('[Missing(Int), ...a]');
         rejects('round(1, 2)', 'arity-mismatch');
     });
     it('keeps first-class functions affine while top-level schemes remain reusable', () => {
@@ -92,7 +92,7 @@ describe('AST inference', () => {
         rejects('fn (f) (f(1), f(true))', 'use-after-move');
         const checker = new Checker();
         checker.define(expression('fn id(x) x') as Linear & { type: 'fn' });
-        expect(type('(id(1), id(true))', checker)).toBe('(Float, Bool)');
+        expect(type('(id(1), id(true))', checker)).toBe('(Int, Bool)');
         rejects(
             `{
             let id = id
@@ -110,7 +110,7 @@ describe('AST inference', () => {
             let f = fn (()) x
             f(())
         }`),
-        ).toBe('Float');
+        ).toBe('Int');
         rejects(
             `{
             let x = 1
@@ -151,7 +151,7 @@ describe('AST inference', () => {
             id := fn (x) {x + 1}
             id(2)
         }`),
-        ).toBe('Float');
+        ).toBe('Int');
     });
     it('requires moved lens contents to be restored before scope exit', () => {
         rejects(
@@ -171,7 +171,7 @@ describe('AST inference', () => {
             y := 2
             f(())
         }`),
-        ).toBe('Float');
+        ).toBe('Int');
         rejects('fn (~x) x', 'unrestored-lens');
         expect(type('fn (~x) {let old = x\n x := true\n old}')).toBe('(a/Bool) => a');
     });
@@ -187,7 +187,7 @@ describe('AST inference', () => {
             }
             x
         }`),
-        ).toBe('(Float, Bool)');
+        ).toBe('(Int, Bool)');
         rejects(
             `{
             let x = 1
@@ -234,7 +234,7 @@ describe('AST inference', () => {
             let x = 1
             match true {true -> x; false -> x}
         }`),
-        ).toBe('Float');
+        ).toBe('Int');
         rejects(
             `{
             let x = 1
@@ -273,7 +273,7 @@ describe('AST inference', () => {
             let old = x := true
             (old, x)
         }`),
-        ).toBe('(Float, Bool)');
+        ).toBe('(Int, Bool)');
         expect(
             type(`{
             let x = 1
@@ -309,7 +309,7 @@ describe('AST inference', () => {
             }
             x
         }`),
-        ).toBe('(Bool, Float)');
+        ).toBe('(Bool, Int)');
     });
     it('rejects overlapping tuple lenses', () => {
         rejects(
@@ -330,7 +330,7 @@ describe('AST inference', () => {
             }
             x
         }`),
-        ).toBe('Float');
+        ).toBe('Int');
     });
     it('infers flow endpoints for swaps and returned tuple lenses', () => {
         expect(type('fn (~x) {x := ()}')).toBe('(a/()) => a');
@@ -351,14 +351,14 @@ describe('AST inference', () => {
         }`,
                 checker,
             ),
-        ).toBe('(Float, ())');
+        ).toBe('(Int, ())');
         expect(
             type(`{
             let x = (1, 2)
             fst(~x) := true
             x
         }`),
-        ).toBe('(Bool, Float)');
+        ).toBe('(Bool, Int)');
         rejects('take(1)', 'mode-mismatch', checker);
         rejects('fn (x) ~x', 'escaping-lens');
     });
@@ -373,7 +373,7 @@ describe('AST inference', () => {
         rejects('match true { true -> 1; false -> false }', 'type-mismatch');
         rejects(
             `{
-            let x = 1
+            let x = 1.0
             match true { true -> {x := true\n ()}; false -> () }
             x
         }`,
@@ -639,7 +639,7 @@ fn inc(~x) {x := x + 1}`,
 
 describe('vectors', () => {
     it('infers homogeneous vector literals', () => {
-        expect(type('[:1, 2 + 3:]')).toBe('Vector(Float)');
+        expect(type('[:1, 2 + 3:]')).toBe('Vector(Int)');
         expect(type('[::]')).toBe('Vector(a)');
         expect(type('[:[:true:]:]')).toBe('Vector(Vector(Bool))');
         rejects('[:1, true:]', 'type-mismatch');
@@ -647,7 +647,7 @@ describe('vectors', () => {
     it('focuses elements through index lenses', () => {
         expect(type('fn (~v) dup(~v[0])')).toBe('(~Vector(a)) => a');
         expect(type('fn (i, ~v) {v[i] := true}')).toBe(
-            '(Float, ~Vector(Bool)) => Bool',
+            '(Int, ~Vector(Bool)) => Bool',
         );
         expect(type('fn (~v) dup(~v[0][1])')).toBe('(~Vector(Vector(a))) => a');
         expect(
@@ -655,13 +655,13 @@ describe('vectors', () => {
             let x = ~v[1]
             x := 3
         }`),
-        ).toBe('(~Vector(Float)) => Float');
+        ).toBe('(~Vector(Int)) => Int');
         rejects('{let v = [:1:]\nlet x = ~v[0]\nv}', 'use-while-borrowed');
         expect(type('array(3, "x")')).toBe('Vector(String)');
         expect(type('fn (~v) {v[dup(~v[0])] := 1}')).toBe(
-            '(~Vector(Float)) => Float',
+            '(~Vector(Int)) => Int',
         );
-        expect(type('fn (~v) size(~v)')).toBe('(~Vector(a)) => Float');
+        expect(type('fn (~v) size(~v)')).toBe('(~Vector(a)) => Int');
     });
     it('keeps elements full and of the element type', () => {
         rejects('fn (v) v[0]', 'index-value');
@@ -694,9 +694,9 @@ range(10)`) as Linear[];
             return printType(checked.type);
         });
         expect(types).toEqual([
-            '(Float, Float, ~Vector(Float)) => ()',
-            '(Float) => Vector(Float)',
+            '(Int, Int, ~Vector(Int)) => ()',
+            '(Int) => Vector(Int)',
         ]);
-        expect(printType(checker.check(call).type)).toBe('Vector(Float)');
+        expect(printType(checker.check(call).type)).toBe('Vector(Int)');
     });
 });

@@ -30,19 +30,42 @@ export type RuntimeImport = {
     arguments: readonly ImportConvention[];
     result: ImportConvention;
     capability?: HostCapability;
+    /** What the signature's first type variable must be. */
+    bound?: 'Numeric' | 'Ordered';
     /** Backends with an implementation. Every claim is exercised by tests. */
     backends: readonly ImportBackend[];
     semantics: string;
 };
 
-const number = con('Float'),
+const int = con('Int'),
+    float = con('Float'),
     bool = con('Bool'),
     string = con('String');
 const all = ['reference', 'c', 'go'] as const;
-const numeric = (name: string, result: Ty, semantics: string): RuntimeImport => ({
+/** An operator on two values of one numeric or ordered type; the result is that type, or `result`. */
+const operator = (
+    name: string,
+    bound: 'Numeric' | 'Ordered',
+    semantics: string,
+    result?: Ty,
+): RuntimeImport => ({
     name,
-    signature: () => fn([reads(number), reads(number)], plain(result)),
+    signature: (s) => {
+        const a = s.fresh();
+        return fn([reads(a), reads(a)], plain(result ?? a));
+    },
     arguments: ['owned', 'owned'],
+    result: 'owned',
+    bound,
+    backends: all,
+    semantics,
+});
+
+/** A native from one scalar to another. */
+const scalar = (name: string, from: Ty, to: Ty, semantics: string): RuntimeImport => ({
+    name,
+    signature: () => fn([reads(from)], plain(to)),
+    arguments: ['owned'],
     result: 'owned',
     backends: all,
     semantics,
@@ -62,24 +85,40 @@ const equality = (name: string, semantics: string): RuntimeImport => ({
 });
 
 export const runtimeImports: readonly RuntimeImport[] = [
-    numeric('+', number, 'IEEE-754 double addition'),
-    numeric('-', number, 'IEEE-754 double subtraction'),
-    numeric('*', number, 'IEEE-754 double multiplication'),
-    numeric('/', number, 'IEEE-754 double division'),
-    numeric(
-        '%',
-        number,
-        'ECMAScript remainder: truncated division, the result has the dividend sign',
+    operator('+', 'Numeric', 'Addition: an Int wraps; a Float is IEEE-754 double addition'),
+    operator('-', 'Numeric', 'Subtraction: an Int wraps; a Float is IEEE-754 double subtraction'),
+    operator('*', 'Numeric', 'Multiplication: an Int wraps; a Float is IEEE-754 double multiplication'),
+    operator(
+        '/',
+        'Numeric',
+        'Division: an Int truncates toward zero, wraps for the least Int over -1 and traps on a zero divisor; a Float is IEEE-754 double division',
     ),
+    operator(
+        '%',
+        'Numeric',
+        'ECMAScript remainder: truncated division, the result has the dividend sign. An Int traps on a zero divisor',
+    ),
+    {
+        name: '~-',
+        signature: (s) => {
+            const a = s.fresh();
+            return fn([reads(a)], plain(a));
+        },
+        arguments: ['owned'],
+        result: 'owned',
+        bound: 'Numeric',
+        backends: all,
+        semantics: 'Source `-x`: negation. An Int wraps; a Float changes sign, zero included',
+    },
     equality(
         '==',
         'Structural equality; numbers compare as IEEE-754 doubles (NaN is unequal to itself)',
     ),
     equality('!=', 'Structural inequality, the negation of `==`'),
-    numeric('<', bool, 'IEEE-754 ordered comparison'),
-    numeric('>', bool, 'IEEE-754 ordered comparison'),
-    numeric('>=', bool, 'IEEE-754 ordered comparison'),
-    numeric('<=', bool, 'IEEE-754 ordered comparison'),
+    operator('<', 'Ordered', 'Ordered comparison; Floats compare as IEEE-754 doubles', bool),
+    operator('>', 'Ordered', 'Ordered comparison; Floats compare as IEEE-754 doubles', bool),
+    operator('>=', 'Ordered', 'Ordered comparison; Floats compare as IEEE-754 doubles', bool),
+    operator('<=', 'Ordered', 'Ordered comparison; Floats compare as IEEE-754 doubles', bool),
     {
         name: 'not',
         signature: () => fn([reads(bool)], plain(bool)),
@@ -88,15 +127,11 @@ export const runtimeImports: readonly RuntimeImport[] = [
         backends: all,
         semantics: 'Boolean negation',
     },
-    {
-        name: 'round',
-        signature: () => fn([reads(number)], plain(number)),
-        arguments: ['owned'],
-        result: 'owned',
-        backends: all,
-        semantics:
-            'ECMAScript Math.round: halves toward +Infinity, zero keeps the sign of its input',
-    },
+    scalar('toFloat', int, float, 'The nearest Float to an Int'),
+    scalar('round', float, int, 'The nearest Int, halves toward +Infinity; traps if that is no Int'),
+    scalar('floor', float, int, 'The greatest Int no more than the Float; traps if there is none'),
+    scalar('ceil', float, int, 'The least Int no less than the Float; traps if there is none'),
+    scalar('trunc', float, int, 'The Float without its fraction; traps if that is no Int'),
     {
         name: 'panic',
         signature: (s) => fn([reads(string)], plain(s.fresh())),
@@ -126,7 +161,7 @@ export const runtimeImports: readonly RuntimeImport[] = [
     },
     {
         name: 'heapsize',
-        signature: () => fn([], plain(number)),
+        signature: () => fn([], plain(int)),
         arguments: [],
         result: 'owned',
         backends: all,
@@ -160,7 +195,7 @@ export const runtimeImports: readonly RuntimeImport[] = [
         name: 'array',
         signature: (s) => {
             const a = s.fresh();
-            return fn([reads(number), plain(a)], plain(con('Vector', a)));
+            return fn([reads(int), plain(a)], plain(con('Vector', a)));
         },
         arguments: ['owned', 'owned'],
         result: 'owned',
@@ -172,7 +207,7 @@ export const runtimeImports: readonly RuntimeImport[] = [
         name: 'size',
         signature: (s) => {
             const v = con('Vector', s.fresh());
-            return fn([flow(v, v)], plain(number));
+            return fn([flow(v, v)], plain(int));
         },
         arguments: ['lens'],
         result: 'owned',
@@ -184,7 +219,7 @@ export const runtimeImports: readonly RuntimeImport[] = [
         signature: (s) => {
             const a = s.fresh(),
                 v = con('Vector', a);
-            return fn([reads(number), flow(v, v)], flow(a, a));
+            return fn([reads(int), flow(v, v)], flow(a, a));
         },
         arguments: ['owned', 'lens'],
         result: 'lens',
@@ -250,7 +285,7 @@ export const runtimeImports: readonly RuntimeImport[] = [
     },
     {
         name: 'writeFile',
-        signature: () => fn([reads(string), plain(con('Vector', number))], plain(tuple())),
+        signature: () => fn([reads(string), plain(con('Vector', int))], plain(tuple())),
         arguments: ['owned', 'owned'],
         result: 'owned',
         capability: 'files',
@@ -270,7 +305,7 @@ export const runtimeImports: readonly RuntimeImport[] = [
     },
     {
         name: 'sleep',
-        signature: () => fn([reads(number)], plain(tuple())),
+        signature: () => fn([reads(int)], plain(tuple())),
         arguments: ['owned'],
         result: 'owned',
         capability: 'threads',
@@ -314,7 +349,7 @@ export const runtimeImports: readonly RuntimeImport[] = [
     },
     {
         name: 'listen',
-        signature: () => fn([reads(number)], plain(number)),
+        signature: () => fn([reads(int)], plain(int)),
         arguments: ['owned'],
         result: 'owned',
         capability: 'network',
@@ -324,7 +359,7 @@ export const runtimeImports: readonly RuntimeImport[] = [
     },
     {
         name: 'accept',
-        signature: () => fn([reads(number)], plain(number)),
+        signature: () => fn([reads(int)], plain(int)),
         arguments: ['owned'],
         result: 'owned',
         capability: 'network',
@@ -333,7 +368,7 @@ export const runtimeImports: readonly RuntimeImport[] = [
     },
     {
         name: 'recv',
-        signature: () => fn([reads(number)], plain(string)),
+        signature: () => fn([reads(int)], plain(string)),
         arguments: ['owned'],
         result: 'owned',
         capability: 'network',
@@ -343,7 +378,7 @@ export const runtimeImports: readonly RuntimeImport[] = [
     },
     {
         name: 'send',
-        signature: () => fn([reads(number), reads(string)], plain(tuple())),
+        signature: () => fn([reads(int), reads(string)], plain(tuple())),
         arguments: ['owned', 'owned'],
         result: 'owned',
         capability: 'network',
@@ -352,7 +387,7 @@ export const runtimeImports: readonly RuntimeImport[] = [
     },
     {
         name: 'closeHandle',
-        signature: () => fn([reads(number)], plain(tuple())),
+        signature: () => fn([reads(int)], plain(tuple())),
         arguments: ['owned'],
         result: 'owned',
         capability: 'network',
@@ -361,7 +396,7 @@ export const runtimeImports: readonly RuntimeImport[] = [
     },
     {
         name: 'waitKey',
-        signature: () => fn([reads(number)], plain(string)),
+        signature: () => fn([reads(int)], plain(string)),
         arguments: ['owned'],
         result: 'owned',
         capability: 'stdin',
@@ -371,7 +406,7 @@ export const runtimeImports: readonly RuntimeImport[] = [
     },
     {
         name: 'random',
-        signature: () => fn([reads(number)], plain(number)),
+        signature: () => fn([reads(int)], plain(int)),
         arguments: ['owned'],
         result: 'owned',
         backends: all,
@@ -492,6 +527,8 @@ const variables = (t: Ty | FlowTy, into = new Set<number>()): Set<number> => {
  */
 export function checkReads(entry: RuntimeImport, type: Ty): void {
     if (type.tag !== 'fn') return;
+    // A number is a scalar: reading one and giving back another keeps nothing.
+    if (entry.bound) return;
     const kept = new Set<number>();
     variables(type.result, kept);
     type.args.forEach((a) => a.tag === 'plain' && a.mode !== SHARED && variables(a, kept));

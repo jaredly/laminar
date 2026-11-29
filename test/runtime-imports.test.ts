@@ -34,7 +34,12 @@ const probes: Record<string, string> = {
     '>': '1 > 2',
     '>=': '1 >= 2',
     '<=': '1 <= 2',
+    '~-': '{let x = 1\n -x}',
+    toFloat: 'toFloat(1)',
     round: 'round(1.5)',
+    floor: 'floor(1.5)',
+    ceil: 'ceil(1.5)',
+    trunc: 'trunc(1.5)',
     panic: '{if false then panic("never") else ()}',
     assert: 'assert(true)',
     assertEqual: 'assertEqual(1, 1)',
@@ -92,7 +97,10 @@ it('rejects a reads parameter whose generic type a native could keep', () => {
         const a = s.fresh();
         return fn([reads(a)], plain(con('Vector', a)));
     };
-    const entry: RuntimeImport = { ...runtimeImports[0]!, signature: keeps };
+    const entry: RuntimeImport = {
+        ...runtimeImports.find((i) => i.name === '==')!,
+        signature: keeps,
+    };
     expect(() => checkReads(entry, keeps(new Solver()))).toThrow('may keep');
     const owned = (s: Solver) => {
         const a = s.fresh();

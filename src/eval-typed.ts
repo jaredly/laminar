@@ -1,7 +1,7 @@
 import { displayValue } from './display.ts';
 import type { SemanticType, Step } from './elaborated.ts';
 import { freezeTree } from './elaborated.ts';
-import { decodeNumber, nestedBlocks, subpatterns } from './typed-ir.ts';
+import { decodeLiteral, nestedBlocks, subpatterns } from './typed-ir.ts';
 import { BackendDiagnostic } from './backend/target.ts';
 import type {
     TypedProgram,
@@ -44,6 +44,8 @@ type NativeValue = { kind: 'native'; name: string };
 type VectorValue = { kind: 'vector'; items: Data[] };
 export type ReferenceValue =
     | number
+    /** An `Int` too large for a number to hold exactly; any other is reported as a number. */
+    | bigint
     | boolean
     | string
     | null
@@ -52,7 +54,10 @@ export type ReferenceValue =
     | FunctionValue
     | NativeValue;
 type Data =
+    /** A `Float`, or a channel handle. */
     | number
+    /** An `Int`, kept within 64 bits. */
+    | bigint
     | boolean
     | string
     | null
@@ -151,7 +156,9 @@ const describe = (v: Data): string => {
         if (v.kind === 'vector') return `[:${all(v.items)}:]`;
         if (v.kind === 'variant') return v.items.length ? `${v.name}(${all(v.items)})` : v.name;
     }
-    return Object.is(v, -0) ? '-0' : displayValue(v, true);
+    if (typeof v === 'number' && Number.isInteger(v))
+        return Object.is(v, -0) ? '-0.0' : /e/.test(String(v)) ? String(v) : `${v}.0`;
+    return displayValue(v, true);
 };
 const position = (v: Data[], step: Step): number =>
     typeof step === 'string' ? (fieldNames.get(v)?.indexOf(step) ?? -1) : step;
@@ -448,7 +455,7 @@ export function* startTypedProgram(
             case 'others':
                 return true;
             case 'literal':
-                return (typeof p.value === 'object' ? decodeNumber(p.value) : p.value) === v;
+                return (typeof p.value === 'object' ? decodeLiteral(p.value) : p.value) === v;
             case 'tuple':
                 return (
                     (p.items.length === 0 && v === null) ||
@@ -622,6 +629,7 @@ export function* startTypedProgram(
     const waits = new Set(['chanSend', 'chanRecv', 'sleep', 'getInput', 'waitKey']);
     const wait = function* (name: string, args: Argument[]): Run<Argument> {
         const number = (n: number) => data(args[n]) as number;
+        const milliseconds = () => Number(data(args[0]) as bigint);
         switch (name) {
             case 'chanSend':
                 yield { op: 'send', channel: channelAt(number(0)), value: owned(data(args[1]!)) };
@@ -632,9 +640,9 @@ export function* startTypedProgram(
                 host('stdout')(data(args[0]!) as string);
                 return (yield { op: 'input' }) as string;
             case 'waitKey':
-                return (yield { op: 'key', milliseconds: number(0) }) as string;
+                return (yield { op: 'key', milliseconds: milliseconds() }) as string;
             default:
-                yield { op: 'sleep', milliseconds: number(0) };
+                yield { op: 'sleep', milliseconds: milliseconds() };
                 return null;
         }
     };
@@ -660,37 +668,80 @@ export function* startTypedProgram(
         return { value: native(callee.name, args) };
     };
     const native = (name: string, args: Argument[]): Argument => {
-        const number = (n: number): number => {
+        const int = (n: number): bigint => {
             const v = data(args[n]);
-            return typeof v === 'number' ? v : error('Numeric import received a non-number');
+            return typeof v === 'bigint' ? v : error('Expected an Int');
         };
+        const float = (n: number): number => {
+            const v = data(args[n]);
+            return typeof v === 'number' ? v : error('Expected a Float');
+        };
+        /** An operator takes two numbers of one kind, which only the values may say. */
+        const arithmetic = (
+            ints: (a: bigint, b: bigint) => bigint,
+            floats: (a: number, b: number) => number,
+        ): Data =>
+            typeof data(args[0]) === 'bigint'
+                ? BigInt.asIntN(64, ints(int(0), int(1)))
+                : floats(float(0), float(1));
+        const compare = (holds: (a: number | bigint, b: number | bigint) => boolean): boolean =>
+            typeof data(args[0]) === 'bigint' ? holds(int(0), int(1)) : holds(float(0), float(1));
+        const divisor = (b: bigint): bigint => (b === 0n ? error('Int division by zero') : b);
+        /** The Int a rounded Float is, if it is one. */
+        const whole = (v: number): bigint =>
+            v >= -(2 ** 63) && v < 2 ** 63 ? BigInt(v) : error(`No Int for the Float ${v}`);
         switch (name) {
             case '+':
-                return number(0) + number(1);
+                return arithmetic(
+                    (a, b) => a + b,
+                    (a, b) => a + b,
+                );
             case '-':
-                return number(0) - number(1);
+                return arithmetic(
+                    (a, b) => a - b,
+                    (a, b) => a - b,
+                );
             case '*':
-                return number(0) * number(1);
+                return arithmetic(
+                    (a, b) => a * b,
+                    (a, b) => a * b,
+                );
             case '/':
-                return number(0) / number(1);
+                return arithmetic(
+                    (a, b) => a / divisor(b),
+                    (a, b) => a / b,
+                );
             case '%':
-                return number(0) % number(1);
+                return arithmetic(
+                    (a, b) => a % divisor(b),
+                    (a, b) => a % b,
+                );
+            case '~-':
+                return typeof data(args[0]) === 'bigint' ? BigInt.asIntN(64, -int(0)) : -float(0);
             case '==':
                 return equal(data(args[0]), data(args[1]));
             case '!=':
                 return !equal(data(args[0]), data(args[1]));
             case '<':
-                return number(0) < number(1);
+                return compare((a, b) => a < b);
             case '>':
-                return number(0) > number(1);
+                return compare((a, b) => a > b);
             case '>=':
-                return number(0) >= number(1);
+                return compare((a, b) => a >= b);
             case '<=':
-                return number(0) <= number(1);
+                return compare((a, b) => a <= b);
             case 'not':
                 return !data(args[0]);
+            case 'toFloat':
+                return Number(int(0));
             case 'round':
-                return Math.round(number(0));
+                return whole(Math.round(float(0)));
+            case 'floor':
+                return whole(Math.floor(float(0)));
+            case 'ceil':
+                return whole(Math.ceil(float(0)));
+            case 'trunc':
+                return whole(Math.trunc(float(0)));
             case 'dup':
                 return copy(owned(lens(args[0]).peek()));
             case 'assert':
@@ -719,16 +770,16 @@ export function* startTypedProgram(
             case 'writeFile': {
                 const bytes = vector(owned(data(args[1]))).items.map((item) => {
                     const b = item;
-                    return typeof b === 'number' && Number.isInteger(b) && b >= 0 && b < 256
-                        ? b
+                    return typeof b === 'bigint' && b >= 0n && b < 256n
+                        ? Number(b)
                         : error('writeFile bytes must be integers in [0, 255]');
                 });
                 host('writeFileSync')(data(args[0]) as string, Uint8Array.from(bytes));
                 return null;
             }
             case 'random': {
-                const bound = number(0);
-                if (!Number.isInteger(bound) || bound < 1 || bound >= 2 ** 32)
+                const bound = Number(int(0));
+                if (bound < 1 || bound >= 2 ** 32)
                     return error('random bound must be an integer in [1, 2^32)');
                 if (rng === 0) {
                     rng = (options.seed ?? Date.now()) >>> 0 || 2463534242;
@@ -736,7 +787,7 @@ export function* startTypedProgram(
                 rng = (rng ^ (rng << 13)) >>> 0;
                 rng = (rng ^ (rng >>> 17)) >>> 0;
                 rng = (rng ^ (rng << 5)) >>> 0;
-                return rng % bound;
+                return BigInt(rng % bound);
             }
             case 'print': {
                 host('stdout')(`${data(args[0]) as string}\n`);
@@ -752,16 +803,16 @@ export function* startTypedProgram(
                 ).project([0]);
             }
             case 'array': {
-                const length = number(0),
+                const length = Number(int(0)),
                     init = owned(data(args[1]));
-                if (!Number.isInteger(length) || length < 0)
+                if (length < 0)
                     return error('array length must be a non-negative integer');
                 const items = Array.from({ length }, () => copy(init));
                 dispose(init);
                 return { kind: 'vector', items };
             }
             case 'size':
-                return vector(lens(args[0]).peek()).items.length;
+                return BigInt(vector(lens(args[0]).peek()).items.length);
             case '[::]':
                 return { kind: 'vector', items: [] };
             case '[:push:]': {
@@ -769,10 +820,10 @@ export function* startTypedProgram(
                 return { kind: 'vector', items: [...v.items, owned(data(args[1]))] };
             }
             case '[]': {
-                const at = number(0),
+                const at = Number(int(0)),
                     parent = lens(args[1]);
                 const items = () => vector(parent.peek()).items;
-                if (!Number.isInteger(at) || at < 0 || at >= items().length)
+                if (at < 0 || at >= items().length)
                     return error('Vector index out of bounds');
                 // As with fst, argument completion belongs to the call boundary.
                 return view(
@@ -793,7 +844,7 @@ export function* startTypedProgram(
             }
             // Reference frames are ordinary JS storage; no heap allocation primitive is supported here.
             case 'heapsize':
-                return 0;
+                return 0n;
             default:
                 throw new BackendDiagnostic(
                     'unsupported-reference-import',
@@ -878,7 +929,7 @@ export function* startTypedProgram(
             switch (i.op) {
                 case 'constant':
                     result =
-                        i.value && typeof i.value === 'object' ? decodeNumber(i.value) : i.value;
+                        i.value && typeof i.value === 'object' ? decodeLiteral(i.value) : i.value;
                     break;
                 case 'string':
                     result =
@@ -1239,6 +1290,10 @@ function report(v: Data): ReferenceValue {
     if (v && typeof v === 'object') {
         if (v.kind === 'vector') return v.items.map(report);
         if (v.kind === 'variant') return { ...v, items: v.items.map(report) as Data[] };
+    }
+    if (typeof v === 'bigint') {
+        const small = Number(v);
+        return Number.isSafeInteger(small) ? small : v;
     }
     return v as ReferenceValue;
 }

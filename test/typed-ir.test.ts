@@ -189,7 +189,7 @@ it('preserves all numeric literal values through JSON serialization', () => {
         const { program: ir } = checkTypedFile([{ type: 'number', value, loc: 0 }]);
         expect(Object.is(executeTypedProgram(JSON.parse(JSON.stringify(ir))), value)).toBe(true);
     }
-    const huge = '9'.repeat(400);
+    const huge = `${'9'.repeat(400)}.0`;
     const ir = program(`match ${huge} {${huge} -> 1; _ -> 0}`);
     expect(executeTypedProgram(JSON.parse(JSON.stringify(ir)))).toBe(1);
 });

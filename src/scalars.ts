@@ -3,9 +3,10 @@
  * layouts, asks here, so a new one is a new row plus its operations.
  */
 export const scalarTypes = {
-    Float: { storage: 'f64' },
-    Bool: { storage: 'bool' },
-    String: { storage: 'string' },
+    Int: { storage: 'i64', kind: 'signed', bits: 64, numeric: true, ordered: true },
+    Float: { storage: 'f64', kind: 'float', bits: 64, numeric: true, ordered: true },
+    Bool: { storage: 'bool', kind: 'bool', bits: 1, numeric: false, ordered: false },
+    String: { storage: 'string', kind: 'string', bits: undefined, numeric: false, ordered: false },
 } as const;
 
 export type ScalarType = keyof typeof scalarTypes;
@@ -26,3 +27,12 @@ export const scalarStorage = (name: string): ScalarStorage | undefined =>
 
 /** A channel is a handle, whatever it carries, and this is how a handle is stored. */
 export const handleStorage = scalarTypes.Float.storage;
+
+/** Whether a type satisfies `Numeric`, which arithmetic needs. */
+export const isNumericType = (name: string): boolean => isScalarType(name) && scalarTypes[name].numeric;
+
+/** Whether a type satisfies `Ordered`, which `<` and its kin need. */
+export const isOrderedType = (name: string): boolean => isScalarType(name) && scalarTypes[name].ordered;
+
+export const minInt = -(2n ** 63n);
+export const maxInt = 2n ** 63n - 1n;

@@ -6,6 +6,6 @@ export { fingerprint } from '../backend/type-names.ts';
 
 export function goTypes(program: ConcreteProgram, reserved: Iterable<string>) {
     const allocator = new GoNames(reserved);
-    const scalars = { f64: 'float64', bool: 'bool', string: 'string' };
+    const scalars = { i64: 'int64', f64: 'float64', bool: 'bool', string: 'string' };
     return { ...layoutNames(program, allocator, scalars), allocator };
 }

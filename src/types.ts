@@ -2,6 +2,7 @@ import {
     type Capture,
     requirements,
     predicateErrors,
+    isNumberPredicate,
     type comparableUnions,
     type Bound,
     type Predicate,
@@ -261,6 +262,7 @@ export class Solver {
     ): void {
         const bounds: Bound[] = [],
             held = new Set<number>();
+        this.defaultNumbers(scheme, bodyVariables);
         for (const { predicate, type, loc, diagnostic } of this.obligations) {
             const resolved = mapType(this.resolve(type), (t) =>
                 t.tag === 'meta' ? bodyVariables.get(t.id) : undefined,
@@ -305,6 +307,30 @@ export class Solver {
         if (bounds.length) scheme.bounds = bounds;
         if (held.size) scheme.heldAcrossThrow = [...held];
         this.obligations = [];
+    }
+    /**
+     * A type that must be a number and is no part of the scheme, such as that of a parameter
+     * of a closure nothing calls, is `Int`: no caller is left to choose it.
+     */
+    private defaultNumbers(scheme: Scheme, bodyVariables: Map<number, Ty>): void {
+        for (const { predicate, type, loc } of this.obligations) {
+            if (!isNumberPredicate(predicate)) continue;
+            const resolved = mapType(this.resolve(type), (t) =>
+                t.tag === 'meta' ? bodyVariables.get(t.id) : undefined,
+            );
+            if (resolved.tag === 'meta' && !scheme.quantified.includes(resolved.id))
+                this.unify(resolved, con('Int'), loc);
+        }
+    }
+    /** Whether `t` is a variable that can only turn out to be a number or the like. */
+    isNumberVariable(t: Ty): boolean {
+        const found = this.prune(t);
+        if (found.tag !== 'meta' && found.tag !== 'rigid') return false;
+        return this.obligations.some(({ predicate, type }) => {
+            if (!isNumberPredicate(predicate)) return false;
+            const other = this.prune(type);
+            return (other.tag === 'meta' || other.tag === 'rigid') && other.id === found.id;
+        });
     }
     private substitutions = new Map<number, Ty>();
     private modeMetas = new Set<number>();

@@ -3,7 +3,7 @@ import { Declaration, References, reachableNames, typeDependencies } from '../ba
 import type { ConcreteProgram, ConcreteBlock } from '../concrete-ir.ts';
 import type { SemanticFlow } from '../elaborated.ts';
 import { Storage, type Cell, type Data, type Leaf, type View } from './storage.ts';
-import { decodeNumber, type IRPattern, type SlotRef, positions, type UnwindStep } from '../typed-ir.ts';
+import { decodeNumber, isEncodedInt, type IRPattern, type SlotRef, positions, type UnwindStep } from '../typed-ir.ts';
 import { verifyConcreteProgram } from '../verify-concrete.ts';
 import { BackendDiagnostic } from '../backend/target.ts';
 import { cSyntax, identifier, type Statement, type TranslationUnit } from './syntax.ts';
@@ -2639,7 +2639,11 @@ export function lowerC(
                             if (i.value !== null)
                                 expr = locals.scalar(
                                     String(expr),
-                                    typeof i.value === 'boolean' ? i.value : decodeNumber(i.value),
+                                    typeof i.value === 'boolean'
+                                    ? i.value
+                                    : isEncodedInt(i.value)
+                                      ? unsupported('Int constants are not compiled yet')
+                                      : decodeNumber(i.value),
                                 );
                             pure = true;
                             break;

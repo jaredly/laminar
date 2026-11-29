@@ -1,3 +1,5 @@
+import { isEncodedInt } from './typed-ir.ts';
+import { maxInt, minInt } from './scalars.ts';
 import {
     comparableUnions,
     requirements,
@@ -99,13 +101,20 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
     const fail = (message: string, origin?: string): never => {
         throw new BackendDiagnostic('invalid-ir', message, origin);
     };
-    const numberLiteral = (v: unknown): boolean =>
+    const intLiteral = (v: unknown): boolean =>
+        isEncodedInt(v) &&
+        typeof v.int === 'string' &&
+        /^(0|-?[1-9][0-9]*)$/.test(v.int) &&
+        BigInt(v.int) >= minInt &&
+        BigInt(v.int) <= maxInt;
+    const floatLiteral = (v: unknown): boolean =>
         typeof v === 'number'
             ? Number.isFinite(v) && !Object.is(v, -0)
             : !!v &&
               typeof v === 'object' &&
               'number' in v &&
               ['NaN', 'Infinity', '-Infinity', '-0'].includes(String(v.number));
+    const numberLiteral = (v: unknown): boolean => intLiteral(v) || floatLiteral(v);
     /** Whether every error of the row `inner` is one of the row `outer`. */
     const throwsWithin = (
         inner: SemanticType | undefined,
@@ -376,7 +385,14 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
         }
         for (const b of scheme.bounds ?? [])
             if (
-                !['Display', 'Comparable', 'Copyable', 'Droppable'].includes(b.predicate) ||
+                ![
+                    'Display',
+                    'Comparable',
+                    'Copyable',
+                    'Droppable',
+                    'Numeric',
+                    'Ordered',
+                ].includes(b.predicate) ||
                 !Number.isInteger(b.parameter) ||
                 b.parameter < 0 ||
                 b.parameter >= scheme.quantified.length
@@ -1218,7 +1234,9 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
                         t,
                         irCon(
                             numberLiteral(p.value)
-                                ? 'Float'
+                                ? intLiteral(p.value)
+                                    ? 'Int'
+                                    : 'Float'
                                 : typeof p.value === 'boolean'
                                   ? 'Bool'
                                   : 'String',
@@ -1347,7 +1365,13 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
                             irPlain(
                                 i.value === null
                                     ? irUnit()
-                                    : irCon(typeof i.value === 'boolean' ? 'Bool' : 'Float'),
+                                    : irCon(
+                                          typeof i.value === 'boolean'
+                                              ? 'Bool'
+                                              : intLiteral(i.value)
+                                                ? 'Int'
+                                                : 'Float',
+                                      ),
                             ),
                         );
                         break;

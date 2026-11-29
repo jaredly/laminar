@@ -5,7 +5,11 @@ export type Id = { type: 'id'; text: string; loc: Loc };
 export type Pat = (
     | Id
     | { type: 'bool'; value: boolean; loc: Loc }
-    | { type: 'number'; value: number; loc: Loc }
+    /**
+     * A number literal. `int` is the digits, with any sign, of one written without a point: it
+     * is an `Int` or a `Float` as its surroundings decide, and `value` is only approximate.
+     */
+    | { type: 'number'; value: number; int?: string; loc: Loc }
     | { type: 'drop'; loc: Loc }
     | { type: 'tuple'; items: Pat[]; loc: Loc }
     | { type: 'constructor'; name: string; args: Pat[]; loc: Loc }
@@ -157,7 +161,11 @@ export type Linear =
     | Id
     | Op
     | { type: 'assign'; lens: Lens; value: Linear; loc: Loc }
-    | { type: 'number'; value: number; loc: Loc }
+    /**
+     * A number literal. `int` is the digits, with any sign, of one written without a point: it
+     * is an `Int` or a `Float` as its surroundings decide, and `value` is only approximate.
+     */
+    | { type: 'number'; value: number; int?: string; loc: Loc }
     | { type: 'bool'; value: boolean; loc: Loc }
     | {
           type: 'string';
