@@ -153,7 +153,7 @@ export function specializeProgram(
     const detached = structuredClone(input);
     // Layouts are derived from these, so they must say what the specialized program does.
     // That includes the unions a declared one holds; its units keep theirs, which may be open.
-    const unions = new UnionEraser();
+    const unions = new UnionEraser(input.imports);
     const declared = unions.types(lowerImportNeeds(detached.imports));
     verifyTypedProgram(input);
     const nominal = comparableUnions(input.imports);

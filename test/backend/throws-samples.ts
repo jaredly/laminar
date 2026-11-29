@@ -639,4 +639,65 @@ fn start(job) {
 (start(make(9)), start(make(2)))
 `),
     },
+    {
+        name: 'recursion under a signature with a plain result',
+        source: dual(`count :: (Number) ={[Bottom(Number)]}> Number
+fn count(n) {
+    if n > 50 then throw Bottom(n) else count(n + 1) + 1
+}
+down :: (Number) => Number
+fn down(n) { if n > 0 then down(n - 1) else n * 1 }
+fn caught() {
+    try { count(0) } catch {
+        Bottom(n) -> n
+    }
+}
+(caught(), down(3))
+`),
+    },
+    {
+        name: 'a union that takes what its function throws as a parameter',
+        source: dual(`type Job(x) {
+    Job(() ={[...x]}> Number)
+    Done(Number)
+}
+type Named(y) {
+    Named(Job(y), String)
+}
+fn run(job) {
+    match job {
+        Job(f) -> f()
+        Done(n) -> n * 1
+    }
+}
+fn open(named) {
+    match named {
+        Named(job, name) -> {
+            print(dup(name))
+            run(job)
+        }
+    }
+}
+fn wrap(f) { Job(f) }
+fn big() {
+    try { run(Job(fn () { throw Big("big") })) } catch {
+        Big(text) -> {
+            print(text)
+            1
+        }
+    }
+}
+fn small() {
+    try { run(wrap(fn () { throw Small(2) })) } catch {
+        Small(n) -> n * 1
+    }
+}
+fn nested() {
+    try { open(Named(Job(fn () { throw Deep("d") }), "x")) } catch {
+        Deep(_) -> 3
+    }
+}
+(big(), small(), nested(), run(Job(fn () { 4 })), run(Done(5)))
+`),
+    },
 ];

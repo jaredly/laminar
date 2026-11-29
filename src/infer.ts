@@ -411,6 +411,9 @@ export class Inferencer {
             (node as { loc: number }).loc,
         );
         const recursive = !constructor && name === this.selfName;
+        if (recursive) this.selfUses++;
+        for (const [label, from] of Object.entries(scheme.loopedErrors ?? {}))
+            this.loopedErrors.set(label, from);
         const parameters = recursive
             ? []
             : (this.globalParameters.get((constructor ? 'constructor:' : 'value:') + name) ?? []);
@@ -430,6 +433,18 @@ export class Inferencer {
         return result.type;
     }
     private selfName?: string;
+    /** How many uses of the definition itself have been checked. */
+    private selfUses = 0;
+    /** What a `catch` around such a use names. */
+    private caughtAroundSelf = new Set<string>();
+    /** What the definition's own body throws, as against what only its row lists. */
+    private ownErrors: ReadonlyMap<string, number> = new Map();
+    /** Why rows that something outside could have filled were required to be empty. */
+    private silenced = new Set<string>();
+    /** The `silenced` of what the item uses. */
+    private inherited = new Set<string>();
+    /** The `loopedErrors` of what the item uses. */
+    private loopedErrors = new Map<string, string>();
     private readonly throws = new Throws(this.solver);
     /** Where what is thrown by the code being checked goes. */
     private sink!: Sink;
@@ -689,7 +704,7 @@ export class Inferencer {
         const certain = (h: Hazard) =>
             h.kind === 'hole' ||
             (h.kind === 'lost' && isLinear(this.solver.resolve(h.type), this.declaredLinear));
-        for (const hazard of this.hazards.filter(certain)) this.forbidThrow(hazard);
+        for (const hazard of this.hazards.filter(certain)) this.forbidThrow(hazard, mentioned);
         for (const hazard of this.hazards.filter((h) => !certain(h))) {
             if (this.neverThrows(hazard.row)) continue;
             if (hazard.kind === 'lost') {
@@ -711,25 +726,26 @@ export class Inferencer {
                 if (
                     !(row.tag === 'record' && row.fields.length) &&
                     tail &&
-                    this.solver.closeRow(tail, hazard.loc)
+                    this.silence(tail, hazard.loc, mentioned, () => this.describe(hazard))
                 )
                     continue;
                 try {
                     this.solver.unify(hazard.found, hazard.expected, hazard.loc);
                 } catch (e) {
                     if (!(e instanceof TypeDiagnostic)) throw e;
-                    this.forbidThrow(hazard);
+                    this.forbidThrow(hazard, mentioned);
                 }
             }
         }
         this.hazards = [];
     }
     /** The throw at fault must be one that never happens. */
-    private forbidThrow(hazard: Hazard): void {
+    private forbidThrow(hazard: Hazard, mentioned: ReadonlySet<number>): void {
         const row = this.solver.prune(hazard.row);
         const named = row.tag === 'record' && row.fields.length > 0;
         const tail = this.throws.tail(row);
-        if (named || (tail && !this.solver.closeRow(tail, hazard.loc)))
+        const why = () => this.describe(hazard);
+        if (named || (tail && !this.silence(tail, hazard.loc, mentioned, why)))
             this.error(
                 hazard.kind === 'lost' ? 'linear-live-at-throw' : 'unrestored-lens-on-throw',
                 hazard.loc,
@@ -828,6 +844,15 @@ export class Inferencer {
                 const args = types.map((t) => reads(t));
                 for (const type of types)
                     mapType(type, (t) => {
+                        if (t.tag === 'fn' && t.throws) {
+                            const thrown = this.solver.prune(t.throws);
+                            if (thrown.tag === 'record' && thrown.rest)
+                                this.error(
+                                    'open-throws-in-union',
+                                    item.loc,
+                                    'A function that a union constructor holds may throw listed errors or a type parameter, not both yet',
+                                );
+                        }
                         if (t.tag === 'union') {
                             const row = this.solver.prune(t.row);
                             // A parameter stands for a whole union, and prints as one.
@@ -882,6 +907,95 @@ export class Inferencer {
     }
 
     infer(ast: Linear, declaration?: Decl): Inference {
+        this.selfName = undefined;
+        this.caughtAroundSelf = new Set();
+        this.ownErrors = new Map();
+        this.loopedErrors = new Map();
+        this.silenced = new Set();
+        this.inherited = new Set();
+        try {
+            return this.inferItem(ast, declaration);
+        } catch (e) {
+            if (e instanceof TypeDiagnostic) this.hintRecursion(e, declaration);
+            throw e;
+        }
+    }
+    /**
+     * A call of the definition being checked has the one type the definition does, so a
+     * `catch` around it can leave what it names among the definition's errors.
+     */
+    private hintRecursion(e: TypeDiagnostic, declaration?: Decl): void {
+        const fix = (name: string) =>
+            `a signature that lists what \`${name}\` throws fixes that (\`={[]}>\` for nothing)`;
+        if (
+            e.code === 'throws-lacks' &&
+            this.selfName &&
+            this.caughtAroundSelf.size &&
+            !(declaration && this.statedThrows(declaration))
+        )
+            e.message += `. \`${this.selfName}\` calls itself inside a \`try\`, which can mix what it catches into what it throws; ${fix(this.selfName)}`;
+        if (!['uncaught-error', 'undeclared-throw', 'throws-mismatch'].includes(e.code)) return;
+        for (const [label, name] of this.loopedErrors)
+            if (new RegExp(`\\b${label}\\b`).test(e.message)) {
+                e.message += `. ${label} may be listed only because \`${name}\` catches it around a call of itself; ${fix(name)}`;
+                return;
+            }
+    }
+    /**
+     * Require that an unknown row hold nothing. If something outside has a say in it, a
+     * caller may later find it cannot pass what it meant to, and `why` is what to tell it.
+     */
+    private silence(row: Ty, loc: number, outside: ReadonlySet<number>, why: () => string): boolean {
+        const tail = this.throws.tail(row);
+        if (!tail) return false;
+        const reason = outside.has(tail.id) ? why() : undefined;
+        if (!this.solver.closeRow(tail, loc)) return false;
+        if (reason) this.silenced.add(reason);
+        return true;
+    }
+    /** Fit an argument or a call to the callee named `name`, saying why if errors differ. */
+    private fitting<T>(name: string | undefined, scheme: Scheme | undefined, fit: () => T): T {
+        const reasons = scheme?.silenced;
+        if (!reasons) return fit();
+        // This item may hand the callee one of its own parameters.
+        reasons.forEach((r) => this.inherited.add(r.startsWith('in ') ? r : `in \`${name}\`, ${r}`));
+        try {
+            return fit();
+        } catch (e) {
+            if (e instanceof TypeDiagnostic && e.code === 'throws-mismatch' && !e.explained) {
+                e.explained = true;
+                e.message += `. \`${name}\` requires a function it is given to throw nothing: ${reasons.join('; ')}`;
+            }
+            throw e;
+        }
+    }
+    /** Why a function this definition is given must throw nothing, if it must. */
+    private silencedBy(scheme: Scheme): string[] | undefined {
+        const type = this.solver.prune(scheme.body);
+        if (type.tag !== 'fn') return undefined;
+        const takesSilent = (t: Ty): boolean => {
+            const r = this.solver.prune(t);
+            if (r.tag === 'fn') return !r.throws || this.neverThrows(r.throws);
+            if (r.tag === 'tuple') return r.items.some(takesSilent);
+            return r.tag === 'record' && r.fields.some((f) => takesSilent(f.type));
+        };
+        const given = type.args.some((a) => a.tag === 'plain' && takesSilent(a.value));
+        const reasons = new Set([...this.silenced, ...(given ? this.inherited : [])]);
+        return reasons.size ? [...reasons] : undefined;
+    }
+    /** What `scheme` says it throws that may be there only because of recursion. */
+    private loopedBy(scheme: Scheme): Record<string, string> | undefined {
+        const type = this.solver.prune(scheme.body);
+        const thrown = type.tag === 'fn' && type.throws && this.solver.prune(type.throws);
+        if (!thrown || thrown.tag !== 'record') return undefined;
+        const looped = thrown.fields.flatMap(({ name }) => {
+            const own = this.caughtAroundSelf.has(name) && !this.ownErrors.has(name);
+            const from = own ? this.selfName : this.loopedErrors.get(name);
+            return from ? [[name, from] as const] : [];
+        });
+        return looped.length ? Object.fromEntries(looped) : undefined;
+    }
+    private inferItem(ast: Linear, declaration?: Decl): Inference {
         const prepared = this.builder.prepare(ast, declaration);
         ast = prepared.ast;
         declaration = prepared.declaration;
@@ -1024,6 +1138,11 @@ export class Inferencer {
         );
         const callsOnce = this.callsOnce.get(ast);
         if (callsOnce?.length) scheme.callsOnce = callsOnce;
+        // A stated list is the definition's own word.
+        const looped = limit ? undefined : this.loopedBy(scheme);
+        if (looped) scheme.loopedErrors = looped;
+        const silenced = this.silencedBy(scheme);
+        if (silenced) scheme.silenced = silenced;
         const elaboration = this.builder.finish(
             ast,
             declaration,
@@ -2032,8 +2151,13 @@ export class Inferencer {
                 run: () => {
                     this.sink = thrown;
                     const handler = this.newHandler(this.inScope());
+                    const uses = this.selfUses;
                     try {
                         this.solver.unify(result, this.linear(n.body, env), n.body.loc);
+                        if (this.selfUses > uses)
+                            for (const { pat } of n.cases)
+                                if (pat.type === 'constructor')
+                                    this.caughtAroundSelf.add(pat.name);
                     } finally {
                         this.sink = surrounding;
                         this.handlers.pop();
@@ -2917,6 +3041,7 @@ export class Inferencer {
         // What the definition itself throws is settled by its own body.
         if (own) variables.delete(this.throws.tail(this.selfThrows)?.id ?? -1);
         this.throws.settle(thrown, variables);
+        if (own) this.ownErrors = thrown.origins;
         this.external.length = outside;
         this.sink = surroundingSink;
         this.diverged = surroundingDiverged;
@@ -3479,6 +3604,7 @@ export class Inferencer {
         const global =
             n.fn.type === 'id' && this.bindings.get(n.fn)?.scheme ? n.fn.text : undefined;
         const recursive = global !== undefined && global === this.selfName;
+        const scheme = global === undefined ? undefined : this.bindings.get(n.fn)?.scheme;
         const accepts = this.callsOnce.get(n.fn);
         // A copy of a callable has the same callback contract as its source.
         const copied = global === 'dup' ? lenses.get(0)?.source : undefined;
@@ -3498,11 +3624,12 @@ export class Inferencer {
             }
             if (accepts?.includes(i) && a.type === 'id')
                 this.consumingUses.add(this.builder.node(a));
-            this.recheckArgument(callee, i, value, accepts, a);
-            const passed =
-                global === 'chanSend' && i === 1
+            const passed = this.fitting(global, scheme, () => {
+                this.recheckArgument(callee, i, value, accepts, a);
+                return global === 'chanSend' && i === 1
                     ? this.sent(value, carriedBy)
                     : this.argumentType(callee, i, value, accepts, a);
+            });
             this.hold(a, value);
             return plain(passed, this.solver.freshMode());
         });
@@ -3544,7 +3671,7 @@ export class Inferencer {
         // A call says nothing about the kind of what it calls.
         if (known.tag === 'fn') this.solver.alike(used, known);
         else used.unstated = true;
-        this.solver.unify(callee, used, n.loc);
+        this.fitting(global, scheme, () => this.solver.unify(callee, used, n.loc));
         if ((n as { detached?: boolean }).detached) this.requireSilentTask(thrown, n.loc);
         else this.throws.include(this.sink, thrown, n.loc);
         const what = n.fn.type === 'id' || n.fn.type === 'op' ? `\`${n.fn.text}\`` : 'this call';
@@ -3612,7 +3739,8 @@ export class Inferencer {
         const row = this.solver.prune(thrown);
         const named = row.tag === 'record' ? row.fields.map((f) => f.name) : [];
         const tail = this.throws.tail(row);
-        if (named.length || (tail && !this.solver.closeRow(tail, loc)))
+        const why = () => 'it is called in a spawned task, where nothing could catch an error';
+        if (named.length || (tail && !this.silence(tail, loc, this.externalVariables(), why)))
             this.error(
                 'throw-in-task',
                 loc,
@@ -3779,7 +3907,8 @@ export class Inferencer {
         const row = this.solver.prune(cleanup.row);
         const names = row.tag === 'record' ? row.fields.map((f) => f.name) : [];
         const tail = this.throws.tail(row);
-        if (names.length || (tail && !this.solver.closeRow(tail, loc)))
+        const why = () => 'it is called in the cleanup of a lens, which cannot throw';
+        if (names.length || (tail && !this.silence(tail, loc, this.externalVariables(), why)))
             this.error(
                 'throw-in-cleanup',
                 cleanup.origins.get(names[0]!) ?? loc,

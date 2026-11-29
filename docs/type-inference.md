@@ -271,6 +271,12 @@ try {
   `={e, []}>`. With no union, a lone `={e}>` stands for both what is needed and what is thrown. On
   a definition, a listed row is a limit on the body. In a union declaration and in a dependency's
   type, `=>` throws nothing.
+- In a union declaration, a function may throw a listed row (`={[A]}>`) or a parameter of the union
+  (`={[...x]}>`), but not both (`open-throws-in-union`).
+- A call of a definition from inside itself has the one type the definition does. So a `catch`
+  around it can leave a case it names among the definition's errors although nothing throws it, or
+  mix that case into the others (`throws-lacks`). A signature that lists what the definition throws
+  avoids both, and the diagnostics say so.
 
 ### What a throw may leave behind
 

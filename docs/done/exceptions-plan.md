@@ -502,18 +502,21 @@ My recommendation comes first in each.
 - **Definitions with lens parameters** close their own throws row, like any other. So one cannot
   be passed where a function that throws is expected. Wrap it in a closure, whose row is open.
   The plan had them keep an open row, which would have added a type parameter to each.
-- **A union whose function takes its errors as a parameter** checks and runs in the reference
-  evaluator, but does not compile (`unsupported-throws-in-union`), like a union holding a function
-  that needs dependencies. A union field with a listed row compiles.
+- **A union whose function takes its errors as a parameter** (`() ={[...x]}> T`) compiles. The
+  argument for `x` on each constructor use is erased to the nominal union, which is what the layout
+  needs when it fills `x` in. Listed errors together with a parameter are rejected by the checker
+  (`open-throws-in-union`).
 - **The typed IR** gives every throw point its unwind list in a pass after lowering
   ([`ir-unwind.ts`](../../src/ir-unwind.ts)), which also removes code after a throw. Later passes
   that add places add their drops to the lists.
 - **Converting errors** is done by a generated function in each backend, not in the IR.
 - **Rejections.** Zig refuses programs that throw (`unsupported-throws`). The legacy
   decomposition was not changed, and has no diagnostic of its own for them.
-- **Diagnostics not done.** A recursive call under a `try` can make a caught error look as if it
-  escapes, and nothing says that a declared list fixes it. When a callback has been required to
-  throw nothing, passing a throwing one reports `throws-mismatch` without saying why.
+- **Hints.** The recursion hint covers `throws-lacks` in the definition itself, and
+  `uncaught-error`, `undeclared-throw` and `throws-mismatch` in whatever uses it. The inferred type
+  is unchanged: it can still list an error nothing throws. Where a body required a callback to throw
+  nothing, `throws-mismatch` at a call of that definition repeats why. A local function value does
+  not carry the reason.
 - **Else-less `if`** (decision 8) was not part of this work.
 - **Cost.** Measured on one program on arm64: a binary tree of about 300 million small calls, in
   which every call may throw and none does, against the same program without the throw. Best of
@@ -526,8 +529,9 @@ My recommendation comes first in each.
 
   Each function does almost nothing, so this is near the worst case. I did not measure a path that
   does throw, wasm, or x86-64, and I did not try the out-parameter alternative.
-- **An older bug** turned up: in dual mode, a recursive function with a signature whose result is
-  not `mut` fails IR verification, with or without errors.
+- **An older bug**, since fixed, turned up: in dual mode, a recursive function whose body returns
+  an owned value under a signature with a plain result failed IR verification, with or without
+  errors. The verifier checked the definition's use of itself against the published signature.
 - **Tests** are `test/throws*.test.ts`. `test/throws-random.test.ts` compares seeded programs
   across the backends. It found errors that the written samples had missed, in unwinding around
   moved lenses and closures, in the checker and in both backends.

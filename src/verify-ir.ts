@@ -1151,6 +1151,12 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
             )
                 fail(`Unsatisfied ${predicate} constraint`);
         };
+        const ownType = (): SemanticType | undefined => {
+            const made = u.entry.instructions[0];
+            return made?.op === 'closure'
+                ? u.functions.find((f) => f.id === made.function)?.type
+                : undefined;
+        };
         const instantiate = (i: Instance): SemanticType => {
             const scheme =
                 definitions.get(i.definition) ?? fail(`Unknown definition ${i.definition}`);
@@ -1168,7 +1174,10 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
                 if (row.tag === 'record' && row.fields.some((f) => r.lacks.includes(f.name)))
                     fail('Row argument has a label it must lack');
             }
-            const type = mapSemantic(scheme.type, (id) => args.get(id));
+            // A signature may publish an owned result as shared. A definition's use of itself
+            // has the type its body has, which the entry is checked to fit under that.
+            const own = i.definition === u.definition ? ownType() : undefined;
+            const type = mapSemantic(own ?? scheme.type, (id) => args.get(id));
             eq(type, i.type);
             return type;
         };

@@ -320,3 +320,30 @@ exports[`throwing programs in the reference evaluator a union that holds a throw
   ],
 }
 `;
+
+exports[`throwing programs in the reference evaluator recursion under a signature with a plain result 1`] = `
+{
+  "output": "",
+  "value": [
+    51,
+    0,
+  ],
+}
+`;
+
+exports[`throwing programs in the reference evaluator a union that takes what its function throws as a parameter 1`] = `
+{
+  "output": 
+"big
+x
+"
+,
+  "value": [
+    1,
+    2,
+    3,
+    4,
+    5,
+  ],
+}
+`;

@@ -13,7 +13,9 @@ export function errorTypes(program: TypedProgram): Map<string, SemanticType> {
         if (!value || typeof value !== 'object' || seen.has(value)) return;
         seen.add(value);
         const t = value as SemanticType;
-        if (t.tag === 'fn' && t.throws) found.set(typeKey(t), t.throws);
+        // A generic constructor may say its function throws a parameter, which no call does.
+        if (t.tag === 'fn' && t.throws && t.throws.tag !== 'variable')
+            found.set(typeKey(t), t.throws);
         Object.values(value).forEach(visit);
     };
     visit(program.units);

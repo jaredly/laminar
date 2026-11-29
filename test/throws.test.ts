@@ -456,3 +456,103 @@ describe('throws: tasks', () => {
         ).toBe('accepted');
     });
 });
+
+const message = (source: string) => {
+    try {
+        scheme(source);
+    } catch (e) {
+        if (e instanceof TypeDiagnostic) return e.message;
+        throw e;
+    }
+    return 'accepted';
+};
+
+describe('throws: a catch around a recursive call', () => {
+    const looped = `fn f(n) {
+    try {
+        if n > 0 then f(n - 1) else 1
+    } catch {
+        A -> 0
+    }
+}
+`;
+    const hint = 'A may be listed only because `f` catches it around a call of itself';
+    it.each([
+        ['at the top level', 'f(1)'],
+        ['through a caller', 'fn g() { f(1) }\ng()'],
+        ['under a signature', 'g :: () ={[]}> Number\nfn g() { f(1) }'],
+    ])('says why the error is listed %s', (_, use) => {
+        expect(message(looped + use)).toContain(hint);
+    });
+    it('says nothing of an error that is thrown, or that a signature lists', () => {
+        const thrown = `fn f(n) {
+    if n > 0 then {
+        try { f(n - 1) } catch {
+            A -> 0
+        }
+    } else throw A
+}
+f(1)`;
+        expect(message(thrown)).not.toContain('may be listed');
+        expect(message(`f :: (Number) ={[A]}> Number\n${looped}f(1)`)).not.toContain(
+            'may be listed',
+        );
+        expect(message('fn h(n) { if n > 0 then throw A else 1 }\nh(1)')).not.toContain(
+            'may be listed',
+        );
+    });
+    const mixed = `fn f(n) {
+    try {
+        if n > 5 then throw B else ()
+        if n > 0 then f(n - 1) else throw A
+    } catch {
+        A -> 0
+    }
+}`;
+    it('suggests a signature where the two cannot be told apart', () => {
+        expect(code(mixed)).toBe('throws-lacks');
+        expect(message(mixed)).toContain('a signature that lists what `f` throws fixes that');
+        expect(code(`f :: (Number) ={[B]}> Number\n${mixed}`)).toBe('accepted');
+    });
+});
+
+describe('throws: a callback that must throw nothing says why', () => {
+    const mapInPlace = 'fn mapInPlace(~x, mut f) {\n    x := f(x)\n    ()\n}\n';
+    const given = (callee: string) =>
+        `fn go() {\n    let mut n = 1\n    ${callee}(~n, fn (v) { if v > 0 then throw Big else v * 1 })\n}`;
+    it('after a lens that would be left empty', () => {
+        expect(message(mapInPlace + given('mapInPlace'))).toContain(
+            '`mapInPlace` requires a function it is given to throw nothing: `x` is empty',
+        );
+    });
+    it('through a function that passes its own parameter on', () => {
+        const wrap = 'fn wrap(~y, mut g) { mapInPlace(~y, g) }\n';
+        expect(message(mapInPlace + wrap + given('wrap'))).toContain(
+            '`wrap` requires a function it is given to throw nothing: in `mapInPlace`, `x` is empty',
+        );
+    });
+    it('for a spawned task', () => {
+        const later = 'fn later(f) {\n    spawn(fn () { f() })\n}\n';
+        expect(message(`${later}later(fn () { throw Big })`)).toContain(
+            'it is called in a spawned task',
+        );
+    });
+    it('for the cleanup of a lens', () => {
+        const held = 'fn held(f, mut n) ~{\n    lens x <- n\n    f()\n}\n';
+        const use = 'fn go() {\n    let mut a = ~held(fn () { throw Big }, 1)\n    dup(~a)\n}';
+        expect(message(held + use)).toContain('it is called in the cleanup of a lens');
+    });
+    it('adds nothing where a signature is what says so', () => {
+        const quiet = 'quiet :: (() ={[]}> ()) => ()\nfn quiet(f) { f() }\n';
+        expect(message(`${quiet}quiet(fn () { throw Big })`)).not.toContain('requires a function');
+    });
+});
+
+describe('throws: declared unions', () => {
+    it('takes what a function it holds throws as a parameter, alone', () => {
+        expect(code('type Job(x) {\n    Job(() ={[...x]}> Number)\n}\n1')).toBe('accepted');
+        expect(code('type Job(x) {\n    Job(() ={[Extra, ...x]}> Number)\n}\n1')).toBe(
+            'open-throws-in-union',
+        );
+    });
+});

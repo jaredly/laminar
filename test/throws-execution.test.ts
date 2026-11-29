@@ -63,24 +63,6 @@ describe('what cannot be compiled yet', () => {
         ).toBe('unsupported-export');
         expect(rejection(library('// laminar: dual\nfn f(n) { n + 1 }'))).toBe('accepted');
     });
-    it('a union whose function takes its errors as a parameter', () => {
-        const source = `// laminar: dual
-type Job(x) {
-    Job(() ={[...x]}> Number)
-}
-fn start(job) {
-    match job {
-        Job(f) -> {
-            try { f() } catch { _ -> 0 }
-        }
-    }
-}
-start(Job(fn () { throw Big }))
-`;
-        expect(
-            rejection(() => compileSource(source, { target: wasm32Emscripten('test') })),
-        ).toBe('unsupported-throws-in-union');
-    });
 });
 
 describe('throwing programs in the IR verifier', () => {

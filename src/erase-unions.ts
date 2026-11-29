@@ -82,25 +82,52 @@ function constructorsOf(shape: Shape): IRScheme[] {
     });
 }
 
+/**
+ * By constructor, the parameters it is instantiated with that stand for a row of cases, such as
+ * what a function its union holds throws. The union's type holds the union of that row, and an
+ * argument for the parameter becomes it too, so that filling the parameter into the
+ * constructor's signature gives a type that is already erased.
+ */
+function rowParameters(imports: readonly IRScheme[]): Map<string, Set<string>> {
+    return new Map(
+        imports.flatMap((s) => {
+            const rows = s.definition.startsWith('constructor/')
+                ? (s.rows ?? []).filter((r) => r.kind === 'union')
+                : [];
+            return rows.length
+                ? [[s.definition, new Set(rows.map((r) => s.quantified[r.parameter]!))] as const]
+                : [];
+        }),
+    );
+}
+
 export class UnionEraser {
     private readonly shapes = new Map<string, Shape>();
+    private readonly rows: Map<string, Set<string>>;
     private next = 0;
+
+    constructor(imports: readonly IRScheme[]) {
+        this.rows = rowParameters(imports);
+    }
+
+    /** The argument for a row parameter, which may already be erased or still be open. */
+    private argument(row: SemanticType): SemanticType {
+        if (row.tag === 'record') return this.union(row);
+        return this.types(row);
+    }
 
     /** Every union within `value`, a type or something holding types, as a nominal one. */
     types<T>(value: T): T {
         if (Array.isArray(value)) return value.map((v) => this.types(v)) as T;
         if (!value || typeof value !== 'object') return value;
         const node = value as Record<string, unknown>;
-        if (node.tag === 'union') return this.union(node.row as SemanticType) as T;
+        // A row parameter on its own is the union it will be filled in with.
+        if (node.tag === 'union') {
+            const row = node.row as SemanticType;
+            return (row.tag === 'variable' ? row : this.union(row)) as T;
+        }
         // What a function throws is a union too, laid out as any other.
         const thrown = node.tag === 'fn' ? (node.throws as SemanticType | undefined) : undefined;
-        // Union layouts are derived before specialization, so a declared union cannot take
-        // what its functions throw as a parameter.
-        if (thrown?.tag === 'variable' || (thrown?.tag === 'record' && thrown.rest))
-            throw new BackendDiagnostic(
-                'unsupported-throws-in-union',
-                'A union holding a function whose errors are a type parameter cannot be compiled yet',
-            );
         if (thrown?.tag === 'record') {
             const { throws: _, ...fn } = node;
             const erased = this.union(thrown);
@@ -109,7 +136,26 @@ export class UnionEraser {
                 ...(erased.tag === 'con' ? { throws: erased } : {}),
             } as T;
         }
-        return Object.fromEntries(Object.entries(node).map(([k, v]) => [k, this.types(v)])) as T;
+        const entries = Object.fromEntries(
+            Object.entries(node).map(([k, v]) => [k, this.types(v)]),
+        );
+        // A constructor of such a union: its row parameters are ordinary ones from here on.
+        const definition = (node.definition ?? node.source) as string | undefined;
+        const rows = definition ? this.rows.get(definition) : undefined;
+        if (rows && Array.isArray(node.arguments))
+            entries.arguments = node.arguments.map((a, n) => {
+                // An instance names its parameters; a specialization lists them in order.
+                const named = a as { parameter?: string; type?: SemanticType };
+                if (named.parameter && named.type)
+                    return rows.has(named.parameter)
+                        ? { parameter: named.parameter, type: this.argument(named.type) }
+                        : this.types(a);
+                return rows.has(`${definition}/q${n}`)
+                    ? this.argument(a as SemanticType)
+                    : this.types(a);
+            });
+        if (rows && Array.isArray(node.quantified)) delete entries.rows;
+        return entries as T;
     }
     private union(row: SemanticType): SemanticType {
         if (row.tag !== 'record' || row.rest) return fail('A union is still open');

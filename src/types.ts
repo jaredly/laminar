@@ -88,6 +88,13 @@ export type Scheme = {
     bounds?: Bound[];
     /** The parameters bounded because a value of one is held where a throw could drop it. */
     heldAcrossThrow?: number[];
+    /**
+     * Errors this may list only because a definition catches them around a call of itself,
+     * each with that definition's name. A diagnostic about one says so.
+     */
+    loopedErrors?: Record<string, string>;
+    /** Why a function this is given must throw nothing, where the body is what says so. */
+    silenced?: string[];
     /** Callback parameters this callable invokes or forwards exactly once on every path. */
     callsOnce?: readonly number[];
     /** Quantified parameters that are row variables, with the labels each must lack. */
@@ -183,6 +190,8 @@ const STATEFUL_CLOSURE =
 export class TypeDiagnostic extends Error {
     /** The message already says which part of a function type it is about. */
     positioned?: true | boolean;
+    /** The message already says why a callback had to throw nothing. */
+    explained?: boolean;
     constructor(
         public code: string,
         public loc: number,
