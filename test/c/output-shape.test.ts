@@ -21,10 +21,10 @@ const returned = 'fn pass(~x) ~x\n{let x = 1\n pass(~x) := 9\n x}';
 
 it('spells a zero initializer for its type', () => {
     const code = compile(branches);
-    expect(code).toMatch(/^\s+double v\d+ = 0;$/m);
-    expect(code).not.toMatch(/double v\d+ = \{0\}/);
+    expect(code).toMatch(/^\s+int64_t v\d+ = 0;$/m);
+    expect(code).not.toMatch(/int64_t v\d+ = \{0\}/);
     // Aggregates keep the brace form, and a pointer is NULL.
-    expect(compile(twoCells)).toMatch(/Backing_double back\d+ = \{0\};/);
+    expect(compile(twoCells)).toMatch(/Backing_int64_t back\d+ = \{0\};/);
     expect(compile('"a"')).not.toMatch(/\{0\};\s*$[\s\S]*String v\d+ = \{0\}/m);
 });
 
@@ -37,17 +37,17 @@ it('spells Bool constants as true and false', () => {
 
 it('prints struct types generated for backing with the other types', () => {
     const code = compile(twoCells);
-    const backing = code.indexOf('} Backing_double;');
+    const backing = code.indexOf('} Backing_int64_t;');
     expect(backing).toBeGreaterThan(0);
     // After the program's types, before the first prototype or definition.
-    expect(backing).toBeGreaterThan(code.indexOf('struct Lens_double {'));
+    expect(backing).toBeGreaterThan(code.indexOf('struct Lens_int64_t {'));
     expect(backing).toBeLessThan(code.indexOf('static size_t live_contexts'));
 });
 
 it('shares one definition between identical backings', () => {
     const code = compile(twoCells);
     expect(code.match(/typedef struct \{[^}]*\} Backing_/g)).toHaveLength(1);
-    expect(code.match(/Backing_double back\d+ = /g)).toHaveLength(2);
+    expect(code.match(/Backing_int64_t back\d+ = /g)).toHaveLength(2);
 });
 
 it('keeps a restoration context beside the other types', () => {
@@ -63,8 +63,8 @@ const fill =
 
 it('attaches the * of a pointer declarator to its name', () => {
     const code = compile(fill);
-    expect(code).toMatch(/^\s+double \*v\d+ = vector_at_/m);
-    expect(code).toMatch(/^double \*vector_at_\w+\(/m);
+    expect(code).toMatch(/^\s+int64_t \*v\d+ = vector_at_/m);
+    expect(code).toMatch(/^int64_t \*vector_at_\w+\(/m);
     expect(code).not.toMatch(/\* v\d+ =|\*\s+vector_at/);
 });
 
@@ -77,7 +77,7 @@ it('prints results with character literals and without needless parentheses', ()
     expect(main).toMatch(/i\d+ < result0\.length;/);
     const tuple = compile('([:1:], [:2:])');
     expect(tuple).toMatch(/i\d+ < result0\.item0\.length;/);
-    expect(tuple).toMatch(/print_number\(result0\.item1\.elements\[i\d+\]\);/);
+    expect(tuple).toMatch(/print_int\(result0\.item1\.elements\[i\d+\]\);/);
     expect(tuple).not.toMatch(/\(result0\.item\d\)[.[]/);
 });
 

@@ -23,15 +23,15 @@ const interpolation = '{let strconv = true\n "${strconv}"}';
 
 it('preserves source function, parameter and local names', () => {
     const { code } = compile(scalar);
-    expect(code).toMatch(/func nextGuess\(lastGuess float64\)/);
+    expect(code).toMatch(/func nextGuess\(lastGuess int64\)/);
     expect(code).toContain('next :=');
     expect(code).not.toMatch(/func fn\d+\(/);
-    expect(code).toContain('nextGuess(3.0)');
+    expect(code).toContain('nextGuess(int64(3))');
 });
 
 it('names semantic and lens-representation specializations', () => {
     const { code } = compile(generic);
-    expect(code).toContain('func id_float(');
+    expect(code).toContain('func id_int(');
     expect(code).toContain('func id_bool(');
     const lenses = compile(forwarding, ['run']).code;
     expect(lenses).toContain('func run_thin(');
@@ -40,14 +40,14 @@ it('names semantic and lens-representation specializations', () => {
 
 it('names local closures and capture storage from retained source bindings', () => {
     const { code } = compile(closure);
-    expect(code).toMatch(/func maker_add\(environment any, x float64\)/);
+    expect(code).toMatch(/func maker_add\(environment any, x int64\)/);
     expect(code).toContain('n :=');
     expect(code).toContain('invoke0: maker_add');
 });
 
 it('uses distinct names for shadowed bindings and storage versions', () => {
     const { code } = compile(shadow);
-    expect(code).toMatch(/func pair\(x float64\)/);
+    expect(code).toMatch(/func pair\(x int64\)/);
     expect(code).toContain('x_2 :=');
     expect(code).not.toMatch(/^\s*x :=/m);
 });

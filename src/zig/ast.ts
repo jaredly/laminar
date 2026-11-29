@@ -22,8 +22,8 @@
 
 export type Expr =
     | { k: 'name'; name: string }
-    /** `untyped` marks bare number literals (comptime_int/float in Zig). */
-    | { k: 'lit'; text: string; untyped?: boolean }
+    /** `untyped` marks bare number literals (comptime_int/float in Zig), with what they are. */
+    | { k: 'lit'; text: string; untyped?: 'i64' | 'f64' }
     | { k: 'field'; of: Expr; name: string }
     | { k: 'unwrap'; of: Expr }
     | { k: 'struct'; type: string; fields: { name: string; value: Expr }[] }
@@ -211,7 +211,7 @@ export function printExpr(e: Expr, typed = false): string {
         case 'binary': {
             const operand = (x: Expr, left: boolean) => {
                 if (left && untypedLiteral(x) && untypedLiteral(left ? e.right : e.left))
-                    return `@as(f64, ${x.k === 'lit' ? x.text : ''})`;
+                    return `@as(${x.k === 'lit' ? x.untyped : ''}, ${x.k === 'lit' ? x.text : ''})`;
                 const s = printExpr(x, true);
                 return x.k === 'binary' || (x.k === 'lit' && x.text.startsWith('-')) ? `(${s})` : s;
             };

@@ -1,3 +1,5 @@
+import { isEncodedInt } from '../typed-ir.ts';
+import { isScalarStorage } from '../scalars.ts';
 import type {
     ConcreteProgram,
     ConcreteBlock,
@@ -63,7 +65,7 @@ export function lowerZig(program: ConcreteProgram): ZigFile {
     const unit = program.layouts.find((l) => l.kind === 'unit');
 
     // Top-level names. Zig forbids locals that shadow them, so locals avoid this set.
-    const globals = new Set(['main', 'printNumber']);
+    const globals = new Set(['main', 'printNumber', 'printInt', 'int_div', 'int_rem']);
     const callableLayouts = new Set(program.callables.map((c) => c.layout));
     const isTuple = (l: ConcreteLayout) =>
         l.kind === 'record' &&
@@ -76,7 +78,8 @@ export function lowerZig(program: ConcreteProgram): ZigFile {
         if (known) return known;
         const l = layout(id);
         let result: string;
-        if (l.kind === 'f64') result = 'f64';
+        if (l.kind === 'i64') result = 'i64';
+        else if (l.kind === 'f64') result = 'f64';
         else if (l.kind === 'bool') result = 'bool';
         else if (l.kind === 'unit') result = sourceIdentifier('Unit', globals);
         else if (isTuple(l))
@@ -159,7 +162,8 @@ export function lowerZig(program: ConcreteProgram): ZigFile {
         if (v === null)
             return layout(id).kind === 'unit' ? unitExpr() : unsupported('Null literal');
         if (typeof v === 'boolean') return { k: 'lit', text: String(v) };
-        if (typeof v === 'number') return { k: 'lit', text: String(v), untyped: true };
+        if (isEncodedInt(v)) return { k: 'lit', text: v.int, untyped: 'i64' };
+        if (typeof v === 'number') return { k: 'lit', text: String(v), untyped: 'f64' };
         if (v && typeof v === 'object' && 'number' in v) {
             const special = {
                 NaN: 'std.math.nan(f64)',
@@ -174,7 +178,7 @@ export function lowerZig(program: ConcreteProgram): ZigFile {
 
     const declarations: { name: string; text: string }[] = [];
     for (const l of program.layouts) {
-        if (l.kind === 'f64' || l.kind === 'bool') continue;
+        if (isScalarStorage(l.kind)) continue;
         if (l.kind === 'union') unsupported('Union layout requires Phase 7');
         const fields = l.fields.map((f) => {
             const n = identifier(f.name);
@@ -199,14 +203,59 @@ export function lowerZig(program: ConcreteProgram): ZigFile {
 
     const functions: ZigFunction[] = [];
 
+    /** Dividing an Int can trap, and Zig's own overflows for the least Int over -1. */
+    const dividing = new Set<string>();
+    const divide = (op: string, left: Expr, right: Expr): Expr => {
+        const helper = op === '/' ? 'int_div' : 'int_rem';
+        if (!dividing.has(helper)) {
+            dividing.add(helper);
+            functions.push({
+                name: helper,
+                params: [
+                    { name: 'a', type: 'i64' },
+                    { name: 'b', type: 'i64' },
+                ],
+                result: 'i64',
+                body: [
+                    'if (b == 0) @panic("Int division by zero");',
+                    `if (b == -1) return ${op === '/' ? '0 -% a' : '0'};`,
+                    `return ${op === '/' ? '@divTrunc' : '@rem'}(a, b);`,
+                ].map((text) => ({ k: 'raw' as const, text })),
+            });
+        }
+        return { k: 'call', callee: name(helper), args: [left, right] };
+    };
+    /** One of `arithmetic` on operands of the layout `operands`. */
+    const operate = (op: string, operands: string, left: Expr, right: Expr): Expr => {
+        if (layout(operands).kind !== 'i64') return { k: 'binary', op, left, right };
+        if (op === '/' || op === '%') return divide(op, left, right);
+        // `+%`, `-%` and `*%` wrap.
+        const wraps = op === '+' || op === '-' || op === '*';
+        return { k: 'binary', op: wraps ? `${op}%` : op, left, right };
+    };
+    const isOperator = (op: string, operands: string) =>
+        !!arithmetic[op] || op === '~-' || (op === '%' && layout(operands).kind === 'i64');
+    const operation = (op: string, operands: string, args: Expr[]): Expr => {
+        if (op !== '~-') return operate(op, operands, args[0]!, args[1]!);
+        // From zero for an Int; times -1 for a Float, which also swaps the two zeros.
+        const int = layout(operands).kind === 'i64';
+        return operate(
+            int ? '-' : '*',
+            operands,
+            { k: 'lit', text: int ? '0' : '-1.0', untyped: int ? 'i64' : 'f64' },
+            args[0]!,
+        );
+    };
+
     // Native imports referenced as first-class callable entries.
     const nativeCodes = new Map<string, string>();
     for (const w of program.wrappers) {
         if (w.kind !== 'native') continue;
         const op = w.definition.slice('native/'.length);
-        if (!arithmetic[op]) continue;
         const abi = abis.get(w.abi)!;
-        const fn = sourceIdentifier(`native_${arithmetic[op]}`, globals);
+        if (!isOperator(op, abi.arguments[0]!)) continue;
+        const spelled = arithmetic[op] ?? (op === '%' ? 'rem' : 'neg');
+        const fn = sourceIdentifier(`native_${spelled}`, globals);
         nativeCodes.set(w.id, fn);
         functions.push({
             name: fn,
@@ -215,7 +264,16 @@ export function lowerZig(program: ConcreteProgram): ZigFile {
                 ...abi.arguments.map((id, i) => ({ name: 'ab'[i] ?? `arg${i}`, type: type(id) })),
             ],
             result: type(abi.result),
-            body: [{ k: 'return', value: { k: 'binary', op, left: name('a'), right: name('b') } }],
+            body: [
+                {
+                    k: 'return',
+                    value: operation(
+                        op,
+                        abi.arguments[0]!,
+                        abi.arguments.map((_, i) => name('ab'[i]!)),
+                    ),
+                },
+            ],
         });
     }
 
@@ -363,6 +421,13 @@ export function lowerZig(program: ConcreteProgram): ZigFile {
                     case 'invoke': {
                         const w = i.wrapper ? wrappers.get(i.wrapper) : undefined;
                         const args = i.args.map(value);
+                        const native =
+                            w?.kind === 'native'
+                                ? {
+                                      op: w.definition.slice('native/'.length),
+                                      operands: abis.get(w.abi)!.arguments[0]!,
+                                  }
+                                : undefined;
                         if (layout(id).fields.some((f) => f.name === 'restore'))
                             return unsupported('Lens results require Phase 5');
                         if (i.field !== undefined) {
@@ -380,13 +445,8 @@ export function lowerZig(program: ConcreteProgram): ZigFile {
                             };
                         } else if (w?.kind === 'invoke')
                             expr = { k: 'call', callee: name(codes.get(w.code)!), args };
-                        else if (w?.kind === 'native' && arithmetic[w.definition.slice(7)])
-                            expr = {
-                                k: 'binary',
-                                op: w.definition.slice(7),
-                                left: args[0]!,
-                                right: args[1]!,
-                            };
+                        else if (native && isOperator(native.op, native.operands))
+                            expr = operation(native.op, native.operands, args);
                         else return unsupported(`Call through ${w?.kind ?? 'unknown'} wrapper`);
                         break;
                     }
@@ -427,6 +487,13 @@ export function lowerZig(program: ConcreteProgram): ZigFile {
     }
 
     functions.push({
+        name: 'printInt',
+        params: [{ name: 'x', type: 'i64' }],
+        result: 'void',
+        body: [{ k: 'raw', text: '_ = printf("%lld", @as(c_longlong, x));' }],
+    });
+
+    functions.push({
         name: 'printNumber',
         params: [{ name: 'x', type: 'f64' }],
         result: 'void',
@@ -448,7 +515,8 @@ export function lowerZig(program: ConcreteProgram): ZigFile {
 
     const print = (expr: string, id: string, body: Statement[]) => {
         const l = layout(id);
-        if (l.kind === 'f64') body.push(`printNumber(${expr});`);
+        if (l.kind === 'i64') body.push(`printInt(${expr});`);
+        else if (l.kind === 'f64') body.push(`printNumber(${expr});`);
         else if (l.kind === 'bool') body.push(`_ = printf(if (${expr}) "true" else "false");`);
         else if (l.kind === 'unit') body.push('_ = printf("null");');
         else {

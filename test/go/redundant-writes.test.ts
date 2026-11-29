@@ -32,7 +32,7 @@ it('retains zero resets when a cell is shared across closure invocations', () =>
     expect(code).toContain('x = 9.0');
 });
 it('does not treat signed negative zero as default initialization', () => {
-    const code = emit('fn keep(~x) {()}\n{let x = 0 / (0 - 1)\n keep(~x)\n x}');
+    const code = emit('fn keep(~x) {()}\n{let x = 0.0 / (0.0 - 1.0)\n keep(~x)\n x}');
     expect(code).toContain('math.Copysign(0, -1)');
 });
 it('omits unchanged incoming lens restoration', () => {

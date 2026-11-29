@@ -51,10 +51,10 @@ const phase1Corpus = backendCorpus.filter((s) =>
 );
 
 const phase1ArithmeticSamples = [
-    { name: 'double-division', source: '3 / 2', expected: 1.5 },
-    { name: 'nan', source: '0 / 0', expected: { number: 'NaN' } },
-    { name: 'infinity', source: '1 / 0', expected: { number: 'Infinity' } },
-    { name: 'negative-zero', source: '0 / (0 - 1)', expected: { number: '-0' } },
+    { name: 'double-division', source: '3.0 / 2.0', expected: 1.5 },
+    { name: 'nan', source: '0.0 / 0.0', expected: { number: 'NaN' } },
+    { name: 'infinity', source: '1.0 / 0.0', expected: { number: 'Infinity' } },
+    { name: 'negative-zero', source: '0.0 / (0.0 - 1.0)', expected: { number: '-0' } },
     { name: 'nested-tuple', source: '((1, 2), (true, ()))', expected: [[1, 2], [true, null]] },
     { name: 'arithmetic-precedence', source: '1 + 2 * 3', expected: 7 },
     { name: 'comparisons', source: '(1 == 1, 1 >= 2, 2 <= 2)', expected: [true, false, true] },

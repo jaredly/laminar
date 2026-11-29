@@ -95,33 +95,38 @@ it('keeps calls before intervening cleanup rather than moving them into return',
     expect(print(l, body)).toBe('x := effect()\ncleanup()\nreturn x');
 });
 it('emits direct parameter references and mixed runtime arithmetic', () => {
-    const code = emit('fn inc(x) {let y = x + 1\n y}\ninc(3)');
+    const code = emit('fn inc(x) {let y = x + 1.0\n y}\ninc(3)');
     expect(code).toContain('return x + 1.0');
     expect(code).not.toContain('y :=');
     expect(code).not.toContain('x_2 :=');
     expect(code).not.toMatch(/v\d+ := 1\.0/);
 });
 it('folds literal arithmetic with double precision and omits dead operand locals', () => {
-    const code = emit('9007199254740992 + 1 - 9007199254740992');
+    const code = emit('9007199254740992.0 + 1.0 - 9007199254740992.0');
     expect(code).toContain('return 0.0');
     expect(code).not.toMatch(/v\d+ :=/);
 });
 
 for (const [name, source, expected, output] of [
-    ['double rounding', '9007199254740992 + 1 - 9007199254740992', 0, ''],
+    ['double rounding', '9007199254740992.0 + 1.0 - 9007199254740992.0', 0, ''],
     [
         'IEEE special values',
-        '(1 / 0, 0 / 0, 0 / (0 - 1), (0 / 0) == (0 / 0))',
+        '(1.0 / 0.0, 0.0 / 0.0, 0.0 / (0.0 - 1.0), (0.0 / 0.0) == (0.0 / 0.0))',
         [{ number: 'Infinity' }, { number: 'NaN' }, { number: '-0' }, false],
         '',
     ],
     [
         'constant native operands',
-        '(1 / heapsize(), 0 / heapsize())',
+        '(1.0 / toFloat(heapsize()), 0.0 / toFloat(heapsize()))',
         [{ number: 'Infinity' }, { number: 'NaN' }],
         '',
     ],
-    ['overflow', `${'1' + '0'.repeat(308)} * ${'1' + '0'.repeat(308)}`, { number: 'Infinity' }, ''],
+    [
+        'overflow',
+        `${'1' + '0'.repeat(308)}.0 * ${'1' + '0'.repeat(308)}.0`,
+        { number: 'Infinity' },
+        '',
+    ],
     [
         'call order',
         'fn effect(n) {print("${dup(~n)}")\n n}\n{let a = effect(1)\n let b = effect(2)\n a + b}',

@@ -24,7 +24,7 @@ it('a same-layout borrowed update reuses the box without allocating or freeing',
     const concrete = compile(`${bump}{let x = [1, 2]\n bump(~x)\n x}`);
     verifyConcreteProgram(JSON.parse(JSON.stringify(concrete)));
     expect(printConcreteProgram(concrete)).toMatch(/retains/);
-    const body = fn(emitC(concrete), 'Unit bump(void *environment, Lens_List_Float xs)');
+    const body = fn(emitC(concrete), 'Unit bump(void *environment, Lens_List_Int xs)');
     expect(body).not.toBe('');
     expect(body).not.toContain('allocate_context');
     expect(body).not.toContain('release_context');
@@ -66,21 +66,21 @@ it('a same-layout borrowed update projects its fields into the box', () => {
     const concrete = compile(`${bump}{let x = [1, 2]\n bump(~x)\n x}`);
     verifyConcreteProgram(JSON.parse(JSON.stringify(concrete)));
     expect(printConcreteProgram(concrete)).toMatch(/aslens in-place/);
-    const c = fn(emitC(concrete), 'Unit bump(void *environment, Lens_List_Float xs)');
+    const c = fn(emitC(concrete), 'Unit bump(void *environment, Lens_List_Int xs)');
     // No payload copy and no backing for the tail: it is lent by address.
     expect(c).not.toContain('Backing');
     expect(c).toMatch(/\.read=&\(\*v\d+\)\.item1/);
-    expect(c).toMatch(/\(\*v\d+\)\.item0 = h \+ 1;/);
+    expect(c).toMatch(/\(\*v\d+\)\.item0 = int_add\(h, 1\);/);
     // The write happens where the source writes it: before the recursive call.
-    expect(c.indexOf('.item0 = h + 1')).toBeLessThan(c.indexOf('= bump('));
+    expect(c.indexOf('.item0 = int_add(h, 1)')).toBeLessThan(c.indexOf('= bump('));
     const go = emitGo(concrete);
     const body = go.slice(go.indexOf('func bump('), go.indexOf('\n}\n', go.indexOf('func bump(')));
     expect(body).not.toContain('Backing');
     expect(body).toMatch(/read: &\(\*v\d+\)\.item1/);
-    expect(body).toMatch(/\(\*v\d+\)\.item0 = h \+ 1\.0/);
+    expect(body).toMatch(/\(\*v\d+\)\.item0 = h \+ int64\(1\)/);
     // Go turns the self call into a loop, so the write precedes the jump back to the top.
     expect(body).toContain('for {');
-    expect(body.indexOf('.item0 = h + 1.0')).toBeLessThan(body.indexOf('continue'));
+    expect(body.indexOf('.item0 = h + int64(1)')).toBeLessThan(body.indexOf('continue'));
 });
 
 it('the verifier rejects an in-place mark without box reuse', () => {

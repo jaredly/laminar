@@ -7,7 +7,7 @@ export type Node =
     /** Literal spelling: punctuation, field and type names. Never a read. */
     | { kind: 'text'; text: string }
     | { kind: 'ref'; name: string }
-    | { kind: 'scalar'; value: number | boolean }
+    | { kind: 'scalar'; value: number | bigint | boolean }
     | { kind: 'binary'; op: string; left: Node; right: Node }
     | {
           kind: 'compose';
@@ -57,16 +57,20 @@ export const isExpr = (value: unknown): value is Expr =>
  * parenthesized wherever binding matters.
  */
 export const LOOSEST = 99;
-/** The operators lowering builds: multiplicative, additive, then every comparison as one class. */
+/**
+ * The operators lowering builds: multiplicative, additive, then every comparison as one class.
+ * An `int` operator is for a target that spells it as a call, which binds like a name.
+ */
+export const isCallOperator = (op: string): boolean => op.startsWith('int');
 export const binaryRank = (op: string): number =>
-    op === '*' || op === '/' ? 2 : op === '+' || op === '-' ? 3 : 4;
+    isCallOperator(op) ? 0 : op === '*' || op === '/' ? 2 : op === '+' || op === '-' ? 3 : 4;
 export const precedence = (n: Node): number =>
     n.kind === 'ref'
         ? 0
         : n.kind === 'binary'
           ? binaryRank(n.op)
           : n.kind === 'scalar'
-            ? typeof n.value === 'number' && n.value < 0
+            ? (typeof n.value === 'number' || typeof n.value === 'bigint') && n.value < 0
                 ? 1
                 : 0
             : n.kind === 'compose'

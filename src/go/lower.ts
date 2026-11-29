@@ -1,3 +1,5 @@
+import { isScalarStorage } from '../scalars.ts';
+import { goSyntax } from './syntax.ts';
 import { constructorArity } from '../layout-definitions.ts';
 import type { SemanticFlow } from '../elaborated.ts';
 import { Declaration, typeDependencies } from '../backend/reachable.ts';
@@ -12,7 +14,7 @@ import {
     type View,
 } from './storage.ts';
 import {
-    decodeNumber,
+    decodeLiteral,
     isEncodedInt,
     type IRPattern,
     type SlotRef,
@@ -128,6 +130,7 @@ export function lowerGo(program: ConcreteProgram): GoFile {
 
     const zero = (id: string): Expr => {
         const l = layout(id);
+        if (l.kind === 'i64') return 'int64(0)';
         if (l.kind === 'f64') return '0.0';
         if (l.kind === 'bool') return 'false';
         if (l.kind === 'string') return '""';
@@ -624,7 +627,7 @@ ${joinCode(
     /** Structural equality of two values of one layout, as a Go boolean. */
     const equalValues = (left: Expr, right: Expr, id: string): Expr => {
         const l = layout(id);
-        if (l.kind === 'f64' || l.kind === 'bool' || l.kind === 'string' || l.kind === 'unit')
+        if (isScalarStorage(l.kind) || l.kind === 'unit')
             return go`(${left} == ${right})`;
         const helper = (body: (name: string) => Statement[]) =>
             go`${vectorHelper('equal', id, (name) => ({
@@ -675,10 +678,10 @@ ${joinCode(
     };
     const vectorArray = (id: string): string =>
         vectorHelper('array', id, (name) => ({
-            signature: goText`func ${name}(length float64, init ${type(element(id))}) ${type(id)}`,
+            signature: goText`func ${name}(length int64, init ${type(element(id))}) ${type(id)}`,
             body: [
                 {
-                    head: 'if !(length >= 0) || length != math.Floor(length) || length > float64(math.MaxInt32)',
+                    head: 'if length < 0 || length > math.MaxInt32',
                     body: ['panic("array length must be a non-negative integer")'],
                 },
                 go`out := make(${type(id)}, int(length))`,
@@ -698,10 +701,10 @@ ${joinCode(
     /** Address of element `index`, trapping unless it is an integer in range. */
     const vectorAt = (id: string): string =>
         vectorHelper('at', id, (name) => ({
-            signature: goText`func ${name}(value ${type(id)}, index float64) *${type(element(id))}`,
+            signature: goText`func ${name}(value ${type(id)}, index int64) *${type(element(id))}`,
             body: [
                 {
-                    head: 'if !(index >= 0) || index != math.Floor(index) || index >= float64(len(value))',
+                    head: 'if index < 0 || index >= int64(len(value))',
                     body: ['panic("vector index out of bounds")'],
                 },
                 'return &value[int(index)]',
@@ -719,10 +722,80 @@ ${joinCode(
             const same = equalValues(args[0]!, args[1]!, parameters[0]);
             return op === '==' ? same : go`(!${same})`;
         }
-        if (infixImports.includes(op))
-            return activeLocals
-                ? activeLocals.binary(op, args[0]!, args[1]!)
-                : go`(${args[0]} ${op} ${args[1]})`;
+        const operands = parameters[0] ? layout(parameters[0]).kind : undefined;
+        const binary = (left: Expr, spelled: string, right: Expr): Expr =>
+            activeLocals
+                ? activeLocals.binary(spelled, left, right)
+                : go`(${left} ${spelled} ${right})`;
+        /** A constant the shared passes can fold into the operator it is given to. */
+        const constant = (value: number | bigint): Expr => {
+            const text = goSyntax.scalar(value);
+            return activeLocals ? activeLocals.scalar(text, value) : text;
+        };
+        // Go wraps `+`, `-` and `*` itself. Dividing can panic, and a constant zero divisor
+        // would not compile, so it is a call.
+        if (operands === 'i64' && (op === '/' || op === '%')) {
+            const name = op === '/' ? 'laminarDiv' : 'laminarRem';
+            if (!hostHelpers.has(name)) {
+                hostHelpers.set(name, name);
+                helpers.push({
+                    signature: `func ${name}(a int64, b int64) int64`,
+                    body: [`return a ${op} b`],
+                });
+            }
+            return go`${name}(${args[0]}, ${args[1]})`;
+        }
+        if (infixImports.includes(op)) return binary(args[0]!, op, args[1]!);
+        if (op === '~-')
+            return operands === 'i64'
+                ? binary(constant(0n), '-', args[0]!)
+                : // Times -1, which also swaps the two zeros.
+                  binary(constant(-1), '*', args[0]!);
+        // A conversion of a constant is a constant to Go, which then refuses to divide by a
+        // zero one, so this is a call.
+        if (op === 'toFloat') {
+            if (!hostHelpers.has('laminarFloat')) {
+                hostHelpers.set('laminarFloat', 'laminarFloat');
+                helpers.push({
+                    signature: 'func laminarFloat(x int64) float64',
+                    body: ['return float64(x)'],
+                });
+            }
+            return go`laminarFloat(${args[0]})`;
+        }
+        if (op === 'floor' || op === 'ceil' || op === 'trunc' || op === 'round') {
+            if (!hostHelpers.has('laminarInt')) {
+                hostHelpers.set('laminarInt', 'laminarInt');
+                helpers.push({
+                    signature: 'func laminarInt(x float64) int64',
+                    body: [
+                        {
+                            // Written so that NaN fails too. Both bounds are exact.
+                            head: 'if !(x >= -9223372036854775808.0 && x < 9223372036854775808.0)',
+                            body: ['panic("no Int for this Float")'],
+                        },
+                        'return int64(x)',
+                    ],
+                });
+            }
+            if (op !== 'round') {
+                const rounded = { floor: 'Floor', ceil: 'Ceil', trunc: 'Trunc' }[op];
+                return go`laminarInt(math.${rounded}(${args[0]}))`;
+            }
+            if (!hostHelpers.has('laminarRound')) {
+                hostHelpers.set('laminarRound', 'laminarRound');
+                helpers.push({
+                    signature: 'func laminarRound(x float64) float64',
+                    body: [
+                        // Halves go toward +Infinity.
+                        'rounded := math.Floor(x)',
+                        { head: 'if x-rounded >= 0.5', body: ['rounded++'] },
+                        'return rounded',
+                    ],
+                });
+            }
+            return go`laminarInt(laminarRound(${args[0]}))`;
+        }
         if (op === 'not') return go`(!${args[0]})`;
         if (op === '%') {
             // math.Mod is a software loop; whole numbers, the common case, take the integer path.
@@ -747,7 +820,7 @@ ${joinCode(
             return go`laminarMod(${args[0]}, ${args[1]})`;
         }
         if (op === 'charList') return go`${charList(result)}(${args[0]})`;
-        if (op === 'heapsize') return activeLocals ? activeLocals.scalar('0.0', 0) : '0.0';
+        if (op === 'heapsize') return constant(0n);
         if (op === '[::]') return zero(result);
         if (op === '[:push:]') return go`append(${args[0]}, ${args[1]})`;
         if (op === 'array') return go`${vectorArray(result)}(${args[0]}, ${args[1]})`;
@@ -811,17 +884,6 @@ ${joinCode(
             }));
             return go`${check}(${args[0]}, ${args[1]})`;
         }
-        if (op === 'round')
-            return helper('laminarRound', {
-                signature: 'func laminarRound(x float64) float64',
-                body: [
-                    'rounded := math.Floor(x)',
-                    { head: 'if x-rounded >= 0.5', body: ['rounded++'] },
-                    // Math.round keeps the sign of a zero result, e.g. round(-0.4) is -0.
-                    { head: 'if rounded == 0', body: ['rounded = math.Copysign(0, x)'] },
-                    'return rounded',
-                ],
-            });
         if (op === 'print')
             return helper(goText`hostPrint_${type(result)}`, {
                 signature: goText`func hostPrint_${type(result)}(value string) ${type(result)}`,
@@ -839,16 +901,16 @@ ${joinCode(
         const table = () => {
             hostImports.add('sync');
             declareOnce('hostMu', 'var hostMu sync.Mutex');
-            declareOnce('hostObjects', 'var hostObjects = map[float64]any{}');
-            declareOnce('hostNext', 'var hostNext float64');
-            hostFunction('hostRegister', 'func hostRegister(object any) float64', [
+            declareOnce('hostObjects', 'var hostObjects = map[int64]any{}');
+            declareOnce('hostNext', 'var hostNext int64');
+            hostFunction('hostRegister', 'func hostRegister(object any) int64', [
                 'hostMu.Lock()',
                 'defer hostMu.Unlock()',
                 'hostNext++',
                 'hostObjects[hostNext] = object',
                 'return hostNext',
             ]);
-            hostFunction('hostLookup', 'func hostLookup(handle float64) any', [
+            hostFunction('hostLookup', 'func hostLookup(handle int64) any', [
                 'hostMu.Lock()',
                 'defer hostMu.Unlock()',
                 'return hostObjects[handle]',
@@ -857,8 +919,8 @@ ${joinCode(
         const unit = go`return ${zero(result)}`;
         if (op === 'sleep') {
             hostImports.add('time');
-            hostFunction('hostSleep', goText`func hostSleep(milliseconds float64) ${type(result)}`, [
-                'time.Sleep(time.Duration(milliseconds * float64(time.Millisecond)))',
+            hostFunction('hostSleep', goText`func hostSleep(milliseconds int64) ${type(result)}`, [
+                'time.Sleep(time.Duration(milliseconds) * time.Millisecond)',
                 unit,
             ]);
             return go`hostSleep(${args[0]})`;
@@ -866,7 +928,7 @@ ${joinCode(
         if (op === 'chanNew') {
             table();
             // One Go channel type carries every `Chan(a)`: the checker keeps each to one type.
-            hostFunction('hostChanNew', 'func hostChanNew() float64', [
+            hostFunction('hostChanNew', 'func hostChanNew() int64', [
                 'return hostRegister(make(chan any))',
             ]);
             return go`hostChanNew()`;
@@ -875,7 +937,7 @@ ${joinCode(
             table();
             hostFunction(
                 'hostChanSend',
-                goText`func hostChanSend(handle float64, value any) ${type(result)}`,
+                goText`func hostChanSend(handle int64, value any) ${type(result)}`,
                 [
                     'channel, ok := hostLookup(handle).(chan any)',
                     { head: 'if !ok', body: ['panic("not a channel handle")'] },
@@ -888,7 +950,7 @@ ${joinCode(
         if (op === 'chanRecv') {
             table();
             // The assertion is inside, so a discarded receive is still a call statement.
-            hostFunction('hostChanRecv', 'func hostChanRecv[T any](handle float64) T', [
+            hostFunction('hostChanRecv', 'func hostChanRecv[T any](handle int64) T', [
                 'channel, ok := hostLookup(handle).(chan any)',
                 { head: 'if !ok', body: ['panic("not a channel handle")'] },
                 'return (<-channel).(T)',
@@ -898,9 +960,9 @@ ${joinCode(
         if (op === 'listen') {
             table();
             hostImports.add('net').add('strconv');
-            hostFunction('hostListen', 'func hostListen(port float64) float64', [
+            hostFunction('hostListen', 'func hostListen(port int64) int64', [
                 {
-                    head: 'if !(port >= 0 && port < 65536 && port == math.Floor(port))',
+                    head: 'if port < 0 || port >= 65536',
                     body: ['panic("listen needs a port from 0 to 65535")'],
                 },
                 'listener, err := net.Listen("tcp", ":"+strconv.Itoa(int(port)))',
@@ -912,7 +974,7 @@ ${joinCode(
         if (op === 'accept') {
             table();
             hostImports.add('net');
-            hostFunction('hostAccept', 'func hostAccept(handle float64) float64', [
+            hostFunction('hostAccept', 'func hostAccept(handle int64) int64', [
                 'listener, ok := hostLookup(handle).(net.Listener)',
                 { head: 'if !ok', body: ['panic("not a listener handle")'] },
                 'connection, err := listener.Accept()',
@@ -924,7 +986,7 @@ ${joinCode(
         if (op === 'recv') {
             table();
             hostImports.add('net');
-            hostFunction('hostRecv', 'func hostRecv(handle float64) string', [
+            hostFunction('hostRecv', 'func hostRecv(handle int64) string', [
                 'connection, ok := hostLookup(handle).(net.Conn)',
                 { head: 'if !ok', body: ['return ""'] },
                 'buffer := make([]byte, 8192)',
@@ -938,7 +1000,7 @@ ${joinCode(
             hostImports.add('net');
             hostFunction(
                 'hostSend',
-                goText`func hostSend(handle float64, text string) ${type(result)}`,
+                goText`func hostSend(handle int64, text string) ${type(result)}`,
                 [
                     'connection, ok := hostLookup(handle).(net.Conn)',
                     { head: 'if ok', body: ['connection.Write([]byte(text))'] },
@@ -952,7 +1014,7 @@ ${joinCode(
             hostImports.add('net');
             hostFunction(
                 'hostClose',
-                goText`func hostClose(handle float64) ${type(result)}`,
+                goText`func hostClose(handle int64) ${type(result)}`,
                 [
                     'hostMu.Lock()',
                     'object := hostObjects[handle]',
@@ -984,7 +1046,7 @@ ${joinCode(
                             head: 'for i, b := range bytes',
                             body: [
                                 {
-                                    head: 'if !(b >= 0 && b < 256 && b == math.Floor(b))',
+                                    head: 'if b < 0 || b >= 256',
                                     body: ['panic("writeFile bytes must be integers in [0, 255]")'],
                                 },
                                 'out[i] = byte(b)',
@@ -1004,10 +1066,10 @@ ${joinCode(
             hostImports.add('os').add('time');
             declareOnce('hostRandomState', 'var hostRandomState uint32');
             return helper('hostRandom', {
-                signature: 'func hostRandom(bound float64) float64',
+                signature: 'func hostRandom(bound int64) int64',
                 body: [
                     {
-                        head: 'if !(bound >= 1 && bound < 4294967296 && bound == math.Floor(bound))',
+                        head: 'if bound < 1 || bound >= 4294967296',
                         body: ['panic("random bound must be an integer in [1, 2^32)")'],
                     },
                     {
@@ -1030,7 +1092,7 @@ ${joinCode(
                     'hostRandomState ^= hostRandomState << 13',
                     'hostRandomState ^= hostRandomState >> 17',
                     'hostRandomState ^= hostRandomState << 5',
-                    'return float64(hostRandomState % uint32(bound))',
+                    'return int64(hostRandomState % uint32(bound))',
                 ],
             });
         }
@@ -1039,7 +1101,7 @@ ${joinCode(
             declareOnce('hostKeys', 'var hostKeys chan byte');
             declareOnce('hostKeysOnce', 'var hostKeysOnce sync.Once');
             return helper('hostKey', {
-                signature: 'func hostKey(milliseconds float64) string',
+                signature: 'func hostKey(milliseconds int64) string',
                 body: [
                     'fmt.Print("")',
                     // One reader goroutine owns stdin; a closed channel means end of input.
@@ -1082,7 +1144,7 @@ ${joinCode(
                     '\t\treturn ""',
                     '\t}',
                     '\treturn string([]byte{b})',
-                    'case <-time.After(time.Duration(milliseconds * float64(time.Millisecond))):',
+                    'case <-time.After(time.Duration(milliseconds) * time.Millisecond):',
                     '\treturn ""',
                     '}',
                 ],
@@ -1133,7 +1195,7 @@ ${joinCode(
         if (simple !== undefined) result = simple;
         else if (op === 'size') {
             const vector = endpoint(abi.arguments[0]!, 'read');
-            result = go`float64(len(${read(storage.get(incoming('arg0', abi.arguments[0]!)), vector)}))`;
+            result = go`int64(len(${read(storage.get(incoming('arg0', abi.arguments[0]!)), vector)}))`;
         } else if (op === 'dup')
             result = copyValue(
                 read(storage.get(incoming('arg0', abi.arguments[0]!)), abi.result),
@@ -2022,6 +2084,7 @@ ${joinCode(
         const literal = (v: unknown, id: string): Expr => {
             if (v === null) return zero(id);
             if (typeof v === 'boolean') return v ? 'true' : 'false';
+            if (isEncodedInt(v)) return goSyntax.scalar(BigInt(v.int));
             if (typeof v === 'number') {
                 const s = String(v);
                 return s.includes('.') || s.includes('e') || s.includes('E') ? s : go`${s}.0`;
@@ -2460,11 +2523,7 @@ ${joinCode(
                         if (i.value !== null)
                             expr = locals.scalar(
                                 String(expr),
-                                typeof i.value === 'boolean'
-                                    ? i.value
-                                    : isEncodedInt(i.value)
-                                      ? unsupported('Int constants are not compiled yet')
-                                      : decodeNumber(i.value),
+                                typeof i.value === 'boolean' ? i.value : decodeLiteral(i.value),
                             );
                         break;
                     case 'string':
@@ -2831,13 +2890,19 @@ ${joinCode(
                             [
                                 ...infixImports,
                                 '%',
+                                '~-',
+                                'toFloat',
                                 'not',
-                                'round',
                                 'heapsize',
                                 'charList',
                                 '[::]',
                                 '[:push:]',
-                            ].includes(requireImport(w.definition, 'go').name)
+                            ].includes(requireImport(w.definition, 'go').name) &&
+                            // Dividing an Int can panic.
+                            !(
+                                ['/', '%'].includes(requireImport(w.definition, 'go').name) &&
+                                layout(nativeParameters(w)[0]!).kind === 'i64'
+                            )
                         ) {
                             values.set(
                                 i.out.id,
@@ -2911,7 +2976,7 @@ ${joinCode(
                                 vector = endpoint(outputLayouts.get(i.args[0]!)!, 'read');
                             declare(
                                 id,
-                                go`float64(len(${read(storage.get(lens.view), vector)}))`,
+                                go`int64(len(${read(storage.get(lens.view), vector)}))`,
                                 body,
                                 name,
                             );
@@ -3685,12 +3750,19 @@ ${joinCode(
         ],
     });
 
+    functions.push({
+        signature: 'func printInt(x int64)',
+        body: ['fmt.Print(x)'],
+    });
+
     const printers = new Set<string>();
     const printerNames = new Map<string, string>();
     let printLoops = 0;
     const print = (expr: Expr, id: string, body: Statement[]) => {
         const l = layout(id);
-        if (l.kind === 'f64') {
+        if (l.kind === 'i64') {
+            body.push(go`printInt(${expr})`);
+        } else if (l.kind === 'f64') {
             body.push(go`printNumber(${expr})`);
         } else if (l.kind === 'bool') {
             body.push(go`if ${expr} { fmt.Print("true") } else { fmt.Print("false") }`);

@@ -14,7 +14,7 @@ const functionsOf = (source: string) => {
     );
     return zig
         .split('\n\n')
-        .filter((s) => /^(fn|const [A-Z])/.test(s) && !s.startsWith('fn printNumber'))
+        .filter((s) => /^(fn|const [A-Z])/.test(s) && !/^fn print(Number|Int)/.test(s))
         .join('\n\n');
 };
 
@@ -22,35 +22,35 @@ describe('Zig readable output', () => {
     it('keeps source names and plain signatures', () => {
         expect(functionsOf('fn swap(p) {let (a, b) = p\n (b, a)}\nswap((1, true))')).toBe(
             [
-                'const Tuple_bool_f64 = struct {\n    item0: bool,\n    item1: f64,\n};',
-                'const Tuple_f64_bool = struct {\n    item0: f64,\n    item1: bool,\n};',
-                'fn swap(p: Tuple_f64_bool) Tuple_bool_f64 {\n    const a = p.item0;\n    const b = p.item1;\n    return .{ .item0 = b, .item1 = a };\n}',
-                'fn entry() Tuple_bool_f64 {\n    return swap(.{ .item0 = 1, .item1 = true });\n}',
+                'const Tuple_bool_i64 = struct {\n    item0: bool,\n    item1: i64,\n};',
+                'const Tuple_i64_bool = struct {\n    item0: i64,\n    item1: bool,\n};',
+                'fn swap(p: Tuple_i64_bool) Tuple_bool_i64 {\n    const a = p.item0;\n    const b = p.item1;\n    return .{ .item0 = b, .item1 = a };\n}',
+                'fn entry() Tuple_bool_i64 {\n    return swap(.{ .item0 = 1, .item1 = true });\n}',
             ].join('\n\n'),
         );
     });
 
     it('names specializations and shadowed bindings', () => {
         const generic = functionsOf('fn id(x) x\n(id(1), id(true))');
-        expect(generic).toContain('fn id_f64(x: f64) f64');
+        expect(generic).toContain('fn id_i64(x: i64) i64');
         expect(generic).toContain('fn id_bool(x: bool) bool');
-        expect(functionsOf('fn id(x) x\nid(id(2))')).toContain('fn id(x: f64) f64');
+        expect(functionsOf('fn id(x) x\nid(id(2))')).toContain('fn id(x: i64) i64');
         expect(functionsOf('{let x = 1\n {let x = x + 1\n x * 10}}')).toBe(
-            'fn entry() f64 {\n    const x: f64 = 1;\n    const x_1 = x + 1;\n    return x_1 * 10;\n}',
+            'fn entry() i64 {\n    const x: i64 = 1;\n    const x_1 = x +% 1;\n    return x_1 *% 10;\n}',
         );
     });
 
     it('inlines nested calls and destructured literals', () => {
         expect(functionsOf('fn add(a, b) {a + b}\nfn plus3(x) add(x, 3)\nplus3(add(1, 2))')).toContain(
-            'fn entry() f64 {\n    return plus3(add(1, 2));\n}',
+            'fn entry() i64 {\n    return plus3(add(1, 2));\n}',
         );
         expect(functionsOf('{let (a, b) = (1, 2)\n a - b}')).toBe(
-            'fn entry() f64 {\n    const a: f64 = 1;\n    const b: f64 = 2;\n    return a - b;\n}',
+            'fn entry() i64 {\n    const a: i64 = 1;\n    const b: i64 = 2;\n    return a -% b;\n}',
         );
     });
 
     it('types literal-only arithmetic so it is not comptime_int division', () => {
-        expect(functionsOf('1 / 0')).toContain('return @as(f64, 1) / 0;');
+        expect(functionsOf('1.0 / 0.0')).toContain('return @as(f64, 1) / 0;');
     });
 });
 

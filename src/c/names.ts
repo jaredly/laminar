@@ -15,7 +15,7 @@ remove rename tmpfile tmpnam setbuf setvbuf ungetc vprintf vfprintf vsnprintf vs
 j0 j1 jn y0 y1 yn gamma drem finite scalb significand erf erfc acosh asinh atanh ilogb logb nextafter nexttoward remquo roundeven fdim exp10 sincos signgam isgreater isgreaterequal isless islessequal islessgreater isunordered
 `;
 // The C runtime's own symbols and the hidden parameter names of generated bodies.
-const runtime = `main live_contexts allocate_context release_context retain_context unique_context print_number print_string encode String string_builder environment opaque ctx replacement focus write result value cell handle`;
+const runtime = `main live_contexts allocate_context release_context retain_context unique_context print_number print_string print_int int_add int_sub int_mul int_div int_rem int_of_float float_round float_floor float_ceil float_trunc encode String string_builder environment opaque ctx replacement focus write result value cell handle`;
 const generated =
     /^(?:L\d+|A\d+|fn\d+|v\d+|i\d+|arg\d+|back\d+|read\d+|write\d+|value\d+|result\d+|native\d+|dispose\d+|focus[A-Za-z_0-9]*|restore[A-Za-z_0-9]*|Restore\d+|LensResult[A-Za-z_0-9]*|Backing_[A-Za-z_0-9]*|result_adapter\d+|(?:drop|dup|share|print|char_list|round|host_print|host_write|host_key|host_random|host_input|vector_[a-z]+)_[A-Za-z_0-9]+|(?:laminar|string|builder)_[A-Za-z_0-9]*)$/;
 

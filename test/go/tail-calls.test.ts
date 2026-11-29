@@ -13,7 +13,7 @@ it('turns a self call in tail position into a loop', () => {
     const code = emit('fn sum(n, acc) {if n == 0 then acc else sum(n - 1, acc + n)}\nsum(10, 0)');
     const body = code.slice(code.indexOf('func sum('), code.indexOf('func entry'));
     expect(body).toContain('for {');
-    expect(body).toContain('n, acc = n - 1.0, acc + n');
+    expect(body).toContain('n, acc = n - int64(1), acc + n');
     expect(body).toContain('continue');
     expect(body).not.toMatch(/= sum\(/);
 });
@@ -21,17 +21,17 @@ it('assigns every parameter at once', () => {
     const code = emit(
         'fn fib(a, b, n) {if n == 0 then a else fib(b, a + b, n - 1)}\nfib(0, 1, 10)',
     );
-    expect(code).toContain('a, b, n = b, a + b, n - 1.0');
+    expect(code).toContain('a, b, n = b, a + b, n - int64(1)');
 });
 it('loops a statement call in a function that returns unit', () => {
     const code = emit('fn count(n) {if n >= 3 then () else {print("x")\n count(n + 1)}}\ncount(0)');
     expect(code).toContain('for {');
-    expect(code).toContain('n = n + 1.0');
+    expect(code).toContain('n = n + int64(1)');
 });
 it('leaves a call whose result is used', () => {
     const code = emit('fn sum(n) {if n == 0 then 0 else n + sum(n - 1)}\nsum(10)');
     expect(code).not.toContain('for {');
-    expect(code).toContain('sum(n - 1.0)');
+    expect(code).toContain('sum(n - int64(1))');
 });
 it('leaves a function whose parameter a closure or pointer could observe', () => {
     const f = (extra: string[]): GoFunction => ({

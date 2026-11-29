@@ -3,6 +3,7 @@ import { isExpr } from '../backend/imperative/code.ts';
 import type { Syntax } from '../backend/imperative/locals.ts';
 import type { Statement } from '../backend/imperative/statements.ts';
 import { cScalars } from './names.ts';
+import { intOperators } from './numbers.ts';
 
 export type { Statement } from '../backend/imperative/statements.ts';
 export type TranslationUnit = {
@@ -16,11 +17,23 @@ export function identifier(name: string): string {
     return name;
 }
 
+/** An `Int` constant. `INT64_MIN` has no literal, and a large one needs its type said. */
+const cInt = (v: bigint): string =>
+    v === -(2n ** 63n)
+        ? 'INT64_MIN'
+        : v >= -(2n ** 31n) && v < 2n ** 31n
+          ? String(v)
+          : v < 0n
+            ? `(-INT64_C(${-v}))`
+            : `INT64_C(${v})`;
+
 /** Literal spelling shared by lowering and the passes' constant folding. */
-export const cScalar = (v: number | boolean): string =>
+export const cScalar = (v: number | bigint | boolean): string =>
     typeof v === 'boolean'
         ? String(v)
-        : Number.isNaN(v)
+        : typeof v === 'bigint'
+          ? cInt(v)
+          : Number.isNaN(v)
           ? 'NAN'
           : v === Infinity
             ? 'INFINITY'
@@ -34,14 +47,15 @@ export const cScalar = (v: number | boolean): string =>
                   : `${v}.0`;
 export const cSyntax: Syntax = {
     scalar: cScalar,
-    binary: (op, left, right) => `${left} ${op} ${right}`,
+    binary: (op, left, right) =>
+        intOperators[op] ? `${intOperators[op]}(${left}, ${right})` : `${left} ${op} ${right}`,
     returns: (value) => `return ${value};`,
     statement: (value) => `${value};`,
 };
 
 /** The zero value of a declared C type, spelled for what the type is. */
 const zeroOf = (type: string): string =>
-    ['double', 'int', 'size_t'].includes(type)
+    ['double', 'int', 'int64_t', 'size_t'].includes(type)
         ? '0'
         : type === 'bool'
           ? 'false'

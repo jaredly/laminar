@@ -6,12 +6,11 @@ type direction {
 }
 
 fn nextGuess(direction, ~(min, max, lastGuess)) {
-    round(
-        match direction {
-            Higher -> {(!max + !lastGuess) / 2}
-            Lower -> {(!lastGuess + !min) / 2}
-        }
-    )
+    // halfway, rounding up
+    match direction {
+        Higher -> {(!max + !lastGuess + 1) / 2}
+        Lower -> {(!lastGuess + !min + 1) / 2}
+    }
 }
 
 fn handleResponse(response, ~state) {

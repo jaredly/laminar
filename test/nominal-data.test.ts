@@ -74,13 +74,13 @@ it('lowers boxed recursive variants to tagged C with owned drops and deep copies
     verifyConcreteProgram(JSON.parse(JSON.stringify(concrete)));
     const c = emitC(concrete);
     expect(c).toMatch(
-        /struct List_Float \{ uint32_t tag; union \{ Unit v0; Tuple_Float_List_Float \*v1; \} as; \};/,
+        /struct List_Int \{ uint32_t tag; union \{ Unit v0; Tuple_Int_List_Int \*v1; \} as; \};/,
     );
-    expect(c).toMatch(/List_Float dup_List_Float\(List_Float value\);/);
-    expect(c).toMatch(/drop_List_Float\(result0\.item1\);/);
+    expect(c).toMatch(/List_Int dup_List_Int\(List_Int value\);/);
+    expect(c).toMatch(/drop_List_Int\(result0\.item1\);/);
     expect(c).toContain('release_context(value.as.v1);');
     const go = emitGo(concrete);
-    expect(go).toMatch(/tag uint32\n\tv0 Unit\n\tv1 \*Tuple_Float_List_Float/);
+    expect(go).toMatch(/tag uint32\n\tv0 Unit\n\tv1 \*Tuple_Int_List_Int/);
 });
 
 it('reconstructs borrowed constructor patterns without a pattern-specific runtime', () => {

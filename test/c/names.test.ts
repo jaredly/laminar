@@ -15,21 +15,21 @@ const library =
     'fn sin(x) {x + 1}\nfn double(x) {x * 2}\nfn free(x) {x - 1}\nfn main(x) {sin(double(free(x)))}\nmain(3)';
 const runtime =
     'fn allocate_context(n) {n + 1}\nfn environment(n) {match dup(~n) {0 -> 0; _ -> environment(n - 1)}}\n(allocate_context(1), environment(3))';
-// The discarded list parameter needs the generated drop_List_Float helper.
-const helper = 'fn drop_List_Float(l) {3}\ndrop_List_Float([4, 5, 6])';
+// The discarded list parameter needs the generated drop_List_Int helper.
+const helper = 'fn drop_List_Int(l) {3}\ndrop_List_Int([4, 5, 6])';
 
 it('preserves source function, parameter and layout names', () => {
     const { code } = compile(scalar);
-    expect(code).toMatch(/^\S+ nextGuess\(void \*environment, double lastGuess\)/m);
+    expect(code).toMatch(/^\S+ nextGuess\(void \*environment, int64_t lastGuess\)/m);
     expect(code).not.toMatch(/\barg\d+\b/);
     expect(code).not.toMatch(/\bfn\d+\(/);
     expect(code).not.toMatch(/\bL\d+\b/);
-    expect(code).toContain('struct Tuple_Float_Float { double item0; double item1; };');
+    expect(code).toContain('struct Tuple_Int_Int { int64_t item0; int64_t item1; };');
 });
 
 it('names semantic specializations', () => {
     const { code } = compile(generic);
-    expect(code).toContain(' id_float(');
+    expect(code).toContain(' id_int(');
     expect(code).toContain(' id_bool(');
 });
 
@@ -43,7 +43,7 @@ it('escapes C keywords, library, runtime and generated helper names', () => {
         'index',
         'fn0',
         'L3',
-        'drop_List_Float',
+        'drop_List_Int',
         'String',
     ].map((n) => names.source(n));
     expect(chosen).toEqual([
@@ -54,13 +54,13 @@ it('escapes C keywords, library, runtime and generated helper names', () => {
         'index_2',
         'fn0_source',
         'L3_source',
-        'drop_List_Float_source',
+        'drop_List_Int_source',
         'String_2',
     ]);
     expect(compile(library).code).toMatch(/ sin_2\(void \*environment/);
     const helped = compile(helper).code;
-    expect(helped).toMatch(/ drop_List_Float_source\(void \*environment/);
-    expect(helped).toMatch(/ drop_List_Float\(List_Float value\)/);
+    expect(helped).toMatch(/ drop_List_Int_source\(void \*environment/);
+    expect(helped).toMatch(/ drop_List_Int\(List_Int value\)/);
 });
 
 it('emits the same names on repeated lowering', () => {
@@ -84,19 +84,19 @@ it('names union tags in constructors, matches and runtime helpers', () => {
     const { code } = compile(
         'fn len(l) {match l {[] -> 0; [x, ...rest] -> 1 + len(rest)}}\nlen([1, 2])',
     );
-    expect(code).toContain('enum { List_Float_nil = 0, List_Float_cons = 1 };');
-    expect(code).toContain('.tag=List_Float_cons');
+    expect(code).toContain('enum { List_Int_nil = 0, List_Int_cons = 1 };');
+    expect(code).toContain('.tag=List_Int_cons');
     // A complete match on every constructor is a switch over the named constants.
-    expect(code).toContain('case List_Float_cons:');
+    expect(code).toContain('case List_Int_cons:');
     expect(code).not.toMatch(/\.tag\s*(?:=|==)\s*\d/);
     expect(code).not.toMatch(/case \d/);
 });
 
 it('keeps constructor constants distinct across specializations', () => {
     const { code } = compile('([1], [true])');
-    expect(code).toContain('List_Float_cons = 1');
+    expect(code).toContain('List_Int_cons = 1');
     expect(code).toContain('List_Bool_cons = 1');
-    expect(code).toContain('value.tag == List_Float_cons');
+    expect(code).toContain('value.tag == List_Int_cons');
     expect(code).toContain('value.tag == List_Bool_cons');
 });
 

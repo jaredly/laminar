@@ -167,6 +167,16 @@ export function stringRuntime(): {
             ],
         },
         {
+            name: 'builder_int',
+            uses: ['builder_bytes'],
+            signature: 'void builder_int(string_builder *b, int64_t x)',
+            body: [
+                'char text[24];',
+                'int written = snprintf(text, sizeof text, "%lld", (long long)x);',
+                'builder_bytes(b, text, (size_t)written);',
+            ],
+        },
+        {
             // ECMAScript Number::toString: the shortest round-tripping digits, laid out
             // in positional form for decimal exponents in (-7, 21) and exponent form otherwise.
             name: 'builder_number',
@@ -290,6 +300,8 @@ export function appendFunction(kind: string): string {
     switch (kind) {
         case 'string':
             return 'builder_string';
+        case 'i64':
+            return 'builder_int';
         case 'f64':
             return 'builder_number';
         case 'bool':
@@ -297,7 +309,7 @@ export function appendFunction(kind: string): string {
         default:
             throw new BackendDiagnostic(
                 'unsupported-c',
-                'String interpolation supports String, Float and Bool parts',
+                'String interpolation supports String, Int, Float and Bool parts',
             );
     }
 }

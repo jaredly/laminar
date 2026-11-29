@@ -47,14 +47,14 @@ fn glyph(steps) {
 
 // how many steps z -> z*z + c takes to leave the circle of radius 2
 fn escape(cr, ci, zr, zi, n) {
-    if n >= 40 || zr * zr + zi * zi > 4 then n else {
-        escape(cr, ci, zr * zr - zi * zi + cr, 2 * zr * zi + ci, n + 1)
+    if n >= 40 || zr * zr + zi * zi > 4.0 then n else {
+        escape(cr, ci, zr * zr - zi * zi + cr, 2.0 * zr * zi + ci, n + 1)
     }
 }
 
 fn artRow(x, y) {
     if x >= 64 then "" else {
-        let steps = escape(x * 0.046875 - 2.2, 1.2 - y * 0.1, 0, 0, 0)
+        let steps = escape(toFloat(x) * 0.046875 - 2.2, 1.2 - toFloat(y) * 0.1, 0, 0, 0)
         "${glyph(steps)}${artRow(x + 1, y)}"
     }
 }
@@ -93,7 +93,7 @@ fn page(path, requests) {
 
 // a connection cannot be copied: dup(~conn) is a type error
 type linear Conn {
-    Conn(Float)
+    Conn(Int)
 }
 
 // borrows: the connection stays where it is. A lens argument comes last.

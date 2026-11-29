@@ -25,7 +25,7 @@ it('names nominal types, union tags, tuple and lens layouts', () => {
     expect(code).toContain('type Choice struct');
     expect(code).toContain('Choice_A');
     expect(code).toContain('type Lens_Choice struct');
-    expect(code).toContain('type Tuple_Choice_Float struct');
+    expect(code).toContain('type Tuple_Choice_Int struct');
     expect(code).not.toMatch(/type [LA]\d+/);
 });
 it('deduplicates equivalent backing definitions without sharing cells', () => {

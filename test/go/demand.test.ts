@@ -7,7 +7,7 @@ const emit = (source: string) => compileSource(source, { target: goTarget('test'
 const execute = process.env.LAMINAR_EXEC ? it : it.skip;
 
 it('does not materialize unused pure values or their dependencies', () => {
-    const code = emit('{let dead = (12345, 6 / 0)\n 7}');
+    const code = emit('{let dead = (12345, 6.0 / 0.0)\n 7}');
     expect(code).not.toContain('12345');
     expect(code).not.toContain(' / ');
     expect(code).not.toMatch(/(?:\bvar v\d+\b|\bv\d+ :=)/);
@@ -44,7 +44,7 @@ it('reborrows compatible incoming storage without private backing or copy-back c
 });
 
 for (const [name, source, expected, output] of [
-    ['discarded division', '{let dead = 1 / 0\n 7}', 7, ''],
+    ['discarded division', '{let dead = 1.0 / 0.0\n 7}', 7, ''],
     [
         'effect order',
         'fn effect() {print("before")\n 8}\n{let unused = effect()\n print("after")\n 7}',
@@ -69,7 +69,7 @@ for (const [name, source, expected, output] of [
     ['type-changing backing', 'fn change(~x) {x := true}\n{let x = 1\n change(~x)\n x}', true, ''],
     [
         'runtime floating arithmetic',
-        '(1 / 0, 0 / 0, 0 / (0 - 1))',
+        '(1.0 / 0.0, 0.0 / 0.0, 0.0 / (0.0 - 1.0))',
         [{ number: 'Infinity' }, { number: 'NaN' }, { number: '-0' }],
         '',
     ],

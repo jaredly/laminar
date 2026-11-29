@@ -70,8 +70,8 @@ const goBody = (code: string, name: string) => {
 it('returns a pointer into the matched box in Go too', () => {
     const { code } = compileSource(update('[1, 2, 3]', 2, 20), { target: goTarget('test') });
     const find = goBody(code, 'find_');
-    expect(find).toMatch(/Lens_float64\{read: &\(\*v\d+\)\.item0\}/);
-    expect(find).toMatch(/= find_\(needle, Lens_List_Float\{read: &\(\*v\d+\)\.item1\}\)/);
+    expect(find).toMatch(/Lens_int64\{read: &\(\*v\d+\)\.item0\}/);
+    expect(find).toMatch(/= find_\(needle, Lens_List_Int\{read: &\(\*v\d+\)\.item1\}\)/);
     const cons = find.slice(find.indexOf('case List_Float_cons'), find.indexOf('case List_Float_nil'));
     expect(cons).not.toMatch(/restore|new\(|Backing/);
 });

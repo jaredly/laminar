@@ -7,23 +7,23 @@ const execute = process.env.LAMINAR_EXEC ? it : it.skip;
 
 it('gives capture-free bodies ordinary signatures and direct calls', () => {
     const code = emit('fn add(a, b) {a + b}\nadd(1, 2)');
-    expect(code).toContain('func add(a float64, b float64) float64');
-    expect(code).toContain('return add(1.0, 2.0)');
-    expect(code).toContain('func entry() float64');
+    expect(code).toContain('func add(a int64, b int64) int64');
+    expect(code).toContain('return add(int64(1), int64(2))');
+    expect(code).toContain('func entry() int64');
     expect(code).not.toContain('func add_callable');
     expect(code).not.toContain('.environment');
 });
 it('uses a typed ABI thunk when a capture-free function becomes a value', () => {
     const code = emit('fn inc(n) {n + 1}\nfn apply(f, x) {f(x)}\napply(inc, 2)');
-    expect(code).toContain('func inc(n float64) float64');
-    expect(code).toContain('func inc_callable(_ any, arg0 float64) float64');
+    expect(code).toContain('func inc(n int64) int64');
+    expect(code).toContain('func inc_callable(_ any, arg0 int64) int64');
     expect(code).toContain('return inc(arg0)');
     expect(code).toMatch(/invoke\d+: inc_callable/);
 });
 it('preserves opaque environments on captured closure bodies', () => {
     const code = emit('fn maker(n) {let add = fn (x) {n + x}\n add}\nmaker(2)(3)');
-    expect(code).toContain('func maker(n float64)');
-    expect(code).toContain('func maker_add(environment any, x float64) float64');
+    expect(code).toContain('func maker(n int64)');
+    expect(code).toContain('func maker_add(environment any, x int64) int64');
     expect(code).not.toContain('func maker_add_callable');
     expect(code).toContain('.environment');
 });
@@ -31,8 +31,8 @@ it('keeps wrapper names distinct from source functions', () => {
     const code = emit(
         'fn inc(n) {n + 1}\nfn inc_callable(n) {n + 2}\nfn apply(f, x) {f(x)}\n(apply(inc, 2), inc_callable(2))',
     );
-    expect(code).toContain('func inc_callable(n float64) float64');
-    expect(code).toContain('func inc_callable_2(_ any, arg0 float64) float64');
+    expect(code).toContain('func inc_callable(n int64) int64');
+    expect(code).toContain('func inc_callable_2(_ any, arg0 int64) int64');
 });
 
 for (const [name, source, expected, output] of [

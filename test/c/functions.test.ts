@@ -48,7 +48,7 @@ it('omits the string runtime from a program that never builds a string', () => {
 
 it('keeps only the allocator and printers an entry needs', () => {
     const number = compile(scalar);
-    expect(defined(number)).toContain('print_number');
+    expect(defined(number)).toContain('print_int');
     // Nothing allocates, so the allocator is gone; the counter main checks stays.
     expect(defined(number)).not.toContain('allocate_context');
     expect(defined(number)).not.toContain('release_context');
@@ -73,7 +73,7 @@ it('keeps exactly the string functions a program calls, and what they call', () 
 
     // Interpolating a Float needs the builder, its formatter and its finisher only.
     const text = defined(compile(interpolated));
-    for (const name of ['builder_bytes', 'builder_number', 'builder_finish'])
+    for (const name of ['builder_bytes', 'builder_int', 'builder_finish'])
         expect(text).toContain(name);
     for (const name of ['builder_string', 'builder_bool', 'string_dup'])
         expect(text).not.toContain(name);

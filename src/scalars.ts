@@ -26,7 +26,7 @@ export const scalarStorage = (name: string): ScalarStorage | undefined =>
     isScalarType(name) ? scalarTypes[name].storage : undefined;
 
 /** A channel is a handle, whatever it carries, and this is how a handle is stored. */
-export const handleStorage = scalarTypes.Float.storage;
+export const handleStorage = scalarTypes.Int.storage;
 
 /** Whether a type satisfies `Numeric`, which arithmetic needs. */
 export const isNumericType = (name: string): boolean => isScalarType(name) && scalarTypes[name].numeric;

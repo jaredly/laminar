@@ -3,7 +3,7 @@ import { Declaration, References, reachableNames, typeDependencies } from '../ba
 import type { ConcreteProgram, ConcreteBlock } from '../concrete-ir.ts';
 import type { SemanticFlow } from '../elaborated.ts';
 import { Storage, type Cell, type Data, type Leaf, type View } from './storage.ts';
-import { decodeNumber, isEncodedInt, type IRPattern, type SlotRef, positions, type UnwindStep } from '../typed-ir.ts';
+import { decodeLiteral, isEncodedInt, type IRPattern, type SlotRef, positions, type UnwindStep } from '../typed-ir.ts';
 import { verifyConcreteProgram } from '../verify-concrete.ts';
 import { BackendDiagnostic } from '../backend/target.ts';
 import { cSyntax, identifier, type Statement, type TranslationUnit } from './syntax.ts';
@@ -11,6 +11,9 @@ import { Locals } from '../backend/imperative/locals.ts';
 import { derefText, isExpr, memberText, same, type Expr } from '../backend/imperative/code.ts';
 import { isLocal, isScope, mapScope, visit } from '../backend/imperative/statements.ts';
 import { appendFunction, cBytes, stringRuntime, stringType } from './strings.ts';
+import { intOperators, intRuntime } from './numbers.ts';
+import { cScalar } from './syntax.ts';
+import { isScalarStorage } from '../scalars.ts';
 import {
     importName,
     infixImports,
@@ -329,6 +332,8 @@ export function lowerC(
     ];
     const declareType = (name: string, text: string) =>
         declarations.push(new Declaration(name, text, declarationTypes.get(name)));
+    /** How a host passes each scalar the C ABI takes by value. */
+    const byValue = { i64: 'int64_t', f64: 'double', bool: '_Bool' } as const;
     const retained = () => ({
         types: reachableNames(declarationTypes, typeRoots),
         functions: reachableNames(refs.graph(), refs.roots),
@@ -364,7 +369,7 @@ export function lowerC(
     for (const l of program.layouts)
         if (l.kind === 'string')
             declareType(type(l.id), cText`typedef ${stringType} *${type(l.id)};`);
-        else if (l.kind !== 'f64' && l.kind !== 'bool')
+        else if (!isScalarStorage(l.kind))
             declareType(type(l.id), cText`typedef struct ${type(l.id)} ${type(l.id)};`);
     // A call that may throw returns its result or its error, and which of the two it is.
     const abiOf = (id: string) => program.abis.find((a) => a.id === id)!;
@@ -421,7 +426,7 @@ export function lowerC(
                 type(l.id),
                 cText`struct ${type(l.id)} { ${type(element(l.id))} *elements; size_t length; size_t capacity; };`,
             );
-        } else if (!['f64', 'bool', 'string'].includes(l.kind)) {
+        } else if (!isScalarStorage(l.kind)) {
             declareType(
                 type(l.id),
                 cText`struct ${type(l.id)} { ${l.fields.map((f) => (f.kind === 'value' ? cc`${type(f.layout)} ${member(f.name)};` : f.kind === 'pointer' ? cc`${f.layout ? type(f.layout) : 'void'} *${member(f.name)};` : f.kind === 'tag' ? cc`uint32_t ${member(f.name)};` : cc`${abiNames.get(f.abi)} ${member(f.name)};`)).join(' ') || 'unsigned char inhabitant;'} };`,
@@ -592,13 +597,13 @@ export function lowerC(
             'array',
             id,
             type(id),
-            cText`double length, ${type(element(id))} init`,
+            cText`int64_t length, ${type(element(id))} init`,
             (body) => {
                 const none: Statement[] = [];
                 drop({ expression: 'init', layout: element(id) }, none);
                 body.push(
                     {
-                        head: 'if (!(length >= 0) || length != floor(length) || length > (double)(SIZE_MAX / sizeof init))',
+                        head: 'if (length < 0 || (uint64_t)length > SIZE_MAX / sizeof init)',
                         body: ['abort();'],
                     },
                     cc`${type(id)} value = {0};`,
@@ -620,11 +625,11 @@ export function lowerC(
             'at',
             id,
             cText`${type(element(id))} *`,
-            cText`${type(id)} value, double index`,
+            cText`${type(id)} value, int64_t index`,
             (body) =>
                 body.push(
                     {
-                        head: 'if (!(index >= 0) || index != floor(index) || index >= (double)value.length)',
+                        head: 'if (index < 0 || (uint64_t)index >= value.length)',
                         body: ['abort();'],
                     },
                     'return &value.elements[(size_t)index];',
@@ -784,10 +789,12 @@ export function lowerC(
         });
         return name;
     };
+    /** The layouts C compares with `==` and passes to a host by value. */
+    const isDirect = (kind: string) => kind === 'i64' || kind === 'f64' || kind === 'bool';
     /** Structural equality of two values of one layout, as a C boolean. */
     const equalValues = (left: Expr, right: Expr, id: string): Expr => {
         const l = layout(id);
-        if (l.kind === 'f64' || l.kind === 'bool') return cc`(${left} == ${right})`;
+        if (isDirect(l.kind)) return cc`(${left} == ${right})`;
         if (l.kind === 'unit') return '1';
         if (l.kind === 'string') return cc`${use('string_same')}(${left}, ${right})`;
         if (l.kind === 'union')
@@ -949,7 +956,7 @@ export function lowerC(
     ): Expr | undefined => {
         if (
             (op === '==' || op === '!=') &&
-            !['f64', 'bool'].includes(layout(parameters[0]!).kind)
+            !isDirect(layout(parameters[0]!).kind)
         ) {
             // The native consumes both operands, so the wrapper drops them after comparing.
             const id = parameters[0]!;
@@ -962,10 +969,33 @@ export function lowerC(
             const same = cc`${consuming}(${args[0]}, ${args[1]})`;
             return op === '==' ? same : cc`(!${same})`;
         }
-        if (infixImports.includes(op))
-            return activeLocals
-                ? activeLocals.binary(op, args[0]!, args[1]!)
-                : cc`(${args[0]} ${op} ${args[1]})`;
+        const operands = parameters.length ? layout(parameters[0]!).kind : undefined;
+        const binary = (spelled: string, left: Expr, right: Expr): Expr =>
+            activeLocals
+                ? activeLocals.binary(spelled, left, right)
+                : intOperators[spelled]
+                  ? cc`${intOperators[spelled]}(${left}, ${right})`
+                  : cc`(${left} ${spelled} ${right})`;
+        /** A constant the shared passes can fold into the operator it is given to. */
+        const constant = (value: number | bigint): Expr =>
+            activeLocals ? activeLocals.scalar(cScalar(value), value) : cScalar(value);
+        const wrapping = (spelled: string, left: Expr, right: Expr): Expr => {
+            use(intOperators[spelled]!);
+            return binary(spelled, left, right);
+        };
+        if (operands === 'i64') {
+            if (op === '+' || op === '-' || op === '*')
+                return wrapping(`int${op}`, args[0]!, args[1]!);
+            if (op === '/') return cc`${use('int_div')}(${args[0]}, ${args[1]})`;
+            if (op === '%') return cc`${use('int_rem')}(${args[0]}, ${args[1]})`;
+            if (op === '~-') return wrapping('int-', constant(0n), args[0]!);
+        }
+        if (infixImports.includes(op)) return binary(op, args[0]!, args[1]!);
+        // Times -1, which also swaps the two zeros.
+        if (op === '~-') return binary('*', constant(-1), args[0]!);
+        if (op === 'toFloat') return cc`(double)(${args[0]})`;
+        if (op === 'round' || op === 'floor' || op === 'ceil' || op === 'trunc')
+            return cc`${use(`float_${op}`)}(${args[0]})`;
         if (op === 'not') return cc`(!${args[0]})`;
         // Output so far must survive the abort, which flushes nothing.
         if (op === 'panic')
@@ -1028,20 +1058,10 @@ export function lowerC(
         }
         if (op === '%') return cc`fmod(${args[0]}, ${args[1]})`;
         if (op === 'charList') return cc`${charList(result)}(${args[0]})`;
-        if (op === 'heapsize') return '0.0';
+        if (op === 'heapsize') return constant(0n);
         if (op === '[::]') return zero(result);
         if (op === '[:push:]') return cc`${vectorPush(result)}(${args[0]}, ${args[1]})`;
         if (op === 'array') return cc`${vectorArray(result)}(${args[0]}, ${args[1]})`;
-        if (op === 'round')
-            return cc`${unionHelper('round', result, type(result), (body) =>
-                body.push(
-                    'double rounded = floor(value);',
-                    { head: 'if (value - rounded >= 0.5)', body: ['rounded += 1;'] },
-                    // Math.round keeps the sign of a zero result, e.g. round(-0.4) is -0.
-                    { head: 'if (rounded == 0)', body: ['rounded = copysign(0.0, value);'] },
-                    'return rounded;',
-                ),
-            )}(${args[0]})`;
         if (op === 'print')
             return cc`${unionHelper(
                 'host_print',
@@ -1098,9 +1118,9 @@ export function lowerC(
                         {
                             head: 'for (size_t i = 0; i < value.length; i++)',
                             body: [
-                                'double byte = value.elements[i];',
+                                'int64_t byte = value.elements[i];',
                                 {
-                                    head: 'if (!(byte >= 0 && byte < 256 && byte == floor(byte)))',
+                                    head: 'if (byte < 0 || byte >= 256)',
                                     body: ['abort();'],
                                 },
                                 'packed[i] = (unsigned char)byte;',
@@ -1130,7 +1150,7 @@ export function lowerC(
                     body.push(
                         'static uint32_t state = 0;',
                         {
-                            head: 'if (!(value >= 1 && value < 4294967296.0 && value == floor(value)))',
+                            head: 'if (value < 1 || value >= INT64_C(4294967296))',
                             body: ['abort();'],
                         },
                         {
@@ -1144,7 +1164,7 @@ export function lowerC(
                         'state ^= state << 13;',
                         'state ^= state >> 17;',
                         'state ^= state << 5;',
-                        'return (double)(state % (uint32_t)value);',
+                        'return (int64_t)(state % (uint32_t)value);',
                     ),
                 type(parameters[0]!),
             )}(${args[0]})`;
@@ -1169,7 +1189,7 @@ export function lowerC(
                                 'raw = 1;',
                             ],
                         },
-                        'int timeout = value < 0 ? 0 : value > 2147483647.0 ? 2147483647 : (int)value;',
+                        'int timeout = value < 0 ? 0 : value > 2147483647 ? 2147483647 : (int)value;',
                         'struct pollfd ready = {0, POLLIN, 0};',
                         'string_builder key = {0};',
                         {
@@ -1270,7 +1290,7 @@ export function lowerC(
             if (simple !== undefined) result = simple;
             else if (op === 'size') {
                 const vector = endpoint(abi.arguments[0]!, 'read');
-                result = cc`(double)${dot(read(storage.get(incoming('arg0', abi.arguments[0]!)), vector), 'length')}`;
+                result = cc`(int64_t)${dot(read(storage.get(incoming('arg0', abi.arguments[0]!)), vector), 'length')}`;
             } else if (op === 'dup')
                 result = duplicate(
                     read(storage.get(incoming('arg0', abi.arguments[0]!)), abi.result),
@@ -2189,7 +2209,9 @@ export function lowerC(
                     ? zero(id)
                     : typeof v === 'boolean'
                       ? String(v)
-                      : typeof v === 'number'
+                      : isEncodedInt(v)
+                        ? cScalar(BigInt(v.int))
+                        : typeof v === 'number'
                         ? // Integral literals beyond the safe range exceed every C integer type.
                           Number.isSafeInteger(v) || /[.e]/.test(String(v))
                             ? String(v)
@@ -2639,11 +2661,7 @@ export function lowerC(
                             if (i.value !== null)
                                 expr = locals.scalar(
                                     String(expr),
-                                    typeof i.value === 'boolean'
-                                    ? i.value
-                                    : isEncodedInt(i.value)
-                                      ? unsupported('Int constants are not compiled yet')
-                                      : decodeNumber(i.value),
+                                    typeof i.value === 'boolean' ? i.value : decodeLiteral(i.value),
                                 );
                             pure = true;
                             break;
@@ -3363,7 +3381,7 @@ export function lowerC(
                             } else if (w?.kind === 'native' && w.definition === 'native/size') {
                                 const lens = lenses.get(i.args[0]!)!,
                                     vector = endpoint(outputLayouts.get(i.args[0]!)!, 'read');
-                                expr = cc`(double)${dot(read(storage.get(lens.view), vector), 'length')}`;
+                                expr = cc`(int64_t)${dot(read(storage.get(lens.view), vector), 'length')}`;
                                 adapters.push({ finish: lens.finish });
                             } else if (w?.kind === 'native' && w.definition === 'native/[]') {
                                 // The element lives in the heap buffer, so writing through its
@@ -3443,13 +3461,18 @@ export function lowerC(
                                               )})`;
                                 else if (w?.kind === 'native') {
                                     const op = requireImport(w.definition, 'c').name;
+                                    const kind = abi.arguments.length
+                                        ? layout(abi.arguments[0]!).kind
+                                        : undefined;
                                     pure =
-                                        (infixImports.includes(op) &&
-                                            (!['==', '!='].includes(op) ||
-                                                ['f64', 'bool'].includes(
-                                                    layout(abi.arguments[0]!).kind,
-                                                ))) ||
-                                        op === '%' ||
+                                        // Dividing an Int can trap, so it is neither moved
+                                        // nor dropped.
+                                        (((infixImports.includes(op) &&
+                                            (!['==', '!='].includes(op) || isDirect(kind!))) ||
+                                            op === '%') &&
+                                            !(kind === 'i64' && (op === '/' || op === '%'))) ||
+                                        op === '~-' ||
+                                        op === 'toFloat' ||
                                         op === 'not';
                                     effect = !pure && op !== 'heapsize' && op !== '[::]';
                                     expr =
@@ -3701,7 +3724,8 @@ export function lowerC(
     let printLoops = 0;
     const print = (expr: Expr, id: string, body: Statement[]) => {
         const l = layout(id);
-        if (l.kind === 'f64') body.push(`${use('print_number')}(${expr});`);
+        if (l.kind === 'i64') body.push(`${use('print_int')}(${expr});`);
+        else if (l.kind === 'f64') body.push(`${use('print_number')}(${expr});`);
         else if (l.kind === 'bool') body.push(`fputs(${expr} ? "true" : "false", stdout);`);
         else if (l.kind === 'unit') body.push('fputs("null", stdout);');
         else if (l.kind === 'string') body.push(`${use('print_string')}(${expr});`);
@@ -3795,6 +3819,7 @@ export function lowerC(
         const header = [
             '#include <stddef.h>',
             '#include <stdbool.h>',
+            '#include <stdint.h>',
             '/* Live Laminar heap cells; zero once every result has been released. */',
             'size_t laminar_live_allocations(void);',
         ];
@@ -3880,9 +3905,11 @@ export function lowerC(
                 if (p.lensPlace) unsupported('Lens parameters need a host borrow contract');
                 const kind = hostKind(p.layout);
                 if (kind === 'unit') return args.push(String(zero(p.layout)));
-                if (kind === 'f64' || kind === 'bool') {
-                    params.push(`${kind === 'f64' ? 'double' : '_Bool'} arg${n}`);
-                    hostParams.push(`${kind === 'f64' ? 'double' : 'bool'} arg${n}`);
+                if (isDirect(kind)) {
+                    params.push(`${byValue[kind as keyof typeof byValue]} arg${n}`);
+                    hostParams.push(
+                        `${kind === 'bool' ? 'bool' : byValue[kind as keyof typeof byValue]} arg${n}`,
+                    );
                     return args.push(`(${type(p.layout)})arg${n}`);
                 }
                 if (kind === 'string') {
@@ -3907,9 +3934,9 @@ export function lowerC(
             if (kind === 'unit') {
                 returns = hostReturns = 'void';
                 body.push(`(void)${call};`);
-            } else if (kind === 'f64' || kind === 'bool') {
-                returns = kind === 'f64' ? 'double' : '_Bool';
-                hostReturns = kind === 'f64' ? 'double' : 'bool';
+            } else if (isDirect(kind)) {
+                returns = byValue[kind as keyof typeof byValue];
+                hostReturns = kind === 'bool' ? 'bool' : returns;
                 body.push(`return ${call};`);
             } else if (kind === 'string') {
                 returns = `${stringType} *`;
@@ -3935,6 +3962,11 @@ export function lowerC(
         return { header, functions: out };
     }
     declarations.push(new Declaration('print_number', 'void print_number(double x);'));
+    for (const f of intRuntime) {
+        declarations.push(new Declaration(f.name, f.signature + ';'));
+        refs.within(f.name, () => f.uses.forEach(use));
+        functions.push(f);
+    }
     functions.push({
         name: 'print_number',
         signature: 'void print_number(double x)',

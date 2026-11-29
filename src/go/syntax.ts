@@ -10,10 +10,13 @@ export type {
     Statement,
 } from '../backend/imperative/statements.ts';
 
-const scalar = (v: number | boolean): string =>
+/** An `Int` constant says its type: an untyped one would be Go's `int`. */
+const scalar = (v: number | bigint | boolean): string =>
     typeof v === 'boolean'
         ? String(v)
-        : Number.isNaN(v)
+        : typeof v === 'bigint'
+          ? `int64(${v})`
+          : Number.isNaN(v)
           ? 'math.NaN()'
           : v === Infinity
             ? 'math.Inf(1)'

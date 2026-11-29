@@ -1,6 +1,7 @@
 import {
     Code,
     binaryRank,
+    isCallOperator,
     children,
     isExpr,
     precedence,
@@ -25,13 +26,38 @@ type Recipe = Node;
 
 /** A target's spelling of the expressions this pass synthesizes. */
 export type Syntax = {
-    scalar: (value: number | boolean) => string;
+    scalar: (value: number | bigint | boolean) => string;
     /** `left op right`, unparenthesized: `Locals` parenthesizes operands where binding needs it. */
     binary: (op: string, left: string, right: string) => string;
     /** A return statement; `return value` when absent. */
     returns?: (value: string) => string;
     /** An expression evaluated only for its effects; the bare expression when absent. */
     statement?: (value: string) => string;
+};
+/** What an `Int` operator gives; it wraps. Division can trap, so it is never folded. */
+const integer = (op: string, a: bigint, b: bigint): bigint | boolean => {
+    switch (op.replace(/^int/, '')) {
+        case '+':
+            return BigInt.asIntN(64, a + b);
+        case '-':
+            return BigInt.asIntN(64, a - b);
+        case '*':
+            return BigInt.asIntN(64, a * b);
+        case '==':
+            return a === b;
+        case '!=':
+            return a !== b;
+        case '<':
+            return a < b;
+        case '>':
+            return a > b;
+        case '>=':
+            return a >= b;
+        case '<=':
+            return a <= b;
+        default:
+            throw Error(`Unknown Int operation ${op}`);
+    }
 };
 const numeric = (op: string, a: number, b: number): number | boolean => {
     switch (op) {
@@ -117,6 +143,8 @@ export class Locals {
     private operand(node: Node, op: string, side: 'left' | 'right'): string {
         const rank = binaryRank(op);
         const own = precedence(node);
+        // The operands of a call are its arguments, which need no parentheses.
+        if (isCallOperator(op)) return this.spelling(node);
         const wrap = rank === 4 ? own >= rank : side === 'left' ? own > rank : own >= rank;
         const text = this.spelling(node);
         return wrap ? `(${text})` : text;
@@ -149,7 +177,7 @@ export class Locals {
     join(parts: readonly unknown[], separator = ','): Expr {
         return this.composed((values) => values.join(separator), [...parts]);
     }
-    scalar(text: string, value: number | boolean): Expr {
+    scalar(text: string, value: number | bigint | boolean): Expr {
         return this.code({ kind: 'scalar', value }, text);
     }
     /** `base.member` or `base->member`: a primary expression. The base is parenthesized
@@ -334,7 +362,7 @@ export class Locals {
         const fact = (
             r: Recipe,
             seen = new Set<string>(),
-        ): { value: number | boolean } | undefined => {
+        ): { value: number | bigint | boolean } | undefined => {
             if (r.kind === 'scalar') return r;
             if (r.kind === 'ref' && !blocked.has(r.name) && !seen.has(r.name)) {
                 const d = defs.get(r.name);
@@ -346,6 +374,8 @@ export class Locals {
                     b = fact(r.right, seen);
                 if (typeof a?.value === 'number' && typeof b?.value === 'number')
                     return { value: numeric(r.op, a.value, b.value) };
+                if (typeof a?.value === 'bigint' && typeof b?.value === 'bigint')
+                    return { value: integer(r.op, a.value, b.value) };
             }
             return undefined;
         };

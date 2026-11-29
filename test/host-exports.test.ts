@@ -16,9 +16,9 @@ pick :: (Bool, String) => String
 fn pick(b, s) {match b {true -> s; false -> "no"}}
 fn len(l) {match l {[] -> 0; [x, ...rest] -> 1 + len(rest)}}
 fn count(s) {len(charList(s))}
-twice :: (String, Float) => (String, Float)
+twice :: (String, Int) => (String, Int)
 fn twice(s, n) {(s, n)}
-first :: ((String, Float)) => String
+first :: ((String, Int)) => String
 fn first(p) {match p {(s, n) -> s}}
 noop :: (()) => ()
 fn noop(u) u
@@ -41,15 +41,15 @@ const failure = (work: () => unknown) => {
 it('declares a host ABI for scalars, buffers and handles', () => {
     const { header, code } = library();
     for (const line of [
-        'double laminar_inc(double arg0);',
+        'int64_t laminar_inc(int64_t arg0);',
         'laminar_string *laminar_greet(const char *arg0, size_t arg0_length);',
-        'typedef struct laminar_List_Float laminar_List_Float;',
-        'void laminar_drop_List_Float(laminar_List_Float *handle);',
-        'laminar_List_Float *laminar_range(double arg0);',
-        'double laminar_sum(laminar_List_Float *arg0);',
+        'typedef struct laminar_List_Int laminar_List_Int;',
+        'void laminar_drop_List_Int(laminar_List_Int *handle);',
+        'laminar_List_Int *laminar_range(int64_t arg0);',
+        'int64_t laminar_sum(laminar_List_Int *arg0);',
         'laminar_string *laminar_pick(bool arg0, const char *arg1, size_t arg1_length);',
-        'typedef struct laminar_Tuple_String_Float laminar_Tuple_String_Float;',
-        'laminar_Tuple_String_Float *laminar_twice(const char *arg0, size_t arg0_length, double arg1);',
+        'typedef struct laminar_Tuple_String_Int laminar_Tuple_String_Int;',
+        'laminar_Tuple_String_Int *laminar_twice(const char *arg0, size_t arg0_length, int64_t arg1);',
         'void laminar_noop(void);',
         'size_t laminar_live_allocations(void);',
     ])
@@ -67,7 +67,7 @@ it('diagnoses exports without a host contract', () => {
     expect(
         failure(() => compileLibrary(source, { target, exports: [{ name: 'id' }] })).message,
     ).toBe('Export id needs 1 type argument(s)');
-    const number = { tag: 'con' as const, name: 'Float', args: [] };
+    const number = { tag: 'con' as const, name: 'Int', args: [] };
     expect(() =>
         compileLibrary(source, {
             target,
@@ -101,7 +101,7 @@ static void show(laminar_string *s) {
     laminar_string_free(s);
 }
 int main(void) {
-    printf("%g\n", laminar_inc(41));
+    printf("%lld\n", (long long)laminar_inc(41));
     /* Length-delimited input: the embedded NUL is data, and the host keeps its buffer. */
     char name[] = {'a', 0, 'b'};
     laminar_string *greeting = laminar_greet(name, sizeof name);
@@ -110,11 +110,11 @@ int main(void) {
     show(laminar_pick(true, "yes", 3));
     show(laminar_pick(false, "yes", 3));
     show(laminar_greet("", 0));
-    printf("%g\n", laminar_count("h\xc3\xa9!", 4));
+    printf("%lld\n", (long long)laminar_count("h\xc3\xa9!", 4));
     /* A handle passed to an export transfers ownership; drop disposes of a kept one. */
-    printf("%g\n", laminar_sum(laminar_range(4)));
-    laminar_drop_List_Float(laminar_range(100));
-    laminar_drop_Tuple_String_Float(laminar_twice("kept", 4, 1));
+    printf("%lld\n", (long long)laminar_sum(laminar_range(4)));
+    laminar_drop_List_Int(laminar_range(100));
+    laminar_drop_Tuple_String_Int(laminar_twice("kept", 4, 1));
     show(laminar_first(laminar_twice("moved", 5, 2)));
     laminar_noop();
     printf("live %zu\n", laminar_live_allocations());
@@ -252,7 +252,7 @@ it('emits a library and header from the command line', () => {
         { encoding: 'utf8' },
     );
     expect([run.status, run.stderr]).toEqual([0, '']);
-    expect(readFileSync(header, 'utf8')).toContain('double laminar_inc(double arg0);');
+    expect(readFileSync(header, 'utf8')).toContain('int64_t laminar_inc(int64_t arg0);');
     const missing = spawnSync('bun', [cli, 'emit', file, '--export', 'inc'], { encoding: 'utf8' });
     expect(missing.stderr).toStartWith('--export needs emit and --header');
     rmSync(directory, { recursive: true });

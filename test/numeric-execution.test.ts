@@ -1,0 +1,142 @@
+import { describe, expect, it } from 'bun:test';
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { buildCompiled, checkSource, compileSource } from '../src/compiler.ts';
+import { detectTarget } from '../src/backend/host.ts';
+import { executeTypedProgram } from '../src/eval-typed.ts';
+
+const least = '-9223372036854775808';
+const most = '9223372036854775807';
+
+/** Each is run as written, where it can be folded, and through a function, where it cannot. */
+const arithmetic: [op: string, a: string, b: string, expected: string][] = [
+    ['+', most, '1', least],
+    ['-', least, '1', most],
+    ['*', most, '2', '-2'],
+    ['*', '9007199254740993', '1', '9007199254740993'],
+    ['/', '-7', '2', '-3'],
+    ['/', '7', '-2', '-3'],
+    ['%', '-7', '2', '-1'],
+    ['%', '7', '-2', '1'],
+    ['/', least, '-1', least],
+    ['%', least, '-1', '0'],
+];
+const comparisons: [a: string, b: string, expected: string][] = [
+    [least, most, 'true'],
+    ['9007199254740993', '9007199254740992', 'false'],
+];
+
+const folded = `{(${[
+    ...arithmetic.map(([op, a, b]) => `${a} ${op} ${b}`),
+    ...comparisons.map(([a, b]) => `${a} < ${b}`),
+].join(', ')})}`;
+const called = `fn add(a, b) { a + b }
+fn sub(a, b) { a - b }
+fn mul(a, b) { a * b }
+fn div(a, b) { a / b }
+fn rem(a, b) { a % b }
+fn less(a, b) { a < b }
+{(${[
+    ...arithmetic.map(
+        ([op, a, b]) =>
+            `${{ '+': 'add', '-': 'sub', '*': 'mul', '/': 'div', '%': 'rem' }[op]}(${a}, ${b})`,
+    ),
+    ...comparisons.map(([a, b]) => `less(${a}, ${b})`),
+].join(', ')})}`;
+const arithmeticOutput = `[${[...arithmetic.map((c) => c[3]), ...comparisons.map((c) => c[2])].join(',')}]`;
+
+// Negation, both zeros, conversions with their halves, generics at both types, vectors,
+// interpolation, literal patterns and equality.
+const mixed = `// laminar: dual
+fn flip(x) { -x }
+fn twice(x) { x + x }
+fn name(n) {
+    match n {
+        ${most} -> "most"
+        3 -> "three"
+        _ -> "other"
+    }
+}
+{
+    let mut v = [:10, 20, 30:]
+    let n = size(~v)
+    let third = dup(~v[2])
+    let edges = "\${flip(${least})} \${flip(5)} \${twice(21)} \${twice(1.5)} \${toFloat(7) / 2.0}"
+    let rounding = "\${round(2.5)} \${round(-2.5)} \${floor(-1.5)} \${ceil(-1.5)} \${trunc(-1.5)}"
+    let zeros = "\${flip(0.0)} \${1.0 / flip(0.0)} \${name(3)} \${name(${most})} \${name(4)}"
+    (edges, rounding, zeros, n, third, flip(2) == -2, twice(2.5) == 5.0)
+}`;
+const mixedOutput = `["${least} -5 42 3 3.5","3 -2 -2 -1 -1","0 -Infinity three most other",3,30,true,true]`;
+
+const traps = [
+    'fn div(a, b) { a / b }\n{div(1, 0)}',
+    'fn rem(a, b) { a % b }\n{rem(1, 0)}',
+    // The result is not used, which must not remove the trap.
+    'fn div(a, b) { a / b }\n{let unused = div(1, 0)\n 2}',
+    '{let unused = 1 % 0\n 2}',
+    'fn f(x) { trunc(x) }\n{f(1.0 / 0.0)}',
+    'fn f(x) { round(x) }\n{f(0.0 / 0.0)}',
+    `fn f(x) { floor(x) }\n{f(${most}.0)}`,
+    'fn f(x) { let unused = ceil(x)\n 1 }\n{f(1.0 / 0.0)}',
+    '{let v = [:1:]\n dup(~v[-1])}',
+    '{let v = array(-1, 0)\n size(~v)}',
+];
+
+const execute = (source: string, name: 'native' | 'go') => {
+    const target = detectTarget(name);
+    const compiled = compileSource(source, { target });
+    const directory = mkdtempSync(join(tmpdir(), 'laminar-int-'));
+    try {
+        const { command, args } = buildCompiled(compiled, target, {
+            directory,
+            sanitize: name === 'native',
+        });
+        return spawnSync(command, args, { encoding: 'utf8' });
+    } finally {
+        rmSync(directory, { recursive: true });
+    }
+};
+
+const printed = (value: unknown): string =>
+    Array.isArray(value)
+        ? `[${value.map(printed).join(',')}]`
+        : typeof value === 'string'
+          ? JSON.stringify(value)
+          : String(value);
+
+const programs = { folded, called, mixed };
+const outputs = { folded: arithmeticOutput, called: arithmeticOutput, mixed: mixedOutput };
+
+describe('Int execution', () => {
+    for (const [label, source] of Object.entries(programs)) {
+        const expected = outputs[label as keyof typeof outputs];
+        it(`runs ${label} arithmetic in the reference evaluator`, () => {
+            expect(printed(executeTypedProgram(checkSource(source)))).toBe(expected);
+        });
+        for (const name of ['native', 'go'] as const)
+            (process.env.LAMINAR_EXEC ? it : it.skip)(
+                `runs ${label} arithmetic on ${name}`,
+                () => {
+                    const run = execute(source, name);
+                    expect(run.stderr).toBe('');
+                    expect(run.stdout.trim()).toBe(expected);
+                },
+                60000,
+            );
+    }
+
+    it('traps in the reference evaluator', () => {
+        for (const source of traps) expect(() => executeTypedProgram(checkSource(source))).toThrow();
+    });
+    for (const name of ['native', 'go'] as const)
+        (process.env.LAMINAR_EXEC ? it : it.skip)(
+            `traps on ${name}`,
+            () => {
+                for (const source of traps)
+                    expect([source, execute(source, name).status === 0]).toEqual([source, false]);
+            },
+            180000,
+        );
+});

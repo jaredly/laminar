@@ -12,21 +12,21 @@ const update =
 
 it('writes terminal joins in the arms without scalar phi locals', () => {
     const code = emit(update + '{let p = (1, 2)\n update(true, ~p)\n p}');
-    expect(code).not.toMatch(/var v\d+ float64/);
-    expect(code).toContain('= 3.0, 4.0');
-    expect(code).toContain('= 5.0, 6.0');
+    expect(code).not.toMatch(/var v\d+ int64/);
+    expect(code).toContain('= int64(3), int64(4)');
+    expect(code).toContain('= int64(5), int64(6)');
 });
 it('retains ordinary joins when a later effect intervenes', () => {
     const code = emit(
         'fn update(flag, ~x) {match flag {true -> {x := 3\n ()}; false -> {x := 5\n ()}}\n print("after")}\n{let x = 1\n update(true, ~x)\n x}',
     );
-    expect(code).toMatch(/var v\d+ float64/);
+    expect(code).toMatch(/var v\d+ int64/);
 });
 it('retains ordinary joins when their value is read after the branch', () => {
     const code = emit(
         'fn update(flag, ~x) {match flag {true -> {x := 3\n ()}; false -> {x := 5\n ()}}\n dup(~x)}\n{let x = 1\n (update(true, ~x), x)}',
     );
-    expect(code).toMatch(/var v\d+ float64/);
+    expect(code).toMatch(/var v\d+ int64/);
 });
 
 // This tests the write-back mechanism below the source ownership restrictions:

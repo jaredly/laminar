@@ -36,7 +36,7 @@ const shadow =
 
 it('names locals after their source bindings and suppresses only unread ones', () => {
     const code = body(compile(swapped).code, 'swap');
-    expect(code).toMatch(/double t = /);
+    expect(code).toMatch(/int64_t t = /);
     expect(code).not.toMatch(/\(void\)t;/);
     expect(code).toContain('(void)environment;');
 });
@@ -70,8 +70,8 @@ it('rewrites captured interpolation reads while preserving members and literals'
 it('keeps locals from shadowing the functions a body calls', () => {
     const code = body(compile(shadow).code, 'twice');
     expect(code).toMatch(/\binc\([^;]*, n\)/);
-    expect(code).toMatch(/\bdouble inc_2 = /);
-    expect(code).not.toMatch(/\bdouble inc = /);
+    expect(code).toMatch(/\bint64_t inc_2 = /);
+    expect(code).not.toMatch(/\bint64_t inc = /);
 });
 
 for (const [name, source] of [

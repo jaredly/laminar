@@ -39,23 +39,23 @@ fn header(~bytes) {
 
 // how many steps z -> z*z + c takes to leave the circle of radius 2
 fn escape(cr, ci, zr, zi, n) {
-    if n >= limit() || zr * zr + zi * zi > 4 then n else {
-        escape(cr, ci, zr * zr - zi * zi + cr, 2 * zr * zi + ci, n + 1)
+    if n >= limit() || zr * zr + zi * zi > 4.0 then n else {
+        escape(cr, ci, zr * zr - zi * zi + cr, 2.0 * zr * zi + ci, n + 1)
     }
 }
 
 // (blue, green, red): points that never escape are black
 fn shade(n) {
     if n >= limit() then (0, 0, 0) else {
-        let t = n / limit()
+        let t = toFloat(n) / toFloat(limit())
         let u = 1 - t
         (round(8.5 * u * u * u * t * 255), round(15 * u * u * t * t * 255), round(9 * u * t * t * t * 255))
     }
 }
 
 fn paint(x, y, ~bytes) {
-    let cr = x * (3 / width()) - 2.1
-    let ci = 1.2 - y * (2.4 / height())
+    let cr = toFloat(x) * (3.0 / toFloat(width())) - 2.1
+    let ci = 1.2 - toFloat(y) * (2.4 / toFloat(height()))
     let (blue, green, red) = shade(escape(cr, ci, 0, 0, 0))
     // bmp rows run bottom to top
     let at = headerBytes() + (height() - 1 - y) * rowBytes() + x * 3

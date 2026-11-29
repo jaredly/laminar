@@ -23,7 +23,7 @@ fn connection(n) ~{
 }
 fn handle(mut ~conn) { () }
 type linear Conn {
-    Conn(Float)
+    Conn(Int)
 }
 fn finish(mut c) { match c { mut Conn(fd) -> closeHandle(fd) } }
 type Box(a) {
