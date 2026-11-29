@@ -84,7 +84,9 @@ const irrefutable = (p: Pat): boolean =>
     p.type === 'id' ||
     p.type === 'drop' ||
     (p.type === 'tuple' && p.items.every(irrefutable)) ||
-    (p.type === 'record' && p.fields.every((f) => irrefutable(f.pat)));
+    (p.type === 'record' && p.fields.every((f) => irrefutable(f.pat))) ||
+    // A wrapper has one shape.
+    (p.type === 'constructor' && !!p.wrapper && p.args.every(irrefutable));
 /** Whether a written type lists needs anywhere. */
 const statesNeeds = (type: unknown): boolean =>
     !!type &&
@@ -2749,9 +2751,33 @@ export class Inferencer {
         );
         this.pattern(pat.inner, this.otherCases(scrutinee, handled, pat.loc), env);
     }
-    /** The structural union `type` without the cases in `handled`, which it is known to list. */
+    /** The cases of a `:=` type over a union other than `handled`, as a structural union. */
+    private unwrappedCases(
+        type: Ty & { tag: 'con' },
+        definition: NominalDefinition,
+        handled: Set<string>,
+        loc: number,
+    ): Ty {
+        const cases = definition.cases
+            .filter((tag) => !handled.has(tag))
+            .map((tag) => {
+                const made = this.solver.prune(
+                    this.solver.instantiate(this.constructors.get(constructorKey(type.name, tag))!),
+                );
+                if (made.tag !== 'fn') throw new Error(`Constructor ${tag} is no function`);
+                this.solver.unify(valueOf(made.result)!, type, loc);
+                return { name: tag, args: made.args.map((a) => valueOf(a)!) };
+            });
+        return this.solver.cases(cases, undefined, loc);
+    }
+    /**
+     * What a `...rest` arm binds: the structural union `type` without the cases in
+     * `handled`, which it is known to list. A `:=` type over a union is unwrapped first.
+     */
     private otherCases(type: Ty, handled: Set<string>, loc: number): Ty {
         let t = this.solver.shape(type);
+        const definition = t.tag === 'con' ? this.nominalUnion(t.name) : undefined;
+        if (t.tag === 'con' && definition) return this.unwrappedCases(t, definition, handled, loc);
         if (t.tag === 'meta') {
             this.solver.unify(t, this.solver.cases([], this.solver.fresh(), loc), loc);
             t = this.solver.prune(type);

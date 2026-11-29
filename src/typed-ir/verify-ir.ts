@@ -17,6 +17,8 @@ import {
     irCon,
     irUnit,
     mapSemantic,
+    constructorsOfType,
+    nominalCase,
     subpatterns,
     nestedBlocks,
     type Instruction,
@@ -227,16 +229,32 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
         p.kind === 'drop' ||
         (p.kind === 'tuple' && p.items.every(irrefutable)) ||
         (p.kind === 'record' && subpatterns(p).every(irrefutable));
+    /** The cases of a nominal type over a union, as the row of a structural one. */
+    const unwrapped = (type: SemanticType & { tag: 'con' }): SemanticType => {
+        const tags = constructorsOfType(program.imports, type.name);
+        if (!tags.length) return fail('`...rest` needs a union');
+        return semanticRecord(
+            tags.map((name) => ({
+                name,
+                type: { tag: 'tuple', items: nominalCase(program.imports, type, name)! },
+            })),
+        );
+    };
     /** A `...rest` arm leaves out only cases that the arms before it always take. */
     const narrows = (p: IRPattern & { kind: 'others' }, earlier: IRPattern[]): void => {
-        if (p.type.tag !== 'union') return fail('`...rest` needs a structural union');
-        const row = p.type.row;
+        const nominal = p.type.tag === 'con';
+        if (p.type.tag !== 'union' && p.type.tag !== 'con')
+            return fail('`...rest` needs a union');
+        const row = p.type.tag === 'con' ? unwrapped(p.type) : p.type.row;
         const fields = row.tag === 'record' ? row.fields : [];
         for (const name of p.excluded)
             if (
                 !fields.some((f) => f.name === name) ||
                 !earlier.some(
-                    (a) => a.kind === 'variant' && a.name === name && a.items.every(irrefutable),
+                    (a) =>
+                        a.kind === (nominal ? 'constructor' : 'variant') &&
+                        a.name === name &&
+                        a.items.every(irrefutable),
                 )
             )
                 fail(`\`...rest\` leaves out ${name}, which no earlier arm always takes`);

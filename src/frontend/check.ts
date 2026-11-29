@@ -372,7 +372,7 @@ export class Checker {
     lowerTyped(expression: CheckedExpression): IRUnit {
         const stored = this.checked.get(expression);
         if (!stored) throw new Error('Expression was not checked by this checker');
-        const unit = lowerTypedUnit(stored.elaboration);
+        const unit = lowerTypedUnit(stored.elaboration, stored.imports);
         verifyTypedProgram({ schemaVersion: 1, imports: stored.imports, units: [unit] });
         return unit;
     }

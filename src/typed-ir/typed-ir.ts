@@ -256,6 +256,38 @@ export type IRScheme = {
     callsOnce?: readonly number[];
     type: SemanticType;
 };
+/** The tags of the constructors that make the nominal type `name`, in declared order. */
+export const constructorsOfType = (imports: readonly IRScheme[], name: string): string[] => {
+    const prefix = `constructor/${name}/`;
+    return imports.flatMap((i) =>
+        i.definition.startsWith(prefix) ? [i.definition.slice(prefix.length)] : [],
+    );
+};
+/**
+ * What the case `tag` of the nominal type `type` holds, as the program's constructors say,
+ * with the type's arguments filled in.
+ */
+export function nominalCase(
+    imports: readonly IRScheme[],
+    type: SemanticType & { tag: 'con' },
+    tag: string,
+): SemanticType[] | undefined {
+    const scheme = imports.find((i) => i.definition === `constructor/${type.name}/${tag}`)?.type;
+    if (
+        scheme?.tag !== 'fn' ||
+        scheme.result.tag !== 'plain' ||
+        scheme.result.value.tag !== 'con'
+    )
+        return undefined;
+    const filled = new Map(
+        scheme.result.value.args.flatMap((a, i) =>
+            a.tag === 'variable' ? [[a.id, type.args[i]!] as const] : [],
+        ),
+    );
+    return scheme.args.map((a) =>
+        mapSemantic((a as SemanticFlow & { tag: 'plain' }).value, (id) => filled.get(id)),
+    );
+}
 export type TypedProgram = { schemaVersion: 1; imports: IRScheme[]; units: IRUnit[] };
 
 export const irPlain = (value: SemanticType): SemanticFlow => ({ tag: 'plain', value });

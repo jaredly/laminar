@@ -14,6 +14,7 @@ import { typedProgram } from './backend/typed-program.ts';
 import { backendAvailable, expectRun, selectedBackends } from './backend/backends.ts';
 import {
     linearWrapperSamples,
+    nominalRestSamples,
     nominalUnionSamples,
     wrapperSamples,
 } from './backend/nominal-union-samples.ts';
@@ -356,6 +357,42 @@ fn f(v) {
     });
 });
 
+describe('`...rest`', () => {
+    it('binds a structural union of the cases earlier arms leave', () => {
+        expect(
+            typeOf(`${color}fn f(c) {
+    match c {
+        Color.Red -> Blue
+        ...rest -> rest
+    }
+}`),
+        ).toBe('(Color) => [Blue, Green]');
+    });
+    it('leaves out only a case that an arm always takes', () => {
+        expect(
+            typeOf(`type N := [Num(Int), Nothing]
+fn f(n) {
+    match n {
+        N.Num(0) -> Nothing
+        ...rest -> rest
+    }
+}`),
+        ).toBe('(N) => [Nothing, Num(Int)]');
+    });
+    it('is exhaustive over what it binds', () => {
+        expect(
+            code(`${color}fn f(c) {
+    match c {
+        Color.Red -> 1
+        ...rest -> match rest {
+            Green -> 2
+        }
+    }
+}`),
+        ).toBe('non-exhaustive-match');
+    });
+});
+
 describe('exhaustiveness', () => {
     it('needs every case', () => {
         const error = failure(`${color}fn f(c) {
@@ -451,7 +488,12 @@ describe('IR identity', () => {
 
 for (const backend of selectedBackends())
     describe.skipIf(!backendAvailable(backend))(`nominal unions on ${backend}`, () => {
-        for (const sample of [...nominalUnionSamples, ...wrapperSamples, ...linearWrapperSamples])
+        for (const sample of [
+            ...nominalUnionSamples,
+            ...wrapperSamples,
+            ...linearWrapperSamples,
+            ...nominalRestSamples,
+        ])
             it.skipIf(!((sample as { backends?: string[] }).backends?.includes(backend) ?? true))(
                 sample.name,
                 () => expectRun(backend, sample.source, sample),

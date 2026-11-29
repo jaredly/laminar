@@ -28,6 +28,7 @@ import {
     typeKey,
     type ValueId,
     nestedBlocks,
+    constructorsOfType,
 } from './typed-ir.ts';
 import { insertUnwind, pruneDeadCode } from '../ir-unwind.ts';
 
@@ -119,12 +120,13 @@ const takesAll = (p: Pat): boolean =>
     p.type === 'id' ||
     p.type === 'drop' ||
     (p.type === 'tuple' && p.items.every(takesAll)) ||
-    (p.type === 'record' && p.fields.every((f) => takesAll(f.pat)));
+    (p.type === 'record' && p.fields.every((f) => takesAll(f.pat))) ||
+    (p.type === 'constructor' && !!p.wrapper && p.args.every(takesAll));
 const caseNames = (type: SemanticType): string[] =>
     type.tag === 'union' && type.row.tag === 'record' ? type.row.fields.map((f) => f.name) : [];
 
 /** Source typing has finished. This pass only consumes retained, verified elaboration. */
-export function lowerTypedUnit(e: Elaboration): IRUnit {
+export function lowerTypedUnit(e: Elaboration, imports: readonly IRScheme[]): IRUnit {
     verifyElaboration(e);
     let next = 0;
     const functions: IRFunction[] = [];
@@ -226,10 +228,13 @@ export function lowerTypedUnit(e: Elaboration): IRUnit {
             case 'others': {
                 const inner = pattern(p.inner);
                 const kept = new Set(caseNames(inner.type));
+                // The cases of a `:=` type are those its constructors make.
+                const all =
+                    t.tag === 'con' ? constructorsOfType(imports, t.name) : caseNames(t);
                 return {
                     kind: 'others',
                     type: t,
-                    excluded: caseNames(t).filter((name) => !kept.has(name)),
+                    excluded: all.filter((name) => !kept.has(name)),
                     inner,
                 };
             }
@@ -970,7 +975,7 @@ export function lowerTypedProgram(
     const program: TypedProgram = {
         schemaVersion: 1,
         imports: structuredClone(imports),
-        units: elaborations.map(lowerTypedUnit),
+        units: elaborations.map((e) => lowerTypedUnit(e, imports)),
     };
     verifyTypedProgram(program);
     return freezeTree(program);

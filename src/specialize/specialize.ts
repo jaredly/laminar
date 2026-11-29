@@ -143,6 +143,22 @@ function settleThrows(unit: IRUnit): void {
     blocks.forEach(visit);
 }
 
+/**
+ * The nominal types a `...rest` arm unwraps, all of whose constructors the arm is checked
+ * against and converts with, whether or not the program builds or matches each.
+ */
+function unwrappedTypes(units: IRUnit[]): Set<string> {
+    const found = new Set<string>();
+    const visit = (value: unknown): void => {
+        if (!value || typeof value !== 'object') return;
+        const node = value as { kind?: unknown; type?: SemanticType };
+        if (node.kind === 'others' && node.type?.tag === 'con') found.add(node.type.name);
+        Object.values(value).forEach(visit);
+    };
+    units.forEach((u) => visit([u.entry, u.functions]));
+    return found;
+}
+
 /** Reachable semantic specialization. Representation arguments and concrete ABIs are a later pass. */
 export function specializeProgram(
     input: TypedProgram,
@@ -300,10 +316,15 @@ export function specializeProgram(
         return record;
     };
     const rootIds = roots.map((r) => request(r.unit, r.arguments, [], true).id);
+    const unwrapped = [...unwrappedTypes(emitted)].map((name) => `constructor/${name}/`);
     const lowered = lowerNeeds(
         {
             schemaVersion: 1,
-            imports: input.imports.filter((i) => usedImports.has(i.definition)),
+            imports: input.imports.filter(
+                (i) =>
+                    usedImports.has(i.definition) ||
+                    unwrapped.some((prefix) => i.definition.startsWith(prefix)),
+            ),
             units: emitted,
         },
         input.imports,

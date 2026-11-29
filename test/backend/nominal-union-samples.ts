@@ -380,3 +380,79 @@ fn own(mut ~c) { read(~c) }
         output: 'read 14\nshut 14\nafter\n',
     },
 ];
+
+/** `...rest` on a `:=` type over a union binds a structural union of the cases left. */
+export const nominalRestSamples = [
+    {
+        // The structural union is tagged in name order, not in the declared one.
+        name: 'the rest of a nominal type is a structural union',
+        source: `type Shape := [Square(Int), Empty, Circle(Int), Box(Int, Int)]
+fn small(s) {
+    match s {
+        Square(w) -> w
+        Empty -> 0
+        Circle(r) -> 3 * r
+    }
+}
+fn area(s) {
+    match s {
+        Shape.Box(w, h) -> w * h
+        ...other -> small(other)
+    }
+}
+(area(Shape.Box(2, 3)), area(Shape.Square(4)), area(Shape.Empty), area(Shape.Circle(2)))`,
+        expected: [6, 4, 0, 6],
+    },
+    {
+        name: 'a recursive type, only matched through its rest',
+        source: `type Tree := [Leaf, One(Int), Two(Tree, Tree)]
+fn total(t) {
+    match t {
+        Tree.Two(a, b) -> total(a) + total(b)
+        ...r -> match r {
+            One(n) -> n
+            Leaf -> 0
+        }
+    }
+}
+total(Tree.Two(Tree.One(4), Tree.Two(Tree.Leaf, Tree.One(5))))`,
+        expected: 9,
+    },
+    {
+        name: 'a rest of everything, and of nothing',
+        source: `type AB := [A(String), B]
+all :: (AB) => String
+fn all(x) {
+    match x {
+        ...r -> match r {
+            A(s) -> s
+            B -> "b"
+        }
+    }
+}
+fn none(x) {
+    match x {
+        AB.A(s) -> s
+        AB.B -> "b"
+        ...r -> "never"
+    }
+}
+(all(AB.A("a")), none(AB.B))`,
+        expected: ['a', 'b'],
+    },
+    {
+        name: 'a parameterized type with a function, narrowed',
+        source: `type Step(a) := [Done(a), More(Int), Run(() => Int)]
+fn finish(s) {
+    match s {
+        Step.Run(f) -> f()
+        ...r -> match r {
+            Done(v) -> v
+            More(n) -> n
+        }
+    }
+}
+(finish(Step.Done(1)), finish(Step.More(2)), finish(Step.Run(fn () 3)))`,
+        expected: [1, 2, 3],
+    },
+];
