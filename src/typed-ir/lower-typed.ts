@@ -247,13 +247,25 @@ export function lowerTypedUnit(e: Elaboration): IRUnit {
                 return { kind: 'literal', type: t, value: p.text };
             case 'tuple':
                 return { kind: 'tuple', type: t, items: p.items.map(pattern) };
-            case 'record':
-                return {
+            case 'record': {
+                const wrapper = declared(p) ? instance(p) : undefined;
+                const fields: IRPattern = {
                     kind: 'record',
-                    type: t,
+                    type: wrapper ? wrappedType(wrapper, p) : t,
                     fields: p.fields.map((f) => ({ name: f.name, pattern: pattern(f.pat) })),
                     ...(p.rest ? { rest: pattern(p.rest) } : {}),
                 };
+                // A record pattern that matches a `:=` type over a record unwraps it too.
+                return wrapper
+                    ? {
+                          kind: 'constructor',
+                          type: t,
+                          name: wrappedName(wrapper),
+                          items: [fields],
+                          instance: wrapper,
+                      }
+                    : fields;
+            }
             case 'constructor':
                 return declared(p)
                     ? {
@@ -266,6 +278,13 @@ export function lowerTypedUnit(e: Elaboration): IRUnit {
                     : { kind: 'variant', type: t, name: p.name, items: p.args.map(pattern) };
         }
     };
+    /** What the wrapper that \`i\` builds or matches holds. */
+    const wrappedType = (i: Instance, node: object): SemanticType => {
+        const argument = i.type.tag === 'fn' ? i.type.args[0] : undefined;
+        return argument?.tag === 'plain' ? argument.value : fail('Expected a wrapper', node);
+    };
+    const wrappedName = (i: Instance): string =>
+        i.definition.slice(i.definition.lastIndexOf('/') + 1);
     const slots = (p: IRPattern): SlotRef[] =>
         p.kind === 'bind'
             ? [p.slot]
@@ -391,10 +410,25 @@ export function lowerTypedUnit(e: Elaboration): IRUnit {
             case 'record': {
                 // Evaluate in source order, then lay the values out in name order.
                 const values = new Map(n.fields.map((f) => [f.name, linear(f.value, b).id]));
-                return emit(b, n, {
-                    op: 'tuple',
-                    items: [...values.keys()].sort().map((name) => values.get(name)!),
-                });
+                const wrapper = declared(n) ? instance(n) : undefined;
+                const made = emit(
+                    b,
+                    n,
+                    {
+                        op: 'tuple',
+                        items: [...values.keys()].sort().map((name) => values.get(name)!),
+                    },
+                    wrapper ? { tag: 'plain', value: wrappedType(wrapper, n) } : type(n),
+                );
+                // A record written where a `:=` type over one is expected is wrapped in it.
+                return wrapper
+                    ? emit(b, n, {
+                          op: 'construct',
+                          name: wrappedName(wrapper),
+                          items: [made.id],
+                          instance: wrapper,
+                      })
+                    : made;
             }
             case 'update': {
                 const place = (v: Linear) =>

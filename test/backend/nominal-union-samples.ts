@@ -188,3 +188,195 @@ go(5)`,
         expected: [0, 0],
     },
 ];
+
+/** `:=` types over anything but a union. */
+export const wrapperSamples = [
+    {
+        name: 'a wrapper over a scalar',
+        source: `type UserId := Int
+fn raw(u) {
+    match u {
+        UserId.(n) -> n
+    }
+}
+(UserId.(7), raw(UserId.(3)), UserId.(1) == UserId.(1))`,
+        expected: [variant('UserId', 7), 3, true],
+    },
+    {
+        name: 'wrappers over a tuple, a parameter and unit',
+        source: `type Pair := (Int, String)
+type Box(a) := a
+type Marker := ()
+fn first(p) {
+    let Pair.(n, _) = p
+    n
+}
+fn open(b) {
+    match b {
+        Box.(v) -> v
+    }
+}
+(Pair.(1, "a"), first(Pair.(2, "b")), open(Box.(true)), open(Box.([1])), Marker.() == Marker.())`,
+        expected: [variant('Pair', [1, 'a']), 2, true, [1], true],
+    },
+    {
+        name: 'a wrapper over a record, built and matched with and without its name',
+        source: `type Point := {x: Float, y: Float}
+type Line := {from: Point, to: Point}
+shift :: (Point) => Point
+fn shift(p) {
+    match p {
+        {x, y} -> {x: (x + 1.0), y: y}
+    }
+}
+fn sum(p) {
+    match p {
+        Point.{x, y} -> x + y
+    }
+}
+fn length(l) {
+    match l {
+        Line.{from: {x, y: _}, to: {x: far, y: _}} -> far - x
+    }
+}
+fn move(p) {
+    match p {
+        Point.{x, y} -> Point.{y: x, x: y}
+    }
+}
+(
+    sum(shift(Point.{x: 1.0, y: 2.0})),
+    length(Line.{from: {x: 1.0, y: 0.0}, to: {x: 5.0, y: 0.0}}),
+    sum(move(shift({x: 0.0, y: 5.0})))
+)`,
+        expected: [4, 4, 6],
+    },
+    {
+        name: 'an update gives a record, which can be wrapped again',
+        source: `type Point := {x: Float, y: Float}
+fn raise(p) {
+    match p {
+        Point.(inner) -> Point.{...inner, y = 10.0}
+    }
+}
+match raise(Point.{x: 1.0, y: 2.0}) {
+    Point.{x, y} -> x + y
+}`,
+        expected: 11,
+    },
+    {
+        name: 'a wrapper holding itself through a union',
+        source: `type Chain := {value: Int, next: [End, More(Chain)]}
+total :: (Chain) => Int
+fn total(c) {
+    match c {
+        {value, next} -> {
+            let after = match next {
+                End -> 0
+                More(rest) -> total(rest)
+            }
+            value + after
+        }
+    }
+}
+total(Chain.{value: 1, next: More({value: 2, next: End})})`,
+        expected: 3,
+    },
+    {
+        name: 'a lens through a wrapper is replaceable',
+        source: `type Count := Int
+fn reset(~c) {
+    c := Count.(0)
+}
+fn go(n) {
+    let a = n
+    reset(~Count.(a))
+    a
+}
+go(5)`,
+        expected: 0,
+    },
+    {
+        name: 'a borrowed match changes what a wrapper and a wrapped record hold',
+        source: `type Id(a) := a
+type Named(a) := {name: a, uses: Int}
+fn stamp(~i) {
+    match ~i {
+        Id.(v) -> {
+            v := "stamped"
+            ()
+        }
+    }
+}
+fn rename(~n) {
+    match ~n {
+        Named.{name, uses} -> {
+            name := "renamed"
+            uses := uses + 1
+            ()
+        }
+    }
+}
+fn go(k) {
+    let i = Id.(k)
+    stamp(~i)
+    let n = Named.{name: 1, uses: 0}
+    rename(~n)
+    (i, n)
+}
+go(3)`,
+        expected: [variant('Id', 'stamped'), variant('Named', ['renamed', 1])],
+    },
+];
+
+export const linearWrapperSamples = [
+    {
+        name: 'a channel of jobs held in a wrapper',
+        // The C backend has no channels.
+        backends: ['reference', 'go'],
+        source: `// laminar: dual
+type Job := () => mut Int
+fn work(jobs, out) {
+    match chanRecv(jobs) {
+        mut Job.(run) -> chanSend(out, run())
+    }
+}
+{
+    let jobs = chanNew()
+    let out = chanNew()
+    spawn(fn () { work(jobs, out) })
+    chanSend(jobs, Job.(fn () { 42 }))
+    chanRecv(out)
+}`,
+        expected: 42,
+        output: '',
+    },
+    {
+        name: 'an owned lens over a linear wrapper',
+        source: `// laminar: dual
+type linear Conn := Int
+fn finish(mut c) {
+    match c {
+        mut Conn.(fd) -> print("shut \${fd}")
+    }
+}
+fn open(n) ~{
+    lens c <- Conn.(n + 0)
+    finish(c)
+}
+fn read(~c) {
+    match ~c {
+        Conn.(fd) -> print("read \${dup(~fd)}")
+    }
+}
+fn own(mut ~c) { read(~c) }
+{
+    let c = ~open(14)
+    let mut task = fn () { own(~c) }
+    task()
+    print("after")
+}`,
+        expected: null,
+        output: 'read 14\nshut 14\nafter\n',
+    },
+];

@@ -231,7 +231,10 @@ what they hold. `A(1)` alone still traps on `A(2)`.
 - An update such as `{...p, x = 2.0}` gives a structural record. Wrap it again to get a `Point`.
 
 The last two points are about records and are not needed to replace declared unions. They can land
-with phase 4 or after.
+with phase 4 or after. **Not built yet:** `.x` on a nominal record is refused (`nominal-field`), as
+is spreading one; match it with `Point.{x, y}` instead. The backends walk field paths through
+tuples only, so reaching into a wrapper needs a new kind of path step, with its partial drops, in
+the typed IR, both verifiers and each backend.
 
 ### Structural unions
 

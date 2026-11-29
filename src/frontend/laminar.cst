@@ -72,6 +72,10 @@ Pat {
     name:re"^[A-Z]" -> ({type: "constructor", name: name.text, args: [], loc: node.loc})
     ["" of:re"^[A-Z]" "." name:re"^[A-Z]"] -> ({type: "constructor", name: name.text, of: {type: "id", text: of.text, loc: of.loc} as Id, args: [], loc: node.loc})
     ["" of:re"^[A-Z]" "." name:re"^[A-Z]" ["(," ...args:Pat]] -> ({type: "constructor", name: name.text, of: {type: "id", text: of.text, loc: of.loc} as Id, args, loc: node.loc})
+    ["" of:re"^[A-Z]" "." ["(," ...args:Pat]] -> wrapped(of, args, node.loc)
+    ["" of:re"^[A-Z]" "." ["("]] -> wrapped(of, [], node.loc)
+    ["" of:re"^[A-Z]" "." ["{," ...fields:PatField]] -> wrapped(of, [precord(fields, node.loc)], node.loc)
+    ["" of:re"^[A-Z]" "." ["{" one:PatField]] -> wrapped(of, [precord([one], node.loc)], node.loc)
     text:id -> ({type: "id", text: text.text, loc: node.loc})
     ["" "~" inner:Pat] -> ({type: "lens", inner, loc: node.loc})
     ["" name:id ["(," ...args:Pat]] -> ({type: "constructor", name: name.text, args, loc: node.loc})
@@ -231,6 +235,8 @@ Lens {
     [" " one:Lens] -> one
     ["" fn:re"^[A-Z]" ["(," ...args:Lens]] -> ({type: "constructor", name: fn.text, args, loc: fn.loc})
     ["" of:re"^[A-Z]" "." fn:re"^[A-Z]" ["(," ...args:Lens]] -> ({type: "constructor", name: fn.text, of: {type: "id", text: of.text, loc: of.loc} as Id, args, loc: of.loc})
+    ["" of:re"^[A-Z]" "." ["(," ...args:Lens]] -> wrapped(of, args, of.loc)
+    ["" of:re"^[A-Z]" "." ["("]] -> wrapped(of, [], of.loc)
     ["" fn:Linear ["(," ...args:Term]] -> ({type: "apply", fn, args, loc: node.loc})
     ["" target:Lens ...ops:**LensOp] -> handleLensOps(target, ops, node.loc)
     ["(," ...items:Lens] -> items.length === 1 ? items[0] : ({type: "tuple", items, loc: node.loc})
@@ -368,8 +374,22 @@ LinearOps {
     ["" ["[" index:Linear]] -> ({type: "index", index, loc: node.loc})
     ["" ["(," ...args:Term]] -> ({type: "apply", args, loc: node.loc})
     ["" ["("]] -> ({type: "apply", args: [], loc: node.loc})
+    // `Point.{...}`, the only place braces follow without a space.
+    ["" ["{," first:SoleRecordItem ...items:RecordItem]] -> ({type: "braced", value: erecord([first, ...items], node.loc), loc: node.loc})
+    ["" ["{" one:SoleRecordItem]] -> ({type: "braced", value: erecord([one], node.loc), loc: node.loc})
     ["" "."] -> ({type: "dot", loc: node.loc})
     ["" name:id] -> ({type: "name", text: name.text, loc: node.loc})
+}
+
+function isTypeHead(head: { type: string; of?: unknown; args?: unknown[] }): boolean {
+    return head.type === "constructor" && !head.of && !head.args!.length
+}
+
+// `Name.(a, b)` wraps the tuple of what is written, and `Name.()` wraps `()`.
+function wrapped(type: { name?: string; text?: string; loc: number }, args: any[], loc: number): any {
+    const name = (type.name ?? type.text)!
+    const inner = args.length === 1 ? args[0] : {type: "tuple", items: args, loc}
+    return {type: "constructor", name, of: {type: "id", text: name, loc: type.loc}, wrapper: true, args: [inner], loc}
 }
 
 function handleSuffixes(head: Linear, suffixes: LinearOps[]): Linear {
@@ -380,6 +400,13 @@ function handleSuffixes(head: Linear, suffixes: LinearOps[]): Linear {
             case "apply": head = {type: "apply", fn: head, args: suffix.args,loc:head.loc, ...endOf(suffix)}; continue
             case "dot": {
                 const name = suffixes[i + 1]
+                if (isTypeHead(head as any) && (name?.type === "apply" || name?.type === "braced")) {
+                    if (name.type === "apply" && name.args.some((a) => a.type === "lens")) fault("a constructor cannot take a lens; write `~` before the whole constructor", name)
+                    const args = name.type === "braced" ? [name.value] : name.args as Linear[]
+                    head = {...wrapped(head as any, args, head.loc), ...endOf(name)}
+                    i++
+                    continue
+                }
                 if (name?.type !== "name") break
                 if (isTypeName(head as any, name)) {
                     head = {...qualified(head as any, name.text), ...endOf(name)}

@@ -1,5 +1,5 @@
-type error [unsupported-backing]: The type Id wraps must be a union with at least one case, as in `type Id := [A, B]`
-  --> codes/unsupported-backing.lm:1:12
+type error [unsupported-backing]: `Never` cannot wrap the union with no cases yet
+  --> codes/unsupported-backing.lm:1:15
     |
-  1 | type Id := Int
-    |            ^^^
+  1 | type Never := []
+    |               ^

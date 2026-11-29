@@ -14,8 +14,12 @@ export type Pat = (
     | { type: 'number'; value: number; int?: string; loc: Loc }
     | { type: 'drop'; loc: Loc }
     | { type: 'tuple'; items: Pat[]; loc: Loc }
-    /** `of` names the type of a qualified constructor, as in `Color.Red`. */
-    | { type: 'constructor'; name: string; of?: Id; args: Pat[]; loc: Loc }
+    /**
+     * `of` names the type of a qualified constructor, as in `Color.Red`. `wrapper` marks
+     * `UserId.(x)` and `Point.{...}`, which build or take apart a type that wraps something
+     * other than a union; `name` is then the type's, and `args` is what it wraps.
+     */
+    | { type: 'constructor'; name: string; of?: Id; wrapper?: true; args: Pat[]; loc: Loc }
     /**
      * A record with at least these fields; field order is never significant. `rest` binds the
      * others; without it an owned pattern drops them. `exact` is set by `normalizeBorrowed`,
@@ -140,7 +144,7 @@ export type Lens =
      * A constructor of lenses. Not a lens to a stored value: over a multi-constructor
      * type it is not replaceable as a whole (see docs/done/scattered-constructor-lenses.md).
      */
-    | { type: 'constructor'; name: string; of?: Id; args: Lens[]; loc: Loc }
+    | { type: 'constructor'; name: string; of?: Id; wrapper?: true; args: Lens[]; loc: Loc }
     | { type: 'case'; value: Term; cases: { pat: Pat; body: Lens; mut?: boolean }[]; loc: Loc };
 
 export type Term = Linear | { type: 'lens'; lens: Lens };
@@ -153,6 +157,8 @@ export type LensCase = { pat: Pat; body: Lens; mut?: boolean };
 export type LinearOps = { loc: Loc; end?: Loc } & (
     | { type: 'index'; index: Term }
     | { type: 'apply'; args: Term[] }
+    // `Name.{...}`
+    | { type: 'braced'; value: Linear }
     // `r.x` lexes as `r`, `.`, `x`; handleSuffixes pairs a dot with the name after it.
     | { type: 'dot' }
     | { type: 'name'; text: string }
@@ -232,7 +238,13 @@ export type Linear =
       }
     | { type: 'tuple'; items: Linear[]; loc: Loc }
     | { type: 'vector'; items: Linear[]; loc: Loc }
-    | { type: 'record'; fields: { name: string; value: Linear; loc: Loc }[]; loc: Loc }
+    /** `rebuilds` is set by `normalizeBorrowed`, as on a constructor. */
+    | {
+          type: 'record';
+          fields: { name: string; value: Linear; loc: Loc }[];
+          rebuilds?: Pat;
+          loc: Loc;
+      }
     /** `#name`: the entry `name` of what the enclosing function needs. */
     | { type: 'need'; name: string; loc: Loc }
     /** `inject name = value`: `body` runs with that entry added or replaced. */
@@ -247,6 +259,7 @@ export type Linear =
           type: 'constructor';
           name: string;
           of?: Id;
+          wrapper?: true;
           args: Linear[];
           rebuilds?: Pat;
           loc: Loc;

@@ -12,7 +12,11 @@ import { dualMode } from '../src/frontend/mode.ts';
 import { deriveNominalLayoutDefinitions } from '../src/concrete-ir/layout-definitions.ts';
 import { typedProgram } from './backend/typed-program.ts';
 import { backendAvailable, expectRun, selectedBackends } from './backend/backends.ts';
-import { nominalUnionSamples } from './backend/nominal-union-samples.ts';
+import {
+    linearWrapperSamples,
+    nominalUnionSamples,
+    wrapperSamples,
+} from './backend/nominal-union-samples.ts';
 
 const parseFile = (source: string): FileItem[] =>
     readLines(source).nodes.map((node) => {
@@ -90,8 +94,11 @@ describe('declaring', () => {
         // A parameter may stand for a whole union.
         expect(typeOf('type T(a) := [Hold(a)]\nT.Hold(Red)')).toBe('T([Red, ...a])');
     });
-    it('refuses a backing type that is no union', () => {
+    it('refuses the union with no cases', () => {
         expect(code('type T := []')).toBe('unsupported-backing');
+    });
+    it('needs a capital for the name', () => {
+        expect(code('type t := Int')).toBe('type-name-case');
     });
     it('resolves an alias where the type is declared', () => {
         const source = `type Mode = [Fast, Slow]
@@ -278,6 +285,77 @@ f(Red)`),
     });
 });
 
+describe('wrappers', () => {
+    const id = 'type UserId := Int\n';
+    const point = 'type Point := {x: Float, y: Float}\n';
+    it('is a type apart from what it wraps', () => {
+        expect(typeOf(`${id}UserId.(7)`)).toBe('UserId');
+        expect(code(`${id}UserId.(7) + 1`)).toBe('type-mismatch');
+        expect(code(`${id}UserId.(true)`)).toBe('type-mismatch');
+    });
+    it('is written with `.(x)` or `.{...}`, and a union by its cases', () => {
+        expect(code(`${id}UserId.UserId(7)`)).toBe('wrapper-form');
+        expect(code(`${color}Color.(7)`)).toBe('wrapper-form');
+        expect(code('type A = Int\nA.(1)')).toBe('not-nominal');
+    });
+    it('says how to build one where a tag of its name is left over', () => {
+        const error = failure(`${id}f :: (UserId) => Int
+fn f(u) { 1 }
+f(UserId(7))`);
+        expect(error.code).toBe('type-mismatch');
+        expect(error.message).toContain('write `UserId.(...)`');
+    });
+    it('leaves a bare scalar alone', () => {
+        expect(code(`${id}f :: () => UserId\nfn f() { 7 }`)).toBe('type-mismatch');
+    });
+    it('takes a bare record where it is expected, or another arm is qualified', () => {
+        expect(typeOf(`${point}f :: () => Point\nfn f() { {x: 1.0, y: 2.0} }`)).toBe('() => Point');
+        expect(typeOf(`${point}fn f() { {x: 1.0, y: 2.0} }`)).toBe('() => {x: Float, y: Float}');
+        expect(code(`${point}f :: () => Point\nfn f() { {x: 1.0} }`)).toBe('type-mismatch');
+        expect(
+            typeOf(`${point}fn f(p) {
+    match p {
+        Point.{x: 0.0, y} -> y
+        {x, y: _} -> x
+    }
+}`),
+        ).toBe('(Point) => Float');
+    });
+    it('closes a structural union it wraps', () => {
+        expect(
+            code(`type W := [A, B]
+type V := {of: [C, D]}
+fn f(v) {
+    match v {
+        V.{of: C} -> 1
+    }
+}`),
+        ).toBe('non-exhaustive-match');
+    });
+    it('does not reach a field with `.x` yet', () => {
+        const error = failure(`${point}f :: (Point) => Float\nfn f(p) { p.x }`);
+        expect(error.code).toBe('nominal-field');
+        // On a value of unknown type, `.x` still means a structural record.
+        expect(typeOf('fn get(p) { p.x }')).toBe('({x: a, ...b}) => a');
+    });
+    it('may be linear over any backing type', () => {
+        const conn = 'type linear Conn := Int\n';
+        expect(code(`${conn}type Pool := Vector(Conn)`, dualTypeOf)).toBe('linear-field');
+        expect(
+            code(`${conn}f :: (mut Conn) => mut Int\nfn f(mut c) { 0 }`, dualTypeOf),
+        ).toBe('linear-unconsumed');
+        expect(
+            code(
+                `${conn}f :: (mut Conn) => mut Int\nfn f(mut c) { let mut d = dup(~c)\n 0 }`,
+                dualTypeOf,
+            ),
+        ).toBe('dup-linear');
+    });
+    it('is not comparable where what it wraps is not', () => {
+        expect(code('type F := () => Int\nF.(fn () 1) == F.(fn () 1)')).toBe('not-comparable');
+    });
+});
+
 describe('exhaustiveness', () => {
     it('needs every case', () => {
         const error = failure(`${color}fn f(c) {
@@ -373,6 +451,10 @@ describe('IR identity', () => {
 
 for (const backend of selectedBackends())
     describe.skipIf(!backendAvailable(backend))(`nominal unions on ${backend}`, () => {
-        for (const sample of nominalUnionSamples)
-            it(sample.name, () => expectRun(backend, sample.source, sample), 120_000);
+        for (const sample of [...nominalUnionSamples, ...wrapperSamples, ...linearWrapperSamples])
+            it.skipIf(!((sample as { backends?: string[] }).backends?.includes(backend) ?? true))(
+                sample.name,
+                () => expectRun(backend, sample.source, sample),
+                120_000,
+            );
     });
