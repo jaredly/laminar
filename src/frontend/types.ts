@@ -475,6 +475,20 @@ export class Solver {
     private entryMetas = new Set<number>();
     /** The declared constructors, which a misspelled one may have meant: see `misspelled`. */
     declaredConstructors: readonly string[] = [];
+    /** The cases of each `:=` type over a union, which a structural tag may have been meant as. */
+    nominalCases: ReadonlyMap<string, readonly string[]> = new Map();
+    /** What to say where a structural union meets a `:=` type that has one of its tags. */
+    private unwrapped(a: Ty, b: Ty): string | undefined {
+        const [named, other] = a.tag === 'con' ? [a, b] : [b, a];
+        if (named.tag !== 'con' || other.tag !== 'union') return undefined;
+        const cases = this.nominalCases.get(named.name),
+            row = this.prune(other.row);
+        if (!cases || row.tag !== 'record') return undefined;
+        const tag = row.fields.find((f) => cases.includes(f.name))?.name;
+        return tag === undefined
+            ? undefined
+            : `a structural union is not a \`${named.name}\`; where \`${tag}\` is written, write \`${named.name}.${tag}\``;
+    }
     /** Pure mode: a function value is used once, so nothing that holds one can be copied. */
     singleUseFunctions = false;
     /** Dual mode: a function stored as a dependency reads its plain arguments. */
@@ -1302,7 +1316,7 @@ export class Solver {
                     'infinite-type',
                     loc,
                     this.holdsUnion(value) || this.rowKind(variable.id) === 'union'
-                        ? 'Type contains itself. A structural union cannot be recursive; declare it with `type`'
+                        ? 'Type contains itself. A structural union cannot be recursive; declare it as a type of its own, with `type Name := [...]`'
                         : 'Type contains itself',
                 );
             // A row variable only ever becomes fields of a record, and keeps what it lacks.
@@ -1387,7 +1401,7 @@ export class Solver {
             this.unifyThrows(a.throws ?? NO_THROWS, b.throws ?? NO_THROWS, loc);
             return;
         }
-        const hint = this.undeclared(a, b);
+        const hint = this.unwrapped(a, b) ?? this.undeclared(a, b);
         throw this.differ(a, b, loc, hint ? () => hint : undefined);
     }
 }

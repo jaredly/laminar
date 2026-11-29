@@ -598,9 +598,9 @@ describe('unions: diagnostics', () => {
         None -> 0
     }
 }`);
-        expect(error.code).toBe('type-mismatch');
-        expect(error.message).toContain('Soem is not declared');
-        expect(error.message).toContain('Did you mean Some rather than Soem?');
+        expect(error.code).toBe('unknown-constructor');
+        expect(error.message).toContain('Option has no case Soem; it has Some, None');
+        expect(error.message).toContain('Did you mean Some?');
     });
     it('suggests the case a union has', () => {
         const error = failure(`${area}\narea(Sqare(1))`);
@@ -617,6 +617,6 @@ describe('unions: diagnostics', () => {
     }
 }`);
         expect(error.code).toBe('infinite-type');
-        expect(error.message).toContain('declare it with `type`');
+        expect(error.message).toContain('with `type Name := [...]`');
     });
 });

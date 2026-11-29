@@ -3,4 +3,4 @@ type error [infinite-type]: Type contains itself
     |
   1 | fn loop(x) loop([x])
     | ^^^^^^^
-  = help: recursive data has to be declared with `type`
+  = help: recursive data needs a type of its own, declared with `type Name := ...`

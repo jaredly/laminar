@@ -19,6 +19,33 @@ total(Tree.Node(Tree.Node(Tree.Leaf, 1, Tree.Leaf), 2, Tree.Leaf))`,
         expected: 3,
     },
     {
+        name: 'bare tags where the type is already known',
+        source: `type Tree := [Leaf, Node(Tree, Int, Tree)]
+type Side := [Left, Right]
+mirror :: (Tree) => Tree
+fn mirror(t) {
+    match t {
+        Leaf -> Leaf
+        Node(l, n, r) -> Node(mirror(r), n, mirror(l))
+    }
+}
+first :: (Tree, Side) => Int
+fn first(t, side) {
+    match t {
+        Leaf -> 0
+        Node(l, n, _) -> match side {
+            Left -> match l {
+                Leaf -> n
+                Node(_, inner, _) -> inner
+            }
+            Right -> n
+        }
+    }
+}
+first(mirror(Tree.Node(Leaf, 1, Node(Leaf, 2, Leaf))), Left)`,
+        expected: 2,
+    },
+    {
         // `Leaf` and `Node` are tagged in another order, and hold other things, in each type.
         name: 'two types and a structural union with the same tags',
         source: `type Tree := [Leaf, Node(Tree, Int)]

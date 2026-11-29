@@ -147,6 +147,137 @@ F.Done == F.Done`),
     });
 });
 
+describe('bare tags', () => {
+    const paint = `paint :: (Color) => Int
+fn paint(c) {
+    match c {
+        Red -> 1
+        Green -> 2
+        Blue -> 3
+    }
+}
+`;
+    it('means the type a signature states, in patterns and in results', () => {
+        expect(typeOf(`${color}${paint}`)).toBe('(Color) => Int');
+        expect(typeOf(`${color}pick :: (Bool) => Color\nfn pick(b) { if b then Red else Blue }`)).toBe(
+            '(Bool) => Color',
+        );
+        expect(
+            typeOf(`${color}f :: () => (Color, List(Color), {c: Color})
+fn f() { (Red, [Green, Blue], {c: Red}) }`),
+        ).toBe('() => (Color, List(Color), {c: Color})');
+    });
+    it('means the type a backing type states', () => {
+        expect(typeOf(`${tree}Tree.Node(Leaf, 1, Node(Leaf, 2, Leaf))`)).toBe('Tree');
+        expect(
+            typeOf(`${tree}fn f(t) {
+    match t {
+        Tree.Node(Node(Leaf, n, _), _, _) -> n
+        _ -> 0
+    }
+}`),
+        ).toBe('(Tree) => Int');
+    });
+    it('means the type a known parameter has', () => {
+        for (const use of [
+            'paint(Red)',
+            'paint(if true then Red else Blue)',
+        ])
+            expect(typeOf(`${color}${paint}${use}`)).toBe('Int');
+        expect(typeOf(`${color}Color.Red == Blue`)).toBe('Bool');
+        expect(
+            typeOf(`${color}apply :: ((Color) => Int) => Int
+fn apply(f) { f(Green) }
+apply(fn (c) {
+    match c {
+        Red -> 1
+        _ -> 2
+    }
+})`),
+        ).toBe('Int');
+    });
+    it('means the type another arm of the match names, whichever comes first', () => {
+        const source = total.replace('Tree.Leaf', 'Leaf').replace('Tree.Node', 'Node');
+        for (const arms of [total.replace('Tree.Node', 'Node'), total.replace('Tree.Leaf', 'Leaf')])
+            expect(typeOf(`${tree}${arms}`)).toBe('(Tree) => Int');
+        expect(source).not.toContain('Tree.');
+    });
+    it('judges each position of a match on its own', () => {
+        expect(
+            typeOf(`${color}type Size := [Small, Big]
+fn f(a, b) {
+    match (a, b) {
+        (Color.Red, Small) -> 1
+        (Blue, Size.Big) -> 2
+        (_, _) -> 3
+    }
+}`),
+        ).toBe('(Color, Size) => Int');
+        expect(
+            code(`${color}type Size := [Small, Big]
+fn f(a) {
+    match a {
+        Color.Red -> 1
+        Size.Big -> 2
+        _ -> 3
+    }
+}`),
+        ).toBe('conflicting-qualified');
+    });
+    it('means what was decided before the checker reached it', () => {
+        expect(typeOf(`${color}[Color.Red, Blue]`)).toBe('List(Color)');
+        expect(typeOf(`${color}[:Color.Red, Blue:]`)).toBe('Vector(Color)');
+        expect(code(`${color}[Blue, Color.Red]`)).toBe('type-mismatch');
+        expect(
+            typeOf(`${color}fn f(b) {
+    match b {
+        true -> Color.Red
+        false -> Blue
+    }
+}`),
+        ).toBe('(Bool) => Color');
+    });
+    it('stays structural with nothing to say what it is', () => {
+        expect(typeOf(`${color}Red`)).toBe('[Red, ...a]');
+        expect(
+            typeOf(`${color}fn f(c) {
+    match c {
+        Red -> 1
+        _ -> 2
+    }
+}`),
+        ).toBe('([Red, ...a]) => Int');
+    });
+    it('does not convert a variable that is already structural', () => {
+        const error = failure(`${color}${paint}fn f() {
+    let c = Red
+    paint(c)
+}`);
+        expect(error.code).toBe('type-mismatch');
+        expect(error.message).toContain('write `Color.Red`');
+    });
+    it('says which cases the expected type has', () => {
+        const error = failure(`${color}${paint}paint(Pink)`);
+        expect(error.code).toBe('unknown-constructor');
+        expect(error.message).toBe('Color has no case Pink; it has Red, Green, Blue');
+    });
+    it('gives way to an expected structural union', () => {
+        expect(
+            typeOf(`${color}f :: ([Red, Other]) => Int
+fn f(c) {
+    match c {
+        Red -> 1
+        Other -> 2
+    }
+}
+f(Red)`),
+        ).toBe('Int');
+    });
+    it('stays structural where it is thrown', () => {
+        expect(typeOf(`${color}fn f() { throw Red }`)).toBe('() ={[Red]}> a');
+    });
+});
+
 describe('exhaustiveness', () => {
     it('needs every case', () => {
         const error = failure(`${color}fn f(c) {

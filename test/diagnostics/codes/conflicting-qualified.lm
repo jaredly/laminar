@@ -1,0 +1,8 @@
+type A := [One]
+type B := [One]
+fn f(x) {
+    match x {
+        A.One -> 1
+        B.One -> 2
+    }
+}

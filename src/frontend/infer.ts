@@ -206,6 +206,11 @@ export type NominalDefinition = {
 };
 export type TypeDefinitions = ReadonlyMap<string, TypeDefinition>;
 /** A constructor is identified by its type and its tag: `Color/Red`. */
+/** The tags that mean a case of a builtin type where nothing says what they are. */
+const preludeDefaults: Record<string, string> = Object.assign(Object.create(null), {
+    Some: 'Option',
+    None: 'Option',
+});
 export const constructorKey = (type: string, tag: string): string => `${type}/${tag}`;
 export const tagOf = (key: string): string => key.slice(key.indexOf('/') + 1);
 export const typeOf = (key: string): string => key.slice(0, key.indexOf('/'));
@@ -305,6 +310,11 @@ export class Inferencer {
     private globalTags = new Map<string, string>();
     /** The constructor each node that builds or matches a declared one has turned out to use. */
     private resolved = new WeakMap<object, string>();
+    /**
+     * The type whose cases each bare pattern means, going by the other arms of its match:
+     * the one a qualified arm names, or the prelude's for a `Some` or `None`.
+     */
+    private patternHints = new WeakMap<object, { type: string; tag?: string }>();
     constructor(
         private globals: TypeEnvironment = new Map(),
         constructors: TypeEnvironment = new Map(),
@@ -320,6 +330,11 @@ export class Inferencer {
             if (typeDefinitions.get(typeOf(key))?.kind !== 'nominal')
                 this.globalTags.set(tagOf(key), key);
         this.solver.declaredConstructors = [...this.globalTags.keys()];
+        this.solver.nominalCases = new Map(
+            [...typeDefinitions].flatMap(([name, d]) =>
+                d.kind === 'nominal' ? [[name, d.cases] as const] : [],
+            ),
+        );
         // Re-home externally supplied variables so solver IDs never collide.
         const imports = (table: TypeEnvironment, constructor = false) =>
             new Map(
@@ -691,7 +706,7 @@ export class Inferencer {
      * later comparison of the whole, which says more about it.
      */
     private seed(type: Ty, stated: Hint, written?: Type): void {
-        if (!stated || !this.isData(stated)) return;
+        if (!stated) return;
         // Where a later error should say the type came from.
         const around = this.solver.at,
             at = written && (written as { loc?: number; end?: number });
@@ -2317,6 +2332,7 @@ export class Inferencer {
                         'Constructor aliases require restoration checking',
                     );
                 const args = p.args.map(() => this.solver.fresh());
+                this.constructorFor(p, p.name, type);
                 this.constructorType(p.name, args, type, p.loc, p);
                 p.args.forEach((v, i) => this.pattern(v, args[i], env, undefined, seen));
                 return;
@@ -2373,8 +2389,10 @@ export class Inferencer {
      * Without one it is a case of a structural union.
      */
     private constructorFor(
-        node: { of?: Id; rebuilds?: Pat },
+        node: { of?: Id; rebuilds?: Pat; loc?: number },
         name: string,
+        /** What is already known of the type the node builds or matches. */
+        expected?: Hint,
     ): string | undefined {
         const found = this.resolved.get(node);
         if (found) return found;
@@ -2382,9 +2400,96 @@ export class Inferencer {
             ? this.resolved.get(node.rebuilds)
             : node.of
               ? this.qualified(node.of, name)
-              : this.globalTags.get(name);
+              : this.bare(node, name, expected);
         if (key) this.resolved.set(node, key);
         return key;
+    }
+    /**
+     * A tag written without a type. It belongs to the `:=` type that is already expected, or
+     * that another arm of the same match names. Otherwise it is structural, apart from the
+     * tags that name a constructor wherever they are written.
+     */
+    private bare(node: { loc?: number }, name: string, expected: Hint): string | undefined {
+        const context = knownHint(this.solver, expected);
+        const hint = context
+            ? context.tag === 'con' && this.nominalUnion(context.name)
+                ? { type: context.name }
+                : undefined
+            : this.patternHints.get(node);
+        if (hint) {
+            const key = constructorKey(hint.type, name);
+            if (this.constructors.has(key)) return key;
+            const other = this.globalTags.get(name);
+            if (other) return other;
+            return this.missingCase(hint.type, name, node.loc ?? NOWHERE, hint.tag);
+        }
+        const global = this.globalTags.get(name);
+        if (global || context) return global;
+        // With nothing to say what they are, these are an `Option`'s.
+        const fallback = constructorKey(preludeDefaults[name] ?? '', name);
+        return this.constructors.has(fallback) ? fallback : undefined;
+    }
+    private nominalUnion(name: string): NominalDefinition | undefined {
+        const definition = this.typeDefinitions.get(name);
+        return definition?.kind === 'nominal' && definition.cases.length ? definition : undefined;
+    }
+    private casesOf(type: string): string[] {
+        return [...this.constructors.keys()].filter((k) => typeOf(k) === type).map(tagOf);
+    }
+    /** `byDefault` is the tag whose prelude default is why `type` was expected. */
+    private missingCase(type: string, name: string, loc: number, byDefault?: string): never {
+        const tags = this.casesOf(type);
+        return this.error(
+            'unknown-constructor',
+            loc,
+            `${type} has no case ${name}; it has ${tags.join(', ')}${this.meant(name, tags)}${
+                byDefault
+                    ? `. The bare \`${byDefault}\` of another arm makes this a match on an \`${type}\`; a signature can say it is something else`
+                    : ''
+            }`,
+        );
+    }
+    /**
+     * Before any arm of a match is checked: where one pattern names the type matched there,
+     * the bare patterns at the same position mean its cases. Each position is judged apart
+     * from the others.
+     */
+    private hintPatterns(patterns: (Pat | undefined)[]): void {
+        const at = patterns.map((p) =>
+            p?.type === 'lens' || p?.type === 'others' ? p.inner : p,
+        );
+        const constructors = at.flatMap((p) => (p?.type === 'constructor' ? [p] : []));
+        let named: (Pat & { type: 'constructor' }) | undefined;
+        for (const p of constructors) {
+            if (!p.of) continue;
+            if (named && named.of!.text !== p.of.text)
+                this.error(
+                    'conflicting-qualified',
+                    p.of.loc,
+                    `This pattern names ${p.of.text}, but another arm of the match names ${named.of!.text} for the same value`,
+                    { at: named.of!, label: `${named.of!.text} is named here` },
+                );
+            named = p;
+        }
+        // A match whose only hint is a `None` arm is a match on an `Option`.
+        const byDefault = constructors.find((p) => preludeDefaults[p.name] !== undefined)?.name;
+        const hint = named
+            ? { type: named.of!.text }
+            : byDefault !== undefined && this.casesOf(preludeDefaults[byDefault]!).length
+              ? { type: preludeDefaults[byDefault]!, tag: byDefault }
+              : undefined;
+        if (hint) for (const p of constructors) if (!p.of) this.patternHints.set(p, hint);
+        for (const name of new Set(constructors.map((p) => p.name))) {
+            const same = constructors.filter((p) => p.name === name);
+            const arity = Math.max(...same.map((p) => p.args.length));
+            for (let i = 0; i < arity; i++) this.hintPatterns(same.map((p) => p.args[i]));
+        }
+        const tuples = at.flatMap((p) => (p?.type === 'tuple' ? [p] : []));
+        const width = Math.max(0, ...tuples.map((p) => p.items.length));
+        for (let i = 0; i < width; i++) this.hintPatterns(tuples.map((p) => p.items[i]));
+        const records = at.flatMap((p) => (p?.type === 'record' ? [p] : []));
+        for (const name of new Set(records.flatMap((p) => p.fields.map((f) => f.name))))
+            this.hintPatterns(records.map((p) => p.fields.find((f) => f.name === name)?.pat));
     }
     /** `Color.Red`: the case `Red` of the type `Color`. */
     private qualified(of: Id, name: string): string {
@@ -2397,20 +2502,13 @@ export class Inferencer {
             );
         const key = constructorKey(of.text, name);
         if (this.constructors.has(key)) return key;
-        const tags = [...this.constructors.keys()]
-            .filter((k) => typeOf(k) === of.text)
-            .map(tagOf);
-        if (!tags.length)
+        if (!this.casesOf(of.text).length)
             this.error(
                 'unknown-type',
                 of.loc,
                 `Unknown type ${of.text}${this.meant(of.text, this.typeDefinitions.keys())}`,
             );
-        return this.error(
-            'unknown-constructor',
-            of.loc,
-            `${of.text} has no case ${name}; it has ${tags.join(', ')}${this.meant(name, tags)}`,
-        );
+        return this.missingCase(of.text, name, of.loc);
     }
     /** What each argument of the constructor is expected to be. */
     private payloadHints(
@@ -2418,7 +2516,7 @@ export class Inferencer {
         name: string,
         expected: Hint,
     ): (index: number, earlier: readonly Ty[]) => Hint {
-        const key = this.constructorFor(node, name);
+        const key = this.constructorFor(node, name, expected);
         if (key) return payloadMatcher(this.solver, this.constructors.get(key)!, expected).at;
         const items = caseHints(this.solver, expected, name);
         return (index) => items?.[index];
@@ -2874,7 +2972,8 @@ export class Inferencer {
         }
     }
     private throwValue(n: Linear & { type: 'throw' }, env: Env): Ty {
-        const value = this.linear(n.value, env);
+        // What is thrown is structural, so a bare tag here is too.
+        const value = this.linear(n.value, env, union(this.solver.fresh()));
         let t = this.solver.shape(value);
         if (t.tag === 'meta') {
             this.expect(t, union(this.throws.freshRow(n.loc)), n.loc, () => ({
@@ -3748,6 +3847,10 @@ export class Inferencer {
                     : undefined;
             this.seed(read, root ? valueOf(root.args[i]) : undefined, stated);
             this.seed(read, valueOf(annotated), a.typ);
+            // What a callee that is already checked passes here. A function's kind and
+            // ownership are left for the call to settle.
+            const passed = root ? undefined : knownHint(this.solver, parameterHint(this.solver, expected, i));
+            if (passed && this.isData(passed)) this.seed(read, passed);
             let type: FlowTy;
             if (a.pat.type === 'lens') {
                 const root = this.freshBinding(read),
@@ -4896,6 +4999,7 @@ export class Inferencer {
             );
         const scrutinee = this.linear(n.value, env);
         if (!n.cases.length) this.error('empty-case', n.loc, 'Case requires at least one branch');
+        this.hintPatterns(n.cases.map((arm) => arm.pat));
         const roots = [...new Set([...env.values()].map((b) => b.root))];
         type Snapshot = {
             type: Ty;
@@ -5212,6 +5316,7 @@ export class Inferencer {
         const scrutinee = this.linear(n.value, env),
             result = this.solver.fresh();
         if (!n.cases.length) this.error('empty-case', n.loc, 'Case requires at least one branch');
+        this.hintPatterns(n.cases.map((arm) => arm.pat));
         const roots = [...new Set([...env.values()].map((b) => b.root))];
         const kind = this.branchKind(n);
         // Said here, before the patterns that stand for `then` and `else` would say it.

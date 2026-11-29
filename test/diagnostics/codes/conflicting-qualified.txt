@@ -1,0 +1,7 @@
+type error [conflicting-qualified]: This pattern names B, but another arm of the match names A for the same value
+  --> codes/conflicting-qualified.lm:6:9
+    |
+  5 |         A.One -> 1
+    |         - A is named here
+  6 |         B.One -> 2
+    |         ^

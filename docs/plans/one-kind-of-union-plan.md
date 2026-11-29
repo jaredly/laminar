@@ -342,7 +342,7 @@ they keep today's rules, and the new rules apply only to `:=` types.
    `Option` starts to use when it migrates in phase 6.
    **Gate:** rewrite the examples on a branch. Count the qualified names needed and read the new
    error messages. If the result is not acceptable, revisit the bare rule before migrating
-   everything.
+   everything. [Passed](#gate-after-phase-3).
 4. **Wrappers over other types:** `.(x)` and `.{...}`, replaceable lenses, borrowed retyping,
    channels of jobs, owned lenses on a linear wrapper, and nominal record fields.
 5. **`...rest` on union-backed types,** with its layout conversion.
@@ -351,6 +351,19 @@ they keep today's rules, and the new rules apply only to `:=` types.
 7. **Remove declared unions:** the `type Name { A B }` grammar, `constructorTypes`, the global
    constructor table, `duplicate-constructor` and `constructor-declared-after-use`, and any IR
    paths left unused. Update the docs.
+
+### Gate after phase 3
+
+Run on copies of the examples with every declared union rewritten with `:=`.
+
+- Of the examples that declare types, only `unions.lm` needed qualified names: **3**, one pattern
+  and two constructions. Its signature-free functions over a tree are what needs them.
+- The other six (`snake`, `tic-tac-toe`, `guess-my-number` and the servers) needed **none**,
+  because their signatures already say what is expected.
+- The three likely mistakes (a function with no signature that matches only bare tags, a bare arm
+  ahead of a qualified one, and a structural variable passed where a nominal type is expected) each
+  give an error that names the qualified form.
+- Type names written in lowercase had to be capitalized: `direction.Up` would read as a field.
 
 ## Acceptance tests
 
