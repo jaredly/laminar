@@ -1,6 +1,6 @@
 import type { Bound } from './constraints.ts';
 import { freezeTree } from './elaborated.ts';
-import type { Decl, File, Linear, TestItem, TypeDecl } from './ast.ts';
+import { isTypeDecl, type Decl, type File, type Linear, type TestItem, type TypeDecl } from './ast.ts';
 import { linearToExpr, type Scope } from '../decompose.ts';
 import type { Expr } from '../expr.ts';
 import {
@@ -94,7 +94,7 @@ export class Checker {
     }
     private declaredLinear = (name: string): boolean => {
         const definition = this.types.get(name);
-        return definition?.kind === 'union' && !!definition.linear;
+        return !!definition && definition.kind !== 'alias' && !!definition.linear;
     };
 
     /** Variables whose values can be discarded along an exit path. */
@@ -215,7 +215,7 @@ export class Checker {
             throw new TypeDiagnostic(
                 'linear-alias',
                 node.loc,
-                'A linear type must be a union: an alias is transparent, so it cannot keep its own linearity',
+                'A linear type must be a type of its own, declared with `:=`: an alias is transparent, so it cannot keep its own linearity',
             );
         const inferencer = new Inferencer(
             this.environment,
@@ -462,7 +462,7 @@ function checkItems(
             declaration = item;
             continue;
         }
-        if (item.type === 'type-alias' || item.type === 'union') {
+        if (isTypeDecl(item)) {
             if (declaration)
                 throw new TypeDiagnostic(
                     'orphan-declaration',

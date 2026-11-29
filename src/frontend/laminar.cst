@@ -36,6 +36,10 @@ TypeDecl {
     [" " "type" "linear" ["" name:id ["(," ...args:id]] "=" ...alias:*Type] -> ({type: "type-alias", name, args, alias, linear: true, loc: node.loc})
     [" " "type" "linear" name:id ["{\n" ...items:TypeConstr]] -> ({type: "union", name, items, linear: true, loc: node.loc})
     [" " "type" "linear" ["" name:id ["(," ...args:id]] ["{\n" ...items:TypeConstr]] -> ({type: "union", name, args, items, linear: true, loc: node.loc})
+    [" " "type" name:id ":=" ...backing:*Type] -> ({type: "nominal", name, backing, loc: node.loc})
+    [" " "type" ["" name:id ["(," ...args:id]] ":=" ...backing:*Type] -> ({type: "nominal", name, args, backing, loc: node.loc})
+    [" " "type" "linear" name:id ":=" ...backing:*Type] -> ({type: "nominal", name, backing, linear: true, loc: node.loc})
+    [" " "type" "linear" ["" name:id ["(," ...args:id]] ":=" ...backing:*Type] -> ({type: "nominal", name, args, backing, linear: true, loc: node.loc})
 }
 
 TypeConstr {
@@ -66,6 +70,8 @@ Pat {
     ["" one:re"^[0-9]+$" "." two:re"^[0-9]+$"] -> ({type: "number", value: +(one.text + '.' + two.text), loc: node.loc})
     re"^[0-9]+$" -> ({type: "number", value: +(node as Id).text, int: (node as Id).text, loc: node.loc})
     name:re"^[A-Z]" -> ({type: "constructor", name: name.text, args: [], loc: node.loc})
+    ["" of:re"^[A-Z]" "." name:re"^[A-Z]"] -> ({type: "constructor", name: name.text, of: {type: "id", text: of.text, loc: of.loc} as Id, args: [], loc: node.loc})
+    ["" of:re"^[A-Z]" "." name:re"^[A-Z]" ["(," ...args:Pat]] -> ({type: "constructor", name: name.text, of: {type: "id", text: of.text, loc: of.loc} as Id, args, loc: node.loc})
     text:id -> ({type: "id", text: text.text, loc: node.loc})
     ["" "~" inner:Pat] -> ({type: "lens", inner, loc: node.loc})
     ["" name:id ["(," ...args:Pat]] -> ({type: "constructor", name: name.text, args, loc: node.loc})
@@ -197,6 +203,7 @@ Type {
     ["(," ...items:Type] -> items.length === 1 ? items[0] : ({type: "tuple", items, loc: node.loc} as Type)
     ["["] -> tunion([], node.loc)
     ["[," ...items:UnionPart] -> tunion(items, node.loc)
+    ["[\n" ...items:UnionPart] -> tunion(items, node.loc)
     ["[" one:UnionPart] -> tunion([one], node.loc)
     ["{," ...fields:TypeField] -> trecord(fields, node.loc)
     ["{" one:TypeField] -> trecord([one], node.loc)
@@ -223,6 +230,7 @@ Lens {
     ["" one:Lens] -> one
     [" " one:Lens] -> one
     ["" fn:re"^[A-Z]" ["(," ...args:Lens]] -> ({type: "constructor", name: fn.text, args, loc: fn.loc})
+    ["" of:re"^[A-Z]" "." fn:re"^[A-Z]" ["(," ...args:Lens]] -> ({type: "constructor", name: fn.text, of: {type: "id", text: of.text, loc: of.loc} as Id, args, loc: of.loc})
     ["" fn:Linear ["(," ...args:Term]] -> ({type: "apply", fn, args, loc: node.loc})
     ["" target:Lens ...ops:**LensOp] -> handleLensOps(target, ops, node.loc)
     ["(," ...items:Lens] -> items.length === 1 ? items[0] : ({type: "tuple", items, loc: node.loc})
@@ -246,9 +254,22 @@ LensOp {
     ["" name:id] -> ({type: "name", text: name.text, loc: node.loc})
 }
 
+// `Color.Red`: a capitalized name with a capitalized one after it names a case of a type.
+function isTypeName(target: { type: string; name?: string; of?: unknown; args?: unknown[] }, next: { type: string; text?: string } | undefined): boolean {
+    return target.type === "constructor" && !target.of && !target.args!.length && next?.type === "name" && /^[A-Z]/.test(next.text!)
+}
+
+function qualified(type: { name?: string; loc: number }, name: string): {type: "constructor"; name: string; of: Id; args: never[]; loc: number} {
+    return {type: "constructor", name, of: {type: "id", text: type.name!, loc: type.loc}, args: [], loc: type.loc}
+}
+
 function handleLensOps(target: Lens, ops: LensOp[], loc: number): Lens {
     for (let i = 0; i < ops.length; i++) {
         const op = ops[i]
+        if (op.type === "dot" && isTypeName(target as any, ops[i + 1] as any)) {
+            target = qualified(target as any, (ops[++i] as {text: string}).text)
+            continue
+        }
         if (op.type === "index") target = {type: "index", target, index: op.index, loc}
         else if (op.type === "dot" && ops[i + 1]?.type === "name") {
             target = {type: "field", target, name: (ops[++i] as {text: string}).text, loc}
@@ -360,6 +381,17 @@ function handleSuffixes(head: Linear, suffixes: LinearOps[]): Linear {
             case "dot": {
                 const name = suffixes[i + 1]
                 if (name?.type !== "name") break
+                if (isTypeName(head as any, name)) {
+                    head = {...qualified(head as any, name.text), ...endOf(name)}
+                    i++
+                    const next = suffixes[i + 1]
+                    if (next?.type === "apply") {
+                        if (next.args.some((a) => a.type === "lens")) fault("a constructor cannot take a lens; write `~` before the whole constructor", next)
+                        head = {...head, args: next.args as Linear[], ...endOf(next)}
+                        i++
+                    }
+                    continue
+                }
                 head = {type: "field", target: head, name: name.text, loc:head.loc, ...endOf(name)}
                 i++
                 continue

@@ -28,9 +28,9 @@ export function constructorTypes(): Map<string, Scheme> {
         b = s.fresh(),
         option = con('Option', b);
     return new Map([
-        ['nil', s.generalize(fn([], plain(list)), [])],
-        ['cons', s.generalize(fn([reads(a), reads(list)], plain(list)), [])],
-        ['Some', s.generalize(fn([reads(b)], plain(option)), [])],
-        ['None', s.generalize(fn([], plain(option)), [])],
+        ['List/nil', s.generalize(fn([], plain(list)), [])],
+        ['List/cons', s.generalize(fn([reads(a), reads(list)], plain(list)), [])],
+        ['Option/Some', s.generalize(fn([reads(b)], plain(option)), [])],
+        ['Option/None', s.generalize(fn([], plain(option)), [])],
     ]);
 }

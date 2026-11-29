@@ -1,3 +1,4 @@
+import { isTypeDecl } from '../src/frontend/ast.ts';
 import { expect, it } from 'bun:test';
 import { readLines } from '../parser-generator/lexer.ts';
 import { grammar } from '../src/frontend/laminar-parser.ts';
@@ -32,7 +33,7 @@ export function program(source: string) {
             declaration = item;
             continue;
         }
-        if (item.type === 'type-alias' || item.type === 'union') {
+        if (isTypeDecl(item)) {
             checker.addType(item);
             continue;
         }
@@ -199,8 +200,8 @@ it('verifies registered constructor schemas and executes their patterns', () => 
         a = solver.fresh(),
         option = con('Option', a);
     const constructors = constructorTypes();
-    constructors.set('Some', solver.generalize(fn([plain(a)], plain(option)), []));
-    constructors.set('None', solver.generalize(fn([], plain(option)), []));
+    constructors.set('Option/Some', solver.generalize(fn([plain(a)], plain(option)), []));
+    constructors.set('Option/None', solver.generalize(fn([], plain(option)), []));
     const source = 'match Some(2) {Some(x) -> x; None -> 0}';
     const items = readLines(source).nodes.map((node) => {
         const result = grammar.parse<FileItem>('FileItem', node);

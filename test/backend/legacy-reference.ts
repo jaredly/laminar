@@ -1,3 +1,4 @@
+import { isTypeDecl } from '../../src/frontend/ast.ts';
 import { readLines } from '../../parser-generator/lexer.ts';
 import { grammar } from '../../src/frontend/laminar-parser.ts';
 import type { Decl, FileItem } from '../../src/frontend/ast.ts';
@@ -39,7 +40,7 @@ export function legacyReference(source: string): unknown {
             declaration = item;
             continue;
         }
-        if (item.type === 'type-alias' || item.type === 'union') {
+        if (isTypeDecl(item)) {
             checker.addType(item);
             continue;
         }

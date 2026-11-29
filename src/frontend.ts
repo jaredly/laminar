@@ -14,7 +14,7 @@ import { syntaxDiagnostic } from './frontend/syntax-errors.ts';
 import { Failed, signatureOnly } from './frontend/recovery.ts';
 import { helpFor } from './frontend/help.ts';
 import { grammar } from './frontend/laminar-parser.ts';
-import type { Decl, Linear, RejectsItem, TopItem } from './frontend/ast.ts';
+import { isTypeDecl, type Decl, type Linear, type RejectsItem, type TopItem } from './frontend/ast.ts';
 import { Checker } from './frontend/check.ts';
 import { lowerTypedProgram } from './typed-ir/lower-typed.ts';
 import type { Elaboration } from './frontend/elaborated.ts';
@@ -234,7 +234,7 @@ function settleRejection(source: string, block: RejectsItem, checker: Checker): 
         try {
             if (
                 declaration &&
-                (item.type === 'decl' || item.type === 'type-alias' || item.type === 'union')
+                (item.type === 'decl' || isTypeDecl(item))
             )
                 throw orphaned(declaration);
             if (item.type === 'decl') {
@@ -287,7 +287,7 @@ function checkItem(
     item: Exclude<TopItem, { type: 'decl' | 'test' | 'rejects' }>,
     declaration: Decl | undefined,
 ): Elaboration | undefined {
-    if (item.type === 'type-alias' || item.type === 'union') {
+    if (isTypeDecl(item)) {
         checker.addType(item);
         return undefined;
     }
@@ -372,7 +372,7 @@ function analyze(source: string, options: { mode?: Mode }) {
             continue;
         }
         // A type leaves a signature waiting for its function.
-        const isType = item.type === 'type-alias' || item.type === 'union';
+        const isType = isTypeDecl(item);
         const signature = isType ? undefined : declaration;
         if (failed.usedBy(item, signature)) {
             abandon(item, signature);

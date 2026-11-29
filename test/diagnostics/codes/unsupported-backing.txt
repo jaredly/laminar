@@ -1,0 +1,5 @@
+type error [unsupported-backing]: The type Id wraps must be a union with at least one case, as in `type Id := [A, B]`
+  --> codes/unsupported-backing.lm:1:12
+    |
+  1 | type Id := Int
+    |            ^^^

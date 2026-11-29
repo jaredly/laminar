@@ -14,7 +14,8 @@ export type Pat = (
     | { type: 'number'; value: number; int?: string; loc: Loc }
     | { type: 'drop'; loc: Loc }
     | { type: 'tuple'; items: Pat[]; loc: Loc }
-    | { type: 'constructor'; name: string; args: Pat[]; loc: Loc }
+    /** `of` names the type of a qualified constructor, as in `Color.Red`. */
+    | { type: 'constructor'; name: string; of?: Id; args: Pat[]; loc: Loc }
     /**
      * A record with at least these fields; field order is never significant. `rest` binds the
      * others; without it an owned pattern drops them. `exact` is set by `normalizeBorrowed`,
@@ -82,8 +83,12 @@ export type Needs = NeedsItem[];
 
 export type TypeDecl =
     | { type: 'type-alias'; name: Id; alias: Type; loc: Loc; args?: Id[]; linear?: boolean }
+    /** `type Name := Backing`: a new type that wraps its backing type. */
+    | { type: 'nominal'; name: Id; backing: Type; loc: Loc; args?: Id[]; linear?: boolean }
     | { type: 'union'; name: Id; args?: Id[]; items: TypeConstr[]; loc: Loc; linear?: boolean };
 export type TypeConstr = { name: Id; loc: Loc; args?: Type[] };
+export const isTypeDecl = <T extends { type: string }>(item: T): item is T & TypeDecl =>
+    item.type === 'type-alias' || item.type === 'nominal' || item.type === 'union';
 
 export type File = TopItem[];
 /** An item of a program. */
@@ -135,7 +140,7 @@ export type Lens =
      * A constructor of lenses. Not a lens to a stored value: over a multi-constructor
      * type it is not replaceable as a whole (see docs/done/scattered-constructor-lenses.md).
      */
-    | { type: 'constructor'; name: string; args: Lens[]; loc: Loc }
+    | { type: 'constructor'; name: string; of?: Id; args: Lens[]; loc: Loc }
     | { type: 'case'; value: Term; cases: { pat: Pat; body: Lens; mut?: boolean }[]; loc: Loc };
 
 export type Term = Linear | { type: 'lens'; lens: Lens };
@@ -238,7 +243,14 @@ export type Linear =
      * `rebuilds` is set by `normalizeBorrowed`, which puts a borrowed match's value back
      * together: the pattern whose constructor this one restores.
      */
-    | { type: 'constructor'; name: string; args: Linear[]; rebuilds?: Pat; loc: Loc }
+    | {
+          type: 'constructor';
+          name: string;
+          of?: Id;
+          args: Linear[];
+          rebuilds?: Pat;
+          loc: Loc;
+      }
     | { type: 'case'; value: Term; cases: { pat: Pat; body: Linear; mut?: boolean }[]; loc: Loc }
     /** `throw e`: leaves with the structural union `e`, caught by a `try` or by a caller. */
     | { type: 'throw'; value: Linear; loc: Loc }

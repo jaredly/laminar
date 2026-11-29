@@ -1,7 +1,7 @@
 // What one top-level item that failed means for the items after it, so that each mistake is
 // reported once.
 import type { Node } from '../../parser-generator/lexer.ts';
-import type { Decl, Linear, TopItem } from './ast.ts';
+import { isTypeDecl, type Decl, type Linear, type TopItem } from './ast.ts';
 import { captureUses } from './captures.ts';
 
 /** The names that could not be defined, whose uses say nothing more about the source. */
@@ -14,7 +14,7 @@ export class Failed {
     /** Whether `item`, with its signature, uses anything that could not be defined. */
     usedBy(item: TopItem, declaration?: Decl): boolean {
         if (this.types.size && (this.mentions(item) || this.mentions(declaration))) return true;
-        if (!this.values.size || item.type === 'type-alias' || item.type === 'union') return false;
+        if (!this.values.size || isTypeDecl(item)) return false;
         if (item.type === 'decl' || item.type === 'rejects') return false;
         const body: Linear = item.type === 'test' ? item.body : item;
         const { values, lenses } = captureUses(body, new Set());
@@ -30,6 +30,8 @@ export class Failed {
     private mentions(tree: unknown): boolean {
         if (!tree || typeof tree !== 'object') return false;
         const node = tree as { type?: unknown; name?: unknown; text?: unknown };
+        const qualifier = (node as { of?: { text?: string } }).of?.text;
+        if (node.type === 'constructor' && qualifier && this.types.has(qualifier)) return true;
         const written =
             node.type === 'constructor'
                 ? node.name
@@ -46,7 +48,7 @@ export class Failed {
     add(item: TopItem): void {
         if (item.type === 'fn' && item.name) this.values.add(item.name);
         if (item.type === 'decl') this.values.add(item.name.text);
-        if (item.type === 'type-alias' || item.type === 'union') this.types.add(item.name.text);
+        if (isTypeDecl(item)) this.types.add(item.name.text);
         if (item.type === 'union')
             for (const constructor of item.items) this.types.add(constructor.name.text);
     }

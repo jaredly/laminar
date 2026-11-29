@@ -1,3 +1,4 @@
+import { isTypeDecl } from '../src/frontend/ast.ts';
 import { expect, it } from 'bun:test';
 import { readLines } from '../parser-generator/lexer.ts';
 import { grammar } from '../src/frontend/laminar-parser.ts';
@@ -30,7 +31,7 @@ function elaborate(source: string, unit = 'test'): { checker: Checker; results: 
             declaration = item;
             continue;
         }
-        if (item.type === 'type-alias' || item.type === 'union') {
+        if (isTypeDecl(item)) {
             checker.addType(item);
             continue;
         }
@@ -250,7 +251,7 @@ for (const sample of backendCorpus.filter((s) => (s as { legacy?: boolean }).leg
                 declaration = ast;
                 continue;
             }
-            if (ast.type === 'type-alias' || ast.type === 'union') {
+            if (isTypeDecl(ast)) {
                 checker.addType(ast);
                 continue;
             }

@@ -1,3 +1,4 @@
+import { isTypeDecl } from '../src/frontend/ast.ts';
 import { describe, expect, it } from 'bun:test';
 import { readLines } from '../parser-generator/lexer.ts';
 import { grammar } from '../src/frontend/laminar-parser.ts';
@@ -17,7 +18,7 @@ const code = (source: string, mode: Mode = 'dual') => {
             if (parsed.type === 'failure') return 'syntax';
             const item = parsed.value;
             if (item.type === 'decl') declaration = item;
-            else if (item.type === 'union' || item.type === 'type-alias') checker.addType(item);
+            else if (isTypeDecl(item)) checker.addType(item);
             else {
                 const checked = checker.check(item, declaration);
                 declaration = undefined;
@@ -48,7 +49,7 @@ const schemes = (source: string, mode: Mode) => {
         if (parsed.type === 'failure') throw new Error(`Parse failed: ${source}`);
         const item = parsed.value;
         if (item.type === 'decl') declaration = item;
-        else if (item.type === 'union' || item.type === 'type-alias') checker.addType(item);
+        else if (isTypeDecl(item)) checker.addType(item);
         else {
             const checked = checker.check(item, declaration);
             declaration = undefined;

@@ -1,3 +1,4 @@
+import { isTypeDecl } from '../src/frontend/ast.ts';
 import { describe, expect, it } from 'bun:test';
 import { syntaxDiagnostic } from '../src/frontend/syntax-errors.ts';
 import { readLines } from '../parser-generator/lexer.ts';
@@ -19,7 +20,7 @@ const checkAll = (source: string, checker = new Checker()) => {
         declaration: Decl | undefined;
     for (const item of parseFile(source)) {
         if (item.type === 'decl') declaration = item;
-        else if (item.type === 'type-alias' || item.type === 'union') checker.addType(item);
+        else if (isTypeDecl(item)) checker.addType(item);
         else {
             const checked = checker.check(item, declaration);
             declaration = undefined;

@@ -1,3 +1,4 @@
+import { isTypeDecl } from '../src/frontend/ast.ts';
 import { describe, expect, it } from 'bun:test';
 import { spawnSync } from 'node:child_process';
 import { rmSync } from 'node:fs';
@@ -26,7 +27,7 @@ const scheme = (source: string, mode: Mode = 'pure') => {
         last = '';
     for (const item of items(source)) {
         if (item.type === 'decl') declaration = item;
-        else if (item.type === 'union' || item.type === 'type-alias') checker.addType(item);
+        else if (isTypeDecl(item)) checker.addType(item);
         else {
             const checked = checker.check(item, declaration);
             declaration = undefined;

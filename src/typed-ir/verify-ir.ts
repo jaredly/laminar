@@ -214,7 +214,6 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
     };
     /** Whether `i` is the constructor `name`: a declared one, or one of an erased union. */
     const constructs = (i: Instance, name: string): boolean => {
-        if (i.definition === `constructor/${name}`) return true;
         const result = i.type.tag === 'fn' && i.type.result.tag === 'plain' && i.type.result.value;
         return (
             !!result &&

@@ -332,6 +332,90 @@ grammar.add('TypeDecl', [
             loc: node.loc,
         }),
     ),
+    // TypeDecl:9
+    option(
+        list(' ', lit('type'), b('name', 'id'), lit(':='), rest('backing', 'Type', false)),
+        ({ name, backing, node }: { name: Id; backing: Type; node: Node }): TypeDecl => ({
+            type: 'nominal',
+            name,
+            backing,
+            loc: node.loc,
+        }),
+    ),
+    // TypeDecl:10
+    option(
+        list(
+            ' ',
+            lit('type'),
+            list('', b('name', 'id'), wrapper('(', list(',', many('args', 'id')))),
+            lit(':='),
+            rest('backing', 'Type', false),
+        ),
+        ({
+            name,
+            args,
+            backing,
+            node,
+        }: {
+            name: Id;
+            args: Id[];
+            backing: Type;
+            node: Node;
+        }): TypeDecl => ({
+            type: 'nominal',
+            name,
+            args,
+            backing,
+            loc: node.loc,
+        }),
+    ),
+    // TypeDecl:11
+    option(
+        list(
+            ' ',
+            lit('type'),
+            lit('linear'),
+            b('name', 'id'),
+            lit(':='),
+            rest('backing', 'Type', false),
+        ),
+        ({ name, backing, node }: { name: Id; backing: Type; node: Node }): TypeDecl => ({
+            type: 'nominal',
+            name,
+            backing,
+            linear: true,
+            loc: node.loc,
+        }),
+    ),
+    // TypeDecl:12
+    option(
+        list(
+            ' ',
+            lit('type'),
+            lit('linear'),
+            list('', b('name', 'id'), wrapper('(', list(',', many('args', 'id')))),
+            lit(':='),
+            rest('backing', 'Type', false),
+        ),
+        ({
+            name,
+            args,
+            backing,
+            node,
+        }: {
+            name: Id;
+            args: Id[];
+            backing: Type;
+            node: Node;
+        }): TypeDecl => ({
+            type: 'nominal',
+            name,
+            args,
+            backing,
+            linear: true,
+            loc: node.loc,
+        }),
+    ),
 ]);
 
 grammar.add('TypeConstr', [
@@ -416,12 +500,40 @@ grammar.add('Pat', [
         loc: node.loc,
     })),
     // Pat:7
+    option(
+        list('', b('of', /^[A-Z]/), lit('.'), b('name', /^[A-Z]/)),
+        ({ of, name, node }: { of: Id; name: Id; node: Node }): Pat => ({
+            type: 'constructor',
+            name: name.text,
+            of: { type: 'id', text: of.text, loc: of.loc } as Id,
+            args: [],
+            loc: node.loc,
+        }),
+    ),
+    // Pat:8
+    option(
+        list(
+            '',
+            b('of', /^[A-Z]/),
+            lit('.'),
+            b('name', /^[A-Z]/),
+            wrapper('(', list(',', many('args', 'Pat'))),
+        ),
+        ({ of, name, args, node }: { of: Id; name: Id; args: Pat[]; node: Node }): Pat => ({
+            type: 'constructor',
+            name: name.text,
+            of: { type: 'id', text: of.text, loc: of.loc } as Id,
+            args,
+            loc: node.loc,
+        }),
+    ),
+    // Pat:9
     option(b('text', 'id'), ({ text, node }: { text: Id; node: Node }): Pat => ({
         type: 'id',
         text: text.text,
         loc: node.loc,
     })),
-    // Pat:8
+    // Pat:10
     option(
         list('', lit('~'), b('inner', 'Pat')),
         ({ inner, node }: { inner: Pat; node: Node }): Pat => ({
@@ -430,7 +542,7 @@ grammar.add('Pat', [
             loc: node.loc,
         }),
     ),
-    // Pat:9
+    // Pat:11
     option(
         list('', b('name', 'id'), wrapper('(', list(',', many('args', 'Pat')))),
         ({ name, args, node }: { name: Id; args: Pat[]; node: Node }): Pat => ({
@@ -440,36 +552,36 @@ grammar.add('Pat', [
             loc: node.loc,
         }),
     ),
-    // Pat:10
+    // Pat:12
     option(
         wrapper('{', list(',', many('fields', 'PatField'))),
         ({ fields, node }: { fields: PatField[]; node: Node }): Pat => precord(fields, node.loc),
     ),
-    // Pat:11
+    // Pat:13
     option(
         wrapper('{', b('one', 'PatField')),
         ({ one, node }: { one: PatField; node: Node }): Pat => precord([one], node.loc),
     ),
-    // Pat:12
+    // Pat:14
     option(
         wrapper('(', list(',', many('items', 'Pat'))),
         ({ items, node }: { items: Pat[]; node: Node }): Pat =>
             items.length === 1 ? items[0] : { type: 'tuple', items, loc: node.loc },
     ),
-    // Pat:13
+    // Pat:15
     option(wrapper('(', null), ({ node }: { node: Node }): Pat => ({
         type: 'tuple',
         items: [],
         loc: node.loc,
     })),
-    // Pat:14
+    // Pat:16
     option(wrapper('[', null), ({ node }: { node: Node }): Pat => ({
         type: 'constructor',
         name: 'nil',
         args: [],
         loc: node.loc,
     })),
-    // Pat:15
+    // Pat:17
     option(
         wrapper('[', list(',', many('items', 'Pat'))),
         ({ items, node }: { items: Pat[]; node: Node }): Pat =>
@@ -486,7 +598,7 @@ grammar.add('Pat', [
                 node.loc,
             ),
     ),
-    // Pat:16
+    // Pat:18
     option(
         wrapper(
             '[',
@@ -495,19 +607,19 @@ grammar.add('Pat', [
         ({ items, tail, node }: { items: Pat[]; tail: Pat; node: Node }): Pat =>
             pcons([...items, tail], node.loc),
     ),
-    // Pat:17
+    // Pat:19
     option(list('"', b('text', 'id')), ({ text, node }: { text: Id; node: Node }): Pat => ({
         type: 'string',
         text: text.text,
         loc: node.loc,
     })),
-    // Pat:18
+    // Pat:20
     option(list('"'), ({ node }: { node: Node }): Pat => ({
         type: 'string',
         text: '',
         loc: node.loc,
     })),
-    // Pat:19
+    // Pat:21
     option(list('', b('one', 'Pat')), ({ one, node }: { one: Pat; node: Node }): Pat => one),
 ]);
 
@@ -922,41 +1034,46 @@ grammar.add('Type', [
     ),
     // Type:10
     option(
+        wrapper('[', list('\n', many('items', 'UnionPart'))),
+        ({ items, node }: { items: UnionPart[]; node: Node }): Type => tunion(items, node.loc),
+    ),
+    // Type:11
+    option(
         wrapper('[', b('one', 'UnionPart')),
         ({ one, node }: { one: UnionPart; node: Node }): Type => tunion([one], node.loc),
     ),
-    // Type:11
+    // Type:12
     option(
         wrapper('{', list(',', many('fields', 'TypeField'))),
         ({ fields, node }: { fields: TypeField[]; node: Node }): Type => trecord(fields, node.loc),
     ),
-    // Type:12
+    // Type:13
     option(
         wrapper('{', b('one', 'TypeField')),
         ({ one, node }: { one: TypeField; node: Node }): Type => trecord([one], node.loc),
     ),
-    // Type:13
+    // Type:14
     option(wrapper('(', null), ({ node }: { node: Node }): Type => ({
         type: 'tuple',
         items: [],
         loc: node.loc,
     })),
-    // Type:14
+    // Type:15
     option(
         list(' ', lit('mut'), rest('value', 'Type', false)),
         ({ value, node }: { value: Type; node: Node }): Type => mutType(value, node.loc),
     ),
-    // Type:15
+    // Type:16
     option(
         list(' ', lit('once'), rest('value', 'Type', false)),
         ({ value, node }: { value: Type; node: Node }): Type => kinded(value, 'once'),
     ),
-    // Type:16
+    // Type:17
     option(
         list(' ', lit('linear'), rest('value', 'Type', false)),
         ({ value, node }: { value: Type; node: Node }): Type => kinded(value, 'linear'),
     ),
-    // Type:17
+    // Type:18
     option(
         list(
             ' ',
@@ -971,7 +1088,7 @@ grammar.add('Type', [
             loc: node.loc,
         }),
     ),
-    // Type:18
+    // Type:19
     option(
         list(
             ' ',
@@ -991,7 +1108,7 @@ grammar.add('Type', [
             node: Node;
         }): Type => ({ type: 'fn', args, needs, body, loc: node.loc }),
     ),
-    // Type:19
+    // Type:20
     option(list(' ', b('one', 'Type')), ({ one, node }: { one: Type; node: Node }): Type => one),
 ]);
 
@@ -1045,6 +1162,23 @@ grammar.add('Lens', [
     ),
     // Lens:6
     option(
+        list(
+            '',
+            b('of', /^[A-Z]/),
+            lit('.'),
+            b('fn', /^[A-Z]/),
+            wrapper('(', list(',', many('args', 'Lens'))),
+        ),
+        ({ of, fn, args, node }: { of: Id; fn: Id; args: Lens[]; node: Node }): Lens => ({
+            type: 'constructor',
+            name: fn.text,
+            of: { type: 'id', text: of.text, loc: of.loc } as Id,
+            args,
+            loc: of.loc,
+        }),
+    ),
+    // Lens:7
+    option(
         list('', b('fn', 'Linear'), wrapper('(', list(',', many('args', 'Term')))),
         ({ fn, args, node }: { fn: Linear; args: Term[]; node: Node }): Lens => ({
             type: 'apply',
@@ -1053,33 +1187,33 @@ grammar.add('Lens', [
             loc: node.loc,
         }),
     ),
-    // Lens:7
+    // Lens:8
     option(
         list('', b('target', 'Lens'), rest('ops', 'LensOp', true)),
         ({ target, ops, node }: { target: Lens; ops: LensOp[]; node: Node }): Lens =>
             handleLensOps(target, ops, node.loc),
     ),
-    // Lens:8
+    // Lens:9
     option(
         wrapper('(', list(',', many('items', 'Lens'))),
         ({ items, node }: { items: Lens[]; node: Node }): Lens =>
             items.length === 1 ? items[0] : { type: 'tuple', items, loc: node.loc },
     ),
-    // Lens:9
-    option(wrapper('(', null), ({ node }: { node: Node }): Lens => ({
-        type: 'tuple',
-        items: [],
-        loc: node.loc,
-    })),
     // Lens:10
-    option(wrapper('{', b('one', 'Lens')), ({ one, node }: { one: Lens; node: Node }): Lens => one),
-    // Lens:11
     option(wrapper('(', null), ({ node }: { node: Node }): Lens => ({
         type: 'tuple',
         items: [],
         loc: node.loc,
     })),
+    // Lens:11
+    option(wrapper('{', b('one', 'Lens')), ({ one, node }: { one: Lens; node: Node }): Lens => one),
     // Lens:12
+    option(wrapper('(', null), ({ node }: { node: Node }): Lens => ({
+        type: 'tuple',
+        items: [],
+        loc: node.loc,
+    })),
+    // Lens:13
     option(
         wrapper(
             '{',
@@ -1097,7 +1231,7 @@ grammar.add('Lens', [
             loc: node.loc,
         }),
     ),
-    // Lens:13
+    // Lens:14
     option(
         wrapper(
             '{',
@@ -1123,7 +1257,7 @@ grammar.add('Lens', [
             loc: node.loc,
         }),
     ),
-    // Lens:14
+    // Lens:15
     option(
         wrapper(
             '{',
@@ -1145,14 +1279,14 @@ grammar.add('Lens', [
             node: Node;
         }): Lens => ({ type: 'aslens', pat, value, body, loc: node.loc }),
     ),
-    // Lens:15
+    // Lens:16
     option(
         wrapper('{', list('\n', b('one', 'Lens'))),
         ({ one, node }: { one: Lens; node: Node }): Lens => one,
     ),
-    // Lens:16
-    option(list('\n', b('one', 'Lens')), ({ one, node }: { one: Lens; node: Node }): Lens => one),
     // Lens:17
+    option(list('\n', b('one', 'Lens')), ({ one, node }: { one: Lens; node: Node }): Lens => one),
+    // Lens:18
     option(
         wrapper('{', list('\n', b('value', 'Term'), rest('body', 'Lens', false))),
         ({ value, body, node }: { value: Term; body: Lens; node: Node }): Lens => ({
@@ -1163,7 +1297,7 @@ grammar.add('Lens', [
             loc: node.loc,
         }),
     ),
-    // Lens:18
+    // Lens:19
     option(
         list(
             ' ',
@@ -1178,7 +1312,7 @@ grammar.add('Lens', [
             loc: node.loc,
         }),
     ),
-    // Lens:19
+    // Lens:20
     option(
         list(
             ' ',
@@ -1218,9 +1352,58 @@ grammar.add('LensOp', [
     })),
 ]);
 
+function isTypeName(
+    target: {
+        type: string;
+        name?: string;
+        of?: unknown;
+        args?: unknown[];
+    },
+    next:
+        | {
+              type: string;
+              text?: string;
+          }
+        | undefined,
+): boolean {
+    return (
+        target.type === 'constructor' &&
+        !target.of &&
+        !target.args!.length &&
+        next?.type === 'name' &&
+        /^[A-Z]/.test(next.text!)
+    );
+}
+
+function qualified(
+    type: {
+        name?: string;
+        loc: number;
+    },
+    name: string,
+): {
+    type: 'constructor';
+    name: string;
+    of: Id;
+    args: never[];
+    loc: number;
+} {
+    return {
+        type: 'constructor',
+        name,
+        of: { type: 'id', text: type.name!, loc: type.loc },
+        args: [],
+        loc: type.loc,
+    };
+}
+
 function handleLensOps(target: Lens, ops: LensOp[], loc: number): Lens {
     for (let i = 0; i < ops.length; i++) {
         const op = ops[i];
+        if (op.type === 'dot' && isTypeName(target as any, ops[i + 1] as any)) {
+            target = qualified(target as any, (ops[++i] as { text: string }).text);
+            continue;
+        }
         if (op.type === 'index') target = { type: 'index', target, index: op.index, loc };
         else if (op.type === 'dot' && ops[i + 1]?.type === 'name') {
             target = {
@@ -1934,6 +2117,28 @@ function handleSuffixes(head: Linear, suffixes: LinearOps[]): Linear {
             case 'dot': {
                 const name = suffixes[i + 1];
                 if (name?.type !== 'name') break;
+                if (isTypeName(head as any, name)) {
+                    head = {
+                        ...qualified(head as any, name.text),
+                        ...endOf(name),
+                    };
+                    i++;
+                    const next = suffixes[i + 1];
+                    if (next?.type === 'apply') {
+                        if (next.args.some((a) => a.type === 'lens'))
+                            fault(
+                                'a constructor cannot take a lens; write `~` before the whole constructor',
+                                next,
+                            );
+                        head = {
+                            ...head,
+                            args: next.args as Linear[],
+                            ...endOf(next),
+                        };
+                        i++;
+                    }
+                    continue;
+                }
                 head = {
                     type: 'field',
                     target: head,

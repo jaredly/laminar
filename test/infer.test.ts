@@ -1,3 +1,4 @@
+import { isTypeDecl } from '../src/frontend/ast.ts';
 import { describe, expect, it } from 'bun:test';
 import { readLines } from '../parser-generator/lexer.ts';
 import { grammar } from '../src/frontend/laminar-parser.ts';
@@ -26,7 +27,7 @@ function parse(source: string): FileItem[] {
 function expression(source: string): Linear {
     const [n] = parse(source);
     if (n.type === 'decl') throw new Error('Expected expression');
-    if (n.type === 'type-alias' || n.type === 'union') {
+    if (isTypeDecl(n)) {
         throw new Error('not supported yet');
     }
     return n;

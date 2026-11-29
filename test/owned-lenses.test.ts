@@ -1,3 +1,4 @@
+import { isTypeDecl } from '../src/frontend/ast.ts';
 import { expect, it } from 'bun:test';
 import { readLines } from '../parser-generator/lexer.ts';
 import { grammar } from '../src/frontend/laminar-parser.ts';
@@ -20,7 +21,7 @@ const code = (source: string) => {
             if (parsed.type === 'failure') return 'syntax';
             const item = parsed.value;
             if (item.type === 'decl') declaration = item;
-            else if (item.type === 'type-alias' || item.type === 'union') checker.addType(item);
+            else if (isTypeDecl(item)) checker.addType(item);
             else {
                 const checked = checker.check(item, declaration);
                 if (item.type === 'fn' && item.name) checker.publish(checked);

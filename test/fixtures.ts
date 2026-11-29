@@ -1,3 +1,4 @@
+import { isTypeDecl } from '../src/frontend/ast.ts';
 import { Checker } from '../src/frontend/check.ts';
 import { Solver, TypeDiagnostic } from '../src/frontend/types.ts';
 import { closeSync, existsSync, openSync, readFileSync, readSync, writeFileSync } from 'fs';
@@ -151,7 +152,7 @@ export const runSnapshot = (
             decl = null;
             continue;
         }
-        if (node.type === 'type-alias' || node.type === 'union') {
+        if (isTypeDecl(node)) {
             // Types are file-global; the untyped evaluator needs nothing from them.
             checker?.addType(node);
             continue;
