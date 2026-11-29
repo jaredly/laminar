@@ -1745,8 +1745,14 @@ grammar.add('IfPart', [
     option(list('', b('one', 'Linear')), ({ one, node }: { one: Linear; node: Node }): IfPart => ({
         kind: 'value',
         value: one,
+        braced: isBraced(node),
     })),
 ]);
+
+function isBraced(node: any): boolean {
+    if (node.type === 'list') return node.children.length === 1 && isBraced(node.children[0]);
+    return node.type === 'wrapper' && node.kind === '{';
+}
 
 grammar.add('LinearOps', [
     // LinearOps:1

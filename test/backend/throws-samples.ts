@@ -700,4 +700,30 @@ fn nested() {
 (big(), small(), nested(), run(Job(fn () { 4 })), run(Done(5)))
 `),
     },
+    {
+        name: 'a throw from an `if` without `else`',
+        source: dual(`type HttpError = [
+    NotFound(Number),
+    Unauthorized(String)
+]
+
+someFn :: (Number) ={HttpError}> Number
+fn someFn(input) {
+    if input < 12 {
+        throw NotFound(23)
+    }
+    15
+}
+
+fn run(n) {
+    try {
+        someFn(n)
+    } catch {
+        NotFound(value) -> 10
+        Unauthorized(value) -> 14
+    }
+}
+(run(5), run(20))
+`),
+    },
 ];

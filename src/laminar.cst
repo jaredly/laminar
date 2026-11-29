@@ -292,7 +292,8 @@ Linear {
     // `not` may start an infix expression or follow `&&`/`||`; it negates up to the next of those.
     [" " "not" ...parts:**IfPart] -> infixOf([{kind: "not"}, ...parts], node.loc)
     [" " left:Linear ...parts:**IfPart] -> infixOf([{kind: "value", value: left}, ...parts], node.loc)
-    // `if c then a else b` is a match on the Bool; each part may be an infix expression.
+    // `if c then a else b` is a match on the Bool; each part may be an infix expression. Without
+    // `then`, the branches are braced blocks and `else` may be left out.
     [" " "if" ...parts:**IfPart] -> ifExpr(parts, node.loc)
     [" " one:Linear] -> one
     ["\n" one:Linear] -> one
@@ -316,7 +317,13 @@ IfPart {
     ["" "then"] -> ({kind: "then"})
     ["" "else"] -> ({kind: "else"})
     ["" op:op] -> ({kind: "op", op})
-    ["" one:Linear] -> ({kind: "value", value: one})
+    ["" one:Linear] -> ({kind: "value", value: one, braced: isBraced(node)})
+}
+
+// A token on its own arrives as a list holding just it.
+function isBraced(node: any): boolean {
+    if (node.type === "list") return node.children.length === 1 && isBraced(node.children[0])
+    return node.type === "wrapper" && node.kind === "{"
 }
 
 LinearOps {

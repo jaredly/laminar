@@ -442,5 +442,6 @@ export type SoleRecordItem = RecordItem;
 export type IfPart =
     | { kind: 'then' | 'else' | 'not' | 'if' | 'throw' }
     | { kind: 'op'; op: Op }
-    | { kind: 'value'; value: Linear };
+    /** `braced` is written as a `{...}`, which an `if` without `then` takes as a block. */
+    | { kind: 'value'; value: Linear; braced?: boolean };
 

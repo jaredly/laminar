@@ -517,7 +517,8 @@ My recommendation comes first in each.
   is unchanged: it can still list an error nothing throws. Where a body required a callback to throw
   nothing, `throws-mismatch` at a call of that definition repeats why. A local function value does
   not carry the reason.
-- **Else-less `if`** (decision 8) was not part of this work.
+- **Else-less `if`** (decision 8) was added afterwards: `if c { ... }`, with an optional `else`
+  on the line of the `}`. The `then` form still needs its `else`.
 - **Cost.** Measured on one program on arm64: a binary tree of about 300 million small calls, in
   which every call may throw and none does, against the same program without the throw. Best of
   five runs, optimized builds:

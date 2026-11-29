@@ -347,3 +347,13 @@ x
   ],
 }
 `;
+
+exports[`throwing programs in the reference evaluator a throw from an \`if\` without \`else\` 1`] = `
+{
+  "output": "",
+  "value": [
+    10,
+    15,
+  ],
+}
+`;

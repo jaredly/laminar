@@ -136,18 +136,46 @@ export const infixOf = (parts: IfPart[], loc: Linear['loc']): Linear => {
 };
 
 /**
- * `if` followed by `cond then yes else no`, each an expression. The `else` may start another
- * `if`, so `if a then b else if c then d else e` chains; a nested `if` anywhere else needs braces.
+ * `if` followed by `cond then yes else no`, each an expression, or by `cond { yes }` with an
+ * optional `else { no }`, where a missing `else` is `()`. Either kind of `else` may start
+ * another `if`, so they chain; a nested `if` anywhere else needs braces.
  */
 export const ifExpr = (parts: IfPart[], loc: Linear['loc']): Linear => {
     const then = parts.findIndex((p) => p.kind === 'then');
     const otherwise = parts.findIndex((p) => p.kind === 'else');
-    if (then === -1 || otherwise < then) throw new Error('`if` needs `then` and then `else`');
-    const no = parts.slice(otherwise + 1);
+    const no = otherwise === -1 ? undefined : parts.slice(otherwise + 1);
+    const rest = (last: (parts: IfPart[]) => Linear) =>
+        no![0]?.kind === 'if' ? ifExpr(no!.slice(1), loc) : last(no!);
+    // A `then` further on belongs to an `else if`.
+    if (then !== -1 && (otherwise === -1 || then < otherwise)) {
+        if (!no) throw new Error('`if` with `then` needs `else`');
+        return branch(
+            infixOf(parts.slice(0, then), loc),
+            infixOf(parts.slice(then + 1, otherwise), loc),
+            rest((parts) => infixOf(parts, loc)),
+            loc,
+        );
+    }
+    const before = otherwise === -1 ? parts : parts.slice(0, otherwise);
+    const body = before.at(-1);
+    if (before.length < 2 || !body || !isBlock(body))
+        throw new Error('`if` needs `then`, or a `{...}` block after its condition');
     return branch(
-        infixOf(parts.slice(0, then), loc),
-        infixOf(parts.slice(then + 1, otherwise), loc),
-        no[0]?.kind === 'if' ? ifExpr(no.slice(1), loc) : infixOf(no, loc),
+        infixOf(before.slice(0, -1), loc),
+        blockValue(body, loc),
+        !no
+            ? unit(loc)
+            : rest((parts) => {
+                  if (parts.length !== 1 || !isBlock(parts[0]!))
+                      throw new Error('`else` here needs a `{...}` block or another `if`');
+                  return blockValue(parts[0], loc);
+              }),
         loc,
     );
 };
+type Block = IfPart & { kind: 'value' };
+const isBlock = (part: IfPart): part is Block => part.kind === 'value' && !!part.braced;
+const unit = (loc: Linear['loc']): Linear => ({ type: 'tuple', items: [], loc });
+/** `{}` is the empty record as a value, and does nothing as a block. */
+const blockValue = ({ value }: Block, loc: Linear['loc']): Linear =>
+    value.type === 'record' && !value.fields.length ? unit(loc) : value;

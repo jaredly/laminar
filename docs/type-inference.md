@@ -236,6 +236,12 @@ fn main() {
 
 See [the plan](done/dependency-injection-plan.md), including its list of current limits.
 
+## `if`
+
+`if` has two forms. `if c then a else b` takes expressions and needs the `else`. `if c { ... }`
+takes blocks: its `else` is optional and defaults to `()`, so without one the block must be `()`
+or never return. An `else` goes on the line of the `}` before it, and takes a block or another `if`.
+
 ## Errors
 
 A function type says what a call can throw. `throw e` throws a structural union, and
@@ -246,7 +252,9 @@ type HttpError = [NotFound(Number), Unauthorized(String)]
 
 someFn :: (Number) ={HttpError}> Number
 fn someFn(input) {
-    if input < 12 then throw NotFound(23) else ()
+    if input < 12 {
+        throw NotFound(23)
+    }
     15
 }
 
