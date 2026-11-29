@@ -1,0 +1,5 @@
+type Shape {
+    Square(Int)
+}
+
+Square("big")

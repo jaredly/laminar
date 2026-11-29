@@ -1,0 +1,6 @@
+fn f() {
+    let p = {age: 1}
+    {...p, age = "old"}
+}
+
+f()

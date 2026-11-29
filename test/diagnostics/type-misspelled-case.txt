@@ -1,5 +1,5 @@
-type error [type-mismatch]: Cannot unify [Circle(a), Square(a)] with [Sqare(a), ...b]: [Circle(a), Square(a)] has no case Sqare. Did you mean Square rather than Sqare?
-  --> type-misspelled-case.lm:8:1
+type error [type-mismatch]: argument 1 of `area` must be `[Circle(a), Square(a)]`, but it is `[Sqare(Int), ...b]`: `[Circle(a), Square(a)]` has no case Sqare. Did you mean Square rather than Sqare?
+  --> type-misspelled-case.lm:8:6
     |
   8 | area(Sqare(1))
-    | ^^^^^^^^^^^^^^
+    |      ^^^^^^^^ `[Sqare(Int), ...b]`

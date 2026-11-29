@@ -9,6 +9,7 @@ import {
     type Step,
 } from './elaborated.ts';
 import { captureUses } from './captures.ts';
+import { explainMismatch, type Reason, type Spot } from './mismatch.ts';
 import { isLinear } from './linear.ts';
 import {
     free,
@@ -28,6 +29,7 @@ import {
     Solver,
     TypeDiagnostic,
     endingAt,
+    type Mismatch,
     NOWHERE,
     con,
     tuple,
@@ -202,19 +204,28 @@ const writesFunction = (type: unknown): boolean =>
     typeof type === 'object' &&
     ((type as { type?: unknown }).type === 'fn' || Object.values(type).some(writesFunction));
 /** The expressions that yield a function themselves, rather than passing one along. */
-/** A body that disagrees with its signature is wrong where its result is. */
-const againstSignature = (error: unknown, ast: Linear, declaration: Decl): unknown => {
-    if (!(error instanceof TypeDiagnostic) || error.loc !== declaration.loc) return error;
-    if (ast.type !== 'fn' || ast.body.type === 'lens') return endingAt(error, declaration);
-    let result: Linear = ast.body;
+/** What a body gives, which is what its last expression does. */
+const resultOf = (body: Term): Spot => {
+    if (body.type === 'lens') return body.lens;
+    let result: Linear = body;
     while (result.type === 'let' || result.type === 'inject') result = result.body;
-    error.loc = result.loc;
-    error.end = (result as { end?: number }).end;
-    error.related.push({
-        loc: declaration.loc,
-        end: (declaration as { end?: number }).end,
-        label: 'the signature is here',
-    });
+    return result;
+};
+
+/** A call with the wrong number of arguments, said in terms of the call. */
+const miscounted = (error: unknown, n: (Linear | Lens) & { type: 'apply' }, callee: Ty) => {
+    if (
+        !(error instanceof TypeDiagnostic) ||
+        error.code !== 'arity-mismatch' ||
+        error.reasoned ||
+        callee.tag !== 'fn' ||
+        callee.args.length === n.args.length
+    )
+        return error;
+    const name = n.fn.type === 'id' ? `\`${n.fn.text}\`` : 'this function';
+    const count = callee.args.length;
+    error.message = `${name} takes ${count} argument${count === 1 ? '' : 's'}, but this call gives it ${n.args.length}`;
+    error.reasoned = true;
     return error;
 };
 
@@ -325,6 +336,138 @@ export class Inferencer {
     }
     private error(code: string, loc: number, message: string): never {
         throw new TypeDiagnostic(code, loc, message);
+    }
+    /** Do `work`, and if two types turn out to differ, say why they had to match. */
+    private matching<T>(why: (mismatch: Mismatch) => Reason | undefined, work: () => T): T {
+        try {
+            return work();
+        } catch (e) {
+            throw explainMismatch(this.solver, e, why);
+        }
+    }
+    /** Make two types the same, for the reason `why` gives if they cannot be. */
+    private expect(a: Ty, b: Ty, loc: number, why: (mismatch: Mismatch) => Reason): void {
+        this.matching(why, () => this.solver.unify(a, b, loc));
+    }
+    /** The type of an expression that has been checked, as one word or so. */
+    private shownType(node: object): string | undefined {
+        const type = this.valueTypes.get(node as Linear);
+        return type && this.solver.printTogether([type])[0];
+    }
+    /**
+     * A label on the source `label`, and where it is a name, one on what gave the name its
+     * type, if that is somewhere else.
+     */
+    private typedBy(node: Linear, label: (type: string) => string): { at: Spot; label: string }[] {
+        const type = this.shownType(node);
+        if (type === undefined) return [];
+        const found = [{ at: node as Spot, label: label(type) }];
+        const origin =
+            node.type === 'id' ? this.solver.originOf(this.valueTypes.get(node)!) : undefined;
+        if (node.type === 'id' && origin && origin.loc !== node.loc && origin.loc >= 0)
+            found.push({ at: origin, label: `\`${node.text}\` is \`${type}\` because of this` });
+        return found;
+    }
+    /** Why the callee of `n` and what the call passes it had to match. */
+    private callReason(
+        n: (Linear | Lens) & { type: 'apply' },
+        callee: Ty,
+        used: Ty & { tag: 'fn' },
+        { path }: Mismatch,
+    ): Reason {
+        const name = n.fn.type === 'id' || n.fn.type === 'op' ? n.fn.text : undefined;
+        const step = path[0],
+            known = this.solver.prune(callee);
+        if (step?.kind !== 'parameter' || known.tag !== 'fn')
+            return {
+                subject: 'what is called here',
+                expected: 1,
+            };
+        const index = step.index,
+            argument = n.args[index]!;
+        // What is written another way is called by what it is written as.
+        const first = n.args[0];
+        const negation =
+            name === '*' &&
+            first?.type === 'number' &&
+            first.value === -1 &&
+            first.loc === (n as Spot).loc;
+        const written: Record<string, string[]> = {
+            cons: ['this element of the list', 'the rest of the list'],
+            '[]': ['what is indexed', 'the index'],
+            '[:push:]': ['the vector', 'this element of the vector'],
+        };
+        const operator =
+            !negation && name !== undefined && /^[^\w[]/.test(name) && n.args.length === 2;
+        const subject = negation
+            ? 'what `-` negates'
+            : name !== undefined && written[name]?.[index]
+              ? written[name][index]
+              : operator
+                ? `the ${index ? 'right' : 'left'} side of \`${name}\``
+                : name === 'not'
+                  ? 'what `not` applies to'
+                  : `argument ${index + 1} of ${name === undefined ? 'this call' : `\`${name}\``}`;
+        const value = (t: FlowTy) => (t.tag === 'plain' ? t.value : t.read);
+        const other = operator && index === 1 ? first : undefined;
+        return {
+            subject,
+            expected: 0,
+            at: argument.type === 'lens' ? argument.lens : argument,
+            within: { whole: [value(known.args[index]!), value(used.args[index]!)], steps: 1 },
+            related:
+                other && other.type !== 'lens'
+                    ? this.typedBy(other, (type) => `the left side is \`${type}\``)
+                    : [],
+        };
+    }
+    /** What a match was written as, which `if`, `&&` and `||` also are. */
+    private branchKind(n: Linear & { type: 'case' }): 'match' | 'if' | '&&' | '||' {
+        const [yes, no] = n.cases;
+        // The parts of what is written another way have the position of the whole.
+        if (!yes || !no || yes.pat.type !== 'bool' || yes.pat.loc !== n.loc) return 'match';
+        const value = (n.value as Spot).loc,
+            made = (body: Linear) => body.type === 'bool' && body.loc === value;
+        return made(no.body) ? '&&' : made(yes.body) ? '||' : 'if';
+    }
+    /** Why the arm at `at` had to give what the match as a whole does. */
+    private armReason(n: Linear & { type: 'case' }, at: number): Reason {
+        const kind = this.branchKind(n);
+        if (kind === '&&' || kind === '||') {
+            const written = n.cases[kind === '&&' ? 0 : 1]!.body;
+            // Whichever arm disagrees, it is the side that was written that is wrong.
+            return {
+                subject: `the right side of \`${kind}\``,
+                expected: n.cases[at]!.body === written ? 0 : 1,
+                at: written,
+            };
+        }
+        const first = n.cases[0]!.body as Linear;
+        const arm = kind === 'if' ? 'branch' : 'arm';
+        const body = n.cases[at]!.body as Linear;
+        // A missing `else` has the position of the whole `if`.
+        if (kind === 'if' && at === 1 && body.type === 'tuple' && body.loc === n.loc)
+            return {
+                subject: 'an `if` without `else`',
+                expected: 1,
+                sentence: (_, found) =>
+                    `an \`if\` without \`else\` gives \`()\`, but its block gives \`${found}\``,
+                at: first,
+            };
+        return {
+            subject: `this ${arm} of the \`${kind}\``,
+            expected: 0,
+            related: at > 0 ? this.typedBy(first, (type) => `the first ${arm} is \`${type}\``) : [],
+        };
+    }
+    /** Why a value being matched had to be what the pattern `p` takes. */
+    private patternReason(): Reason {
+        return {
+            subject: 'this pattern',
+            expected: 0,
+            sentence: (value, pattern) =>
+                `this pattern matches \`${pattern}\`, but the value matched is \`${value}\``,
+        };
     }
     private env(): Env {
         return new Map(
@@ -521,6 +664,45 @@ export class Inferencer {
         } catch (e) {
             throw endingAt(e, use);
         }
+    }
+    /** A body that disagrees with its signature is wrong where the body is. */
+    private againstSignature(
+        error: unknown,
+        ast: Linear,
+        declaration: Decl,
+        inferred: Ty,
+        stated: Ty,
+    ): unknown {
+        if (!(error instanceof TypeDiagnostic)) return error;
+        const name = `\`${declaration.name.text}\``;
+        const related = [{ at: declaration as Spot, label: 'the signature is here' }];
+        return explainMismatch(this.solver, error, ({ path }) => {
+            const [a, b] = [this.solver.prune(inferred), this.solver.prune(stated)];
+            const step = path[0];
+            if (a.tag !== 'fn' || b.tag !== 'fn' || ast.type !== 'fn' || !step)
+                return { subject: name, expected: 1, related };
+            const value = (t: FlowTy) => (t.tag === 'plain' ? t.value : t.read);
+            if (step.kind === 'result')
+                return {
+                    subject: `the result of ${name}`,
+                    expected: 1,
+                    at: resultOf(ast.body),
+                    within: { whole: [value(a.result), value(b.result)], steps: 1 },
+                    related,
+                };
+            if (step.kind === 'parameter')
+                return {
+                    subject: `parameter ${step.index + 1} of ${name}`,
+                    expected: 1,
+                    at: ast.args[step.index]?.pat,
+                    within: {
+                        whole: [value(a.args[step.index]!), value(b.args[step.index]!)],
+                        steps: 1,
+                    },
+                    related,
+                };
+            return { subject: name, expected: 1, related };
+        });
     }
     private lookup(env: Env, name: string, loc: number): Binding {
         return env.get(name) ?? this.error('unbound-name', loc, `Unbound name ${name}`);
@@ -1086,7 +1268,11 @@ export class Inferencer {
         this.newHandler(new Set());
         const type = this.linear(ast, env);
         this.handlers.pop();
-        if (self) this.solver.unify(self, type, ast.loc);
+        if (self)
+            this.expect(self, type, ast.loc, () => ({
+                subject: `\`${this.selfName}\`, as it calls itself,`,
+                expected: 0,
+            }));
         this.deferred.forEach((check) => check());
         this.requireNoNeeds(root, ast.loc);
         this.requireNoThrows(item);
@@ -1139,7 +1325,13 @@ export class Inferencer {
                     declaration.loc,
                 );
             } catch (e) {
-                throw againstSignature(e, ast, declaration);
+                throw this.againstSignature(
+                    e,
+                    ast,
+                    declaration,
+                    inferredInstance.type,
+                    contractInstance.type,
+                );
             }
             const rigid = [...contractInstance.arguments].flatMap(([id, t]) =>
                 t.tag === 'rigid' ? [[t.id, id] as const] : [],
@@ -1670,7 +1862,7 @@ export class Inferencer {
     private numberLiteral(n: { int?: string; loc: number }): Ty {
         if (n.int === undefined) return con('Float');
         const type = this.solver.fresh();
-        this.solver.markLiteral(type);
+        this.solver.markLiteral(type, n);
         this.solver.require('Numeric', type, n.loc, [
             'type-mismatch',
             'A number literal must be an Int or a Float',
@@ -1760,19 +1952,22 @@ export class Inferencer {
             case 'drop':
                 return;
             case 'bool':
-                this.solver.unify(type, con('Bool'), p.loc);
+                this.expect(type, con('Bool'), p.loc, () => this.patternReason());
                 return;
             case 'char':
-                this.solver.unify(type, con('Char'), p.loc);
+                this.expect(type, con('Char'), p.loc, () => this.patternReason());
                 return;
             case 'number':
-                this.solver.unify(type, this.numberLiteral(p), p.loc);
+                this.expect(type, this.numberLiteral(p), p.loc, () => this.patternReason());
                 return;
             case 'string':
-                this.solver.unify(type, con('String'), p.loc);
+                this.expect(type, con('String'), p.loc, () => this.patternReason());
                 return;
             case 'tuple': {
-                this.components(type, p.items.length, p.loc).forEach((v, i) =>
+                this.matching(
+                    () => this.patternReason(),
+                    () => this.components(type, p.items.length, p.loc),
+                ).forEach((v, i) =>
                     this.pattern(
                         p.items[i],
                         v,
@@ -1801,7 +1996,7 @@ export class Inferencer {
                 const tail = p.exact ? undefined : this.solver.fresh();
                 const matched = this.solver.row(types, tail, p.loc);
                 try {
-                    this.solver.unify(type, matched, p.loc);
+                    this.expect(type, matched, p.loc, () => this.patternReason());
                 } catch (e) {
                     if (p.exact && e instanceof TypeDiagnostic && e.code === 'type-mismatch')
                         this.error(
@@ -1904,20 +2099,55 @@ export class Inferencer {
         }
         const instance = this.instantiate(name, scheme, node, true);
         const made = this.solver.prune(instance);
-        this.solver.unify(
-            instance,
-            fn(
-                args.map((a, i) => {
-                    const field = made.tag === 'fn' ? made.args[i] : undefined;
-                    return plain(
-                        field?.tag === 'plain' ? this.fitKind(a, field.value) : a,
-                        this.solver.freshMode(),
-                    );
-                }),
-                plain(result),
-            ),
-            loc,
-        );
+        const used = fn(
+            args.map((a, i) => {
+                const field = made.tag === 'fn' ? made.args[i] : undefined;
+                return plain(
+                    field?.tag === 'plain' ? this.fitKind(a, field.value) : a,
+                    this.solver.freshMode(),
+                );
+            }),
+            plain(result),
+        ) as Ty & { tag: 'fn' };
+        try {
+            this.matching(
+                ({ path }) => {
+                    const step = path[0],
+                        known = this.solver.prune(instance);
+                    if (known.tag !== 'fn' || !step) return undefined;
+                    const value = (t: FlowTy) => (t.tag === 'plain' ? t.value : t.read);
+                    if (step.kind === 'parameter')
+                        return {
+                            subject:
+                                name === 'cons'
+                                    ? ['this element of the list', 'the rest of the list'][
+                                          step.index
+                                      ]!
+                                    : `argument ${step.index + 1} of \`${name}\``,
+                            expected: 0,
+                            at: (node as { args?: Spot[] }).args?.[step.index],
+                            within: {
+                                whole: [value(known.args[step.index]!), args[step.index]!],
+                                steps: 1,
+                            },
+                        };
+                    return {
+                        subject: `\`${name}\``,
+                        expected: 1,
+                        sentence: (needed, made) =>
+                            `\`${name}\` makes \`${made}\`, but \`${needed}\` is needed here`,
+                        within: { whole: [value(known.result), result], steps: 1 },
+                    };
+                },
+                () => this.solver.unify(instance, used, loc),
+            );
+        } catch (e) {
+            if (e instanceof TypeDiagnostic && e.code === 'arity-mismatch' && made.tag === 'fn') {
+                const count = made.args.length;
+                e.message = `\`${name}\` takes ${count} argument${count === 1 ? '' : 's'}, but is given ${args.length}`;
+            }
+            throw e;
+        }
         return true;
     }
     /**
@@ -2088,7 +2318,9 @@ export class Inferencer {
         }
     }
     private linear(n: Linear, env: Env): Ty {
-        const previous = this.current;
+        const previous = this.current,
+            around = this.solver.at;
+        this.solver.at = n;
         this.current = n;
         // What is called is used as it is; any other use may be as another type of function.
         const called = n === this.callee;
@@ -2110,6 +2342,7 @@ export class Inferencer {
         } catch (e) {
             throw endingAt(e, n);
         } finally {
+            this.solver.at = around;
             this.current = previous;
         }
     }
@@ -2185,7 +2418,15 @@ export class Inferencer {
             }
             case 'vector': {
                 const element = this.solver.fresh();
-                n.items.forEach((v) => this.solver.unify(element, this.linear(v, env), v.loc));
+                n.items.forEach((v, i) =>
+                    this.expect(element, this.linear(v, env), v.loc, () => ({
+                        subject: 'this element of the vector',
+                        expected: 0,
+                        related: i
+                            ? this.typedBy(n.items[0]!, (type) => `the first one is \`${type}\``)
+                            : [],
+                    })),
+                );
                 return con('Vector', element);
             }
             case 'field': {
@@ -2226,7 +2467,10 @@ export class Inferencer {
                 const target =
                     n.lens.type === 'id' ? this.lookup(env, n.lens.text, n.loc) : undefined;
                 if (target && !target.path.length) this.callsOnce.set(n, target.root.callsOnce);
-                view.put(value);
+                this.matching(
+                    () => ({ subject: 'the value assigned here', expected: 0, at: n.value }),
+                    () => view.put(value),
+                );
                 if (target && !target.path.length)
                     target.root.callsOnce = this.callsOnce.get(n.value);
                 return previous;
@@ -2247,7 +2491,10 @@ export class Inferencer {
         const value = this.linear(n.value, env);
         let t = this.solver.shape(value);
         if (t.tag === 'meta') {
-            this.solver.unify(t, union(this.throws.freshRow(n.loc)), n.loc);
+            this.expect(t, union(this.throws.freshRow(n.loc)), n.loc, () => ({
+                subject: 'what `throw` throws',
+                expected: 1,
+            }));
             t = this.solver.prune(value);
         }
         if (t.tag !== 'union') {
@@ -2303,7 +2550,11 @@ export class Inferencer {
                     this.requireCatchable(arm.pat, thrown);
                     const sub = new Map(env);
                     this.armPattern(n.cases, at, caught, sub);
-                    this.solver.unify(result, this.linear(arm.body, sub), arm.body.loc);
+                    this.expect(result, this.linear(arm.body, sub), arm.body.loc, () => ({
+                        subject: 'this arm of the `catch`',
+                        expected: 0,
+                        related: this.typedBy(n.body, (type) => `the \`try\` gives \`${type}\``),
+                    }));
                     this.bindingScope(arm, sub);
                 },
             })),
@@ -2491,11 +2742,18 @@ export class Inferencer {
         for (const e of entries) {
             if (seen.has(e.name)) continue;
             seen.add(e.name);
-            this.solver.unify(
-                this.solver.requireEntry(this.ambient, e.name, loc, e.from ?? loc),
-                e.type,
-                loc,
-            );
+            const held = this.solver.requireEntry(this.ambient, e.name, loc, e.from ?? loc);
+            const from = e.from;
+            this.expect(held, e.type, loc, () => ({
+                subject: `the dependency \`${e.name}\``,
+                expected: 1,
+                sentence: (needed, given) =>
+                    `this needs the dependency \`${e.name}\` to be \`${needed}\`, but here it is \`${given}\``,
+                related:
+                    from !== undefined && from !== loc && from >= 0
+                        ? [{ at: { loc: from }, label: `\`${e.name}\` is needed because of this` }]
+                        : [],
+            }));
         }
     }
     /**
@@ -2522,7 +2780,20 @@ export class Inferencer {
         // Report an entry a closed list lacks by name.
         if (ambient.tag === 'needs' && !ambient.rest && row.tag === 'needs')
             this.requireEntries(row.entries, loc);
-        this.solver.unify(row, this.ambient, loc);
+        this.matching(
+            ({ path, leaf }) => {
+                const [step] = path;
+                if (step?.kind !== 'dependency') return undefined;
+                return {
+                    subject: `the dependency \`${step.name}\``,
+                    expected: 0,
+                    sentence: (needed, given) =>
+                        `this needs the dependency \`${step.name}\` to be \`${needed}\`, but here it is \`${given}\``,
+                    within: { whole: leaf, steps: path.length },
+                };
+            },
+            () => this.solver.unify(row, this.ambient, loc),
+        );
         return this.ambient;
     }
     /**
@@ -2892,7 +3163,11 @@ export class Inferencer {
                 continue;
             }
             const old = require(item.name, item.loc);
-            if (item.op === 'update') this.solver.unify(old.type, type, item.loc);
+            if (item.op === 'update')
+                this.expect(old.type, type, item.loc, () => ({
+                    subject: `the new value of field \`${item.name}\``,
+                    expected: 0,
+                }));
             drop(old, item.loc);
             if (item.op === 'remove') fields.delete(item.name);
             else fields.set(item.name, { type, current: type, hole: false });
@@ -3089,7 +3364,13 @@ export class Inferencer {
                     ? [exits[exits.length - 1].root.root.place!]
                     : [...new Set(names(a.pat).map((name) => sub.get(name)!.root.place!))],
             );
-            if (a.typ) this.solver.unifyFlow(type, this.annotation(a.typ, vars), a.pat.loc, false);
+            if (a.typ) {
+                const stated = this.annotation(a.typ, vars);
+                this.matching(
+                    () => ({ subject: 'this parameter, as annotated,', expected: 1 }),
+                    () => this.solver.unifyFlow(type, stated, a.pat.loc, false),
+                );
+            }
             // A call of a parameter takes its modes from the call unless its type is known, and
             // a declaration is otherwise only compared after the body. So it speaks first.
             const written =
@@ -3144,7 +3425,18 @@ export class Inferencer {
         this.leaveByThrowing(handler, exits, n.body.type === 'lens', lensEnds);
         exits.forEach((v) => this.solver.unify(v.write, this.ending(v.root, n.loc), n.loc));
         lensEnds.forEach((v) => this.solver.unify(v.final, this.ending(v.captured, n.loc), n.loc));
-        if (n.ann) this.solver.unifyFlow(result, this.annotation(n.ann, vars), n.loc, false);
+        if (n.ann) {
+            const stated = this.annotation(n.ann, vars);
+            this.matching(
+                () => ({
+                    subject: 'the result of this function',
+                    expected: 1,
+                    at: resultOf(n.body),
+                    related: [{ at: n.ann as Spot, label: 'it is annotated here' }],
+                }),
+                () => this.solver.unifyFlow(result, stated, n.loc, false),
+            );
+        }
         this.builder.functions.push({
             node: this.builder.node(n),
             parameters,
@@ -3813,7 +4105,17 @@ export class Inferencer {
         // A call says nothing about the kind of what it calls.
         if (known.tag === 'fn') this.solver.alike(used, known);
         else used.unstated = true;
-        this.fitting(global, scheme, () => this.solver.unify(callee, used, n.loc));
+        const given = this.solver.prune(callee);
+        this.fitting(global, scheme, () => {
+            try {
+                this.matching(
+                    (mismatch) => this.callReason(n, callee, used, mismatch),
+                    () => this.solver.unify(callee, used, n.loc),
+                );
+            } catch (e) {
+                throw miscounted(e, n, given);
+            }
+        });
         if ((n as { detached?: boolean }).detached) this.requireSilentTask(thrown, n.loc);
         else this.throws.include(this.sink, thrown, n.loc);
         const what = n.fn.type === 'id' || n.fn.type === 'op' ? `\`${n.fn.text}\`` : 'this call';
@@ -4228,7 +4530,10 @@ export class Inferencer {
             this.armPattern(n.cases, at, scrutinee, sub);
             const start = this.builder.transitions.length;
             const view = this.lens(arm.body, sub);
-            this.solver.unify(read, view.read, arm.body.loc);
+            this.expect(read, view.read, arm.body.loc, () => ({
+                subject: 'this arm of the `match`',
+                expected: 0,
+            }));
             this.solver.unifyReplaceable(
                 replaceable,
                 view.replaceable ?? REPLACEABLE,
@@ -4453,6 +4758,15 @@ export class Inferencer {
             result = this.solver.fresh();
         if (!n.cases.length) this.error('empty-case', n.loc, 'Case requires at least one branch');
         const roots = [...new Set([...env.values()].map((b) => b.root))];
+        const kind = this.branchKind(n);
+        // Said here, before the patterns that stand for `then` and `else` would say it.
+        if (kind !== 'match')
+            this.expect(scrutinee, con('Bool'), (n.value as Spot).loc, () => ({
+                subject:
+                    kind === 'if' ? 'the condition of an `if`' : `the left side of \`${kind}\``,
+                expected: 1,
+                at: n.value as Spot,
+            }));
         this.joinArms(
             n,
             env,
@@ -4463,7 +4777,8 @@ export class Inferencer {
                     const sub = new Map(env);
                     this.armPattern(n.cases, at, scrutinee, sub);
                     return () => {
-                        this.solver.unify(result, this.linear(branch.body, sub), branch.body.loc);
+                        const found = this.linear(branch.body, sub);
+                        this.expect(result, found, branch.body.loc, () => this.armReason(n, at));
                         this.bindingScope(branch, sub);
                     };
                 },

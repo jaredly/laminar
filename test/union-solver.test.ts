@@ -70,7 +70,7 @@ describe('union rows', () => {
         const { s, open, closed } = setup();
         const [found, message] = failure(() => s.unify(closed(['A']), open(s.fresh(), ['C']), 0));
         expect(found).toBe('type-mismatch');
-        expect(message).toContain('[A] has no case C');
+        expect(message).toContain('`[A]` has no case C');
         expect(code(() => s.unify(closed(['A'], ['B']), closed(['A']), 0))).toBe('type-mismatch');
     });
     it('tells arity apart from payload types', () => {

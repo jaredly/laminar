@@ -27,6 +27,9 @@ for (const file of readdirSync(directory).filter((f) => f.endsWith('.lm'))) {
             expected = join(directory, file.replace(/\.lm$/, '.txt'));
         if (process.env.UPDATE_DIAGNOSTICS || !existsSync(expected)) writeFileSync(expected, found);
         expect(found).toBe(readFileSync(expected, 'utf8'));
+        // Every mismatch says what was expected, and why.
+        expect(found).not.toContain('Cannot unify');
+        expect(found).not.toContain('type mismatch between');
     });
 }
 

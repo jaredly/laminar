@@ -1,0 +1,8 @@
+// laminar: dual
+fn f() {
+    let mut n = 1
+    n := "two"
+    n
+}
+
+f()

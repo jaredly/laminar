@@ -1,5 +1,8 @@
-type error [type-mismatch]: Cannot unify Int with String
-  --> type-mismatch-operand.lm:3:5
+type error [type-mismatch]: the right side of `+` must be `Int`, but it is `String`
+  --> type-mismatch-operand.lm:3:9
     |
+  2 |     let a = 1
+    |             - `a` is `Int` because of this
   3 |     a + "two"
-    |     ^^^^^^^^^
+    |         ^^^^^ `String`
+    |     - the left side is `Int`

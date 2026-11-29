@@ -94,7 +94,7 @@ test "waits" {
     });
 
     it('still type checks a test that is left out', () => {
-        expect(() => checkSource('test "a" { 1 + "b" }')).toThrow('Cannot unify');
+        expect(() => checkSource('test "a" { 1 + "b" }')).toThrow('must be `Int`, but it is `String`');
     });
 
     it('does not reserve the word', () => {
@@ -246,7 +246,7 @@ describe('rejects', () => {
     f :: () => Float
 }`,
         ],
-        ['a message', 'rejects "type-mismatch" "Int with String" { { 1 + "a" } }'],
+        ['a message', 'rejects "type-mismatch" "must be `Int`, but it is `String`" { { 1 + "a" } }'],
         ['a name that is taken', 'rejects "duplicate-definition" {\n    fn bad() { 1 }\n}'],
     ])('passes with %s', (_, block) => {
         const [report] = runTests(bad + block);

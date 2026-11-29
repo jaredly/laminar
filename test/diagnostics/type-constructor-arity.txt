@@ -1,0 +1,5 @@
+type error [arity-mismatch]: `Square` takes 1 argument, but is given 2
+  --> type-constructor-arity.lm:5:1
+    |
+  5 | Square(1, 2)
+    | ^^^^^^^^^^^^

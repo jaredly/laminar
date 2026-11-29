@@ -1,0 +1,11 @@
+type Shape {
+    Square(Int)
+}
+
+fn f() {
+    match 1 {
+        Square(n) -> n
+    }
+}
+
+f()

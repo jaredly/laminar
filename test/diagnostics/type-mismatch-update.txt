@@ -1,0 +1,5 @@
+type error [type-mismatch]: the new value of field `age` must be `Int`, but it is `String`
+  --> type-mismatch-update.lm:3:12
+    |
+  3 |     {...p, age = "old"}
+    |            ^^^ `String`

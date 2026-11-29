@@ -77,7 +77,7 @@ for (const [source, code, message] of [
         'duplicate-pattern',
         'Duplicate pattern name h',
     ],
-    ['{let f = ~{lens true <- 1\n ()}\n f := 3}', 'type-mismatch', 'Cannot unify Int with Bool'],
+    ['{let f = ~{lens true <- 1\n ()}\n f := 3}', 'type-mismatch', 'this pattern matches `Bool`, but the value matched is `Int`'],
     [
         'fn bad(~xs) ~{lens [h, ...t] <- xs\n h}',
         'unrestored-lens',

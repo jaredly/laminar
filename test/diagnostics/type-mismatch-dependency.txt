@@ -1,0 +1,5 @@
+type error [type-mismatch]: this needs the dependency `k` to be `Int`, but here it is `String`
+  --> type-mismatch-dependency.lm:5:5
+    |
+  5 |     a()
+    |     ^^^ `String`

@@ -1,0 +1,5 @@
+type error [type-mismatch]: argument 1 of `apply` must be `(Int) => Int`, but it is `(Int) => String`. They differ in the result, where `Int` is expected and `String` is found
+  --> type-mismatch-callback.lm:3:7
+    |
+  3 | apply(fn (x) "no")
+    |       ^^^^^^^^^^^

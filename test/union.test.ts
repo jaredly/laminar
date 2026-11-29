@@ -284,7 +284,7 @@ describe('unions: signatures', () => {
             `f :: ([A, ...r]) => Int\nfn f(x) {\n    match x {\n        A -> 1\n    }\n}`,
         );
         expect(error.code).toBe('type-mismatch');
-        expect(error.message).toContain('Cannot unify [A] with [A, ...');
+        expect(error.message).toContain('must be `[A, ...!a]`, but it is `[A]`');
         expect(
             signature(
                 '([A, ...r]) => Int',
@@ -302,7 +302,7 @@ describe('unions: signatures', () => {
             `f :: ([A, B]) => Int\nfn f(x) {\n    match x {\n        A -> 1\n    }\n}`,
         );
         expect(error.code).toBe('type-mismatch');
-        expect(error.message).toContain('[A] has no case B');
+        expect(error.message).toContain('`[A]` has no case B');
     });
     it('narrows an exported type to the signature', () => {
         expect(typeOf('f :: () => [A, B]\nfn f() {\n    A\n}\nf()')).toBe('[A, B]');

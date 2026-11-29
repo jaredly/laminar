@@ -1,6 +1,6 @@
 # Plan: better parse and type errors
 
-Status: in progress (2026-11-29). Phases 1 to 4 are done. The [decisions](#decisions) are
+Status: in progress (2026-11-29). Phases 1 to 5 are done. The [decisions](#decisions) are
 accepted.
 
 ## What we are building
@@ -254,6 +254,10 @@ Add reasons, paths, shared variable names and origins.
 
 **Done when:** no message begins with `Cannot unify`, and each mismatch in the corpus says what
 was expected and why.
+
+As built, [mismatch.ts](../../src/frontend/mismatch.ts) words a mismatch from the reason its
+call site gives. A few paths that no corpus program reaches still say only which two types
+differ. Origins are shown for a name used as an operand or as the first branch.
 
 ### 6. Review the other codes
 

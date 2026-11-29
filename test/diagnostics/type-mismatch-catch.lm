@@ -1,0 +1,9 @@
+fn risky(n) { if n == 0 then throw Zero else 1 }
+
+fn f() {
+    try risky(0) catch {
+        Zero -> "zero"
+    }
+}
+
+f()

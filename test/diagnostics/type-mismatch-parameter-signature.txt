@@ -1,0 +1,7 @@
+type error [type-mismatch]: the result of `f` must be `Int`, but it is `String`
+  --> type-mismatch-parameter-signature.lm:2:11
+    |
+  1 | f :: (String) => Int
+    | -------------------- the signature is here
+  2 | fn f(x) { x + 1 }
+    |           ^^^^^ `String`

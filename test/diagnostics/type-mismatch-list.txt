@@ -1,0 +1,5 @@
+type error [type-mismatch]: the rest of the list must be `List(Int)`, but it is `List(String)`. They differ in what the `List` holds, where `Int` is expected and `String` is found
+  --> type-mismatch-list.lm:2:14
+    |
+  2 |     let xs = [1, "a"]
+    |              ^^^^^^^^

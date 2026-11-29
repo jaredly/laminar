@@ -1,0 +1,5 @@
+type error [type-mismatch]: the condition of an `if` must be `Bool`, but it is `Int`
+  --> type-mismatch-condition.lm:2:8
+    |
+  2 |     if 1 { print("yes") }
+    |        ^ `Int`
