@@ -2,12 +2,23 @@ package main
 
 import (
 	"fmt"
-	"math"
 	"net"
 	"strconv"
 	"sync"
 	"time"
 )
+
+const Conn_Conn uint32 = 0
+
+type Conn struct {
+	tag uint32
+	v0 int64
+}
+
+type Environment_int64_int64_19fb3b7aa2 struct {
+	capture0 int64
+	capture1 int64
+}
 
 type Callable_Value_28c65e294d struct {
 	environment any
@@ -16,35 +27,19 @@ type Callable_Value_28c65e294d struct {
 
 type Unit struct{}
 
-const List_String_nil uint32 = 0
+const List_Char_nil uint32 = 0
 
-const List_String_cons uint32 = 1
+const List_Char_cons uint32 = 1
 
-type List_String struct {
+type List_Char struct {
 	tag uint32
 	v0 Unit
-	v1 *Tuple_String_List_String
+	v1 *Tuple_Char_List_Char
 }
 
-type Tuple_String_List_String struct {
-	item0 string
-	item1 List_String
-}
-
-const Conn_Conn uint32 = 0
-
-type Conn struct {
-	tag uint32
-	v0 float64
-}
-
-type Environment_float64_float64_9207126699 struct {
-	capture0 float64
-	capture1 float64
-}
-
-type Environment_float64_9717602ee7 struct {
-	capture0 float64
+type Tuple_Char_List_Char struct {
+	item0 rune
+	item1 List_Char
 }
 
 type Tuple_String_String struct {
@@ -54,62 +49,38 @@ type Tuple_String_String struct {
 
 type Lens_Conn struct {
 	read *Conn
-	restore Func_Conn_to_Unit_cc9287054e
+	restore Func_Conn_to_Unit_1e3839a219
 	context any
 }
 
-type Func_to_Unit_90e61a078a func(environment any) Unit
+type Environment_int64_f78d4ec1e1 struct {
+	capture0 int64
+}
 
-type Func_Conn_to_Unit_cc9287054e func(environment any, arg0 Conn) Unit
+type Func_Conn_to_Unit_1e3839a219 func(environment any, arg0 Conn) Unit
+
+type Func_to_Unit_90e61a078a func(environment any) Unit
 
 var hostMu sync.Mutex
 
-var hostObjects = map[float64]any{}
+var hostObjects = map[int64]any{}
 
-var hostNext float64
+var hostNext int64
 
-func untilSpace(chars List_String) string {
-	var v5 string
-	if chars.tag == List_String_nil {
-		v5 = ""
-	} else if chars.tag == List_String_cons && (*chars.v1).item0 == " " {
-		v5 = ""
-	} else if chars.tag == List_String_cons && (*chars.v1).item0 == "\x0d" {
-		v5 = ""
-	} else if chars.tag == List_String_cons && (*chars.v1).item0 == "\x0a" {
-		v5 = ""
-	} else if chars.tag == List_String_cons {
-		v18 := *chars.v1
-		c := v18.item0
-		rest := v18.item1
-		v29 := untilSpace(rest)
-		v5 = c + v29
-	} else {
-		panic("unmatched case")
+func workers(n int64, listener int64, requests int64) Unit {
+	for {
+		if (n == int64(0)) {
+		} else {
+			v26 := Callable_Value_28c65e294d{environment: &Environment_int64_int64_19fb3b7aa2{capture0: requests, capture1: listener }}
+			go func() { workers_closure(v26.environment) }()
+			n = n - int64(1)
+			continue
+		}
+		return Unit{}
 	}
-	return v5
 }
 
-func workers_closure(environment any) Unit {
-	v0 := environment.(*Environment_float64_float64_9207126699).capture0
-	v1 := environment.(*Environment_float64_float64_9207126699).capture1
-	worker(v1, v0)
-	return Unit{}
-}
-
-func art(y float64) string {
-	var v11 string
-	if y >= 24.0 {
-		v11 = ""
-	} else {
-		v22 := artRow(0.0, y)
-		v35 := art(y + 1.0)
-		v11 = v22 + "\x0a" + v35
-	}
-	return v11
-}
-
-func serveOne(listener float64, requests float64) Unit {
+func serveOne(listener int64, requests int64) Unit {
 	v6 := connection(listener)
 	v14 := recvFrom(Lens_Conn{read: v6.read})
 	v17 := pathOf(v14)
@@ -125,55 +96,27 @@ func serveOne(listener float64, requests float64) Unit {
 	return Unit{}
 }
 
-func artRow(x float64, y float64) string {
-	var v11 string
-	if x >= 64.0 {
-		v11 = ""
-	} else {
-		steps := escape(x * 0.046875 - 2.2, 1.2 - y * 0.1, 0.0, 0.0, 0.0)
-		v66 := glyph(steps)
-		v83 := artRow(x + 1.0, y)
-		v11 = v66 + v83
-	}
-	return v11
-}
-
-func escape(cr float64, ci float64, zr float64, zi float64, n float64) float64 {
+func counter(requests int64, count int64) Unit {
 	for {
-		var v11 bool
-		if n >= 40.0 {
-			v11 = true
-		} else {
-			v11 = zr * zr + zi * zi > 4.0
-		}
-		var v50 float64
-		if v11 {
-			v50 = n
-		} else {
-			zr, zi, n = zr * zr - zi * zi + cr, 2.0 * zr * zi + ci, n + 1.0
-			continue
-		}
-		return v50
+		reply := hostChanRecv[int64](requests)
+		hostChanSend(reply, count + int64(1))
+		count = count + int64(1)
+		continue
+		return Unit{}
 	}
 }
 
-func nextRequest(requests float64) float64 {
-	reply := hostChanNew()
-	hostChanSend(requests, reply)
-	return hostChanRecv[float64](reply)
-}
-
-func glyph(steps float64) string {
+func glyph(steps int64) string {
 	var v11 string
-	if steps >= 30.0 {
+	if steps >= int64(30) {
 		v11 = "#"
 	} else {
 		var v25 string
-		if steps >= 12.0 {
+		if steps >= int64(12) {
 			v25 = "+"
 		} else {
 			var v39 string
-			if steps >= 5.0 {
+			if steps >= int64(5) {
 				v39 = "."
 			} else {
 				v39 = " "
@@ -183,111 +126,6 @@ func glyph(steps float64) string {
 		v11 = v25
 	}
 	return v11
-}
-
-func closure(environment any) Unit {
-	v0 := environment.(*Environment_float64_9717602ee7).capture0
-	counter(v0, 0.0)
-	return Unit{}
-}
-
-func page(path string, requests float64) Tuple_String_String {
-	var v5 string
-	var v6 string
-	switch path {
-	case "/":
-		v5 = "200 OK"
-		v6 = "hello from laminar\x0a"
-	case "/count":
-		v19 := nextRequest(requests)
-		v5 = "200 OK"
-		v6 = "request number " + formatNumber(v19) + "\x0a"
-	case "/mandelbrot":
-		v30 := art(0.0)
-		v5 = "200 OK"
-		v6 = v30
-	case "/slow":
-		hostSleep(1000.0)
-		v5 = "200 OK"
-		v6 = "that took a second, and nobody waited for it\x0a"
-	default:
-		v5 = "404 Not Found"
-		v6 = "no page at " + path + "\x0a"
-	}
-	return Tuple_String_String{item0: v5, item1: v6}
-}
-
-func workers(n float64, listener float64, requests float64) Unit {
-	for {
-		if (n == 0.0) {
-		} else {
-			v26 := Callable_Value_28c65e294d{environment: &Environment_float64_float64_9207126699{capture0: requests, capture1: listener }}
-			go func() { workers_closure(v26.environment) }()
-			n = n - 1.0
-			continue
-		}
-		return Unit{}
-	}
-}
-
-func connection(listener float64) Lens_Conn {
-	v6 := hostAccept(listener)
-	v8 := Conn{tag: Conn_Conn, v0: v6}
-	v10 := v8
-	v11 := Lens_Conn{read: &v10}
-	v11.restore = func(_ any, replacement Conn) Unit {
-		conn := replacement
-		switch conn.tag {
-		case Conn_Conn:
-			v14 := conn.v0
-			hostClose(v14)
-		}
-		return Unit{}
-	}
-	return v11
-}
-
-func afterMethod(chars List_String) List_String {
-	for {
-		var v5 List_String
-		if chars.tag == List_String_nil {
-			v5 = List_String{tag: List_String_nil, v0: Unit{}}
-		} else if chars.tag == List_String_cons && (*chars.v1).item0 == " " {
-			v8 := *chars.v1
-			v5 = v8.item1
-		} else if chars.tag == List_String_cons {
-			v13 := *chars.v1
-			rest_2 := v13.item1
-			chars = rest_2
-			continue
-		} else {
-			panic("unmatched case")
-		}
-		return v5
-	}
-}
-
-func pathOf(request string) string {
-	v11 := afterMethod(char_list_List_String(request))
-	return untilSpace(v11)
-}
-
-func counter(requests float64, count float64) Unit {
-	for {
-		reply := hostChanRecv[float64](requests)
-		hostChanSend(reply, count + 1.0)
-		count = count + 1.0
-		continue
-		return Unit{}
-	}
-}
-
-func worker(listener float64, requests float64) Unit {
-	for {
-		serveOne(listener, requests)
-		continue
-		return Unit{}
-	}
 }
 
 func recvFrom(conn Lens_Conn) string {
@@ -304,6 +142,12 @@ func recvFrom(conn Lens_Conn) string {
 	return v4
 }
 
+func closure(environment any) Unit {
+	v0 := environment.(*Environment_int64_f78d4ec1e1).capture0
+	counter(v0, int64(0))
+	return Unit{}
+}
+
 func sendTo(text string, conn Lens_Conn) Unit {
 	v2 := *conn.read
 	switch v2.tag {
@@ -316,19 +160,174 @@ func sendTo(text string, conn Lens_Conn) Unit {
 	return Unit{}
 }
 
+func afterMethod(chars List_Char) List_Char {
+	for {
+		var v5 List_Char
+		if chars.tag == List_Char_nil {
+			v5 = List_Char{tag: List_Char_nil, v0: Unit{}}
+		} else if chars.tag == List_Char_cons && (*chars.v1).item0 == ' ' {
+			v8 := *chars.v1
+			v5 = v8.item1
+		} else if chars.tag == List_Char_cons {
+			v13 := *chars.v1
+			rest_2 := v13.item1
+			chars = rest_2
+			continue
+		} else {
+			panic("unmatched case")
+		}
+		return v5
+	}
+}
+
+func page(path string, requests int64) Tuple_String_String {
+	var v5 string
+	var v6 string
+	switch path {
+	case "/":
+		v5 = "200 OK"
+		v6 = "hello from laminar\x0a"
+	case "/count":
+		v19 := nextRequest(requests)
+		v5 = "200 OK"
+		v6 = "request number " + strconv.FormatInt(v19, 10) + "\x0a"
+	case "/mandelbrot":
+		v30 := art(int64(0))
+		v5 = "200 OK"
+		v6 = v30
+	case "/slow":
+		hostSleep(int64(1000))
+		v5 = "200 OK"
+		v6 = "that took a second, and nobody waited for it\x0a"
+	default:
+		v5 = "404 Not Found"
+		v6 = "no page at " + path + "\x0a"
+	}
+	return Tuple_String_String{item0: v5, item1: v6}
+}
+
+func untilSpace(chars List_Char) string {
+	var v5 string
+	if chars.tag == List_Char_nil {
+		v5 = ""
+	} else if chars.tag == List_Char_cons && (*chars.v1).item0 == ' ' {
+		v5 = ""
+	} else if chars.tag == List_Char_cons && (*chars.v1).item0 == rune(0xD) {
+		v5 = ""
+	} else if chars.tag == List_Char_cons && (*chars.v1).item0 == rune(0xA) {
+		v5 = ""
+	} else if chars.tag == List_Char_cons {
+		v18 := *chars.v1
+		c := v18.item0
+		rest := v18.item1
+		v29 := untilSpace(rest)
+		v5 = string(c) + v29
+	} else {
+		panic("unmatched case")
+	}
+	return v5
+}
+
+func escape(cr float64, ci float64, zr float64, zi float64, n int64) int64 {
+	for {
+		var v11 bool
+		if n >= int64(40) {
+			v11 = true
+		} else {
+			v11 = zr * zr + zi * zi > 4.0
+		}
+		var v50 int64
+		if v11 {
+			v50 = n
+		} else {
+			zr, zi, n = zr * zr - zi * zi + cr, 2.0 * zr * zi + ci, n + int64(1)
+			continue
+		}
+		return v50
+	}
+}
+
+func pathOf(request string) string {
+	v11 := afterMethod(char_list_List_Char(request))
+	return untilSpace(v11)
+}
+
+func art(y int64) string {
+	var v11 string
+	if y >= int64(24) {
+		v11 = ""
+	} else {
+		v22 := artRow(int64(0), y)
+		v35 := art(y + int64(1))
+		v11 = v22 + "\x0a" + v35
+	}
+	return v11
+}
+
+func nextRequest(requests int64) int64 {
+	reply := hostChanNew()
+	hostChanSend(requests, reply)
+	return hostChanRecv[int64](reply)
+}
+
+func worker(listener int64, requests int64) Unit {
+	for {
+		serveOne(listener, requests)
+		continue
+		return Unit{}
+	}
+}
+
+func connection(listener int64) Lens_Conn {
+	v6 := hostAccept(listener)
+	v8 := Conn{tag: Conn_Conn, v0: v6}
+	v10 := v8
+	v11 := Lens_Conn{read: &v10}
+	v11.restore = func(_ any, replacement Conn) Unit {
+		conn := replacement
+		switch conn.tag {
+		case Conn_Conn:
+			v14 := conn.v0
+			hostClose(v14)
+		}
+		return Unit{}
+	}
+	return v11
+}
+
+func artRow(x int64, y int64) string {
+	var v11 string
+	if x >= int64(64) {
+		v11 = ""
+	} else {
+		steps := escape((laminarFloat(x)) * 0.046875 - 2.2, 1.2 - (laminarFloat(y)) * 0.1, 0.0, 0.0, int64(0))
+		v74 := glyph(steps)
+		v91 := artRow(x + int64(1), y)
+		v11 = v74 + v91
+	}
+	return v11
+}
+
+func workers_closure(environment any) Unit {
+	v0 := environment.(*Environment_int64_int64_19fb3b7aa2).capture0
+	v1 := environment.(*Environment_int64_int64_19fb3b7aa2).capture1
+	worker(v1, v0)
+	return Unit{}
+}
+
 func entry() Unit {
-	listener := hostListen(8080.0)
+	listener := hostListen(int64(8080))
 	requests := hostChanNew()
 	hostPrint_Unit("listening on http://localhost:8080 with 8 workers")
-	v23 := Callable_Value_28c65e294d{environment: &Environment_float64_9717602ee7{capture0: requests }}
+	v23 := Callable_Value_28c65e294d{environment: &Environment_int64_f78d4ec1e1{capture0: requests }}
 	go func() { closure(v23.environment) }()
-	workers(8.0, listener, requests)
+	workers(int64(8), listener, requests)
 	v50 := hostChanNew()
 	hostChanRecv[Unit](v50)
 	return Unit{}
 }
 
-func hostRegister(object any) float64 {
+func hostRegister(object any) int64 {
 	hostMu.Lock()
 	defer hostMu.Unlock()
 	hostNext++
@@ -336,17 +335,21 @@ func hostRegister(object any) float64 {
 	return hostNext
 }
 
-func hostLookup(handle float64) any {
+func hostLookup(handle int64) any {
 	hostMu.Lock()
 	defer hostMu.Unlock()
 	return hostObjects[handle]
 }
 
-func hostChanNew() float64 {
-	return hostRegister(make(chan any))
+func hostChanRecv[T any](handle int64) T {
+	channel, ok := hostLookup(handle).(chan any)
+	if !ok {
+		panic("not a channel handle")
+	}
+	return (<-channel).(T)
 }
 
-func hostChanSend(handle float64, value any) Unit {
+func hostChanSend(handle int64, value any) Unit {
 	channel, ok := hostLookup(handle).(chan any)
 	if !ok {
 		panic("not a channel handle")
@@ -355,20 +358,45 @@ func hostChanSend(handle float64, value any) Unit {
 	return Unit{}
 }
 
-func hostChanRecv[T any](handle float64) T {
-	channel, ok := hostLookup(handle).(chan any)
+func hostRecv(handle int64) string {
+	connection, ok := hostLookup(handle).(net.Conn)
 	if !ok {
-		panic("not a channel handle")
+		return ""
 	}
-	return (<-channel).(T)
+	buffer := make([]byte, 8192)
+	n, _ := connection.Read(buffer)
+	return string(buffer[:n])
 }
 
-func hostSleep(milliseconds float64) Unit {
-	time.Sleep(time.Duration(milliseconds * float64(time.Millisecond)))
+func hostSend(handle int64, text string) Unit {
+	connection, ok := hostLookup(handle).(net.Conn)
+	if ok {
+		connection.Write([]byte(text))
+	}
 	return Unit{}
 }
 
-func hostAccept(handle float64) float64 {
+func hostSleep(milliseconds int64) Unit {
+	time.Sleep(time.Duration(milliseconds) * time.Millisecond)
+	return Unit{}
+}
+
+func char_list_List_Char(value string) List_Char {
+	points := []rune(value)
+	out := List_Char{tag: List_Char_nil}
+	for n := len(points) - 1; n >= 0; n-- {
+		cell := new(Tuple_Char_List_Char)
+		*cell = Tuple_Char_List_Char{item0: points[n], item1: out}
+		out = List_Char{tag: List_Char_cons, v1: cell}
+	}
+	return out
+}
+
+func hostChanNew() int64 {
+	return hostRegister(make(chan any))
+}
+
+func hostAccept(handle int64) int64 {
 	listener, ok := hostLookup(handle).(net.Listener)
 	if !ok {
 		panic("not a listener handle")
@@ -380,7 +408,7 @@ func hostAccept(handle float64) float64 {
 	return hostRegister(connection)
 }
 
-func hostClose(handle float64) Unit {
+func hostClose(handle int64) Unit {
 	hostMu.Lock()
 	object := hostObjects[handle]
 	delete(hostObjects, handle)
@@ -394,42 +422,12 @@ func hostClose(handle float64) Unit {
 	return Unit{}
 }
 
-func char_list_List_String(value string) List_String {
-	starts := []int{}
-	for i := range value {
-		starts = append(starts, i)
-	}
-	out := List_String{tag: List_String_nil}
-	end := len(value)
-	for n := len(starts) - 1; n >= 0; n-- {
-		cell := new(Tuple_String_List_String)
-		*cell = Tuple_String_List_String{item0: value[starts[n]:end], item1: out}
-		out = List_String{tag: List_String_cons, v1: cell}
-		end = starts[n]
-	}
-	return out
+func laminarFloat(x int64) float64 {
+	return float64(x)
 }
 
-func hostRecv(handle float64) string {
-	connection, ok := hostLookup(handle).(net.Conn)
-	if !ok {
-		return ""
-	}
-	buffer := make([]byte, 8192)
-	n, _ := connection.Read(buffer)
-	return string(buffer[:n])
-}
-
-func hostSend(handle float64, text string) Unit {
-	connection, ok := hostLookup(handle).(net.Conn)
-	if ok {
-		connection.Write([]byte(text))
-	}
-	return Unit{}
-}
-
-func hostListen(port float64) float64 {
-	if !(port >= 0 && port < 65536 && port == math.Floor(port)) {
+func hostListen(port int64) int64 {
+	if port < 0 || port >= 65536 {
 		panic("listen needs a port from 0 to 65535")
 	}
 	listener, err := net.Listen("tcp", ":"+strconv.Itoa(int(port)))
@@ -442,60 +440,6 @@ func hostListen(port float64) float64 {
 func hostPrint_Unit(value string) Unit {
 	fmt.Print(value + "\n")
 	return Unit{}
-}
-
-func formatNumber(x float64) string {
-	if math.IsNaN(x) {
-		return "NaN"
-	}
-	if x == 0 {
-		return "0"
-	}
-	sign := ""
-	if x < 0 {
-		sign = "-"
-		x = -x
-	}
-	if math.IsInf(x, 1) {
-		return sign + "Infinity"
-	}
-	scientific := strconv.FormatFloat(x, 'e', -1, 64)
-	mark := 0
-	for scientific[mark] != 'e' {
-		mark++
-	}
-	digits := ""
-	for _, c := range scientific[:mark] {
-		if c != '.' {
-			digits += string(c)
-		}
-	}
-	exponent, _ := strconv.Atoi(scientific[mark+1:])
-	point, count := exponent+1, len(digits)
-	zeros := func(n int) string {
-		out := ""
-		for ; n > 0; n-- {
-			out += "0"
-		}
-		return out
-	}
-	if count <= point && point <= 21 {
-		return sign + digits + zeros(point-count)
-	}
-	if 0 < point && point <= 21 {
-		return sign + digits[:point] + "." + digits[point:]
-	}
-	if -6 < point && point <= 0 {
-		return sign + "0." + zeros(-point) + digits
-	}
-	out := sign + digits[:1]
-	if count > 1 {
-		out += "." + digits[1:]
-	}
-	if point > 0 {
-		return out + "e+" + strconv.Itoa(point-1)
-	}
-	return out + "e-" + strconv.Itoa(1-point)
 }
 
 func main() {

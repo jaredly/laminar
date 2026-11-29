@@ -1,5 +1,8 @@
 # Plan: `Int`, `Float` and `Char`
 
+**Status:** phases 1–6 are implemented. Phase 7 (`2n`) is not. See [Status](#status) at the
+end for where the implementation differs and what is left.
+
 Replace `Number` with separate `Int` and `Float` types, and add `Char`. There are no implicit
 conversions. Arithmetic works on either numeric type through a built-in constraint.
 
@@ -283,3 +286,25 @@ For `2n`, in its own phase:
 
 1. **Overflow:** wrap or trap? (Recommended: wrap.)
 2. **Sized types:** leave them out for now? (Recommended: yes.)
+
+## Status
+
+Done as planned, with wrapping `Int` overflow and no sized types. Differences and findings:
+
+- **Lexing:** only `parser-generator/lexer.ts` reads `Char` literals. `src/lexer.ts` also reads
+  the `.cst` grammar files, whose actions quote strings with `'`.
+- **Defaulting:** the order described above works, including `half` under a signature.
+- **`toFloat` in Go** is a function call. `float64(int64(0))` is a Go constant, so dividing by it
+  did not compile.
+- **Compiled `charList`** reads each byte that begins no well-formed UTF-8 sequence as U+FFFD, in
+  both C and Go.
+- **Zig** compiles `Int` arithmetic and negation, within its existing subset. It rejects `Char`.
+- **Float code needs a point somewhere.** In the Mandelbrot examples, `escape` used only `2` and
+  `4` as constants, so it was inferred as `Int` code and its callers failed to check.
+
+Left to do:
+
+- A literal's type is checked after its definition is inferred, so a mismatch that involves one
+  is reported at the literal and not where the types met. In `{let x = 1\n x + true}` the error
+  points at `1`. Refusing a non-number when the literal's type is first unified would fix it.
+- Negative number patterns were never in the grammar, so the least `Int` cannot be matched.

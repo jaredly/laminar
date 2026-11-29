@@ -1,70 +1,48 @@
 package main
 
-import (
-	"fmt"
-	"math"
-	"strconv"
-)
+import "fmt"
 
 type Unit struct{}
 
-const List_Number_nil uint32 = 0
+const List_Int_nil uint32 = 0
 
-const List_Number_cons uint32 = 1
+const List_Int_cons uint32 = 1
 
-type List_Number struct {
+type List_Int struct {
 	tag uint32
 	v0 Unit
-	v1 *Tuple_Number_List_Number
+	v1 *Tuple_Int_List_Int
 }
 
-type Tuple_Number_List_Number struct {
-	item0 float64
-	item1 List_Number
+type Tuple_Int_List_Int struct {
+	item0 int64
+	item1 List_Int
 }
 
-type Tuple_Number_Number_Number struct {
-	item0 float64
-	item1 float64
-	item2 float64
-}
-
-type Lens_List_Number struct {
-	read *List_Number
-	restore Func_List_Number_to_Unit_d9c2c8d6b2
+type Lens_List_Int struct {
+	read *List_Int
+	restore Func_List_Int_to_Unit_56dc7d61c2
 	context any
 }
 
-type Func_List_Number_to_Unit_d9c2c8d6b2 func(environment any, arg0 List_Number) Unit
-
-type Backing_List_Number_946144c3f6 struct {
-	read0 List_Number
+type Tuple_Int_Int_Int struct {
+	item0 int64
+	item1 int64
+	item2 int64
 }
 
-func bump(xs Lens_List_Number) Unit {
-	for {
-		v2 := *xs.read
-		switch v2.tag {
-		case List_Number_nil:
-			v13 := List_Number{tag: List_Number_nil, v0: Unit{}}
-			*xs.read = v13
-		case List_Number_cons:
-			v16 := v2.v1
-			head := ((*v16)).item0
-			(*v16).item0 = head + 1.0
-			xs = Lens_List_Number{read: &(*v16).item1}
-			continue
-		}
-		return Unit{}
-	}
+type Func_List_Int_to_Unit_56dc7d61c2 func(environment any, arg0 List_Int) Unit
+
+type Backing_List_Int_d98167e7da struct {
+	read0 List_Int
 }
 
-func sum(xs List_Number) float64 {
-	var v5 float64
+func sum(xs List_Int) int64 {
+	var v5 int64
 	switch xs.tag {
-	case List_Number_nil:
-		v5 = 0.0
-	case List_Number_cons:
+	case List_Int_nil:
+		v5 = int64(0)
+	case List_Int_cons:
 		v9 := *xs.v1
 		head := v9.item0
 		tail := v9.item1
@@ -74,59 +52,67 @@ func sum(xs List_Number) float64 {
 	return v5
 }
 
-func entry() Tuple_Number_Number_Number {
-	v3 := List_Number{tag: List_Number_nil, v0: Unit{}}
-	v31 := new(Tuple_Number_List_Number)
-	*v31 = Tuple_Number_List_Number{item0: 3.0, item1: v3}
-	v5 := List_Number{tag: List_Number_cons, v1: v31}
-	v32 := new(Tuple_Number_List_Number)
-	*v32 = Tuple_Number_List_Number{item0: 2.0, item1: v5}
-	v7 := List_Number{tag: List_Number_cons, v1: v32}
-	v33 := new(Tuple_Number_List_Number)
-	*v33 = Tuple_Number_List_Number{item0: 1.0, item1: v7}
-	xs := List_Number{tag: List_Number_cons, v1: v33}
-	v24 := vector_dup_List_Number(xs)
-	var back1 Backing_List_Number_946144c3f6
+func bump(xs Lens_List_Int) Unit {
+	for {
+		v2 := *xs.read
+		switch v2.tag {
+		case List_Int_nil:
+			v13 := List_Int{tag: List_Int_nil, v0: Unit{}}
+			*xs.read = v13
+		case List_Int_cons:
+			v16 := v2.v1
+			head := ((*v16)).item0
+			(*v16).item0 = head + int64(1)
+			xs = Lens_List_Int{read: &(*v16).item1}
+			continue
+		}
+		return Unit{}
+	}
+}
+
+func entry() Tuple_Int_Int_Int {
+	v3 := List_Int{tag: List_Int_nil, v0: Unit{}}
+	v31 := new(Tuple_Int_List_Int)
+	*v31 = Tuple_Int_List_Int{item0: int64(3), item1: v3}
+	v5 := List_Int{tag: List_Int_cons, v1: v31}
+	v32 := new(Tuple_Int_List_Int)
+	*v32 = Tuple_Int_List_Int{item0: int64(2), item1: v5}
+	v7 := List_Int{tag: List_Int_cons, v1: v32}
+	v33 := new(Tuple_Int_List_Int)
+	*v33 = Tuple_Int_List_Int{item0: int64(1), item1: v7}
+	xs := List_Int{tag: List_Int_cons, v1: v33}
+	v24 := vector_dup_List_Int(xs)
+	var back1 Backing_List_Int_d98167e7da
 	back1.read0 = v24
-	bump(Lens_List_Number{read: &back1.read0})
+	bump(Lens_List_Int{read: &back1.read0})
 	v52 := sum(xs)
 	copy_2 := back1.read0
 	v55 := sum(copy_2)
 	v72 := sum(xs)
-	return Tuple_Number_Number_Number{item0: v52, item1: v55, item2: v72}
+	return Tuple_Int_Int_Int{item0: v52, item1: v55, item2: v72}
 }
 
-func vector_dup_List_Number(value List_Number) List_Number {
-	if value.tag == List_Number_cons {
-		box := new(Tuple_Number_List_Number)
-		*box = Tuple_Number_List_Number{item0: ((*value.v1)).item0, item1: vector_dup_List_Number(((*value.v1)).item1)}
+func printInt(x int64) {
+	fmt.Print(x)
+}
+
+func vector_dup_List_Int(value List_Int) List_Int {
+	if value.tag == List_Int_cons {
+		box := new(Tuple_Int_List_Int)
+		*box = Tuple_Int_List_Int{item0: ((*value.v1)).item0, item1: vector_dup_List_Int(((*value.v1)).item1)}
 		value.v1 = box
 	}
 	return value
 }
 
-func printNumber(x float64) {
-	if math.IsNaN(x) {
-		fmt.Print("{\"number\":\"NaN\"}")
-	} else if math.IsInf(x, 1) {
-		fmt.Print("{\"number\":\"Infinity\"}")
-	} else if math.IsInf(x, -1) {
-		fmt.Print("{\"number\":\"-Infinity\"}")
-	} else if x == 0 && math.Signbit(x) {
-		fmt.Print("{\"number\":\"-0\"}")
-	} else {
-		fmt.Print(strconv.FormatFloat(x, 'g', -1, 64))
-	}
-}
-
 func main() {
 	result0 := entry()
 	fmt.Print("[")
-	printNumber(result0.item0)
+	printInt(result0.item0)
 	fmt.Print(",")
-	printNumber(result0.item1)
+	printInt(result0.item1)
 	fmt.Print(",")
-	printNumber(result0.item2)
+	printInt(result0.item2)
 	fmt.Print("]")
 	fmt.Println()
 }

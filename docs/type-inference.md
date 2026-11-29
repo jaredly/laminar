@@ -27,7 +27,7 @@ const compiled = checkFile(file);
 
 - First-order unification with occurs checks, rank-1 top-level schemes, fresh instantiation, and stable type printing.
 - Literals, tuples, homogeneous lists, registered constructors, pattern destructuring, functions, higher-order calls, monomorphic recursion, ordinary cases, and branch state joins.
-- Declared signatures checked with rigid variables. A narrower declaration controls the exported scheme. Argument/return annotation syntax is supported; `Int` aliases JavaScript-style `Number`, and `~A` means `A/A`.
+- Declared signatures checked with rigid variables. A narrower declaration controls the exported scheme. Argument/return annotation syntax is supported, and `~A` means `A/A`.
 - Distinct value/lens modes and n-ary arity checks. Functions and calls take any number of lens arguments, in any position. Two arguments of one call may not borrow overlapping storage; elements of one vector count as overlapping.
 - Type-changing swaps, variable aliases, tuple aliases, tuple lenses, lens-returning functions, and computed lens assignments. Swaps return the previous value's type. Inference follows decomposition's lens setup order.
 - Top-level definitions are reusable polymorphic schemes. All local values, including function literals and local copies of top-level functions, are affine monotypes: they may be unused, but each stored value may be consumed at most once. Writing a new value replenishes the storage.
@@ -36,7 +36,34 @@ const compiled = checkFile(file);
 - Branch joins track both types and availability: a value consumed on any branch is unavailable after the join until replenished.
 - Structured `TypeDiagnostic` errors with a code and source location. No implicit `any` fallback.
 
-`builtinTypes()` derives its audited signatures from the runtime import registry (`src/runtime-imports.ts`): arithmetic, numeric comparisons, `round`, `heapsize`, `charList`, `fst`, `dup`, `getInput` and `print`. `constructorTypes()` registers `nil` and `cons`. Supply additional closed schemes through `new Checker(environment, constructors)`; all free metavariables in external signatures must be quantified. Types/schemes are separate from parsed annotation syntax. Parameterized types such as `List<a>` are currently internal/printed types, without new surface annotation syntax.
+`builtinTypes()` derives its audited signatures from the runtime import registry (`src/runtime-imports.ts`): arithmetic, comparisons, the numeric and character conversions, `heapsize`, `charList`, `fst`, `dup`, `getInput` and `print`. `constructorTypes()` registers `nil` and `cons`. Supply additional closed schemes through `new Checker(environment, constructors)`; all free metavariables in external signatures must be quantified. Types/schemes are separate from parsed annotation syntax. Parameterized types such as `List<a>` are currently internal/printed types, without new surface annotation syntax.
+
+## Numbers and characters
+
+`Int` is a 64-bit signed integer, `Float` an IEEE-754 double, and `Char` a Unicode scalar
+value, written `'a'`. Nothing converts between them: use `toFloat`, `round`, `floor`, `ceil`,
+`trunc`, `charCode` and `charFromCode`.
+
+`+ - * / %` and negation take two operands of one `Numeric` type (`Int` or `Float`), and
+`< > <= >=` two of one `Ordered` type (those and `Char`). `fn add(x, y) { x + y }` has the
+scheme `(a, a) => a where Numeric(a)`, and specialization makes an instance per type.
+
+`1.0` is a `Float`. A literal without a point, such as `1`, is an `Int` or a `Float` as its
+surroundings decide, and an `Int` if nothing does. This includes patterns. It never makes a
+definition generic:
+
+- `fn double(x) { x * 2 }` is `(Int) => Int`.
+- `fn half(x) { x / 2 }` is `(Float) => Float` under the signature `(Float) => Float`.
+- Float code whose only constants have no point, and which nothing else marks as `Float`,
+  is `Int` code. Write `4.0`, or give a signature.
+- A later use in the same definition can decide an earlier literal: after `let h = 1 / 2`,
+  multiplying `h` by a `Float` makes it `0.5`.
+
+A literal must fit its type: in 64 bits as an `Int`, and exactly as a `Float`. A type nothing
+else decides that must be `Numeric` or `Ordered`, such as that of a parameter of a closure
+nothing calls, is `Int`. [The plan](numeric-types-plan.md) records why.
+
+Patterns cannot be negative numbers.
 
 ## Current restrictions
 
@@ -49,7 +76,7 @@ Run `bun test test/infer.test.ts` for inference/checked integration tests, `bun 
 ## Records
 
 Records are structural and order-independent, with unique field names. There is no width
-subtyping: `{x: Number}` and `{x: Number, y: Bool}` are different types. A row variable stands for
+subtyping: `{x: Int}` and `{x: Int, y: Bool}` are different types. A row variable stands for
 the fields a type does not list, so definitions can work on any record that has, or lacks, certain
 fields.
 
@@ -74,7 +101,7 @@ fields.
 - A pattern `{x, y: p}` matches a record with at least those fields. `{x, ...rest}` binds the
   others. A lens pattern leaves unnamed fields in place and cannot use `...rest`. A borrowed match
   with constructors still has to name every field of the records in it.
-- Signatures write `{name: String, ...r}`, `{...r}` or `{x: Number, ..._}`, and type aliases can
+- Signatures write `{name: String, ...r}`, `{...r}` or `{x: Int, ..._}`, and type aliases can
   splice a parameter: `type Named(r) = {name: String, ...r}`. Labels a row must lack are not
   written. Those the types do not show print as `where a lacks tmp`, and a declared signature
   keeps whatever the body needs.
@@ -88,11 +115,11 @@ complete patterns. See [the plan](done/row-polymorphic-records-plan.md).
 ## Structural unions
 
 A capitalized constructor that no `type` declares needs no declaration. It is a case of a
-structural union, written `[Circle(Number), Empty, ...r]`: the cases it lists, and those of the
+structural union, written `[Circle(Int), Empty, ...r]`: the cases it lists, and those of the
 row `r`. Without `...r` it lists them all. Declared unions are unchanged and stay nominal, and
 their constructors cannot appear in a structural one.
 
-- `Circle(1)` has type `[Circle(Number), ...a]`. Branches that build different constructors join.
+- `Circle(1)` has type `[Circle(Int), ...a]`. Branches that build different constructors join.
 - A name has no global arity or type. Within one union it has one of each.
 - A misspelled constructor is a new one. It usually surfaces as a type error that suggests the
   close name, but behind a catch-all the misspelled arm simply never matches.
@@ -130,7 +157,7 @@ fn areaOr(shape, other) {
 - A structural union cannot be recursive. Recurse through a declared type, whose constructors may
   hold a closed structural union. They cannot hold an open one; a type parameter can stand for a
   whole union.
-- `type Shape(r) = [Circle(Number), ...r]` splices the union `r`. Labels a row must lack are not
+- `type Shape(r) = [Circle(Int), ...r]` splices the union `r`. Labels a row must lack are not
   written; those the type does not show print as `where a lacks Circle`.
 - A union is linear, droppable, copyable or comparable according to every case. In dual mode,
   dropping an open union requires the unknown cases to be droppable.
@@ -248,9 +275,9 @@ A function type says what a call can throw. `throw e` throws a structural union,
 `try ... catch` matches what its body throws.
 
 ```
-type HttpError = [NotFound(Number), Unauthorized(String)]
+type HttpError = [NotFound(Int), Unauthorized(String)]
 
-someFn :: (Number) ={HttpError}> Number
+someFn :: (Int) ={HttpError}> Int
 fn someFn(input) {
     if input < 12 {
         throw NotFound(23)
@@ -331,7 +358,7 @@ rejected (`index-value`).
 `src/normalize-vectors.ts` expands this syntax before inference, so the checked
 snapshot, elaboration and typed IR contain only ordinary calls. `v[i]` becomes
 `[](i, ~v)`, a lens-returning runtime import typed
-`(Number, Vector<a>/Vector<a>) => a/a`, and a literal becomes
+`(Int, Vector<a>/Vector<a>) => a/a`, and a literal becomes
 `[:push:]([:push:]([::](), a), b)`, evaluating items left to right. These import
 names are not source identifiers, so definitions cannot shadow them. Because the
 index lens reads and writes the element type, elements cannot change type or be
@@ -418,7 +445,7 @@ with `where`. There is no new annotation syntax.
 | `Droppable(a)` | Leaving an owned value unconsumed on a path in dual mode |
 
 `fn label(x) { "${x}" }` has pure-mode scheme `(a) => String where Display(a)`.
-String, Number, Bool, and tuples of displayable elements support interpolation.
+`String`, `Char`, `Int`, `Float`, `Bool`, and tuples of displayable elements support interpolation.
 Unit displays as `()`. For example, interpolating `(1, ("hi", true))` produces
 `(1, ("hi", true))`, including the quotes. Nested strings escape quotes,
 backslashes, interpolation openers and the control sequences understood by the

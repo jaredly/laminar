@@ -3,49 +3,50 @@
 #include <math.h>
 #include <stdint.h>
 #include <stdbool.h>
-typedef struct Unit Unit;
-typedef struct List_Number List_Number;
 typedef struct Callable_Value_196fc0868a Callable_Value_196fc0868a;
-typedef struct Tuple_Number_List_Number Tuple_Number_List_Number;
-typedef struct Lens_List_Number Lens_List_Number;
-typedef Unit (*Func_List_Number_to_Unit_42173f7df5)(void *, List_Number);
+typedef struct Unit Unit;
+typedef struct List_Int List_Int;
+typedef struct Tuple_Int_List_Int Tuple_Int_List_Int;
+typedef struct Lens_List_Int Lens_List_Int;
+typedef Unit (*Func_List_Int_to_Unit_5eb670d8da)(void *, List_Int);
 typedef Unit (*Func_to_Unit_67b7c9ce73)(void *);
-struct Unit { unsigned char inhabitant; };
-enum { List_Number_nil = 0, List_Number_cons = 1 };
-struct List_Number { uint32_t tag; union { Unit v0; Tuple_Number_List_Number *v1; } as; };
 struct Callable_Value_196fc0868a { void *environment; Func_to_Unit_67b7c9ce73 dispose; };
-struct Tuple_Number_List_Number { double item0; List_Number item1; };
-struct Lens_List_Number { List_Number *read; Func_List_Number_to_Unit_42173f7df5 restore; void *context; };
-typedef struct { List_Number read0; } Backing_List_Number;
+struct Unit { unsigned char inhabitant; };
+enum { List_Int_nil = 0, List_Int_cons = 1 };
+struct List_Int { uint32_t tag; union { Unit v0; Tuple_Int_List_Int *v1; } as; };
+struct Tuple_Int_List_Int { int64_t item0; List_Int item1; };
+struct Lens_List_Int { List_Int *read; Func_List_Int_to_Unit_5eb670d8da restore; void *context; };
+typedef struct { List_Int read0; } Backing_List_Int;
 static size_t live_contexts = 0;
 void *allocate_context(size_t size);
 void release_context(void *context);
 _Bool unique_context(void *context);
-Unit bump(void *environment, Lens_List_Number xs);
-List_Number entry(void *environment);
-void print_number(double x);
-void print_List_Number(List_Number value);
-Unit drop_List_Number(List_Number value);
-Unit bump(void *environment, Lens_List_Number xs) {
+Unit bump(void *environment, Lens_List_Int xs);
+List_Int entry(void *environment);
+int64_t int_add(int64_t a, int64_t b);
+void print_int(int64_t value);
+void print_List_Int(List_Int value);
+Unit drop_List_Int(List_Int value);
+Unit bump(void *environment, Lens_List_Int xs) {
     (void)environment;
-    List_Number v2 = *xs.read;
+    List_Int v2 = *xs.read;
     Unit v3 = {0};
-    List_Number v28 = {0};
+    List_Int v28 = {0};
     switch (v2.tag) {
-        case List_Number_nil:
+        case List_Int_nil:
         {
             Unit v7 = {0};
-            List_Number v10 = (List_Number){.tag=List_Number_nil, .as.v0=(Unit){0}};
+            List_Int v10 = (List_Int){.tag=List_Int_nil, .as.v0=(Unit){0}};
             v3 = v7;
             v28 = v10;
             break;
         }
-        case List_Number_cons:
+        case List_Int_cons:
         {
-            Tuple_Number_List_Number *v12 = v2.as.v1;
-            double head = ((*v12)).item0;
-            (*v12).item0 = head + 1;
-            Lens_List_Number v27 = (Lens_List_Number){.read=&(*v12).item1};
+            Tuple_Int_List_Int *v12 = v2.as.v1;
+            int64_t head = ((*v12)).item0;
+            (*v12).item0 = int_add(head, 1);
+            Lens_List_Int v27 = (Lens_List_Int){.read=&(*v12).item1};
             v3 = bump(NULL, v27);
             v28 = *xs.read;
             break;
@@ -55,21 +56,21 @@ Unit bump(void *environment, Lens_List_Number xs) {
     *xs.read = v28;
     return v1;
 }
-List_Number entry(void *environment) {
+List_Int entry(void *environment) {
     (void)environment;
-    List_Number v3 = (List_Number){.tag=List_Number_nil, .as.v0=(Unit){0}};
-    Tuple_Number_List_Number *v5 = allocate_context(sizeof *v5);
-    *v5 = (Tuple_Number_List_Number){3, v3};
-    List_Number v4 = (List_Number){.tag=List_Number_cons, .as.v1=v5};
-    Tuple_Number_List_Number *v7 = allocate_context(sizeof *v7);
-    *v7 = (Tuple_Number_List_Number){2, v4};
-    List_Number v6 = (List_Number){.tag=List_Number_cons, .as.v1=v7};
-    Tuple_Number_List_Number *v8 = allocate_context(sizeof *v8);
-    *v8 = (Tuple_Number_List_Number){1, v6};
-    List_Number x = (List_Number){.tag=List_Number_cons, .as.v1=v8};
-    Backing_List_Number back0 = {0};
+    List_Int v3 = (List_Int){.tag=List_Int_nil, .as.v0=(Unit){0}};
+    Tuple_Int_List_Int *v5 = allocate_context(sizeof *v5);
+    *v5 = (Tuple_Int_List_Int){3, v3};
+    List_Int v4 = (List_Int){.tag=List_Int_cons, .as.v1=v5};
+    Tuple_Int_List_Int *v7 = allocate_context(sizeof *v7);
+    *v7 = (Tuple_Int_List_Int){2, v4};
+    List_Int v6 = (List_Int){.tag=List_Int_cons, .as.v1=v7};
+    Tuple_Int_List_Int *v8 = allocate_context(sizeof *v8);
+    *v8 = (Tuple_Int_List_Int){1, v6};
+    List_Int x = (List_Int){.tag=List_Int_cons, .as.v1=v8};
+    Backing_List_Int back0 = {0};
     back0.read0 = x;
-    Lens_List_Number v13 = (Lens_List_Number){.read=&back0.read0};
+    Lens_List_Int v13 = (Lens_List_Int){.read=&back0.read0};
     bump(NULL, v13);
     return back0.read0;
 }
@@ -96,50 +97,42 @@ void release_context(void *context) {
     --live_contexts;
     free(refs);
 }
-void print_number(double x) {
-    if (isnan(x)) {
-        fputs("{\"number\":\"NaN\"}", stdout);
-    }
-    else if (isinf(x)) {
-        fputs(x < 0 ? "{\"number\":\"-Infinity\"}" : "{\"number\":\"Infinity\"}", stdout);
-    }
-    else if (x == 0 && signbit(x)) {
-        fputs("{\"number\":\"-0\"}", stdout);
-    }
-    else {
-        printf("%.17g", x);
-    }
+int64_t int_add(int64_t a, int64_t b) {
+    return (int64_t)((uint64_t)a + (uint64_t)b);
+}
+void print_int(int64_t value) {
+    printf("%lld", (long long)value);
 }
 int main(void) {
-    List_Number result0 = entry(NULL);
+    List_Int result0 = entry(NULL);
     (void)result0;
-    print_List_Number(result0);
+    print_List_Int(result0);
     putchar('\n');
-    drop_List_Number(result0);
+    drop_List_Int(result0);
     if (live_contexts != 0) {
         abort();
     }
     return 0;
 }
-void print_List_Number(List_Number value) {
+void print_List_Int(List_Int value) {
     (void)value;
     int first = 1;
     putchar('[');
-    while (value.tag == List_Number_cons) {
+    while (value.tag == List_Int_cons) {
         if (!first) {
             putchar(',');
         }
         first = 0;
-        print_number((*value.as.v1).item0);
+        print_int((*value.as.v1).item0);
         value = (*value.as.v1).item1;
     }
     putchar(']');
 }
-Unit drop_List_Number(List_Number value) {
+Unit drop_List_Int(List_Int value) {
     (void)value;
-    if (value.tag == List_Number_cons) {
+    if (value.tag == List_Int_cons) {
         if (unique_context(value.as.v1)) {
-            drop_List_Number((*value.as.v1).item1);
+            drop_List_Int((*value.as.v1).item1);
         }
         release_context(value.as.v1);
     }

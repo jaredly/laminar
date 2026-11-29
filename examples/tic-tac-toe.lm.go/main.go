@@ -110,32 +110,6 @@ type Backing_Vector_Cell_97128138cf struct {
 	read0 Vector_Cell
 }
 
-func takeTurn(player Cell, board Lens_Vector_Cell) Unit {
-	for {
-		v7 := symbol(player)
-		input := hostInput(v7 + ", pick a square (1-9): ")
-		v20 := parseSquare(input)
-		switch v20.tag {
-		case Option_Square_None:
-			hostPrint_Unit("Please pick a number from 1 to 9.")
-			continue
-		case Option_Square_Some:
-			v42 := v20.v0
-			v52 := cellAt(v42, board)
-			v53 := Cell{tag: Cell_Empty, v0: Unit{}}
-			if (!vector_equal_Cell(v52, v53)) {
-				hostPrint_Unit("That square is taken.")
-				continue
-			} else {
-				v85 := slot(v42)
-				v90 := vector_at_Vector_Cell(*board.read, v85)
-				*v90 = player
-			}
-		}
-		return Unit{}
-	}
-}
-
 func render(board Lens_Vector_Cell) Unit {
 	v3 := Square{tag: Square_C0, v0: Unit{}}
 	v4 := Square{tag: Square_C1, v1: Unit{}}
@@ -153,94 +127,6 @@ func render(board Lens_Vector_Cell) Unit {
 	v36 := row(v31, v32, v33, board)
 	hostPrint_Unit(v36)
 	return Unit{}
-}
-
-func play(player Cell, turns float64, board Lens_Vector_Cell) Outcome {
-	render(board)
-	v11 := winner(board)
-	var v14 Outcome
-	switch v11.tag {
-	case Cell_Empty:
-		var v27 Outcome
-		if (turns == 9.0) {
-			v27 = Outcome{tag: Outcome_Draw, v1: Unit{}}
-		} else {
-			takeTurn(player, board)
-			v48 := other(player)
-			v27 = play(v48, turns + 1.0, board)
-		}
-		v14 = v27
-	default:
-		v71 := new(Cell)
-		*v71 = v11
-		v14 = Outcome{tag: Outcome_Won, v0: v71}
-	}
-	return v14
-}
-
-func row(a Square, b Square, c Square, board Lens_Vector_Cell) string {
-	v9 := cellAt(a, board)
-	v12 := symbol(v9)
-	v22 := cellAt(b, board)
-	v25 := symbol(v22)
-	v35 := cellAt(c, board)
-	v38 := symbol(v35)
-	return v12 + " " + v25 + " " + v38
-}
-
-func lineOwner(a Square, b Square, c Square, board Lens_Vector_Cell) Cell {
-	first := cellAt(a, board)
-	v15 := Cell{tag: Cell_Empty, v0: Unit{}}
-	var v20 bool
-	if (!vector_equal_Cell(first, v15)) {
-		v34 := cellAt(b, board)
-		v20 = vector_equal_Cell(first, v34)
-	} else {
-		v20 = false
-	}
-	var v42 bool
-	if v20 {
-		v56 := cellAt(c, board)
-		v42 = vector_equal_Cell(first, v56)
-	} else {
-		v42 = false
-	}
-	var v64 Cell
-	if v42 {
-		v64 = first
-	} else {
-		v64 = Cell{tag: Cell_Empty, v0: Unit{}}
-	}
-	return v64
-}
-
-func game() Outcome {
-	v2 := Cell{tag: Cell_Empty, v0: Unit{}}
-	board := vector_array_Vector_Cell(9.0, v2)
-	v9 := Cell{tag: Cell_X, v1: Unit{}}
-	var back0 Backing_Vector_Cell_97128138cf
-	back0.read0 = board
-	result_2 := play(v9, 0.0, Lens_Vector_Cell{read: &back0.read0})
-	switch result_2.tag {
-	case Outcome_Won:
-		v22 := *result_2.v0
-		v30 := symbol(v22)
-		hostPrint_Unit(v30 + " wins!")
-	case Outcome_Draw:
-		hostPrint_Unit("It's a draw.")
-	}
-	return result_2
-}
-
-func other(player Cell) Cell {
-	var v5 Cell
-	switch player.tag {
-	case Cell_X:
-		v5 = Cell{tag: Cell_O, v2: Unit{}}
-	default:
-		v5 = Cell{tag: Cell_X, v1: Unit{}}
-	}
-	return v5
 }
 
 func winner(board Lens_Vector_Cell) Cell {
@@ -296,10 +182,97 @@ func winner(board Lens_Vector_Cell) Cell {
 	return winnerIn(v42, board)
 }
 
-func cellAt(sq Square, board Lens_Vector_Cell) Cell {
-	v8 := slot(sq)
-	v13 := vector_at_Vector_Cell(*board.read, v8)
-	return *v13
+func takeTurn(player Cell, board Lens_Vector_Cell) Unit {
+	for {
+		v7 := symbol(player)
+		input := hostInput(v7 + ", pick a square (1-9): ")
+		v20 := parseSquare(input)
+		switch v20.tag {
+		case Option_Square_None:
+			hostPrint_Unit("Please pick a number from 1 to 9.")
+			continue
+		case Option_Square_Some:
+			v42 := v20.v0
+			v52 := cellAt(v42, board)
+			v53 := Cell{tag: Cell_Empty, v0: Unit{}}
+			if (!vector_equal_Cell(v52, v53)) {
+				hostPrint_Unit("That square is taken.")
+				continue
+			} else {
+				v85 := slot(v42)
+				v90 := vector_at_Vector_Cell(*board.read, v85)
+				*v90 = player
+			}
+		}
+		return Unit{}
+	}
+}
+
+func slot(sq Square) int64 {
+	var v5 int64
+	switch sq.tag {
+	case Square_C0:
+		v5 = int64(0)
+	case Square_C1:
+		v5 = int64(1)
+	case Square_C2:
+		v5 = int64(2)
+	case Square_C3:
+		v5 = int64(3)
+	case Square_C4:
+		v5 = int64(4)
+	case Square_C5:
+		v5 = int64(5)
+	case Square_C6:
+		v5 = int64(6)
+	case Square_C7:
+		v5 = int64(7)
+	case Square_C8:
+		v5 = int64(8)
+	}
+	return v5
+}
+
+func winnerIn(lines List_Tuple_Square_Square_Square, board Lens_Vector_Cell) Cell {
+	var v5 Cell
+	switch lines.tag {
+	case List_Tuple_Square_Square_Square_nil:
+		v5 = Cell{tag: Cell_Empty, v0: Unit{}}
+	case List_Tuple_Square_Square_Square_cons:
+		v8 := *lines.v1
+		a := v8.item0.item0
+		b := v8.item0.item1
+		c := v8.item0.item2
+		v25 := lineOwner(a, b, c, board)
+		var v28 Cell
+		switch v25.tag {
+		case Cell_Empty:
+			rest := v8.item1
+			v28 = winnerIn(rest, board)
+		default:
+			v28 = v25
+		}
+		v5 = v28
+	}
+	return v5
+}
+
+func game() Outcome {
+	v2 := Cell{tag: Cell_Empty, v0: Unit{}}
+	board := vector_array_Vector_Cell(int64(9), v2)
+	v9 := Cell{tag: Cell_X, v1: Unit{}}
+	var back0 Backing_Vector_Cell_97128138cf
+	back0.read0 = board
+	result_2 := play(v9, int64(0), Lens_Vector_Cell{read: &back0.read0})
+	switch result_2.tag {
+	case Outcome_Won:
+		v22 := *result_2.v0
+		v30 := symbol(v22)
+		hostPrint_Unit(v30 + " wins!")
+	case Outcome_Draw:
+		hostPrint_Unit("It's a draw.")
+	}
+	return result_2
 }
 
 func parseSquare(input string) Option_Square {
@@ -338,6 +311,71 @@ func parseSquare(input string) Option_Square {
 	return v5
 }
 
+func lineOwner(a Square, b Square, c Square, board Lens_Vector_Cell) Cell {
+	first := cellAt(a, board)
+	v15 := Cell{tag: Cell_Empty, v0: Unit{}}
+	var v20 bool
+	if (!vector_equal_Cell(first, v15)) {
+		v34 := cellAt(b, board)
+		v20 = vector_equal_Cell(first, v34)
+	} else {
+		v20 = false
+	}
+	var v42 bool
+	if v20 {
+		v56 := cellAt(c, board)
+		v42 = vector_equal_Cell(first, v56)
+	} else {
+		v42 = false
+	}
+	var v64 Cell
+	if v42 {
+		v64 = first
+	} else {
+		v64 = Cell{tag: Cell_Empty, v0: Unit{}}
+	}
+	return v64
+}
+
+func cellAt(sq Square, board Lens_Vector_Cell) Cell {
+	v8 := slot(sq)
+	v13 := vector_at_Vector_Cell(*board.read, v8)
+	return *v13
+}
+
+func play(player Cell, turns int64, board Lens_Vector_Cell) Outcome {
+	render(board)
+	v11 := winner(board)
+	var v14 Outcome
+	switch v11.tag {
+	case Cell_Empty:
+		var v27 Outcome
+		if (turns == int64(9)) {
+			v27 = Outcome{tag: Outcome_Draw, v1: Unit{}}
+		} else {
+			takeTurn(player, board)
+			v48 := other(player)
+			v27 = play(v48, turns + int64(1), board)
+		}
+		v14 = v27
+	default:
+		v71 := new(Cell)
+		*v71 = v11
+		v14 = Outcome{tag: Outcome_Won, v0: v71}
+	}
+	return v14
+}
+
+func row(a Square, b Square, c Square, board Lens_Vector_Cell) string {
+	v9 := cellAt(a, board)
+	v12 := symbol(v9)
+	v22 := cellAt(b, board)
+	v25 := symbol(v22)
+	v35 := cellAt(c, board)
+	v38 := symbol(v35)
+	return v12 + " " + v25 + " " + v38
+}
+
 func symbol(c Cell) string {
 	var v5 string
 	switch c.tag {
@@ -351,57 +389,24 @@ func symbol(c Cell) string {
 	return v5
 }
 
-func winnerIn(lines List_Tuple_Square_Square_Square, board Lens_Vector_Cell) Cell {
+func other(player Cell) Cell {
 	var v5 Cell
-	switch lines.tag {
-	case List_Tuple_Square_Square_Square_nil:
-		v5 = Cell{tag: Cell_Empty, v0: Unit{}}
-	case List_Tuple_Square_Square_Square_cons:
-		v8 := *lines.v1
-		a := v8.item0.item0
-		b := v8.item0.item1
-		c := v8.item0.item2
-		v25 := lineOwner(a, b, c, board)
-		var v28 Cell
-		switch v25.tag {
-		case Cell_Empty:
-			rest := v8.item1
-			v28 = winnerIn(rest, board)
-		default:
-			v28 = v25
-		}
-		v5 = v28
-	}
-	return v5
-}
-
-func slot(sq Square) float64 {
-	var v5 float64
-	switch sq.tag {
-	case Square_C0:
-		v5 = 0.0
-	case Square_C1:
-		v5 = 1.0
-	case Square_C2:
-		v5 = 2.0
-	case Square_C3:
-		v5 = 3.0
-	case Square_C4:
-		v5 = 4.0
-	case Square_C5:
-		v5 = 5.0
-	case Square_C6:
-		v5 = 6.0
-	case Square_C7:
-		v5 = 7.0
-	case Square_C8:
-		v5 = 8.0
+	switch player.tag {
+	case Cell_X:
+		v5 = Cell{tag: Cell_O, v2: Unit{}}
+	default:
+		v5 = Cell{tag: Cell_X, v1: Unit{}}
 	}
 	return v5
 }
 
 func entry() Outcome {
 	return game()
+}
+
+func hostPrint_Unit(value string) Unit {
+	fmt.Print(value + "\n")
+	return Unit{}
 }
 
 func hostInput(prompt string) string {
@@ -416,13 +421,8 @@ func hostInput(prompt string) string {
 	return line
 }
 
-func hostPrint_Unit(value string) Unit {
-	fmt.Print(value + "\n")
-	return Unit{}
-}
-
-func vector_at_Vector_Cell(value Vector_Cell, index float64) *Cell {
-	if !(index >= 0) || index != math.Floor(index) || index >= float64(len(value)) {
+func vector_at_Vector_Cell(value Vector_Cell, index int64) *Cell {
+	if index < 0 || index >= int64(len(value)) {
 		panic("vector index out of bounds")
 	}
 	return &value[int(index)]
@@ -444,8 +444,8 @@ func vector_equal_Cell(left Cell, right Cell) bool {
 	return true
 }
 
-func vector_array_Vector_Cell(length float64, init Cell) Vector_Cell {
-	if !(length >= 0) || length != math.Floor(length) || length > float64(math.MaxInt32) {
+func vector_array_Vector_Cell(length int64, init Cell) Vector_Cell {
+	if length < 0 || length > math.MaxInt32 {
 		panic("array length must be a non-negative integer")
 	}
 	out := make(Vector_Cell, int(length))

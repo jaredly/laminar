@@ -35,8 +35,8 @@ The programmatic API is `src/compiler.ts`: `checkSource`, `compileSource`,
 A target is described from the toolchain that builds it (`src/backend/host.ts`):
 the native triple, pointer width and byte order come from clang, never from the
 machine running the compiler. Emitted C is strict C11 (`-Wall -Wextra -Werror
--pedantic` clean) and assumes IEEE-754 `double` for `Number`, `_Bool` for `Bool`,
-and a hosted C library. It links only the C standard library and `libm`
+-pedantic` clean) and assumes `int64_t` for `Int`, IEEE-754 `double` for `Float`,
+`uint32_t` for `Char`, `_Bool` for `Bool`, and a hosted C library. It links only the C standard library and `libm`
 (`-lm`, for `floor`, `copysign`, `isnan` and friends). There is no separate
 runtime library: allocation (`malloc`/`free`, counted so leaks trap), traps
 (`abort`), strings and host I/O are emitted into each program as needed. Go output
@@ -48,7 +48,7 @@ compile-time target with stdout but no stdin; it is not executed.
 Everything the checker accepts compiles and matches the reference, except the
 backend restrictions listed below. That includes:
 
-- `Number`, `Bool`, `String`, unit and tuples, with ordinary and type-changing
+- `Int`, `Float`, `Char`, `Bool`, `String`, unit and tuples, with ordinary and type-changing
   updates (`x := ...`), persistent aliases, computed aliases, scattered tuple
   lenses, and `aslens` restoration patterns.
 - Top-level definitions, generic definitions (specialized per use), recursion,
@@ -57,15 +57,15 @@ backend restrictions listed below. That includes:
 - User unions and the builtin `List` and `Option`: construction, matching,
   borrowed matching and constructor patterns.
 - Vectors: `[:a, b:]` literals, `array(n, init)`, `size(~v)` and index lenses
-  (`v[i] := x`, `dup(~v[i])`, `f(~v[i])`, `v[i][j]`). An index must be an integer
-  in range, and `array` needs a non-negative integer length; otherwise the program
-  traps. A vector owns a heap element buffer (C: pointer, length and capacity,
+  (`v[i] := x`, `dup(~v[i])`, `f(~v[i])`, `v[i][j]`). An index is an `Int` and must be
+  in range, and `array` needs a non-negative length; otherwise the program traps. A vector owns a heap element buffer (C: pointer, length and capacity,
   allocated through the counted allocator; Go: a slice). `dup` copies every buffer
   it reaches.
-- Strings: literals, interpolation of `String`, `Number` (ECMAScript formatting)
-  and `Bool` parts, and literal patterns.
+- Strings: literals, interpolation of `String`, `Char`, `Int`, `Float` (ECMAScript
+  formatting, so `2.0` shows as `2`) and `Bool` parts, and literal patterns.
 - Every registered runtime import (`src/runtime-imports.ts`): arithmetic and
-  numeric comparisons, `round`, `heapsize`, `fst`, `dup`, `charList`, `print`,
+  comparisons, the conversions `toFloat`, `round`, `floor`, `ceil`, `trunc`,
+  `charCode` and `charFromCode`, `heapsize`, `fst`, `dup`, `charList`, `print`,
   `getInput`, `array` and `size`, plus the vector syntax imports `[]`, `[::]` and
   `[:push:]`.
 
@@ -74,8 +74,7 @@ backend restrictions listed below. That includes:
 Programs the checker accepts but a backend rejects, each with a tested
 diagnostic (`test/corpus.test.ts`, *backend restrictions*):
 
-- Interpolating a part that is not `String`, `Number` or `Bool` (tuples, lists,
-  variants). The evaluator uses JavaScript `String(...)` text for these.
+- Interpolating a part that is not a scalar (tuples, lists, variants). The evaluator uses JavaScript `String(...)` text for these.
 - An entry whose result is a function, or contains one: the test entry adapter
   only prints data.
 - `getInput` on a runtime without stdin (browser Emscripten).
@@ -123,8 +122,9 @@ a checker gap to investigate separately from C backend restrictions.
 
 ## Host exports
 
-`emit --export` and `compileLibrary` produce a C library and header. Numbers and
-booleans pass by value, strings as length-delimited buffers, and other values as
+`emit --export` and `compileLibrary` produce a C library and header. `Int`
+(`int64_t`), `Float` (`double`), `Char` (`uint32_t`, which the host must keep a
+Unicode scalar value) and `Bool` pass by value, strings as length-delimited buffers, and other values as
 opaque owned handles with explicit disposal. See
 [the C backend](c-backend.md#phase-7-host-exports) for the ABI.
 
@@ -133,13 +133,13 @@ opaque owned handles with explicit disposal. See
 - `emit` writes the generated C or Go to stdout or `-o`. Symbol names are
   deterministic for a program and target.
 - Go output retains source function, parameter and local names. Specializations
-  get descriptive suffixes (`step_thin`, `step_scattered`, `id_number`); shadowed
+  get descriptive suffixes (`step_thin`, `step_scattered`, `id_int`); shadowed
   bindings and storage versions get numeric suffixes. Go keywords and generated
   helper names are disambiguated. Unnamed compiler temporaries keep generated names.
   Locals are declared at their materialization points; cells shared by branches or
   restoration closures are declared in their nearest common scope.
-  Immutable copies and simple pure temporaries are simplified; constant numeric
-  operations preserve double-precision semantics. Calls and mutable loads retain
+  Immutable copies and simple pure temporaries are simplified; folded constants
+  wrap for `Int` and keep double precision for `Float`. Calls and mutable loads retain
   their evaluation order.
 - `emit --concrete` prints the verified concrete IR the backends consume: layouts,
   call ABIs, callable records and code.

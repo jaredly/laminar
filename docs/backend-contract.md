@@ -25,7 +25,9 @@ The C emitter must express sequencing through statements and temporaries. It mus
 
 ## Representation and ABI
 
-The baseline uses C11, `double` numbers, `_Bool` booleans, aggregate structs, and an inhabited unit value where a value is required. Do not use an empty C struct. `Int` retains the checker's existing alias to `Number`; it is not an integer ABI.
+The baseline uses C11, `int64_t` for `Int`, `double` for `Float`, `uint32_t` for `Char`, `_Bool` booleans, aggregate structs, and an inhabited unit value where a value is required. Do not use an empty C struct. `src/scalars.ts` is the table of scalar types. Channel and connection handles are stored as `Int`s.
+
+`Int` `+`, `-`, `*` and negation wrap; C does them through `uint64_t`, because signed overflow is undefined there. `Int` `/` and `%` truncate toward zero, trap on a zero divisor, and give the least `Int` and `0` for the least `Int` over `-1`. A backend must treat them as operations that can trap: never fold, drop or reorder them. Conversions from `Float` trap when there is no such `Int`. In Go, anything built only from constants is evaluated by the Go compiler, which rejects overflow and division by zero, so folding or a function call must come between.
 
 Semantic types remain target-independent. Physical layouts and concrete callable ABIs are target-specific. `src/backend/target.ts` validates explicit target configurations and supplies canonical cache keys. A native target must specify its actual compiler identity, triple, address width, and byte order. Layouts must not be calculated from the TypeScript build host. Defer offsets and sizes to the target C compiler wherever possible.
 

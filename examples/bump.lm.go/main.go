@@ -1,98 +1,84 @@
 package main
 
-import (
-	"fmt"
-	"math"
-	"strconv"
-)
+import "fmt"
 
 type Unit struct{}
 
-const List_Number_nil uint32 = 0
+const List_Int_nil uint32 = 0
 
-const List_Number_cons uint32 = 1
+const List_Int_cons uint32 = 1
 
-type List_Number struct {
+type List_Int struct {
 	tag uint32
 	v0 Unit
-	v1 *Tuple_Number_List_Number
+	v1 *Tuple_Int_List_Int
 }
 
-type Tuple_Number_List_Number struct {
-	item0 float64
-	item1 List_Number
+type Tuple_Int_List_Int struct {
+	item0 int64
+	item1 List_Int
 }
 
-type Lens_List_Number struct {
-	read *List_Number
-	restore Func_List_Number_to_Unit_d9c2c8d6b2
+type Lens_List_Int struct {
+	read *List_Int
+	restore Func_List_Int_to_Unit_56dc7d61c2
 	context any
 }
 
-type Func_List_Number_to_Unit_d9c2c8d6b2 func(environment any, arg0 List_Number) Unit
+type Func_List_Int_to_Unit_56dc7d61c2 func(environment any, arg0 List_Int) Unit
 
-type Backing_List_Number_946144c3f6 struct {
-	read0 List_Number
+type Backing_List_Int_d98167e7da struct {
+	read0 List_Int
 }
 
-func bump(xs Lens_List_Number) Unit {
+func bump(xs Lens_List_Int) Unit {
 	for {
 		v2 := *xs.read
 		switch v2.tag {
-		case List_Number_nil:
-			v13 := List_Number{tag: List_Number_nil, v0: Unit{}}
+		case List_Int_nil:
+			v13 := List_Int{tag: List_Int_nil, v0: Unit{}}
 			*xs.read = v13
-		case List_Number_cons:
+		case List_Int_cons:
 			v16 := v2.v1
 			head := ((*v16)).item0
-			(*v16).item0 = head + 1.0
-			xs = Lens_List_Number{read: &(*v16).item1}
+			(*v16).item0 = head + int64(1)
+			xs = Lens_List_Int{read: &(*v16).item1}
 			continue
 		}
 		return Unit{}
 	}
 }
 
-func entry() List_Number {
-	v3 := List_Number{tag: List_Number_nil, v0: Unit{}}
-	v15 := new(Tuple_Number_List_Number)
-	*v15 = Tuple_Number_List_Number{item0: 3.0, item1: v3}
-	v5 := List_Number{tag: List_Number_cons, v1: v15}
-	v16 := new(Tuple_Number_List_Number)
-	*v16 = Tuple_Number_List_Number{item0: 2.0, item1: v5}
-	v7 := List_Number{tag: List_Number_cons, v1: v16}
-	v17 := new(Tuple_Number_List_Number)
-	*v17 = Tuple_Number_List_Number{item0: 1.0, item1: v7}
-	x := List_Number{tag: List_Number_cons, v1: v17}
-	var back1 Backing_List_Number_946144c3f6
+func entry() List_Int {
+	v3 := List_Int{tag: List_Int_nil, v0: Unit{}}
+	v15 := new(Tuple_Int_List_Int)
+	*v15 = Tuple_Int_List_Int{item0: int64(3), item1: v3}
+	v5 := List_Int{tag: List_Int_cons, v1: v15}
+	v16 := new(Tuple_Int_List_Int)
+	*v16 = Tuple_Int_List_Int{item0: int64(2), item1: v5}
+	v7 := List_Int{tag: List_Int_cons, v1: v16}
+	v17 := new(Tuple_Int_List_Int)
+	*v17 = Tuple_Int_List_Int{item0: int64(1), item1: v7}
+	x := List_Int{tag: List_Int_cons, v1: v17}
+	var back1 Backing_List_Int_d98167e7da
 	back1.read0 = x
-	bump(Lens_List_Number{read: &back1.read0})
+	bump(Lens_List_Int{read: &back1.read0})
 	return back1.read0
 }
 
-func printNumber(x float64) {
-	if math.IsNaN(x) {
-		fmt.Print("{\"number\":\"NaN\"}")
-	} else if math.IsInf(x, 1) {
-		fmt.Print("{\"number\":\"Infinity\"}")
-	} else if math.IsInf(x, -1) {
-		fmt.Print("{\"number\":\"-Infinity\"}")
-	} else if x == 0 && math.Signbit(x) {
-		fmt.Print("{\"number\":\"-0\"}")
-	} else {
-		fmt.Print(strconv.FormatFloat(x, 'g', -1, 64))
-	}
+func printInt(x int64) {
+	fmt.Print(x)
 }
 
-func print_List_Number(value List_Number) {
+func print_List_Int(value List_Int) {
 	first := true
 	fmt.Print("[")
-	for value.tag == List_Number_cons {
+	for value.tag == List_Int_cons {
 		if !first {
 			fmt.Print(",")
 		}
 		first = false
-		printNumber((*value.v1).item0)
+		printInt((*value.v1).item0)
 		value = (*value.v1).item1
 	}
 	fmt.Print("]")
@@ -100,6 +86,6 @@ func print_List_Number(value List_Number) {
 
 func main() {
 	result0 := entry()
-	print_List_Number(result0)
+	print_List_Int(result0)
 	fmt.Println()
 }

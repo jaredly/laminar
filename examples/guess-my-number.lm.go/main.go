@@ -3,35 +3,34 @@ package main
 import (
 	"bufio"
 	"fmt"
-	"math"
 	"os"
 	"strconv"
 )
 
-type Tuple_Number_Number_Number struct {
-	item0 float64
-	item1 float64
-	item2 float64
+type Tuple_Int_Int_Int struct {
+	item0 int64
+	item1 int64
+	item2 int64
 }
 
-type Tuple_Tuple_Number_Number_Number_Number struct {
-	item0 Tuple_Number_Number_Number
-	item1 float64
+type Tuple_Tuple_Int_Int_Int_Int struct {
+	item0 Tuple_Int_Int_Int
+	item1 int64
+}
+
+type Lens_int64 struct {
+	read *int64
+	restore Func_int64_to_Unit_3a1e92479c
+	context any
 }
 
 type Unit struct{}
 
-type Lens_float64 struct {
-	read *float64
-	restore Func_float64_to_Unit_e8b5a11084
-	context any
-}
-
-type Scattered_Lens_float64_Lens_float64_Lens_float64 struct {
-	item0 Lens_float64
-	item1 Lens_float64
-	item2 Lens_float64
-	restore Func_Tuple_Number_Number_Number_to_Unit_31b28240d9
+type Scattered_Lens_int64_Lens_int64_Lens_int64 struct {
+	item0 Lens_int64
+	item1 Lens_int64
+	item2 Lens_int64
+	restore Func_Tuple_Int_Int_Int_to_Unit_c32e1819a7
 	context any
 }
 
@@ -45,50 +44,35 @@ type Direction struct {
 	v1 Unit
 }
 
-type Func_Tuple_Number_Number_Number_to_Unit_31b28240d9 func(environment any, arg0 Tuple_Number_Number_Number) Unit
+type Func_int64_to_Unit_3a1e92479c func(environment any, arg0 int64) Unit
 
-type Func_float64_to_Unit_e8b5a11084 func(environment any, arg0 float64) Unit
+type Func_Tuple_Int_Int_Int_to_Unit_c32e1819a7 func(environment any, arg0 Tuple_Int_Int_Int) Unit
 
 var stdin *bufio.Reader
 
-type Backing_float64_float64_float64_104b591eaf struct {
-	read0 float64
-	read1 float64
-	read2 float64
+type Backing_int64_int64_int64_ea6e6323cb struct {
+	read0 int64
+	read1 int64
+	read2 int64
 }
 
-func nextGuess(direction Direction, min_max_lastGuess Scattered_Lens_float64_Lens_float64_Lens_float64) float64 {
-	var v6 float64
-	switch direction.tag {
-	case Direction_Higher:
-		max := *min_max_lastGuess.item1.read
-		lastGuess := *min_max_lastGuess.item2.read
-		v6 = (max + lastGuess) / 2.0
-	case Direction_Lower:
-		lastGuess_2 := *min_max_lastGuess.item2.read
-		min := *min_max_lastGuess.item0.read
-		v6 = (lastGuess_2 + min) / 2.0
-	}
-	return laminarRound(v6)
-}
-
-func step(steps float64, min_max_lastGuess Scattered_Lens_float64_Lens_float64_Lens_float64) float64 {
+func step(steps int64, min_max_lastGuess Scattered_Lens_int64_Lens_int64_Lens_int64) int64 {
 	for {
 		lastGuess := *min_max_lastGuess.item2.read
-		input := hostInput("My guess is " + formatNumber(lastGuess) + " (higher/lower/match): ")
+		input := hostInput("My guess is " + strconv.FormatInt(lastGuess, 10) + " (higher/lower/match): ")
 		next := handleResponse(input, min_max_lastGuess)
-		var v28 float64
+		var v28 int64
 		if next {
 			v28 = steps
 		} else {
-			steps = steps + 1.0
+			steps = steps + int64(1)
 			continue
 		}
 		return v28
 	}
 }
 
-func handleResponse(response string, state Scattered_Lens_float64_Lens_float64_Lens_float64) bool {
+func handleResponse(response string, state Scattered_Lens_int64_Lens_int64_Lens_int64) bool {
 	var v5 bool
 	switch response {
 	case "higher":
@@ -112,27 +96,35 @@ func handleResponse(response string, state Scattered_Lens_float64_Lens_float64_L
 	return v5
 }
 
-func game() Tuple_Tuple_Number_Number_Number_Number {
-	var back0 Backing_float64_float64_float64_104b591eaf
-	back0.read1 = 100.0
-	back0.read2 = 50.0
-	steps := step(0.0, Scattered_Lens_float64_Lens_float64_Lens_float64{item0: Lens_float64{read: &back0.read0}, item1: Lens_float64{read: &back0.read1}, item2: Lens_float64{read: &back0.read2}})
-	return Tuple_Tuple_Number_Number_Number_Number{item0: Tuple_Number_Number_Number{item0: back0.read0, item1: back0.read1, item2: back0.read2}, item1: steps}
+func nextGuess(direction Direction, min_max_lastGuess Scattered_Lens_int64_Lens_int64_Lens_int64) int64 {
+	var v5 int64
+	switch direction.tag {
+	case Direction_Higher:
+		max := *min_max_lastGuess.item1.read
+		lastGuess := *min_max_lastGuess.item2.read
+		v5 = laminarDiv(max + lastGuess + int64(1), int64(2))
+	case Direction_Lower:
+		lastGuess_2 := *min_max_lastGuess.item2.read
+		min := *min_max_lastGuess.item0.read
+		v5 = laminarDiv(lastGuess_2 + min + int64(1), int64(2))
+	}
+	return v5
 }
 
-func entry() Tuple_Tuple_Number_Number_Number_Number {
+func game() Tuple_Tuple_Int_Int_Int_Int {
+	var back0 Backing_int64_int64_int64_ea6e6323cb
+	back0.read1 = int64(100)
+	back0.read2 = int64(50)
+	steps := step(int64(0), Scattered_Lens_int64_Lens_int64_Lens_int64{item0: Lens_int64{read: &back0.read0}, item1: Lens_int64{read: &back0.read1}, item2: Lens_int64{read: &back0.read2}})
+	return Tuple_Tuple_Int_Int_Int_Int{item0: Tuple_Int_Int_Int{item0: back0.read0, item1: back0.read1, item2: back0.read2}, item1: steps}
+}
+
+func entry() Tuple_Tuple_Int_Int_Int_Int {
 	return game()
 }
 
-func laminarRound(x float64) float64 {
-	rounded := math.Floor(x)
-	if x-rounded >= 0.5 {
-		rounded++
-	}
-	if rounded == 0 {
-		rounded = math.Copysign(0, x)
-	}
-	return rounded
+func printInt(x int64) {
+	fmt.Print(x)
 }
 
 func hostInput(prompt string) string {
@@ -152,72 +144,8 @@ func hostPrint_Unit(value string) Unit {
 	return Unit{}
 }
 
-func printNumber(x float64) {
-	if math.IsNaN(x) {
-		fmt.Print("{\"number\":\"NaN\"}")
-	} else if math.IsInf(x, 1) {
-		fmt.Print("{\"number\":\"Infinity\"}")
-	} else if math.IsInf(x, -1) {
-		fmt.Print("{\"number\":\"-Infinity\"}")
-	} else if x == 0 && math.Signbit(x) {
-		fmt.Print("{\"number\":\"-0\"}")
-	} else {
-		fmt.Print(strconv.FormatFloat(x, 'g', -1, 64))
-	}
-}
-
-func formatNumber(x float64) string {
-	if math.IsNaN(x) {
-		return "NaN"
-	}
-	if x == 0 {
-		return "0"
-	}
-	sign := ""
-	if x < 0 {
-		sign = "-"
-		x = -x
-	}
-	if math.IsInf(x, 1) {
-		return sign + "Infinity"
-	}
-	scientific := strconv.FormatFloat(x, 'e', -1, 64)
-	mark := 0
-	for scientific[mark] != 'e' {
-		mark++
-	}
-	digits := ""
-	for _, c := range scientific[:mark] {
-		if c != '.' {
-			digits += string(c)
-		}
-	}
-	exponent, _ := strconv.Atoi(scientific[mark+1:])
-	point, count := exponent+1, len(digits)
-	zeros := func(n int) string {
-		out := ""
-		for ; n > 0; n-- {
-			out += "0"
-		}
-		return out
-	}
-	if count <= point && point <= 21 {
-		return sign + digits + zeros(point-count)
-	}
-	if 0 < point && point <= 21 {
-		return sign + digits[:point] + "." + digits[point:]
-	}
-	if -6 < point && point <= 0 {
-		return sign + "0." + zeros(-point) + digits
-	}
-	out := sign + digits[:1]
-	if count > 1 {
-		out += "." + digits[1:]
-	}
-	if point > 0 {
-		return out + "e+" + strconv.Itoa(point-1)
-	}
-	return out + "e-" + strconv.Itoa(1-point)
+func laminarDiv(a int64, b int64) int64 {
+	return a / b
 }
 
 func main() {
@@ -225,14 +153,14 @@ func main() {
 	fmt.Print("\x1e")
 	fmt.Print("[")
 	fmt.Print("[")
-	printNumber(result0.item0.item0)
+	printInt(result0.item0.item0)
 	fmt.Print(",")
-	printNumber(result0.item0.item1)
+	printInt(result0.item0.item1)
 	fmt.Print(",")
-	printNumber(result0.item0.item2)
+	printInt(result0.item0.item2)
 	fmt.Print("]")
 	fmt.Print(",")
-	printNumber(result0.item1)
+	printInt(result0.item1)
 	fmt.Print("]")
 	fmt.Println()
 }
