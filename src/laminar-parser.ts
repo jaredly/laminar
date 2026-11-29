@@ -15,6 +15,7 @@ import {
 } from './grammar-lexer.ts';
 import {
     File,
+    TopItem,
     FileItem,
     TypeDecl,
     TypeConstr,
@@ -67,11 +68,29 @@ export const grammar = new Grammar({
 grammar.add('File', [
     // File:1
     option(
-        list('\n', many('items', 'FileItem')),
-        ({ items, node }: { items: FileItem[]; node: Node }): File => items,
+        list('\n', many('items', 'TopItem')),
+        ({ items, node }: { items: TopItem[]; node: Node }): File => items,
     ),
     // File:2
-    option(b('item', 'FileItem'), ({ item, node }: { item: FileItem; node: Node }): File => [item]),
+    option(b('item', 'TopItem'), ({ item, node }: { item: TopItem; node: Node }): File => [item]),
+]);
+
+grammar.add('TopItem', [
+    // TopItem:1
+    option(
+        list(' ', lit('test'), list('"', b('name', 'id')), b('body', 'Linear')),
+        ({ name, body, node }: { name: Id; body: Linear; node: Node }): TopItem => ({
+            type: 'test',
+            name: name.text,
+            body,
+            loc: node.loc,
+        }),
+    ),
+    // TopItem:2
+    option(
+        b('item', 'FileItem'),
+        ({ item, node }: { item: FileItem; node: Node }): TopItem => item,
+    ),
 ]);
 
 grammar.add('FileItem', [

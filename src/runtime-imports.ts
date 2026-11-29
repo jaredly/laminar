@@ -98,6 +98,14 @@ export const runtimeImports: readonly RuntimeImport[] = [
             'ECMAScript Math.round: halves toward +Infinity, zero keeps the sign of its input',
     },
     {
+        name: 'panic',
+        signature: (s) => fn([reads(string)], plain(s.fresh())),
+        arguments: ['owned'],
+        result: 'owned',
+        backends: ['reference'],
+        semantics: 'Never returns: traps with the consumed string as the message',
+    },
+    {
         name: 'heapsize',
         signature: () => fn([], plain(number)),
         arguments: [],
@@ -223,8 +231,7 @@ export const runtimeImports: readonly RuntimeImport[] = [
     },
     {
         name: 'writeFile',
-        signature: () =>
-            fn([reads(string), plain(con('Vector', number))], plain(tuple())),
+        signature: () => fn([reads(string), plain(con('Vector', number))], plain(tuple())),
         arguments: ['owned', 'owned'],
         result: 'owned',
         capability: 'files',

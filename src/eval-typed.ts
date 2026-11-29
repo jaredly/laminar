@@ -670,6 +670,8 @@ export function* startTypedProgram(
                 return Math.round(number(0));
             case 'dup':
                 return copy(owned(lens(args[0]).peek()));
+            case 'panic':
+                throw new BackendDiagnostic('panic', data(args[0]) as string);
             case 'chanNew': {
                 const handle = channels.size + 1;
                 channels.set(handle, channel());
@@ -1012,7 +1014,14 @@ export function* startTypedProgram(
                         result = null;
                         break;
                     }
-                    const called = invoke(fn, args, f.needs);
+                    let called: ReturnType<typeof invoke>;
+                    try {
+                        called = invoke(fn, args, f.needs);
+                    } catch (e) {
+                        // A native runs here, so a trap in one is this call's.
+                        if (e instanceof BackendDiagnostic) e.node ??= i.origin;
+                        throw e;
+                    }
                     const returned: Argument | Raised =
                         'run' in called ? yield* enter(called.run) : called.value;
                     // An owned argument is the callee's to end.

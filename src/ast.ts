@@ -65,8 +65,13 @@ export type TypeDecl =
     | { type: 'union'; name: Id; args?: Id[]; items: TypeConstr[]; loc: Loc; linear?: boolean };
 export type TypeConstr = { name: Id; loc: Loc; args?: Type[] };
 
-export type File = FileItem[];
+export type File = TopItem[];
+/** An item of a program. */
 export type FileItem = Linear | Decl | TypeDecl;
+/** Anything written at the top of a file. */
+export type TopItem = FileItem | TestItem;
+/** `test "name" { body }`, which only a test run executes. */
+export type TestItem = { type: 'test'; name: string; body: Linear; loc: Loc };
 export type Decl = { type: 'decl'; name: Id; ann: Type; loc: number };
 
 export type Lens =

@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'bun:test';
 import { readLines } from '../parser-generator/lexer.ts';
 import { grammar } from '../src/laminar-parser.ts';
-import type { Decl, File, FileItem } from '../src/ast.ts';
+import type { Decl, FileItem } from '../src/ast.ts';
 import { Checker, checkFile, checkTypedFile } from '../src/check.ts';
 import { TypeDiagnostic, printType } from '../src/types.ts';
 import { executeTypedProgram } from '../src/eval-typed.ts';
 
-const parseFile = (source: string): File =>
+const parseFile = (source: string): FileItem[] =>
     readLines(source).nodes.map((node) => {
         const parsed = grammar.parse<FileItem>('FileItem', node);
         if (parsed.type === 'failure') throw new Error(`Parse failed: ${source}`);

@@ -1,7 +1,7 @@
 // The platform-neutral front end: this module and its imports must run in a browser.
 import { readLines } from '../parser-generator/lexer.ts';
 import { grammar } from './laminar-parser.ts';
-import type { Decl, FileItem } from './ast.ts';
+import type { Decl, TopItem } from './ast.ts';
 import { Checker } from './check.ts';
 import { lowerTypedProgram } from './lower-typed.ts';
 import type { Elaboration } from './elaborated.ts';
@@ -61,8 +61,39 @@ export function resolvePolicy(source: string, requested?: Mode): Policy {
     return policyFor(declared ?? requested ?? 'pure');
 }
 
-/** Parse and type check a source file, producing verified typed IR. */
+/** A test that checked, with the program that runs it alone. */
+export type CheckedTest = {
+    name: string;
+    location: SourceLocation;
+    /** The definitions above the test, then its body as the entry. */
+    program: TypedProgram;
+};
+
+/** Parse and type check a source file, producing verified typed IR. Tests are left out. */
 export function checkSource(source: string, options: { mode?: Mode } = {}): TypedProgram {
+    const { elaborations, imports } = analyze(source, options);
+    try {
+        return lowerTypedProgram(elaborations, imports);
+    } catch (error) {
+        throw backendError(error, source);
+    }
+}
+
+/** Check a source file and build one program for each of its tests. */
+export function checkTests(source: string, options: { mode?: Mode } = {}): CheckedTest[] {
+    const { tests } = analyze(source, options);
+    try {
+        return tests.map(({ name, location, elaborations, imports }) => ({
+            name,
+            location,
+            program: lowerTypedProgram(elaborations, imports),
+        }));
+    } catch (error) {
+        throw backendError(error, source);
+    }
+}
+
+function analyze(source: string, options: { mode?: Mode }) {
     const policy = resolvePolicy(source, options.mode);
     let nodes;
     try {
@@ -71,10 +102,15 @@ export function checkSource(source: string, options: { mode?: Mode } = {}): Type
         throw new CompileError('parse', 'lex', (error as Error).message);
     }
     const checker = new Checker(undefined, undefined, undefined, policy),
-        elaborations: Elaboration[] = [];
+        elaborations: Elaboration[] = [],
+        definitions: Elaboration[] = [];
+    const tests: (Omit<CheckedTest, 'program'> & {
+        elaborations: Elaboration[];
+        imports: Checker['imports'];
+    })[] = [];
     let declaration: Decl | undefined;
     for (const node of nodes) {
-        const parsed = grammar.parse<FileItem>('FileItem', node);
+        const parsed = grammar.parse<TopItem>('TopItem', node);
         if (parsed.type === 'failure')
             throw new CompileError(
                 'parse',
@@ -92,9 +128,34 @@ export function checkSource(source: string, options: { mode?: Mode } = {}): Type
                 checker.addType(item);
                 continue;
             }
+            if (item.type === 'test') {
+                if (declaration)
+                    throw new TypeDiagnostic(
+                        'orphan-declaration',
+                        declaration.loc,
+                        'Declaration has no implementation',
+                    );
+                if (tests.some((t) => t.name === item.name))
+                    throw new TypeDiagnostic(
+                        'duplicate-test',
+                        item.loc,
+                        `There is already a test named "${item.name}"`,
+                    );
+                const { checked, imports } = checker.checkTest(item);
+                tests.push({
+                    name: item.name,
+                    location: locate(source, item.loc),
+                    elaborations: [...definitions, checked.elaboration],
+                    imports,
+                });
+                continue;
+            }
             const checked = checker.check(item, declaration);
             elaborations.push(checked.elaboration);
-            if (item.type === 'fn' && item.name) checker.publish(checked);
+            if (item.type === 'fn' && item.name) {
+                checker.publish(checked);
+                definitions.push(checked.elaboration);
+            }
         } catch (error) {
             if (error instanceof TypeDiagnostic)
                 throw new CompileError(
@@ -112,11 +173,7 @@ export function checkSource(source: string, options: { mode?: Mode } = {}): Type
         }
         declaration = undefined;
     }
-    try {
-        return lowerTypedProgram(elaborations, checker.imports);
-    } catch (error) {
-        throw backendError(error, source);
-    }
+    return { elaborations, tests, imports: checker.imports };
 }
 
 /** Map a backend diagnostic to its source position through the typed IR origin table. */

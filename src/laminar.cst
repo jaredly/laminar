@@ -3,8 +3,14 @@
 }
 
 File {
-    ["\n" ...items:FileItem] -> items
-    item:FileItem -> [item]
+    ["\n" ...items:TopItem] -> items
+    item:TopItem -> [item]
+}
+
+// Anything written at the top of a file: an item of the program, or a test of it.
+TopItem {
+    [" " "test" ["\"" name:id] body:Linear] -> ({type: "test", name: name.text, body, loc: node.loc})
+    item:FileItem -> item
 }
 
 FileItem {

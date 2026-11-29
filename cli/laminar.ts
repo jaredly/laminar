@@ -6,6 +6,7 @@
  *   laminar emit  <file> [--target native|wasm32|go] [-o <path>]
  *                        [--export <name,...> --header <path>] [--concrete]
  *                        [--specialize-lenses <name,...|*>]
+ *   laminar test  <file> [--filter <text>]
  *   laminar run   <file> [--target native|wasm32|go|reference] [--optimize] [--sanitize]
  *
  * `emit` writes C (native, wasm32) or Go source without invoking a compiler. With
@@ -14,6 +15,7 @@
  * `run` builds with the target's toolchain and executes; `--target reference` runs
  * the typed-IR evaluator instead. Program output and input pass through; the
  * entry's result is printed last, as a JSON line.
+ * `test` runs each `test` item on the reference evaluator, and exits with 1 if any fails.
  */
 import { readFileSync, readSync, rmSync, writeFileSync } from 'node:fs';
 import { spawn } from 'node:child_process';
@@ -30,10 +32,12 @@ import { modes, type Mode } from '../src/mode.ts';
 import { executeTypedProgram } from '../src/eval-typed.ts';
 import { nodeHost } from '../src/node-host.ts';
 import { printConcreteProgram } from '../src/print-concrete.ts';
+import { formatReports, runTests } from '../src/test-runner.ts';
 
 const usage = `usage: laminar check <file>
        laminar emit <file> [--target native|wasm32|go] [-o <path>] [--export <name,...> --header <path>] [--concrete]
        laminar run <file> [--target native|wasm32|go|reference] [--optimize] [--sanitize]
+       laminar test <file> [--filter <text>]
        emit/run: [--specialize-lenses <definition,...|*>] (default: off)
        all: [--mode pure|dual] (default: pure, or the file's \`// laminar: <mode>\` pragma)`;
 
@@ -49,12 +53,17 @@ function parseArgs(argv: string[]) {
         sanitize: false,
         specializeLenses: [] as string[],
         mode: undefined as Mode | undefined,
+        filter: undefined as string | undefined,
     };
     for (let i = 0; i < rest.length; i++) {
         const arg = rest[i]!;
         if (arg === '--target') flags.target = rest[++i] ?? '';
         else if (arg === '-o') flags.output = rest[++i];
-        else if (arg === '--header') flags.header = rest[++i];
+        else if (arg === '--filter') {
+            flags.filter = rest[++i];
+            if (flags.filter === undefined)
+                throw new CompileError('usage', 'usage', `--filter needs a value\n${usage}`);
+        } else if (arg === '--header') flags.header = rest[++i];
         else if (arg === '--concrete') flags.concrete = true;
         else if (arg === '--export')
             flags.exports.push(...(rest[++i] ?? '').split(',').filter(Boolean));
@@ -80,8 +89,10 @@ function parseArgs(argv: string[]) {
             flags.specializeLenses.push(...names.split(',').map((n) => n.trim()));
         } else throw new CompileError('usage', 'usage', `Unknown option ${arg}\n${usage}`);
     }
-    if (!command || !file || !['check', 'emit', 'run'].includes(command))
+    if (!command || !file || !['check', 'emit', 'run', 'test'].includes(command))
         throw new CompileError('usage', 'usage', usage);
+    if (flags.filter !== undefined && command !== 'test')
+        throw new CompileError('usage', 'usage', `--filter needs test\n${usage}`);
     const targets: string[] = [...targetNames, ...(command === 'run' ? ['reference'] : [])];
     if (!targets.includes(flags.target))
         throw new CompileError(
@@ -112,6 +123,17 @@ async function main(argv: string[]): Promise<number> {
             checkSource(source, { mode: args.mode });
             console.log(`${file}: ok`);
             return 0;
+        }
+        if (args.command === 'test') {
+            const { seed, writeFileSync } = nodeHost();
+            const reports = runTests(source, {
+                mode: args.mode,
+                filter: args.filter,
+                seed,
+                writeFileSync,
+            });
+            process.stdout.write(formatReports(reports, file));
+            return reports.some((r) => r.failure) ? 1 : 0;
         }
         if (args.command === 'run' && args.target === 'reference') {
             const result = executeTypedProgram(checkSource(source, { mode: args.mode }), {
