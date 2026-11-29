@@ -95,8 +95,14 @@ for (const [name, source, expected, output] of [
 
 for (const [name, source] of [
     ['discarded call result', 'fn fail(x) {match x {2 -> 3}}\n{let (a, _) = (1, fail(0))\n a}'],
-    ['unmatched constructor', 'match Some((1, charList("discarded"))) {None -> 0}'],
-    ['unmatched payload literal', 'match Some((2, charList("discarded"))) {Some((1, _)) -> 0}'],
+    [
+        'unmatched constructor',
+        'match Some((1, charList("discarded"))) {None -> 0; Some((2, _)) -> 1}',
+    ],
+    [
+        'unmatched payload literal',
+        'match Some((2, charList("discarded"))) {Some((1, _)) -> 0; None -> 1}',
+    ],
 ] as const)
     execute(
         `preserves trap: ${name}`,

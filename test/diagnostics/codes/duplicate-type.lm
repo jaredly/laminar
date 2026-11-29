@@ -1,9 +1,5 @@
-type T {
-    A
-}
+type T := [A]
 
-type T {
-    B
-}
+type T := [B]
 
 1

@@ -107,11 +107,8 @@ executeGo('runs a constructor lens in Go', async () => {
     );
 });
 
-const choice = `type Choice(a, b) {
-    Both(a, b)
-    Neither
-}
-fn both(~(a, b)) ~{Both(a, b)}
+const choice = `type Choice(a, b) := [Both(a, b), Neither]
+fn both(~(a, b)) ~{Choice.Both(a, b)}
 {
     let p = (1, 2)
     match ~both(~p) {
@@ -125,13 +122,10 @@ fn both(~(a, b)) ~{Both(a, b)}
     p
 }`;
 // A union with a boxed variant cannot be scattered; the temporary form does not support it either.
-const tree = `type Tree(a) {
-    Leaf
-    Node(a, Tree(a))
-}
-fn node(~(v, t)) ~{Node(v, t)}
+const tree = `type Tree(a) := [Leaf, Node(a, Tree(a))]
+fn node(~(v, t)) ~{Tree.Node(v, t)}
 {
-    let p = (1, Leaf)
+    let p = (1, Tree.Leaf)
     match ~node(~p) {
         Node(v, rest) -> {
             v := 5

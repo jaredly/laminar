@@ -1,4 +1,5 @@
-import { Solver, con, fn, plain, reads, type Scheme } from './types.ts';
+import { Solver, con, fn, plain, reads, unionOf, type Scheme, type Ty } from './types.ts';
+import type { NominalDefinition } from './infer.ts';
 import { checkConventions, checkReads, runtimeImports } from '../runtime-imports.ts';
 
 /** Source signatures, derived from the runtime import registry. */
@@ -19,6 +20,42 @@ export function builtinTypes(linearTypes = false): Map<string, Scheme> {
         result.set(entry.name, scheme);
     }
     return result;
+}
+
+/**
+ * The built-in `:=` types, as these would declare them:
+ * `type List(a) := [nil, cons(a, List(a))]` and `type Option(a) := [Some(a), None]`.
+ * Only `List` may have lowercase cases, and its order is the order of its tags.
+ */
+export function preludeTypes(): Map<string, NominalDefinition> {
+    const nominal = (
+        name: string,
+        cases: (element: Ty, self: Ty) => [string, Ty[]][],
+    ): [string, NominalDefinition] => {
+        // The parameter's variable is only ever replaced, never bound, so any will do.
+        const element: Ty = { tag: 'meta', id: 0 },
+            declared = cases(element, con(name, element));
+        return [
+            name,
+            {
+                kind: 'nominal',
+                params: ['a'],
+                quantified: [0],
+                backing: unionOf(declared.map(([name, args]) => ({ name, args }))),
+                cases: declared.map(([name]) => name),
+            },
+        ];
+    };
+    return new Map([
+        nominal('List', (a, list) => [
+            ['nil', []],
+            ['cons', [a, list]],
+        ]),
+        nominal('Option', (a) => [
+            ['Some', [a]],
+            ['None', []],
+        ]),
+    ]);
 }
 
 export function constructorTypes(): Map<string, Scheme> {

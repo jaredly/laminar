@@ -33,7 +33,7 @@ const code = (source: string, mode: Mode = 'dual') => {
     return 'accepted';
 };
 
-const ticket = 'type linear Ticket { Ticket(Int) }\nfn close(mut h) { match h { Ticket(_) -> () } }\n';
+const ticket = 'type linear Ticket := Int\nfn close(mut h) { match h { Ticket.(_) -> () } }\n';
 const shared = 'fn same(s) { s }\n';
 const owned = 'fn make(s) { "x ${s}" }\n';
 /** `value` must be owned here. */
@@ -91,11 +91,11 @@ describe('written results', () => {
         // Recursion is held to what the body really returns.
         ['f :: (Int) => Int\nfn f(n) { if n == 0 then 0 else f(n - 1) }\nf(3)', 'accepted'],
         // A shared result cannot be linear.
-        [`${ticket}f :: (Int) => Ticket\nfn f(n) { Ticket(n) }\n0`, 'linear-plain'],
-        [`${ticket}f :: () => mut Ticket\nfn f() { Ticket(1) }\nfn main() { close(f()) }`, 'accepted'],
-        [`${ticket}f :: (Int) => (Int, Ticket)\nfn f(n) { (n, Ticket(n)) }\n0`, 'linear-plain'],
+        [`${ticket}f :: (Int) => Ticket\nfn f(n) { Ticket.(n) }\n0`, 'linear-plain'],
+        [`${ticket}f :: () => mut Ticket\nfn f() { Ticket.(1) }\nfn main() { close(f()) }`, 'accepted'],
+        [`${ticket}f :: (Int) => (Int, Ticket)\nfn f(n) { (n, Ticket.(n)) }\n0`, 'linear-plain'],
         // The requirement stays on a generic result.
-        [`${ticket}f :: (mut a) => a\nfn f(mut x) { x }\nfn main() { f(Ticket(1))\n  () }`, 'dup-linear'],
+        [`${ticket}f :: (mut a) => a\nfn f(mut x) { x }\nfn main() { f(Ticket.(1))\n  () }`, 'dup-linear'],
         [`f :: (mut a) => a\nfn f(mut x) { x }\nfn main() { f(1)\n  () }`, 'accepted'],
         // Nor can it be a closure with state.
         [
@@ -109,8 +109,8 @@ describe('written results', () => {
 
     // A function whose written result matches fits the written slot.
     it.each([
-        ['union field', 'type Op { Op((String) => String) }\n', 'Op(F)'],
-        ['union field, owned', 'type Op { Op((String) => mut String) }\n', 'Op(G)'],
+        ['union field', 'type Op := (String) => String\n', 'Op.(F)'],
+        ['union field, owned', 'type Op := (String) => mut String\n', 'Op.(G)'],
         ['alias', 'type R = (String) => String\nr :: (R) => ()\nfn r(f) { f("a")\n  () }\n', 'r(F)'],
         ['alias, owned', 'type R = (String) => mut String\nr :: (R) => ()\nfn r(f) { f("a")\n  () }\n', 'r(G)'],
     ])('%s', (_, types, use) => {
@@ -118,11 +118,11 @@ describe('written results', () => {
     });
 
     it.each([
-        ['type Op { Op(() => Ticket) }\n0', 'linear-plain'],
+        ['type Op := () => Ticket\n0', 'linear-plain'],
         ['type R = () => Ticket\n0', 'linear-plain'],
-        ['type Op { Op(() => mut Ticket) }\n0', 'accepted'],
-        ['type Tree { Leaf(Int)\n Node(() => Tree) }\n0', 'accepted'],
-        ['type Op(a) { Op(() => a) }\n0', 'accepted'],
+        ['type Op := () => mut Ticket\n0', 'accepted'],
+        ['type Tree := [Leaf(Int), Node(() => Tree)]\n0', 'accepted'],
+        ['type Op(a) := [Op(() => a)]\n0', 'accepted'],
     ])('checks a result written in a type declaration: %s', (source, expected) => {
         expect(code(`${ticket}${source}`)).toBe(expected);
     });
@@ -140,14 +140,12 @@ describe('written results', () => {
 });
 
 describe('using a function as another type of function', () => {
-    const fns = `type linear Ticket {
-    Ticket(Int)
-}
+    const fns = `type linear Ticket := Int
 fn show(s) { "x \${s}" }
 fn take(mut s) { "x \${s}" }
 fn same(s) { s }
 fn ignore(s) { 0 }
-fn mint(n) { Ticket(dup(n)) }
+fn mint(n) { Ticket.(dup(n)) }
 fn writer() {
  let mut v = [:0:]
  fn () {
@@ -168,7 +166,7 @@ fn reads(f) { f("r") }
         ['in a branch', use('reads(if true then show else take)'), 'mode-mismatch'],
         [
             'in a constructor',
-            use('let o = Op(take)\n 0', 'type Op {\n Op((String) => String)\n }\n'),
+            use('let o = Op.(take)\n 0', 'type Op := (String) => String\n'),
             'mode-mismatch',
         ],
         [
@@ -201,7 +199,7 @@ fn reads(f) { f("r") }
             'ownership of a linear value to a function that only reads',
             use(
                 'g(ignore)',
-                'g :: ((mut Ticket) => Int) => Int\nfn g(f) { f(Ticket(1)) }\n',
+                'g :: ((mut Ticket) => Int) => Int\nfn g(f) { f(Ticket.(1)) }\n',
             ),
             'dup-linear',
         ],
@@ -235,13 +233,11 @@ fn reads(f) { f("r") }
 });
 
 describe('written kinds', () => {
-    const fns = `type linear Ticket {
-    Ticket(Int)
-}
-fn spend(mut t) { match t { mut Ticket(n) -> n } }
+    const fns = `type linear Ticket := Int
+fn spend(mut t) { match t { mut Ticket.(n) -> n } }
 fn two() { 2 }
 `;
-    const withTicket = (body: string) => `fn main() {\n let mut t = Ticket(1)\n ${body}\n }\nmain()`;
+    const withTicket = (body: string) => `fn main() {\n let mut t = Ticket.(1)\n ${body}\n }\nmain()`;
     const once = 'o :: (once () => mut Int) => mut Int\nfn o(mut f) { f() }\n';
     const must = 'l :: (linear () => mut Int) => mut Int\nfn l(mut f) { f() }\n';
 
@@ -258,9 +254,9 @@ fn two() { 2 }
         ['dropping a once function', 'd :: (once () => Int) => mut Int\nfn d(mut f) { 0 }\n0', 'accepted'],
         ['dropping a linear one', 'd :: (linear () => Int) => mut Int\nfn d(mut f) { 0 }\n0', 'linear-unconsumed'],
         ['calling a once function twice', 'd :: (once () => mut Int) => mut Int\nfn d(mut f) { f() + f() }\n0', 'use-after-move'],
-        ['a linear union field', 'type linear J {\n J(linear () => mut Int)\n }\nfn main() {\n match J(two) {\n  mut J(f) -> f()\n }\n }', 'accepted'],
-        ['a linear field in a union that is not', 'type J {\n J(linear () => Int)\n }\n0', 'linear-field'],
-        ['a once field', 'type J {\n J(once () => mut Int)\n }\nfn main() {\n match J(two) {\n  mut J(f) -> f()\n }\n }', 'accepted'],
+        ['a linear union field', 'type linear J := linear () => mut Int\nfn main() {\n match J.(two) {\n  mut J.(f) -> f()\n }\n }', 'accepted'],
+        ['a linear field in a union that is not', 'type J := linear () => Int\n0', 'linear-field'],
+        ['a once field', 'type J := once () => mut Int\nfn main() {\n match J.(two) {\n  mut J.(f) -> f()\n }\n }', 'accepted'],
         ['an alias', 'type R = linear () => Int\nk :: (R) => R\nfn k(mut f) { f }\n0', 'accepted'],
         ['a vector', 'k :: (mut Vector(once () => Int)) => mut Vector(once () => Int)\nfn k(mut v) { v }\n0', 'accepted'],
         ['pure mode', 'o :: (once () => Int) => Int\nfn o(f) { f() }\n0', 'dual-only'],
@@ -293,19 +289,17 @@ describe('the kind of function a channel carries', () => {
         expect(inferred(body)).toContain(expected);
     });
 
-    const fns = `type linear Ticket {
-    Ticket(Int)
-}
-fn spend(mut t) { match t { mut Ticket(n) -> n } }
+    const fns = `type linear Ticket := Int
+fn spend(mut t) { match t { mut Ticket.(n) -> n } }
 fn two() { 2 }
 `;
     const receives = (kind: string) =>
         `w :: (Chan(${kind}() => mut Int)) => mut Int\nfn w(c) { let mut f = chanRecv(c)\n f() }\n`;
     const sends = (job: string) =>
-        `fn main() {\n let c = chanNew()\n let mut t = Ticket(1)\n spawn(fn () { chanSend(c, ${job}) })\n let n = spend(t)\n w(c)\n }`;
+        `fn main() {\n let c = chanNew()\n let mut t = Ticket.(1)\n spawn(fn () { chanSend(c, ${job}) })\n let n = spend(t)\n w(c)\n }`;
 
     it.each([
-        ['a reusable channel refuses a must-call closure', `${receives('')}fn main() {\n let c = chanNew()\n let mut t = Ticket(1)\n spawn(fn () { chanSend(c, fn () { spend(t) }) })\n w(c)\n }`, 'linear-closure-mismatch'],
+        ['a reusable channel refuses a must-call closure', `${receives('')}fn main() {\n let c = chanNew()\n let mut t = Ticket.(1)\n spawn(fn () { chanSend(c, fn () { spend(t) }) })\n w(c)\n }`, 'linear-closure-mismatch'],
         ['a linear channel takes a reusable function', `${receives('linear ')}${sends('two')}`, 'accepted'],
         ['a once channel takes a reusable function', `${receives('once ')}${sends('two')}`, 'accepted'],
         ['a reusable channel is not a linear one', `${receives('linear ')}u :: (Chan(() => mut Int)) => mut Int\nfn u(c) { w(c) }\n0`, 'linear-closure-mismatch'],

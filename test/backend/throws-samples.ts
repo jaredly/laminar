@@ -138,9 +138,7 @@ fn run(n) {
     },
     {
         name: 'a throw through a borrowed match rebuilds the owner',
-        source: dual(`type Pair {
-    Pair(Int, String)
-}
+        source: dual(`type Pair := [Pair(Int, String)]
 fn poke(~pair, n) {
     match ~pair {
         Pair(count, label) -> {
@@ -184,9 +182,7 @@ fn run(n) {
     },
     {
         name: 'both paths finish a linear value',
-        source: dual(`type linear Conn {
-    Conn(Int)
-}
+        source: dual(`type linear Conn := [Conn(Int)]
 fn finish(mut c) {
     match c {
         Conn(n) -> print("closed \${n}")
@@ -214,16 +210,13 @@ fn run(n) {
     },
     {
         name: 'heap values in scope are dropped on the way out',
-        source: dual(`type List2 {
-    Nil
-    Link(String, List2)
-}
+        source: dual(`type List2 := [Nil, Link(String, List2)]
 fn check(n) { if n > 2 then throw Deep("at \${n}") else () }
 fn build(n, mut acc) {
     let note = "note \${n}"
     let mut extra = [:"extra \${n}", "x":]
     check(n)
-    build(n + 1, Link("link \${note}", acc))
+    build(n + 1, List2.Link("link \${note}", acc))
 }
 fn temporaries(n) {
     ([:"a \${n}":], "b \${n}", check(n), [:"c":])
@@ -231,7 +224,7 @@ fn temporaries(n) {
 fn run(n) {
     try {
         let _ = temporaries(n)
-        let _ = build(0, Nil)
+        let _ = build(0, List2.Nil)
         "none"
     } catch {
         Deep(message) -> message
@@ -457,22 +450,19 @@ fn run(n) {
     },
     {
         name: 'errors that carry heap data through several frames',
-        source: dual(`type Trail {
-    Start
-    Step(String, Trail)
-}
+        source: dual(`type Trail := [Start, Step(String, Trail)]
 fn descend(n, mut trail) {
-    if n < 1 then throw Lost([:"a", "b":], trail) else descend(n - 1, Step("at \${n}", trail))
+    if n < 1 then throw Lost([:"a", "b":], trail) else descend(n - 1, Trail.Step("at \${n}", trail))
 }
 fn name(mut trail) {
     match trail {
-        Start -> "start"
+        Trail.Start -> "start"
         Step(here, rest) -> here
     }
 }
 fn middle(n) {
     let kept = [:"kept \${n}":]
-    let out = descend(n, Start)
+    let out = descend(n, Trail.Start)
     "\${dup(kept[0])} \${out}"
 }
 fn run(n) {
@@ -488,10 +478,7 @@ fn run(n) {
     },
     {
         name: 'half-built values of every kind are freed',
-        source: dual(`type Tree {
-    Leaf
-    Node(Tree, String, Tree)
-}
+        source: dual(`type Tree := [Leaf, Node(Tree, String, Tree)]
 fn label(n) { if n > 5 then throw Big("big \${n}") else "node \${n}" }
 fn count(n) { if n > 5 then throw Big("count \${n}") else n * 1 }
 fn use(a, b, c) { "\${a} \${c}" }
@@ -581,7 +568,7 @@ fn run(n) {
     },
     {
         name: 'a shared value read before a throw is released',
-        source: dual(`type Box { Box(String) }
+        source: dual(`type Box := [Box(String)]
 fn check(n) { if n > 5 then throw Big else () }
 fn peek(box, n) {
     let copy = box
@@ -621,9 +608,7 @@ fn run(n) {
     },
     {
         name: 'a union that holds a throwing function',
-        source: dual(`type Job {
-    Job(() ={[Big(String)]}> Int)
-}
+        source: dual(`type Job := [Job(() ={[Big(String)]}> Int)]
 fn make(n) {
     Job(fn () { if n > 5 then throw Big("too big: \${n}") else n * 1 })
 }
@@ -657,13 +642,8 @@ fn caught() {
     },
     {
         name: 'a union that takes what its function throws as a parameter',
-        source: dual(`type Job(x) {
-    Job(() ={[...x]}> Int)
-    Done(Int)
-}
-type Named(y) {
-    Named(Job(y), String)
-}
+        source: dual(`type Job(x) := [Job(() ={[...x]}> Int), Done(Int)]
+type Named(y) := [Named(Job(y), String)]
 fn run(job) {
     match job {
         Job(f) -> f()

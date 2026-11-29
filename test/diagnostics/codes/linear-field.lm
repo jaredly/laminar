@@ -1,8 +1,4 @@
 // laminar: dual
-type linear Fd {
-    Fd(Float)
-}
-type Box {
-    Box(Fd)
-}
+type linear Fd := Float
+type Box := Fd
 1

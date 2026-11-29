@@ -368,6 +368,28 @@ Run on copies of the examples with every declared union rewritten with `:=`.
   give an error that names the qualified form.
 - Type names written in lowercase had to be capitalized: `direction.Up` would read as a field.
 
+### Migration record
+
+- **Examples:** no match needed a new arm and no definition needed a signature. Eight files
+  changed: their declarations, the servers' `Conn.(...)`, and three qualified names in
+  `unions.lm`. All ten that can run print what they printed before, and the checked-in C and Go
+  still compile.
+- **Tests:** no signature was added; where context was missing, a name was qualified. Most
+  declared unions needed no other change. The matches that needed new arms or a new type:
+  - every `let [h, ...rest] = ~xs` and `lens [h, ...t] <- x` in the borrowed and temporary-lens
+    samples, which now use a one-case type;
+  - the tests of a runtime trap on a missing constructor, which now miss by a literal;
+  - four definitions in the two older `.lm` corpora, which are recorded as rejected.
+- **What can no longer be written:** a `let`, a lens pattern or a lens-returning `match` that
+  takes only some cases of a `List`. The first two can be a `match` with a `panic` arm. The
+  last has no replacement, since a `panic` arm is not a lens.
+- **A bare constructor with no context is now a structural tag,** so a linear value built that
+  way is not linear. Several linear tests silently checked until their constructors were
+  qualified.
+- **Found on the way:** the Go backend loses a write through a lens returned from a one-case
+  union stored by value. It did so with `type Row(a, b) { Row(a, b) }` before this work too.
+- Constructor patterns in lens parameters, `fn f(~Row.Row(h, t))`, did not parse; they do now.
+
 ## Acceptance tests
 
 - A function over a recursive nominal type infers its type from one qualified pattern, with no

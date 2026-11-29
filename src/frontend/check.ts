@@ -10,7 +10,7 @@ import {
     type TypeDefinitions,
     type TypeEnvironment,
 } from './infer.ts';
-import { builtinTypes, constructorTypes } from './builtins.ts';
+import { builtinTypes, constructorTypes, preludeTypes } from './builtins.ts';
 import { TypeDiagnostic, NOWHERE, type Scheme } from './types.ts';
 import { desugarRecords } from './desugar-records.ts';
 import { verifyElaboration } from '../backend/verify-elaboration.ts';
@@ -32,7 +32,7 @@ export class Checker {
     private definedAt = new Map<string, number>();
     private declaredAt: ReadonlyMap<string, { loc: number; end?: number }> = new Map();
     private constructors: Map<string, Scheme>;
-    private types = new Map<string, TypeDefinition>();
+    private types = new Map<string, TypeDefinition>(preludeTypes());
     /** Constructors that checked items used without declaring. */
     private structural = new Set<string>();
     private definitionIds = new Map<string, string>();

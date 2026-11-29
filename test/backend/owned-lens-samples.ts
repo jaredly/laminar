@@ -91,7 +91,7 @@ const cases: [string, string, string][] = [
     ],
     [
         'the lens may hold a linear value',
-        'type linear Conn {\n    Conn(Int)\n}\nfn open(n) ~{lens c <- Conn(n)\n match c {mut Conn(fd) -> print("shut ${fd}")}}\nfn read(~c) {match ~c {Conn(fd) -> print("read ${dup(~fd)}")}}\nfn own(mut ~c) {read(~c)}\n{let c = ~open(14)\n let mut task = fn () {own(~c)}\n task()\n print("after")}',
+        'type linear Conn := [Conn(Int)]\nfn open(n) ~{lens c <- Conn(n)\n match c {mut Conn(fd) -> print("shut ${fd}")}}\nfn read(~c) {match ~c {Conn(fd) -> print("read ${dup(~fd)}")}}\nfn own(mut ~c) {read(~c)}\n{let c = ~open(14)\n let mut task = fn () {own(~c)}\n task()\n print("after")}',
         lines('read 14', 'shut 14', 'after'),
     ],
     [

@@ -8,10 +8,7 @@ import { detectTarget } from '../src/backend/host.ts';
 import { referenceRun } from './backend/reference-run.ts';
 import { typedProgram } from './backend/typed-program.ts';
 
-const tree = `type Tree {
-    Leaf(Float)
-    Node(Tree, Tree)
-}
+const tree = `type Tree := [Leaf(Float), Node(Tree, Tree)]
 `;
 // Dual mode: plain bindings can be read more than once.
 const program = `${tree}{
@@ -76,7 +73,7 @@ it('rejects comparing functions, linear values and mismatched types', () => {
     }
     expect(
         errorCode(
-            'type linear L {\n    L(Float)\n}\n{let mut a = L(1)\n let mut b = L(1)\n a == b}',
+            'type linear L := Float\n{let mut a = L.(1)\n let mut b = L.(1)\n a == b}',
         ),
     ).toBe('dup-linear');
 });

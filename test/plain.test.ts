@@ -65,10 +65,10 @@ it('freezes a mut binding into a plain one by moving it', () => {
 });
 
 it('keeps a linear value out of plain bindings, however it got there', () => {
-    const fd = 'type linear Fd {\n    Fd(Float)\n}\n';
-    expect(code(`${fd}{let mut f = Fd(1)\n let p = f\n 0}`)).toBe('linear-plain');
-    expect(code(`${fd}{let mut f = Fd(1)\n match f {\n Fd(n) -> n\n }}`)).toBe('ok');
-    expect(code(`${fd}{let mut f = Fd(1)\n let mut g = dup(~f)\n g}`)).toBe('dup-linear');
+    const fd = 'type linear Fd := Float\n';
+    expect(code(`${fd}{let mut f = Fd.(1)\n let p = f\n 0}`)).toBe('linear-plain');
+    expect(code(`${fd}{let mut f = Fd.(1)\n match f {\n Fd.(n) -> n\n }}`)).toBe('ok');
+    expect(code(`${fd}{let mut f = Fd.(1)\n let mut g = dup(~f)\n g}`)).toBe('dup-linear');
 });
 
 it('copies a plain binding into a closure', () => {
@@ -82,9 +82,9 @@ it('rejects mut in pure mode', () => {
 });
 
 it('rejects a linear value in a plain binding', () => {
-    const fd = 'type linear Fd {\n    Fd(Float)\n}\n';
-    expect(code(`${fd}{let f = Fd(1)\n f}`)).toBe('linear-plain');
-    expect(code(`${fd}{let mut f = Fd(1)\n f}`)).toBe('ok');
+    const fd = 'type linear Fd := Float\n';
+    expect(code(`${fd}{let f = Fd.(1)\n f}`)).toBe('linear-plain');
+    expect(code(`${fd}{let mut f = Fd.(1)\n f}`)).toBe('ok');
 });
 
 it('runs a borrowed match over a mut owner', () => {
@@ -102,18 +102,18 @@ it('runs a borrowed match over a mut owner', () => {
 });
 
 it('keeps a linear value out of generic functions that copy their arguments', () => {
-    const own = 'type linear Fd {\n    Fd(Float)\n}\ntype Own(a) {\n    Own(a)\n}\n';
+    const own = 'type linear Fd := Float\ntype Own(a) {\n    Own(a)\n}\n';
     // `wrap` takes x plain, so it copies x.
-    expect(code(`${own}fn wrap(x) {Own(x)}\n{let mut f = Fd(1)\n wrap(f)}`)).toBe('dup-linear');
+    expect(code(`${own}fn wrap(x) {Own(x)}\n{let mut f = Fd.(1)\n wrap(f)}`)).toBe('dup-linear');
     expect(code(`${own}fn wrap(x) {Own(x)}\n{let n = 1\n wrap(n)}`)).toBe('ok');
     // The bound carries through a generic caller.
     const twice = `${own}fn wrap(x) {Own(x)}\nfn twice(y) {wrap(y)}\n`;
-    expect(code(`${twice}{let mut f = Fd(1)\n twice(f)}`)).toBe('dup-linear');
+    expect(code(`${twice}{let mut f = Fd.(1)\n twice(f)}`)).toBe('dup-linear');
     // A mut parameter moves instead of copying, so it can take a linear value.
     expect(
-        code(`${own}fn wrap(mut x) {Own(x)}\n{let mut f = Fd(1)\n let mut w = wrap(f)\n w}`),
+        code(`${own}fn wrap(mut x) {Own(x)}\n{let mut f = Fd.(1)\n let mut w = wrap(f)\n w}`),
     ).toBe('ok');
-    expect(code(`${own}fn dupe(mut x) {(!x, x)}\n{let mut f = Fd(1)\n dupe(f)}`)).toBe(
+    expect(code(`${own}fn dupe(mut x) {(!x, x)}\n{let mut f = Fd.(1)\n dupe(f)}`)).toBe(
         'dup-linear',
     );
 });

@@ -7,7 +7,7 @@ import { verifyTypedProgram } from '../src/typed-ir/verify-ir.ts';
 import { specializeProgram } from '../src/specialize/specialize.ts';
 import { wasm32Emscripten } from '../src/backend/target.ts';
 
-import { aslensNominalSamples as samples } from './backend/nominal-pattern-samples.ts';
+import { aslensNominalSamples as samples, rowType } from './backend/nominal-pattern-samples.ts';
 for (const [name, source, expected] of samples)
     it(`aslens pattern: ${name}`, () => {
         const p = JSON.parse(JSON.stringify(typedProgram(source)));
@@ -24,8 +24,8 @@ for (const [name, source, expected] of samples)
 
 for (const source of [
     '{let f = ~{lens 4 <- 1\n ()}\n f := 3}',
-    '{let f = ~{lens [h, ...t] <- 1\n h}\n f := []}',
-    '{let f = ~{lens [1, v] <- 1\n v}\n f := [2, 3]}',
+    rowType + '{let f = ~{lens Row.Row(1, t) <- 1\n t}\n f := Row.Row(2, 3)}',
+    rowType + '{let f = ~{lens Row.Row(h, 5) <- 1\n h}\n f := Row.Row(2, 3)}',
 ])
     it(`traps an unmatched final cleanup pattern: ${source}`, () => {
         const p = JSON.parse(JSON.stringify(typedProgram(source)));
@@ -37,15 +37,19 @@ import { Checker } from '../src/frontend/check.ts';
 import { verifyElaboration } from '../src/backend/verify-elaboration.ts';
 import { readLines } from '../parser-generator/lexer.ts';
 import { grammar } from '../src/frontend/laminar-parser.ts';
-import type { Linear } from '../src/frontend/ast.ts';
+import type { Linear, TypeDecl } from '../src/frontend/ast.ts';
 import { compileConcreteProgram } from '../src/concrete-ir/lower-concrete.ts';
 import { TypeDiagnostic } from '../src/frontend/types.ts';
 
 it('retains final constructor pattern elaboration without changing caller syntax', () => {
-    const parsed = grammar.parse<Linear>('Linear', readLines(samples[0][1]).nodes[0]);
-    if (parsed.type === 'failure') throw Error('Invalid source');
+    const [type, body] = readLines(samples[0][1]).nodes;
+    const declaration = grammar.parse<TypeDecl>('TypeDecl', type!);
+    const parsed = grammar.parse<Linear>('Linear', body!);
+    if (parsed.type === 'failure' || declaration.type === 'failure') throw Error('Invalid source');
     const original = JSON.stringify(parsed.value);
-    const checked = new Checker().check(parsed.value);
+    const checker = new Checker();
+    checker.addType(declaration.value);
+    const checked = checker.check(parsed.value);
     expect(JSON.stringify(parsed.value)).toBe(original);
     verifyElaboration(JSON.parse(JSON.stringify(checked.elaboration)));
     const p = typedProgram(samples[0][1]);
@@ -60,7 +64,8 @@ it('retains final constructor pattern elaboration without changing caller syntax
 
 it('restores borrowed lexical storage from owned constructor fields', () => {
     const source =
-        'fn tail(~xs) ~{lens [h, ...t] <- xs\n xs := t}\n {let xs = [1]\n tail(~xs) := [2, 3]\n xs}';
+        rowType +
+        'fn tail(~r) ~{lens Row.Row(h, t) <- r\n r := t}\n {let r = Row.Row(1, [2])\n tail(~r) := Row.Row(2, [3])\n r}';
     const p = JSON.parse(JSON.stringify(typedProgram(source)));
     expect<unknown>(executeTypedProgram(p)).toEqual([3]);
     expect(legacyReference(source)).toEqual([3]);
@@ -68,18 +73,18 @@ it('restores borrowed lexical storage from owned constructor fields', () => {
 
 for (const [source, code, message] of [
     [
-        '{let f = ~{lens [h, ...t] <- 1\n (h, h)}\n f := [2]}',
+        rowType + '{let f = ~{lens Row.Row(h, t) <- 1\n (h, h)}\n f := Row.Row(2, 3)}',
         'use-after-move',
         'Value has already been consumed',
     ],
     [
-        '{let f = ~{lens [h, h] <- 1\n h}\n f := [2, 3]}',
+        rowType + '{let f = ~{lens Row.Row(h, h) <- 1\n h}\n f := Row.Row(2, 3)}',
         'duplicate-pattern',
         'Duplicate pattern name h',
     ],
     ['{let f = ~{lens true <- 1\n ()}\n f := 3}', 'type-mismatch', 'this pattern matches `Bool`, but the value matched is `Int`'],
     [
-        'fn bad(~xs) ~{lens [h, ...t] <- xs\n h}',
+        rowType + 'fn bad(~xs) ~{lens Row.Row(h, t) <- xs\n h}',
         'unrestored-lens',
         'Lens must contain a value at the end of its lifetime',
     ],
@@ -112,7 +117,9 @@ it('traps before cleanup effects when a final literal does not match', () => {
 
 it('independently requires disposal of constructor cleanup locals', () => {
     const p = JSON.parse(
-        JSON.stringify(typedProgram('{let f = ~{lens [h, ...t] <- 1\n ()}\n f := [2]}')),
+        JSON.stringify(
+            typedProgram(rowType + '{let f = ~{lens Row.Row(h, t) <- 1\n ()}\n f := Row.Row(2, 3)}'),
+        ),
     );
     let changed = false;
     const visit = (b: import('../src/typed-ir/typed-ir.ts').IRBlock): void => {

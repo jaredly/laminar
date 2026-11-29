@@ -1,5 +1,5 @@
 type error [linear-live-at-throw]: a value built before it is still live where `mightThrow` can throw Bad, and a throw there would lose it
-  --> codes/linear-live-at-throw.lm:12:21
+  --> codes/linear-live-at-throw.lm:10:22
      |
-  12 | fn f(n) { (Conn(1), mightThrow(n)) }
-     |                     ^^^^^^^^^^
+  10 | fn f(n) { (Conn.(1), mightThrow(n)) }
+     |                      ^^^^^^^^^^

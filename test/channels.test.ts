@@ -22,13 +22,9 @@ fn connection(n) ~{
     print("close \${dup(~fd)}")
 }
 fn handle(mut ~conn) { () }
-type linear Conn {
-    Conn(Int)
-}
-fn finish(mut c) { match c { mut Conn(fd) -> closeHandle(fd) } }
-type Box(a) {
-    Box(a)
-}
+type linear Conn := Int
+fn finish(mut c) { match c { mut Conn.(fd) -> closeHandle(fd) } }
+type Box(a) := [Box(a)]
 `;
 /** A body that has queued one connection-owning job on `jobs`. */
 const queued = (rest: string) => `{
@@ -172,7 +168,7 @@ const cases: [name: string, expected: string, body: string][] = [
     [
         'generic checked first, instantiated at a linear value',
         'linear-unconsumed',
-        'fn pass(ch) { let _ = chanRecv(ch)\n 0 }\n{let ch = chanNew()\n spawn(fn () { chanSend(ch, Conn(1)) })\n pass(ch)}',
+        'fn pass(ch) { let _ = chanRecv(ch)\n 0 }\n{let ch = chanNew()\n spawn(fn () { chanSend(ch, Conn.(1)) })\n pass(ch)}',
     ],
     [
         'dropped by a local function',
@@ -201,28 +197,28 @@ const cases: [name: string, expected: string, body: string][] = [
     [
         'send a linear value and finish it',
         'ok',
-        '{let ch = chanNew()\n spawn(fn () { chanSend(ch, Conn(1)) })\n let mut c = chanRecv(ch)\n finish(c)}',
+        '{let ch = chanNew()\n spawn(fn () { chanSend(ch, Conn.(1)) })\n let mut c = chanRecv(ch)\n finish(c)}',
     ],
     [
         'send a linear value and lose it',
         'linear-unconsumed',
-        '{let ch = chanNew()\n spawn(fn () { chanSend(ch, Conn(1)) })\n let _ = chanRecv(ch)\n 0}',
+        '{let ch = chanNew()\n spawn(fn () { chanSend(ch, Conn.(1)) })\n let _ = chanRecv(ch)\n 0}',
     ],
     [
         'a channel of linear values is itself shared',
         'ok',
-        'fn put(ch) { chanSend(ch, Conn(1)) }\n{let ch = chanNew()\n spawn(fn () { put(ch) })\n spawn(fn () { put(ch) })\n let mut a = chanRecv(ch)\n finish(a)\n let mut b = chanRecv(ch)\n finish(b)}',
+        'fn put(ch) { chanSend(ch, Conn.(1)) }\n{let ch = chanNew()\n spawn(fn () { put(ch) })\n spawn(fn () { put(ch) })\n let mut a = chanRecv(ch)\n finish(a)\n let mut b = chanRecv(ch)\n finish(b)}',
     ],
     // plain bindings and types
     [
         'send a plain linear binding',
         'linear-plain',
-        '{let ch = chanNew()\n let c = Conn(1)\n chanSend(ch, c)}',
+        '{let ch = chanNew()\n let c = Conn.(1)\n chanSend(ch, c)}',
     ],
     [
         'generic sender of a plain value, used at a linear type',
         'dup-linear',
-        'fn put(ch, v) { chanSend(ch, v) }\n{let ch = chanNew()\n let mut c = Conn(1)\n put(ch, c)}',
+        'fn put(ch, v) { chanSend(ch, v) }\n{let ch = chanNew()\n let mut c = Conn.(1)\n put(ch, c)}',
     ],
     [
         'send plain scalars',
@@ -254,12 +250,12 @@ const cases: [name: string, expected: string, body: string][] = [
     [
         'channel of jobs named in a data type',
         'ok',
-        'type Pool {\n    Pool(Chan(() => ()))\n}\n{let mut p = Pool(chanNew())\n match p {Pool(jobs) -> {spawn(fn () { chanSend(jobs, fn () { () }) })\n let mut job = chanRecv(jobs)\n job()}}}',
+        'type Pool := Chan(() => ())\n{let mut p = Pool.(chanNew())\n match p {Pool.(jobs) -> {spawn(fn () { chanSend(jobs, fn () { () }) })\n let mut job = chanRecv(jobs)\n job()}}}',
     ],
     [
         '...and a job from it dropped',
         'linear-unconsumed',
-        'type Pool {\n    Pool(Chan(linear () => ()))\n}\nfn lose(mut p) {match p {Pool(jobs) -> {let mut job = chanRecv(jobs)\n ()}}}\n0',
+        'type Pool := Chan(linear () => ())\nfn lose(mut p) {match p {Pool.(jobs) -> {let mut job = chanRecv(jobs)\n ()}}}\n0',
     ],
     [
         'channel of jobs in a signature',
@@ -275,17 +271,17 @@ const cases: [name: string, expected: string, body: string][] = [
     [
         'a match arm that ignores a linear value',
         'linear-unconsumed',
-        '{let mut c = Conn(1)\n match c { mut x -> 0 }}',
+        '{let mut c = Conn.(1)\n match c { mut x -> 0 }}',
     ],
     [
         'a generic local left behind',
         'linear-unconsumed',
-        'fn lose(mut x) { let mut y = x\n 0 }\n{let mut c = Conn(1)\n lose(c)}',
+        'fn lose(mut x) { let mut y = x\n 0 }\n{let mut c = Conn.(1)\n lose(c)}',
     ],
     [
         'a generic match name left behind',
         'linear-unconsumed',
-        'fn lose(mut x) { match x { mut y -> 0 } }\n{let mut c = Conn(1)\n lose(c)}',
+        'fn lose(mut x) { match x { mut y -> 0 } }\n{let mut c = Conn.(1)\n lose(c)}',
     ],
 ];
 for (const [name, expected, body] of cases)

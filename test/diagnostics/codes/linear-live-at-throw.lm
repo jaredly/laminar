@@ -1,12 +1,10 @@
 // laminar: dual
-type linear Conn {
-    Conn(Int)
-}
+type linear Conn := Int
 fn finish(mut c) {
     match c {
-        Conn(_) -> ()
+        Conn.(_) -> ()
     }
 }
 fn mightThrow(n) { if n < 1 then throw Bad else () }
 fn parse(n) { if n < 1 then throw Bad else n * 1 }
-fn f(n) { (Conn(1), mightThrow(n)) }
+fn f(n) { (Conn.(1), mightThrow(n)) }

@@ -45,11 +45,11 @@ it('exports Comparable and inspects the payloads of nominal types', () => {
     const eq = 'fn eq(x, y) {x == y}\nfn id(x) x\n';
     expect(() => checkSource(eq + 'eq(id, id)')).toThrow('cannot be compared');
     expect(() =>
-        checkSource('type F { F((Float) => Float) }\n' + eq + 'eq(F(id), F(id))'),
+        checkSource('type F := [F((Float) => Float)]\n' + eq + 'eq(F(id), F(id))'),
     ).toThrow('cannot be compared');
     expect(
         checkSource(
-            'type Tree(a) {\n Leaf(a)\n Node(Tree(a), Tree(a))\n}\n' + eq + 'eq(Leaf(1), Leaf(2))',
+            'type Tree(a) := [Leaf(a), Node(Tree(a), Tree(a))]\n' + eq + 'eq(Leaf(1), Leaf(2))',
         ).units[0]!.signature.bounds,
     ).toEqual([{ parameter: 0, predicate: 'Comparable' }]);
 });

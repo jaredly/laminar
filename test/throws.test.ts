@@ -160,8 +160,9 @@ describe('throws: throw', () => {
     });
     it('takes only structural unions', () => {
         expect(code('fn f() { throw 1 }')).toBe('throw-not-union');
-        expect(code('type E {\n Gone\n }\nfn f() { throw Gone }')).toBe('throw-not-union');
-        expect(code('type E {\n Gone\n }\nfn f() { throw Failed(Gone) }')).toBe('accepted');
+        expect(code('type E := [Gone]\nfn f() { throw E.Gone }')).toBe('throw-not-union');
+        expect(code('type E := [Gone]\nfn f() { throw Gone }')).toBe('accepted');
+        expect(code('type E := [Gone]\nfn f() { throw Failed(Gone) }')).toBe('accepted');
     });
     it('gives one name one payload', () => {
         expect(code('fn f(x) { if x then throw A(1) else throw A("a") }')).toBe('type-mismatch');
@@ -264,12 +265,10 @@ describe('throws: try and catch', () => {
     });
 });
 
-const conn = `type linear Conn {
-    Conn(Int)
-}
+const conn = `type linear Conn := Int
 fn finish(mut c) {
     match c {
-        Conn(_) -> ()
+        Conn.(_) -> ()
     }
 }
 fn mightThrow(n) { if n < 1 then throw Bad else () }
@@ -347,10 +346,10 @@ fn go() {
     }
 }`;
         expect(rule(source)).toBe('accepted');
-        const hole = `type Box { Box(Int) }
+        const hole = `type Box := Int
 fn f(~box) {
     match ~box {
-        Box(n) -> {
+        Box.(n) -> {
             n := parse(n)
             ()
         }
@@ -386,27 +385,27 @@ fn f(~box) {
 
 describe('throws: nothing linear is lost', () => {
     it('rejects a linear value live where a call throws', () => {
-        expect(rule('fn f(n) {\n let mut c = Conn(1)\n mightThrow(n)\n finish(c)\n }')).toBe(
+        expect(rule('fn f(n) {\n let mut c = Conn.(1)\n mightThrow(n)\n finish(c)\n }')).toBe(
             'linear-live-at-throw',
         );
         expect(rule('fn f(mut c) {\n finish(c)\n throw Bad\n }')).toBe('accepted');
     });
     it('rejects a linear temporary', () => {
-        expect(rule('fn f(n) { (Conn(1), mightThrow(n)) }')).toBe('linear-live-at-throw');
-        expect(rule('fn g(mut c, n) { finish(c) }\nfn f(n) { g(Conn(1), parse(n)) }')).toBe(
+        expect(rule('fn f(n) { (Conn.(1), mightThrow(n)) }')).toBe('linear-live-at-throw');
+        expect(rule('fn g(mut c, n) { finish(c) }\nfn f(n) { g(Conn.(1), parse(n)) }')).toBe(
             'linear-live-at-throw',
         );
     });
     it('leaves a value already given away to the callee', () => {
         expect(
             rule(
-                'fn g(mut c, n) {\n finish(c)\n mightThrow(n)\n }\nfn f(n) { g(Conn(1), n) }',
+                'fn g(mut c, n) {\n finish(c)\n mightThrow(n)\n }\nfn f(n) { g(Conn.(1), n) }',
             ),
         ).toBe('accepted');
     });
     it('lets the arms finish what the body did not', () => {
         const body = (arm: string) => `fn f(n) {
-    let mut c = Conn(1)
+    let mut c = Conn.(1)
     try {
         mightThrow(n)
         finish(c)
@@ -419,7 +418,7 @@ describe('throws: nothing linear is lost', () => {
     });
     it('rejects a value one throw leaves and another took', () => {
         const source = `fn f(n) {
-    let mut c = Conn(1)
+    let mut c = Conn.(1)
     try {
         mightThrow(n)
         finish(c)
@@ -440,13 +439,13 @@ describe('throws: generic functions', () => {
         );
     });
     it('says what to write to hold a linear value', () => {
-        expect(rule(`${after}fn go() { finish(after(Conn(1), fn () { () })) }`)).toBe(
+        expect(rule(`${after}fn go() { finish(after(Conn.(1), fn () { () })) }`)).toBe(
             'linear-live-at-throw',
         );
         const strict = `after :: (mut a, () ={e, []}> ()) ={e}> mut a\n${after}`;
-        expect(rule(`${strict}fn go() { finish(after(Conn(1), fn () { () })) }`)).toBe('accepted');
+        expect(rule(`${strict}fn go() { finish(after(Conn.(1), fn () { () })) }`)).toBe('accepted');
         expect(
-            rule(`${strict}fn go() { finish(after(Conn(1), fn () { throw Bad })) }`),
+            rule(`${strict}fn go() { finish(after(Conn.(1), fn () { throw Bad })) }`),
         ).toBe('throws-mismatch');
     });
     it('does not think a function that throws nothing might, because it recurses', () => {
@@ -454,7 +453,7 @@ describe('throws: generic functions', () => {
             .not.toContain('Droppable');
         expect(
             rule(
-                'fn spin(n) {\n let mut c = Conn(1)\n if n < 1 then finish(c) else {\n spin(n - 1)\n finish(c)\n }\n }',
+                'fn spin(n) {\n let mut c = Conn.(1)\n if n < 1 then finish(c) else {\n spin(n - 1)\n finish(c)\n }\n }',
             ),
         ).toBe('accepted');
     });
@@ -467,7 +466,7 @@ describe('throws: generic functions', () => {
     f()
 }
 fn go() {
-    let mut c = Conn(1)
+    let mut c = Conn.(1)
     run(fn () { finish(c) }, fn () { () })
 }`;
         expect(rule(source)).toBe('linear-unconsumed');
@@ -576,8 +575,8 @@ describe('throws: a callback that must throw nothing says why', () => {
 
 describe('throws: declared unions', () => {
     it('takes what a function it holds throws as a parameter, alone', () => {
-        expect(code('type Job(x) {\n    Job(() ={[...x]}> Int)\n}\n1')).toBe('accepted');
-        expect(code('type Job(x) {\n    Job(() ={[Extra, ...x]}> Int)\n}\n1')).toBe(
+        expect(code('type Job(x) := [Job(() ={[...x]}> Int)]\n1')).toBe('accepted');
+        expect(code('type Job(x) := [Job(() ={[Extra, ...x]}> Int)]\n1')).toBe(
             'open-throws-in-union',
         );
     });

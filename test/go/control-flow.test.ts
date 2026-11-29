@@ -131,7 +131,8 @@ for (const [name, source, expected, output] of [
 for (const source of [
     'fn choose(s) {match s {"a" -> 1}}\n choose("b")',
     'fn choose(b) {match b {true -> 1}}\n choose(false)',
-    'fn choose(x) {match x {Some(n) -> n}}\n choose(None)',
+    // Every case is named, and the literal still misses.
+    'fn choose(x) {match x {Some(1) -> 1; None -> 0}}\n choose(Some(2))',
 ])
     execute(
         'retains partial-match traps',

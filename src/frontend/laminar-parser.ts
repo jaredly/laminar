@@ -567,6 +567,15 @@ grammar.add('Pat', [
     ),
     // Pat:15
     option(
+        list('', lit('~'), rest('inner', 'Pat', false)),
+        ({ inner, node }: { inner: Pat; node: Node }): Pat => ({
+            type: 'lens',
+            inner,
+            loc: node.loc,
+        }),
+    ),
+    // Pat:16
+    option(
         list('', b('name', 'id'), wrapper('(', list(',', many('args', 'Pat')))),
         ({ name, args, node }: { name: Id; args: Pat[]; node: Node }): Pat => ({
             type: 'constructor',
@@ -575,36 +584,36 @@ grammar.add('Pat', [
             loc: node.loc,
         }),
     ),
-    // Pat:16
+    // Pat:17
     option(
         wrapper('{', list(',', many('fields', 'PatField'))),
         ({ fields, node }: { fields: PatField[]; node: Node }): Pat => precord(fields, node.loc),
     ),
-    // Pat:17
+    // Pat:18
     option(
         wrapper('{', b('one', 'PatField')),
         ({ one, node }: { one: PatField; node: Node }): Pat => precord([one], node.loc),
     ),
-    // Pat:18
+    // Pat:19
     option(
         wrapper('(', list(',', many('items', 'Pat'))),
         ({ items, node }: { items: Pat[]; node: Node }): Pat =>
             items.length === 1 ? items[0] : { type: 'tuple', items, loc: node.loc },
     ),
-    // Pat:19
+    // Pat:20
     option(wrapper('(', null), ({ node }: { node: Node }): Pat => ({
         type: 'tuple',
         items: [],
         loc: node.loc,
     })),
-    // Pat:20
+    // Pat:21
     option(wrapper('[', null), ({ node }: { node: Node }): Pat => ({
         type: 'constructor',
         name: 'nil',
         args: [],
         loc: node.loc,
     })),
-    // Pat:21
+    // Pat:22
     option(
         wrapper('[', list(',', many('items', 'Pat'))),
         ({ items, node }: { items: Pat[]; node: Node }): Pat =>
@@ -621,7 +630,7 @@ grammar.add('Pat', [
                 node.loc,
             ),
     ),
-    // Pat:22
+    // Pat:23
     option(
         wrapper(
             '[',
@@ -630,19 +639,19 @@ grammar.add('Pat', [
         ({ items, tail, node }: { items: Pat[]; tail: Pat; node: Node }): Pat =>
             pcons([...items, tail], node.loc),
     ),
-    // Pat:23
+    // Pat:24
     option(list('"', b('text', 'id')), ({ text, node }: { text: Id; node: Node }): Pat => ({
         type: 'string',
         text: text.text,
         loc: node.loc,
     })),
-    // Pat:24
+    // Pat:25
     option(list('"'), ({ node }: { node: Node }): Pat => ({
         type: 'string',
         text: '',
         loc: node.loc,
     })),
-    // Pat:25
+    // Pat:26
     option(list('', b('one', 'Pat')), ({ one, node }: { one: Pat; node: Node }): Pat => one),
 ]);
 

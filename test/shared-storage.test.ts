@@ -101,13 +101,10 @@ const execute = (source: string, name: 'native' | 'go'): string => {
         rmSync(directory, { recursive: true });
     }
 };
-const tree = `type Tree {
-    Leaf(Float)
-    Node(Tree, Tree)
-}
+const tree = `type Tree := [Leaf(Float), Node(Tree, Tree)]
 fn sum(t) {
     match t {
-        Leaf(n) -> n
+        Tree.Leaf(n) -> n
         Node(l, r) -> sum(l) + sum(r)
     }
 }
@@ -117,12 +114,12 @@ for (const name of ['native', 'go'] as const)
         `shares a tree between two readers on ${name}`,
         () => {
             const out = execute(
-                `${tree}{let t = Node(Node(Leaf(1), Leaf(2)), Leaf(3))\n sum(t) + sum(t)}`,
+                `${tree}{let t = Tree.Node(Node(Leaf(1), Leaf(2)), Leaf(3))\n sum(t) + sum(t)}`,
                 name,
             );
             expect(out.trim()).toBe('12');
             const copy = execute(
-                `${tree}{let t = Node(Leaf(1), Leaf(2))\n let mut m = dup(t)\n (sum(m), sum(t))}`,
+                `${tree}{let t = Tree.Node(Leaf(1), Leaf(2))\n let mut m = dup(t)\n (sum(m), sum(t))}`,
                 name,
             );
             expect(copy.trim()).toBe('[3,3]');
@@ -139,7 +136,7 @@ for (const name of ['native', 'go'] as const)
             );
             expect(
                 execute(
-                    `${tree}fn id(x) {x}\n{let t = Node(Leaf(4), Leaf(5))\n sum(id(t)) + sum(id(Node(Leaf(1), Leaf(2))))}`,
+                    `${tree}fn id(x) {x}\n{let t = Tree.Node(Leaf(4), Leaf(5))\n sum(id(t)) + sum(id(Tree.Node(Leaf(1), Leaf(2))))}`,
                     name,
                 ).trim(),
             ).toBe('12');

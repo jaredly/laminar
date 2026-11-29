@@ -390,10 +390,10 @@ describe('checked compilation', () => {
         checker.check(expression('fn f(mut x) { x }'));
         checker.publish(drops);
         expect(printScheme(checker.definitions.get('f')!)).toBe('(a) => () where Droppable(a)');
-        const decl = parse('type linear Fd { Fd(Float) }')[0]!;
-        if (decl.type !== 'union') throw Error('Expected union');
+        const decl = parse('type linear Fd := Float')[0]!;
+        if (decl.type !== 'nominal') throw Error('Expected a type');
         checker.addType(decl);
-        rejects('f(Fd(1))', 'linear-unconsumed', checker);
+        rejects('f(Fd.(1))', 'linear-unconsumed', checker);
     });
     it('exports the declared contract when it is narrower than the implementation', () => {
         const checker = new Checker();
@@ -560,50 +560,44 @@ describe('type declarations', () => {
             expect((e as TypeDiagnostic).code).toBe(code);
         }
     };
-    const direction = `type direction {
-    Higher
-    Lower
-}`;
+    const direction = `type Direction := [Higher, Lower]`;
     it('introduces nominal unions whose constructors build and match the union', () => {
         expect(
             definition(
                 `${direction}
 fn flip(d) {
     match d {
-        Higher -> Lower
+        Direction.Higher -> Direction.Lower
         Lower -> Higher
     }
 }`,
                 'flip',
             ),
-        ).toBe('(direction) => direction');
+        ).toBe('(Direction) => Direction');
     });
     it('resolves declared union names in annotations, ahead of type variables', () => {
         expect(
             definition(
                 `${direction}
-pick :: (direction) => Float
+pick :: (Direction) => Float
 fn pick(d) 1`,
                 'pick',
             ),
-        ).toBe('(direction) => Float');
+        ).toBe('(Direction) => Float');
         rejectsFile(
             `${direction}
-pick :: (direction) => Float
+pick :: (Direction) => Float
 fn pick(d) 1
 pick(2)`,
             'type-mismatch',
         );
     });
     it('supports parameterized and recursive unions', () => {
-        const tree = `type tree(a) {
-    Leaf
-    Node(tree(a), a, tree(a))
-}`;
-        expect(definition(`${tree}\nfn single(x) Node(Leaf, x, Leaf)`, 'single')).toBe(
-            '(a) => tree(a)',
+        const tree = `type Tree(a) := [Leaf, Node(Tree(a), a, Tree(a))]`;
+        expect(definition(`${tree}\nfn single(x) Tree.Node(Leaf, x, Leaf)`, 'single')).toBe(
+            '(a) => Tree(a)',
         );
-        rejectsFile(`${tree}\nNode(Leaf, 1, Node(Leaf, "a", Leaf))`, 'type-mismatch');
+        rejectsFile(`${tree}\nTree.Node(Leaf, 1, Node(Leaf, "a", Leaf))`, 'type-mismatch');
     });
     it('expands aliases structurally, including parameters and lens types', () => {
         expect(
@@ -626,10 +620,10 @@ fn inc(~x) {x := x + 1}`,
     it('rejects malformed declarations and uses', () => {
         rejectsFile('type t = (a, Float)', 'unknown-type');
         rejectsFile('type t = List(t)', 'unknown-type');
-        rejectsFile('type t {\n    A(b)\n}', 'unknown-type');
+        rejectsFile('type T := [A(b)]', 'unknown-type');
         rejectsFile('type t(a, a) = a', 'duplicate-type-parameter');
         rejectsFile('type Float = Bool', 'duplicate-type');
-        rejectsFile(`${direction}\ntype other {\n    Higher\n}`, 'duplicate-constructor');
+        rejectsFile('type Other := [Higher, Higher]', 'duplicate-case');
         rejectsFile(
             'type pair(a, b) = (a, b)\nf :: (pair(Float)) => Float\nfn f(x) 1',
             'type-arity',

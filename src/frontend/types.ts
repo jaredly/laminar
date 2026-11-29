@@ -333,7 +333,8 @@ export class Solver {
             code,
             loc,
             message ??
-                `type mismatch between \`${left}\` and \`${right}\`${note ? `: ${note((t) => this.printed(t))}` : ''}`,
+                // A note may start by closing the sentence it is added to.
+                `type mismatch between \`${left}\` and \`${right}\`${note ? `: ${note((t) => this.printed(t)).replace(/^\. /, '')}` : ''}`,
         );
         error.mismatch = {
             whole: this.unifying ?? [a, b],

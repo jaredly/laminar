@@ -1,5 +1,5 @@
 /** Phase 7 nominal data: derived union layouts, boxed recursive variants, drops and deep `dup`. */
-const tree = 'type tree(a) {\n    Leaf\n    Node(tree(a), a, tree(a))\n}\n';
+const tree = 'type Tree(a) := [Leaf, Node(Tree(a), a, Tree(a))]\n';
 const leaf = { kind: 'variant', name: 'Leaf', items: [] };
 export const nominalSamples = [
     { name: 'list literal', source: '[1, 2, 3]', expected: [1, 2, 3] },
@@ -13,12 +13,12 @@ export const nominalSamples = [
     { name: 'none arm', source: 'match None {Some(x) -> x; None -> 0}', expected: 0 },
     {
         name: 'recursive tree sum',
-        source: `${tree}fn sum(t) {match t {Leaf -> 0; Node(l, x, r) -> sum(l) + x + sum(r)}}\nsum(Node(Node(Leaf, 1, Leaf), 2, Node(Leaf, 3, Leaf)))`,
+        source: `${tree}fn sum(t) {match t {Tree.Leaf -> 0; Node(l, x, r) -> sum(l) + x + sum(r)}}\nsum(Node(Node(Leaf, 1, Leaf), 2, Node(Leaf, 3, Leaf)))`,
         expected: 6,
     },
     {
         name: 'tree value',
-        source: `${tree}Node(Leaf, 1, Leaf)`,
+        source: `${tree}Tree.Node(Leaf, 1, Leaf)`,
         expected: { kind: 'variant', name: 'Node', items: [leaf, 1, leaf] },
     },
     {
@@ -35,7 +35,7 @@ export const nominalSamples = [
     { name: 'wildcard drops list', source: 'match [1, 2] {_ -> 7}', expected: 7 },
     {
         name: 'payload-free enum',
-        source: 'type dir {\n    Up\n    Down\n}\nfn flip(d) {match d {Up -> Down; Down -> Up}}\nflip(Up)',
+        source: 'type Dir := [Up, Down]\nfn flip(d) {match d {Dir.Up -> Dir.Down; Down -> Up}}\nflip(Up)',
         expected: { kind: 'variant', name: 'Down', items: [] },
     },
     {
@@ -71,7 +71,11 @@ export const nominalSamples = [
         source: 'fn f(o) {match o {Some(1) -> 10; Some(x) -> x; None -> 0}}\n(f(Some(1)), f(Some(5)), f(None))',
         expected: [10, 5, 0],
     },
-    { name: 'destructuring let over a list', source: '{let [a, b] = [1, 2]\n a + b}', expected: 3 },
+    {
+        name: 'destructuring a list of one length',
+        source: 'match [1, 2] {[a, b] -> a + b; _ -> 0}',
+        expected: 3,
+    },
     {
         name: 'closure captures a list',
         source: '{let l = [1, 2]\n let f = fn () {match l {[] -> 0; [x, ...r] -> x}}\n f()}',
@@ -110,7 +114,7 @@ export const nominalSamples = [
     },
     {
         name: 'borrowed tree field write',
-        source: `${tree}{let t = Node(Leaf, 1, Leaf)\n match ~t {Leaf -> (); Node(l, x, r) -> {x := 9\n ()}}\n t}`,
+        source: `${tree}{let t = Tree.Node(Leaf, 1, Leaf)\n match ~t {Leaf -> (); Node(l, x, r) -> {x := 9\n ()}}\n t}`,
         expected: { kind: 'variant', name: 'Node', items: [leaf, 9, leaf] },
     },
 ];

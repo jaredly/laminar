@@ -76,9 +76,9 @@ describe('constructor lens types', () => {
         );
     });
     it('leaves a single-constructor type replaceable', () => {
-        const box = 'type Box(a) {\n    Box(a)\n}\nfn bx(~a) ~{Box(a)}\n';
+        const box = 'type Box(a) := [Box(a)]\nfn bx(~a) ~{Box.Box(a)}\n';
         expect(typeOf(box)).toBe('(a/b) => Box(a)/Box(b)');
-        expect(typeOf(`${box}{\n    let x = 1\n    bx(~x) := Box(5)\n    x\n}`)).toBe('Int');
+        expect(typeOf(`${box}{\n    let x = 1\n    bx(~x) := Box.Box(5)\n    x\n}`)).toBe('Int');
     });
     it('leaves ordinary lens functions unchanged', () => {
         expect(typeOf('fn id(~x) ~x')).toBe('(a/b) => a/b');

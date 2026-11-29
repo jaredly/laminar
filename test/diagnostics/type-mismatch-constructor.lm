@@ -1,5 +1,3 @@
-type Shape {
-    Square(Int)
-}
+type Shape := [Square(Int)]
 
-Square("big")
+Shape.Square("big")

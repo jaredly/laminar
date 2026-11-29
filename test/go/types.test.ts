@@ -20,7 +20,7 @@ it('uses primitives directly and prunes unused helpers, layouts and imports', ()
 });
 it('names nominal types, union tags, tuple and lens layouts', () => {
     const code = compile(
-        'type choice { A\n B }\nfn inspect(~x) {dup(~x)}\n{let x = A\n (inspect(~x), 1)}',
+        'type Choice := [A, B]\nfn inspect(~x) {dup(~x)}\n{let x = Choice.A\n (inspect(~x), 1)}',
     ).code;
     expect(code).toContain('type Choice struct');
     expect(code).toContain('Choice_A');
@@ -119,7 +119,7 @@ for (const [name, source, expected] of [
     ['recursive nominal data', '[1, 2, 3]', [1, 2, 3]],
     [
         'nominal tags',
-        'type choice { A\n B }\nfn pick(x) {match x {A -> 1; B -> 2}}\n(pick(A), pick(B))',
+        'type Choice := [A, B]\nfn pick(x) {match x {Choice.A -> 1; B -> 2}}\n(pick(A), pick(B))',
         [1, 2],
     ],
     [
@@ -130,12 +130,12 @@ for (const [name, source, expected] of [
     ['captured callable ABI', 'fn maker(n) {fn (x) {n + x}}\nmaker(2)(3)', 5],
     [
         'unit nominal name collision',
-        'type unit { A\n B }\n(A, ())',
+        'type Unit := [A, B]\n(Unit.A, ())',
         [{ kind: 'variant', name: 'A', items: [] }, null],
     ],
     [
         'tuple nominal name collision',
-        'type tuple_Float_Float { A\n B }\n(A, (1, 2))',
+        'type Tuple_Float_Float := [A, B]\n(Tuple_Float_Float.A, (1, 2))',
         [{ kind: 'variant', name: 'A', items: [] }, [1, 2]],
     ],
     ['runtime helper source names', 'fn print_Choice(x) {x + 1}\nprint_Choice(2)', 3],

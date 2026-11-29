@@ -1,28 +1,11 @@
 // laminar: dual
 // two players take turns at the keyboard.
-type cell {
-    Empty
-    X
-    O
-}
+type Cell := [Empty, X, O]
 
 // the nine places on the board, left to right and top to bottom
-type square {
-    C0
-    C1
-    C2
-    C3
-    C4
-    C5
-    C6
-    C7
-    C8
-}
+type Square := [C0, C1, C2, C3, C4, C5, C6, C7, C8]
 
-type outcome {
-    Won(cell)
-    Draw
-}
+type Outcome := [Won(Cell), Draw]
 
 fn symbol(c) {
     match c {

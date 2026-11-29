@@ -1,5 +1,5 @@
 type error [linear-field]: Type Box holds a linear value, so it must be declared `type linear Box`
-  --> codes/linear-field.lm:5:1
+  --> codes/linear-field.lm:3:1
     |
-  5 | type Box {
+  3 | type Box := Fd
     | ^^^^^^^^

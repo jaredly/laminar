@@ -13,7 +13,7 @@ typedef struct Unit Unit;
 typedef struct Lens_int64_t Lens_int64_t;
 typedef struct Scattered_Lens_int64_t_Lens_int64_t_Lens_int64_t Scattered_Lens_int64_t_Lens_int64_t_Lens_int64_t;
 typedef laminar_string *String;
-typedef struct Direction Direction;
+typedef struct Union_Higher_Lower Union_Higher_Lower;
 typedef Unit (*Func_Tuple_Int_Int_Int_to_Unit_2f5c149ff5)(void *, Tuple_Int_Int_Int);
 typedef Unit (*Func_int64_t_to_Unit_637f1cdb92)(void *, int64_t);
 typedef Unit (*Func_to_Unit_67b7c9ce73)(void *);
@@ -23,8 +23,8 @@ struct Tuple_Tuple_Int_Int_Int_Int { Tuple_Int_Int_Int item0; int64_t item1; };
 struct Unit { unsigned char inhabitant; };
 struct Lens_int64_t { int64_t *read; Func_int64_t_to_Unit_637f1cdb92 restore; void *context; };
 struct Scattered_Lens_int64_t_Lens_int64_t_Lens_int64_t { Lens_int64_t item0; Lens_int64_t item1; Lens_int64_t item2; Func_Tuple_Int_Int_Int_to_Unit_2f5c149ff5 restore; void *context; };
-enum { Direction_Higher = 0, Direction_Lower = 1 };
-struct Direction { uint32_t tag; union { Unit v0; Unit v1; } as; };
+enum { Union_Higher_Lower_Higher = 0, Union_Higher_Lower_Lower = 1 };
+struct Union_Higher_Lower { uint32_t tag; union { Unit v0; Unit v1; } as; };
 typedef struct { int64_t read0; int64_t read1; int64_t read2; } Backing_int64_t_int64_t_int64_t;
 static size_t live_contexts = 0;
 void *allocate_context(size_t size);
@@ -37,53 +37,18 @@ _Bool string_equals(laminar_string *s, const char *bytes, size_t length);
 void builder_bytes(string_builder *b, const char *bytes, size_t length);
 void builder_int(string_builder *b, int64_t x);
 laminar_string *builder_finish(string_builder *b);
-Tuple_Tuple_Int_Int_Int_Int game(void *environment);
-int64_t nextGuess(void *environment, Direction direction, Scattered_Lens_int64_t_Lens_int64_t_Lens_int64_t min_max_lastGuess);
 bool handleResponse(void *environment, String response, Scattered_Lens_int64_t_Lens_int64_t_Lens_int64_t state);
+Tuple_Tuple_Int_Int_Int_Int game(void *environment);
+int64_t nextGuess(void *environment, Union_Higher_Lower direction, Scattered_Lens_int64_t_Lens_int64_t_Lens_int64_t min_max_lastGuess);
 int64_t step(void *environment, int64_t steps, Scattered_Lens_int64_t_Lens_int64_t_Lens_int64_t min_max_lastGuess);
 Tuple_Tuple_Int_Int_Int_Int entry(void *environment);
-Direction share_Direction(Direction value);
-Unit drop_Direction(Direction value);
 Unit host_print_Unit(String value);
+Union_Higher_Lower share_Union_Higher_Lower(Union_Higher_Lower value);
+Unit drop_Union_Higher_Lower(Union_Higher_Lower value);
 String host_input_String(String value);
 int64_t int_add(int64_t a, int64_t b);
 int64_t int_div(int64_t a, int64_t b);
 void print_int(int64_t value);
-Tuple_Tuple_Int_Int_Int_Int game(void *environment) {
-    (void)environment;
-    Tuple_Int_Int_Int state = (Tuple_Int_Int_Int){0, 100, 50};
-    Backing_int64_t_int64_t_int64_t back0 = {0};
-    back0.read0 = state.item0;
-    back0.read1 = state.item1;
-    back0.read2 = state.item2;
-    Scattered_Lens_int64_t_Lens_int64_t_Lens_int64_t v7 = (Scattered_Lens_int64_t_Lens_int64_t_Lens_int64_t){.item0=(Lens_int64_t){.read=&back0.read0}, .item1=(Lens_int64_t){.read=&back0.read1}, .item2=(Lens_int64_t){.read=&back0.read2}};
-    int64_t steps = step(NULL, 0, v7);
-    Tuple_Int_Int_Int state_2 = (Tuple_Int_Int_Int){back0.read0, back0.read1, back0.read2};
-    return (Tuple_Tuple_Int_Int_Int_Int){state_2, steps};
-}
-int64_t nextGuess(void *environment, Direction direction, Scattered_Lens_int64_t_Lens_int64_t_Lens_int64_t min_max_lastGuess) {
-    (void)environment;
-    Direction direction_2 = share_Direction(direction);
-    int64_t v2 = 0;
-    switch (direction_2.tag) {
-        case Direction_Higher:
-        {
-            int64_t max = *min_max_lastGuess.item1.read;
-            int64_t lastGuess = *min_max_lastGuess.item2.read;
-            v2 = int_div(int_add(int_add(max, lastGuess), 1), 2);
-            break;
-        }
-        case Direction_Lower:
-        {
-            int64_t lastGuess_2 = *min_max_lastGuess.item2.read;
-            int64_t min = *min_max_lastGuess.item0.read;
-            v2 = int_div(int_add(int_add(lastGuess_2, min), 1), 2);
-            break;
-        }
-    }
-    drop_Direction(direction);
-    return v2;
-}
 bool handleResponse(void *environment, String response, Scattered_Lens_int64_t_Lens_int64_t_Lens_int64_t state) {
     (void)environment;
     String response_2 = string_share(response);
@@ -93,7 +58,7 @@ bool handleResponse(void *environment, String response, Scattered_Lens_int64_t_L
     int64_t v37 = 0;
     if (string_equals(response_2, "higher", 6)) {
         string_drop(response_2);
-        Direction v5 = (Direction){.tag=Direction_Higher, .as.v0=(Unit){0}};
+        Union_Higher_Lower v5 = (Union_Higher_Lower){.tag=Union_Higher_Lower_Higher, .as.v0=(Unit){0}};
         int64_t next = nextGuess(NULL, v5, state);
         int64_t last = *state.item2.read;
         v2 = false;
@@ -103,7 +68,7 @@ bool handleResponse(void *environment, String response, Scattered_Lens_int64_t_L
     }
     else if (string_equals(response_2, "lower", 5)) {
         string_drop(response_2);
-        Direction v18 = (Direction){.tag=Direction_Lower, .as.v1=(Unit){0}};
+        Union_Higher_Lower v18 = (Union_Higher_Lower){.tag=Union_Higher_Lower_Lower, .as.v1=(Unit){0}};
         int64_t next_2 = nextGuess(NULL, v18, state);
         int64_t last_2 = *state.item2.read;
         v2 = false;
@@ -133,6 +98,41 @@ bool handleResponse(void *environment, String response, Scattered_Lens_int64_t_L
     *state.item2.read = v37;
     return v2;
 }
+Tuple_Tuple_Int_Int_Int_Int game(void *environment) {
+    (void)environment;
+    Tuple_Int_Int_Int state = (Tuple_Int_Int_Int){0, 100, 50};
+    Backing_int64_t_int64_t_int64_t back0 = {0};
+    back0.read0 = state.item0;
+    back0.read1 = state.item1;
+    back0.read2 = state.item2;
+    Scattered_Lens_int64_t_Lens_int64_t_Lens_int64_t v7 = (Scattered_Lens_int64_t_Lens_int64_t_Lens_int64_t){.item0=(Lens_int64_t){.read=&back0.read0}, .item1=(Lens_int64_t){.read=&back0.read1}, .item2=(Lens_int64_t){.read=&back0.read2}};
+    int64_t steps = step(NULL, 0, v7);
+    Tuple_Int_Int_Int state_2 = (Tuple_Int_Int_Int){back0.read0, back0.read1, back0.read2};
+    return (Tuple_Tuple_Int_Int_Int_Int){state_2, steps};
+}
+int64_t nextGuess(void *environment, Union_Higher_Lower direction, Scattered_Lens_int64_t_Lens_int64_t_Lens_int64_t min_max_lastGuess) {
+    (void)environment;
+    Union_Higher_Lower direction_2 = share_Union_Higher_Lower(direction);
+    int64_t v2 = 0;
+    switch (direction_2.tag) {
+        case Union_Higher_Lower_Higher:
+        {
+            int64_t max = *min_max_lastGuess.item1.read;
+            int64_t lastGuess = *min_max_lastGuess.item2.read;
+            v2 = int_div(int_add(int_add(max, lastGuess), 1), 2);
+            break;
+        }
+        case Union_Higher_Lower_Lower:
+        {
+            int64_t lastGuess_2 = *min_max_lastGuess.item2.read;
+            int64_t min = *min_max_lastGuess.item0.read;
+            v2 = int_div(int_add(int_add(lastGuess_2, min), 1), 2);
+            break;
+        }
+    }
+    drop_Union_Higher_Lower(direction);
+    return v2;
+}
 int64_t step(void *environment, int64_t steps, Scattered_Lens_int64_t_Lens_int64_t_Lens_int64_t min_max_lastGuess) {
     (void)environment;
     int64_t lastGuess = *min_max_lastGuess.item2.read;
@@ -159,14 +159,6 @@ Tuple_Tuple_Int_Int_Int_Int entry(void *environment) {
     (void)environment;
     return game(NULL);
 }
-Direction share_Direction(Direction value) {
-    (void)value;
-    return value;
-}
-Unit drop_Direction(Direction value) {
-    (void)value;
-    return (Unit){0};
-}
 Unit host_print_Unit(String value) {
     (void)value;
     if (value) {
@@ -174,6 +166,14 @@ Unit host_print_Unit(String value) {
     }
     putchar('\n');
     string_drop(value);
+    return (Unit){0};
+}
+Union_Higher_Lower share_Union_Higher_Lower(Union_Higher_Lower value) {
+    (void)value;
+    return value;
+}
+Unit drop_Union_Higher_Lower(Union_Higher_Lower value) {
+    (void)value;
     return (Unit){0};
 }
 String host_input_String(String value) {

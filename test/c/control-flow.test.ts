@@ -24,7 +24,8 @@ const partial = 'fn pick(x) {match x {1 -> 10; 2 -> 20}}\npick(2)';
 const bool = 'fn flip(b) {match b {true -> 1; false -> 0}}\nflip(true)';
 const boolFirstFalse = 'fn flip(b) {match b {false -> 0; true -> 1}}\nflip(false)';
 const complete = 'fn t(o) {match o {Some(x) -> x; None -> 0}}\nt(Some(1))';
-const incomplete = 'fn t(o) {match o {Some(x) -> x}}\nt(Some(1))';
+// Every case is named, and a literal still leaves a way to miss.
+const incomplete = 'fn t(o) {match o {Some(1) -> 1; None -> 0}}\nt(Some(1))';
 const discarded = '{print("hi")\n 1}';
 const unread = '{let (a, _) = (1, 2)\n a}';
 const direct = 'fn inc(n) {n + 1}\ninc(1)';
@@ -59,7 +60,6 @@ it('switches over a complete set of constructors, and only then drops the trap',
     expect(done).toMatch(/case \w+_None:/);
     expect(done).not.toMatch(/abort|default:/);
     const partialCode = body(compile(incomplete), 't');
-    expect(partialCode).toMatch(/default:/);
     expect(partialCode).toContain('abort();');
 });
 

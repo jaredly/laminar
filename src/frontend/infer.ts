@@ -229,7 +229,6 @@ const builtinTypeArity: Record<string, number> = {
     World: 0,
     Handle: 0,
     Chan: 1,
-    List: 1,
     Vector: 1,
 };
 export const isBuiltinTypeName = (name: string) => Object.hasOwn(builtinTypeArity, name);
@@ -314,8 +313,11 @@ export class Inferencer {
      * unions declared with `type Name { ... }`. A tag of a `:=` type is its own type's.
      */
     private globalTags = new Map<string, string>();
-    /** The constructor each node that builds or matches a declared one has turned out to use. */
-    private resolved = new WeakMap<object, string>();
+    /**
+     * The constructor each node that builds or matches a nominal type has turned out to use.
+     * A node that is a case of a structural union is there too, with none.
+     */
+    private resolved = new WeakMap<object, string | undefined>();
     /**
      * The type whose cases each bare pattern means, going by the other arms of its match:
      * the one a qualified arm names, or the prelude's for a `Some` or `None`.
@@ -335,7 +337,10 @@ export class Inferencer {
         for (const key of constructors.keys())
             if (typeDefinitions.get(typeOf(key))?.kind !== 'nominal')
                 this.globalTags.set(tagOf(key), key);
-        this.solver.declaredConstructors = [...this.globalTags.keys()];
+        this.solver.declaredConstructors = [
+            ...this.globalTags.keys(),
+            ...Object.keys(preludeDefaults),
+        ];
         this.solver.nominalTypes = new Map(
             [...typeDefinitions].flatMap(([name, d]) =>
                 d.kind === 'nominal' ? [[name, { cases: d.cases, wraps: !!d.wraps }] as const] : [],
@@ -1318,7 +1323,7 @@ export class Inferencer {
         try {
             const loc = node.backing.loc ?? node.loc;
             const backing = this.valueAnnotation(node.backing, params, true);
-            this.requireClosed(backing, loc, 'The type a `:=` type wraps');
+            this.requireClosed(backing, loc, 'A `:=` type');
             this.requireUniform(name, backing, quantified, loc);
             definition.backing = this.solver.resolve(backing);
             const found = this.solver.prune(backing);
@@ -2426,14 +2431,14 @@ export class Inferencer {
         /** What is already known of the type the node builds or matches. */
         expected?: Hint,
     ): string | undefined {
-        const found = this.resolved.get(node);
-        if (found) return found;
+        // The first to ask knows what is expected there, so what it decides stands.
+        if (this.resolved.has(node)) return this.resolved.get(node);
         const key = node.rebuilds
             ? this.resolved.get(node.rebuilds)
             : node.of
               ? this.qualified(node.of, name, !!(node as { wrapper?: true }).wrapper)
               : this.bare(node, name, expected);
-        if (key) this.resolved.set(node, key);
+        this.resolved.set(node, key);
         return key;
     }
     /**
@@ -2442,6 +2447,8 @@ export class Inferencer {
      * tags that name a constructor wherever they are written.
      */
     private bare(node: { loc?: number }, name: string, expected: Hint): string | undefined {
+        // List syntax, which `[]`, `[x]` and `[x, ...rest]` are, always means `List`.
+        if (name === 'nil' || name === 'cons') return constructorKey('List', name);
         const context = knownHint(this.solver, expected);
         const hint = context
             ? context.tag === 'con' && this.nominalUnion(context.name)
@@ -2597,7 +2604,7 @@ export class Inferencer {
      * it, as a declared constructor does.
      */
     private fitPayload(node: object, name: string, args: Ty[], expected: Hint): Ty[] {
-        if (this.resolved.has(node)) return args;
+        if (this.resolved.get(node)) return args;
         const items = caseHints(this.solver, expected, name);
         return items ? args.map((a, i) => this.fitKind(a, items[i])) : args;
     }
@@ -2618,7 +2625,7 @@ export class Inferencer {
                 this.error(
                     'unknown-constructor',
                     loc,
-                    `Unknown constructor ${name}${this.meant(name, this.globalTags.keys())}`,
+                    `Unknown constructor ${name}${this.meant(name, [...this.globalTags.keys(), 'nil', 'cons'])}`,
                 );
             this.structuralNames.add(name);
             this.solver.unify(result, this.solver.cases([{ name, args }], rest, loc), loc);

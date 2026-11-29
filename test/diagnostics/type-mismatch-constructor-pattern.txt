@@ -1,5 +1,5 @@
 type error [type-mismatch]: `Square` makes `Shape`, but `Int` is needed here
-  --> type-mismatch-constructor-pattern.lm:7:9
+  --> type-mismatch-constructor-pattern.lm:5:9
     |
-  7 |         Square(n) -> n
-    |         ^^^^^^^^^ `Shape`
+  5 |         Shape.Square(n) -> n
+    |         ^^^^^^^^^^^^^^^ `Shape`

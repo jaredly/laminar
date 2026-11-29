@@ -1,5 +1,5 @@
 type error [local-function-dependency]: In pure mode the only functions a dependency can hold are top-level ones, named at the `inject`
-  --> codes/local-function-dependency.lm:16:13
+  --> codes/local-function-dependency.lm:10:13
      |
-  16 |  inject f = mk()
+  10 |  inject f = mk()
      |             ^^

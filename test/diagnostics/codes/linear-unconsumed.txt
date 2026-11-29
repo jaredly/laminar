@@ -1,6 +1,6 @@
 type error [linear-unconsumed]: A linear value must be consumed before its scope ends
-  --> codes/linear-unconsumed.lm:5:1
+  --> codes/linear-unconsumed.lm:3:1
     |
-  5 | {let mut f = Fd(1)
+  3 | {let mut f = Fd.(1)
     | ^
   = help: use it up on every path, by matching on it or passing it on

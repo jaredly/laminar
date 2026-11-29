@@ -1,1 +1,1 @@
-type U(r) { U({a: Int, ...r}) }
+type U(r) := [U({a: Int, ...r})]

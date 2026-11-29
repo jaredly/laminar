@@ -393,6 +393,79 @@ fn f(n) {
     });
 });
 
+describe('`List` and `Option`', () => {
+    it('identify an `Option` by `Some` and `None` with no signature', () => {
+        expect(
+            typeOf(`fn first(xs) {
+    match xs {
+        [] -> None
+        [x, ...rest] -> Some(x)
+    }
+}`),
+        ).toBe('(List(a)) => Option(a)');
+        expect(typeOf('Some(1)')).toBe('Option(Int)');
+        expect(typeOf('fn f(o) {\n    match o {\n        None -> 0\n        _ -> 1\n    }\n}')).toBe(
+            '(Option(a)) => Int',
+        );
+    });
+    it('give way to a signature or a qualified arm naming another type', () => {
+        const mode = 'type Mode := [None, Fast]\n';
+        expect(typeOf(`${mode}m :: () => Mode\nfn m() { None }`)).toBe('() => Mode');
+        expect(
+            typeOf(`${mode}fn f(m) {
+    match m {
+        None -> 0
+        Mode.Fast -> 1
+    }
+}`),
+        ).toBe('(Mode) => Int');
+    });
+    it('give way to an expected structural union', () => {
+        expect(typeOf('f :: () => [None, Many(Int)]\nfn f() { None }')).toBe(
+            '() => [Many(Int), None]',
+        );
+    });
+    it('take a `None` arm for an `Option`, whichever arm comes first', () => {
+        for (const arms of ['None -> 0\n        Many(n) -> n', 'Many(n) -> n\n        None -> 0']) {
+            const error = failure(`fn f(x) {\n    match x {\n        ${arms}\n    }\n}`);
+            expect(error.code).toBe('unknown-constructor');
+            expect(error.message).toContain('Option has no case Many');
+        }
+    });
+    it('keep what is thrown structural', () => {
+        expect(typeOf('fn f() { throw None }')).toBe('() ={[None]}> a');
+        expect(typeOf('fn f() { try { throw None } catch {\n    None -> 1\n} }')).toBe(
+            '() => Int',
+        );
+    });
+    it('print as themselves in signatures', () => {
+        expect(typeOf('f :: (List(Int)) => Option(Int)\nfn f(x) { None }')).toBe(
+            '(List(Int)) => Option(Int)',
+        );
+        expect(code('type Option := [A]')).toBe('duplicate-type');
+        expect(code('type List(a) := [A(a)]')).toBe('duplicate-type');
+    });
+    it('are no reservation of their tags', () => {
+        expect(typeOf('type Maybe := [Some(Int), Nothing]\nMaybe.Some(1)')).toBe('Maybe');
+        expect(typeOf('f :: ([Some(Int), Other]) => Int\nfn f(x) { 1 }\nf(Some(2))')).toBe('Int');
+    });
+    it('need every case matched', () => {
+        expect(code('fn f(o) {\n    match o {\n        Some(x) -> x\n    }\n}')).toBe(
+            'non-exhaustive-match',
+        );
+        expect(code('fn f(xs) {\n    match xs {\n        [x, ...rest] -> x\n    }\n}')).toBe(
+            'non-exhaustive-match',
+        );
+        // A list of one length leaves the others to a catch-all.
+        expect(
+            code('fn f(xs) {\n    match xs {\n        [] -> 0\n        [a, b] -> a\n    }\n}'),
+        ).toBe('non-exhaustive-match');
+        expect(typeOf('fn f(xs) {\n    match xs {\n        [a, b] -> a\n        _ -> 0\n    }\n}')).toBe(
+            '(List(Int)) => Int',
+        );
+    });
+});
+
 describe('exhaustiveness', () => {
     it('needs every case', () => {
         const error = failure(`${color}fn f(c) {

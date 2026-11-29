@@ -12,25 +12,25 @@ import (
 
 type Unit struct{}
 
-const Direction_Up uint32 = 0
+type Tuple_Int_Int struct {
+	item0 int64
+	item1 int64
+}
 
-const Direction_Down uint32 = 1
+const Union_Down_Left_Right_Up_Down uint32 = 0
 
-const Direction_Left uint32 = 2
+const Union_Down_Left_Right_Up_Left uint32 = 1
 
-const Direction_Right uint32 = 3
+const Union_Down_Left_Right_Up_Right uint32 = 2
 
-type Direction struct {
+const Union_Down_Left_Right_Up_Up uint32 = 3
+
+type Union_Down_Left_Right_Up struct {
 	tag uint32
 	v0 Unit
 	v1 Unit
 	v2 Unit
 	v3 Unit
-}
-
-type Tuple_Int_Int struct {
-	item0 int64
-	item1 int64
 }
 
 const List_Tuple_Int_Int_nil uint32 = 0
@@ -48,131 +48,13 @@ type Tuple_Tuple_Int_Int_List_Tuple_Int_Int struct {
 	item1 List_Tuple_Int_Int
 }
 
-var hostRandomState uint32
-
 var hostKeys chan byte
 
 var hostKeysOnce sync.Once
 
-func placeFood(body List_Tuple_Int_Int) Tuple_Int_Int {
-	v3 := width()
-	v6 := hostRandom(v3)
-	v10 := height()
-	v13 := hostRandom(v10)
-	v29 := contains(body, Tuple_Int_Int{item0: v6, item1: v13})
-	var v32 int64
-	var v33 int64
-	if v29 {
-		v40 := placeFood(body)
-		v32 = v40.item0
-		v33 = v40.item1
-	} else {
-		v32 = v6
-		v33 = v13
-	}
-	return Tuple_Int_Int{item0: v32, item1: v33}
-}
+var hostRandomState uint32
 
-func rowText(x int64, y int64, body List_Tuple_Int_Int, food Tuple_Int_Int) string {
-	v7 := width()
-	var v13 string
-	if x >= v7 {
-		v13 = ""
-	} else {
-		v35 := cell(Tuple_Int_Int{item0: x, item1: y}, body, food)
-		v60 := rowText(x + int64(1), y, body, food)
-		v13 = v35 + v60
-	}
-	return v13
-}
-
-func height() int64 {
-	return int64(10)
-}
-
-func dropLast(body List_Tuple_Int_Int) List_Tuple_Int_Int {
-	var v5 List_Tuple_Int_Int
-	if body.tag == List_Tuple_Int_Int_nil {
-		v5 = List_Tuple_Int_Int{tag: List_Tuple_Int_Int_nil, v0: Unit{}}
-	} else if body.tag == List_Tuple_Int_Int_cons && (*body.v1).item1.tag == List_Tuple_Int_Int_nil {
-		v5 = List_Tuple_Int_Int{tag: List_Tuple_Int_Int_nil, v0: Unit{}}
-	} else if body.tag == List_Tuple_Int_Int_cons {
-		v11 := *body.v1
-		segment := v11.item0
-		rest := v11.item1
-		v22 := dropLast(rest)
-		v25 := new(Tuple_Tuple_Int_Int_List_Tuple_Int_Int)
-		*v25 = Tuple_Tuple_Int_Int_List_Tuple_Int_Int{item0: segment, item1: v22}
-		v5 = List_Tuple_Int_Int{tag: List_Tuple_Int_Int_cons, v1: v25}
-	} else {
-		panic("unmatched case")
-	}
-	return v5
-}
-
-func crashed(head Tuple_Int_Int, body List_Tuple_Int_Int) bool {
-	x := head.item0
-	var v16 bool
-	if x < int64(0) {
-		v16 = true
-	} else {
-		x_2 := head.item0
-		v26 := width()
-		v16 = x_2 >= v26
-	}
-	var v33 bool
-	if v16 {
-		v33 = true
-	} else {
-		y := head.item1
-		v33 = y < int64(0)
-	}
-	var v47 bool
-	if v33 {
-		v47 = true
-	} else {
-		y_2 := head.item1
-		v57 := height()
-		v47 = y_2 >= v57
-	}
-	var v64 bool
-	if v47 {
-		v64 = true
-	} else {
-		v64 = contains(body, head)
-	}
-	return v64
-}
-
-func width() int64 {
-	return int64(20)
-}
-
-func turn(dir Direction, key string) Direction {
-	var v10 Direction
-	if key == "w" && dir.tag == Direction_Down {
-		v10 = dir
-	} else if key == "s" && dir.tag == Direction_Up {
-		v10 = dir
-	} else if key == "a" && dir.tag == Direction_Right {
-		v10 = dir
-	} else if key == "d" && dir.tag == Direction_Left {
-		v10 = dir
-	} else if key == "w" && true {
-		v10 = Direction{tag: Direction_Up, v0: Unit{}}
-	} else if key == "s" && true {
-		v10 = Direction{tag: Direction_Down, v1: Unit{}}
-	} else if key == "a" && true {
-		v10 = Direction{tag: Direction_Left, v2: Unit{}}
-	} else if key == "d" && true {
-		v10 = Direction{tag: Direction_Right, v3: Unit{}}
-	} else {
-		v10 = dir
-	}
-	return v10
-}
-
-func play(body List_Tuple_Int_Int, dir Direction, food Tuple_Int_Int, score int64) int64 {
+func play(body List_Tuple_Int_Int, dir Union_Down_Left_Right_Up, food Tuple_Int_Int, score int64) int64 {
 	render(body, food, score)
 	key := hostKey(int64(150))
 	var v34 int64
@@ -216,6 +98,211 @@ func play(body List_Tuple_Int_Int, dir Direction, food Tuple_Int_Int, score int6
 	return v34
 }
 
+func step(spot Tuple_Int_Int, dir Union_Down_Left_Right_Up) Tuple_Int_Int {
+	var v10 int64
+	var v11 int64
+	switch dir.tag {
+	case Union_Down_Left_Right_Up_Up:
+		x := spot.item0
+		y := spot.item1
+		v10 = x
+		v11 = y - int64(1)
+	case Union_Down_Left_Right_Up_Down:
+		x_2 := spot.item0
+		y_2 := spot.item1
+		v10 = x_2
+		v11 = y_2 + int64(1)
+	case Union_Down_Left_Right_Up_Left:
+		x_3 := spot.item0
+		y_3 := spot.item1
+		v10 = x_3 - int64(1)
+		v11 = y_3
+	case Union_Down_Left_Right_Up_Right:
+		x_4 := spot.item0
+		y_4 := spot.item1
+		v10 = x_4 + int64(1)
+		v11 = y_4
+	}
+	return Tuple_Int_Int{item0: v10, item1: v11}
+}
+
+func placeFood(body List_Tuple_Int_Int) Tuple_Int_Int {
+	v3 := width()
+	v6 := hostRandom(v3)
+	v10 := height()
+	v13 := hostRandom(v10)
+	v29 := contains(body, Tuple_Int_Int{item0: v6, item1: v13})
+	var v32 int64
+	var v33 int64
+	if v29 {
+		v40 := placeFood(body)
+		v32 = v40.item0
+		v33 = v40.item1
+	} else {
+		v32 = v6
+		v33 = v13
+	}
+	return Tuple_Int_Int{item0: v32, item1: v33}
+}
+
+func rowText(x int64, y int64, body List_Tuple_Int_Int, food Tuple_Int_Int) string {
+	v7 := width()
+	var v13 string
+	if x >= v7 {
+		v13 = ""
+	} else {
+		v35 := cell(Tuple_Int_Int{item0: x, item1: y}, body, food)
+		v60 := rowText(x + int64(1), y, body, food)
+		v13 = v35 + v60
+	}
+	return v13
+}
+
+func height() int64 {
+	return int64(10)
+}
+
+func contains(body List_Tuple_Int_Int, spot Tuple_Int_Int) bool {
+	var v5 bool
+	switch body.tag {
+	case List_Tuple_Int_Int_nil:
+		v5 = false
+	case List_Tuple_Int_Int_cons:
+		v9 := *body.v1
+		segment := v9.item0
+		var v23 bool
+		if vector_equal_Tuple_Int_Int(segment, spot) {
+			v23 = true
+		} else {
+			rest := v9.item1
+			v23 = contains(rest, spot)
+		}
+		v5 = v23
+	}
+	return v5
+}
+
+func render(body List_Tuple_Int_Int, food Tuple_Int_Int, score int64) Unit {
+	hostWrite_Unit("\x1b[H\x1b[2J")
+	hostPrint_Unit("score: " + strconv.FormatInt(score, 10) + "   (w/a/s/d to steer, q to quit)")
+	drawRows(int64(0), body, food)
+	return Unit{}
+}
+
+func game() int64 {
+	v15 := List_Tuple_Int_Int{tag: List_Tuple_Int_Int_nil, v0: Unit{}}
+	v64 := new(Tuple_Tuple_Int_Int_List_Tuple_Int_Int)
+	*v64 = Tuple_Tuple_Int_Int_List_Tuple_Int_Int{item0: Tuple_Int_Int{item0: int64(3), item1: int64(5)}, item1: v15}
+	v16 := List_Tuple_Int_Int{tag: List_Tuple_Int_Int_cons, v1: v64}
+	v65 := new(Tuple_Tuple_Int_Int_List_Tuple_Int_Int)
+	*v65 = Tuple_Tuple_Int_Int_List_Tuple_Int_Int{item0: Tuple_Int_Int{item0: int64(4), item1: int64(5)}, item1: v16}
+	v17 := List_Tuple_Int_Int{tag: List_Tuple_Int_Int_cons, v1: v65}
+	v66 := new(Tuple_Tuple_Int_Int_List_Tuple_Int_Int)
+	*v66 = Tuple_Tuple_Int_Int_List_Tuple_Int_Int{item0: Tuple_Int_Int{item0: int64(5), item1: int64(5)}, item1: v17}
+	body := List_Tuple_Int_Int{tag: List_Tuple_Int_Int_cons, v1: v66}
+	v40 := Union_Down_Left_Right_Up{tag: Union_Down_Left_Right_Up_Right, v2: Unit{}}
+	v63 := placeFood(body)
+	score := play(body, v40, v63, int64(0))
+	hostPrint_Unit("game over, score " + strconv.FormatInt(score, 10))
+	return score
+}
+
+func crashed(head Tuple_Int_Int, body List_Tuple_Int_Int) bool {
+	x := head.item0
+	var v16 bool
+	if x < int64(0) {
+		v16 = true
+	} else {
+		x_2 := head.item0
+		v26 := width()
+		v16 = x_2 >= v26
+	}
+	var v33 bool
+	if v16 {
+		v33 = true
+	} else {
+		y := head.item1
+		v33 = y < int64(0)
+	}
+	var v47 bool
+	if v33 {
+		v47 = true
+	} else {
+		y_2 := head.item1
+		v57 := height()
+		v47 = y_2 >= v57
+	}
+	var v64 bool
+	if v47 {
+		v64 = true
+	} else {
+		v64 = contains(body, head)
+	}
+	return v64
+}
+
+func width() int64 {
+	return int64(20)
+}
+
+func drawRows(y int64, body List_Tuple_Int_Int, food Tuple_Int_Int) Unit {
+	for {
+		v7 := height()
+		if y >= v7 {
+		} else {
+			v33 := rowText(int64(0), y, body, food)
+			hostPrint_Unit(v33)
+			y = y + int64(1)
+			continue
+		}
+		return Unit{}
+	}
+}
+
+func turn(dir Union_Down_Left_Right_Up, key string) Union_Down_Left_Right_Up {
+	var v10 Union_Down_Left_Right_Up
+	if key == "w" && dir.tag == Union_Down_Left_Right_Up_Down {
+		v10 = dir
+	} else if key == "s" && dir.tag == Union_Down_Left_Right_Up_Up {
+		v10 = dir
+	} else if key == "a" && dir.tag == Union_Down_Left_Right_Up_Right {
+		v10 = dir
+	} else if key == "d" && dir.tag == Union_Down_Left_Right_Up_Left {
+		v10 = dir
+	} else if key == "w" && true {
+		v10 = Union_Down_Left_Right_Up{tag: Union_Down_Left_Right_Up_Up, v3: Unit{}}
+	} else if key == "s" && true {
+		v10 = Union_Down_Left_Right_Up{tag: Union_Down_Left_Right_Up_Down, v0: Unit{}}
+	} else if key == "a" && true {
+		v10 = Union_Down_Left_Right_Up{tag: Union_Down_Left_Right_Up_Left, v1: Unit{}}
+	} else if key == "d" && true {
+		v10 = Union_Down_Left_Right_Up{tag: Union_Down_Left_Right_Up_Right, v2: Unit{}}
+	} else {
+		v10 = dir
+	}
+	return v10
+}
+
+func dropLast(body List_Tuple_Int_Int) List_Tuple_Int_Int {
+	var v5 List_Tuple_Int_Int
+	if body.tag == List_Tuple_Int_Int_nil {
+		v5 = List_Tuple_Int_Int{tag: List_Tuple_Int_Int_nil, v0: Unit{}}
+	} else if body.tag == List_Tuple_Int_Int_cons && (*body.v1).item1.tag == List_Tuple_Int_Int_nil {
+		v5 = List_Tuple_Int_Int{tag: List_Tuple_Int_Int_nil, v0: Unit{}}
+	} else if body.tag == List_Tuple_Int_Int_cons {
+		v11 := *body.v1
+		segment := v11.item0
+		rest := v11.item1
+		v22 := dropLast(rest)
+		v25 := new(Tuple_Tuple_Int_Int_List_Tuple_Int_Int)
+		*v25 = Tuple_Tuple_Int_Int_List_Tuple_Int_Int{item0: segment, item1: v22}
+		v5 = List_Tuple_Int_Int{tag: List_Tuple_Int_Int_cons, v1: v25}
+	} else {
+		panic("unmatched case")
+	}
+	return v5
+}
+
 func cell(spot Tuple_Int_Int, body List_Tuple_Int_Int, food Tuple_Int_Int) string {
 	var v5 string
 	switch body.tag {
@@ -248,119 +335,12 @@ func cell(spot Tuple_Int_Int, body List_Tuple_Int_Int, food Tuple_Int_Int) strin
 	return v5
 }
 
-func render(body List_Tuple_Int_Int, food Tuple_Int_Int, score int64) Unit {
-	hostWrite_Unit("\x1b[H\x1b[2J")
-	hostPrint_Unit("score: " + strconv.FormatInt(score, 10) + "   (w/a/s/d to steer, q to quit)")
-	drawRows(int64(0), body, food)
-	return Unit{}
-}
-
-func contains(body List_Tuple_Int_Int, spot Tuple_Int_Int) bool {
-	var v5 bool
-	switch body.tag {
-	case List_Tuple_Int_Int_nil:
-		v5 = false
-	case List_Tuple_Int_Int_cons:
-		v9 := *body.v1
-		segment := v9.item0
-		var v23 bool
-		if vector_equal_Tuple_Int_Int(segment, spot) {
-			v23 = true
-		} else {
-			rest := v9.item1
-			v23 = contains(rest, spot)
-		}
-		v5 = v23
-	}
-	return v5
-}
-
-func game() int64 {
-	v15 := List_Tuple_Int_Int{tag: List_Tuple_Int_Int_nil, v0: Unit{}}
-	v64 := new(Tuple_Tuple_Int_Int_List_Tuple_Int_Int)
-	*v64 = Tuple_Tuple_Int_Int_List_Tuple_Int_Int{item0: Tuple_Int_Int{item0: int64(3), item1: int64(5)}, item1: v15}
-	v16 := List_Tuple_Int_Int{tag: List_Tuple_Int_Int_cons, v1: v64}
-	v65 := new(Tuple_Tuple_Int_Int_List_Tuple_Int_Int)
-	*v65 = Tuple_Tuple_Int_Int_List_Tuple_Int_Int{item0: Tuple_Int_Int{item0: int64(4), item1: int64(5)}, item1: v16}
-	v17 := List_Tuple_Int_Int{tag: List_Tuple_Int_Int_cons, v1: v65}
-	v66 := new(Tuple_Tuple_Int_Int_List_Tuple_Int_Int)
-	*v66 = Tuple_Tuple_Int_Int_List_Tuple_Int_Int{item0: Tuple_Int_Int{item0: int64(5), item1: int64(5)}, item1: v17}
-	body := List_Tuple_Int_Int{tag: List_Tuple_Int_Int_cons, v1: v66}
-	v40 := Direction{tag: Direction_Right, v3: Unit{}}
-	v63 := placeFood(body)
-	score := play(body, v40, v63, int64(0))
-	hostPrint_Unit("game over, score " + strconv.FormatInt(score, 10))
-	return score
-}
-
-func step(spot Tuple_Int_Int, dir Direction) Tuple_Int_Int {
-	var v10 int64
-	var v11 int64
-	switch dir.tag {
-	case Direction_Up:
-		x := spot.item0
-		y := spot.item1
-		v10 = x
-		v11 = y - int64(1)
-	case Direction_Down:
-		x_2 := spot.item0
-		y_2 := spot.item1
-		v10 = x_2
-		v11 = y_2 + int64(1)
-	case Direction_Left:
-		x_3 := spot.item0
-		y_3 := spot.item1
-		v10 = x_3 - int64(1)
-		v11 = y_3
-	case Direction_Right:
-		x_4 := spot.item0
-		y_4 := spot.item1
-		v10 = x_4 + int64(1)
-		v11 = y_4
-	}
-	return Tuple_Int_Int{item0: v10, item1: v11}
-}
-
-func drawRows(y int64, body List_Tuple_Int_Int, food Tuple_Int_Int) Unit {
-	for {
-		v7 := height()
-		if y >= v7 {
-		} else {
-			v33 := rowText(int64(0), y, body, food)
-			hostPrint_Unit(v33)
-			y = y + int64(1)
-			continue
-		}
-		return Unit{}
-	}
-}
-
 func entry() int64 {
 	return game()
 }
 
 func printInt(x int64) {
 	fmt.Print(x)
-}
-
-func hostRandom(bound int64) int64 {
-	if bound < 1 || bound >= 4294967296 {
-		panic("random bound must be an integer in [1, 2^32)")
-	}
-	if hostRandomState == 0 {
-		hostRandomState = uint32(time.Now().UnixNano())
-		if seed, ok := os.LookupEnv("LAMINAR_SEED"); ok {
-			n, _ := strconv.ParseUint(seed, 10, 64)
-			hostRandomState = uint32(n)
-		}
-		if hostRandomState == 0 {
-			hostRandomState = 2463534242
-		}
-	}
-	hostRandomState ^= hostRandomState << 13
-	hostRandomState ^= hostRandomState >> 17
-	hostRandomState ^= hostRandomState << 5
-	return int64(hostRandomState % uint32(bound))
 }
 
 func hostKey(milliseconds int64) string {
@@ -410,6 +390,26 @@ func hostKey(milliseconds int64) string {
 
 func vector_equal_Tuple_Int_Int(left Tuple_Int_Int, right Tuple_Int_Int) bool {
 	return (left.item0 == right.item0) && (left.item1 == right.item1)
+}
+
+func hostRandom(bound int64) int64 {
+	if bound < 1 || bound >= 4294967296 {
+		panic("random bound must be an integer in [1, 2^32)")
+	}
+	if hostRandomState == 0 {
+		hostRandomState = uint32(time.Now().UnixNano())
+		if seed, ok := os.LookupEnv("LAMINAR_SEED"); ok {
+			n, _ := strconv.ParseUint(seed, 10, 64)
+			hostRandomState = uint32(n)
+		}
+		if hostRandomState == 0 {
+			hostRandomState = 2463534242
+		}
+	}
+	hostRandomState ^= hostRandomState << 13
+	hostRandomState ^= hostRandomState >> 17
+	hostRandomState ^= hostRandomState << 5
+	return int64(hostRandomState % uint32(bound))
 }
 
 func hostWrite_Unit(value string) Unit {

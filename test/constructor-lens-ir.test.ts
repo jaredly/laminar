@@ -107,13 +107,11 @@ describe('executing constructor lenses', () => {
     });
     it('keeps a single-constructor lens replaceable', () => {
         expect(
-            run(`type Box(a) {
-    Box(a)
-}
-fn bx(~a) ~{Box(a)}
+            run(`type Box(a) := [Box(a)]
+fn bx(~a) ~{Box.Box(a)}
 {
     let x = 1
-    bx(~x) := Box(5)
+    bx(~x) := Box.Box(5)
     x
 }`),
         ).toEqual(5);

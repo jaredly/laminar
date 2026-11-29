@@ -116,7 +116,7 @@ describe('dependencies: rejections', () => {
             'dual',
         ],
         [
-            'type linear H {\n H(Int)\n }\nfn go() {\n inject h = H(1)\n 1\n }',
+            'type linear H := Int\nfn go() {\n inject h = H.(1)\n 1\n }',
             'linear-dependency',
             'dual',
         ],
@@ -177,11 +177,11 @@ describe('dependencies: signatures', () => {
         ).toBe('needs-mismatch');
     });
     it('means no needs in a union, unless the union takes the row', () => {
-        const union = 'type Job {\n Job(() => Int)\n }\n';
-        expect(code(`${union}fn a() { #a + 0 }\nfn go() { Job(a) }`)).toBe('needs-mismatch');
+        const union = 'type Job := () => Int\n';
+        expect(code(`${union}fn a() { #a + 0 }\nfn go() { Job.(a) }`)).toBe('needs-mismatch');
         expect(
             scheme(
-                'type Job(e) {\n Job(() ={e}> Int)\n }\nfn run(j) { match j { Job(f) -> f() } }\nfn a() { #a + 0 }\nfn go() { run(Job(a)) }',
+                'type Job(e) := [Job(() ={e}> Int)]\nfn run(j) { match j { Job.Job(f) -> f() } }\nfn a() { #a + 0 }\nfn go() { run(Job.Job(a)) }',
             ),
         ).toBe('() ={a: Int, ...a}> Int');
     });
@@ -210,8 +210,8 @@ describe('`mut` in written function types', () => {
         [ap('(String) => String') + takes + 'ap(take)', 'mode-mismatch'],
         // A function that only reads fits where one that takes ownership is expected.
         [ap('(mut String) => String') + reads + 'ap(show)', 'accepted'],
-        ['type Op {\n Op((String) => String)\n }\n' + reads + 'Op(show)', 'accepted'],
-        ['type Op {\n Op((mut String) => String)\n }\n' + takes + 'Op(take)', 'accepted'],
+        ['type Op := (String) => String\n' + reads + 'Op.(show)', 'accepted'],
+        ['type Op := (mut String) => String\n' + takes + 'Op.(take)', 'accepted'],
         [
             'type Op = {run: (mut String) => String}\nx :: (Op) => String\nfn x(o) { match o { {run: r} -> r("a") } }\n1',
             'accepted',
@@ -585,24 +585,20 @@ go()`,
     ],
     [
         'a union with an unused needs row',
-        `type Job(e) {
-    Job(() ={e}> Int)
-}
-fn run(j) { match j { Job(f) -> f() } }
+        `type Job(e) := [Job(() ={e}> Int)]
+fn run(j) { match j { Job.Job(f) -> f() } }
 fn one() { 1 }
-run(Job(one))`,
+run(Job.Job(one))`,
         1,
     ],
     [
         'a union with a needy function',
-        `type Job(e) {
-    Job(() ={e}> Int)
-}
-fn run(j) { match j { Job(f) -> f() } }
+        `type Job(e) := [Job(() ={e}> Int)]
+fn run(j) { match j { Job.Job(f) -> f() } }
 fn needy() { #a + 0 }
 {
     inject a = 5
-    run(Job(needy))
+    run(Job.Job(needy))
 }`,
         5,
     ],
@@ -676,7 +672,7 @@ describe('dependencies: execution', () => {
         const checked = checkSource(source);
         expect(executeTypedProgram(checked, { stdout: () => {} })).toEqual(result as never);
         // Specialized, dependencies are ordinary parameters and records are tuples.
-        if (source.includes('Job(needy)')) return;
+        if (source.includes('Job.Job(needy)')) return;
         const { program } = specializeProgram(checked, wasm32Emscripten('test'), [
             { unit: checked.units.at(-1)!.id, arguments: [] },
         ]);
@@ -687,7 +683,7 @@ describe('dependencies: execution', () => {
         expect(executeTypedProgram(program, { stdout: () => {} })).toEqual(result as never);
     });
     it('cannot yet compile a union holding a function with needs', () => {
-        const source = programs.find(([, s]) => s.includes('Job(needy)'))![1];
+        const source = programs.find(([, s]) => s.includes('Job.Job(needy)'))![1];
         expect(() => compileSource(source, { target: wasm32Emscripten('test') })).toThrow(
             'cannot be compiled yet',
         );
@@ -697,7 +693,7 @@ describe('dependencies: execution', () => {
 // Building needs the toolchains; opt in with LAMINAR_EXEC=1.
 const native = process.env.LAMINAR_EXEC ? it : it.skip;
 describe('dependencies: native execution', () => {
-    const buildable = programs.filter(([, s]) => !s.includes('Job(needy)'));
+    const buildable = programs.filter(([, s]) => !s.includes('Job.Job(needy)'));
     for (const target of ['native', 'wasm32', 'go'] as const)
         native.each(buildable.filter(([, s]) => target === 'go' || !s.includes('chanNew')))(
             `${target}: %s`,

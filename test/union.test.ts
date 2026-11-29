@@ -83,8 +83,9 @@ describe('unions: construction', () => {
         );
     });
     it('keeps declared constructors nominal', () => {
-        expect(typeOf('type T {\n    A\n    B\n}\nA')).toBe('T');
-        expect(code('type T {\n    A\n}\n[A, Other]')).toBe('type-mismatch');
+        expect(typeOf('type T := [A, B]\nT.A')).toBe('T');
+        expect(typeOf('type T := [A, B]\nA')).toBe('[A, ...a]');
+        expect(code('type T := [A]\n[T.A, Other]')).toBe('unknown-constructor');
     });
 });
 
@@ -362,16 +363,16 @@ ${arms}
         );
     });
     it('lets a declared union hold a closed one, or take one as a parameter', () => {
-        expect(typeOf('type T {\n    Wrap([A, B(Int)])\n}\nWrap(A)')).toBe('T');
-        expect(code('type T {\n    Wrap([A, B(Int)])\n}\nWrap(C)')).toBe('type-mismatch');
-        expect(typeOf('type Box(a) {\n    Box(a)\n}\nBox(A)')).toBe('Box([A, ...a])');
-        expect(code('type T {\n    Wrap([A, ..._])\n}')).toBe('unknown-type');
-        expect(code('type T(r) {\n    Wrap([A, ...r])\n}')).toBe('open-union-in-union');
+        expect(typeOf('type T := [Wrap([A, B(Int)])]\nT.Wrap(A)')).toBe('T');
+        expect(code('type T := [Wrap([A, B(Int)])]\nT.Wrap(C)')).toBe('type-mismatch');
+        expect(typeOf('type Box(a) := [Box(a)]\nBox.Box(A)')).toBe('Box([A, ...a])');
+        expect(code('type T := [Wrap([A, ..._])]')).toBe('unknown-type');
+        expect(code('type T(r) := [Wrap([A, ...r])]')).toBe('open-union-in-union');
     });
-    it('keeps declared constructors out of structural types', () => {
-        expect(code('type T {\n    A\n}\ntype S = [A, B]')).toBe('declared-constructor-in-union');
-        expect(code('type S = [A, B]\ntype T {\n    A\n}')).toBe('constructor-declared-after-use');
-        expect(code('type T {\n    A([B])\n    B\n}')).toBe('constructor-declared-after-use');
+    it('shares tags between a type of its own and structural ones', () => {
+        expect(() => typeOf('type T := [A]\ntype S = [A, B]\nT.A')).not.toThrow();
+        expect(() => typeOf('type S = [A, B]\ntype T := [A]\nT.A')).not.toThrow();
+        expect(() => typeOf('type T := [A([B]), B]\nT.B')).not.toThrow();
         expect(code('type S = [A, A]')).toBe('duplicate-case');
     });
 });
@@ -576,11 +577,6 @@ f(A)`),
         expect(code('fn f(x) {\n    match x {\n        ...r -> 1\n        A -> 2\n    }\n}')).toBe(
             'invalid-rest',
         );
-        expect(
-            code(
-                'type T {\n    P\n    Q\n}\nfn f(x) {\n    match x {\n        P -> 1\n        ...r -> 2\n    }\n}',
-            ),
-        ).toBe('invalid-rest');
         expect(code('fn f(x) {\n    match x {\n        1 -> 1\n        ...r -> 2\n    }\n}')).toBe(
             'invalid-rest',
         );

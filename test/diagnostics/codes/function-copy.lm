@@ -1,12 +1,6 @@
-type Box(a) {
-    Box(a)
-}
-type Job {
-    Job((Int) => Int)
-}
-type Wrap {
-    Wrap(Job)
-}
+type Box(a) := [Box(a)]
+type Job := [Job((Int) => Int)]
+type Wrap := [Wrap(Job)]
 fn mk() {
  let v = [:0:]
  fn () { v }
