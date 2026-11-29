@@ -1,3 +1,4 @@
+import { isNumericType } from './scalars.ts';
 import {
     type Capture,
     requirements,
@@ -331,6 +332,22 @@ export class Solver {
             const other = this.prune(type);
             return (other.tag === 'meta' || other.tag === 'rigid') && other.id === found.id;
         });
+    }
+    /** The types of literals written without a point: each can only become `Int` or `Float`. */
+    private literalMetas = new Set<number>();
+    markLiteral(t: Ty): void {
+        if (t.tag === 'meta') this.literalMetas.add(t.id);
+    }
+    private isLiteral(t: Ty): boolean {
+        return t.tag === 'meta' && this.literalMetas.has(t.id);
+    }
+    /**
+     * `t` as a check on its shape should see it. A literal's type is not decided yet, but it is
+     * not unknown either: it is a number, and `Int` is what it is if nothing says more.
+     */
+    shape(t: Ty): Ty {
+        const found = this.prune(t);
+        return this.isLiteral(found) ? con('Int') : found;
     }
     private substitutions = new Map<number, Ty>();
     private modeMetas = new Set<number>();
@@ -1143,6 +1160,12 @@ export class Solver {
                 a.id === (b as typeof a).id)
         )
             return;
+        // A literal meeting something that is no number is refused here, as an `Int` would be,
+        // so the error is where the two met and rules about mismatches see it.
+        const noNumber = (t: Ty) =>
+            t.tag !== 'meta' && t.tag !== 'rigid' && !(t.tag === 'con' && isNumericType(t.name));
+        if (this.isLiteral(a) && noNumber(b)) a = con('Int');
+        else if (this.isLiteral(b) && noNumber(a)) b = con('Int');
         const bindable = (t: Ty) => t.tag === 'meta' && !this.frozen.has(t.id);
         if (bindable(a) || bindable(b)) {
             const variable = (bindable(a) ? a : b) as Ty & { tag: 'meta' };
@@ -1164,6 +1187,7 @@ export class Solver {
                 required.forEach((label) => this.requireLacks(value, label, loc, kind));
             }
             this.substitutions.set(variable.id, value);
+            if (this.literalMetas.has(variable.id)) this.markLiteral(value);
             const fallback = this.modeDefaults.get(variable.id);
             if (fallback && value.tag === 'meta' && !this.modeDefaults.has(value.id))
                 this.modeDefaults.set(value.id, fallback);

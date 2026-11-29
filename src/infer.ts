@@ -1623,6 +1623,7 @@ export class Inferencer {
     private numberLiteral(n: { int?: string; loc: number }): Ty {
         if (n.int === undefined) return con('Float');
         const type = this.solver.fresh();
+        this.solver.markLiteral(type);
         this.solver.require('Numeric', type, n.loc, [
             'type-mismatch',
             'A number literal must be an Int or a Float',
@@ -1935,7 +1936,7 @@ export class Inferencer {
     }
     /** The structural union `type` without the cases in `handled`, which it is known to list. */
     private otherCases(type: Ty, handled: Set<string>, loc: number): Ty {
-        let t = this.solver.prune(type);
+        let t = this.solver.shape(type);
         if (t.tag === 'meta') {
             this.solver.unify(t, this.solver.cases([], this.solver.fresh(), loc), loc);
             t = this.solver.prune(type);
@@ -2186,7 +2187,7 @@ export class Inferencer {
     }
     private throwValue(n: Linear & { type: 'throw' }, env: Env): Ty {
         const value = this.linear(n.value, env);
-        let t = this.solver.prune(value);
+        let t = this.solver.shape(value);
         if (t.tag === 'meta') {
             this.solver.unify(t, union(this.throws.freshRow(n.loc)), n.loc);
             t = this.solver.prune(value);
@@ -3222,7 +3223,7 @@ export class Inferencer {
     }
     /** Refine `type`, a record or an unknown, until it shows a field `name`. */
     private requireField(type: Ty, name: string, loc: number): void {
-        const t = this.solver.prune(type);
+        const t = this.solver.shape(type);
         const add = (row: Ty) =>
             this.solver.unify(
                 row,

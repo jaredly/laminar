@@ -302,9 +302,12 @@ Done as planned, with wrapping `Int` overflow and no sized types. Differences an
 - **Float code needs a point somewhere.** In the Mandelbrot examples, `escape` used only `2` and
   `4` as constants, so it was inferred as `Int` code and its callers failed to check.
 
+- **Literals are refused where they meet a non-number.** Checking them only after the definition
+  was inferred reported mismatches at the literal, and replaced errors such as `branch-state` and
+  `unrestored-lens-on-throw` with a plain `type-mismatch`. Unification now treats a literal that
+  meets anything but a number as an `Int`, and so do the checks that ask what shape a type has.
+  Only the choice between `Int` and `Float` and the range check still wait.
+
 Left to do:
 
-- A literal's type is checked after its definition is inferred, so a mismatch that involves one
-  is reported at the literal and not where the types met. In `{let x = 1\n x + true}` the error
-  points at `1`. Refusing a non-number when the literal's type is first unified would fix it.
 - Negative number patterns were never in the grammar, so the least `Int` cannot be matched.
