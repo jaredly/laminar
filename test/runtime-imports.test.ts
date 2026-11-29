@@ -36,6 +36,8 @@ const probes: Record<string, string> = {
     '<=': '1 <= 2',
     round: 'round(1.5)',
     panic: '{if false then panic("never") else ()}',
+    assert: 'assert(true)',
+    assertEqual: 'assertEqual(1, 1)',
     heapsize: 'heapsize()',
     fst: '{let x = (1, 2)\n fst(~x) := true\n x}',
     dup: '{let x = 1\n dup(~x)}',

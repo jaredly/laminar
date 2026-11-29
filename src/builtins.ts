@@ -10,13 +10,10 @@ export function builtinTypes(linearTypes = false): Map<string, Scheme> {
         checkConventions(entry, type);
         checkReads(entry, type);
         const scheme = s.generalize(type, []);
-        if (entry.name === '==' || entry.name === '!=')
-            scheme.bounds = [{ predicate: 'Comparable', parameter: 0 }];
+        const compares = ['==', '!=', 'assertEqual'].includes(entry.name);
+        if (compares) scheme.bounds = [{ predicate: 'Comparable', parameter: 0 }];
         // `dup` and `array` copy in either language. Pure comparison consumes its operands.
-        if (
-            ['dup', 'array'].includes(entry.name) ||
-            (linearTypes && ['==', '!='].includes(entry.name))
-        )
+        if (['dup', 'array'].includes(entry.name) || (linearTypes && compares))
             (scheme.bounds ??= []).push({ predicate: 'Copyable', parameter: 0 });
         result.set(entry.name, scheme);
     }

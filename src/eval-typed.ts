@@ -124,11 +124,34 @@ const named = (items: Data[], names: readonly string[]): Data[] => {
     fieldNames.set(items, names);
     return items;
 };
-/** `map` that keeps a record a record. */
+/** A list is an array too, as a tuple is. Marking it lets a failed assertion show which. */
+const lists = new WeakSet<Data[]>();
+const list = (items: Data[]): Data[] => {
+    lists.add(items);
+    return items;
+};
+/** `map` that keeps a record a record, and a list a list. */
 const mapItems = (items: Data[], f: (v: Data, i: number) => Data): Data[] => {
     const names = fieldNames.get(items);
     const result = items.map(f);
+    if (lists.has(items)) return list(result);
     return names ? named(result, names) : result;
+};
+/** A value as source would write it. */
+const describe = (v: Data): string => {
+    const all = (items: Data[]) => items.map(describe).join(', ');
+    if (Array.isArray(v)) {
+        if (lists.has(v)) return `[${all(v)}]`;
+        const names = fieldNames.get(v);
+        return names
+            ? `{${v.map((item, i) => `${names[i]}: ${describe(item)}`).join(', ')}}`
+            : `(${all(v)})`;
+    }
+    if (v && typeof v === 'object') {
+        if (v.kind === 'vector') return `[:${all(v.items)}:]`;
+        if (v.kind === 'variant') return v.items.length ? `${v.name}(${all(v.items)})` : v.name;
+    }
+    return Object.is(v, -0) ? '-0' : displayValue(v, true);
 };
 const position = (v: Data[], step: Step): number =>
     typeof step === 'string' ? (fieldNames.get(v)?.indexOf(step) ?? -1) : step;
@@ -320,13 +343,13 @@ export function* startTypedProgram(
         );
     const construct = (name: string, args: Data[]): Data =>
         name === 'nil'
-            ? []
+            ? list([])
             : name === 'cons' && Array.isArray(args[1])
-              ? [args[0], ...args[1]]
+              ? list([args[0]!, ...args[1]])
               : { kind: 'variant', name, items: args };
     const constructorParts = (name: string, v: Data): Data[] => {
         if (name === 'nil' && Array.isArray(v) && !v.length) return [];
-        if (name === 'cons' && Array.isArray(v) && v.length) return [v[0], v.slice(1)];
+        if (name === 'cons' && Array.isArray(v) && v.length) return [v[0], list(v.slice(1))];
         if (
             v &&
             typeof v === 'object' &&
@@ -406,7 +429,7 @@ export function* startTypedProgram(
         }
         if (p.kind === 'constructor' || p.kind === 'variant') {
             if (p.name === 'nil') return [];
-            if (p.name === 'cons' && Array.isArray(v) && v.length) return [v[0], v.slice(1)];
+            if (p.name === 'cons' && Array.isArray(v) && v.length) return [v[0], list(v.slice(1))];
             if (
                 v &&
                 typeof v === 'object' &&
@@ -446,7 +469,7 @@ export function* startTypedProgram(
                         Array.isArray(v) &&
                         !!v.length &&
                         matches(p.items[0], v[0]) &&
-                        matches(p.items[1], v.slice(1))
+                        matches(p.items[1], list(v.slice(1)))
                     );
                 return (
                     !!v &&
@@ -670,6 +693,18 @@ export function* startTypedProgram(
                 return Math.round(number(0));
             case 'dup':
                 return copy(owned(lens(args[0]).peek()));
+            case 'assert':
+                if (data(args[0])) return null;
+                throw new BackendDiagnostic('assert', 'The condition is false');
+            case 'assertEqual': {
+                const actual = data(args[0]),
+                    expected = data(args[1]);
+                if (equal(actual, expected)) return null;
+                throw new BackendDiagnostic(
+                    'assert-equal',
+                    `assertEqual failed\n  actual:   ${describe(actual)}\n  expected: ${describe(expected)}`,
+                );
+            }
             case 'panic':
                 throw new BackendDiagnostic('panic', data(args[0]) as string);
             case 'chanNew': {
@@ -754,7 +789,7 @@ export function* startTypedProgram(
             }
             case 'charList': {
                 const s = data(args[0]);
-                return typeof s === 'string' ? [...s] : error('charList requires a string');
+                return typeof s === 'string' ? list([...s]) : error('charList requires a string');
             }
             // Reference frames are ordinary JS storage; no heap allocation primitive is supported here.
             case 'heapsize':

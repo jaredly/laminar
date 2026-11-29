@@ -106,6 +106,26 @@ export const runtimeImports: readonly RuntimeImport[] = [
         semantics: 'Never returns: traps with the consumed string as the message',
     },
     {
+        name: 'assert',
+        signature: () => fn([reads(bool)], plain(tuple())),
+        arguments: ['owned'],
+        result: 'owned',
+        backends: ['reference'],
+        semantics: 'Traps if the consumed condition is false',
+    },
+    {
+        // Operands and bounds are those of `==`; see `builtinTypes`.
+        ...equality(
+            'assertEqual',
+            'Traps unless the operands are equal as `==` compares them, showing both',
+        ),
+        signature: (s) => {
+            const a = s.fresh();
+            return fn([reads(a), reads(a)], plain(tuple()));
+        },
+        backends: ['reference'],
+    },
+    {
         name: 'heapsize',
         signature: () => fn([], plain(number)),
         arguments: [],

@@ -132,3 +132,90 @@ test "a" {
         expect(outcomes(source)).toEqual(['a: panic: with a connection']);
     });
 });
+
+describe('assert', () => {
+    it('passes or fails on its condition', () => {
+        const source = 'test "yes" { assert(1 < 2) }\ntest "no" { assert(2 < 1) }';
+        expect(outcomes(source)).toEqual(['yes: ok', 'no: assert: The condition is false']);
+    });
+    it('fails at the line that called it', () => {
+        const [report] = runTests('test "a" {\n    assert(true)\n    assert(false)\n}');
+        expect(report!.failure!.location).toEqual({ line: 3, column: 5 });
+    });
+});
+
+describe('assertEqual', () => {
+    /** What one failed assertion says the two sides are. */
+    const sides = (actual: string, expected: string, prelude = '', mode?: Mode) => {
+        const source = `${prelude}\ntest "a" { assertEqual(${actual}, ${expected}) }`;
+        const [report] = runTests(source, { mode });
+        if (!report!.failure) return 'equal';
+        expect(report!.failure.code).toBe('assert-equal');
+        return report!.failure.message
+            .split('\n')
+            .slice(1)
+            .map((line) => line.replace(/^ *(actual|expected): */, ''));
+    };
+
+    it.each([
+        ['1', '2'],
+        ['true', 'false'],
+        ['"a b"', '"c"'],
+        ['(1, "a")', '(2, "a")'],
+        ['{x: 1, y: "a"}', '{x: 2, y: "a"}'],
+        ['[1, 2]', '[1]'],
+        ['[]', '[[1]]'],
+        ['[(1, 2)]', '[(1, 3)]'],
+        ['[:1, 2:]', '[:1:]'],
+        ['Some([1])', 'None'],
+        ['Point(1, 2)', 'Origin'],
+    ])('shows %s and %s as they are written', (actual, expected) => {
+        for (const mode of ['pure', 'dual'] as const) {
+            expect(sides(actual, expected, '', mode)).toEqual([actual, expected]);
+            expect(sides(actual, actual, '', mode)).toBe('equal');
+        }
+    });
+
+    it('tells lists from tuples inside a generic helper', () => {
+        const helper = 'fn same(a, b) { assertEqual(a, b) }';
+        const [report] = runTests(`${helper}
+test "a" { same(([1, 2], (1, 2)), ([1], (1, 3))) }`);
+        expect(report!.failure!.message).toBe(
+            'assertEqual failed\n  actual:   ([1, 2], (1, 2))\n  expected: ([1], (1, 3))',
+        );
+    });
+
+    it('shows a list built or taken apart by the program as a list', () => {
+        const prelude = `fn tail(list) {
+    match list {
+        [] -> []
+        [_, ...rest] -> rest
+    }
+}`;
+        expect(sides('tail([1, 2, 3])', 'tail([1])', prelude)).toEqual(['[2, 3]', '[]']);
+        expect(sides('charList("ab")', '[]')).toEqual(['["a", "b"]', '[]']);
+    });
+
+    it.each(['pure', 'dual'] as const)('has the operand rules of == in %s mode', (mode) => {
+        const use = (compare: string) => {
+            const source = `test "a" {
+    let v = [:1:]
+    ${compare}
+    assertEqual(size(~v), 1)
+}`;
+            try {
+                return outcomes(source, mode);
+            } catch (error) {
+                return (error as CompileError).code;
+            }
+        };
+        const withEquals = use('assert(v == [:1:])');
+        expect(use('assertEqual(v, [:1:])')).toEqual(withEquals);
+    });
+
+    it('cannot compare functions', () => {
+        expect(refused('test "a" { assertEqual(fn () { 1 }, fn () { 1 }) }')).toBe(
+            'not-comparable',
+        );
+    });
+});
