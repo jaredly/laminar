@@ -72,34 +72,34 @@ it('prints the complete captured callable environment lifecycle', () => {
       #include <math.h>
       #include <stdint.h>
       #include <stdbool.h>
+      typedef struct Environment_int64_t_393b4a74b8 Environment_int64_t_393b4a74b8;
       typedef struct Unit Unit;
-      typedef struct Environment_double_8f01c970ea Environment_double_8f01c970ea;
       typedef struct Callable_Value_d6f73c1cde Callable_Value_d6f73c1cde;
       typedef Unit (*Func_to_Unit_b3b0e12625)(void *);
+      struct Environment_int64_t_393b4a74b8 { int64_t capture0; };
       struct Unit { unsigned char inhabitant; };
-      struct Environment_double_8f01c970ea { double capture0; };
       struct Callable_Value_d6f73c1cde { void *environment; Func_to_Unit_b3b0e12625 dispose; };
       static size_t live_contexts = 0;
       void *allocate_context(size_t size);
       void release_context(void *context);
-      double cleanup(void *environment);
-      double entry(void *environment);
-      Unit dispose0(void *environment);
-      void print_number(double x);
-      double cleanup(void *environment) {
-          double resource = ((Environment_double_8f01c970ea *)environment)->capture0;
+      int64_t cleanup(void *environment);
+      int64_t entry(void *environment);
+      Unit dispose1(void *environment);
+      void print_int(int64_t value);
+      int64_t cleanup(void *environment) {
+          int64_t resource = ((Environment_int64_t_393b4a74b8 *)environment)->capture0;
           release_context(environment);
           return resource;
       }
-      double entry(void *environment) {
+      int64_t entry(void *environment) {
           (void)environment;
-          Environment_double_8f01c970ea *v2 = allocate_context(sizeof *v2);
+          Environment_int64_t_393b4a74b8 *v2 = allocate_context(sizeof *v2);
           v2->capture0 = 2;
-          Callable_Value_d6f73c1cde cleanup_2 = (Callable_Value_d6f73c1cde){.environment=v2, .dispose=dispose0};
+          Callable_Value_d6f73c1cde cleanup_2 = (Callable_Value_d6f73c1cde){.environment=v2, .dispose=dispose1};
           return cleanup(cleanup_2.environment);
       }
-      Unit dispose0(void *environment) {
-          Environment_double_8f01c970ea *captured = environment;
+      Unit dispose1(void *environment) {
+          Environment_int64_t_393b4a74b8 *captured = environment;
           release_context(captured);
           return (Unit){0};
       }
@@ -123,24 +123,13 @@ it('prints the complete captured callable environment lifecycle', () => {
           --live_contexts;
           free(refs);
       }
-      void print_number(double x) {
-          if (isnan(x)) {
-              fputs("{\\"number\\":\\"NaN\\"}", stdout);
-          }
-          else if (isinf(x)) {
-              fputs(x < 0 ? "{\\"number\\":\\"-Infinity\\"}" : "{\\"number\\":\\"Infinity\\"}", stdout);
-          }
-          else if (x == 0 && signbit(x)) {
-              fputs("{\\"number\\":\\"-0\\"}", stdout);
-          }
-          else {
-              printf("%.17g", x);
-          }
+      void print_int(int64_t value) {
+          printf("%lld", (long long)value);
       }
       int main(void) {
-          double result0 = entry(NULL);
+          int64_t result0 = entry(NULL);
           (void)result0;
-          print_number(result0);
+          print_int(result0);
           putchar('\\n');
           if (live_contexts != 0) {
               abort();

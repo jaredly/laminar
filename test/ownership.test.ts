@@ -84,7 +84,7 @@ it('makes a call whose callee is not known yet owned when it goes into mut stora
 
 it('prints owned positions with mut in function types', () => {
     expect(() => checkSource('fn f(x) {x + 1}\n{f(f)}', { mode: 'dual' })).toThrow(
-        '(Float) => mut Float',
+        '(Int) => mut Int',
     );
 });
 

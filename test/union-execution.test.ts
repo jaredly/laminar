@@ -74,7 +74,7 @@ describe('structural unions: host exports', () => {
         false -> Full(7)
     }
 }
-get :: ([Empty, Full(Float)]) => Float
+get :: ([Empty, Full(Int)]) => Int
 fn get(x) {
     match x {
         Empty -> 0
@@ -87,15 +87,15 @@ fn first(x) {
         ...r -> 2
     }
 }
-a :: () => [A(Float), B]
+a :: () => [A(Int), B]
 fn a() {
     B
 }
-b :: () => [A, B(Float)]
+b :: () => [A, B(Int)]
 fn b() {
     A
 }`;
-    const number = { tag: 'con' as const, name: 'Float', args: [] };
+    const number = { tag: 'con' as const, name: 'Int', args: [] };
     const library = () =>
         compileLibrary(source, {
             target: wasm32Emscripten('test'),
@@ -119,11 +119,11 @@ fn b() {
     it('names a handle after its cases and what each holds', () => {
         const { header } = library();
         for (const line of [
-            'laminar_Union_Empty_Full_Float *laminar_make(bool arg0);',
-            'double laminar_get(laminar_Union_Empty_Full_Float *arg0);',
-            'double laminar_first(laminar_Union_A_B_Float *arg0);',
-            'laminar_Union_A_Float_B *laminar_a(void);',
-            'laminar_Union_A_B_Float *laminar_b(void);',
+            'laminar_Union_Empty_Full_Int *laminar_make(bool arg0);',
+            'int64_t laminar_get(laminar_Union_Empty_Full_Int *arg0);',
+            'int64_t laminar_first(laminar_Union_A_B_Int *arg0);',
+            'laminar_Union_A_Int_B *laminar_a(void);',
+            'laminar_Union_A_B_Int *laminar_b(void);',
         ])
             expect(header).toContain(line);
     });
@@ -139,9 +139,10 @@ fn b() {
                 `#include <stdio.h>
 #include "laminar.h"
 int main(void) {
-    printf("%g %g\\n", laminar_get(laminar_make(true)), laminar_get(laminar_make(false)));
-    printf("%g\\n", laminar_first(laminar_b()));
-    laminar_drop_Union_A_Float_B(laminar_a());
+    printf("%lld %lld\\n", (long long)laminar_get(laminar_make(true)),
+           (long long)laminar_get(laminar_make(false)));
+    printf("%lld\\n", (long long)laminar_first(laminar_b()));
+    laminar_drop_Union_A_Int_B(laminar_a());
     return laminar_live_allocations() != 0;
 }
 `,

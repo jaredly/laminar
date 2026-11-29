@@ -188,8 +188,6 @@ export const vectorSamples = [
 /** Programs that check but trap at runtime on every backend. */
 export const vectorTraps = [
     ['index past the end', '{let v = [:1:]\n v[1] := 2}'],
-    ['fractional index', '{let v = [:1:]\n dup(~v[0.5])}'],
     ['negative index', '{let v = [:1:]\n dup(~v[0 - 1])}'],
     ['negative array length', 'array(0 - 1, 0)'],
-    ['fractional array length', 'array(1.5, "x")'],
 ] as const;

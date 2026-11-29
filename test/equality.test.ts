@@ -21,7 +21,7 @@ const program = `${tree}{
     let s = "hi"
     let v = [:"a", "b":]
     let w = [:"a", "b":]
-    let nan = 0 / 0
+    let nan = 0.0 / 0.0
     ("x" == "x", "x" == "y", true == false, true == true, (1, "a") == (1, "a"), (1, "a") != (1, "b"), a == b, a == c, a != c, s == "hi", v == w, v == [:"a":], () == (), s == s, (nan, 1) == (nan, 1), [::] == [:1:], not 1 == 2)
 }`;
 const expected = [

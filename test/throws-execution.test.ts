@@ -53,9 +53,9 @@ it('adds nothing to the instance of a function whose callback cannot throw', () 
     );
     expect(instances.map((i) => i.result.replace(/^Outcome\d+$/, 'Outcome')).sort()).toEqual([
         'Outcome',
-        'double',
+        'int64_t',
     ]);
-    const pure = instances.find((i) => i.result === 'double')!;
+    const pure = instances.find((i) => i.result === 'int64_t')!;
     expect(pure.body).not.toMatch(/Outcome|raised|failed/);
     // The throwing instance is the one these words would find.
     expect(instances.find((i) => i !== pure)!.body).toMatch(/failed/);

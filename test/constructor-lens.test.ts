@@ -77,7 +77,7 @@ describe('constructor lens types', () => {
     it('leaves a single-constructor type replaceable', () => {
         const box = 'type Box(a) {\n    Box(a)\n}\nfn bx(~a) ~{Box(a)}\n';
         expect(typeOf(box)).toBe('(a/b) => Box(a)/Box(b)');
-        expect(typeOf(`${box}{\n    let x = 1\n    bx(~x) := Box(5)\n    x\n}`)).toBe('Float');
+        expect(typeOf(`${box}{\n    let x = 1\n    bx(~x) := Box(5)\n    x\n}`)).toBe('Int');
     });
     it('leaves ordinary lens functions unchanged', () => {
         expect(typeOf('fn id(~x) ~x')).toBe('(a/b) => a/b');
@@ -96,7 +96,7 @@ describe('matching a constructor lens', () => {
         None -> ()
     }`),
             ),
-        ).toBe('List(Float)');
+        ).toBe('List(Int)');
     });
     it('rejects writing a different type through the field lens', () => {
         expect(
@@ -143,7 +143,7 @@ describe('what a constructor lens cannot do', () => {
         let r = ~find(2, ~x)
 ${inner}
     }`);
-        expect(typeOf(scoped('        ()'))).toBe('List(Float)');
+        expect(typeOf(scoped('        ()'))).toBe('List(Int)');
         expect(code(scoped('        r := None'))).toBe('not-replaceable');
         expect(code(scoped('        let y = r\n        ()'))).toBe('not-replaceable');
         expect(code(scoped('        dup(~r)'))).toBe('replaceable-mismatch');
@@ -164,7 +164,7 @@ ${inner}
         }
     }`),
             ),
-        ).toBe('List(Float)');
+        ).toBe('List(Int)');
     });
     it('keeps the owner borrowed while the binding is live', () => {
         expect(code(using('    let r = ~find(2, ~x)'))).toBe('use-while-borrowed');
@@ -213,7 +213,7 @@ ${inner}
 
 describe('non-replaceable lens annotations', () => {
     it('rejects a result annotated as non-replaceable when the body is a stored lens', () => {
-        expect(code('r :: (~Float) => =Float\nfn r(~x) ~x')).toBe(
+        expect(code('r :: (~Int) => =Int\nfn r(~x) ~x')).toBe(
             'replaceable-mismatch',
         );
     });

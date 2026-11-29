@@ -373,7 +373,7 @@ describe('AST inference', () => {
         rejects('match true { true -> 1; false -> false }', 'type-mismatch');
         rejects(
             `{
-            let x = 1.0
+            let x = 1
             match true { true -> {x := true\n ()}; false -> () }
             x
         }`,

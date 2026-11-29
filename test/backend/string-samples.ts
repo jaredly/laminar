@@ -8,22 +8,22 @@ export const stringSamples = [
     { name: 'string interpolation', source: '{let s = "in"\n "<${s}>"}', expected: '<in>' },
     {
         name: 'scalar interpolation',
-        source: '"${1} ${true} ${false} ${0 - 2.5} ${2 / 3} ${0.1 + 0.2}"',
+        source: '"${1} ${true} ${false} ${0.0 - 2.5} ${2.0 / 3.0} ${0.1 + 0.2}"',
         expected: '1 true false -2.5 0.6666666666666666 0.30000000000000004',
     },
     {
         name: 'number layout',
-        source: '"${1000000 * 1000000 * 1000000 * 100} ${1000000 * 1000000 * 1000000 * 1000} ${1 / 1000000} ${1 / 10000000} ${3 / 20000000}"',
+        source: '"${1000000.0 * 1000000.0 * 1000000.0 * 100.0} ${1000000.0 * 1000000.0 * 1000000.0 * 1000.0} ${1.0 / 1000000.0} ${1.0 / 10000000.0} ${3.0 / 20000000.0}"',
         expected: '100000000000000000000 1e+21 0.000001 1e-7 1.5e-7',
     },
     {
         name: 'special numbers',
-        source: '"${1 / 0} ${0 - 1 / 0} ${0 / 0} ${0 / (0 - 1)}"',
+        source: '"${1.0 / 0.0} ${0.0 - 1.0 / 0.0} ${0.0 / 0.0} ${0.0 / (0.0 - 1.0)}"',
         expected: 'Infinity -Infinity NaN 0',
     },
     {
         name: 'large integral literal',
-        source: '"${459751200000000000000}"',
+        source: '"${459751200000000000000.0}"',
         expected: '459751200000000000000',
     },
     { name: 'interpolation only', source: '{let s = "x"\n "${s}"}', expected: 'x' },

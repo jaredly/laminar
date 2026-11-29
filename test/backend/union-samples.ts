@@ -172,7 +172,7 @@ fn both(x) {
         // Recursion has to pass through a declared union.
         name: 'a declared union recursing through a structural one',
         source: `type Tree {
-    Tree([Leaf(Float), Node(Tree, Tree)])
+    Tree([Leaf(Int), Node(Tree, Tree)])
 }
 fn sum(t) {
     match t {

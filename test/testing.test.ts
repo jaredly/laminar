@@ -118,7 +118,7 @@ test "b" {
 
     it('may be called while a lens is empty and a linear value is live', () => {
         const source = `// laminar: dual
-type linear Conn { Conn(Float) }
+type linear Conn { Conn(Int) }
 fn close(mut c) { match c { Conn(_) -> () } }
 fn replace(~x, f) {
     panic("first")
@@ -244,7 +244,7 @@ describe('rejects', () => {
     f :: () => Float
 }`,
         ],
-        ['a message', 'rejects "type-mismatch" "Float with String" { { 1.0 + "a" } }'],
+        ['a message', 'rejects "type-mismatch" "Int with String" { { 1 + "a" } }'],
         ['a name that is taken', 'rejects "duplicate-definition" {\n    fn bad() { 1 }\n}'],
     ])('passes with %s', (_, block) => {
         const [report] = runTests(bad + block);

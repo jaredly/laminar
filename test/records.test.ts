@@ -56,33 +56,33 @@ describe('records: parsing', () => {
                 },
             ],
         });
-        const [alias] = parseFile('type P = {x: Float, y: Bool}');
+        const [alias] = parseFile('type P = {x: Int, y: Bool}');
         expect(alias).toMatchObject({ alias: { type: 'record' } });
     });
 });
 
 describe('records: types', () => {
     it('infers structural, field-order independent types', () => {
-        expect(typeOf('{y: true, x: 1}')).toBe('{x: Float, y: Bool}');
-        expect(typeOf('{x: {y: 1}}')).toBe('{x: {y: Float}}');
-        expect(typeOf('{x: 1}')).toBe('{x: Float}');
+        expect(typeOf('{y: true, x: 1}')).toBe('{x: Int, y: Bool}');
+        expect(typeOf('{x: {y: 1}}')).toBe('{x: {y: Int}}');
+        expect(typeOf('{x: 1}')).toBe('{x: Int}');
     });
     it('destructures, in any field order', () => {
-        expect(typeOf('{\n let {y, x} = {x: 1, y: true}\n (y, x)\n}')).toBe('(Bool, Float)');
-        expect(typeOf('{\n let {x: a, y: _} = {x: 1, y: true}\n a\n}')).toBe('Float');
+        expect(typeOf('{\n let {y, x} = {x: 1, y: true}\n (y, x)\n}')).toBe('(Bool, Int)');
+        expect(typeOf('{\n let {x: a, y: _} = {x: 1, y: true}\n a\n}')).toBe('Int');
     });
     it('checks annotations and aliases', () => {
         const src =
-            'type P = {x: Float, y: Bool}\nf :: (P) => Float\nfn f({x, y: _}) { x }\nf({y: false, x: 3})';
-        expect(typeOf(src)).toBe('Float');
+            'type P = {x: Int, y: Bool}\nf :: (P) => Int\nfn f({x, y: _}) { x }\nf({y: false, x: 3})';
+        expect(typeOf(src)).toBe('Int');
         expect(
-            code('type P = {x: Float}\nf :: (P) => Float\nfn f({x}) { x }\nf({x: true})'),
+            code('type P = {x: Int}\nf :: (P) => Int\nfn f({x}) { x }\nf({x: true})'),
         ).toBe('type-mismatch');
     });
     it('rejects mismatches', () => {
         expect(code('{\n let {x, z} = {x: 1, y: 2}\n x\n}')).toBe('type-mismatch');
         // A pattern may name only some of the fields.
-        expect(typeOf('{\n let {x} = {x: 1, y: 2}\n x\n}')).toBe('Float');
+        expect(typeOf('{\n let {x} = {x: 1, y: 2}\n x\n}')).toBe('Int');
         expect(code('{x: 1, x: 2}')).toBe('duplicate-field');
         expect(code('{\n let {x, x} = {x: 1}\n x\n}')).toBe('duplicate-field');
     });
@@ -99,7 +99,7 @@ fn bumpx(~{x, y}) {
     let r = {y: true, x: 1}
     (bumpx(~r), r)
 }`;
-        expect(typeOf(src)).toBe('(Float, {x: Float, y: Bool})');
+        expect(typeOf(src)).toBe('(Int, {x: Int, y: Bool})');
     });
 });
 
@@ -138,8 +138,8 @@ fn bumpx(~{x, y}) {
 
 describe('records: attribute access', () => {
     it('moves one field out of a record, leaving the rest usable', () => {
-        expect(typeOf('{\n let r = {x: 1, y: true}\n (r.y, r.x)\n}')).toBe('(Bool, Float)');
-        expect(typeOf('{\n let r = {a: {b: 1}, c: 2}\n r.a.b\n}')).toBe('Float');
+        expect(typeOf('{\n let r = {x: 1, y: true}\n (r.y, r.x)\n}')).toBe('(Bool, Int)');
+        expect(typeOf('{\n let r = {a: {b: 1}, c: 2}\n r.a.b\n}')).toBe('Int');
         expect(run('{\n let r = {y: 10, x: 1}\n (r.y, r.x)\n}')).toEqual([10, 1]);
         expect(run('{\n let r = {a: {b: 7}, c: 2}\n r.a.b + r.c\n}')).toEqual(9);
     });
@@ -162,7 +162,7 @@ describe('records: attribute access', () => {
     r.x := r.x + 5
     r
 }`;
-        expect(typeOf(src)).toBe('{x: Float, y: Float}');
+        expect(typeOf(src)).toBe('{x: Int, y: Int}');
         expect(run(src)).toEqual([7, 10]);
         expect(
             run(`fn inc(~c) { c := c + 1 }

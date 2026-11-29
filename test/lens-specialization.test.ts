@@ -65,7 +65,7 @@ it('validates the serialized policy instead of accepting a changed call ABI', ()
 });
 it('preserves semantic specialization independently of topology policy', () => {
     const c = compileSource('fn id(x) x\n(id(1), id(true))', { target: goTarget('test') });
-    expect(c.code).toContain('func id_number(');
+    expect(c.code).toContain('func id_int(');
     expect(c.code).toContain('func id_bool(');
 });
 it('exposes targeted specialization through the command line', () => {

@@ -113,11 +113,11 @@ for (const mutation of ['target', 'import', 'ownership', 'abi'] as const)
         expect(() => emitC(c)).toThrow();
     });
 it('reifies registered natives such as round through runtime joins', () => {
-    const p = typedProgram('{let f = match false {true -> fn (x) (x + 1); false -> round}\n f(2)}');
+    const p = typedProgram('{let f = match false {true -> fn (x) {floor(x) + 1}; false -> round}\n f(2.5)}');
     const c = compileConcreteProgram(p, wasm32Emscripten('test'), [
         { unit: p.units.at(-1)!.id, arguments: [] },
     ]);
-    expect(emitC(c)).toMatch(/\.invoke0=native0[\s\S]*return round_[A-Za-z_0-9]+\(arg0\);/);
+    expect(emitC(c)).toMatch(/\.invoke0=native0[\s\S]*return float_round\(arg0\);/);
 });
 
 it('normalizes differing dynamic lens result shapes', () => {

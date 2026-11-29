@@ -86,12 +86,12 @@ const cases: [string, string, string][] = [
     ],
     [
         'a handler chosen at run time takes the lens',
-        'fn one(mut ~c) {handle("one", ~c)}\nfn two(mut ~c) {handle("two", ~c)}\neach :: (mut Float, mut (mut ~Float) => ()) => ()\nfn each(mut n, mut handler) {let conn = ~connection(n)\n handler(~conn)\n print("returned")}\n{each(13, if true then two else one)\n print("after")}',
+        'fn one(mut ~c) {handle("one", ~c)}\nfn two(mut ~c) {handle("two", ~c)}\neach :: (mut Int, mut (mut ~Int) => ()) => ()\nfn each(mut n, mut handler) {let conn = ~connection(n)\n handler(~conn)\n print("returned")}\n{each(13, if true then two else one)\n print("after")}',
         lines(...used('two', 13), 'close 13', 'returned', 'after'),
     ],
     [
         'the lens may hold a linear value',
-        'type linear Conn {\n    Conn(Float)\n}\nfn open(n) ~{lens c <- Conn(n)\n match c {mut Conn(fd) -> print("shut ${fd}")}}\nfn read(~c) {match ~c {Conn(fd) -> print("read ${dup(~fd)}")}}\nfn own(mut ~c) {read(~c)}\n{let c = ~open(14)\n let mut task = fn () {own(~c)}\n task()\n print("after")}',
+        'type linear Conn {\n    Conn(Int)\n}\nfn open(n) ~{lens c <- Conn(n)\n match c {mut Conn(fd) -> print("shut ${fd}")}}\nfn read(~c) {match ~c {Conn(fd) -> print("read ${dup(~fd)}")}}\nfn own(mut ~c) {read(~c)}\n{let c = ~open(14)\n let mut task = fn () {own(~c)}\n task()\n print("after")}',
         lines('read 14', 'shut 14', 'after'),
     ],
     [

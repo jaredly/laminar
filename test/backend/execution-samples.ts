@@ -74,8 +74,8 @@ export const samples: ExecutionSample[] = [
     { name: 'empty-swap', source: '{let x = 1\n x := x + 1}', expected: null },
     { name: 'full-swap-order', source: '{let x = 1\n (x := 2, x := 3, x)}', expected: [1, 2, 3] },
     { name: 'nested-swap-order', source: '{let x = 1\n (x := (x := 2), x)}', expected: [2, 1] },
-    { name: 'double-division', source: '3 / 2', expected: 1.5 },
-    { name: 'nan', source: '0 / 0', expected: { number: 'NaN' } },
-    { name: 'infinity', source: '1 / 0', expected: { number: 'Infinity' } },
-    { name: 'negative-zero', source: '0 / (0 - 1)', expected: { number: '-0' } },
+    { name: 'double-division', source: '3.0 / 2.0', expected: 1.5 },
+    { name: 'nan', source: '0.0 / 0.0', expected: { number: 'NaN' } },
+    { name: 'infinity', source: '1.0 / 0.0', expected: { number: 'Infinity' } },
+    { name: 'negative-zero', source: '0.0 / (0.0 - 1.0)', expected: { number: '-0' } },
 ];

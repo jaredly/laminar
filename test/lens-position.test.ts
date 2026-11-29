@@ -65,7 +65,7 @@ for (const sample of samples) {
 
 it('moves an owned lens through a parameter that is not last', () => {
     const source = `// laminar: dual
-type linear Conn { Conn(Float) }
+type linear Conn { Conn(Int) }
 fn finish(mut c) { match c { mut Conn(n) -> n } }
 fn connection(n) ~{
     lens c <- Conn(n)

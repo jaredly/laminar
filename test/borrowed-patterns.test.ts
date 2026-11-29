@@ -53,12 +53,12 @@ for (const [source, code] of [
                     'use-while-borrowed':
                         'Binding is exclusively borrowed until its aliases leave scope',
                     'unrestored-lens': 'Lens must contain a value at the end of its lifetime',
-                    'type-mismatch': 'Cannot unify Bool with Float',
+                    'type-mismatch': 'Cannot unify Bool with Int',
                     'use-after-move': 'Value has already been consumed',
                     'borrowed-capture': 'Closure cannot borrow outer binding h',
                     'unbound-name': 'Unbound name h',
                     'branch-state':
-                        'Branches leave incompatible binding types: Cannot unify Bool with Float',
+                        'Branches leave incompatible binding types: Cannot unify Bool with Int',
                 }[code],
             );
         }
@@ -72,7 +72,7 @@ for (const [name, source, expected] of samples)
                 unit: p.units.at(-1)!.id,
                 arguments: p.units.at(-1)!.signature.quantified.map(() => ({
                     tag: 'con' as const,
-                    name: 'Float',
+                    name: 'Int',
                     args: [],
                 })),
             },

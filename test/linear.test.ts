@@ -63,7 +63,7 @@ it('binds `lens p <- v` names as ordinary mut values of their own type', () => {
 });
 
 it('requires a linear parameter to be consumed', () => {
-    const conn = 'type linear Conn {\n    Conn(Float)\n}\n';
+    const conn = 'type linear Conn {\n    Conn(Int)\n}\n';
     // dropped: nothing consumes it
     expect(code(`${conn}fn forget(mut c) {match ~c {Conn(fd) -> dup(~fd)}}\n1`)).toBe('linear-unconsumed');
     // consumed by a match, by being returned, or by being passed on
@@ -75,7 +75,7 @@ it('requires a linear parameter to be consumed', () => {
 });
 
 it('rejects a linear argument for a function that drops its parameter', () => {
-    const conn = 'type linear Conn {\n    Conn(Float)\n}\n';
+    const conn = 'type linear Conn {\n    Conn(Int)\n}\n';
     const ignore = 'fn ignore(mut x) {0}\n';
     expect(code(`${conn}${ignore}{let mut c = Conn(1)\n ignore(c)}`)).toBe('linear-unconsumed');
     // dropping a value that can be copied is fine
