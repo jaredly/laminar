@@ -30,3 +30,13 @@ for (const file of readdirSync(directory).filter((f) => f.endsWith('.lm'))) {
         expect(found).toBe(readFileSync(expected, 'utf8'));
     });
 }
+
+it('rejects a mistake deep in nested code quickly', () => {
+    // Without the matcher's memory of failures, each level costs several times the last.
+    let body = 'let b 2\n b';
+    for (let depth = 0; depth < 8; depth++) body = `match x {\n A -> {\n ${body}\n }\n }`;
+    const source = `fn f(x) {\n ${body}\n }\n`;
+    const started = performance.now();
+    expect(report(source, 'deep.lm')).toContain('parse error');
+    expect(performance.now() - started).toBeLessThan(1000);
+});

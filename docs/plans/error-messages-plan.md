@@ -1,7 +1,7 @@
 # Plan: better parse and type errors
 
-Status: proposed (2026-11-28). Nothing here is built. The [decisions](#decisions) are
-recommendations until confirmed.
+Status: in progress (2026-11-29). Phases 1 and 2 are done. The [decisions](#decisions) are
+accepted.
 
 ## What we are building
 
@@ -65,10 +65,10 @@ missing `=` at the bottom:
 | 3 | 2 ms | 313 ms |
 | 4 | 2 ms | 2,761 ms |
 
-Each level costs about 6 to 9 times more, so depth 6 would take minutes. The likely cause is
-that `Linear` in [laminar.cst](../../src/frontend/laminar.cst) has many overlapping alternatives, and the
-matcher ([grammar-lexer.ts](../../parser-generator/grammar-lexer.ts)) does not remember what it has already
-tried. This has not been profiled.
+Each level costs about 6 to 9 times more, so depth 6 would take minutes. Phase 2 fixed this:
+the matcher ([grammar-lexer.ts](../../parser-generator/grammar-lexer.ts)) did not remember which
+rules had already failed at a node. It also spent most of its time on valid programs building
+debug paths.
 
 Other causes:
 
@@ -81,7 +81,6 @@ Other causes:
   [frontend.ts](../../src/frontend.ts) discards it. `findDeepest` in
   [debugFailures.ts](../../parser-generator/debugFailures.ts) finds the right line for `let b 2`,
   but its reason is ``regex failed to match /^[A-Z]/ vs let``.
-- There are two near-copies of `grammar-lexer.ts`, in `src/` and `parser-generator/`.
 
 ### Type checking
 
@@ -227,7 +226,7 @@ Start with every row above. Later phases are reviewed mostly as changes to these
 
 ### 2. Stop the hang
 
-Merge the two matchers into one, then remember results.
+Remember results. (The two copies of the matcher were merged before this plan was started.)
 
 **Done when:** a broken program at depth 8 is rejected in under 100 ms, valid programs parse to
 the same ASTs, and parsing the examples is no slower.
