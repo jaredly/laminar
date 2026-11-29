@@ -17,6 +17,14 @@ export function identifier(name: string): string {
     return name;
 }
 
+/** A `Char` constant: C's own spelling where it is plain, else the scalar value. */
+export const cChar = (value: string): string => {
+    const code = value.codePointAt(0)!;
+    return code >= 0x20 && code < 0x7f && value !== "'" && value !== '\\'
+        ? `'${value}'`
+        : `0x${code.toString(16).toUpperCase()}`;
+};
+
 /** An `Int` constant. `INT64_MIN` has no literal, and a large one needs its type said. */
 const cInt = (v: bigint): string =>
     v === -(2n ** 63n)
@@ -55,7 +63,7 @@ export const cSyntax: Syntax = {
 
 /** The zero value of a declared C type, spelled for what the type is. */
 const zeroOf = (type: string): string =>
-    ['double', 'int', 'int64_t', 'size_t'].includes(type)
+    ['double', 'int', 'int64_t', 'uint32_t', 'size_t'].includes(type)
         ? '0'
         : type === 'bool'
           ? 'false'

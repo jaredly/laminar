@@ -1,5 +1,6 @@
 import { Linear, Id, IfPart } from './ast.ts';
 import { Op } from '../parser-generator/lexer.ts';
+export { decodeChar } from '../parser-generator/lexer.ts';
 type Data<Expr> = {
     type: 'tmp';
     left: Expr | Data<Expr>;

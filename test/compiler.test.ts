@@ -24,7 +24,7 @@ it('checks source into verified typed IR', () => {
 });
 
 it('reports type errors with stage, code and source position', () => {
-    const error = failure(() => checkSource('fn f(x) x\n{let x = 1\n x + true}'));
+    const error = failure(() => checkSource('fn f(x) x\n{let x = 1.0\n x + true}'));
     expect([error.stage, error.code, error.location]).toEqual([
         'type',
         'type-mismatch',
@@ -88,7 +88,7 @@ const hello = file(
 
 it('checks, emits and runs from the command line', () => {
     expect(cli(['check', hello]).stdout).toBe(`${hello}: ok\n`);
-    const bad = file('bad.lm', '{let x = 1\n x + true}\n');
+    const bad = file('bad.lm', '{let x = 1.0\n x + true}\n');
     const checked = cli(['check', bad]);
     expect([checked.status, checked.stderr]).toEqual([
         1,

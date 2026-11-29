@@ -5,6 +5,8 @@ export type Id = { type: 'id'; text: string; loc: Loc };
 export type Pat = (
     | Id
     | { type: 'bool'; value: boolean; loc: Loc }
+    /** A `Char` literal; `value` is its one code point. */
+    | { type: 'char'; value: string; loc: Loc }
     /**
      * A number literal. `int` is the digits, with any sign, of one written without a point: it
      * is an `Int` or a `Float` as its surroundings decide, and `value` is only approximate.
@@ -167,6 +169,8 @@ export type Linear =
      */
     | { type: 'number'; value: number; int?: string; loc: Loc }
     | { type: 'bool'; value: boolean; loc: Loc }
+    /** A `Char` literal; `value` is its one code point. */
+    | { type: 'char'; value: string; loc: Loc }
     | {
           type: 'string';
           head: string;
@@ -239,6 +243,7 @@ export const names = (pat: Pat): string[] => {
             return [pat.text];
         case 'number':
         case 'drop':
+        case 'char':
         case 'bool':
         case 'string':
             return [];
@@ -276,6 +281,7 @@ export const free = (expr: Term | Lens): string[] => {
         case 'id':
         case 'op':
             return [expr.text];
+        case 'char':
         case 'bool':
         case 'number':
             return [];
@@ -366,6 +372,7 @@ export const getFree = (
         case 'op':
             if (!bound.has(expr.text)) ref.add(expr.text);
             return;
+        case 'char':
         case 'bool':
         case 'number':
             return;

@@ -1,7 +1,7 @@
-import { displayValue } from './display.ts';
+import { displayChar, displayValue } from './display.ts';
 import type { SemanticType, Step } from './elaborated.ts';
 import { freezeTree } from './elaborated.ts';
-import { decodeLiteral, nestedBlocks, subpatterns } from './typed-ir.ts';
+import { decodeLiteral, nestedBlocks, subpatterns, type CharValue } from './typed-ir.ts';
 import { BackendDiagnostic } from './backend/target.ts';
 import type {
     TypedProgram,
@@ -54,6 +54,7 @@ export type ReferenceValue =
     | FunctionValue
     | NativeValue;
 type Data =
+    | CharValue
     /** A `Float`, or a channel handle. */
     | number
     /** An `Int`, kept within 64 bits. */
@@ -142,6 +143,8 @@ const mapItems = (items: Data[], f: (v: Data, i: number) => Data): Data[] => {
     if (lists.has(items)) return list(result);
     return names ? named(result, names) : result;
 };
+/** A value as interpolation shows it: a `Char` is itself, wherever it is. */
+const interpolated = (v: Data): string => displayValue(report(v));
 /** A value as source would write it. */
 const describe = (v: Data): string => {
     const all = (items: Data[]) => items.map(describe).join(', ');
@@ -155,6 +158,7 @@ const describe = (v: Data): string => {
     if (v && typeof v === 'object') {
         if (v.kind === 'vector') return `[:${all(v.items)}:]`;
         if (v.kind === 'variant') return v.items.length ? `${v.name}(${all(v.items)})` : v.name;
+        if (v.kind === 'char') return displayChar(String.fromCodePoint(v.code));
     }
     if (typeof v === 'number' && Number.isInteger(v))
         return Object.is(v, -0) ? '-0.0' : /e/.test(String(v)) ? String(v) : `${v}.0`;
@@ -455,7 +459,9 @@ export function* startTypedProgram(
             case 'others':
                 return true;
             case 'literal':
-                return (typeof p.value === 'object' ? decodeLiteral(p.value) : p.value) === v;
+                return typeof p.value === 'object'
+                    ? equal(decodeLiteral(p.value), v)
+                    : p.value === v;
             case 'tuple':
                 return (
                     (p.items.length === 0 && v === null) ||
@@ -574,6 +580,7 @@ export function* startTypedProgram(
         if (v && typeof v === 'object') {
             if (v.kind === 'variant' || v.kind === 'vector')
                 return { ...v, items: v.items.map(copy) };
+            if (v.kind === 'char') return v;
             // An import holds nothing.
             if (v.kind === 'native') return v;
             // A closure is consumed by its call, so each copy owns its own captures. A reusable
@@ -605,6 +612,7 @@ export function* startTypedProgram(
                     a.items.length === b.items.length &&
                     a.items.every((x, i) => equal(x, b.items[i]!))
                 );
+            if (a.kind === 'char' && b.kind === 'char') return a.code === b.code;
             if (a.kind === 'vector' && b.kind === 'vector')
                 return (
                     a.items.length === b.items.length &&
@@ -684,8 +692,20 @@ export function* startTypedProgram(
             typeof data(args[0]) === 'bigint'
                 ? BigInt.asIntN(64, ints(int(0), int(1)))
                 : floats(float(0), float(1));
-        const compare = (holds: (a: number | bigint, b: number | bigint) => boolean): boolean =>
-            typeof data(args[0]) === 'bigint' ? holds(int(0), int(1)) : holds(float(0), float(1));
+        const char = (n: number): number => {
+            const v = data(args[n]);
+            return v && typeof v === 'object' && !Array.isArray(v) && v.kind === 'char'
+                ? v.code
+                : error('Expected a Char');
+        };
+        const compare = (holds: (a: number | bigint, b: number | bigint) => boolean): boolean => {
+            const first = data(args[0]);
+            return typeof first === 'bigint'
+                ? holds(int(0), int(1))
+                : typeof first === 'number'
+                  ? holds(float(0), float(1))
+                  : holds(char(0), char(1));
+        };
         const divisor = (b: bigint): bigint => (b === 0n ? error('Int division by zero') : b);
         /** The Int a rounded Float is, if it is one. */
         const whole = (v: number): bigint =>
@@ -734,6 +754,14 @@ export function* startTypedProgram(
                 return !data(args[0]);
             case 'toFloat':
                 return Number(int(0));
+            case 'charCode':
+                return BigInt(char(0));
+            case 'charFromCode': {
+                const code = int(0);
+                return code >= 0n && code <= 0x10ffffn && !(code >= 0xd800n && code <= 0xdfffn)
+                    ? { kind: 'char', code: Number(code) }
+                    : error(`No Char has the code ${code}`);
+            }
             case 'round':
                 return whole(Math.round(float(0)));
             case 'floor':
@@ -840,7 +868,9 @@ export function* startTypedProgram(
             }
             case 'charList': {
                 const s = data(args[0]);
-                return typeof s === 'string' ? list([...s]) : error('charList requires a string');
+                return typeof s === 'string'
+                    ? list([...s].map((c): CharValue => ({ kind: 'char', code: c.codePointAt(0)! })))
+                    : error('charList requires a string');
             }
             // Reference frames are ordinary JS storage; no heap allocation primitive is supported here.
             case 'heapsize':
@@ -934,7 +964,7 @@ export function* startTypedProgram(
                 case 'string':
                     result =
                         i.head +
-                        i.parts.map((p) => displayValue(data(take(f, p.value))) + p.tail).join('');
+                        i.parts.map((p) => interpolated(data(take(f, p.value))) + p.tail).join('');
                     break;
                 case 'tuple': {
                     const items = i.items.map((id) => owned(data(take(f, id))));
@@ -1290,6 +1320,8 @@ function report(v: Data): ReferenceValue {
     if (v && typeof v === 'object') {
         if (v.kind === 'vector') return v.items.map(report);
         if (v.kind === 'variant') return { ...v, items: v.items.map(report) as Data[] };
+        // Reported as compiled programs print one: a string.
+        if (v.kind === 'char') return String.fromCodePoint(v.code);
     }
     if (typeof v === 'bigint') {
         const small = Number(v);

@@ -10,6 +10,15 @@ export const sourceEscapes: readonly (readonly [string, string])[] = [
     ['\x1b', '\\e'],
 ];
 
+/** A `Char` as source would write it. */
+export function displayChar(value: string): string {
+    const escaped =
+        value === "'"
+            ? "\\'"
+            : (sourceEscapes.find(([key]) => key === value)?.[1] ?? value);
+    return `'${escaped}'`;
+}
+
 export function displayValue(value: unknown, nested = false): string {
     if (value === null) return '()';
     if (Array.isArray(value)) return '(' + value.map((v) => displayValue(v, true)).join(', ') + ')';

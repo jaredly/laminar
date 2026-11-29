@@ -172,6 +172,7 @@ export type TypeDefinitions = ReadonlyMap<string, TypeDefinition>;
 const builtinTypeArity: Record<string, number> = {
     Int: 0,
     Float: 0,
+    Char: 0,
     Bool: 0,
     String: 0,
     World: 0,
@@ -1700,6 +1701,9 @@ export class Inferencer {
             case 'bool':
                 this.solver.unify(type, con('Bool'), p.loc);
                 return;
+            case 'char':
+                this.solver.unify(type, con('Char'), p.loc);
+                return;
             case 'number':
                 this.solver.unify(type, this.numberLiteral(p), p.loc);
                 return;
@@ -2070,6 +2074,8 @@ export class Inferencer {
                 return this.numberLiteral(n);
             case 'bool':
                 return con('Bool');
+            case 'char':
+                return con('Char');
             case 'string':
                 n.interp.forEach(({ value }) =>
                     this.solver.require('Display', this.linear(value, env), value.loc),

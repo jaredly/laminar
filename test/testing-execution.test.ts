@@ -29,7 +29,7 @@ const passing = [
     assertEqual([[1], [2, 3]], [[1], [2, 3]])
     assertEqual([:"a", "b":], [:"a", "b":])
     assertEqual(Some([1]), Some([1]))
-    assertEqual(charList("ab"), ["a", "b"])
+    assertEqual(charList("ab"), ['a', 'b'])
 }`,
     },
     {

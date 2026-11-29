@@ -36,6 +36,8 @@ const probes: Record<string, string> = {
     '<=': '1 <= 2',
     '~-': '{let x = 1\n -x}',
     toFloat: 'toFloat(1)',
+    charCode: "charCode('a')",
+    charFromCode: 'charFromCode(97)',
     round: 'round(1.5)',
     floor: 'floor(1.5)',
     ceil: 'ceil(1.5)',

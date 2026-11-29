@@ -1,5 +1,5 @@
 import { isScalarStorage } from '../scalars.ts';
-import { goSyntax } from './syntax.ts';
+import { goChar, goSyntax } from './syntax.ts';
 import { constructorArity } from '../layout-definitions.ts';
 import type { SemanticFlow } from '../elaborated.ts';
 import { Declaration, typeDependencies } from '../backend/reachable.ts';
@@ -15,6 +15,7 @@ import {
 } from './storage.ts';
 import {
     decodeLiteral,
+    isEncodedChar,
     isEncodedInt,
     type IRPattern,
     type SlotRef,
@@ -131,6 +132,7 @@ export function lowerGo(program: ConcreteProgram): GoFile {
     const zero = (id: string): Expr => {
         const l = layout(id);
         if (l.kind === 'i64') return 'int64(0)';
+        if (l.kind === 'char') return 'rune(0)';
         if (l.kind === 'f64') return '0.0';
         if (l.kind === 'bool') return 'false';
         if (l.kind === 'string') return '""';
@@ -498,21 +500,18 @@ ${joinCode(
             cons = tagOf(result, 'cons'),
             cell = variant(result, cons);
         if (!cell.boxed) return unsupported('List cells must be boxed');
-        const text = (layout(cell.layout).fields[0] as { layout: string }).layout;
         helpers.push({
-            signature: goText`func ${name}(value ${type(text)}) ${type(result)}`,
+            signature: goText`func ${name}(value string) ${type(result)}`,
             body: [
-                'starts := []int{}',
-                { head: 'for i := range value', body: ['starts = append(starts, i)'] },
+                // The conversion reads each byte that begins no character as U+FFFD.
+                'points := []rune(value)',
                 go`out := ${type(result)}{tag: ${tagValue(result, nil)}}`,
-                'end := len(value)',
                 {
-                    head: 'for n := len(starts) - 1; n >= 0; n--',
+                    head: 'for n := len(points) - 1; n >= 0; n--',
                     body: [
                         go`cell := new(${type(cell.layout)})`,
-                        go`*cell = ${type(cell.layout)}{item0: value[starts[n]:end], item1: out}`,
+                        go`*cell = ${type(cell.layout)}{item0: points[n], item1: out}`,
                         go`out = ${type(result)}{tag: ${tagValue(result, cons)}, v${cons}: cell}`,
-                        'end = starts[n]',
                     ],
                 },
                 'return out',
@@ -751,6 +750,28 @@ ${joinCode(
                 ? binary(constant(0n), '-', args[0]!)
                 : // Times -1, which also swaps the two zeros.
                   binary(constant(-1), '*', args[0]!);
+        if (op === 'charCode' || op === 'charFromCode') {
+            const name = op === 'charCode' ? 'laminarCode' : 'laminarChar';
+            if (!hostHelpers.has(name)) {
+                hostHelpers.set(name, name);
+                helpers.push(
+                    op === 'charCode'
+                        ? // A call, as for `toFloat` below.
+                          { signature: 'func laminarCode(c rune) int64', body: ['return int64(c)'] }
+                        : {
+                              signature: 'func laminarChar(code int64) rune',
+                              body: [
+                                  {
+                                      head: 'if code < 0 || code > 0x10FFFF || (code >= 0xD800 && code <= 0xDFFF)',
+                                      body: ['panic("no Char has this code")'],
+                                  },
+                                  'return rune(code)',
+                              ],
+                          },
+                );
+            }
+            return go`${name}(${args[0]})`;
+        }
         // A conversion of a constant is a constant to Go, which then refuses to divide by a
         // zero one, so this is a call.
         if (op === 'toFloat') {
@@ -2085,6 +2106,7 @@ ${joinCode(
             if (v === null) return zero(id);
             if (typeof v === 'boolean') return v ? 'true' : 'false';
             if (isEncodedInt(v)) return goSyntax.scalar(BigInt(v.int));
+            if (isEncodedChar(v)) return goChar(v.char);
             if (typeof v === 'number') {
                 const s = String(v);
                 return s.includes('.') || s.includes('e') || s.includes('E') ? s : go`${s}.0`;
@@ -2520,10 +2542,13 @@ ${joinCode(
                     case 'constant':
                         expr = literal(i.value, id);
                         constants.add(String(expr));
-                        if (i.value !== null)
+                        // The shared passes fold numbers and Bools; a Char is only text.
+                        if (i.value !== null && !isEncodedChar(i.value))
                             expr = locals.scalar(
                                 String(expr),
-                                typeof i.value === 'boolean' ? i.value : decodeLiteral(i.value),
+                                typeof i.value === 'boolean'
+                                    ? i.value
+                                    : (decodeLiteral(i.value) as number | bigint),
                             );
                         break;
                     case 'string':
@@ -2892,6 +2917,7 @@ ${joinCode(
                                 '%',
                                 '~-',
                                 'toFloat',
+                                'charCode',
                                 'not',
                                 'heapsize',
                                 'charList',
@@ -3762,6 +3788,8 @@ ${joinCode(
         const l = layout(id);
         if (l.kind === 'i64') {
             body.push(go`printInt(${expr})`);
+        } else if (l.kind === 'char') {
+            body.push(go`printString(string(${expr}))`);
         } else if (l.kind === 'f64') {
             body.push(go`printNumber(${expr})`);
         } else if (l.kind === 'bool') {
@@ -3877,7 +3905,9 @@ ${joinCode(
         mainBody.push('fmt.Println()');
     }
 
-    if (program.layouts.some((l) => l.kind === 'string')) helpers.push(...goStringRuntime());
+    // A Char is printed as the string it makes.
+    if (program.layouts.some((l) => l.kind === 'string' || l.kind === 'char'))
+        helpers.push(...goStringRuntime());
     functions.push(...helpers, { signature: 'func main()', body: mainBody });
 
     return reachableGo({

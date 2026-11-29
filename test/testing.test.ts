@@ -193,7 +193,7 @@ test "a" { same(([1, 2], (1, 2)), ([1], (1, 3))) }`);
     }
 }`;
         expect(sides('tail([1, 2, 3])', 'tail([1])', prelude)).toEqual(['[2, 3]', '[]']);
-        expect(sides('charList("ab")', '[]')).toEqual(['["a", "b"]', '[]']);
+        expect(sides('charList("ab")', '[]')).toEqual(["['a', 'b']", '[]']);
     });
 
     it.each(['pure', 'dual'] as const)('has the operand rules of == in %s mode', (mode) => {
@@ -244,7 +244,7 @@ describe('rejects', () => {
     f :: () => Float
 }`,
         ],
-        ['a message', 'rejects "type-mismatch" "Float with String" { { 1 + "a" } }'],
+        ['a message', 'rejects "type-mismatch" "Float with String" { { 1.0 + "a" } }'],
         ['a name that is taken', 'rejects "duplicate-definition" {\n    fn bad() { 1 }\n}'],
     ])('passes with %s', (_, block) => {
         const [report] = runTests(bad + block);

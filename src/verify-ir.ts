@@ -1,4 +1,4 @@
-import { isEncodedInt } from './typed-ir.ts';
+import { isEncodedChar, isEncodedInt } from './typed-ir.ts';
 import { maxInt, minInt } from './scalars.ts';
 import {
     comparableUnions,
@@ -114,7 +114,21 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
               typeof v === 'object' &&
               'number' in v &&
               ['NaN', 'Infinity', '-Infinity', '-0'].includes(String(v.number));
+    const charLiteral = (v: unknown): boolean =>
+        isEncodedChar(v) &&
+        typeof v.char === 'string' &&
+        [...v.char].length === 1 &&
+        v.char.isWellFormed();
     const numberLiteral = (v: unknown): boolean => intLiteral(v) || floatLiteral(v);
+    /** The type of a literal that is not a string. */
+    const literalType = (v: unknown): string =>
+        typeof v === 'boolean'
+            ? 'Bool'
+            : charLiteral(v)
+              ? 'Char'
+              : intLiteral(v)
+                ? 'Int'
+                : 'Float';
     /** Whether every error of the row `inner` is one of the row `outer`. */
     const throwsWithin = (
         inner: SemanticType | undefined,
@@ -1226,6 +1240,7 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
                 case 'literal':
                     if (
                         !numberLiteral(p.value) &&
+                        !charLiteral(p.value) &&
                         typeof p.value !== 'boolean' &&
                         typeof p.value !== 'string'
                     )
@@ -1233,13 +1248,7 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
                     eq(
                         t,
                         irCon(
-                            numberLiteral(p.value)
-                                ? intLiteral(p.value)
-                                    ? 'Int'
-                                    : 'Float'
-                                : typeof p.value === 'boolean'
-                                  ? 'Bool'
-                                  : 'String',
+                            typeof p.value === 'string' ? 'String' : literalType(p.value),
                         ),
                     );
                     return;
@@ -1357,6 +1366,7 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
                         if (
                             i.value !== null &&
                             !numberLiteral(i.value) &&
+                            !charLiteral(i.value) &&
                             typeof i.value !== 'boolean'
                         )
                             fail('Invalid constant payload');
@@ -1365,13 +1375,7 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
                             irPlain(
                                 i.value === null
                                     ? irUnit()
-                                    : irCon(
-                                          typeof i.value === 'boolean'
-                                              ? 'Bool'
-                                              : intLiteral(i.value)
-                                                ? 'Int'
-                                                : 'Float',
-                                      ),
+                                    : irCon(literalType(i.value)),
                             ),
                         );
                         break;

@@ -127,7 +127,9 @@ export function functionNames(
                 : 'scattered'
             : l.kind === 'f64'
               ? 'number'
-              : l.kind === 'bool' || l.kind === 'string' || l.kind === 'unit'
+              : l.kind === 'i64'
+                ? 'int'
+                : l.kind === 'char' || l.kind === 'bool' || l.kind === 'string' || l.kind === 'unit'
                 ? l.kind
                 : l.kind === 'record'
                   ? 'tuple'

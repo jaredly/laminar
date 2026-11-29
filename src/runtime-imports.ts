@@ -39,6 +39,7 @@ export type RuntimeImport = {
 
 const int = con('Int'),
     float = con('Float'),
+    char = con('Char'),
     bool = con('Bool'),
     string = con('String');
 const all = ['reference', 'c', 'go'] as const;
@@ -128,6 +129,13 @@ export const runtimeImports: readonly RuntimeImport[] = [
         semantics: 'Boolean negation',
     },
     scalar('toFloat', int, float, 'The nearest Float to an Int'),
+    scalar('charCode', char, int, 'The Unicode scalar value of a Char'),
+    scalar(
+        'charFromCode',
+        int,
+        char,
+        'The Char with a Unicode scalar value; traps for a surrogate or a value outside Unicode',
+    ),
     scalar('round', float, int, 'The nearest Int, halves toward +Infinity; traps if that is no Int'),
     scalar('floor', float, int, 'The greatest Int no more than the Float; traps if there is none'),
     scalar('ceil', float, int, 'The least Int no less than the Float; traps if there is none'),
@@ -249,11 +257,11 @@ export const runtimeImports: readonly RuntimeImport[] = [
     },
     {
         name: 'charList',
-        signature: () => fn([reads(string)], plain(con('List', string))),
+        signature: () => fn([reads(string)], plain(con('List', char))),
         arguments: ['owned'],
         result: 'owned',
         backends: all,
-        semantics: 'Consumes a string and lists its Unicode code points as strings',
+        semantics: 'Consumes a string and lists its Unicode code points',
     },
     {
         name: 'getInput',

@@ -33,6 +33,8 @@ const runtime = new Set([
     'laminarCeil',
     'laminarTrunc',
     'laminarFloat',
+    'laminarCode',
+    'laminarChar',
     'printString',
     'formatNumber',
     'quoteDisplay',

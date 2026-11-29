@@ -321,6 +321,8 @@ export const sexpr = (expr: Expr): string => {
 
 export const patToPatd = (ctx: Ctx, pat: Pat, allTags: boolean): Patd => {
     switch (pat.type) {
+        case 'char':
+            throw new Error('This lowering predates Char');
         case 'id': {
             const id = ctx.counter.current++;
             ctx.scope[pat.text] = id;
@@ -348,6 +350,8 @@ export const patToPatd = (ctx: Ctx, pat: Pat, allTags: boolean): Patd => {
 
 export const patValue = (ctx: Ctx, pat: Pat): Expr => {
     switch (pat.type) {
+        case 'char':
+            throw new Error('This lowering predates Char');
         case 'id': {
             const id = ctx.scope[pat.text];
             if (id == null) throw new Error(`unbound ${pat.text}`);

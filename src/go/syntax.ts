@@ -10,6 +10,14 @@ export type {
     Statement,
 } from '../backend/imperative/statements.ts';
 
+/** A `Char` constant is a rune either way; a plain one is spelled as written. */
+export const goChar = (value: string): string => {
+    const code = value.codePointAt(0)!;
+    return code >= 0x20 && code < 0x7f && value !== "'" && value !== '\\'
+        ? `'${value}'`
+        : `rune(0x${code.toString(16).toUpperCase()})`;
+};
+
 /** An `Int` constant says its type: an untyped one would be Go's `int`. */
 const scalar = (v: number | bigint | boolean): string =>
     typeof v === 'boolean'

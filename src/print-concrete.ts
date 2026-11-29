@@ -1,3 +1,4 @@
+import { displayChar } from './display.ts';
 import { concreteBlocks } from './concrete-ir.ts';
 import { dsl as l, stringify, type Node } from '../parser-generator/lexer.ts';
 import type {
@@ -25,7 +26,9 @@ const literal = (value: EncodedLiteral | string | boolean | null): Node =>
               typeof value === 'object'
                   ? 'int' in value
                       ? value.int
-                      : value.number
+                      : 'char' in value
+                        ? displayChar(value.char)
+                        : value.number
                   : String(value),
           );
 

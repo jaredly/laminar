@@ -1460,11 +1460,11 @@ it('can show original identities and source origins for debugging', () => {
           }
       }
       fn code_a6edbaeda7d034a010589a2a88a2171d56a3205b2166ff8d0ba09b585cce7d61(
-          unit/definition/id/p47: layout_9ca2e3b3f4f09159d42e97aafd0fe36e7930b1478c9d342ad5809481884d5f88
+          unit/definition/id/p49: layout_9ca2e3b3f4f09159d42e97aafd0fe36e7930b1478c9d342ad5809481884d5f88
       ) : abi_8a03734e26602542f85affc4b038683ad29c46ccb6457bc9919566ffe6cedb76 env layout_6db1d02aec1cc65d90f5d6656a50ee58b5631a7b539f2b11b9c73b2b85457630 source "spec_75a124b434aaa6c9b673eca8be2e9b2b12e6e7fad058c7d703f6ad60e381bf7f" "unit/definition/id/n0/function" {
-          unit/definition/id/v0: layout_9ca2e3b3f4f09159d42e97aafd0fe36e7930b1478c9d342ad5809481884d5f88 = move unit/definition/id/p47 @ "unit/definition/id/n2"
+          unit/definition/id/v0: layout_9ca2e3b3f4f09159d42e97aafd0fe36e7930b1478c9d342ad5809481884d5f88 = move unit/definition/id/p49 @ "unit/definition/id/n2"
           return unit/definition/id/v0 : layout_9ca2e3b3f4f09159d42e97aafd0fe36e7930b1478c9d342ad5809481884d5f88
-          cleanup {drop unit/definition/id/p47}
+          cleanup {drop unit/definition/id/p49}
       }
       fn entry_efc8b4b533b6c7c9050331a98ad2f5c700a33404f91638a30c977d8f2583ca66() : abi_d0778489cce8a2f36fdb4f796f475d8286aae592625c238a257c7db98f273ab7 env layout_54e87936ddd855ff180315156315fc921450e51b98e0d46cf360ab9ec1d5d689 source "spec_3bc84350fdb5ea443a5bdc1ea3eb9d8eff9afa2f0506c0534811199c08f3821b" {
           unit/expression/0/v0: layout_d6f73c1cdebbfa4611cc66982a17c2177dc898a537cf0ce826a7280eb869398e = make-callable callable_285adab64e7f04ff83dabd9d35ce8e420a42712c617c3e98259374c56359489e {} @ "unit/expression/0/n2"

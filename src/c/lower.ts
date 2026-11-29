@@ -3,7 +3,7 @@ import { Declaration, References, reachableNames, typeDependencies } from '../ba
 import type { ConcreteProgram, ConcreteBlock } from '../concrete-ir.ts';
 import type { SemanticFlow } from '../elaborated.ts';
 import { Storage, type Cell, type Data, type Leaf, type View } from './storage.ts';
-import { decodeLiteral, isEncodedInt, type IRPattern, type SlotRef, positions, type UnwindStep } from '../typed-ir.ts';
+import { decodeLiteral, isEncodedChar, isEncodedInt, type IRPattern, type SlotRef, positions, type UnwindStep } from '../typed-ir.ts';
 import { verifyConcreteProgram } from '../verify-concrete.ts';
 import { BackendDiagnostic } from '../backend/target.ts';
 import { cSyntax, identifier, type Statement, type TranslationUnit } from './syntax.ts';
@@ -12,7 +12,7 @@ import { derefText, isExpr, memberText, same, type Expr } from '../backend/imper
 import { isLocal, isScope, mapScope, visit } from '../backend/imperative/statements.ts';
 import { appendFunction, cBytes, stringRuntime, stringType } from './strings.ts';
 import { intOperators, intRuntime } from './numbers.ts';
-import { cScalar } from './syntax.ts';
+import { cChar, cScalar } from './syntax.ts';
 import { isScalarStorage } from '../scalars.ts';
 import {
     importName,
@@ -333,7 +333,7 @@ export function lowerC(
     const declareType = (name: string, text: string) =>
         declarations.push(new Declaration(name, text, declarationTypes.get(name)));
     /** How a host passes each scalar the C ABI takes by value. */
-    const byValue = { i64: 'int64_t', f64: 'double', bool: '_Bool' } as const;
+    const byValue = { i64: 'int64_t', char: 'uint32_t', f64: 'double', bool: '_Bool' } as const;
     const retained = () => ({
         types: reachableNames(declarationTypes, typeRoots),
         functions: reachableNames(refs.graph(), refs.roots),
@@ -790,7 +790,8 @@ export function lowerC(
         return name;
     };
     /** The layouts C compares with `==` and passes to a host by value. */
-    const isDirect = (kind: string) => kind === 'i64' || kind === 'f64' || kind === 'bool';
+    const isDirect = (kind: string) =>
+        kind === 'i64' || kind === 'f64' || kind === 'bool' || kind === 'char';
     /** Structural equality of two values of one layout, as a C boolean. */
     const equalValues = (left: Expr, right: Expr, id: string): Expr => {
         const l = layout(id);
@@ -915,7 +916,6 @@ export function lowerC(
             cons = tagOf(result, 'cons'),
             cell = variant(result, cons);
         if (!cell.boxed) return unsupported('List cells must be boxed');
-        const text = (layout(cell.layout).fields[0] as { layout: string }).layout;
         return unionHelper(
             'char_list',
             result,
@@ -924,27 +924,31 @@ export function lowerC(
                 body.pop();
                 body.push(
                     cc`${type(result)} out = (${type(result)}){.tag=${tagValue(result, nil)}, .as.v${nil}=${zero(variant(result, nil).layout)}};`,
-                    'size_t end = value ? value->length : 0;',
+                    // Decoded forward, then consed from the end.
+                    'size_t length = value ? value->length : 0;',
+                    'uint32_t *points = malloc(length ? length * sizeof *points : 1);',
+                    { head: 'if (!points)', body: ['abort();'] },
+                    'size_t count = 0;',
                     {
-                        head: 'while (end > 0)',
+                        head: 'for (size_t i = 0; i < length;)',
                         body: [
-                            'size_t start = end - 1;',
-                            {
-                                // Step back over UTF-8 continuation bytes to the code point's lead byte.
-                                head: 'while (start > 0 && (value->bytes[start] & 0xC0) == 0x80)',
-                                body: ['start--;'],
-                            },
-                            cc`${type(cell.layout)} *cell = ${use('allocate_context')}(sizeof *cell);`,
-                            cc`*cell = (${type(cell.layout)}){(${type(text)})${use('string_new')}((const char *)value->bytes + start, end - start), out};`,
-                            cc`out = (${type(result)}){.tag=${tagValue(result, cons)}, .as.v${cons}=cell};`,
-                            'end = start;',
+                            cc`i += ${use('utf8_decode')}(value->bytes + i, length - i, &points[count++]);`,
                         ],
                     },
+                    {
+                        head: 'while (count > 0)',
+                        body: [
+                            cc`${type(cell.layout)} *cell = ${use('allocate_context')}(sizeof *cell);`,
+                            cc`*cell = (${type(cell.layout)}){points[--count], out};`,
+                            cc`out = (${type(result)}){.tag=${tagValue(result, cons)}, .as.v${cons}=cell};`,
+                        ],
+                    },
+                    'free(points);',
                     cc`${use('string_drop')}(value);`,
                     'return out;',
                 );
             },
-            type(text),
+            type(program.layouts.find((l) => l.kind === 'string')!.id),
         );
     };
     /** Natives that take and return plain data, by registered name. Lens natives are separate. */
@@ -994,6 +998,8 @@ export function lowerC(
         // Times -1, which also swaps the two zeros.
         if (op === '~-') return binary('*', constant(-1), args[0]!);
         if (op === 'toFloat') return cc`(double)(${args[0]})`;
+        if (op === 'charCode') return cc`(int64_t)(${args[0]})`;
+        if (op === 'charFromCode') return cc`${use('char_of_int')}(${args[0]})`;
         if (op === 'round' || op === 'floor' || op === 'ceil' || op === 'trunc')
             return cc`${use(`float_${op}`)}(${args[0]})`;
         if (op === 'not') return cc`(!${args[0]})`;
@@ -2211,6 +2217,8 @@ export function lowerC(
                       ? String(v)
                       : isEncodedInt(v)
                         ? cScalar(BigInt(v.int))
+                        : isEncodedChar(v)
+                          ? cChar(v.char)
                         : typeof v === 'number'
                         ? // Integral literals beyond the safe range exceed every C integer type.
                           Number.isSafeInteger(v) || /[.e]/.test(String(v))
@@ -2658,10 +2666,13 @@ export function lowerC(
                         }
                         case 'constant':
                             expr = literal(i.value, id);
-                            if (i.value !== null)
+                            // The shared passes fold numbers and Bools; a Char is only text.
+                            if (i.value !== null && !isEncodedChar(i.value))
                                 expr = locals.scalar(
                                     String(expr),
-                                    typeof i.value === 'boolean' ? i.value : decodeLiteral(i.value),
+                                    typeof i.value === 'boolean'
+                                        ? i.value
+                                        : (decodeLiteral(i.value) as number | bigint),
                                 );
                             pure = true;
                             break;
@@ -3473,6 +3484,7 @@ export function lowerC(
                                             !(kind === 'i64' && (op === '/' || op === '%'))) ||
                                         op === '~-' ||
                                         op === 'toFloat' ||
+                                        op === 'charCode' ||
                                         op === 'not';
                                     effect = !pure && op !== 'heapsize' && op !== '[::]';
                                     expr =
@@ -3725,6 +3737,7 @@ export function lowerC(
     const print = (expr: Expr, id: string, body: Statement[]) => {
         const l = layout(id);
         if (l.kind === 'i64') body.push(`${use('print_int')}(${expr});`);
+        else if (l.kind === 'char') body.push(`${use('print_char')}(${expr});`);
         else if (l.kind === 'f64') body.push(`${use('print_number')}(${expr});`);
         else if (l.kind === 'bool') body.push(`fputs(${expr} ? "true" : "false", stdout);`);
         else if (l.kind === 'unit') body.push('fputs("null", stdout);');

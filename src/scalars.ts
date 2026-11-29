@@ -5,6 +5,7 @@
 export const scalarTypes = {
     Int: { storage: 'i64', kind: 'signed', bits: 64, numeric: true, ordered: true },
     Float: { storage: 'f64', kind: 'float', bits: 64, numeric: true, ordered: true },
+    Char: { storage: 'char', kind: 'char', bits: 32, numeric: false, ordered: true },
     Bool: { storage: 'bool', kind: 'bool', bits: 1, numeric: false, ordered: false },
     String: { storage: 'string', kind: 'string', bits: undefined, numeric: false, ordered: false },
 } as const;

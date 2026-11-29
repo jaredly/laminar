@@ -42,12 +42,12 @@ it('encodes literal bytes exactly', () => {
 
 it('builds interpolation in source order and consumes string parts', () => {
     const c = emitC(compile('{let s = "x"\n "a${1}b${true}c${s}"}'));
-    const order = ['builder_bytes', 'builder_number', 'builder_bool', 'builder_string'].map(
+    const order = ['builder_bytes', 'builder_int', 'builder_bool', 'builder_string'].map(
         (call) => c.indexOf(`${call}(&`),
     );
     expect(order.every((n, i) => n > 0 && (!i || n > order[i - 1]!))).toBe(true);
     expect(emitGo(compile('{let s = "x"\n "a${1}b${true}c${s}"}', goTarget('test')))).toMatch(
-        /"a" \+ formatNumber\(1\.0\) \+ "b" \+ strconv\.FormatBool\(true\) \+ "c" \+ s(?:_\d+)?/,
+        /"a" \+ strconv\.FormatInt\(int64\(1\), 10\) \+ "b" \+ strconv\.FormatBool\(true\) \+ "c" \+ s(?:_\d+)?/,
     );
 });
 

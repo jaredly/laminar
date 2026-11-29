@@ -78,7 +78,8 @@ export function lowerZig(program: ConcreteProgram): ZigFile {
         if (known) return known;
         const l = layout(id);
         let result: string;
-        if (l.kind === 'i64') result = 'i64';
+        if (l.kind === 'char') result = unsupported('Char is not compiled to Zig yet');
+        else if (l.kind === 'i64') result = 'i64';
         else if (l.kind === 'f64') result = 'f64';
         else if (l.kind === 'bool') result = 'bool';
         else if (l.kind === 'unit') result = sourceIdentifier('Unit', globals);

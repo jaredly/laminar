@@ -796,6 +796,8 @@ export const collapseIffe = (expr: Expr): Expr => {
 
 export const patToPatd = (ctx: Ctx, pat: Pat, ref: boolean): Patd => {
     switch (pat.type) {
+        case 'char':
+            throw new Error('This lowering predates Char');
         case 'id': {
             const id = ctx.counter.current++;
             ctx.scope[pat.text] = { type: ref ? 'ref' : 'stack', id };

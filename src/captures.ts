@@ -25,6 +25,7 @@ export function captureUses(body: Term, bound: Set<string>) {
                 use(n.text, scope, false);
                 return;
             case 'number':
+            case 'char':
             case 'bool':
                 return;
             case 'string':

@@ -18,14 +18,24 @@ export type ValueId = string;
 export type EncodedNumber = number | { number: 'NaN' | 'Infinity' | '-Infinity' | '-0' };
 /** An `Int`, as digits: it can be outside what a JSON number holds exactly. */
 export type EncodedInt = { int: string };
-/** A `Float` or `Int` literal or pattern. */
-export type EncodedLiteral = EncodedNumber | EncodedInt;
+/** A `Char`, which is not a `String` one character long. */
+export type EncodedChar = { char: string };
+/** A `Float`, `Int` or `Char` literal or pattern. */
+export type EncodedLiteral = EncodedNumber | EncodedInt | EncodedChar;
+export const isEncodedChar = (value: unknown): value is EncodedChar =>
+    !!value && typeof value === 'object' && 'char' in value;
+/** A `Char` as the reference evaluator holds one: a Unicode scalar value. */
+export type CharValue = { kind: 'char'; code: number };
 export const encodeInt = (value: bigint): EncodedInt => ({ int: String(value) });
 export const isEncodedInt = (value: unknown): value is EncodedInt =>
     !!value && typeof value === 'object' && 'int' in value;
 /** An `Int` is a `bigint` and a `Float` a `number`. */
-export const decodeLiteral = (value: EncodedLiteral): number | bigint =>
-    isEncodedInt(value) ? BigInt(value.int) : decodeNumber(value);
+export const decodeLiteral = (value: EncodedLiteral): number | bigint | CharValue =>
+    isEncodedChar(value)
+        ? { kind: 'char', code: value.char.codePointAt(0)! }
+        : isEncodedInt(value)
+          ? BigInt(value.int)
+          : decodeNumber(value);
 export function encodeNumber(value: number): EncodedNumber {
     return Number.isNaN(value)
         ? { number: 'NaN' }

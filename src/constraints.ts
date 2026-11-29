@@ -165,10 +165,10 @@ export function linearUnions(
 
 export const predicateErrors: Record<Predicate, [string, string]> = {
     Numeric: ['not-numeric', 'Arithmetic needs an Int or a Float'],
-    Ordered: ['not-ordered', '`<`, `>`, `<=` and `>=` need an Int or a Float'],
+    Ordered: ['not-ordered', '`<`, `>`, `<=` and `>=` need an Int, a Float or a Char'],
     Display: [
         'not-displayable',
-        'Interpolation requires Display (String, Int, Float, Bool, or a tuple of displayable values)',
+        'Interpolation requires Display (String, Char, Int, Float, Bool, or a tuple of displayable values)',
     ],
     Comparable: [
         'not-comparable',

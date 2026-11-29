@@ -140,3 +140,99 @@ describe('Int execution', () => {
             180000,
         );
 });
+
+// Literals of every width and each escape, in constants, patterns, comparisons, conversions,
+// interpolation, `charList` and printed results.
+const characters = `fn name(c) {
+    match c {
+        'a' -> "a"
+        '\\n' -> "newline"
+        '\\'' -> "quote"
+        '(' -> "open"
+        'é' -> "e acute"
+        '😀' -> "grin"
+        _ -> "other"
+    }
+}
+fn less(a, b) { a < b }
+fn same(a, b) { a == b }
+fn code(c) { charCode(c) }
+fn from(n) { charFromCode(n) }
+fn spell(l) {
+    match l {
+        [] -> ""
+        [c, ...rest] -> "\${c}.\${spell(rest)}"
+    }
+}
+{
+    let names = "\${name('a')},\${name('\\n')},\${name('\\'')},\${name('(')},\${name('é')},\${name('😀')},\${name(')')}"
+    let compared = "\${less('a', 'b')} \${less('é', 'z')} \${less('\\uE000', '😀')} \${same('x', 'x')} \${'a' < 'b'}"
+    let codes = "\${code('a')} \${code('é')} \${code('€')} \${code('😀')} \${charCode('z') + 1}"
+    let spelled = spell(charList("aé€😀 \\"\\\\"))
+    (names, compared, codes, spelled, from(233), from(128512), '"', '\\\\', '\\t', 'u')
+}`.replace("'\\uE000'", "'\uE000'");
+const charactersOutput = JSON.stringify([
+    'a,newline,quote,open,e acute,grin,other',
+    'true false true true true',
+    '97 233 8364 128512 123',
+    'a.é.€.😀. .".\\.',
+    'é',
+    '😀',
+    '"',
+    '\\',
+    '\t',
+    'u',
+]);
+
+const badCodes = ['-1', '55296', '57343', '1114112'].map(
+    (code) => `fn from(n) { charFromCode(n) }\n{from(${code})}`,
+);
+
+describe('Char execution', () => {
+    it('runs in the reference evaluator', () => {
+        expect(printed(executeTypedProgram(checkSource(characters)))).toBe(charactersOutput);
+        for (const source of badCodes)
+            expect(() => executeTypedProgram(checkSource(source))).toThrow('No Char');
+    });
+    for (const name of ['native', 'go'] as const) {
+        (process.env.LAMINAR_EXEC ? it : it.skip)(
+            `runs on ${name}`,
+            () => {
+                const run = execute(characters, name);
+                expect(run.stderr).toBe('');
+                expect(JSON.parse(run.stdout)).toEqual(JSON.parse(charactersOutput));
+            },
+            60000,
+        );
+        (process.env.LAMINAR_EXEC ? it : it.skip)(
+            `traps for a code with no Char on ${name}`,
+            () => {
+                for (const source of badCodes)
+                    expect([source, execute(source, name).status === 0]).toEqual([source, false]);
+            },
+            120000,
+        );
+    }
+});
+
+describe('Char types', () => {
+    const code = (source: string) => {
+        try {
+            checkSource(source);
+        } catch (e) {
+            return (e as { code: string }).code;
+        }
+        return 'ok';
+    };
+    it('is neither a String nor a number', () => {
+        expect(code("{'a' == \"a\"}")).toBe('type-mismatch');
+        expect(code("{'a' == 97}")).toBe('type-mismatch');
+        expect(code("fn add(a, b) { a + b }\n{add('a', 'b')}")).toBe('not-numeric');
+    });
+    it('holds exactly one character', () => {
+        for (const literal of ["''", "'ab'", "'a"]) expect(code(`{${literal}}`)).toBe('lex');
+    });
+    it("leaves `'` usable after the start of a name", () => {
+        expect(code("{let x' = 1\n x'}")).toBe('ok');
+    });
+});

@@ -62,6 +62,7 @@ function econs(items:Linear[], loc:number) {
 Pat {
     "_" -> ({type: "drop", loc: node.loc})
     bool:re"true|false" -> ({type: "bool", loc: node.loc, value: bool.text === 'true'})
+    re"^'" -> ({type: "char", value: decodeChar((node as Id).text), loc: node.loc})
     ["" one:re"^[0-9]+$" "." two:re"^[0-9]+$"] -> ({type: "number", value: +(one.text + '.' + two.text), loc: node.loc})
     re"^[0-9]+$" -> ({type: "number", value: +(node as Id).text, int: (node as Id).text, loc: node.loc})
     name:re"^[A-Z]" -> ({type: "constructor", name: name.text, args: [], loc: node.loc})
@@ -256,12 +257,13 @@ function handleLensOps(target: Lens, ops: LensOp[], loc: number): Lens {
     return target
 }
 
-import {partition, ifExpr, infixOf, negate} from "./laminar-helpers.ts"
+import {partition, ifExpr, infixOf, negate, decodeChar} from "./laminar-helpers.ts"
 
 Linear {
     ["" one:re"^[0-9]+$" "." two:re"^[0-9]+$"] -> ({type: "number", value: +(one.text + '.' + two.text), loc: node.loc})
     re"^[0-9]+$" -> ({type: "number", value: +(node as Id).text, int: (node as Id).text, loc: node.loc})
     re"true|false" -> ({type: "bool", value: (node as Id).text === "true", loc: node.loc})
+    re"^'" -> ({type: "char", value: decodeChar((node as Id).text), loc: node.loc})
     text:re"^[A-Z]" -> ({type: "constructor", name: text.text, args: [], loc: text.loc})
     text:id -> ({type: "id", text: text.text, loc: node.loc})
 

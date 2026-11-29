@@ -115,6 +115,7 @@ export function desugarPlain(source: Linear): PlainResult {
                 return scope.get(n.text) === 'plain' ? copyOf(n, n.loc) : n;
             case 'op':
             case 'number':
+            case 'char':
             case 'bool':
                 return n;
             case 'string':

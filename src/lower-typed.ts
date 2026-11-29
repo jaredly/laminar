@@ -241,6 +241,8 @@ export function lowerTypedUnit(e: Elaboration): IRUnit {
                 return { kind: 'literal', type: t, value: numberValue(p, t) };
             case 'bool':
                 return { kind: 'literal', type: t, value: p.value };
+            case 'char':
+                return { kind: 'literal', type: t, value: { char: p.value } };
             case 'string':
                 return { kind: 'literal', type: t, value: p.text };
             case 'tuple':
@@ -343,6 +345,8 @@ export function lowerTypedUnit(e: Elaboration): IRUnit {
                 return emit(b, n, { op: 'constant', value: numberValue(n, plainType(n)) });
             case 'bool':
                 return emit(b, n, { op: 'constant', value: n.value });
+            case 'char':
+                return emit(b, n, { op: 'constant', value: { char: n.value } });
             case 'id':
             case 'op': {
                 const bound = binding(n);

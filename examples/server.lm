@@ -21,7 +21,7 @@
 fn afterMethod(chars) {
     match chars {
         [] -> []
-        [" ", ...rest] -> rest
+        [' ', ...rest] -> rest
         [_, ...rest] -> afterMethod(rest)
     }
 }
@@ -29,9 +29,9 @@ fn afterMethod(chars) {
 fn untilSpace(chars) {
     match chars {
         [] -> ""
-        [" ", ..._] -> ""
-        ["\r", ..._] -> ""
-        ["\n", ..._] -> ""
+        [' ', ..._] -> ""
+        ['\r', ..._] -> ""
+        ['\n', ..._] -> ""
         [c, ...rest] -> "${c}${untilSpace(rest)}"
     }
 }

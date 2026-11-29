@@ -73,6 +73,81 @@ export const intRuntime: readonly RuntimeFunction[] = [
     converting('float_ceil', 'ceil(value)'),
     converting('float_trunc', 'trunc(value)'),
     {
+        name: 'char_of_int',
+        uses: [],
+        signature: 'uint32_t char_of_int(int64_t code)',
+        body: [
+            {
+                head: 'if (code < 0 || code > 0x10FFFF || (code >= 0xD800 && code <= 0xDFFF))',
+                body: ['fflush(stdout);', 'abort();'],
+            },
+            'return (uint32_t)code;',
+        ],
+    },
+    {
+        // Writes the bytes of one scalar value and says how many there are.
+        name: 'utf8_encode',
+        uses: [],
+        signature: 'size_t utf8_encode(uint32_t c, char *out)',
+        body: [
+            { head: 'if (c < 0x80)', body: ['out[0] = (char)c;', 'return 1;'] },
+            'size_t n = c < 0x800 ? 2 : c < 0x10000 ? 3 : 4;',
+            {
+                head: 'for (size_t i = n - 1; i > 0; i--)',
+                body: ['out[i] = (char)(0x80 | (c & 0x3F));', 'c >>= 6;'],
+            },
+            'out[0] = (char)((0xF00u >> n) | c);',
+            'return n;',
+        ],
+    },
+    {
+        // Reads one scalar value and says how many bytes it took. A byte that begins no
+        // well-formed sequence is U+FFFD on its own, as Go reads it: input may be any bytes.
+        name: 'utf8_decode',
+        uses: [],
+        signature: 'size_t utf8_decode(const unsigned char *in, size_t length, uint32_t *out)',
+        body: [
+            'unsigned char lead = in[0];',
+            { head: 'if (lead < 0x80)', body: ['*out = lead;', 'return 1;'] },
+            'size_t n = lead >= 0xF0 && lead <= 0xF4 ? 4 : lead >= 0xE0 && lead <= 0xEF ? 3 : lead >= 0xC2 && lead <= 0xDF ? 2 : 0;',
+            '*out = 0xFFFD;',
+            { head: 'if (n == 0 || n > length)', body: ['return 1;'] },
+            'uint32_t c = lead & (0x7Fu >> n);',
+            {
+                head: 'for (size_t i = 1; i < n; i++)',
+                body: [
+                    { head: 'if ((in[i] & 0xC0) != 0x80)', body: ['return 1;'] },
+                    'c = (c << 6) | (in[i] & 0x3F);',
+                ],
+            },
+            {
+                head: 'if ((n == 3 && c < 0x800) || (n == 4 && (c < 0x10000 || c > 0x10FFFF)) || (c >= 0xD800 && c <= 0xDFFF))',
+                body: ['return 1;'],
+            },
+            '*out = c;',
+            'return n;',
+        ],
+    },
+    {
+        // Test protocol: a JSON string.
+        name: 'print_char',
+        uses: ['utf8_encode'],
+        signature: 'void print_char(uint32_t c)',
+        body: [
+            "putchar('\"');",
+            {
+                head: 'if (c == \'"\' || c == \'\\\\\')',
+                body: ["putchar('\\\\');", 'putchar((int)c);'],
+            },
+            { head: 'else if (c < 32)', body: ['printf("\\\\u%04x", (unsigned)c);'] },
+            {
+                head: 'else',
+                body: ['char bytes[4];', 'fwrite(bytes, 1, utf8_encode(c, bytes), stdout);'],
+            },
+            "putchar('\"');",
+        ],
+    },
+    {
         name: 'print_int',
         uses: [],
         signature: 'void print_int(int64_t value)',

@@ -101,6 +101,8 @@ export function goPart(kind: string, expression: string): string {
             return expression;
         case 'i64':
             return `strconv.FormatInt(${expression}, 10)`;
+        case 'char':
+            return `string(${expression})`;
         case 'f64':
             return `formatNumber(${expression})`;
         case 'bool':
@@ -108,7 +110,7 @@ export function goPart(kind: string, expression: string): string {
         default:
             throw new BackendDiagnostic(
                 'unsupported-go',
-                'String interpolation supports String, Int, Float and Bool parts',
+                'String interpolation supports String, Char, Int, Float and Bool parts',
             );
     }
 }

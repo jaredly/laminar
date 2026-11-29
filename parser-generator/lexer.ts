@@ -115,7 +115,8 @@ export const stringify = (node: Node): string => {
     }
 };
 
-const idrx = /[0-9a-zA-Z_']+/y;
+// `'` may continue a name, as in `x'`, but one that starts with it is a `Char` literal.
+const idrx = /[0-9a-zA-Z_][0-9a-zA-Z_']*/y;
 const oprx = /[-+/~=*!@:#$%^&<>?.|]+/y;
 const aftercolon = /[=:]+/y;
 const lineCommentrx = /\s*\/\/[^\n]*\n/y;
@@ -331,6 +332,8 @@ const read_ = (i: number, text: string, config: Config): void | { i: number; nod
     switch (text[i]) {
         case '"':
             return readString(i, text, config);
+        case "'":
+            return readChar(i, text);
         // case '<':
         case '(':
         case '[':
@@ -424,6 +427,37 @@ const readUntilCloser = (
     return { i, node: node.child };
 };
 
+/** What each escape other than the character itself stands for. */
+const escapes: Record<string, string> = {
+    n: '\n',
+    b: '\b',
+    t: '\t',
+    r: '\r',
+    // ESC, for terminal control sequences such as "\e[2J".
+    e: '\x1b',
+};
+
+/** The one character a literal holds: `raw` is the whole literal, quotes included. */
+export const decodeChar = (raw: string): string => {
+    const body = raw.slice(1, -1);
+    return body.startsWith('\\') ? (escapes[body.slice(1)] ?? body.slice(1)) : body;
+};
+
+/** A `Char` literal is an id spelled as written, so that it prints back unchanged. */
+const readChar = (loc: number, text: string): { i: number; node: Node } => {
+    let i = loc + 1;
+    if (text[i] === '\\') i++;
+    else if (text[i] === "'") throw new Error("a character literal cannot be empty: ''");
+    const point = text.codePointAt(i);
+    if (point === undefined) throw new Error('unterminated character literal');
+    if (point >= 0xd800 && point <= 0xdfff)
+        throw new Error('a character literal cannot hold half of a surrogate pair');
+    i += point > 0xffff ? 2 : 1;
+    if (text[i] !== "'")
+        throw new Error('a character literal holds exactly one character; use "…" for more');
+    return { i: i + 1, node: { type: 'id', text: text.slice(loc, i + 1), loc } };
+};
+
 const readString = (i: number, text: string, config: Config): { i: number; node: Node } => {
     const nodes: Node[] = [];
     const loc = i;
@@ -436,26 +470,7 @@ const readString = (i: number, text: string, config: Config): { i: number; node:
             // TODO: support \012 octal
             // and \x12ab
             // and \u1234
-            switch (next) {
-                case 'n':
-                    head += '\n';
-                    break;
-                case 'b':
-                    head += '\b';
-                    break;
-                case 't':
-                    head += '\t';
-                    break;
-                case 'r':
-                    head += '\r';
-                    break;
-                case 'e':
-                    // ESC, for terminal control sequences such as "\e[2J".
-                    head += '\x1b';
-                    break;
-                default:
-                    head += next;
-            }
+            head += escapes[next] ?? next;
             i += 2;
             continue;
         }
