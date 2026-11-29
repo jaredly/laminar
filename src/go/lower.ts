@@ -2803,10 +2803,20 @@ ${joinCode(
                             if (layout(id).kind !== 'unit')
                                 return unsupported('A spawned task must return ()');
                             // The task value is read here, on the spawning task; only the call
-                            // happens on the new one.
-                            const task = fresh();
-                            declare(outputLayouts.get(i.callee)!, value(i.callee), body, task);
-                            values.set(i.callee, task);
+                            // happens on the new one. A direct call of code with no captures
+                            // reads nothing, and Go allows no unused local.
+                            const task = fresh(),
+                                callee = operands.get(i.callee)!,
+                                at: Statement[] = [];
+                            body.push(at);
+                            let materialized = false;
+                            operands.set(i.callee, () => {
+                                if (!materialized) {
+                                    materialized = true;
+                                    declare(outputLayouts.get(i.callee)!, code(callee), at, task);
+                                }
+                                return task;
+                            });
                         }
                         // These registered natives have no observable effect in Go.
                         // User functions and indirect calls remain effectful, including

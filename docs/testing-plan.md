@@ -253,6 +253,3 @@ laminar test <file> [--target reference|native|go] [--filter <text>] [--mode pur
 - A branch that panics must still consume the linear values its other branches consume. The
   checker does not treat `panic` as never returning.
 
-Seen while testing, and not changed: the Go backend fails to build `spawn(fn () { () })`
-(`declared and not used`), as it does on `main`.
-
