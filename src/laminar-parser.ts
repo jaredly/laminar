@@ -15,7 +15,9 @@ import {
 } from './grammar-lexer.ts';
 import {
     File,
+    TopItem,
     FileItem,
+    RejectedItems,
     TypeDecl,
     TypeConstr,
     Pat,
@@ -67,11 +69,66 @@ export const grammar = new Grammar({
 grammar.add('File', [
     // File:1
     option(
-        list('\n', many('items', 'FileItem')),
-        ({ items, node }: { items: FileItem[]; node: Node }): File => items,
+        list('\n', many('items', 'TopItem')),
+        ({ items, node }: { items: TopItem[]; node: Node }): File => items,
     ),
     // File:2
-    option(b('item', 'FileItem'), ({ item, node }: { item: FileItem; node: Node }): File => [item]),
+    option(b('item', 'TopItem'), ({ item, node }: { item: TopItem; node: Node }): File => [item]),
+]);
+
+grammar.add('TopItem', [
+    // TopItem:1
+    option(
+        list(' ', lit('test'), list('"', b('name', 'id')), b('body', 'Linear')),
+        ({ name, body, node }: { name: Id; body: Linear; node: Node }): TopItem => ({
+            type: 'test',
+            name: name.text,
+            body,
+            loc: node.loc,
+        }),
+    ),
+    // TopItem:2
+    option(
+        list(' ', lit('rejects'), list('"', b('code', 'id')), b('items', 'RejectedItems')),
+        ({ code, items, node }: { code: Id; items: RejectedItems; node: Node }): TopItem => ({
+            type: 'rejects',
+            code: code.text,
+            items,
+            loc: node.loc,
+        }),
+    ),
+    // TopItem:3
+    option(
+        list(
+            ' ',
+            lit('rejects'),
+            list('"', b('code', 'id')),
+            list('"', b('message', 'id')),
+            b('items', 'RejectedItems'),
+        ),
+        ({
+            code,
+            message,
+            items,
+            node,
+        }: {
+            code: Id;
+            message: Id;
+            items: RejectedItems;
+            node: Node;
+        }): TopItem => ({
+            type: 'rejects',
+            code: code.text,
+            message: message.text,
+            items,
+            loc: node.loc,
+        }),
+    ),
+    // TopItem:4
+    option(
+        b('item', 'FileItem'),
+        ({ item, node }: { item: FileItem; node: Node }): TopItem => item,
+    ),
 ]);
 
 grammar.add('FileItem', [
@@ -94,6 +151,19 @@ grammar.add('FileItem', [
     option(
         b('linear', 'Linear'),
         ({ linear, node }: { linear: Linear; node: Node }): FileItem => linear,
+    ),
+]);
+
+grammar.add('RejectedItems', [
+    // RejectedItems:1
+    option(
+        wrapper('{', list('\n', many('items', 'FileItem'))),
+        ({ items, node }: { items: FileItem[]; node: Node }): RejectedItems => items,
+    ),
+    // RejectedItems:2
+    option(
+        wrapper('{', b('one', 'FileItem')),
+        ({ one, node }: { one: FileItem; node: Node }): RejectedItems => [one],
     ),
 ]);
 

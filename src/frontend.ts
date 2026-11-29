@@ -1,7 +1,7 @@
 // The platform-neutral front end: this module and its imports must run in a browser.
 import { readLines } from '../parser-generator/lexer.ts';
 import { grammar } from './laminar-parser.ts';
-import type { Decl, FileItem } from './ast.ts';
+import type { Decl, RejectsItem, TopItem } from './ast.ts';
 import { Checker } from './check.ts';
 import { lowerTypedProgram } from './lower-typed.ts';
 import type { Elaboration } from './elaborated.ts';
@@ -61,8 +61,137 @@ export function resolvePolicy(source: string, requested?: Mode): Policy {
     return policyFor(declared ?? requested ?? 'pure');
 }
 
-/** Parse and type check a source file, producing verified typed IR. */
+/** A test that checked, with the program that runs it alone. */
+export type CheckedTest = {
+    name: string;
+    location: SourceLocation;
+    /** The definitions above the test, then its body as the entry. */
+    program: TypedProgram;
+};
+
+/** Why a test or a `rejects` block failed. */
+export type TestFailure = {
+    code: string;
+    message: string;
+    /** Where it failed, when that is known. */
+    location?: SourceLocation;
+};
+/** A `rejects` block, which is settled by checking it. */
+export type CheckedRejection = {
+    name: string;
+    location: SourceLocation;
+    failure?: TestFailure;
+};
+
+/**
+ * Parse and type check a source file, producing verified typed IR. Tests are left out, and so
+ * are `rejects` blocks, which are parsed but not checked.
+ */
 export function checkSource(source: string, options: { mode?: Mode } = {}): TypedProgram {
+    const { elaborations, imports } = analyze(source, options);
+    try {
+        return lowerTypedProgram(elaborations, imports);
+    } catch (error) {
+        throw backendError(error, source);
+    }
+}
+
+/**
+ * Check a source file, build one program for each of its tests, and settle each of its
+ * `rejects` blocks. The results are in the order of the file.
+ */
+export function checkTests(
+    source: string,
+    options: { mode?: Mode } = {},
+): (CheckedTest | CheckedRejection)[] {
+    const { tests } = analyze(source, options);
+    return tests.map((test) => {
+        if ('rejects' in test) return settleRejection(source, test.rejects, test.checker);
+        const { name, location, elaborations, imports } = test;
+        try {
+            return { name, location, program: lowerTypedProgram(elaborations, imports) };
+        } catch (error) {
+            throw backendError(error, source);
+        }
+    });
+}
+
+/** Check a block's items on the copy of the checker made where the block is. */
+function settleRejection(source: string, block: RejectsItem, checker: Checker): CheckedRejection {
+    const location = locate(source, block.loc),
+        name = `rejects ${block.code} (line ${location.line})`;
+    const fail = (code: string, message: string, at = location): CheckedRejection => ({
+        name,
+        location,
+        failure: { code, message, location: at },
+    });
+    // A signature is one item with the function after it.
+    let last = block.items.length - 1;
+    while (last > 0 && block.items[last - 1]!.type === 'decl') last--;
+    let declaration: Decl | undefined;
+    for (const [index, item] of block.items.entries()) {
+        try {
+            if (
+                declaration &&
+                (item.type === 'decl' || item.type === 'type-alias' || item.type === 'union')
+            )
+                throw orphaned(declaration);
+            if (item.type === 'decl') {
+                declaration = item;
+                if (index === block.items.length - 1) throw orphaned(declaration);
+                continue;
+            }
+            checkItem(checker, item, declaration);
+            declaration = undefined;
+        } catch (error) {
+            // Anything else is a fault in the compiler, which no block expects.
+            if (!(error instanceof TypeDiagnostic))
+                return fail('internal', (error as Error).message);
+            const at = locate(source, error.loc),
+                found = `${error.code}: ${error.message}`;
+            if (index < last)
+                return fail(
+                    'early-rejection',
+                    `Only the last item may be refused, but an earlier one was\n${found}`,
+                    at,
+                );
+            if (error.code !== block.code)
+                return fail(
+                    'wrong-code',
+                    `Expected ${block.code}, but the checker said\n${found}`,
+                    at,
+                );
+            if (block.message !== undefined && !error.message.includes(block.message))
+                return fail(
+                    'wrong-message',
+                    `Expected a message with "${block.message}", but the checker said\n${found}`,
+                    at,
+                );
+            return { name, location };
+        }
+    }
+    return fail('accepted', `Every item was accepted; expected the last to be ${block.code}`);
+}
+
+const orphaned = (declaration: Decl) =>
+    new TypeDiagnostic('orphan-declaration', declaration.loc, 'Declaration has no implementation');
+
+/** Check one item of a program, and make what it declares visible to the items after it. */
+function checkItem(
+    checker: Checker,
+    item: Exclude<TopItem, { type: 'decl' | 'test' | 'rejects' }>,
+    declaration: Decl | undefined,
+): Elaboration | undefined {
+    if (item.type === 'type-alias' || item.type === 'union') {
+        checker.addType(item);
+        return undefined;
+    }
+    const checked = checker.check(item, declaration);
+    if (item.type === 'fn' && item.name) checker.publish(checked);
+    return checked.elaboration;
+}
+
+function analyze(source: string, options: { mode?: Mode }) {
     const policy = resolvePolicy(source, options.mode);
     let nodes;
     try {
@@ -71,10 +200,19 @@ export function checkSource(source: string, options: { mode?: Mode } = {}): Type
         throw new CompileError('parse', 'lex', (error as Error).message);
     }
     const checker = new Checker(undefined, undefined, undefined, policy),
-        elaborations: Elaboration[] = [];
+        elaborations: Elaboration[] = [],
+        definitions: Elaboration[] = [];
+    const tests: (
+        | (Omit<CheckedTest, 'program'> & {
+              elaborations: Elaboration[];
+              imports: Checker['imports'];
+          })
+        | { rejects: RejectsItem; checker: Checker }
+    )[] = [];
+    const names = new Set<string>();
     let declaration: Decl | undefined;
     for (const node of nodes) {
-        const parsed = grammar.parse<FileItem>('FileItem', node);
+        const parsed = grammar.parse<TopItem>('TopItem', node);
         if (parsed.type === 'failure')
             throw new CompileError(
                 'parse',
@@ -87,14 +225,39 @@ export function checkSource(source: string, options: { mode?: Mode } = {}): Type
             declaration = item;
             continue;
         }
+        if (item.type === 'rejects') {
+            tests.push({ rejects: item, checker: checker.fork(`unit/rejects/${item.loc}`) });
+            continue;
+        }
         try {
-            if (item.type === 'type-alias' || item.type === 'union') {
-                checker.addType(item);
+            if (item.type === 'test') {
+                if (declaration)
+                    throw new TypeDiagnostic(
+                        'orphan-declaration',
+                        declaration.loc,
+                        'Declaration has no implementation',
+                    );
+                if (names.has(item.name))
+                    throw new TypeDiagnostic(
+                        'duplicate-test',
+                        item.loc,
+                        `There is already a test named "${item.name}"`,
+                    );
+                names.add(item.name);
+                const { checked, imports } = checker.checkTest(item);
+                tests.push({
+                    name: item.name,
+                    location: locate(source, item.loc),
+                    elaborations: [...definitions, checked.elaboration],
+                    imports,
+                });
                 continue;
             }
-            const checked = checker.check(item, declaration);
-            elaborations.push(checked.elaboration);
-            if (item.type === 'fn' && item.name) checker.publish(checked);
+            const elaboration = checkItem(checker, item, declaration);
+            // A type leaves a signature waiting for its function.
+            if (!elaboration) continue;
+            elaborations.push(elaboration);
+            if (item.type === 'fn' && item.name) definitions.push(elaboration);
         } catch (error) {
             if (error instanceof TypeDiagnostic)
                 throw new CompileError(
@@ -112,11 +275,7 @@ export function checkSource(source: string, options: { mode?: Mode } = {}): Type
         }
         declaration = undefined;
     }
-    try {
-        return lowerTypedProgram(elaborations, checker.imports);
-    } catch (error) {
-        throw backendError(error, source);
-    }
+    return { elaborations, tests, imports: checker.imports };
 }
 
 /** Map a backend diagnostic to its source position through the typed IR origin table. */

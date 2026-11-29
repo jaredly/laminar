@@ -3,14 +3,28 @@
 }
 
 File {
-    ["\n" ...items:FileItem] -> items
-    item:FileItem -> [item]
+    ["\n" ...items:TopItem] -> items
+    item:TopItem -> [item]
+}
+
+// Anything written at the top of a file: an item of the program, or a test of it.
+TopItem {
+    [" " "test" ["\"" name:id] body:Linear] -> ({type: "test", name: name.text, body, loc: node.loc})
+    [" " "rejects" ["\"" code:id] items:RejectedItems] -> ({type: "rejects", code: code.text, items, loc: node.loc})
+    [" " "rejects" ["\"" code:id] ["\"" message:id] items:RejectedItems] -> ({type: "rejects", code: code.text, message: message.text, items, loc: node.loc})
+    item:FileItem -> item
 }
 
 FileItem {
     [" " name:id "::" ...ann:*Type] -> ({type: "decl", name, ann, loc: node.loc})
     decl:TypeDecl -> decl
     linear:Linear -> linear
+}
+
+// The items of a `rejects` block, the last of which the checker must refuse.
+RejectedItems {
+    ["{\n" ...items:FileItem] -> items
+    ["{" one:FileItem] -> [one]
 }
 
 TypeDecl {

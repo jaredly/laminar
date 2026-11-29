@@ -3,6 +3,9 @@ import { readFileSync } from 'node:fs';
 import { CompileError, checkSource, compileSource } from '../../src/compiler.ts';
 import { goTarget, wasm32Emscripten } from '../../src/backend/target.ts';
 import { detectTarget } from '../../src/backend/host.ts';
+import { buildAndRunGo } from '../../src/go/build.ts';
+
+const execute = process.env.LAMINAR_EXEC ? it : it.skip;
 
 const dual = (source: string) => `// laminar: dual\n${source}`;
 const emit = (source: string) =>
@@ -23,6 +26,33 @@ it('runs a spawned task on a goroutine, reading the task on the spawning side', 
     expect(code).toMatch(/go func\(\) \{ closure\(v\d+\.environment\) \}\(\)/);
     expect(code).toContain('hostSleep(10.0)');
 });
+
+it('keeps no copy of a task whose call reads nothing', () => {
+    const code = emit('spawn(fn () { () })');
+    expect(code).toContain('go func() { closure() }()');
+    expect(code).not.toMatch(/var v\d+ Callable/);
+});
+
+// Go refuses an unused local, which only building shows.
+execute.each([
+    ['an empty task', 'spawn(fn () { () })', ''],
+    ['a task with no captures', '{spawn(fn () { print("ran") })\n sleep(20)}', 'ran\n'],
+    ['a named function', 'fn idle() { () }\n{ spawn(idle) }', ''],
+    ['two tasks', '{spawn(fn () { () })\n spawn(fn () { () })}', ''],
+    ['a task that spawns one', '{spawn(fn () { spawn(fn () { () }) })\n sleep(20)}', ''],
+    ['a task that captures', '{let k = 7\n spawn(fn () {print("${k}")})\n sleep(20)}', '7\n'],
+    [
+        'a task passed in',
+        'fn start(mut task) { spawn(task) }\n{ start(fn () { print("in") })\n sleep(20) }',
+        'in\n',
+    ],
+])(
+    'builds and runs %s',
+    async (_, source, output) => {
+        await buildAndRunGo(emit(source), { output, expected: [null] });
+    },
+    60_000,
+);
 
 it('lets tasks share plain values but never borrow', () => {
     // two tasks reading one immutable table

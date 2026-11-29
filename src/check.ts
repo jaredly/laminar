@@ -1,6 +1,6 @@
 import type { Bound } from './constraints.ts';
 import { freezeTree } from './elaborated.ts';
-import type { Decl, File, Linear, TypeDecl } from './ast.ts';
+import type { Decl, File, Linear, TestItem, TypeDecl } from './ast.ts';
 import { linearToExpr, type Scope } from './decompose.ts';
 import type { Expr } from './expr.ts';
 import {
@@ -240,6 +240,32 @@ export class Checker {
         for (const [name, scheme] of constructors) this.constructors.set(name, scheme);
     }
 
+    /** A copy that sees every definition so far. Nothing checked by it is published here. */
+    fork(unitId: string): Checker {
+        const copy = new Checker(this.environment, this.constructors, unitId, this.policy);
+        copy.types = structuredClone(this.types);
+        copy.structural = new Set(this.structural);
+        copy.definitionIds = new Map(this.definitionIds);
+        return copy;
+    }
+
+    /**
+     * Check a test body as a top-level expression of type `()`. It is checked on a copy, so
+     * that a program is the same with and without its tests.
+     */
+    checkTest(test: TestItem): { checked: CheckedExpression; imports: IRScheme[] } {
+        const checker = this.fork(`${this.unitId}/test/${test.loc}`),
+            unit: Linear = { type: 'tuple', items: [], loc: test.loc };
+        const checked = checker.check({
+            type: 'let',
+            pat: { type: 'tuple', items: [], loc: test.loc },
+            value: test.body,
+            body: unit,
+            loc: test.loc,
+        });
+        return { checked, imports: checker.imports };
+    }
+
     check(ast: Linear, declaration?: Decl): CheckedExpression {
         if (ast.type === 'fn' && ast.name && this.environment.has(ast.name))
             throw new TypeDiagnostic(
@@ -428,6 +454,18 @@ function checkItems(
                     'Declaration has no implementation',
                 );
             checker.addType(item);
+            continue;
+        }
+        // Only a test run says whether what a `rejects` block holds is refused.
+        if (item.type === 'rejects') continue;
+        if (item.type === 'test') {
+            if (declaration)
+                throw new TypeDiagnostic(
+                    'orphan-declaration',
+                    declaration.loc,
+                    'Declaration has no implementation',
+                );
+            checker.checkTest(item);
             continue;
         }
         const checked = checker.check(item, declaration);

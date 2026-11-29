@@ -65,8 +65,25 @@ export type TypeDecl =
     | { type: 'union'; name: Id; args?: Id[]; items: TypeConstr[]; loc: Loc; linear?: boolean };
 export type TypeConstr = { name: Id; loc: Loc; args?: Type[] };
 
-export type File = FileItem[];
+export type File = TopItem[];
+/** An item of a program. */
 export type FileItem = Linear | Decl | TypeDecl;
+/** Anything written at the top of a file. */
+export type TopItem = FileItem | TestItem | RejectsItem;
+/** `test "name" { body }`, which only a test run executes. */
+export type TestItem = { type: 'test'; name: string; body: Linear; loc: Loc };
+/**
+ * `rejects "code" { items }`: all but the last of the items must check, and the last must be
+ * refused with that code, and with `message` somewhere in what it says.
+ */
+export type RejectedItems = FileItem[];
+export type RejectsItem = {
+    type: 'rejects';
+    code: string;
+    message?: string;
+    items: RejectedItems;
+    loc: Loc;
+};
 export type Decl = { type: 'decl'; name: Id; ann: Type; loc: number };
 
 export type Lens =
@@ -224,9 +241,7 @@ export const names = (pat: Pat): string[] => {
         case 'constructor':
             return pat.args.flatMap(names);
         case 'record':
-            return pat.fields
-                .flatMap((f) => names(f.pat))
-                .concat(pat.rest ? names(pat.rest) : []);
+            return pat.fields.flatMap((f) => names(f.pat)).concat(pat.rest ? names(pat.rest) : []);
         case 'lens':
         case 'others':
             return names(pat.inner);
@@ -444,4 +459,3 @@ export type IfPart =
     | { kind: 'op'; op: Op }
     /** `braced` is written as a `{...}`, which an `if` without `then` takes as a block. */
     | { kind: 'value'; value: Linear; braced?: boolean };
-

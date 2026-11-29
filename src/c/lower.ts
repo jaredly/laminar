@@ -11,7 +11,13 @@ import { Locals } from '../backend/imperative/locals.ts';
 import { derefText, isExpr, memberText, same, type Expr } from '../backend/imperative/code.ts';
 import { isLocal, isScope, mapScope, visit } from '../backend/imperative/statements.ts';
 import { appendFunction, cBytes, stringRuntime, stringType } from './strings.ts';
-import { importName, infixImports, requireImport, usesHost } from '../runtime-imports.ts';
+import {
+    importName,
+    infixImports,
+    requireImport,
+    trapLine,
+    usesHost,
+} from '../runtime-imports.ts';
 import { functionNames } from '../backend/names.ts';
 import { localNames, takesName } from '../backend/local-names.ts';
 import { layoutNames, unionTagNames } from '../backend/type-names.ts';
@@ -460,6 +466,8 @@ export function lowerC(
             | 'share'
             | 'print'
             | 'char_list'
+            | 'panic'
+            | 'assert'
             | 'round'
             | 'host_print'
             | 'host_write'
@@ -959,6 +967,65 @@ export function lowerC(
                 ? activeLocals.binary(op, args[0]!, args[1]!)
                 : cc`(${args[0]} ${op} ${args[1]})`;
         if (op === 'not') return cc`(!${args[0]})`;
+        // Output so far must survive the abort, which flushes nothing.
+        if (op === 'panic')
+            return cc`${unionHelper(
+                'panic',
+                result,
+                type(result),
+                (body) =>
+                    body.push(
+                        'fflush(stdout);',
+                        cText`fputs("${trapLine('panic')}", stderr);`,
+                        { head: 'if (value)', body: ['fwrite(value->bytes, 1, value->length, stderr);'] },
+                        "fputc('\\n', stderr);",
+                        'abort();',
+                        cc`return ${zero(result)};`,
+                    ),
+                type(parameters[0]!),
+            )}(${args[0]})`;
+        if (op === 'assert')
+            return cc`${unionHelper(
+                'assert',
+                result,
+                type(result),
+                (body) =>
+                    body.push(
+                        {
+                            head: 'if (!value)',
+                            body: [
+                                'fflush(stdout);',
+                                cText`fputs("${trapLine('assert')}The condition is false\\n", stderr);`,
+                                'abort();',
+                            ],
+                        },
+                        cc`return ${zero(result)};`,
+                    ),
+                type(parameters[0]!),
+            )}(${args[0]})`;
+        if (op === 'assertEqual') {
+            const id = parameters[0]!;
+            // Like `==`, this consumes both operands.
+            return cc`${vectorHelper(
+                'assert_equal',
+                id,
+                type(result),
+                cText`${type(id)} left, ${type(id)} right`,
+                (body) => {
+                    body.push('(void)left;', '(void)right;', {
+                        head: cc`if (!${equalValues('left', 'right', id)})`,
+                        body: [
+                            'fflush(stdout);',
+                            cText`fputs("${trapLine('assert-equal')}assertEqual failed\\n", stderr);`,
+                            'abort();',
+                        ],
+                    });
+                    drop({ expression: 'left', layout: id }, body);
+                    drop({ expression: 'right', layout: id }, body);
+                    body.push(cc`return ${zero(result)};`);
+                },
+            )}(${args[0]}, ${args[1]})`;
+        }
         if (op === '%') return cc`fmod(${args[0]}, ${args[1]})`;
         if (op === 'charList') return cc`${charList(result)}(${args[0]})`;
         if (op === 'heapsize') return '0.0';
