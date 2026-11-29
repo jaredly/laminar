@@ -11,7 +11,7 @@ import {
     type TypeEnvironment,
 } from './infer.ts';
 import { builtinTypes, constructorTypes } from './builtins.ts';
-import { TypeDiagnostic, type Scheme } from './types.ts';
+import { TypeDiagnostic, NOWHERE, type Scheme } from './types.ts';
 import { desugarRecords } from './desugar-records.ts';
 import { verifyElaboration } from '../backend/verify-elaboration.ts';
 import type { Elaboration, SemanticType, Step } from './elaborated.ts';
@@ -96,7 +96,7 @@ export class Checker {
 
     /** Variables whose values can be discarded along an exit path. */
     private dropRequirements(elaboration: Elaboration): Set<string> {
-        const loc = (node: string) => elaboration.nodes.find((n) => n.id === node)?.loc ?? 0;
+        const loc = (node: string) => elaboration.nodes.find((n) => n.id === node)?.loc ?? NOWHERE;
         const lost = new Set<string>();
         for (const scope of elaboration.scopes) {
             const owned = new Set(
@@ -125,7 +125,7 @@ export class Checker {
             if (isLinear(node.type.value, this.declaredLinear))
                 throw new TypeDiagnostic(
                     'linear-unconsumed',
-                    node.loc ?? 0,
+                    node.loc ?? NOWHERE,
                     '`_` drops a linear value; bind it and consume it',
                 );
             variables(node.type.value).forEach((id) => lost.add(id));
@@ -487,7 +487,7 @@ function findMut(tree: unknown): number | undefined {
     if (!tree || typeof tree !== 'object') return undefined;
     if (Array.isArray(tree)) return tree.map(findMut).find((loc) => loc !== undefined);
     const node = tree as { mut?: boolean; loc?: number; pat?: { loc?: number } };
-    if (node.mut === true) return node.loc ?? node.pat?.loc ?? 0;
+    if (node.mut === true) return node.loc ?? node.pat?.loc ?? NOWHERE;
     return Object.values(node)
         .map(findMut)
         .find((loc) => loc !== undefined);

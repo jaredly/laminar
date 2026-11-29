@@ -1,1 +1,7 @@
-type-mismatch-signature.lm:1:1: type error [type-mismatch]: Cannot unify Int with String
+type error [type-mismatch]: Cannot unify Int with String
+  --> type-mismatch-signature.lm:2:11
+    |
+  1 | f :: (Int) => String
+    | -------------------- the signature is here
+  2 | fn f(x) { x + 1 }
+    |           ^^^^^

@@ -37,7 +37,9 @@ test "still runs" { () }`;
             failure: { location: { line: 3, column: 5 } },
         });
         expect(formatReports(reports, 'f.lm')).toBe(
-            'FAIL a\n  f.lm:3:5: panic: here\n  output:\n    before\n0 passed, 1 failed\n',
+            'FAIL a\n  f.lm:3:5: panic: here\n' +
+                '    |\n  3 |     panic("here")\n    |     ^^^^^\n' +
+                '  output:\n    before\n0 passed, 1 failed\n',
         );
     });
 
@@ -269,8 +271,9 @@ describe('rejects', () => {
         const reports = runTests('rejects "type-mismatch" {\n    fn f() { nope }\n}');
         expect(formatReports(reports, 'f.lm')).toBe(
             'FAIL rejects type-mismatch (line 1)\n' +
-                '  f.lm:2:5: wrong-code: Expected type-mismatch, but the checker said\n' +
+                '  f.lm:2:14: wrong-code: Expected type-mismatch, but the checker said\n' +
                 '  unbound-name: Unbound name nope\n' +
+                '    |\n  2 |     fn f() { nope }\n    |              ^^^^\n' +
                 '0 passed, 1 failed\n',
         );
     });

@@ -1,5 +1,23 @@
 import { Linear, Id, IfPart } from './ast.ts';
 import { Op } from '../../parser-generator/lexer.ts';
+import { ActionFault } from '../../parser-generator/grammar-lexer.ts';
+
+/** Refuse what the grammar matched, because it means nothing. */
+export const fault: (message: string, at?: { loc: number; end?: number }) => never = (
+    message,
+    at,
+) => {
+    throw new ActionFault(message, at);
+};
+
+/**
+ * Where a part that the matcher built ends, to be spread into a node built around it. The
+ * matcher notes the end on what each action returns; a node built inside another needs this.
+ */
+export const endOf = (part: unknown): { end?: number } => {
+    const end = (part as { end?: number } | undefined)?.end;
+    return end === undefined ? {} : { end };
+};
 export { decodeChar } from '../../parser-generator/lexer.ts';
 type Data<Expr> = {
     type: 'tmp';
@@ -9,7 +27,16 @@ type Data<Expr> = {
     right: Expr | Data<Expr>;
 };
 
-const precedence = [['||'], ['&&'], ['!=', '=='], ['>', '<', '>=', '<='], ['%'], ['+', '-'], ['*', '/'], ['^']];
+const precedence = [
+    ['||'],
+    ['&&'],
+    ['!=', '=='],
+    ['>', '<', '>=', '<='],
+    ['%'],
+    ['+', '-'],
+    ['*', '/'],
+    ['^'],
+];
 
 const opprec: Record<string, number> = {};
 precedence.forEach((row, i) => {
@@ -22,7 +49,7 @@ const add = <Expr extends { type: string }>(
     right: Expr,
 ): Data<Expr> => {
     const prec = opprec[op.text];
-    if (!data) throw new Error('cant add nothing');
+    if (!data) fault('cant add nothing');
     if (data.type !== 'tmp' || prec <= (data as Data<Expr>).prec) {
         return { type: 'tmp', left: data, op, prec, right };
     } else {
@@ -65,14 +92,15 @@ const dataToExpr = (data: Data<Linear> | Linear): Linear => {
         console.log('bad datatoexpropp ~');
     }
     // `&&` and `||` short-circuit, so they are a branch on the left operand.
-    if (data.op.text === '&&') return branch(left, right, bool(false, left.loc), left.loc);
-    if (data.op.text === '||') return branch(left, bool(true, left.loc), right, left.loc);
+    const spanned = (node: Linear) => ({ ...node, ...endOf(right) });
+    if (data.op.text === '&&') return spanned(branch(left, right, bool(false, left.loc), left.loc));
+    if (data.op.text === '||') return spanned(branch(left, bool(true, left.loc), right, left.loc));
     return {
         type: 'apply',
         fn: data.op,
         args: [left, right],
         loc: left.loc,
-        // src: mergeSrc(left.src, right.src),
+        ...endOf(right),
     };
 };
 
@@ -102,15 +130,15 @@ export const infixOf = (parts: IfPart[], loc: Linear['loc']): Linear => {
     let logical: Op | undefined;
     let pending: Op | undefined;
     const finish = () => {
-        if (!current.first) throw new Error('Expected an expression');
+        if (!current.first) fault('Expected an expression');
         operands.push({ op: logical, stretch: current });
     };
     for (const part of parts) {
         if (part.kind === 'not') {
-            if (current.first || pending) throw new Error('`not` must start an operand');
+            if (current.first || pending) fault('`not` must start an operand', part);
             current.negate = true;
         } else if (part.kind === 'op') {
-            if (!current.first || pending) throw new Error('Expected an operand before an operator');
+            if (!current.first || pending) fault('Expected an operand before an operator', part);
             if (part.op.text === '&&' || part.op.text === '||') {
                 finish();
                 logical = part.op;
@@ -121,15 +149,21 @@ export const infixOf = (parts: IfPart[], loc: Linear['loc']): Linear => {
             else if (pending) {
                 current.rights.push({ op: pending, right: part.value });
                 pending = undefined;
-            } else throw new Error('Expected an operator');
-        } else throw new Error(`Unexpected ${part.kind}`);
+            } else fault('Expected an operator', part);
+        } else fault(`Unexpected ${part.kind}`, part);
     }
-    if (pending) throw new Error('Expected an operand after an operator');
+    if (pending) fault('Expected an operand after an operator', pending);
     finish();
     const expr = (s: Stretch): Linear => {
         const value = partition(s.first!, s.rights);
         return s.negate
-            ? { type: 'apply', fn: { type: 'id', text: 'not', loc }, args: [value], loc }
+            ? {
+                  type: 'apply',
+                  fn: { type: 'id', text: 'not', loc },
+                  args: [value],
+                  loc,
+                  ...endOf(value),
+              }
             : value;
     };
     return partition(
@@ -151,7 +185,7 @@ export const ifExpr = (parts: IfPart[], loc: Linear['loc']): Linear => {
         no![0]?.kind === 'if' ? ifExpr(no!.slice(1), loc) : last(no!);
     // A `then` further on belongs to an `else if`.
     if (then !== -1 && (otherwise === -1 || then < otherwise)) {
-        if (!no) throw new Error('`if` with `then` needs `else`');
+        if (!no) fault('`if` with `then` needs `else`');
         return branch(
             infixOf(parts.slice(0, then), loc),
             infixOf(parts.slice(then + 1, otherwise), loc),
@@ -162,7 +196,7 @@ export const ifExpr = (parts: IfPart[], loc: Linear['loc']): Linear => {
     const before = otherwise === -1 ? parts : parts.slice(0, otherwise);
     const body = before.at(-1);
     if (before.length < 2 || !body || !isBlock(body))
-        throw new Error('`if` needs `then`, or a `{...}` block after its condition');
+        fault('`if` needs `then`, or a `{...}` block after its condition');
     return branch(
         infixOf(before.slice(0, -1), loc),
         blockValue(body, loc),
@@ -170,7 +204,7 @@ export const ifExpr = (parts: IfPart[], loc: Linear['loc']): Linear => {
             ? unit(loc)
             : rest((parts) => {
                   if (parts.length !== 1 || !isBlock(parts[0]!))
-                      throw new Error('`else` here needs a `{...}` block or another `if`');
+                      fault('`else` here needs a `{...}` block or another `if`');
                   return blockValue(parts[0], loc);
               }),
         loc,

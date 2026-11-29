@@ -42,7 +42,8 @@ const usage = `usage: laminar check <file>
        laminar run <file> [--target native|wasm32|go|reference] [--optimize] [--sanitize]
        laminar test <file> [--target reference|native|go] [--filter <text>] [--optimize] [--sanitize]
        emit/run: [--specialize-lenses <definition,...|*>] (default: off)
-       all: [--mode pure|dual] (default: pure, or the file's \`// laminar: <mode>\` pragma)`;
+       all: [--error-format full|short] (default: full)
+            [--mode pure|dual] (default: pure, or the file's \`// laminar: <mode>\` pragma)`;
 
 function parseArgs(argv: string[]) {
     const [command, file, ...rest] = argv;
@@ -79,6 +80,14 @@ function parseArgs(argv: string[]) {
                     `Unknown mode ${mode}; expected ${modes.join(', ')}`,
                 );
             flags.mode = mode as Mode;
+        } else if (arg === '--error-format') {
+            const format = rest[++i] ?? '';
+            if (format !== 'full' && format !== 'short')
+                throw new CompileError(
+                    'usage',
+                    'usage',
+                    `Unknown error format ${format}; expected full or short`,
+                );
         } else if (arg === '--optimize') flags.optimize = true;
         else if (arg === '--sanitize') flags.sanitize = true;
         else if (arg === '--specialize-lenses') {
@@ -118,6 +127,13 @@ function readLine(): string {
         byte = Buffer.alloc(1);
     while (readSync(0, byte, 0, 1, null) === 1 && byte[0] !== 10) bytes.push(byte[0]!);
     return Buffer.from(bytes).toString('utf8');
+}
+
+/** An error with its source, or on one line for tools that read `--error-format short`. */
+function report(error: CompileError, file: string, argv: string[]): string {
+    if (argv[argv.indexOf('--error-format') + 1] === 'short' && argv.includes('--error-format'))
+        return error.format(file);
+    return error.render(file, { color: !!process.stderr.isTTY && !process.env.NO_COLOR });
 }
 
 async function main(argv: string[]): Promise<number> {
@@ -196,7 +212,7 @@ async function main(argv: string[]): Promise<number> {
         });
     } catch (error) {
         if (error instanceof CompileError && error.stage === 'usage') console.error(error.message);
-        else if (error instanceof CompileError) console.error(error.format(file));
+        else if (error instanceof CompileError) console.error(report(error, file, argv));
         else if (error instanceof BackendDiagnostic)
             console.error(`${file}: error [${error.code}]: ${error.message}`);
         else console.error(`${file}: ${(error as Error).message}`);

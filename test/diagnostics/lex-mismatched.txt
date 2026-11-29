@@ -1,1 +1,5 @@
-lex-mismatched.lm: parse error [lex]: cannot read until closer ) at {"line":0,"char":12}
+parse error [lex]: unexpected `]` before `)`
+  --> lex-mismatched.lm:1:13
+    |
+  1 | fn f(x) { (x] }
+    |             ^

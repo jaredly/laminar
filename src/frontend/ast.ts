@@ -131,17 +131,19 @@ export type LinearCase = { pat: Pat; body: Linear; mut?: boolean };
 export type CatchArms = LinearCase[];
 export type LensCase = { pat: Pat; body: Lens; mut?: boolean };
 
-export type LinearOps =
+export type LinearOps = { loc: Loc; end?: Loc } & (
     | { type: 'index'; index: Term }
     | { type: 'apply'; args: Term[] }
     // `r.x` lexes as `r`, `.`, `x`; handleSuffixes pairs a dot with the name after it.
     | { type: 'dot' }
-    | { type: 'name'; text: string };
+    | { type: 'name'; text: string }
+);
 
-export type LensOp =
+export type LensOp = { loc: Loc; end?: Loc } & (
     | { type: 'index'; index: Term }
     | { type: 'dot' }
-    | { type: 'name'; text: string };
+    | { type: 'name'; text: string }
+);
 
 export type Op = { type: 'op'; text: string; loc: Loc };
 /** `mut` (dual mode) makes the parameter exclusive and lensable; otherwise it is plain. */
@@ -469,8 +471,9 @@ export type RecordField = RecordExtend;
 export type SoleRecordItem = RecordItem;
 
 /** A token of `if c then a else b`: the keywords, operators and operands in source order. */
-export type IfPart =
+export type IfPart = { loc: Loc; end?: Loc } & (
     | { kind: 'then' | 'else' | 'not' | 'if' | 'throw' }
     | { kind: 'op'; op: Op }
     /** `braced` is written as a `{...}`, which an `if` without `then` takes as a block. */
-    | { kind: 'value'; value: Linear; braced?: boolean };
+    | { kind: 'value'; value: Linear; braced?: boolean }
+);

@@ -122,7 +122,7 @@ function tunion(items: UnionPart[], loc: number): Type {
     const last = items[items.length - 1]
     const rest = last && "rest" in last ? last.rest : undefined
     const cases = rest ? items.slice(0, -1) : items
-    if (cases.some((c) => "rest" in c)) throw new Error("`...` must be the last part of a union type")
+    if (cases.some((c) => "rest" in c)) fault("`...` must be the last part of a union type")
     return {type: "union", cases: cases as Extract<UnionPart, {name: string}>[], ...(rest ? {rest} : {}), loc}
 }
 
@@ -131,7 +131,7 @@ function mutType(value: Type, loc: number): Type {
 }
 
 function kinded(value: Type, kind: "once" | "linear"): Type {
-    if (value.type !== "fn" || value.kind) throw new Error("`" + kind + "` is written before a function type, as in `" + kind + " () => a`")
+    if (value.type !== "fn" || value.kind) fault("`" + kind + "` is written before a function type, as in `" + kind + " () => a`")
     return {...value, kind}
 }
 
@@ -139,7 +139,7 @@ function trecord(items: TypeField[], loc: number): Type {
     const last = items[items.length - 1]
     const rest = last && "rest" in last ? last.rest : undefined
     const fields = rest ? items.slice(0, -1) : items
-    if (fields.some((f) => "rest" in f)) throw new Error("`...` must be the last part of a record type")
+    if (fields.some((f) => "rest" in f)) fault("`...` must be the last part of a record type")
     return {type: "record", fields: fields as Extract<TypeField, {name: string}>[], ...(rest ? {rest} : {}), loc}
 }
 
@@ -147,7 +147,7 @@ function precord(items: PatField[], loc: number): Pat {
     const last = items[items.length - 1]
     const rest = last && "rest" in last ? last.rest : undefined
     const fields = rest ? items.slice(0, -1) : items
-    if (fields.some((f) => "rest" in f)) throw new Error("`...rest` must be the last part of a record pattern")
+    if (fields.some((f) => "rest" in f)) fault("`...rest` must be the last part of a record pattern")
     return {type: "record", fields: fields as Extract<PatField, {name: string}>[], ...(rest ? {rest} : {}), loc}
 }
 
@@ -241,9 +241,9 @@ Lens {
 
 // `r.x` lexes flat, as `r`, `.`, `x`, so the dot and the name arrive as separate suffixes.
 LensOp {
-    ["" ["[" index:Term]] -> ({type: "index", index})
-    ["" "."] -> ({type: "dot"})
-    ["" name:id] -> ({type: "name", text: name.text})
+    ["" ["[" index:Term]] -> ({type: "index", index, loc: node.loc})
+    ["" "."] -> ({type: "dot", loc: node.loc})
+    ["" name:id] -> ({type: "name", text: name.text, loc: node.loc})
 }
 
 function handleLensOps(target: Lens, ops: LensOp[], loc: number): Lens {
@@ -252,12 +252,12 @@ function handleLensOps(target: Lens, ops: LensOp[], loc: number): Lens {
         if (op.type === "index") target = {type: "index", target, index: op.index, loc}
         else if (op.type === "dot" && ops[i + 1]?.type === "name") {
             target = {type: "field", target, name: (ops[++i] as {text: string}).text, loc}
-        } else throw new Error("bad lens suffix " + JSON.stringify(op))
+        } else fault("bad lens suffix " + JSON.stringify(op))
     }
     return target
 }
 
-import {partition, ifExpr, infixOf, negate, decodeChar} from "./laminar-helpers.ts"
+import {partition, ifExpr, infixOf, negate, decodeChar, fault, endOf} from "./laminar-helpers.ts"
 
 Linear {
     ["" one:re"^[0-9]+$" "." two:re"^[0-9]+$"] -> ({type: "number", value: +(one.text + '.' + two.text), loc: node.loc})
@@ -306,8 +306,8 @@ Linear {
     [" " lens:Lens ":=" ...value:*Linear] -> ({type: "assign", lens, value,loc:node.loc})
     [" " left:Linear ...right:(op:op right:Linear)] -> partition(left, right)
     // `not` may start an infix expression or follow `&&`/`||`; it negates up to the next of those.
-    [" " "not" ...parts:**IfPart] -> infixOf([{kind: "not"}, ...parts], node.loc)
-    [" " left:Linear ...parts:**IfPart] -> infixOf([{kind: "value", value: left}, ...parts], node.loc)
+    [" " "not" ...parts:**IfPart] -> infixOf([{kind: "not", loc: node.loc}, ...parts], node.loc)
+    [" " left:Linear ...parts:**IfPart] -> infixOf([{kind: "value", value: left, loc: left.loc}, ...parts], node.loc)
     // `if c then a else b` is a match on the Bool; each part may be an infix expression. Without
     // `then`, the branches are braced blocks and `else` may be left out.
     [" " "if" ...parts:**IfPart] -> ifExpr(parts, node.loc)
@@ -327,13 +327,13 @@ Linear {
 }
 
 IfPart {
-    ["" "not"] -> ({kind: "not"})
-    ["" "if"] -> ({kind: "if"})
-    ["" "throw"] -> ({kind: "throw"})
-    ["" "then"] -> ({kind: "then"})
-    ["" "else"] -> ({kind: "else"})
-    ["" op:op] -> ({kind: "op", op})
-    ["" one:Linear] -> ({kind: "value", value: one, braced: isBraced(node)})
+    ["" "not"] -> ({kind: "not", loc: node.loc})
+    ["" "if"] -> ({kind: "if", loc: node.loc})
+    ["" "throw"] -> ({kind: "throw", loc: node.loc})
+    ["" "then"] -> ({kind: "then", loc: node.loc})
+    ["" "else"] -> ({kind: "else", loc: node.loc})
+    ["" op:op] -> ({kind: "op", op, loc: node.loc})
+    ["" one:Linear] -> ({kind: "value", value: one, braced: isBraced(node), loc: node.loc})
 }
 
 // A token on its own arrives as a list holding just it.
@@ -343,29 +343,29 @@ function isBraced(node: any): boolean {
 }
 
 LinearOps {
-    // ["" "." attr:id] -> ({type: "attr", attr: attr.text})
-    ["" ["[" index:Linear]] -> ({type: "index", index})
-    ["" ["(," ...args:Term]] -> ({type: "apply", args})
-    ["" ["("]] -> ({type: "apply", args: []})
-    ["" "."] -> ({type: "dot"})
-    ["" name:id] -> ({type: "name", text: name.text})
+    // ["" "." attr:id] -> ({type: "attr", attr: attr.text, loc: node.loc})
+    ["" ["[" index:Linear]] -> ({type: "index", index, loc: node.loc})
+    ["" ["(," ...args:Term]] -> ({type: "apply", args, loc: node.loc})
+    ["" ["("]] -> ({type: "apply", args: [], loc: node.loc})
+    ["" "."] -> ({type: "dot", loc: node.loc})
+    ["" name:id] -> ({type: "name", text: name.text, loc: node.loc})
 }
 
 function handleSuffixes(head: Linear, suffixes: LinearOps[]): Linear {
     for (let i = 0; i < suffixes.length; i++) {
         const suffix = suffixes[i]
         switch (suffix.type) {
-            case "index": head = {type: "index", index: suffix.index, target: head,loc:head.loc}; continue
-            case "apply": head = {type: "apply", fn: head, args: suffix.args,loc:head.loc}; continue
+            case "index": head = {type: "index", index: suffix.index, target: head,loc:head.loc, ...endOf(suffix)}; continue
+            case "apply": head = {type: "apply", fn: head, args: suffix.args,loc:head.loc, ...endOf(suffix)}; continue
             case "dot": {
                 const name = suffixes[i + 1]
                 if (name?.type !== "name") break
-                head = {type: "field", target: head, name: name.text, loc:head.loc}
+                head = {type: "field", target: head, name: name.text, loc:head.loc, ...endOf(name)}
                 i++
                 continue
             }
         }
-        throw new Error("bad suffix" + JSON.stringify(suffix))
+        fault("bad suffix" + JSON.stringify(suffix))
     }
     return head
 }

@@ -1,1 +1,5 @@
-several-errors.lm:1:1: type error [unbound-name]: Unbound name zzz
+type error [unbound-name]: Unbound name zzz
+  --> several-errors.lm:1:10
+    |
+  1 | fn a() { zzz }
+    |          ^^^

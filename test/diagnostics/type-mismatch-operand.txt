@@ -1,1 +1,5 @@
-type-mismatch-operand.lm:3:5: type error [type-mismatch]: Cannot unify Int with String
+type error [type-mismatch]: Cannot unify Int with String
+  --> type-mismatch-operand.lm:3:5
+    |
+  3 |     a + "two"
+    |     ^^^^^^^^^

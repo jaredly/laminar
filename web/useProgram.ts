@@ -106,7 +106,7 @@ export function useProgram() {
             // Let the cleared output paint before the program takes over the thread.
             run.timer = setTimeout(() => advance(run));
         } catch (error) {
-            finish(error instanceof CompileError ? error.format() : (error as Error).message);
+            finish(error instanceof CompileError ? error.render() : (error as Error).message);
         }
     };
 

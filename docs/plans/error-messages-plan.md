@@ -1,6 +1,6 @@
 # Plan: better parse and type errors
 
-Status: in progress (2026-11-29). Phases 1 and 2 are done. The [decisions](#decisions) are
+Status: in progress (2026-11-29). Phases 1 to 3 are done. The [decisions](#decisions) are
 accepted.
 
 ## What we are building

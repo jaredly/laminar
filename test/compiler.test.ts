@@ -89,7 +89,10 @@ const hello = file(
 it('checks, emits and runs from the command line', () => {
     expect(cli(['check', hello]).stdout).toBe(`${hello}: ok\n`);
     const bad = file('bad.lm', '{let x = 1\n x + true}\n');
-    const checked = cli(['check', bad]);
+    const shown = cli(['check', bad]);
+    expect(shown.stderr).toContain(`  --> ${bad}:2:2\n`);
+    expect(shown.stderr).toContain('2 |  x + true}');
+    const checked = cli(['check', bad, '--error-format', 'short']);
     expect([checked.status, checked.stderr]).toEqual([
         1,
         `${bad}:2:2: type error [type-mismatch]: Cannot unify Int with Bool\n`,

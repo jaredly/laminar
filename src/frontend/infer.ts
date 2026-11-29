@@ -27,6 +27,8 @@ import {
 import {
     Solver,
     TypeDiagnostic,
+    endingAt,
+    NOWHERE,
     con,
     tuple,
     union,
@@ -200,6 +202,22 @@ const writesFunction = (type: unknown): boolean =>
     typeof type === 'object' &&
     ((type as { type?: unknown }).type === 'fn' || Object.values(type).some(writesFunction));
 /** The expressions that yield a function themselves, rather than passing one along. */
+/** A body that disagrees with its signature is wrong where its result is. */
+const againstSignature = (error: unknown, ast: Linear, declaration: Decl): unknown => {
+    if (!(error instanceof TypeDiagnostic) || error.loc !== declaration.loc) return error;
+    if (ast.type !== 'fn' || ast.body.type === 'lens') return endingAt(error, declaration);
+    let result: Linear = ast.body;
+    while (result.type === 'let' || result.type === 'inject') result = result.body;
+    error.loc = result.loc;
+    error.end = (result as { end?: number }).end;
+    error.related.push({
+        loc: declaration.loc,
+        end: (declaration as { end?: number }).end,
+        label: 'the signature is here',
+    });
+    return error;
+};
+
 const makesFunctionValue = (n: Linear, self: string | undefined): boolean =>
     n.type === 'op' || n.type === 'id'
         ? n.text !== self
@@ -330,7 +348,7 @@ export class Inferencer {
         kind: BindingRecord['kind'],
         definition?: string,
     ): void {
-        const initialType = this.get(b, 0);
+        const initialType = this.get(b, NOWHERE);
         const loc = (node as { loc?: number } | undefined)?.loc;
         if (kind === 'local' && loc !== undefined && this.options.plainBinders?.has(loc))
             this.solver.require('Copyable', initialType, loc, [
@@ -494,6 +512,16 @@ export class Inferencer {
     private inferOmitted = true;
     /** Collects the rows made for such arrows while a signature is read. */
     private omitted?: number[];
+    /** A name a closure captures is unbound where the body first uses it. */
+    private found(env: Env, name: string, uses: ReadonlyMap<string, object>): void {
+        const use = uses.get(name) as { loc: number } | undefined;
+        if (!use || env.has(name)) return;
+        try {
+            this.lookup(env, name, use.loc);
+        } catch (e) {
+            throw endingAt(e, use);
+        }
+    }
     private lookup(env: Env, name: string, loc: number): Binding {
         return env.get(name) ?? this.error('unbound-name', loc, `Unbound name ${name}`);
     }
@@ -638,8 +666,10 @@ export class Inferencer {
         run();
         end.restores = before.flatMap(([root, empty]) =>
             empty
-                .filter((path) => !root.empty.some((p) => JSON.stringify(p) === JSON.stringify(path)))
-                .map((path) => ({ root, path, type: this.at(root.type, path, 0) })),
+                .filter(
+                    (path) => !root.empty.some((p) => JSON.stringify(p) === JSON.stringify(path)),
+                )
+                .map((path) => ({ root, path, type: this.at(root.type, path, NOWHERE) })),
         );
     }
     private neverThrows(row: Ty): boolean {
@@ -703,7 +733,7 @@ export class Inferencer {
         const mentioned = this.solver.free(item);
         for (const { row } of this.hazards) {
             const tail = this.throws.tail(row);
-            if (tail && !mentioned.has(tail.id)) this.solver.closeRow(tail, 0);
+            if (tail && !mentioned.has(tail.id)) this.solver.closeRow(tail, NOWHERE);
         }
         const certain = (h: Hazard) =>
             h.kind === 'hole' ||
@@ -949,7 +979,12 @@ export class Inferencer {
      * Require that an unknown row hold nothing. If something outside has a say in it, a
      * caller may later find it cannot pass what it meant to, and `why` is what to tell it.
      */
-    private silence(row: Ty, loc: number, outside: ReadonlySet<number>, why: () => string): boolean {
+    private silence(
+        row: Ty,
+        loc: number,
+        outside: ReadonlySet<number>,
+        why: () => string,
+    ): boolean {
         const tail = this.throws.tail(row);
         if (!tail) return false;
         const reason = outside.has(tail.id) ? why() : undefined;
@@ -962,7 +997,9 @@ export class Inferencer {
         const reasons = scheme?.silenced;
         if (!reasons) return fit();
         // This item may hand the callee one of its own parameters.
-        reasons.forEach((r) => this.inherited.add(r.startsWith('in ') ? r : `in \`${name}\`, ${r}`));
+        reasons.forEach((r) =>
+            this.inherited.add(r.startsWith('in ') ? r : `in \`${name}\`, ${r}`),
+        );
         try {
             return fit();
         } catch (e) {
@@ -1095,11 +1132,15 @@ export class Inferencer {
                 declaration.loc,
                 new Set(omitted),
             );
-            this.solver.unify(
-                this.asDeclared(inferredInstance.type, stated, type, declaration.loc),
-                contractInstance.type,
-                declaration.loc,
-            );
+            try {
+                this.solver.unify(
+                    this.asDeclared(inferredInstance.type, stated, type, declaration.loc),
+                    contractInstance.type,
+                    declaration.loc,
+                );
+            } catch (e) {
+                throw againstSignature(e, ast, declaration);
+            }
             const rigid = [...contractInstance.arguments].flatMap(([id, t]) =>
                 t.tag === 'rigid' ? [[t.id, id] as const] : [],
             );
@@ -1197,12 +1238,12 @@ export class Inferencer {
             const listed = row.fields.map((f) => f.name);
             this.error(
                 'uncaught-error',
-                item.origins.get(listed[0]!) ?? 0,
+                item.origins.get(listed[0]!) ?? NOWHERE,
                 `Nothing catches ${listed.join(', ')}, thrown here`,
             );
         }
         const tail = this.throws.tail(row);
-        if (tail) this.solver.closeRow(tail, 0);
+        if (tail) this.solver.closeRow(tail, NOWHERE);
     }
     /**
      * An arrow the definition answers with throws only what its body does: a remainder that
@@ -1226,7 +1267,7 @@ export class Inferencer {
             const arrow = written?.type === 'fn' ? written : undefined;
             const tail = t.throws && this.throws.tail(t.throws);
             if (tail && uses.get(tail.id) === 1 && arrow?.needs === undefined)
-                this.solver.closeRow(tail, 0);
+                this.solver.closeRow(tail, NOWHERE);
             if (t.result.tag === 'plain') visit(t.result.value, arrow?.body);
         };
         visit(type, written);
@@ -1234,7 +1275,7 @@ export class Inferencer {
         const mentioned = this.solver.free(type);
         for (const row of this.widenedThrows) {
             const tail = this.throws.tail(row);
-            if (tail && !mentioned.has(tail.id)) this.solver.closeRow(tail, 0);
+            if (tail && !mentioned.has(tail.id)) this.solver.closeRow(tail, NOWHERE);
         }
         this.widenedThrows = [];
     }
@@ -1314,6 +1355,13 @@ export class Inferencer {
         return plain(vars.get(id.text)!);
     }
     private annotation(t: Type, vars: Map<string, Ty>, closed = false): FlowTy {
+        try {
+            return this.annotationInner(t, vars, closed);
+        } catch (e) {
+            throw endingAt(e, t);
+        }
+    }
+    private annotationInner(t: Type, vars: Map<string, Ty>, closed: boolean): FlowTy {
         switch (t.type) {
             case 'id': {
                 return this.constr(t, [], vars, closed);
@@ -1355,8 +1403,7 @@ export class Inferencer {
             case 'fn': {
                 const args = t.args.map((v) => this.parameterType(v, vars, closed));
                 let needed: Ty | undefined, thrown: Ty | undefined;
-                if (t.needs)
-                    ({ needed, thrown } = this.effectsAnnotation(t.needs, vars, closed));
+                if (t.needs) ({ needed, thrown } = this.effectsAnnotation(t.needs, vars, closed));
                 else if (this.inferOmitted) {
                     needed = this.solver.fresh();
                     thrown = this.freshThrows(0);
@@ -1365,7 +1412,7 @@ export class Inferencer {
                 }
                 const result = this.resultType(t.body, args, vars, closed);
                 if (t.kind && !this.options.linearTypes)
-                    this.error('dual-only', 0, `\`${t.kind}\` needs dual mode`);
+                    this.error('dual-only', NOWHERE, `\`${t.kind}\` needs dual mode`);
                 const capture: Capture | undefined =
                     t.kind === 'once' ? 'state' : t.kind ? 'linear' : undefined;
                 return plain(fn(args, result, capture, needed, thrown));
@@ -1438,7 +1485,7 @@ export class Inferencer {
      */
     private resultType(t: Type, args: FlowTy[], vars: Map<string, Ty>, closed: boolean): FlowTy {
         const dual = this.options.linearTypes;
-        const loc = 'loc' in t ? t.loc : 0;
+        const loc = 'loc' in t ? t.loc : NOWHERE;
         if (t.type === 'mut') {
             if (!dual) this.error('dual-only', loc, '`mut` needs dual mode');
             return plain(this.valueAnnotation(t.value, vars, closed), OWNED);
@@ -1589,14 +1636,14 @@ export class Inferencer {
             if (v.tag === 'meta' && v.id === tail.id) uses++;
             return undefined;
         });
-        if (uses === 1) this.solver.closeRow(tail, 0);
+        if (uses === 1) this.solver.closeRow(tail, NOWHERE);
     }
     private valueAnnotation(t: Type, vars: Map<string, Ty>, closed = false): Ty {
         const a = this.annotation(t, vars, closed);
         if (a.tag !== 'plain')
             return this.error(
                 'mode-mismatch',
-                'loc' in t ? t.loc : 0,
+                'loc' in t ? t.loc : NOWHERE,
                 'Lens types are only allowed in function argument/result positions',
             );
         return a.value;
@@ -1684,6 +1731,19 @@ export class Inferencer {
         }
     }
     private pattern(p: Pat, type: Ty, env: Env, source?: Binding, seen = new Set<string>()): void {
+        try {
+            this.patternInner(p, type, env, source, seen);
+        } catch (e) {
+            throw endingAt(e, p);
+        }
+    }
+    private patternInner(
+        p: Pat,
+        type: Ty,
+        env: Env,
+        source: Binding | undefined,
+        seen: Set<string>,
+    ): void {
         if (p.type === 'id') this.reserved(p.text, p.loc);
         this.record(p, plain(type));
         switch (p.type) {
@@ -1839,11 +1899,7 @@ export class Inferencer {
             if (!/^[A-Z]/.test(name))
                 this.error('unknown-constructor', loc, `Unknown constructor ${name}`);
             this.structuralNames.add(name);
-            this.solver.unify(
-                result,
-                this.solver.cases([{ name, args }], rest, loc),
-                loc,
-            );
+            this.solver.unify(result, this.solver.cases([{ name, args }], rest, loc), loc);
             return false;
         }
         const instance = this.instantiate(name, scheme, node, true);
@@ -2051,6 +2107,8 @@ export class Inferencer {
             this.valueTypes.set(n, t);
             this.record(n, plain(t, mode));
             return t;
+        } catch (e) {
+            throw endingAt(e, n);
         } finally {
             this.current = previous;
         }
@@ -2229,8 +2287,7 @@ export class Inferencer {
                         this.solver.unify(result, this.linear(n.body, env), n.body.loc);
                         if (this.selfUses > uses)
                             for (const { pat } of n.cases)
-                                if (pat.type === 'constructor')
-                                    this.caughtAroundSelf.add(pat.name);
+                                if (pat.type === 'constructor') this.caughtAroundSelf.add(pat.name);
                     } finally {
                         this.sink = surrounding;
                         this.handlers.pop();
@@ -2336,7 +2393,7 @@ export class Inferencer {
         const external = this.externalVariables();
         this.throws.settle(thrown, external);
         const tail = this.throws.tail(thrown.row);
-        if (tail?.tag === 'meta' && !external.has(tail.id)) this.solver.closeRow(tail, 0);
+        if (tail?.tag === 'meta' && !external.has(tail.id)) this.solver.closeRow(tail, NOWHERE);
     }
     /** An arm for something that is never thrown is most likely a misspelled case. */
     private requireCatchable(pat: Pat, thrown: Sink): void {
@@ -2481,7 +2538,7 @@ export class Inferencer {
             if (v.tag === 'meta' && v.id === row.id) uses++;
             return undefined;
         });
-        if (uses === 1) this.solver.unify(row, NO_NEEDS, 0);
+        if (uses === 1) this.solver.unify(row, NO_NEEDS, NOWHERE);
     }
     /**
      * A function value may be used where a function of other ownership is expected: one that
@@ -2515,9 +2572,7 @@ export class Inferencer {
         };
         const args = t.args.map((a) => position(a, true)),
             result = position(t.result, false);
-        return changed
-            ? this.solver.alike(fn(args, result, t.capture, t.needs, t.throws), t)
-            : t;
+        return changed ? this.solver.alike(fn(args, result, t.capture, t.needs, t.throws), t) : t;
     }
     /** What a conversion that happened requires of the values it passes. */
     private settleConversions(): void {
@@ -2571,14 +2626,13 @@ export class Inferencer {
             const position = (x: FlowTy, y: FlowTy | undefined) => {
                 if (x.tag !== 'plain' || y?.tag !== 'plain') return;
                 if (this.solver.modeOf(y.mode) === 'unknown')
-                    this.solver.unifyMode(y.mode, x.mode, 0);
+                    this.solver.unifyMode(y.mode, x.mode, NOWHERE);
                 this.statedModes(x.value, y.value);
             };
             // Parameters first: a result may be one of theirs.
             a.args.forEach((x, i) => position(x, b.args[i]));
             position(a.result, b.result);
-        }
-        else if (a.tag === 'tuple' && b.tag === 'tuple') each(a.items, b.items);
+        } else if (a.tag === 'tuple' && b.tag === 'tuple') each(a.items, b.items);
         else if (a.tag === 'con' && b.tag === 'con') each(a.args, b.args);
         else if (a.tag === 'union' && b.tag === 'union') this.statedModes(a.row, b.row);
         else if (a.tag === 'record' && b.tag === 'record')
@@ -2629,7 +2683,8 @@ export class Inferencer {
             const own = new Set(
                 this.builder.bindings
                     .filter(
-                        (b) => scope.bindings.includes(b.id) && b.kind === 'local' && !b.path.length,
+                        (b) =>
+                            scope.bindings.includes(b.id) && b.kind === 'local' && !b.path.length,
                     )
                     .map((b) => b.place),
             );
@@ -2915,12 +2970,13 @@ export class Inferencer {
     private lambda(n: Linear & { type: 'fn' }, env: Env): Ty {
         const outerPlaces = this.inScope();
         const bound = new Set(n.args.flatMap((a) => names(a.pat)));
-        const { values: captures, lenses: borrowed } = captureUses(n.body, bound);
+        const { values: captures, lenses: borrowed, firstUses } = captureUses(n.body, bound);
         const sub = new Map(env),
             vars = new Map<string, Ty>();
         const captureRoots: Root[] = [];
         const lensCaptures = new Map<string, Binding>();
         for (const name of borrowed) {
+            this.found(env, name, firstUses);
             const b = this.lookup(env, name, n.loc);
             if (b.scheme) continue;
             if (!this.options.linearTypes || !this.isOwnedLens(b))
@@ -2963,6 +3019,7 @@ export class Inferencer {
         }
         for (const name of captures) {
             if (lensCaptures.has(name)) continue;
+            this.found(env, name, firstUses);
             const b = this.lookup(env, name, n.loc);
             if (!b.scheme) {
                 const once = !b.path.length ? b.root.callsOnce : undefined;
@@ -3109,7 +3166,9 @@ export class Inferencer {
                 ? 'state'
                 : undefined;
         this.ambient = surrounding;
-        this.external.push(...(result.tag === 'plain' ? [result.value] : [result.read, result.write]));
+        this.external.push(
+            ...(result.tag === 'plain' ? [result.value] : [result.read, result.write]),
+        );
         const variables = this.externalVariables();
         // What the definition itself throws is settled by its own body.
         if (own) variables.delete(this.throws.tail(this.selfThrows)?.id ?? -1);
@@ -3296,7 +3355,11 @@ export class Inferencer {
             this.closeMatch([p], n.loc);
             const end: Pending<Root> = {
                 what: 'a borrow',
-                holds: { root: b.root, path: b.path, name: this.places.get(b.root)?.name ?? 'a lens' },
+                holds: {
+                    root: b.root,
+                    path: b.path,
+                    name: this.places.get(b.root)?.name ?? 'a lens',
+                },
             };
             this.pending.push(end);
             const close = () => {
@@ -3448,7 +3511,12 @@ export class Inferencer {
         return result;
     }
     private lens(n: Lens, env: Env): View {
-        const v = this.lensInner(n, env);
+        let v: View;
+        try {
+            v = this.lensInner(n, env);
+        } catch (e) {
+            throw endingAt(e, n);
+        }
         // A lens occurrence has its own replacement metavariable for tooling.
         const write = this.solver.fresh();
         this.record(n, flow(v.read, write, v.replaceable));
@@ -4285,9 +4353,7 @@ export class Inferencer {
                         for (const path of empty.sort((a, b) => b.length - a.length)) {
                             // An empty ancestor subsumes all of its descendants.
                             if (
-                                !empty.some(
-                                    (p) => p.length < path.length && this.overlaps(p, path),
-                                )
+                                !empty.some((p) => p.length < path.length && this.overlaps(p, path))
                             )
                                 this.put({ root, path }, tuple(), loc);
                         }
@@ -4397,11 +4463,7 @@ export class Inferencer {
                     const sub = new Map(env);
                     this.armPattern(n.cases, at, scrutinee, sub);
                     return () => {
-                        this.solver.unify(
-                            result,
-                            this.linear(branch.body, sub),
-                            branch.body.loc,
-                        );
+                        this.solver.unify(result, this.linear(branch.body, sub), branch.body.loc);
                         this.bindingScope(branch, sub);
                     };
                 },

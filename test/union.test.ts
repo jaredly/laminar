@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'bun:test';
+import { syntaxDiagnostic } from '../src/frontend/syntax-errors.ts';
 import { readLines } from '../parser-generator/lexer.ts';
 import { grammar } from '../src/frontend/laminar-parser.ts';
 import type { Decl, FileItem } from '../src/frontend/ast.ts';
@@ -231,7 +232,8 @@ name(User({name: "x", age: 1}))`),
 describe('unions: signatures', () => {
     const parsed = (source: string) => {
         const result = grammar.parse<FileItem>('FileItem', readLines(source).nodes[0]!);
-        if (result.type === 'failure') throw new Error(`Parse failed: ${source}`);
+        if (result.type === 'failure')
+            throw new Error(`Parse failed: ${syntaxDiagnostic(source, result.failure).message}`);
         return result.value;
     };
     const signature = (written: string, body: string) => typeOf(`f :: ${written}\n${body}`);

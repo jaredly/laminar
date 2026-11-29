@@ -670,8 +670,7 @@ function tunion(items: UnionPart[], loc: number): Type {
     const last = items[items.length - 1];
     const rest = last && 'rest' in last ? last.rest : undefined;
     const cases = rest ? items.slice(0, -1) : items;
-    if (cases.some((c) => 'rest' in c))
-        throw new Error('`...` must be the last part of a union type');
+    if (cases.some((c) => 'rest' in c)) fault('`...` must be the last part of a union type');
     return {
         type: 'union',
         cases: cases as Extract<UnionPart, { name: string }>[],
@@ -688,9 +687,7 @@ function mutType(value: Type, loc: number): Type {
 
 function kinded(value: Type, kind: 'once' | 'linear'): Type {
     if (value.type !== 'fn' || value.kind)
-        throw new Error(
-            '`' + kind + '` is written before a function type, as in `' + kind + ' () => a`',
-        );
+        fault('`' + kind + '` is written before a function type, as in `' + kind + ' () => a`');
     return { ...value, kind };
 }
 
@@ -698,8 +695,7 @@ function trecord(items: TypeField[], loc: number): Type {
     const last = items[items.length - 1];
     const rest = last && 'rest' in last ? last.rest : undefined;
     const fields = rest ? items.slice(0, -1) : items;
-    if (fields.some((f) => 'rest' in f))
-        throw new Error('`...` must be the last part of a record type');
+    if (fields.some((f) => 'rest' in f)) fault('`...` must be the last part of a record type');
     return {
         type: 'record',
         fields: fields as Extract<TypeField, { name: string }>[],
@@ -713,7 +709,7 @@ function precord(items: PatField[], loc: number): Pat {
     const rest = last && 'rest' in last ? last.rest : undefined;
     const fields = rest ? items.slice(0, -1) : items;
     if (fields.some((f) => 'rest' in f))
-        throw new Error('`...rest` must be the last part of a record pattern');
+        fault('`...rest` must be the last part of a record pattern');
     return {
         type: 'record',
         fields: fields as Extract<PatField, { name: string }>[],
@@ -1191,14 +1187,22 @@ grammar.add('LensOp', [
     // LensOp:1
     option(
         list('', wrapper('[', b('index', 'Term'))),
-        ({ index, node }: { index: Term; node: Node }): LensOp => ({ type: 'index', index }),
+        ({ index, node }: { index: Term; node: Node }): LensOp => ({
+            type: 'index',
+            index,
+            loc: node.loc,
+        }),
     ),
     // LensOp:2
-    option(list('', lit('.')), ({ node }: { node: Node }): LensOp => ({ type: 'dot' })),
+    option(list('', lit('.')), ({ node }: { node: Node }): LensOp => ({
+        type: 'dot',
+        loc: node.loc,
+    })),
     // LensOp:3
     option(list('', b('name', 'id')), ({ name, node }: { name: Id; node: Node }): LensOp => ({
         type: 'name',
         text: name.text,
+        loc: node.loc,
     })),
 ]);
 
@@ -1213,12 +1217,12 @@ function handleLensOps(target: Lens, ops: LensOp[], loc: number): Lens {
                 name: (ops[++i] as { text: string }).text,
                 loc,
             };
-        } else throw new Error('bad lens suffix ' + JSON.stringify(op));
+        } else fault('bad lens suffix ' + JSON.stringify(op));
     }
     return target;
 }
 
-import { partition, ifExpr, infixOf, negate, decodeChar } from './laminar-helpers.ts';
+import { partition, ifExpr, infixOf, negate, decodeChar, fault, endOf } from './laminar-helpers.ts';
 
 grammar.add('Linear', [
     // Linear:1
@@ -1589,13 +1593,13 @@ grammar.add('Linear', [
     option(
         list(' ', lit('not'), rest('parts', 'IfPart', true)),
         ({ parts, node }: { parts: IfPart[]; node: Node }): Linear =>
-            infixOf([{ kind: 'not' }, ...parts], node.loc),
+            infixOf([{ kind: 'not', loc: node.loc }, ...parts], node.loc),
     ),
     // Linear:36
     option(
         list(' ', b('left', 'Linear'), rest('parts', 'IfPart', true)),
         ({ left, parts, node }: { left: Linear; parts: IfPart[]; node: Node }): Linear =>
-            infixOf([{ kind: 'value', value: left }, ...parts], node.loc),
+            infixOf([{ kind: 'value', value: left, loc: left.loc }, ...parts], node.loc),
     ),
     // Linear:37
     option(
@@ -1811,25 +1815,42 @@ grammar.add('Linear', [
 
 grammar.add('IfPart', [
     // IfPart:1
-    option(list('', lit('not')), ({ node }: { node: Node }): IfPart => ({ kind: 'not' })),
+    option(list('', lit('not')), ({ node }: { node: Node }): IfPart => ({
+        kind: 'not',
+        loc: node.loc,
+    })),
     // IfPart:2
-    option(list('', lit('if')), ({ node }: { node: Node }): IfPart => ({ kind: 'if' })),
+    option(list('', lit('if')), ({ node }: { node: Node }): IfPart => ({
+        kind: 'if',
+        loc: node.loc,
+    })),
     // IfPart:3
-    option(list('', lit('throw')), ({ node }: { node: Node }): IfPart => ({ kind: 'throw' })),
+    option(list('', lit('throw')), ({ node }: { node: Node }): IfPart => ({
+        kind: 'throw',
+        loc: node.loc,
+    })),
     // IfPart:4
-    option(list('', lit('then')), ({ node }: { node: Node }): IfPart => ({ kind: 'then' })),
+    option(list('', lit('then')), ({ node }: { node: Node }): IfPart => ({
+        kind: 'then',
+        loc: node.loc,
+    })),
     // IfPart:5
-    option(list('', lit('else')), ({ node }: { node: Node }): IfPart => ({ kind: 'else' })),
+    option(list('', lit('else')), ({ node }: { node: Node }): IfPart => ({
+        kind: 'else',
+        loc: node.loc,
+    })),
     // IfPart:6
     option(list('', b('op', 'op')), ({ op, node }: { op: Op; node: Node }): IfPart => ({
         kind: 'op',
         op,
+        loc: node.loc,
     })),
     // IfPart:7
     option(list('', b('one', 'Linear')), ({ one, node }: { one: Linear; node: Node }): IfPart => ({
         kind: 'value',
         value: one,
         braced: isBraced(node),
+        loc: node.loc,
     })),
 ]);
 
@@ -1842,24 +1863,37 @@ grammar.add('LinearOps', [
     // LinearOps:1
     option(
         list('', wrapper('[', b('index', 'Linear'))),
-        ({ index, node }: { index: Linear; node: Node }): LinearOps => ({ type: 'index', index }),
+        ({ index, node }: { index: Linear; node: Node }): LinearOps => ({
+            type: 'index',
+            index,
+            loc: node.loc,
+        }),
     ),
     // LinearOps:2
     option(
         list('', wrapper('(', list(',', many('args', 'Term')))),
-        ({ args, node }: { args: Term[]; node: Node }): LinearOps => ({ type: 'apply', args }),
+        ({ args, node }: { args: Term[]; node: Node }): LinearOps => ({
+            type: 'apply',
+            args,
+            loc: node.loc,
+        }),
     ),
     // LinearOps:3
     option(list('', wrapper('(', null)), ({ node }: { node: Node }): LinearOps => ({
         type: 'apply',
         args: [],
+        loc: node.loc,
     })),
     // LinearOps:4
-    option(list('', lit('.')), ({ node }: { node: Node }): LinearOps => ({ type: 'dot' })),
+    option(list('', lit('.')), ({ node }: { node: Node }): LinearOps => ({
+        type: 'dot',
+        loc: node.loc,
+    })),
     // LinearOps:5
     option(list('', b('name', 'id')), ({ name, node }: { name: Id; node: Node }): LinearOps => ({
         type: 'name',
         text: name.text,
+        loc: node.loc,
     })),
 ]);
 
@@ -1873,6 +1907,7 @@ function handleSuffixes(head: Linear, suffixes: LinearOps[]): Linear {
                     index: suffix.index,
                     target: head,
                     loc: head.loc,
+                    ...endOf(suffix),
                 };
                 continue;
             case 'apply':
@@ -1881,6 +1916,7 @@ function handleSuffixes(head: Linear, suffixes: LinearOps[]): Linear {
                     fn: head,
                     args: suffix.args,
                     loc: head.loc,
+                    ...endOf(suffix),
                 };
                 continue;
             case 'dot': {
@@ -1891,12 +1927,13 @@ function handleSuffixes(head: Linear, suffixes: LinearOps[]): Linear {
                     target: head,
                     name: name.text,
                     loc: head.loc,
+                    ...endOf(name),
                 };
                 i++;
                 continue;
             }
         }
-        throw new Error('bad suffix' + JSON.stringify(suffix));
+        fault('bad suffix' + JSON.stringify(suffix));
     }
     return head;
 }

@@ -1,1 +1,5 @@
-type-unknown-field.lm:3:5: type error [unknown-field]: Record has no field nmae (it has age, name)
+type error [unknown-field]: Record has no field nmae (it has age, name)
+  --> type-unknown-field.lm:3:5
+    |
+  3 |     p.nmae
+    |     ^^^^^^

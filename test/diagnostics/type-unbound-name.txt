@@ -1,1 +1,5 @@
-type-unbound-name.lm:1:1: type error [unbound-name]: Unbound name cout
+type error [unbound-name]: Unbound name cout
+  --> type-unbound-name.lm:3:5
+    |
+  3 |     cout + a
+    |     ^^^^

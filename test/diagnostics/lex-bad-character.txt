@@ -1,1 +1,5 @@
-lex-bad-character.lm: parse error [lex]: cannot read until closer } at {"line":0,"char":11}
+parse error [lex]: unexpected ``` before `}`
+  --> lex-bad-character.lm:1:12
+    |
+  1 | fn f() { 1 ` }
+    |            ^

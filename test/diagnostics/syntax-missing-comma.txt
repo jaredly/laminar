@@ -1,1 +1,5 @@
-syntax-missing-comma.lm: Expected an operator
+parse error [syntax]: Expected an operator
+  --> syntax-missing-comma.lm:1:8
+    |
+  1 | fn f(a b) { a }
+    |        ^

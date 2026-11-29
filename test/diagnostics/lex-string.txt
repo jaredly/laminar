@@ -1,1 +1,5 @@
-lex-string.lm: parse error [lex]: unterminated string
+parse error [lex]: unterminated string
+  --> lex-string.lm:1:10
+    |
+  1 | fn f() { "hi }
+    |          ^

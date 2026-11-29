@@ -1,1 +1,5 @@
-syntax-trailing-operator.lm: Expected an operand after an operator
+parse error [syntax]: Expected an operand after an operator
+  --> syntax-trailing-operator.lm:2:15
+    |
+  2 |     let a = x +
+    |               ^

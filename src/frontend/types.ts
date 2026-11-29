@@ -194,6 +194,14 @@ export class TypeDiagnostic extends Error {
     positioned?: true | boolean;
     /** The message already says why a callback had to throw nothing. */
     explained?: boolean;
+    /** Where the source at `loc` that is at fault ends, if more than a word is. */
+    end?: number;
+    /** What to say under that source. */
+    label?: string;
+    /** Other places that explain the mistake. */
+    related: { loc: number; end?: number; label: string }[] = [];
+    /** What to do about it. */
+    help: string[] = [];
     constructor(
         public code: string,
         public loc: number,
@@ -202,6 +210,20 @@ export class TypeDiagnostic extends Error {
         super(message);
         this.name = 'TypeDiagnostic';
     }
+}
+
+/** The position of an error that has none: nothing in the source is to blame for it. */
+export const NOWHERE = -1;
+
+/**
+ * Note on an error where its source ends, when `node` is what it is about. The checker calls
+ * this as an error leaves each node, so the innermost one that starts there says.
+ */
+export function endingAt(error: unknown, node: object): unknown {
+    const { loc, end } = node as { loc?: number; end?: number };
+    if (error instanceof TypeDiagnostic && error.end === undefined && error.loc === loc)
+        error.end = end;
+    return error;
 }
 
 export function mapType(t: Ty, replace: (t: Ty) => Ty | undefined): Ty {
@@ -616,10 +638,7 @@ export class Solver {
         for (const open of [...this.openKinds]) {
             let allowed = open.abandoned ? 1 : 2;
             for (const { predicate, type } of this.obligations)
-                if (
-                    (predicate === 'Copyable' || predicate === 'Droppable') &&
-                    holds(type, open)
-                )
+                if ((predicate === 'Copyable' || predicate === 'Droppable') && holds(type, open))
                     allowed = Math.min(allowed, predicate === 'Copyable' ? 0 : 1);
             // A sender that needs more than the uses allow is reported where the uses are.
             this.stateKind(open, kinds[Math.max(allowed, open.floor)]);
@@ -695,11 +714,7 @@ export class Solver {
         } else this.expectedRow(kind, t, loc);
     }
     /** Record that a variable stands for the fields of a record, or the cases of a union. */
-    markRow(
-        t: Ty & { tag: 'meta' | 'rigid' },
-        kind: RowKind = 'record',
-        loc = 0,
-    ): Set<string> {
+    markRow(t: Ty & { tag: 'meta' | 'rigid' }, kind: RowKind = 'record', loc = 0): Set<string> {
         let set = this.lacks.get(t.id);
         if (!set) {
             this.lacks.set(t.id, (set = new Set()));
@@ -1423,9 +1438,7 @@ export function printType(t: Ty, scheme?: Scheme, marks = false): string {
         const read = side(t.read),
             write = side(t.write);
         const lens =
-            read === write
-                ? `${fixed ? '=' : '~'}${read}`
-                : `${read}${fixed ? '/=' : '/'}${write}`;
+            read === write ? `${fixed ? '=' : '~'}${read}` : `${read}${fixed ? '/=' : '/'}${write}`;
         return (owned ? 'mut ' : '') + lens;
     };
     const body = show(t);

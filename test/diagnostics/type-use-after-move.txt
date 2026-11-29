@@ -1,1 +1,5 @@
-type-use-after-move.lm:3:6: type error [use-after-move]: Value has already been consumed
+type error [use-after-move]: Value has already been consumed
+  --> type-use-after-move.lm:3:6
+    |
+  3 |     (x, y)
+    |      ^

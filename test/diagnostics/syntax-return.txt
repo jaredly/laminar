@@ -1,1 +1,5 @@
-syntax-return.lm: Expected an operator
+parse error [syntax]: Expected an operator
+  --> syntax-return.lm:2:12
+    |
+  2 |     return x
+    |            ^

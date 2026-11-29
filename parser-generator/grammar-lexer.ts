@@ -122,6 +122,21 @@ export const b = (name: string, rule: string | RegExp): Pat => ({
     rule: typeof rule === 'string' ? id(rule) : { type: 'regex', rx: rule },
 });
 
+/**
+ * Thrown by an action when what it matched means nothing. The matcher takes that as the
+ * alternative failing, so another may still match; if none does, this is what was wrong.
+ */
+export class ActionFault extends Error {
+    constructor(
+        message: string,
+        /** The part at fault, when it is less than everything that was matched. */
+        readonly at?: { loc: number; end?: number },
+    ) {
+        super(message);
+        this.name = 'ActionFault';
+    }
+}
+
 export class ParseError extends Error {
     node: Node;
     constructor(node: Node, msg: string) {
@@ -134,7 +149,23 @@ export type Failure = {
     reason: string;
     rule?: { name: string; option: number; node: Node };
     loc: number;
+    end?: number;
+    /** An action said what was wrong, in words meant for the author of the source. */
+    fault?: boolean;
     children?: Failure[];
+};
+
+/** Run an action, noting on what it builds with a position where the matched source ends. */
+const act = (action: Function, bindings: Record<string, unknown>, node: Node): any => {
+    const value = action(bindings);
+    if (typeof value?.loc === 'number' && value.end === undefined) value.end = node.end;
+    return value;
+};
+
+const faulted = (error: unknown, node: Node): Failure => {
+    if (!(error instanceof ActionFault)) throw error;
+    const at = error.at ?? node;
+    return { reason: error.message, loc: at.loc, end: at.end, fault: true };
 };
 
 export type ParseResult<T> =
@@ -234,12 +265,7 @@ const view = (ctx: Context, source: object, key: string, make: () => Node): Node
     return found;
 };
 
-export const parsePat = (
-    pat: Pat,
-    node: Node,
-    ctx: Context,
-    depth = 0,
-): PatResult => {
+export const parsePat = (pat: Pat, node: Node, ctx: Context, depth = 0): PatResult => {
     if (depth > 1000) throw new Error('The grammar recursed too deeply');
     switch (pat.type) {
         case 'regexp': {
@@ -389,6 +415,7 @@ export const parsePat = (
                         kind,
                         children: [],
                         loc: node.loc,
+                        end: node.end,
                     }));
                     return parsePat(pat.child, empty, ctx, depth + 1);
                 }
@@ -430,6 +457,7 @@ export const parsePat = (
                         children: [only],
                         kind,
                         loc: only.loc,
+                        end: only.end,
                     }));
                     return parsePat(pat.child, alone, ctx, depth + 1);
                 }
@@ -520,7 +548,12 @@ export const parsePat = (
                                             failed = true;
                                             break;
                                         }
-                                        const result = parsePat(child, node.children[i], ctx, depth + 1);
+                                        const result = parsePat(
+                                            child,
+                                            node.children[i],
+                                            ctx,
+                                            depth + 1,
+                                        );
                                         if (result.type === 'failure') {
                                             failed = true;
                                             failures.push(result.failure);
@@ -533,18 +566,25 @@ export const parsePat = (
                                         i = io; // reset i
                                         continue;
                                     }
-                                    got.push(
-                                        option.res
-                                            ? option.res({
-                                                  ...inner,
-                                                  node: {
-                                                      ...node,
-                                                      children: node.children.slice(io, i),
-                                                      loc: node.children[io].loc,
-                                                  },
-                                              })
-                                            : inner,
-                                    );
+                                    if (!option.res) {
+                                        got.push(inner);
+                                        break;
+                                    }
+                                    const matched: Node = {
+                                        ...node,
+                                        children: node.children.slice(io, i),
+                                        loc: node.children[io].loc,
+                                        end: node.children[i - 1].end,
+                                    };
+                                    try {
+                                        got.push(
+                                            act(option.res, { ...inner, node: matched }, matched),
+                                        );
+                                    } catch (error) {
+                                        failures.push(faulted(error, matched));
+                                        i = io;
+                                        continue;
+                                    }
                                     break;
                                 }
                                 if (advanced === i) {
@@ -673,12 +713,7 @@ export const parsePat = (
     }
 };
 
-export const parse = <T>(
-    rule: string,
-    node: Node,
-    ctx: Context,
-    depth = 0,
-): ParseResult<T> => {
+export const parse = <T>(rule: string, node: Node, ctx: Context, depth = 0): ParseResult<T> => {
     if (rule === 'id') {
         if (node.type === 'id') {
             return { type: 'success', value: node as T };
@@ -707,16 +742,16 @@ export const parse = <T>(
     for (const { pat, res } of ctx.rules[rule]) {
         const result = parsePat(pat, node, ctx, depth + 1);
         if (result.type === 'success') {
-            return {
-                type: 'success',
-                value: res
-                    ? res(
-                          Object.keys(result.bindings ?? {}).length
-                              ? { ...result.bindings, node }
-                              : { node },
-                      )
-                    : result.value,
-            };
+            if (!res) return { type: 'success', value: result.value };
+            const bindings = Object.keys(result.bindings ?? {}).length
+                ? { ...result.bindings, node }
+                : { node };
+            try {
+                return { type: 'success', value: act(res, bindings, node) };
+            } catch (error) {
+                failures.push({ type: 'failure' as const, failure: faulted(error, node) });
+                continue;
+            }
         }
         failures.push(result);
     }

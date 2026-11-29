@@ -1,1 +1,5 @@
-syntax-fat-arrow-arm.lm: Expected an operator
+parse error [syntax]: Expected an operator
+  --> syntax-fat-arrow-arm.lm:2:11
+    |
+  2 |     match x {
+    |           ^

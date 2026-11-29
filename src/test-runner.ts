@@ -1,8 +1,11 @@
 /** Runs a file's tests on the reference evaluator. Platform neutral, as the front end is. */
 import { executeTypedProgram, type ReferenceOptions } from './eval-typed.ts';
+import { excerpt } from './diagnostics.ts';
 import {
+    CompileError,
     backendError,
     checkTests,
+    type Diagnostic,
     type CheckedRejection,
     type CheckedTest,
     type SourceLocation,
@@ -74,10 +77,18 @@ export function runOnReference(source: string, test: CheckedTest, host: TestHost
                 code: failure.code,
                 message: failure.message,
                 location: 'location' in failure ? failure.location : undefined,
+                ...(failure instanceof CompileError
+                    ? marked(failure.source, failure.diagnostics[0]!)
+                    : {}),
             },
         };
     }
 }
+
+const marked = (source: string | undefined, diagnostic: Diagnostic) => {
+    const lines = source === undefined ? [] : excerpt(source, diagnostic);
+    return lines.length ? { excerpt: lines } : {};
+};
 
 /** One line for each test, with the details of a failure under it, then the totals. */
 export function formatReports(reports: readonly TestReport[], file: string): string {
@@ -89,6 +100,7 @@ export function formatReports(reports: readonly TestReport[], file: string): str
         lines.push(
             `  ${file}:${at.line}:${at.column}: ${failure.code}: ${indent(failure.message)}`,
         );
+        if (failure.excerpt) lines.push(...failure.excerpt.map((line) => `  ${line}`));
         if (output) lines.push('  output:', `    ${indent(output.replace(/\n$/, ''), '    ')}`);
     }
     const failed = reports.filter((r) => r.failure).length;

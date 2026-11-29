@@ -1,1 +1,5 @@
-syntax-double-operator.lm: Expected an operand before an operator
+parse error [syntax]: Expected an operand before an operator
+  --> syntax-double-operator.lm:2:17
+    |
+  2 |     let a = 1 + + 2
+    |                 ^

@@ -1,1 +1,5 @@
-lex-unclosed.lm: parse error [lex]: unclosed }
+parse error [lex]: unclosed }
+  --> lex-unclosed.lm:1:9
+    |
+  1 | fn f(x) {
+    |         ^

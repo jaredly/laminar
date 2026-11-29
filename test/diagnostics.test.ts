@@ -15,7 +15,7 @@ function report(source: string, file: string): string {
     try {
         checkSource(source);
     } catch (error) {
-        if (error instanceof CompileError) return error.format(file) + '\n';
+        if (error instanceof CompileError) return error.render(file) + '\n';
         return `${file}: ${(error as Error).message}\n`;
     }
     return `${file}: ok\n`;
@@ -25,8 +25,7 @@ for (const file of readdirSync(directory).filter((f) => f.endsWith('.lm'))) {
     it(file, () => {
         const found = report(readFileSync(join(directory, file), 'utf8'), file),
             expected = join(directory, file.replace(/\.lm$/, '.txt'));
-        if (process.env.UPDATE_DIAGNOSTICS || !existsSync(expected))
-            writeFileSync(expected, found);
+        if (process.env.UPDATE_DIAGNOSTICS || !existsSync(expected)) writeFileSync(expected, found);
         expect(found).toBe(readFileSync(expected, 'utf8'));
     });
 }

@@ -6,7 +6,11 @@ export const findDeepest = (
     failure: Failure,
 ): null | { path: Failure['rule'][]; failure: Failure } => {
     let deepest: null | { path: Failure['rule'][]; failure: Failure } = null;
+    // The matcher shares what it remembers, so one failure may be reached many ways.
+    const seen = new Set<Failure>();
     const next = (failure: Failure, path: Failure['rule'][]) => {
+        if (seen.has(failure)) return;
+        seen.add(failure);
         if (
             !deepest ||
             failure.loc > deepest.failure.loc ||

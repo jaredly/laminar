@@ -1,1 +1,5 @@
-syntax-missing-equals.lm:1:1: parse error [syntax]: Unrecognized top-level item
+parse error [syntax]: This is not something Laminar understands
+  --> syntax-missing-equals.lm:3:5
+    |
+  3 |     let b 2
+    |     ^^^
