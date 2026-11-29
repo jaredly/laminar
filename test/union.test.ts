@@ -233,7 +233,9 @@ describe('unions: signatures', () => {
     const parsed = (source: string) => {
         const result = grammar.parse<FileItem>('FileItem', readLines(source).nodes[0]!);
         if (result.type === 'failure')
-            throw new Error(`Parse failed: ${syntaxDiagnostic(source, result.failure).message}`);
+            throw new Error(
+                `Parse failed: ${syntaxDiagnostic(readLines(source).nodes[0]!).message}`,
+            );
         return result.value;
     };
     const signature = (written: string, body: string) => typeOf(`f :: ${written}\n${body}`);
@@ -265,9 +267,7 @@ describe('unions: signatures', () => {
             '({x: [A, ...a]}) => Int',
         ])
             expect(signature(written, constant)).toBe(written);
-        expect(signature('([A((Int, Bool))]) => Int', constant)).toBe(
-            '([A((Int, Bool))]) => Int',
-        );
+        expect(signature('([A((Int, Bool))]) => Int', constant)).toBe('([A((Int, Bool))]) => Int');
     });
     it('keeps what a declared row must lack', () => {
         expect(signature('([...a]) => [...a]', identity)).toBe('([...a]) => [...a]');

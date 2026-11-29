@@ -262,8 +262,14 @@ function analyze(source: string, options: { mode?: Mode }) {
                 stage: 'parse',
                 code: 'lex',
                 message: error.message,
-                primary: { span: { start: error.loc, end: error.end } },
-                related: [],
+                primary: {
+                    span: { start: error.loc, end: error.end },
+                    ...(error.label ? { label: error.label } : {}),
+                },
+                related: error.related.map(({ loc, end, label }) => ({
+                    span: { start: loc, end },
+                    label,
+                })),
                 help: [],
             },
         ]);
@@ -282,8 +288,7 @@ function analyze(source: string, options: { mode?: Mode }) {
     let declaration: Decl | undefined;
     for (const node of nodes) {
         const parsed = grammar.parse<TopItem>('TopItem', node);
-        if (parsed.type === 'failure')
-            throw CompileError.of(source, [syntaxDiagnostic(source, parsed.failure)]);
+        if (parsed.type === 'failure') throw CompileError.of(source, [syntaxDiagnostic(node)]);
         const item = parsed.value;
         if (item.type === 'decl') {
             declaration = item;

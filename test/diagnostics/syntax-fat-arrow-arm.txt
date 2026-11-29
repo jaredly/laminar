@@ -1,5 +1,5 @@
-parse error [syntax]: Expected an operator
-  --> syntax-fat-arrow-arm.lm:2:11
+parse error [syntax]: a `match` arm uses `->`
+  --> syntax-fat-arrow-arm.lm:3:11
     |
-  2 |     match x {
-    |           ^
+  3 |         A => 1
+    |           ^^ write `->`

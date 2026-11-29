@@ -1217,7 +1217,7 @@ function handleLensOps(target: Lens, ops: LensOp[], loc: number): Lens {
                 name: (ops[++i] as { text: string }).text,
                 loc,
             };
-        } else fault('bad lens suffix ' + JSON.stringify(op));
+        } else fault('only `.name` and `[index]` can follow a lens', op);
     }
     return target;
 }
@@ -1933,7 +1933,7 @@ function handleSuffixes(head: Linear, suffixes: LinearOps[]): Linear {
                 continue;
             }
         }
-        fault('bad suffix' + JSON.stringify(suffix));
+        fault('`.` needs the name of a field after it', suffix);
     }
     return head;
 }

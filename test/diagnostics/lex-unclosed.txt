@@ -1,5 +1,8 @@
-parse error [lex]: unclosed }
+parse error [lex]: this `{` is never closed
   --> lex-unclosed.lm:1:9
     |
   1 | fn f(x) {
-    |         ^
+    |         ^ needs a `}`
+  2 |     let y = x
+  3 |     y
+    |     - going by the indentation, `}` belongs after this line

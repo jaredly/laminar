@@ -1,0 +1,3 @@
+fn f(x) { match x A -> 1 }
+
+f(A)

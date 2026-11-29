@@ -1,4 +1,4 @@
-parse error [lex]: unexpected ``` before `}`
+parse error [lex]: a backtick cannot be used here
   --> lex-bad-character.lm:1:12
     |
   1 | fn f() { 1 ` }

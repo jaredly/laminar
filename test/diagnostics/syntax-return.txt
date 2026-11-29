@@ -1,5 +1,6 @@
-parse error [syntax]: Expected an operator
-  --> syntax-return.lm:2:12
+parse error [syntax]: Laminar has no `return`
+  --> syntax-return.lm:2:5
     |
   2 |     return x
-    |            ^
+    |     ^^^^^^
+  = help: leave out `return`: a block has the value of its last expression

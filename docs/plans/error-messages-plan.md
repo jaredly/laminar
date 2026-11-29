@@ -1,6 +1,6 @@
 # Plan: better parse and type errors
 
-Status: in progress (2026-11-29). Phases 1 to 3 are done. The [decisions](#decisions) are
+Status: in progress (2026-11-29). Phases 1 to 4 are done. The [decisions](#decisions) are
 accepted.
 
 ## What we are building
@@ -127,35 +127,34 @@ playground can share it. The one-line `file:line:column: ...` form stays the fir
 
 ### Parsing: keep the grammar, and teach it to fail
 
-We keep the generated grammar and improve the matcher:
+We keep the generated grammar. As built:
 
-1. **Remember results** by rule and node, so that a rule runs once at each place. A `rest`
-   parse builds a new node from a slice, so the key is the parent's children and the start
-   index. Remembering only failures is the safest first step. Measure before also remembering
-   successes, which needs proof that nothing mutates a parsed value.
-2. **Track the furthest failure** as the matcher runs, with the set of things expected there.
-   Grammar rules get names for people (`Linear` is "an expression", `Pat` is "a pattern"), so
-   regexes and rule names never reach a message.
-3. **Name common mistakes in the grammar.** An error alternative matches a wrong shape and
-   produces a diagnostic with help. It comes after every valid alternative.
-4. **Actions never throw.** They report a diagnostic with a span through the matcher, which
-   keeps it only if that parse is the one that fails.
+1. **The matcher remembers failures** by rule and node, so that a rule fails once at each place.
+2. **A failed item is narrowed down.** It is parsed a second time, noting what each rule took
+   and refused. The part to explain is the smallest one that nothing took, first in the source.
+   The token tree makes this reliable. (The first design tracked the furthest failure, which
+   often belonged to an alternative that was never going to match.)
+3. **Common mistakes are recognized from the shape of that part**, in
+   [syntax-errors.ts](../../src/frontend/syntax-errors.ts). This does not add alternatives to the
+   grammar, so it cannot change what is accepted. Otherwise the message says what the part was
+   meant to be, from the rules tried on it.
+4. **An action that refuses what it matched** fails that alternative, and what it said is used
+   when its part is the one explained.
 
-The first error alternatives:
+The common mistakes:
 
-| Written | Help |
+| Written | Report |
 | --- | --- |
-| `let b 2` | add `=` |
-| `A => 1` in a `match` or `catch` | arms use `->` |
-| `(Number) -> String` in a type | function types use `=>` |
+| `let b 2` | expected `=` |
+| `A => 1`, or `A 1`, in a `match` or `catch` | arms use `->` |
+| `(Int) -> String` in a type | function types use `=>` |
 | `if c then x` | add `else`, or use a `{...}` block |
 | `f(a b)`, or two expressions in a row | add `,` or an operator |
 | `1 + + 2`, `a +` | an operand is missing |
 | `const x = 1`, `var`, `function`, `return` | the Laminar form |
 
-There is one limit. The lexer builds a tree by how tightly separators bind, so a missing token
-changes the shape of the tree, not only one place in a token stream. The furthest failure may
-then be next to the mistake instead of on it. Error alternatives cover the common cases.
+Any run of symbols used to be accepted as an infix operator, so `if x = 1 { 2 }` parsed. Only
+the operators the language defines are accepted now.
 
 ### Lexing: delimiters
 
@@ -242,11 +241,11 @@ user mistake reaches the CLI as a plain `Error`.
 
 ### 4. Delimiters and syntax messages
 
-Add the lexer's delimiter errors, furthest-failure tracking, rule names and the error
-alternatives. Also take each example and delete or swap one token at a time.
+Add the lexer's delimiter errors, narrowing a failed item down, and the common mistakes. Also take each example and delete or swap one token at a time.
 
 **Done when:** each corpus entry names the mistake, and for the generated mutations the reported
-line is within one line of the change in at least 90% of rejected files. No message contains a
+line, or the line of a second label, is within one line of the change in at least 90% of
+rejected files. (As built: 94%.) No message contains a
 regex or a grammar rule name.
 
 ### 5. Explain mismatches
@@ -293,8 +292,7 @@ Phases 5 to 7 need only phase 3, so they can come before phase 4.
 
 1. **Keep the grammar, or write a recursive-descent parser?** Keep it. The hang and the missing
    positions are faults in the matcher and its callers, and a rewrite would put the whole syntax
-   at risk. Reconsider after phase 4 if the mutation target cannot be met without many error
-   alternatives.
+   at risk. Phase 4 met the mutation target without a rewrite.
 2. **Keep the token tree?** Yes. It makes delimiter matching independent of the grammar, which
    helps recovery between items.
 3. **Multi-line output by default?** Yes, with `--error-format short` for the one-line form.

@@ -1,0 +1,6 @@
+parse error [syntax]: `let` only works inside a block
+  --> syntax-top-level-let.lm:1:1
+    |
+  1 | let x = 1
+    | ^^^
+  = help: put it between the `{ }` of a function or a test

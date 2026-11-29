@@ -1,0 +1,6 @@
+parse error [syntax]: the arms of a `match` go in `{ }`
+  --> syntax-match-without-braces.lm:1:11
+    |
+  1 | fn f(x) { match x A -> 1 }
+    |           ^^^^^^^^^^^^^^
+  = help: write `match value { pattern -> result }`

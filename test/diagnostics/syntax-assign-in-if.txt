@@ -1,0 +1,6 @@
+parse error [syntax]: `=` is not an operator
+  --> syntax-assign-in-if.lm:2:10
+    |
+  2 |     if x = 1 { 2 }
+    |          ^
+  = help: to compare two values, write `==`

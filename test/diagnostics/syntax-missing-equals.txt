@@ -1,5 +1,5 @@
-parse error [syntax]: This is not something Laminar understands
-  --> syntax-missing-equals.lm:3:5
+parse error [syntax]: expected `=` after the pattern of this `let`
+  --> syntax-missing-equals.lm:3:11
     |
   3 |     let b 2
-    |     ^^^
+    |           ^ expected `=`

@@ -1,5 +1,5 @@
-parse error [lex]: unexpected `}`
+parse error [lex]: this `}` closes nothing
   --> lex-extra-closer.lm:1:14
     |
   1 | fn f(x) { x }}
-    |              ^
+    |              ^ nothing is open here

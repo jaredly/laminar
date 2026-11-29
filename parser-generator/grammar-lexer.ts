@@ -193,6 +193,20 @@ export type GrammarConfig = {
     reserved?: string[];
 };
 
+/** What the rules made of each part of a tree they were tried on, for explaining a failure. */
+export type Trace = {
+    /** The parts some rule matched. */
+    matched: Set<Node>;
+    /** The parts with the shape that a pattern inside a rule wanted. */
+    shaped: Set<Node>;
+    /** The parts an action refused what it was given from. */
+    rejected: Set<Node>;
+    /** The rules that refused each part. */
+    refused: Map<Node, Set<string>>;
+    /** What actions found wrong, wherever they were tried. */
+    faults: Failure[];
+};
+
 export class Grammar {
     rules: Record<string, Option[]> = {};
     fns: Record<string, Pat[]> = {};
@@ -233,6 +247,18 @@ export class Grammar {
     parse<T>(rule: string, node: Node): ParseResult<T> {
         return parse<T>(rule, node, this.context());
     }
+    /** Parse again, noting what the rules made of each part. */
+    trace(rule: string, node: Node): Trace {
+        const trace: Trace = {
+            matched: new Set(),
+            shaped: new Set(),
+            rejected: new Set(),
+            refused: new Map(),
+            faults: [],
+        };
+        parse(rule, node, { ...this.context(), trace });
+        return trace;
+    }
     private context(): Context {
         return { rules: this.rules, config: this.config };
     }
@@ -253,6 +279,7 @@ type Context = {
     failures?: WeakMap<Node, Map<string, ParseResult<never>>>;
     /** The nodes made up while matching, so that each part of the tree is made up once. */
     views?: WeakMap<object, Map<string, Node>>;
+    trace?: Trace;
 };
 
 /** The node made up from `source` that `key` names, which `make` builds the first time. */
@@ -266,6 +293,12 @@ const view = (ctx: Context, source: object, key: string, make: () => Node): Node
 };
 
 export const parsePat = (pat: Pat, node: Node, ctx: Context, depth = 0): PatResult => {
+    const result = matchPat(pat, node, ctx, depth);
+    if (result.type === 'success' && pat.type === 'list') ctx.trace?.shaped.add(node);
+    return result;
+};
+
+const matchPat = (pat: Pat, node: Node, ctx: Context, depth: number): PatResult => {
     if (depth > 1000) throw new Error('The grammar recursed too deeply');
     switch (pat.type) {
         case 'regexp': {
@@ -581,7 +614,9 @@ export const parsePat = (pat: Pat, node: Node, ctx: Context, depth = 0): PatResu
                                             act(option.res, { ...inner, node: matched }, matched),
                                         );
                                     } catch (error) {
-                                        failures.push(faulted(error, matched));
+                                        const failure = faulted(error, matched);
+                                        ctx.trace?.faults.push(failure);
+                                        failures.push(failure);
                                         i = io;
                                         continue;
                                     }
@@ -742,20 +777,32 @@ export const parse = <T>(rule: string, node: Node, ctx: Context, depth = 0): Par
     for (const { pat, res } of ctx.rules[rule]) {
         const result = parsePat(pat, node, ctx, depth + 1);
         if (result.type === 'success') {
-            if (!res) return { type: 'success', value: result.value };
+            if (!res) {
+                ctx.trace?.matched.add(node);
+                return { type: 'success', value: result.value };
+            }
             const bindings = Object.keys(result.bindings ?? {}).length
                 ? { ...result.bindings, node }
                 : { node };
             try {
-                return { type: 'success', value: act(res, bindings, node) };
+                const value = act(res, bindings, node);
+                ctx.trace?.matched.add(node);
+                return { type: 'success', value };
             } catch (error) {
-                failures.push({ type: 'failure' as const, failure: faulted(error, node) });
+                const failure = faulted(error, node);
+                ctx.trace?.faults.push(failure);
+                ctx.trace?.rejected.add(node);
+                failures.push({ type: 'failure' as const, failure });
                 continue;
             }
         }
         failures.push(result);
     }
-    // console.log("failed on ", rule, node.type);
+    if (ctx.trace) {
+        let rules = ctx.trace.refused.get(node);
+        if (!rules) ctx.trace.refused.set(node, (rules = new Set()));
+        rules.add(rule);
+    }
     const failed: ParseResult<never> = {
         type: 'failure',
         failure: {

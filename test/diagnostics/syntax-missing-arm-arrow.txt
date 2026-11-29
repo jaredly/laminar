@@ -1,0 +1,5 @@
+parse error [syntax]: expected `->` after the pattern of this arm
+  --> syntax-missing-arm-arrow.lm:3:11
+    |
+  3 |         A 1
+    |           ^ expected `->`

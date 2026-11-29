@@ -147,6 +147,10 @@ export const grammarConfig: Config = { ...defaultConfig, id: /[0-9a-zA-Z_']+/y }
 
 /** A mistake the lexer found, with the source it is about. */
 export class LexError extends Error {
+    /** What to say under the source at fault. */
+    label?: string;
+    /** Other places that explain it. */
+    related: { loc: Loc; end: Loc; label: string }[] = [];
     constructor(
         readonly loc: Loc,
         message: string,
@@ -156,6 +160,61 @@ export class LexError extends Error {
         this.name = 'LexError';
     }
 }
+
+const indentOf = (text: string, at: number): number => {
+    const start = text.lastIndexOf('\n', at - 1) + 1;
+    return /^[ \t]*/.exec(text.slice(start))![0].length;
+};
+
+/**
+ * A delimiter that is never closed. Indentation often shows where it should have been: at the
+ * first later line indented no further than the line that opens it, and not itself the closer.
+ */
+const unclosed = (text: string, opener: number, closer: string): LexError => {
+    const open = text.slice(opener, opener + closer.length);
+    const error = new LexError(opener, `this \`${open}\` is never closed`, opener + open.length);
+    error.label = `needs a \`${closer}\``;
+    const indent = indentOf(text, opener);
+    let start = text.indexOf('\n', opener) + 1,
+        previous: { at: number; end: number } | undefined;
+    while (start > 0 && start < text.length) {
+        const next = text.indexOf('\n', start),
+            line = text.slice(start, next < 0 ? text.length : next),
+            body = line.trimStart();
+        if (body) {
+            const column = line.length - body.length;
+            if (column <= indent && !body.startsWith(closer) && previous) {
+                error.related.push({
+                    loc: previous.at,
+                    end: previous.end,
+                    label: `going by the indentation, \`${closer}\` belongs after this line`,
+                });
+                break;
+            }
+            previous = { at: start + column, end: start + line.trimEnd().length };
+        }
+        start = next < 0 ? text.length : next + 1;
+    }
+    return error;
+};
+
+/** A character where nothing can start: most often a delimiter that closes nothing open. */
+const unexpected = (text: string, at: number, closer: string | undefined, opener: number) => {
+    const found = text[at]!;
+    if (!')]}'.includes(found)) {
+        const name = found === '`' ? 'a backtick' : `\`${found}\``;
+        return new LexError(at, `${name} cannot be used here`);
+    }
+    if (!closer) {
+        const error = new LexError(at, `this \`${found}\` closes nothing`);
+        error.label = 'nothing is open here';
+        return error;
+    }
+    const error = new LexError(at, `\`${found}\` cannot close what \`${text[opener]}\` opened`);
+    error.label = `expected \`${closer}\``;
+    error.related.push({ loc: opener, end: opener + 1, label: 'opened here' });
+    return error;
+};
 
 /** A list ends where the last thing in it does, which is known once it is all read. */
 const closeLists = (node: Node): number | undefined => {
@@ -424,17 +483,11 @@ const readUntilCloser = (
             break;
         }
         const next = read_(i, text, config);
-        if (!next)
-            throw new LexError(
-                i,
-                closer
-                    ? `unexpected \`${text[i]}\` before \`${closer}\``
-                    : `unexpected \`${text[i]}\``,
-            );
+        if (!next) throw unexpected(text, i, closer, opener);
         addToWrapper(node, listLevels[level], next.node);
         i = next.i;
     }
-    if (closer && i >= text.length) throw new LexError(opener, `unclosed ${closer}`);
+    if (closer && i >= text.length) throw unclosed(text, opener, closer);
     if (node.child) closeLists(node.child);
     return { i, node: node.child };
 };
@@ -514,7 +567,9 @@ const readString = (i: number, text: string, config: Config): { i: number; node:
             i++;
         }
     }
-    throw new LexError(loc, 'unterminated string');
+    const error = new LexError(loc, 'this string is never closed');
+    error.label = 'needs a closing `"`';
+    throw error;
 };
 
 // <> might be context-sensitive tbh.

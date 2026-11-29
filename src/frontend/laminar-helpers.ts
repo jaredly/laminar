@@ -49,6 +49,8 @@ const add = <Expr extends { type: string }>(
     right: Expr,
 ): Data<Expr> => {
     const prec = opprec[op.text];
+    // `:=` reaches here when what it assigns to is no lens, which the checker refuses.
+    if (prec === undefined && op.text !== ':=') fault(`\`${op.text}\` is not an operator`, op);
     if (!data) fault('cant add nothing');
     if (data.type !== 'tmp' || prec <= (data as Data<Expr>).prec) {
         return { type: 'tmp', left: data, op, prec, right };

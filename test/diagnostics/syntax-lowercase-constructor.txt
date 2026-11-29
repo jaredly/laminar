@@ -1,0 +1,5 @@
+parse error [syntax]: the name of a constructor starts with a capital letter
+  --> syntax-lowercase-constructor.lm:2:5
+    |
+  2 |     a(Int)
+    |     ^^^^^^

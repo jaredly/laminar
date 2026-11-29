@@ -3,3 +3,4 @@ parse error [syntax]: `if` with `then` needs `else`
     |
   3 |     if x then 2
     |     ^^^^^^^^^^^
+  = help: add `else`, or write the branch as a block: `if condition { ... }`

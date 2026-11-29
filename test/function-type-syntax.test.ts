@@ -31,7 +31,7 @@ const show = (t: Type): string => {
 const parsed = (written: string): string[] =>
     [`x :: ${written}`, `type X = ${written}`].map((source) => {
         const result = grammar.parse<FileItem>('FileItem', readLines(source).nodes[0]!);
-        if (result.type === 'failure') return syntaxDiagnostic(source, result.failure).message;
+        if (result.type === 'failure') return syntaxDiagnostic(readLines(source).nodes[0]!).message;
         const item = result.value;
         return show(item.type === 'decl' ? item.ann : (item as { alias: Type }).alias);
     });
@@ -87,12 +87,14 @@ describe('written function types', () => {
     });
 
     it.each(['linear Float', 'once linear () => a'])('rejects %s', (written) => {
-        for (const message of parsed(written))
-            expect(message).toContain('before a function type');
+        for (const message of parsed(written)) expect(message).toContain('before a function type');
     });
 
     it('takes a kind to mean the parameter is `mut`', () => {
-        const result = grammar.parse<FileItem>('FileItem', readLines('fn ap(f: once () => a) { f() }').nodes[0]!);
+        const result = grammar.parse<FileItem>(
+            'FileItem',
+            readLines('fn ap(f: once () => a) { f() }').nodes[0]!,
+        );
         const item = (result as { value: FileItem }).value;
         expect(item.type === 'fn' && item.args[0]!.mut).toBe(true);
     });

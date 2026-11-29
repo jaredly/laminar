@@ -1,0 +1,5 @@
+parse error [syntax]: expected a value after `=`
+  --> syntax-let-without-value.lm:2:11
+    |
+  2 |     let y =
+    |           ^
