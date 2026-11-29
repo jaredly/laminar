@@ -1,3 +1,4 @@
+import { handleStorage, isScalarType, scalarTypes, type ScalarStorage } from './scalars.ts';
 import { freezeTree, type SemanticType } from './elaborated.ts';
 import { typeKey, mapSemantic } from './typed-ir.ts';
 import { BackendDiagnostic, targetConfig, targetKey, type TargetConfig } from './backend/target.ts';
@@ -10,7 +11,7 @@ export type LayoutId = string;
 export type Layout = {
     id: LayoutId;
     type: SemanticType;
-    storage: 'f64' | 'bool' | 'string' | 'unit' | 'tuple' | 'nominal' | 'callable';
+    storage: ScalarStorage | 'unit' | 'tuple' | 'nominal' | 'callable';
     dependencies: LayoutId[];
     indirect?: boolean[];
 };
@@ -86,11 +87,10 @@ export class LayoutTable {
         else if (type.tag === 'tuple') {
             storage = type.items.length ? 'tuple' : 'unit';
             dependencies = type.items;
-        } else if (type.name === 'Number' && !type.args.length) storage = 'f64';
+        } else if (!type.args.length && isScalarType(type.name))
+            storage = scalarTypes[type.name].storage;
         // A channel is a handle, whatever it carries.
-        else if (type.name === 'Chan' && type.args.length === 1) storage = 'f64';
-        else if (!type.args.length && type.name === 'Bool') storage = 'bool';
-        else if (!type.args.length && type.name === 'String') storage = 'string';
+        else if (type.name === 'Chan' && type.args.length === 1) storage = handleStorage;
         else {
             const schema = this.definitions.find((d) => d.name === type.name);
             if (!schema || schema.parameters.length !== type.args.length)

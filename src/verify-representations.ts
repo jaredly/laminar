@@ -1,3 +1,4 @@
+import { handleStorage, isScalarType, scalarTypes } from './scalars.ts';
 import { layoutSchemaKey, scatterVariants } from './layout-definitions.ts';
 import { mapSemantic, type Instance, type IRFunction, positions } from './typed-ir.ts';
 import { createHash } from 'node:crypto';
@@ -146,7 +147,7 @@ export function verifyRepresentations(
             t.tag === 'con' &&
             Array.isArray(t.args) &&
             t.args.length === 0 &&
-            ['Number', 'Bool', 'String'].includes(t.name)
+            isScalarType(t.name)
         )
             return;
         // A channel is a handle: what it carries has no storage in it.
@@ -167,14 +168,9 @@ export function verifyRepresentations(
             dependencies: string[] = [];
         switch (l.type.tag) {
             case 'con': {
-                if (!l.type.args.length && ['Number', 'Bool', 'String'].includes(l.type.name))
-                    storage =
-                        l.type.name === 'Number'
-                            ? 'f64'
-                            : l.type.name === 'Bool'
-                              ? 'bool'
-                              : 'string';
-                else if (l.type.name === 'Chan') storage = 'f64';
+                if (!l.type.args.length && isScalarType(l.type.name))
+                    storage = scalarTypes[l.type.name].storage;
+                else if (l.type.name === 'Chan') storage = handleStorage;
                 else {
                     const t = l.type,
                         d = schemas.find((d) => d.name === t.name)!;

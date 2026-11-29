@@ -1,3 +1,4 @@
+import { handleStorage, isScalarType, scalarTypes } from './scalars.ts';
 import { createHash } from 'node:crypto';
 import { BackendDiagnostic, targetKey, type TargetConfig } from './backend/target.ts';
 import { freezeTree, type SemanticType } from './elaborated.ts';
@@ -189,10 +190,10 @@ export class ConcreteLayoutTable {
         } else if (
             type.tag === 'con' &&
             !type.args.length &&
-            ['Number', 'Bool', 'String'].includes(type.name)
+            isScalarType(type.name)
         )
-            kind = type.name === 'Number' ? 'f64' : type.name === 'Bool' ? 'bool' : 'string';
-        else if (type.tag === 'con' && type.name === 'Chan') kind = 'f64';
+            kind = scalarTypes[type.name].storage;
+        else if (type.tag === 'con' && type.name === 'Chan') kind = handleStorage;
         else if (type.tag === 'con') {
             const d = this.nominal.get(type.name);
             if (!d || d.parameters.length !== type.args.length)

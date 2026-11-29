@@ -1,3 +1,4 @@
+import { type ScalarStorage } from './scalars.ts';
 import type { TargetConfig } from './backend/target.ts';
 import type { SpecializedProgram } from './specialize.ts';
 import type {
@@ -17,7 +18,7 @@ export type ConcreteField = { name: string } & (
 export type ConcreteLayout = {
     id: string;
     key: string;
-    kind: 'f64' | 'bool' | 'string' | 'unit' | 'record' | 'union' | 'vector';
+    kind: ScalarStorage | 'unit' | 'record' | 'union' | 'vector';
     fields: ConcreteField[];
 };
 /** Every callable entry receives one opaque environment pointer before its typed arguments. */

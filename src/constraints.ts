@@ -1,3 +1,4 @@
+import { isScalarType } from './scalars.ts';
 import type { SemanticType } from './elaborated.ts';
 import type { Ty } from './types.ts';
 
@@ -63,7 +64,7 @@ export function requirements<V>(
             break;
         case 'con': {
             if (predicate === 'Display')
-                return ['Number', 'String', 'Bool'].includes(type.name) ? [] : undefined;
+                return isScalarType(type.name) ? [] : undefined;
             if (ownership) {
                 if (linear(type.name)) return undefined;
                 // A union that cannot be compared is one with a function among its fields.

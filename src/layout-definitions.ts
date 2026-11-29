@@ -1,3 +1,4 @@
+import { isScalarType } from './scalars.ts';
 import type { SemanticType } from './elaborated.ts';
 import { mapSemantic, typeKey } from './typed-ir.ts';
 import { BackendDiagnostic } from './backend/target.ts';
@@ -140,7 +141,7 @@ export function deriveNominalLayoutDefinitions(
     };
     const mentionsNominal = (t: SemanticType): boolean =>
         t.tag === 'con'
-            ? !['Number', 'Bool', 'String'].includes(t.name) || t.args.some(mentionsNominal)
+            ? !isScalarType(t.name) || t.args.some(mentionsNominal)
             : t.tag === 'tuple'
               ? t.items.some(mentionsNominal)
               : t.tag === 'fn'

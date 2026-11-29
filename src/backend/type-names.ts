@@ -1,3 +1,4 @@
+import { isScalarStorage, type ScalarStorage } from '../scalars.ts';
 import { createHash } from 'node:crypto';
 import type { ConcreteProgram } from '../concrete-ir.ts';
 import type { NameAllocator } from './names.ts';
@@ -16,7 +17,7 @@ const semantic = (key: string): string => {
 };
 
 /** Target spellings of the scalar layouts, which are never allocated names. */
-export type ScalarNames = { f64: string; bool: string; string: string };
+export type ScalarNames = Record<ScalarStorage, string>;
 
 /** Presentation names only: distinct concrete layouts/ABIs remain distinct. */
 export function layoutNames(
@@ -28,7 +29,7 @@ export function layoutNames(
     const names = new Map<string, string>();
     const label = (id: string, seen = new Set<string>()): string => {
         const l = layouts.get(id)!;
-        if (l.kind === 'f64' || l.kind === 'bool' || l.kind === 'string') return scalars[l.kind];
+        if (isScalarStorage(l.kind)) return scalars[l.kind];
         if (l.kind === 'unit') return 'Unit';
         if (seen.has(id)) return 'Recursive';
         const next = new Set([...seen, id]);
@@ -55,7 +56,7 @@ export function layoutNames(
         const base = label(l.id);
         names.set(
             l.id,
-            ['f64', 'bool', 'string'].includes(l.kind)
+            isScalarStorage(l.kind)
                 ? base
                 : allocator.source(
                       base.length > 90 ? `${base.slice(0, 70)}_${fingerprint(l.key)}` : base,

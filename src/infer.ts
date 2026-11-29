@@ -1,3 +1,4 @@
+import { isScalarType } from './scalars.ts';
 import { comparableUnions, type Capture } from './constraints.ts';
 import {
     ElaborationBuilder,
@@ -3056,7 +3057,7 @@ export class Inferencer {
         switch (t.tag) {
             case 'con':
                 // A channel is a handle, shared between tasks, whatever it carries.
-                return !['Number', 'String', 'Bool', 'Chan'].includes(t.name);
+                return !isScalarType(t.name) && t.name !== 'Chan';
             case 'tuple':
                 return t.items.some((v) => this.mayChange(v));
             case 'record':
