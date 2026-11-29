@@ -478,6 +478,25 @@ export function verifyRepresentations(
                     case 'construct':
                         checkConstructor(i.name, i.instance);
                         break;
+                    case 'throw':
+                        s.knownPlaces.clear();
+                        break;
+                    case 'try': {
+                        s.knownPlaces.clear();
+                        const body = block(i.body, clone(s));
+                        const caught =
+                            annotations.get(i.caught.id) ?? fail('Missing temporary annotation');
+                        usedValues.add(i.caught.id);
+                        fit(caught.representation, i.caught.type);
+                        const handling = clone(s);
+                        handling.values.set(i.caught.id, caught.representation);
+                        const handled = block(i.handler, handling);
+                        if (!i.body.diverges)
+                            requireEqual(v, body, '`try` result representation mismatch');
+                        if (!i.handler.diverges)
+                            requireEqual(v, handled, '`try` result representation mismatch');
+                        break;
+                    }
                     case 'constant':
                     case 'string':
                     case 'tuple':
@@ -530,11 +549,9 @@ export function verifyRepresentations(
                     case 'scope': {
                         s.knownPlaces.clear();
                         const nested = clone(s);
-                        requireEqual(
-                            v,
-                            block(i.body, nested),
-                            'Scope result representation mismatch',
-                        );
+                        const result = block(i.body, nested);
+                        if (!i.body.diverges)
+                            requireEqual(v, result, 'Scope result representation mismatch');
                         const member = nested.known.get(i.body.result);
                         if (member) s.known.set(i.out.id, member);
                         break;
@@ -551,9 +568,10 @@ export function verifyRepresentations(
                                     `Selected-branch adapter must expose a ${resultKind(i.out.type) === 'thin' ? 'thin' : 'scattered'} focus`,
                                 );
                         } else
-                            results.forEach((r) =>
-                                requireEqual(v, r, 'Branch needs a representation adapter'),
-                            );
+                            results.forEach((r, n) => {
+                                if (!i.cases[n]!.body.diverges)
+                                    requireEqual(v, r, 'Branch needs a representation adapter');
+                            });
                         break;
                     }
                     case 'global':
@@ -791,11 +809,9 @@ export function verifyRepresentations(
             if (capture.lens) state.lenses.set(capture.place, lens(c));
         });
         fit(v.result, fn.type.result);
-        requireEqual(
-            v.result,
-            verifyBody(unit, fn.body, v, state, v.id),
-            'Variant result differs from its body',
-        );
+        const returned = verifyBody(unit, fn.body, v, state, v.id);
+        if (!fn.body.diverges)
+            requireEqual(v.result, returned, 'Variant result differs from its body');
     }
     requireEqual(
         analysis.roots.map((r) => r.unit),

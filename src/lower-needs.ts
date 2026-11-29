@@ -10,6 +10,7 @@ import {
     irPlain,
     irUnit,
     mapSemantic,
+    nestedBlocks,
     typeKey,
     type Cleanup,
     type Instruction,
@@ -20,8 +21,10 @@ import {
     type IRUnit,
     type SlotRef,
     type TypedProgram,
+    type UnwindStep,
     type ValueId,
 } from './typed-ir.ts';
+import { alsoDropping } from './ir-unwind.ts';
 
 type Entry = { name: string; type: SemanticType };
 type FunctionType = SemanticType & { tag: 'fn' };
@@ -74,6 +77,7 @@ function lowerType(t: SemanticType): SemanticType {
                 ...t,
                 args: t.args.map(flow),
                 result: flow(t.result),
+                ...(t.throws ? { throws: lowerType(t.throws) } : {}),
             };
             if (t.needs?.tag === 'variable') return lowered;
             const entries = readable(t.needs);
@@ -99,6 +103,8 @@ function lowerTypes<T>(value: T): T {
 export const lowerImportNeeds = (imports: IRScheme[]): IRScheme[] =>
     imports.map((i) => ({ ...i, type: lowerType(i.type) }));
 
+const throwsKey = (t: FunctionType): string => (t.throws ? typeKey(t.throws) : '');
+
 export function lowerNeeds(program: TypedProgram, imports: readonly IRScheme[]): TypedProgram {
     const dup = imports.find((i) => i.definition === 'native/dup');
     let usedDup = false;
@@ -110,9 +116,9 @@ export function lowerNeeds(program: TypedProgram, imports: readonly IRScheme[]):
         const index = (b: IRBlock): void =>
             b.instructions.forEach((i) => {
                 if ('out' in i && i.out.type.tag === 'plain') types.set(i.out.id, i.out.type.value);
-                if (i.op === 'scope' || i.op === 'inject') index(i.body);
-                else if (i.op === 'aslens') index(i.cleanup);
-                else if (i.op === 'case') i.cases.forEach((c) => index(c.body));
+                if (i.op === 'try' && i.caught.type.tag === 'plain')
+                    types.set(i.caught.id, i.caught.type.value);
+                nestedBlocks(i).forEach(index);
             });
         index(unit.entry);
         unit.functions.forEach((f) => index(f.body));
@@ -284,7 +290,14 @@ export function lowerNeeds(program: TypedProgram, imports: readonly IRScheme[]):
                 ...(captured ? [move(instructions, origin, recordPlace, captured.type)] : []),
                 ...parameters.map((p) => move(instructions, origin, p.place, p.type)),
             ];
-            const result = emit(instructions, origin, { op: 'call', callee, args }, type.result);
+            // Everything it holds has gone to the call, so a throw has nothing left to do.
+            const throws = held.tag === 'fn' && !!held.throws;
+            const result = emit(
+                instructions,
+                origin,
+                { op: 'call', callee, args, ...(throws ? { unwind: [] } : {}) },
+                type.result,
+            );
             const ignoredPlace = `${id}/ignored`;
             wrappers.push({
                 id,
@@ -337,6 +350,13 @@ export function lowerNeeds(program: TypedProgram, imports: readonly IRScheme[]):
                 ...(i.args ? { args: i.args.map(name) } : {}),
                 ...(i.lens ? { lens: name(i.lens) } : {}),
                 ...(i.initial ? { initial: name(i.initial) } : {}),
+                ...(i.unwind
+                    ? {
+                          unwind: i.unwind.map((s: UnwindStep) =>
+                              s.kind === 'discard' ? { ...s, value: name(s.value) } : s,
+                          ),
+                      }
+                    : {}),
                 ...(i.captures
                     ? {
                           captures: i.captures.map((c: any) => ({ ...c, value: name(c.value) })),
@@ -385,7 +405,7 @@ export function lowerNeeds(program: TypedProgram, imports: readonly IRScheme[]):
                         value,
                         pattern: bind(place, recordOf(entries)),
                     });
-                    const body = block(i.body, { place, entries });
+                    const body = alsoDropping(block(i.body, { place, entries }), [drop(place)]);
                     out.push({
                         op: 'scope',
                         origin: i.origin,
@@ -393,14 +413,24 @@ export function lowerNeeds(program: TypedProgram, imports: readonly IRScheme[]):
                         body: {
                             ...body,
                             instructions: [...setup, ...body.instructions],
-                            cleanup: [...body.cleanup, drop(place)],
+                            cleanup: body.diverges ? [] : [...body.cleanup, drop(place)],
                         },
                     });
                 } else if (i.op === 'supply' || i.op === 'widen') {
                     const held = functionType(typeOf(i.value, i.origin), i.origin);
                     const target = functionType(typeOf(i.out.id, i.origin), i.origin);
-                    const wanted = readable(i.op === 'supply' ? held.needs : target.needs);
-                    if (!wanted.length) renamed.set(i.out.id, i.value);
+                    // A widening that only lets it throw more leaves its needs as they were.
+                    const wanted = readable(
+                        i.op === 'supply'
+                            ? held.needs
+                            : readable(held.needs).length
+                              ? undefined
+                              : target.needs,
+                    );
+                    // One that may now be said to throw more needs code that says so too.
+                    const wider =
+                        i.op === 'widen' && throwsKey(held) !== throwsKey(target);
+                    if (!wanted.length && !wider) renamed.set(i.out.id, i.value);
                     else if (i.op === 'widen') adapter(out, i.origin, i.out, i.value);
                     else {
                         const value = supplyRecord(out, i.origin, ambient, wanted, false);
@@ -419,6 +449,12 @@ export function lowerNeeds(program: TypedProgram, imports: readonly IRScheme[]):
                         out.push({ ...i, args: [value, ...i.args] });
                     }
                 } else if (i.op === 'scope') out.push({ ...i, body: block(i.body, ambient) });
+                else if (i.op === 'try')
+                    out.push({
+                        ...i,
+                        body: block(i.body, ambient),
+                        handler: block(i.handler, ambient),
+                    });
                 else if (i.op === 'aslens')
                     out.push({ ...i, cleanup: block(i.cleanup, { entries: [] }) });
                 else if (i.op === 'case')
@@ -435,11 +471,11 @@ export function lowerNeeds(program: TypedProgram, imports: readonly IRScheme[]):
             const entries = readable(f.type.needs);
             if (!entries.length) return { ...f, body: block(f.body, { entries }) };
             const place = `${f.id}/needs`;
-            const body = block(f.body, { place, entries });
+            const body = alsoDropping(block(f.body, { place, entries }), [drop(place)]);
             return {
                 ...f,
                 parameters: [{ pattern: bind(place, recordOf(entries)) }, ...f.parameters],
-                body: { ...body, cleanup: [...body.cleanup, drop(place)] },
+                body: { ...body, cleanup: body.diverges ? [] : [...body.cleanup, drop(place)] },
             };
         });
         const entry = block(unit.entry, { entries: [] });

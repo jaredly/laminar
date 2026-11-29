@@ -29,6 +29,8 @@ export type Ty =
      * `capture` restricts a closure because of what it captured (see `Capture`). It is decided
      * where the closure is written, never inferred.
      * `needs` is the row of dependencies a call supplies; absent means the function needs none.
+     * `throws` is the row of errors a call may throw (docs/done/exceptions-plan.md): a union row, so
+     * a record from labels to argument tuples, or a row variable. Absent means it throws none.
      */
     | {
           tag: 'fn';
@@ -36,6 +38,7 @@ export type Ty =
           result: FlowTy;
           capture?: Capture;
           needs?: Ty;
+          throws?: Ty;
           /** Worked out from a call, so nothing yet says what kind of function it is. */
           unstated?: true;
           /** Carried by a channel with no stated kind: the whole item decides: see `OpenKind`. */
@@ -83,6 +86,15 @@ export type FlowTy =
 export type Scheme = {
     quantified: number[];
     bounds?: Bound[];
+    /** The parameters bounded because a value of one is held where a throw could drop it. */
+    heldAcrossThrow?: number[];
+    /**
+     * Errors this may list only because a definition catches them around a call of itself,
+     * each with that definition's name. A diagnostic about one says so.
+     */
+    loopedErrors?: Record<string, string>;
+    /** Why a function this is given must throw nothing, where the body is what says so. */
+    silenced?: string[];
     /** Callback parameters this callable invokes or forwards exactly once on every path. */
     callsOnce?: readonly number[];
     /** Quantified parameters that are row variables, with the labels each must lack. */
@@ -152,12 +164,23 @@ export const needs = (entries: Need[], rest?: Ty): Ty => {
 export const NO_NEEDS: Ty = needs([]);
 export const isNothing = (t: Ty | undefined): boolean =>
     !t || (t.tag === 'needs' && !t.entries.length && !t.rest);
-export const fn = (args: FlowTy[], result: FlowTy, capture?: Capture, needed?: Ty): Ty => ({
+/** The row of a function that throws nothing. */
+export const NO_THROWS: Ty = { tag: 'record', fields: [] };
+export const throwsNothing = (t: Ty | undefined): boolean =>
+    !t || (t.tag === 'record' && !t.fields.length && !t.rest);
+export const fn = (
+    args: FlowTy[],
+    result: FlowTy,
+    capture?: Capture,
+    needed?: Ty,
+    thrown?: Ty,
+): Ty => ({
     tag: 'fn',
     args,
     result,
     ...(capture ? { capture } : {}),
     ...(isNothing(needed) ? {} : { needs: needed }),
+    ...(throwsNothing(thrown) ? {} : { throws: thrown }),
 });
 export const mono = (body: Ty): Scheme => ({ quantified: [], body });
 
@@ -167,6 +190,8 @@ const STATEFUL_CLOSURE =
 export class TypeDiagnostic extends Error {
     /** The message already says which part of a function type it is about. */
     positioned?: true | boolean;
+    /** The message already says why a callback had to throw nothing. */
+    explained?: boolean;
     constructor(
         public code: string,
         public loc: number,
@@ -201,6 +226,7 @@ export function mapType(t: Ty, replace: (t: Ty) => Ty | undefined): Ty {
                 mapFlow(t.result, (v) => mapType(v, replace)),
                 t.capture,
                 t.needs && mapType(t.needs, replace),
+                t.throws && mapType(t.throws, replace),
             );
         case 'needs':
             return needs(
@@ -233,7 +259,8 @@ export class Solver {
         unions: ReturnType<typeof comparableUnions>,
         linear: (name: string) => boolean,
     ): void {
-        const bounds: Bound[] = [];
+        const bounds: Bound[] = [],
+            held = new Set<number>();
         for (const { predicate, type, loc, diagnostic } of this.obligations) {
             const resolved = mapType(this.resolve(type), (t) =>
                 t.tag === 'meta' ? bodyVariables.get(t.id) : undefined,
@@ -266,6 +293,8 @@ export class Solver {
             }
             for (const variable of remaining) {
                 const parameter = scheme.quantified.indexOf(variable);
+                if (parameter >= 0 && diagnostic?.[0] === 'linear-live-at-throw')
+                    held.add(parameter);
                 if (
                     parameter >= 0 &&
                     !bounds.some((b) => b.parameter === parameter && b.predicate === predicate)
@@ -274,6 +303,7 @@ export class Solver {
             }
         }
         if (bounds.length) scheme.bounds = bounds;
+        if (held.size) scheme.heldAcrossThrow = [...held];
         this.obligations = [];
     }
     private substitutions = new Map<number, Ty>();
@@ -337,6 +367,7 @@ export class Solver {
                 return;
             case 'fn':
                 if (p.needs) this.requireNothing(p.needs, loc);
+                if (p.throws) this.selfContained(p.throws, loc);
                 for (const a of [...p.args, p.result])
                     if (a.tag === 'plain') this.selfContained(a.value, loc);
                     else {
@@ -875,7 +906,17 @@ export class Solver {
                     loc,
                     'Constraint on an unquantified parameter',
                 );
-            this.require(b.predicate, value, loc);
+            this.require(
+                b.predicate,
+                value,
+                loc,
+                b.predicate === 'Droppable' && s.heldAcrossThrow?.includes(b.parameter)
+                    ? [
+                          'linear-live-at-throw',
+                          'This holds the value across a call that may throw, so it cannot be linear. A signature in which that call throws nothing, as in `={e, []}>`, would allow it',
+                      ]
+                    : undefined,
+            );
         }
         return { type, arguments: vars };
     }
@@ -984,6 +1025,20 @@ export class Solver {
                 : undefined,
         );
         return printType(settled, undefined, !this.singleUseFunctions);
+    }
+    private unifyThrows(a: Ty, b: Ty, loc: number): void {
+        const shown = [a, b].map((t) => this.printed(union(this.prune(t))));
+        try {
+            this.unify(a, b, loc);
+        } catch (e) {
+            if (e instanceof TypeDiagnostic && ['type-mismatch', 'row-lacks'].includes(e.code))
+                throw new TypeDiagnostic(
+                    'throws-mismatch',
+                    loc,
+                    `These functions throw different errors: ${shown[0]} and ${shown[1]}`,
+                );
+            throw e;
+        }
     }
     unifyMode(a: Ty, b: Ty, loc: number): void {
         try {
@@ -1141,6 +1196,7 @@ export class Solver {
                 this.unifyFlow(first.result, second.result, loc),
             );
             this.unify(a.needs ?? NO_NEEDS, b.needs ?? NO_NEEDS, loc);
+            this.unifyThrows(a.throws ?? NO_THROWS, b.throws ?? NO_THROWS, loc);
             return;
         }
         throw new TypeDiagnostic(
@@ -1183,18 +1239,69 @@ export function printType(t: Ty, scheme?: Scheme, marks = false): string {
             occurrences.set(v.id, (occurrences.get(v.id) ?? 0) + 1);
         return undefined;
     });
-    const arrow = (row: Ty | undefined): string => {
-        if (!row) return '=>';
-        if ((row.tag === 'meta' || row.tag === 'rigid') && occurrences.get(row.id) === 1)
-            return '=>';
-        return `=${showNeeds(row)}>`;
+    const rowId = (v: Ty | undefined): number | undefined =>
+        v && (v.tag === 'meta' || v.tag === 'rigid') ? v.id : undefined;
+    /** A row that appears nowhere else says nothing, so it is not printed. */
+    const unmentioned = (v: Ty): boolean =>
+        rowId(v) !== undefined && occurrences.get(rowId(v)!) === 1;
+    const shownNeeds = (f: Ty & { tag: 'fn' }) =>
+        f.needs && !unmentioned(f.needs) ? f.needs : undefined;
+    const shownThrows = (f: Ty & { tag: 'fn' }) =>
+        f.throws && !throwsNothing(f.throws) && !unmentioned(f.throws) ? f.throws : undefined;
+    /** The variable standing for the rest of what an arrow needs. */
+    const needsVariable = (f: Ty & { tag: 'fn' }) => {
+        const row = shownNeeds(f);
+        return rowId(row?.tag === 'needs' ? row.rest : row);
     };
-    const showNeeds = (row: Ty): string => {
-        if (row.tag !== 'needs') return `{${show(row, true)}}`;
+    /**
+     * Without a union in the braces, a variable there stands for what is needed and what is
+     * thrown at once. These are the needs variables that can be written that way, each with
+     * the throws variable it brings: wherever that one is thrown the other is needed, and it
+     * appears nowhere else.
+     */
+    const linked = new Map<number, number>();
+    {
+        const arrows: (Ty & { tag: 'fn' })[] = [];
+        mapType(t, function find(v): Ty | undefined {
+            if (v.tag === 'fn') arrows.push(v);
+            return undefined;
+        });
+        for (const f of arrows) {
+            const n = needsVariable(f),
+                thrown = rowId(shownThrows(f));
+            if (n === undefined || thrown === undefined || linked.has(n)) continue;
+            const bare = arrows.filter((g) => rowId(shownThrows(g)) === thrown);
+            if (
+                bare.length === occurrences.get(thrown) &&
+                bare.every((g) => needsVariable(g) === n)
+            )
+                linked.set(n, thrown);
+        }
+    }
+    const arrow = (f: Ty & { tag: 'fn' }): string => {
+        const row = shownNeeds(f),
+            thrown = shownThrows(f),
+            n = needsVariable(f);
+        const parts = row ? needsParts(row) : [];
+        const id = rowId(thrown);
+        const together = n !== undefined && id !== undefined && linked.get(n) === id;
+        if (!together) {
+            if (thrown)
+                parts.push(
+                    thrown.tag === 'record' ? show(union(thrown)) : `[...${show(thrown, true)}]`,
+                );
+            // On the type's own arrow, a lone variable that nothing links brings no errors.
+            else if (n !== undefined && (linked.has(n) || f !== t)) parts.push('[]');
+        }
+        return row || thrown ? `={${parts.join(', ')}}>` : '=>';
+    };
+    const needsParts = (row: Ty): string[] => {
+        if (row.tag !== 'needs') return [show(row, true)];
         const parts = row.entries.map((e) => `${e.name}: ${show(e.type)}`);
         if (row.rest) parts.push(`...${show(row.rest, true)}`);
-        return `{${parts.join(', ')}}`;
+        return parts;
     };
+    const showNeeds = (row: Ty): string => `{${needsParts(row).join(', ')}}`;
     /** The remainder of a row that shows `fields`, which says it lacks them. */
     const showRest = (rest: Ty, fields: { name: string }[]): string => {
         if (rest.tag === 'meta' || rest.tag === 'rigid') {
@@ -1244,7 +1351,7 @@ export function printType(t: Ty, scheme?: Scheme, marks = false): string {
             case 'fn': {
                 // Named in the order they are read.
                 const args = `(${t.args.map(sf).join(', ')})`;
-                const sign = arrow(t.needs);
+                const sign = arrow(t);
                 const kind = t.capture === 'state' ? 'once ' : t.capture ? 'linear ' : '';
                 return `${kind}${args} ${sign} ${sf(t.result)}`;
             }

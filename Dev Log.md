@@ -1,4 +1,14 @@
 
+Modules ideas
+-> I like imports being explicit, listed in the file
+    -> module scoping? abc::def from rust, there's something nice about distinguishing from attribute access
+-> I like ocaml's ability to have a different internal and external type alias?
+    -> `export name :: type annotation` gives you the ability to do a different exported annotation
+-> I don't like having a 'module name' that's not just the file name
+-> not sure about package management yet (probably git(hub) refs to start with tbh)
+-> import ... by relative path? import {} from "./". Yeah its simple.
+-> opaque types
+
 ---
 
 We need to organize our docs/ folder. Move everything that has been completed to docs/done/.

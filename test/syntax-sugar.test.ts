@@ -27,6 +27,14 @@ const cases: [string, ReferenceValue][] = [
     ['{if false then 1 else if false then 2 else 3}', 3],
     ['{if false then 1 else if true then 2 else 3}', 2],
     ['{if true && not false then 1 else 2}', 1],
+    ['{if 1 < 2 {1} else {2}}', 1],
+    ['{if not 1 < 2 {\n 1\n } else {\n let y = 2\n y\n }}', 2],
+    ['{if false {1} else if true {2} else {3}}', 2],
+    ['{if false {1} else if false then 2 else 3}', 3],
+    ['{if false then 1 else if true {2} else {3}}', 2],
+    ['{if {a: 1} == {a: 1} {1} else {2}}', 1],
+    ['{if true {}\n 4}', 4],
+    ['{if false {()}\n 5}', 5],
 ];
 
 it('evaluates the sugar in the reference evaluator', () => {
@@ -80,3 +88,18 @@ for (const name of ['native', 'go'] as const)
         },
         60000,
     );
+
+it('runs a block without `else` only when its condition holds', () => {
+    const run = (source: string) => referenceRun(typedProgram(source), '').output;
+    expect(run('{if true {print("yes")}\n 1}')).toBe('yes\n');
+    expect(run('{if false {print("no")}\n 1}')).toBe('');
+});
+
+it.each([
+    ['a value where there is no `else`', '{if true {1}}'],
+    ['`then` without `else`', '{if true then ()}'],
+    ['neither `then` nor a block', '{if true}'],
+    ['a bare `else` after a block', '{if true {1} else 2}'],
+])('rejects %s', (_, source) => {
+    expect(() => checkSource(source)).toThrow();
+});

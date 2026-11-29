@@ -104,6 +104,8 @@ export type Lens =
 export type Term = Linear | { type: 'lens'; lens: Lens };
 
 export type LinearCase = { pat: Pat; body: Linear; mut?: boolean };
+/** The arms of a `catch`. */
+export type CatchArms = LinearCase[];
 export type LensCase = { pat: Pat; body: Lens; mut?: boolean };
 
 export type LinearOps =
@@ -192,7 +194,11 @@ export type Linear =
      * together: the pattern whose constructor this one restores.
      */
     | { type: 'constructor'; name: string; args: Linear[]; rebuilds?: Pat; loc: Loc }
-    | { type: 'case'; value: Term; cases: { pat: Pat; body: Linear; mut?: boolean }[]; loc: Loc };
+    | { type: 'case'; value: Term; cases: { pat: Pat; body: Linear; mut?: boolean }[]; loc: Loc }
+    /** `throw e`: leaves with the structural union `e`, caught by a `try` or by a caller. */
+    | { type: 'throw'; value: Linear; loc: Loc }
+    /** `try body catch {...}`: the arms match what `body` throws. The rest is thrown on. */
+    | { type: 'try'; body: Linear; cases: LinearCase[]; loc: Loc };
 
 export type RecordOp = 'extend' | 'update' | 'remove' | 'replace';
 export type RecordItem =
@@ -299,6 +305,15 @@ export const free = (expr: Term | Lens): string[] => {
             return [];
         case 'inject':
             return free(expr.value).concat(free(expr.body));
+        case 'throw':
+            return free(expr.value);
+        case 'try':
+            return free(expr.body).concat(
+                expr.cases.flatMap((c) => {
+                    const bound = names(c.pat);
+                    return free(c.body).filter((t) => !bound.includes(t));
+                }),
+            );
         case 'assign': {
             return free(expr.value).concat(free(expr.lens));
         }
@@ -391,6 +406,15 @@ export const getFree = (
             return;
         case 'need':
             return;
+        case 'throw':
+            getFree(bound, expr.value, ref, deref);
+            return;
+        case 'try':
+            getFree(bound, expr.body, ref, deref);
+            expr.cases.forEach((c) =>
+                getFree(bound.union(new Set(names(c.pat))), c.body, ref, deref),
+            );
+            return;
         case 'inject':
             getFree(bound, expr.value, ref, deref);
             getFree(bound, expr.body, ref, deref);
@@ -416,7 +440,8 @@ export type SoleRecordItem = RecordItem;
 
 /** A token of `if c then a else b`: the keywords, operators and operands in source order. */
 export type IfPart =
-    | { kind: 'then' | 'else' | 'not' | 'if' }
+    | { kind: 'then' | 'else' | 'not' | 'if' | 'throw' }
     | { kind: 'op'; op: Op }
-    | { kind: 'value'; value: Linear };
+    /** `braced` is written as a `{...}`, which an `if` without `then` takes as a block. */
+    | { kind: 'value'; value: Linear; braced?: boolean };
 

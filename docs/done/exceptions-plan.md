@@ -1,9 +1,11 @@
 # Plan: checked exceptions
 
-Status: proposed. The [decisions](#decisions) at the end need confirming. It builds on
-[structural unions](done/polymorphic-unions-plan.md) and on how
-[dependency injection](done/dependency-injection-plan.md) puts a row on function types. There is
-no `resume`.
+Status: implemented, with the decisions at the end as recommended. [As built](#as-built) lists
+where it differs from the text below, which is kept as the plan was written. The current rules are
+in [type inference](../type-inference.md#errors). It builds on
+[structural unions](polymorphic-unions-plan.md) and on how
+[dependency injection](dependency-injection-plan.md) puts a row on function types. There is no
+`resume`.
 
 ## What we are building
 
@@ -480,6 +482,60 @@ My recommendation comes first in each.
 8. **Else-less `if` is a separate small change.** Your example's `if c { throw ... }` needs a new
    `if` form: braces without `then`, with an optional `else` that defaults to `()`. It helps `throw`
    a lot but does not depend on it.
+
+## As built
+
+- **Narrowing** had landed before this work started.
+- **Phase order.** Inclusion for calls went into phase 1, since signatures such as `={e}>`
+  stopped checking without it. Phase 2 did not reject every throw point with something open until
+  phase 3. Instead no program that throws could be compiled or run until phase 4.
+- **Resource example.** The way to hold a resource across a call that may throw is
+  `let c = ~connection(listener)`. `lens c <- ...` above is the form that defines a lens, inside
+  its producer.
+- **Types a throw can change.** Where a throw would leave a lens at a type other than the one
+  expected, and nothing yet says what the callee throws, the callee is required to throw nothing.
+  Unifying the two types would have stopped returned lenses from changing type. This applies to
+  owned lenses a closure captured too.
+- **The count that phase 3 asked for.** No example gained a `Droppable` bound. One test's type
+  did (`mapName`, which holds a record while it calls), one test's callback had to stop throwing
+  (the swap through a lens), and the jobs `server-workers.lm` sends to its tasks may not throw.
+- **Definitions with lens parameters** close their own throws row, like any other. So one cannot
+  be passed where a function that throws is expected. Wrap it in a closure, whose row is open.
+  The plan had them keep an open row, which would have added a type parameter to each.
+- **A union whose function takes its errors as a parameter** (`() ={[...x]}> T`) compiles. The
+  argument for `x` on each constructor use is erased to the nominal union, which is what the layout
+  needs when it fills `x` in. Listed errors together with a parameter are rejected by the checker
+  (`open-throws-in-union`).
+- **The typed IR** gives every throw point its unwind list in a pass after lowering
+  ([`ir-unwind.ts`](../../src/ir-unwind.ts)), which also removes code after a throw. Later passes
+  that add places add their drops to the lists.
+- **Converting errors** is done by a generated function in each backend, not in the IR.
+- **Rejections.** Zig refuses programs that throw (`unsupported-throws`). The legacy
+  decomposition was not changed, and has no diagnostic of its own for them.
+- **Hints.** The recursion hint covers `throws-lacks` in the definition itself, and
+  `uncaught-error`, `undeclared-throw` and `throws-mismatch` in whatever uses it. The inferred type
+  is unchanged: it can still list an error nothing throws. Where a body required a callback to throw
+  nothing, `throws-mismatch` at a call of that definition repeats why. A local function value does
+  not carry the reason.
+- **Else-less `if`** (decision 8) was added afterwards: `if c { ... }`, with an optional `else`
+  on the line of the `}`. The `then` form still needs its `else`.
+- **Cost.** Measured on one program on arm64: a binary tree of about 300 million small calls, in
+  which every call may throw and none does, against the same program without the throw. Best of
+  five runs, optimized builds:
+
+  | | direct calls | calls through a function value |
+  | --- | --- | --- |
+  | C | 14% slower | 2% slower |
+  | Go | 8% slower | 5% slower |
+
+  Each function does almost nothing, so this is near the worst case. I did not measure a path that
+  does throw, wasm, or x86-64, and I did not try the out-parameter alternative.
+- **An older bug**, since fixed, turned up: in dual mode, a recursive function whose body returns
+  an owned value under a signature with a plain result failed IR verification, with or without
+  errors. The verifier checked the definition's use of itself against the published signature.
+- **Tests** are `test/throws*.test.ts`. `test/throws-random.test.ts` compares seeded programs
+  across the backends. It found errors that the written samples had missed, in unwinding around
+  moved lenses and closures, in the checker and in both backends.
 
 ## Not in this plan
 

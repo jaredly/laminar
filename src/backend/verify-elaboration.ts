@@ -54,6 +54,7 @@ export function verifyElaboration(e: Elaboration): void {
                 t.args.forEach(flow);
                 flow(t.result);
                 if (t.needs) type(t.needs);
+                if (t.throws) type(t.throws);
                 return;
             case 'needs':
                 t.entries.forEach((e) => type(e.type));

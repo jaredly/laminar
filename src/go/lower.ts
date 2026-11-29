@@ -11,7 +11,13 @@ import {
     type Leaf,
     type View,
 } from './storage.ts';
-import { decodeNumber, type IRPattern, type SlotRef, positions } from '../typed-ir.ts';
+import {
+    decodeNumber,
+    type IRPattern,
+    type SlotRef,
+    type UnwindStep,
+    positions,
+} from '../typed-ir.ts';
 import { verifyConcreteProgram } from '../verify-concrete.ts';
 import { BackendDiagnostic } from '../backend/target.ts';
 import {
@@ -384,6 +390,45 @@ ${joinCode(
         }
     }
 
+    /** What a function returns: with errors, its result, the error, and whether it threw. */
+    const returns = (abi: { result: string; error?: string }): string =>
+        abi.error
+            ? goText`(${type(abi.result)}, ${type(abi.error)}, bool)`
+            : type(abi.result);
+    /** The values a function with this ABI returns when it does not throw. */
+    const returning = (abi: { error?: string }, value: Expr): Expr =>
+        abi.error ? go`${value}, ${zero(abi.error)}, false` : value;
+    const abiOf = (id: string) => program.abis.find((a) => a.id === id)!;
+    const conversions = new Map<string, string>();
+    /** An error as one of a larger union, whose cases are numbered differently. */
+    const converted = (error: Expr, from: string, to: string): Expr => {
+        if (from === to) return error;
+        const key = goText`${from}>${to}`;
+        let name = conversions.get(key);
+        if (!name) {
+            conversions.set(key, (name = packageNames.unique(goText`convertError${conversions.size}`)));
+            const target = layout(to).fields;
+            helpers.push({
+                signature: goText`func ${name}(from ${type(from)}) ${type(to)}`,
+                body: [
+                    ...layout(from).fields.map((f, n): Statement => {
+                        const at = target.findIndex((g) => g.name === f.name);
+                        if (at < 0) return unsupported('An error its handler does not expect');
+                        return {
+                            head: goText`if from.tag == ${tagValue(from, n)}`,
+                            body: [
+                                goText`return ${type(to)}{tag: ${tagValue(to, at)}, v${at}: from.v${n}}`,
+                            ],
+                        };
+                    }),
+                    'panic("unmatched case")',
+                ],
+            });
+        }
+        return go`${name}(${error})`;
+    };
+    let raisedCounter = 0;
+
     // ABI function types
     for (const a of program.abis) {
         const args = joinCode(
@@ -392,7 +437,7 @@ ${joinCode(
         );
         declarePackage(
             abiNames.get(a.id)!,
-            goText`type ${abiNames.get(a.id)} func(environment any${String(args) ? goText`, ${args}` : ''}) ${type(a.result)}`,
+            goText`type ${abiNames.get(a.id)} func(environment any${String(args) ? goText`, ${args}` : ''}) ${returns(a)}`,
         );
     }
 
@@ -407,7 +452,7 @@ ${joinCode(
         const abi = program.abis.find((a) => a.id === w.abi)!;
         const args = abi.arguments.map((id, n) => go`arg${n} ${type(id)}`);
         helpers.push({
-            signature: goText`func ${name}(_ any${args.length ? goText`, ${joinCode(args, ', ')}` : ''}) ${type(abi.result)}`,
+            signature: goText`func ${name}(_ any${args.length ? goText`, ${joinCode(args, ', ')}` : ''}) ${returns(abi)}`,
             body: [
                 go`return ${callCode(
                     w.code,
@@ -1101,7 +1146,7 @@ ${joinCode(
             abi.arguments.map((id, n) => go`, arg${n} ${type(id)}`),
             '',
         );
-        const signature = goText`func ${resultAdapters.get(w.id)}(environment any${args}) ${type(abi.result)}`;
+        const signature = goText`func ${resultAdapters.get(w.id)}(environment any${args}) ${returns(abi)}`;
 
         {
             const raw = program.abis.find((a) => a.id === source.abi)!;
@@ -1118,7 +1163,7 @@ ${joinCode(
             helpers.push({
                 signature,
                 body: [
-                    go`result := ${
+                    go`${abi.error ? 'result, thrown, failed' : 'result'} := ${
                         source.kind === 'invoke'
                             ? callCode(
                                   source.code,
@@ -1130,9 +1175,17 @@ ${joinCode(
                                   '',
                               )})`
                     }`,
+                    ...(abi.error
+                        ? [
+                              {
+                                  head: 'if failed',
+                                  body: [go`return ${zero(abi.result)}, thrown, true`],
+                              },
+                          ]
+                        : []),
                     go`focus := ${read(storage.get(incoming('result', raw.result)), input)}`,
                     ...(separate ? [go`var write ${type(replacement)}`] : []),
-                    go`return ${type(abi.result)}{read: &focus${separate ? ', replacement: &write' : ''}, restore: func(_ any, replacement ${type(replacement)}) ${type(unit.id)} {\n${joinCode(printGoStatements([{ head: 'if result.restore != nil', body: ['result.restore(result.context, replacement)'] }, { head: 'else', body: fallback }, go`return ${zero(unit.id)}`], 1), '\n')}\n}}`,
+                    go`return ${returning(abi, go`${type(abi.result)}{read: &focus${separate ? ', replacement: &write' : ''}, restore: func(_ any, replacement ${type(replacement)}) ${type(unit.id)} {\n${joinCode(printGoStatements([{ head: 'if result.restore != nil', body: ['result.restore(result.context, replacement)'] }, { head: 'else', body: fallback }, go`return ${zero(unit.id)}`], 1), '\n')}\n}}`)}`,
                 ],
             });
         }
@@ -1969,9 +2022,30 @@ ${joinCode(
                     index(i.cleanup);
                 }
                 if (i.op === 'case') i.cases.forEach((a) => index(a.body));
+                if (i.op === 'try') {
+                    outputLayouts.set(i.caught.id, i.caught.layout);
+                    index(i.body);
+                    index(i.handler);
+                }
             });
         index(c.body);
         const lensSlots = new Map<string, SlotRef>();
+        const own = abiOf(c.abi);
+
+        /** Where an error goes: the nearest `try` being lowered, or out of the function. */
+        type Handler = {
+            label: string;
+            error: string;
+            failed: string;
+            layout: string;
+            /** Each way into the handler, with the storage it arrives with. */
+            edges: {
+                nested: Statement[];
+                state: Map<import('./storage.ts').Cell, Data>;
+                lenses: Map<string, Lens>[];
+            }[];
+        };
+        const handlers: Handler[] = [];
 
         /** Lens-valued instructions whose result is the function's returned lens. */
         const returned = new Set<string>();
@@ -2138,6 +2212,131 @@ ${joinCode(
             return { kind: 'closure', after: afterFlush };
         };
 
+        /**
+         * Leave for the handler with `error`, of the union `from`, after what `before` and the
+         * unwind list do. This is a path of its own: nothing it does to storage or to the
+         * pending lenses is seen by the code that follows.
+         */
+        const leave = (
+            error: Expr,
+            from: string,
+            steps: readonly UnwindStep[],
+            output: Statement[],
+            before?: (body: Statement[]) => void,
+        ): void => {
+            const saved = storage.snapshot(),
+                pendingLenses = [loans, held].map((map) => [map, [...map]] as const);
+            const way: Statement[] = [],
+                exit: Statement[] = [];
+            output.push(way, exit);
+            before?.(way);
+            for (const step of steps) {
+                if (step.kind === 'release') {
+                    loans.get(step.loan)?.finish(way);
+                    loans.delete(step.loan);
+                }
+                else if (step.kind === 'end') {
+                    (held.get(step.slot.place) ?? unsupported('Missing owned lens')).finish(way);
+                    held.delete(step.slot.place);
+                } else if (step.kind === 'drop-place') {
+                    if (places.has(step.slot.place))
+                        storage.put(ref(step.slot), { expression: zero(unit.id), layout: unit.id });
+                } else if (step.kind === 'discard') lenses.get(step.value)?.finish(way);
+            }
+            const handler = handlers[handlers.length - 1];
+            if (handler) {
+                way.push(locals.assign(handler.error, converted(error, from, handler.layout)));
+                way.push(locals.assign(handler.failed, 'true'));
+                handler.edges.push({
+                    nested: way,
+                    state: storage.snapshot(),
+                    lenses: [loans, held].map((map) => new Map(map)),
+                });
+                exit.push(goText`break ${handler.label}`);
+            } else {
+                flushParameters(way);
+                const thrown =
+                    own.error ?? unsupported('A function that cannot throw has an error to pass on');
+                exit.push(go`return ${zero(own.result)}, ${converted(error, from, thrown)}, true`);
+            }
+            storage.reset(saved);
+            for (const [map, entries] of pendingLenses) {
+                map.clear();
+                entries.forEach(([key, lens]) => map.set(key, lens));
+            }
+        };
+
+        /**
+         * One storage state for the cells in `before` after any of several paths, each of which
+         * gets the assignments that make it agree. `declarations` is where new variables go.
+         * Within a `try` (`scoped`), what the paths agree on may still be local to its body, so
+         * only what was there before is kept as it is.
+         */
+        const joinStorage = (
+            paths: { nested: Statement[]; state: Map<import('./storage.ts').Cell, Data> }[],
+            before: Map<import('./storage.ts').Cell, Data>,
+            declarations: Statement[],
+            group?: JoinGroup,
+            scoped = false,
+        ): void => {
+            const merge = (data: Data[], previous?: Data): Data => {
+                if (
+                    data.every((d) => JSON.stringify(d) === JSON.stringify(data[0])) &&
+                    ((paths.length > 1 && !scoped) ||
+                        JSON.stringify(data[0]) === JSON.stringify(previous))
+                )
+                    return data[0]!;
+                const first = data[0]!;
+                if (
+                    !Array.isArray(first) &&
+                    data.every((d) => !Array.isArray(d) && d.layout === first.layout)
+                ) {
+                    return phi(
+                        first.layout,
+                        paths.map((path, n) => ({ data: data[n]!, body: path.nested })),
+                        declarations,
+                        group,
+                    );
+                }
+                const parts = data.map((d) => storage.parts(d));
+                if (!parts[0]?.length || parts.some((p) => p.length !== parts[0]!.length))
+                    return unsupported('Storage version join requires an adapter');
+                return parts[0].map((_, n) =>
+                    merge(
+                        parts.map((p) => p[n]!),
+                        previous && storage.parts(previous)[n],
+                    ),
+                );
+            };
+            before.forEach(
+                (previous, cell) =>
+                    (cell.data = merge(
+                        paths.map((path) => path.state.get(cell)!),
+                        previous,
+                    )),
+            );
+        };
+
+        /**
+         * A lens that some way through a `try` moved or ended has nothing left to join, and
+         * no path may be left reading its storage.
+         */
+        const forgetGone = (
+            paths: { state: Map<import('./storage.ts').Cell, Data>; lenses: Map<string, Lens>[] }[],
+            entering: Map<string, Lens>[],
+        ): void => {
+            entering.forEach((lensesThen, k) => {
+                for (const [key, lens] of lensesThen) {
+                    if (paths.every((path) => path.lenses[k]!.has(key))) continue;
+                    for (const path of paths) {
+                        path.lenses[k]!.delete(key);
+                        storage.reset(path.state);
+                        storage.put(lens.view, { expression: zero(unit.id), layout: unit.id });
+                        path.state = storage.snapshot();
+                    }
+                }
+            });
+        };
         const block = (b: ConcreteBlock, output: Statement[]): Expression => {
             const finish = (body: Statement[]) =>
                 b.cleanup.forEach((cl) => {
@@ -2159,7 +2358,7 @@ ${joinCode(
                 // edges. Capture operand expressions now, before later edges
                 // install another physical version under the same IR value ID.
                 const operandIds =
-                    i.op === 'bind' || i.op === 'swap' || i.op === 'case'
+                    i.op === 'bind' || i.op === 'swap' || i.op === 'case' || i.op === 'throw'
                         ? [i.value]
                         : i.op === 'aslens'
                           ? [i.initial]
@@ -2763,7 +2962,47 @@ ${joinCode(
                                 return unsupported(goText`Wrapper kind ${w?.kind}`);
                             }
                         }
-                        if (duplicate) {
+                        if (abi.error && !i.detached) {
+                            // Names of their own: the local passes see only the call's operands.
+                            const raised = goText`raised${raisedCounter++}`;
+                            body.push(
+                                go`${raised}_value, ${raised}_error, ${raised}_failed := ${code(expr)}`,
+                                goText`_, _ = ${raised}_value, ${raised}_error`,
+                            );
+                            const failure: Statement[] = [];
+                            body.push({ head: goText`if ${raised}_failed`, body: failure });
+                            // The callee left its lenses as a return would, so what follows a
+                            // return follows here too.
+                            leave(
+                                goText`${raised}_error`,
+                                abi.error,
+                                i.unwind ?? [],
+                                failure,
+                                finishAdapters,
+                            );
+                            if (isLens) {
+                                declare(id, goText`${raised}_value`, body, name);
+                                values.set(i.out.id, name);
+                            } else if (layout(id).kind !== 'unit') {
+                                // A local only if something reads it: Go allows none unused.
+                                const at: Statement[] = [];
+                                body.push(at);
+                                let materialized = false;
+                                values.set(i.out.id, () => {
+                                    if (!materialized) {
+                                        at.push(
+                                            locals.declaration(
+                                                name,
+                                                type(id),
+                                                goText`${raised}_value`,
+                                            ),
+                                        );
+                                        materialized = true;
+                                    }
+                                    return name;
+                                });
+                            } else values.set(i.out.id, zero(id));
+                        } else if (duplicate) {
                             dataValues.set(i.out.id, duplicate);
                             values.set(i.out.id, () => read(duplicate!, id));
                         } else if (isLens) {
@@ -2804,6 +3043,116 @@ ${joinCode(
                         } else {
                             finishAdapters(body);
                         }
+                        continue;
+                    }
+                    case 'throw': {
+                        // Taken before anything on the way out can write where it came from.
+                        const from = outputLayouts.get(i.value)!,
+                            thrown = fresh();
+                        if (layout(from).kind === 'unit') {
+                            // There are no values of an empty union, so this never runs.
+                            body.push('panic("unreachable")');
+                        } else {
+                            body.push(locals.declaration(thrown, type(from), value(i.value)));
+                            locals.mutable(thrown);
+                            leave(thrown, from, i.unwind, body);
+                        }
+                        values.set(i.out.id, zero(id));
+                        continue;
+                    }
+                    case 'try': {
+                        const caught = i.caught.layout;
+                        const handler: Handler = {
+                            label: goText`caught${raisedCounter++}`,
+                            error: fresh(),
+                            failed: fresh(),
+                            layout: caught,
+                            edges: [],
+                        };
+                        /** Declared here, so both sides of the join can assign them. */
+                        const declarations: Statement[] = [
+                            locals.declaration(handler.error, type(caught), zero(caught)),
+                            locals.declaration(handler.failed, 'bool', 'false'),
+                            // Nothing may read the error, as under `catch { _ -> ... }`.
+                            go`_ = ${handler.error}`,
+                        ];
+                        locals.mutable(handler.error);
+                        locals.mutable(handler.failed);
+                        body.push(declarations);
+                        const before = storage.snapshot(),
+                            entering = [loans, held].map((map) => new Map(map));
+                        const restoreLenses = (to: Map<string, Lens>[]) =>
+                            [loans, held].forEach((map, n) => {
+                                map.clear();
+                                to[n]!.forEach((lens, key) => map.set(key, lens));
+                            });
+                        /** A side of the `try`: what it does, then how it leaves. */
+                        const side = (lowered: ConcreteBlock) => {
+                            const nested: Statement[] = [];
+                            const result = block(lowered, nested);
+                            const data = lowered.diverges
+                                ? undefined
+                                : (dataValues.get(lowered.result) ?? {
+                                      expression: result,
+                                      layout: id,
+                                      key: fresh(),
+                                  });
+                            return {
+                                nested,
+                                data,
+                                state: storage.snapshot(),
+                                lenses: [loans, held].map((map) => new Map(map)),
+                                reaches: !lowered.diverges,
+                            };
+                        };
+                        handlers.push(handler);
+                        const succeeded = side(i.body);
+                        handlers.pop();
+                        // The handler starts from whatever its ways in leave.
+                        storage.reset(before);
+                        const arrivals = handler.edges;
+                        if (arrivals.length) {
+                            forgetGone(arrivals, entering);
+                            storage.reset(before);
+                            joinStorage(arrivals, before, declarations, undefined, true);
+                        }
+                        restoreLenses(arrivals[0]?.lenses ?? entering);
+                        for (const map of [loans, held])
+                            for (const key of [...map.keys()])
+                                if (!entering.some((was) => was.has(key))) map.delete(key);
+                        values.set(i.caught.id, handler.error);
+                        const handled = side(i.handler);
+                        const reaching = [succeeded, handled].filter((v) => v.reaches);
+                        forgetGone(reaching, entering);
+                        const result = reaching.length
+                            ? phi(
+                                  id,
+                                  reaching.map((v) => ({ data: v.data!, body: v.nested })),
+                                  declarations,
+                              )
+                            : undefined;
+                        storage.reset(before);
+                        if (reaching.length) {
+                            joinStorage(reaching, before, declarations, undefined, true);
+                            restoreLenses(reaching[0]!.lenses);
+                        }
+                        // A label nothing breaks to is an error in Go.
+                        body.push(
+                            {
+                                head: arrivals.length ? goText`${handler.label}: for` : 'for',
+                                body: [
+                                    succeeded.nested,
+                                    ...(succeeded.reaches
+                                        ? [arrivals.length ? goText`break ${handler.label}` : 'break']
+                                        : []),
+                                ],
+                            },
+                            { kind: 'if', arms: [{ condition: handler.failed, body: handled.nested }] },
+                        );
+                        if (result) {
+                            dataValues.set(i.out.id, result);
+                            values.set(i.out.id, () => read(result, id));
+                        } else values.set(i.out.id, zero(id));
                         continue;
                     }
                     case 'aslens': {
@@ -3030,7 +3379,7 @@ ${joinCode(
                         }
                         const resultInputs: { data: Data; body: Statement[] }[] = [];
                         const group: JoinGroup = { boundary: [] };
-                        const resultData = phi(id, resultInputs, body);
+                        const joinedData = phi(id, resultInputs, body);
                         const before = storage.snapshot();
                         // Each arm starts with the same lenses, and ends or moves on its own.
                         const pending = [loans, held].map((map) => ({
@@ -3049,26 +3398,34 @@ ${joinCode(
                                 retainedOwners.set(arm.retains, movedFrom.get(i.value)!);
                             bind(arm.pattern, datum(i.value), nested, arm.retains);
                             const result = block(arm.body, nested);
-                            resultInputs.push({
-                                data: dataValues.get(arm.body.result) ?? {
-                                    expression: result,
-                                    layout: id,
-                                    key: fresh(),
-                                },
-                                body: nested,
-                            });
-                            for (const p of pending)
-                                for (const [key] of p.entries)
-                                    if (!p.map.has(key)) p.gone.add(key);
-                            return { nested, state: storage.snapshot() };
+                            // An arm that always throws says nothing about what follows.
+                            if (!arm.body.diverges) {
+                                resultInputs.push({
+                                    data: dataValues.get(arm.body.result) ?? {
+                                        expression: result,
+                                        layout: id,
+                                        key: fresh(),
+                                    },
+                                    body: nested,
+                                });
+                                for (const p of pending)
+                                    for (const [key] of p.entries)
+                                        if (!p.map.has(key)) p.gone.add(key);
+                            }
+                            return {
+                                nested,
+                                state: storage.snapshot(),
+                                diverges: !!arm.body.diverges,
+                            };
                         });
+                        const joining = arms.filter((arm) => !arm.diverges);
                         // A lens that ended or moved leaves nothing to join. Its new holder may
                         // be writing its storage, so no arm may be left reading it.
                         for (const p of pending)
                             for (const [key, lens] of p.entries) {
                                 if (!p.gone.has(key)) continue;
                                 p.map.delete(key);
-                                for (const arm of arms) {
+                                for (const arm of joining) {
                                     storage.reset(arm.state);
                                     storage.put(lens.view, {
                                         expression: zero(unit.id),
@@ -3078,46 +3435,7 @@ ${joinCode(
                                 }
                             }
                         storage.reset(before);
-                        // phi-join: for each cell, merge the per-arm states
-                        const merge = (data: Data[], previous?: Data): Data => {
-                            if (
-                                data.every((d) => JSON.stringify(d) === JSON.stringify(data[0])) &&
-                                (arms.length > 1 ||
-                                    JSON.stringify(data[0]) === JSON.stringify(previous))
-                            )
-                                return data[0]!;
-                            const first = data[0]!;
-                            if (
-                                !Array.isArray(first) &&
-                                data.every((d) => !Array.isArray(d) && d.layout === first.layout)
-                            ) {
-                                return phi(
-                                    first.layout,
-                                    arms.map((arm, n) => ({ data: data[n]!, body: arm.nested })),
-                                    body,
-                                    group,
-                                );
-                            }
-                            const parts = data.map((d) => storage.parts(d));
-                            if (
-                                !parts[0]?.length ||
-                                parts.some((p) => p.length !== parts[0]!.length)
-                            )
-                                return unsupported('Storage version join requires an adapter');
-                            return parts[0].map((_, n) =>
-                                merge(
-                                    parts.map((p) => p[n]!),
-                                    previous && storage.parts(previous)[n],
-                                ),
-                            );
-                        };
-                        before.forEach(
-                            (previous, cell) =>
-                                (cell.data = merge(
-                                    arms.map((a) => a.state.get(cell)!),
-                                    previous,
-                                )),
-                        );
+                        if (joining.length) joinStorage(joining, before, body, group);
                         body.push(group.boundary);
                         emitMatch(
                             i.cases.map((arm) => arm.pattern),
@@ -3126,8 +3444,10 @@ ${joinCode(
                             arms,
                             group.boundary,
                         );
-                        dataValues.set(i.out.id, resultData);
-                        values.set(i.out.id, () => read(resultData, id));
+                        if (joining.length) {
+                            dataValues.set(i.out.id, joinedData);
+                            values.set(i.out.id, () => read(joinedData, id));
+                        } else values.set(i.out.id, zero(id));
                         continue;
                     }
                     default:
@@ -3160,6 +3480,8 @@ ${joinCode(
 
             const body = output;
             if (tracked) enclosingFinishes.pop();
+            // Everything it held went out with the throw.
+            if (b.diverges) return zero(b.layout);
 
             if (lenses.has(b.result)) {
                 const lens = lenses.get(b.result)!;
@@ -3250,14 +3572,17 @@ ${joinCode(
                 }
                 return count(trial) === 0;
             })();
-        if (returnsForwarded) {
-            body.push(locals.returnValue(code(forwardedResult!.expression)));
+        if (c.body.diverges) {
+            // Every path has returned already, which Go cannot always see.
+            body.push('panic("unreachable")');
+        } else if (returnsForwarded) {
+            body.push(locals.returnValue(returning(own, code(forwardedResult!.expression))));
         } else if (lenses.has(c.body.result)) {
             const out = closureLens(lenses.get(c.body.result)!, c.body.layout, body, true);
-            body.push(locals.returnValue(out));
+            body.push(locals.returnValue(returning(own, out)));
         } else {
             flushParameters(body);
-            body.push(locals.returnValue(code(result)));
+            body.push(locals.returnValue(returning(own, code(result))));
         }
 
         const sig = go`func ${codes.get(c.id)}(${joinCode(
@@ -3266,7 +3591,7 @@ ${joinCode(
                 ...c.parameters.map((p, i) => go`${parameterNames[i]} ${type(p.layout)}`),
             ],
             ', ',
-        )}) ${type(c.body.layout)}`;
+        )}) ${returns(own)}`;
         lowerWritebacks(
             body,
             writebacks,

@@ -1,3 +1,4 @@
+import { nestedBlocks } from './typed-ir.ts';
 import { typeKey, type IRBlock, positions } from './typed-ir.ts';
 import type { SemanticType } from './elaborated.ts';
 import type { SpecializedProgram } from './specialize.ts';
@@ -103,9 +104,7 @@ export function canonicalLensPolicies(source: SpecializedProgram): CanonicalLens
                                 positions(i.slot.path),
                             );
                         }
-                        if (i.op === 'scope') scan(i.body);
-                        if (i.op === 'aslens') scan(i.cleanup);
-                        if (i.op === 'case') i.cases.forEach((a) => scan(a.body));
+                        nestedBlocks(i).forEach(scan);
                     }
                 };
                 scan(fn.body);

@@ -14,6 +14,7 @@ import {
 } from './representations.ts';
 import type { SpecializedProgram } from './specialize.ts';
 import { type IRUnit, type IRBlock, positions } from './typed-ir.ts';
+import { errorTypes } from './error-types.ts';
 import { typeKey } from './typed-ir.ts';
 import { verifyTypedProgram } from './verify-ir.ts';
 import { memberKey, representationKey } from './representation-key.ts';
@@ -118,6 +119,7 @@ export function inferRepresentations(
     // Operate on a detached verified snapshot, including when the caller deserialized it.
     const source = freezeTree(structuredClone(input));
     verifyTypedProgram(source.program);
+    const thrown = errorTypes(source.program);
     const selected = options.specializeLenses ?? [];
     const validSelectors = lensSpecializationSelectors(source);
     if (
@@ -167,6 +169,8 @@ export function inferRepresentations(
             options.layoutDefinitions ?? deriveNominalLayoutDefinitions(source.generic.imports),
         ),
         reps = new RepresentationTable(layouts);
+    // A call ABI returns an error by its layout, which nothing else may mention.
+    thrown.forEach((type) => layouts.intern(type));
     const units = new Map(source.program.units.map((u) => [u.id, u]));
     const definitions = new Map(
         source.program.units.filter((u) => u.definition).map((u) => [u.definition!, u]),
@@ -427,7 +431,8 @@ export function inferRepresentations(
             variant.values = [];
             variant.calls = [];
             const result = block(unit, fn.body, state, variant, []);
-            if (!equal(variant.result!, result)) {
+            // A function that never returns keeps the result its type gives it.
+            if (!fn.body.diverges && !equal(variant.result!, result)) {
                 variant.result = result;
                 changed(variantKey);
             }
@@ -467,6 +472,28 @@ export function inferRepresentations(
                 case 'supply':
                 case 'widen':
                     return fail('Specialization passes dependencies as arguments');
+                case 'throw':
+                    if (i.out.type.tag !== 'plain') return fail('A throw produced a lens');
+                    s.knownPlaces.clear();
+                    out = typeRep(i.out.type.value);
+                    break;
+                case 'try': {
+                    if (i.out.type.tag !== 'plain' || i.caught.type.tag !== 'plain')
+                        return fail('A `try` produced a lens');
+                    s.knownPlaces.clear();
+                    const body = block(unit, i.body, clone(s), record, chain);
+                    const handling = clone(s),
+                        caught = typeRep(i.caught.type.value);
+                    handling.values.set(i.caught.id, caught);
+                    record.values.push({ value: i.caught.id, representation: caught });
+                    const handled = block(unit, i.handler, handling, record, chain);
+                    const reaching = [
+                        ...(i.body.diverges ? [] : [body]),
+                        ...(i.handler.diverges ? [] : [handled]),
+                    ];
+                    out = reaching.length ? join(reaching, true) : typeRep(i.out.type.value);
+                    break;
+                }
                 case 'constant':
                 case 'string':
                 case 'construct':
@@ -602,6 +629,9 @@ export function inferRepresentations(
                     s.knownPlaces.clear();
                     const nested = clone(s);
                     out = block(unit, i.body, nested, record, chain);
+                    // What a block that never returns ends in says nothing about its result.
+                    if (i.body.diverges && i.out.type.tag === 'plain')
+                        out = typeRep(i.out.type.value);
                     const member = nested.known.get(i.body.result);
                     if (member) s.known.set(i.out.id, member);
                     break;
@@ -611,10 +641,13 @@ export function inferRepresentations(
                     const branches = i.cases.map((arm) =>
                         block(unit, arm.body, clone(s), record, chain),
                     );
+                    const reaching = branches.filter((_, n) => !i.cases[n]!.body.diverges);
                     out =
                         i.out.type.tag === 'flow'
                             ? { kind: 'lens', shape: resultShape(i.out.type) }
-                            : join(branches, true);
+                            : reaching.length
+                              ? join(reaching, true)
+                              : typeRep(i.out.type.value);
                     break;
                 }
             }

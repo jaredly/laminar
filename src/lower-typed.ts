@@ -1,7 +1,7 @@
 import type { Linear, Lens, Pat } from './ast.ts';
 import type { Elaboration, SemanticFlow, SemanticType, BindingRecord } from './elaborated.ts';
 import { freezeTree, semanticRecord,
-    semanticUnion, semanticNeeds, needsProperty } from './elaborated.ts';
+    semanticUnion, semanticNeeds, needsProperty, throwsProperty } from './elaborated.ts';
 import { Solver, type Ty, type Scheme } from './types.ts';
 import { builtinTypes, constructorTypes } from './builtins.ts';
 import { BackendDiagnostic } from './backend/target.ts';
@@ -23,7 +23,11 @@ import {
     type Instance,
     type IRScheme,
     type Cleanup,
+    typeKey,
+    type ValueId,
+    nestedBlocks,
 } from './typed-ir.ts';
+import { insertUnwind, pruneDeadCode } from './ir-unwind.ts';
 
 type Producing = Exclude<Instruction, { op: 'bind' | 'borrow' }>;
 type Operation = Producing extends infer I
@@ -31,6 +35,8 @@ type Operation = Producing extends infer I
         ? Omit<I, 'out' | 'origin'>
         : never
     : never;
+
+const rowKey = (row: SemanticType | undefined): string => (row ? typeKey(row) : '');
 
 export function importScheme(definition: string, scheme: Scheme): IRScheme {
     const vars = new Map(scheme.quantified.map((id, i) => [id, `${definition}/q${i}`]));
@@ -65,6 +71,7 @@ export function importScheme(definition: string, scheme: Scheme): IRScheme {
                     result: flow(t.result),
                     ...(t.capture ? { capture: t.capture } : {}),
                     ...needsProperty(t.needs && type(t.needs)),
+                    ...throwsProperty(t.throws && type(t.throws)),
                 };
             case 'needs':
                 return semanticNeeds(
@@ -105,6 +112,12 @@ export function defaultIRImports(): IRScheme[] {
 }
 
 /** The cases a structural union lists. */
+/** Whether a pattern takes every value of its type. */
+const takesAll = (p: Pat): boolean =>
+    p.type === 'id' ||
+    p.type === 'drop' ||
+    (p.type === 'tuple' && p.items.every(takesAll)) ||
+    (p.type === 'record' && p.fields.every((f) => takesAll(f.pat)));
 const caseNames = (type: SemanticType): string[] =>
     type.tag === 'union' && type.row.tag === 'record' ? type.row.fields.map((f) => f.name) : [];
 
@@ -113,6 +126,9 @@ export function lowerTypedUnit(e: Elaboration): IRUnit {
     verifyElaboration(e);
     let next = 0;
     const functions: IRFunction[] = [];
+    const types = new Map<ValueId, SemanticFlow>();
+    /** For each `try`, what its `catch` expects to find emptied. */
+    const catches = new Map<ValueId, Cleanup[]>();
     const id = (node: object): string => (node as { nodeId: string }).nodeId;
     const fail = (message: string, node: object): never => {
         throw new BackendDiagnostic('typed-lowering', message, id(node));
@@ -148,6 +164,8 @@ export function lowerTypedUnit(e: Elaboration): IRUnit {
     /** Holders that have given their lens away on the path being lowered. */
     type Given = { from: { loan: string } | { place: string }; declared: number };
     let given = new Map<string, Given>();
+    /** Every lens given away, in the order lowered, whatever path gave it. */
+    const gives: Given[] = [];
     const holderKey = (h: { loan: string } | { place: string }) => JSON.stringify(h);
     /** The cleanup that ends a lens its holder still has. */
     const endHolder = (h: { loan: string } | { place: string }): Cleanup =>
@@ -163,7 +181,9 @@ export function lowerTypedUnit(e: Elaboration): IRUnit {
         const b =
             e.bindings.find((v) => v.id === bindingId) ?? fail('Missing moved lens binding', node);
         const from = holder(b);
-        given.set(holderKey(from), { from, declared: e.bindings.indexOf(b) });
+        const moved = { from, declared: e.bindings.indexOf(b) };
+        given.set(holderKey(from), moved);
+        gives.push(moved);
         return emit(block, node, { op: 'give', from }, result);
     };
     const emit = (
@@ -173,6 +193,7 @@ export function lowerTypedUnit(e: Elaboration): IRUnit {
         result = type(node),
     ): IRValue => {
         const out = { id: `${e.id}/v${next++}`, type: result };
+        types.set(out.id, result);
         block.instructions.push({ ...operation, origin: id(node), out } as Producing);
         return out;
     };
@@ -321,13 +342,14 @@ export function lowerTypedUnit(e: Elaboration): IRUnit {
                 if (!bound.definition) return emit(b, n, { op: 'move', slot: ref(bound) });
                 const global = instance(n),
                     used = type(n);
-                // One that needs nothing, used where its type has needs, gets an adapter.
+                // One that needs nothing, used where its type has needs, gets an adapter. So does
+                // one used where it may throw more than it does.
                 if (
                     used.tag === 'plain' &&
                     used.value.tag === 'fn' &&
-                    used.value.needs &&
                     global.type.tag === 'fn' &&
-                    !global.type.needs
+                    ((used.value.needs && !global.type.needs) ||
+                        rowKey(used.value.throws) !== rowKey(global.type.throws))
                 ) {
                     const value = emit(b, n, { op: 'global', instance: global }, {
                         ...used,
@@ -393,6 +415,12 @@ export function lowerTypedUnit(e: Elaboration): IRUnit {
                     }),
                 });
             }
+            case 'throw': {
+                const value = linear(n.value, b);
+                return emit(b, n, { op: 'throw', value: value.id, unwind: [] });
+            }
+            case 'try':
+                return tryCatch(n, b);
             case 'need':
                 return emit(b, n, { op: 'need', name: n.name });
             case 'inject': {
@@ -460,7 +488,8 @@ export function lowerTypedUnit(e: Elaboration): IRUnit {
                         return { place: to.place, value: value.id, type: c.type, lens: { write } };
                     });
                 // The body is its own path: it holds what it captured and was passed.
-                const outer = given;
+                const outer = given,
+                    outerGives = gives.length;
                 given = new Map();
                 const body = block(n.body);
                 body.result = (
@@ -502,6 +531,8 @@ export function lowerTypedUnit(e: Elaboration): IRUnit {
                     ),
                 );
                 given = outer;
+                // What the body moved is no concern of the paths around the closure.
+                gives.length = outerGives;
                 const functionId = `${id(n)}/function`;
                 functions.push({
                     id: functionId,
@@ -529,56 +560,195 @@ export function lowerTypedUnit(e: Elaboration): IRUnit {
                     return fail('Lens cases have not been semantically checked', n);
                 const value = linear(n.value, b);
                 const join = e.branches.find((v) => v.node === id(n))!;
-                const before = new Map(given);
-                const armGiven: (typeof given)[] = [];
-                const cases = n.cases.map((arm, i) => {
-                    const p = pattern(arm.pat),
-                        body = block(arm.body);
-                    given = new Map(before);
-                    body.result = linear(arm.body, body).id;
-                    armGiven.push(given);
-                    // Drop live branch-edge values that the affine join makes unavailable.
-                    for (const output of join.output) {
-                        const before = join.arms[i].output.find((s) => s.place === output.place)!;
-                        for (const path of output.empty)
-                            if (
-                                !before.empty.some(
-                                    (p) =>
-                                        p.length <= path.length && p.every((v, j) => path[j] === v),
-                                )
-                            ) {
-                                const permit = [...e.bindings]
-                                    .reverse()
-                                    .find(
-                                        (v) =>
-                                            v.place === output.place &&
-                                            v.borrow &&
-                                            before.borrows.includes(v.borrow) &&
-                                            e.borrows
-                                                .find((loan) => loan.id === v.borrow)!
-                                                .path.every((part, index) => path[index] === part),
-                                    )?.borrow;
-                                body.cleanup.push({
-                                    kind: 'drop-place',
-                                    slot: { place: output.place, path, permit },
-                                });
-                            }
-                    }
-                    body.cleanup.push(...drops(p));
-                    return { pattern: p, body };
-                });
-                // A lens that one branch gives away is gone afterwards, so the others end it
-                // on their own edge.
-                given = new Map(armGiven.flatMap((g) => [...g]));
-                // Newest first, the order their scopes would have ended them in.
-                const newest = [...given].sort(([, a], [, b]) => b.declared - a.declared);
-                cases.forEach((arm, i) => {
-                    for (const [key, { from }] of newest)
-                        if (!armGiven[i]!.has(key)) arm.body.cleanup.push(endHolder(from));
-                });
+                const lowered = n.cases.map((arm) => ({
+                    pattern: pattern(arm.pat),
+                    body: block(arm.body),
+                }));
+                joinEdges(
+                    join,
+                    lowered.map(({ pattern: p, body }, i) => ({
+                        body,
+                        at: i,
+                        lower: () => {
+                            body.result = linear(n.cases[i]!.body, body).id;
+                        },
+                        drops: () => drops(p),
+                    })),
+                );
+                const cases = lowered;
                 return emit(b, n, { op: 'case', value: value.id, cases });
             }
         }
+    };
+    /**
+     * Lower the paths of a branch, each ending in what makes it agree with the others. `at` is
+     * a path's place in the checker's record of the branch; one without is never joined.
+     */
+    const joinEdges = (
+        join: Elaboration['branches'][number],
+        arms: {
+            body: IRBlock;
+            at?: number;
+            /** Lenses already gone when the arm starts, besides those gone before the branch. */
+            gone?: () => Given[];
+            lower: () => void;
+            drops: () => Cleanup[];
+        }[],
+    ): void => {
+        const before = new Map(given);
+        const armGiven: (typeof given)[] = [];
+        const reaches = arms.map(
+            (arm) => arm.at !== undefined && !join.arms[arm.at]!.diverges,
+        );
+        arms.forEach((arm, i) => {
+            given = new Map(before);
+            for (const g of arm.gone?.() ?? []) given.set(holderKey(g.from), g);
+            arm.lower();
+            armGiven.push(given);
+            // Drop live branch-edge values that the affine join makes unavailable.
+            if (reaches[i])
+                arm.body.cleanup.push(...edgeDrops(join.arms[arm.at!]!.output, join.output));
+            arm.body.cleanup.push(...arm.drops());
+        });
+        // A lens that one branch gives away is gone afterwards, so the others end it
+        // on their own edge.
+        const joined = armGiven.filter((_, i) => reaches[i]);
+        given = new Map((joined.length ? joined : armGiven).flatMap((g) => [...g]));
+        // Newest first, the order their scopes would have ended them in.
+        const newest = [...given].sort(([, a], [, b]) => b.declared - a.declared);
+        arms.forEach((arm, i) => {
+            for (const [key, { from }] of newest)
+                if (reaches[i] && !armGiven[i]!.has(key)) arm.body.cleanup.push(endHolder(from));
+        });
+    };
+    const tryCatch = (n: Linear & { type: 'try' }, b: IRBlock): IRValue => {
+        const join =
+            e.branches.find((v) => v.node === id(n)) ?? fail('Missing `try` metadata', n);
+        // Every arm matches the union of what the body throws.
+        const thrown = plainType(n.cases[0]!.pat);
+        if (thrown.tag !== 'union') return fail('A `catch` matches a union', n);
+        const caught: IRValue = { id: `${e.id}/v${next++}`, type: irPlain(thrown) };
+        types.set(caught.id, caught.type);
+        const body = block(n.body),
+            handler = block(n);
+        const lowered = n.cases.map((arm) => ({
+            pattern: pattern(arm.pat),
+            body: block(arm.body),
+        }));
+        /** The lenses from outside that the body gives away, on any of its paths. */
+        let movedByBody: Given[] = [];
+        const movedBeforeCatch = () => movedByBody;
+        const paths = [
+            {
+                body,
+                at: 0,
+                lower: () => {
+                    const from = gives.length;
+                    body.result = linear(n.body, body).id;
+                    const inner = new Set<string>();
+                    const find = (b: IRBlock): void =>
+                        b.instructions.forEach((v) => {
+                            if (v.op === 'borrow') inner.add(holderKey({ loan: v.loan }));
+                            nestedBlocks(v).forEach(find);
+                        });
+                    find(body);
+                    movedByBody = gives
+                        .slice(from)
+                        .filter((g) => !inner.has(holderKey(g.from)));
+                },
+                drops: (): Cleanup[] => [],
+            },
+            ...lowered.map(({ pattern: p, body: arm }, i) => ({
+                body: arm,
+                at: i + 1,
+                // Whatever reaches the `catch` has moved or ended what the body moves.
+                gone: movedBeforeCatch,
+                lower: () => {
+                    arm.result = linear(n.cases[i]!.body, arm).id;
+                },
+                drops: () => drops(p),
+            })),
+        ];
+        const rest = n.cases.some((c) => ['id', 'drop', 'others'].includes(c.pat.type))
+            ? undefined
+            : rethrown(n, thrown);
+        joinEdges(join, [
+            ...paths,
+            ...(rest
+                ? [
+                      {
+                          body: rest.body,
+                          gone: movedBeforeCatch,
+                          lower: rest.lower,
+                          drops: (): Cleanup[] => [],
+                      },
+                  ]
+                : []),
+        ]);
+        const cases = [
+            ...lowered,
+            ...(rest ? [{ pattern: rest.pattern, body: rest.body }] : []),
+        ];
+        const result = emit(handler, n, { op: 'case', value: caught.id, cases });
+        handler.result = result.id;
+        const out = emit(b, n, { op: 'try', body, caught, handler });
+        // A path that another throw emptied is dropped on this one's way to the `catch`.
+        const emptied = (join.caught ?? []).map((state) => ({
+            ...state,
+            empty: state.empty.filter(
+                (path) =>
+                    !state.empty.some(
+                        (other) =>
+                            other.length < path.length && other.every((v, i) => path[i] === v),
+                    ),
+            ),
+        }));
+        catches.set(
+            out.id,
+            edgeDrops(
+                emptied.map((state) => ({ ...state, empty: [] })),
+                emptied,
+            ),
+        );
+        return out;
+    };
+    /** The arm a `catch` without a catch-all has anyway: it throws on what is left. */
+    const rethrown = (
+        n: Linear & { type: 'try' },
+        thrown: SemanticType & { tag: 'union' },
+    ) => {
+        const handled = new Set(
+            n.cases.flatMap((c) =>
+                c.pat.type === 'constructor' && c.pat.args.every(takesAll) ? [c.pat.name] : [],
+            ),
+        );
+        const row = thrown.row;
+        const left = row.tag === 'record' ? row.fields.filter((f) => !handled.has(f.name)) : [];
+        if (row.tag === 'record' && !left.length && !row.rest) return undefined;
+        const remainder = semanticUnion(
+            row.tag === 'record' ? semanticRecord(left, row.rest) : row,
+        );
+        const slot: SlotRef = { place: `${e.id}/rethrown${next++}`, path: [] };
+        const arm = block(n);
+        const pattern: IRPattern = {
+            kind: 'others',
+            type: thrown,
+            excluded: caseNames(thrown).filter((name) => handled.has(name)),
+            inner: { kind: 'bind', type: remainder, slot },
+        };
+        return {
+            pattern,
+            body: arm,
+            lower: () => {
+                const value = emit(arm, n, { op: 'move', slot }, irPlain(remainder));
+                arm.result = emit(
+                    arm,
+                    n,
+                    { op: 'throw', value: value.id, unwind: [] },
+                    type(n),
+                ).id;
+            },
+        };
     };
     const edgeDrops = (
         before: Elaboration['branches'][number]['output'],
@@ -727,6 +897,9 @@ export function lowerTypedUnit(e: Elaboration): IRUnit {
     };
     const entry = block(e.source);
     entry.result = linear(e.source, entry).id;
+    pruneDeadCode(entry);
+    functions.forEach((f) => pruneDeadCode(f.body));
+    insertUnwind(entry, functions, types, catches);
     return freezeTree({
         id: e.id,
         definition: e.source.type === 'fn' && e.source.name ? e.id : undefined,

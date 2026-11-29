@@ -30,6 +30,14 @@ export const needsProperty = (row: SemanticType | undefined): { needs?: Semantic
     (row.tag === 'tuple' && !row.items.length)
         ? {}
         : { needs: row };
+/** A function type's `throws` property: omitted when it throws nothing. */
+export const throwsProperty = (row: SemanticType | undefined): { throws?: SemanticType } =>
+    !row ||
+    (row.tag === 'record' && !row.fields.length && !row.rest) ||
+    // An unconstrained row specializes to unit.
+    (row.tag === 'tuple' && !row.items.length)
+        ? {}
+        : { throws: row };
 /** A record type, absorbing a remainder that substitution has made known. */
 export function semanticRecord(
     fields: { name: string; type: SemanticType }[],
@@ -68,6 +76,7 @@ export type SemanticType =
      * `capture`: a closure restricted by what it captured. Not part of type identity.
      * `needs`: the dependencies a call supplies; absent means none. Specialization turns them
      * into an ordinary first parameter.
+     * `throws`: the row of errors a call may throw, as a union's row is; absent means none.
      */
     | {
           tag: 'fn';
@@ -75,6 +84,7 @@ export type SemanticType =
           result: SemanticFlow;
           capture?: Capture;
           needs?: SemanticType;
+          throws?: SemanticType;
       }
     /** A row of dependencies. A name may repeat; the first entry hides the later ones. */
     | { tag: 'needs'; entries: { name: string; type: SemanticType }[]; rest?: SemanticType };
@@ -165,11 +175,15 @@ export type Elaboration = {
         node: NodeId;
         input: PlaceState[];
         restored?: PlaceState[];
+        /** For a `try`: the places outside it as its `catch` finds them. */
+        caught?: PlaceState[];
         arms: {
             node: NodeId;
             restored?: PlaceState[];
             output: PlaceState[];
             transitions: [number, number];
+            /** The arm always throws, so what follows the branch does not come from it. */
+            diverges?: true;
         }[];
         output: PlaceState[];
     }[];
@@ -251,11 +265,13 @@ export class ElaborationBuilder {
         node: NodeId;
         input: RawState[];
         restored?: RawState[];
+        caught?: RawState[];
         arms: {
             node: NodeId;
             restored?: RawState[];
             output: RawState[];
             transitions: [number, number];
+            diverges?: true;
         }[];
         output: RawState[];
     }[] = [];
@@ -371,6 +387,7 @@ export class ElaborationBuilder {
                         result: flow(t.result),
                         ...(t.capture ? { capture: t.capture } : {}),
                         ...needsProperty(t.needs && type(t.needs)),
+                        ...throwsProperty(t.throws && type(t.throws)),
                     };
                 case 'needs':
                     return semanticNeeds(
@@ -418,6 +435,7 @@ export class ElaborationBuilder {
                 t.args.forEach(scanFlow);
                 scanFlow(t.result);
                 if (t.needs) scan(t.needs);
+                if (t.throws) scan(t.throws);
             }
         };
         const scanFlow = (f: SemanticFlow) =>
@@ -465,6 +483,7 @@ export class ElaborationBuilder {
                 ...b,
                 input: b.input.map(state),
                 restored: b.restored?.map(state),
+                caught: b.caught?.map(state),
                 output: b.output.map(state),
                 arms: b.arms.map((a) => ({
                     ...a,

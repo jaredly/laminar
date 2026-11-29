@@ -1,0 +1,359 @@
+// Bun Snapshot v1, https://bun.sh/docs/test/snapshots
+
+exports[`throwing programs in the reference evaluator the example at the top of the plan 1`] = `
+{
+  "output": "",
+  "value": [
+    23,
+    15,
+  ],
+}
+`;
+
+exports[`throwing programs in the reference evaluator a partial catch passes the rest through two layers 1`] = `
+{
+  "output": "",
+  "value": [
+    "outer caught A 10",
+    "middle caught two",
+    "outer caught C",
+    "3",
+  ],
+}
+`;
+
+exports[`throwing programs in the reference evaluator a rest arm rethrows, and an arm throws 1`] = `
+{
+  "output": "",
+  "value": [
+    7,
+    101,
+    2,
+  ],
+}
+`;
+
+exports[`throwing programs in the reference evaluator a payload pattern that does not always match 1`] = `
+{
+  "output": "",
+  "value": [
+    10,
+    200,
+  ],
+}
+`;
+
+exports[`throwing programs in the reference evaluator cleanups run innermost first on the way out 1`] = `
+{
+  "output": 
+"end b 2
+end a 1
+end outer 2
+end b 20
+end a 10
+end outer 1
+"
+,
+  "value": [
+    2,
+    1,
+  ],
+}
+`;
+
+exports[`throwing programs in the reference evaluator writes made before a throw stay 1`] = `
+{
+  "output": "",
+  "value": [
+    [
+      0,
+      [
+        3,
+        3,
+      ],
+    ],
+    [
+      9,
+      [
+        9,
+        0,
+      ],
+    ],
+  ],
+}
+`;
+
+exports[`throwing programs in the reference evaluator a throw through a borrowed match rebuilds the owner 1`] = `
+{
+  "output": "",
+  "value": [
+    "1 small",
+    "9 none",
+  ],
+}
+`;
+
+exports[`throwing programs in the reference evaluator a catch refills what the body emptied 1`] = `
+{
+  "output": "",
+  "value": [
+    4,
+    0,
+  ],
+}
+`;
+
+exports[`throwing programs in the reference evaluator both paths finish a linear value 1`] = `
+{
+  "output": 
+"passed
+closed 1
+failed
+closed 9
+"
+,
+  "value": null,
+}
+`;
+
+exports[`throwing programs in the reference evaluator heap values in scope are dropped on the way out 1`] = `
+{
+  "output": "",
+  "value": [
+    "at 3",
+    "at 9",
+  ],
+}
+`;
+
+exports[`throwing programs in the reference evaluator one higher-order function with a pure and a throwing callback 1`] = `
+{
+  "output": "",
+  "value": [
+    12,
+    -1,
+    12,
+  ],
+}
+`;
+
+exports[`throwing programs in the reference evaluator an owned lens captured by a closure that throws ends once 1`] = `
+{
+  "output": 
+"ended 6
+caught
+ended 6
+"
+,
+  "value": null,
+}
+`;
+
+exports[`throwing programs in the reference evaluator a moved owned lens ends where it is taken 1`] = `
+{
+  "output": 
+"ended used
+done
+ended h
+stopped
+ended h
+early
+"
+,
+  "value": null,
+}
+`;
+
+exports[`throwing programs in the reference evaluator errors and dependencies together 1`] = `
+{
+  "output": "",
+  "value": [
+    1,
+    900,
+  ],
+}
+`;
+
+exports[`throwing programs in the reference evaluator recursion that throws from the bottom 1`] = `
+{
+  "output": "",
+  "value": 51,
+}
+`;
+
+exports[`throwing programs in the reference evaluator a tuple lens parameter is written back on the way out 1`] = `
+{
+  "output": "",
+  "value": [
+    [
+      3,
+      3,
+    ],
+    [
+      9,
+      0,
+    ],
+  ],
+}
+`;
+
+exports[`throwing programs in the reference evaluator a record field lens keeps what was written before a throw 1`] = `
+{
+  "output": "",
+  "value": [
+    "6 seen 3",
+    "9 seen 9",
+  ],
+}
+`;
+
+exports[`throwing programs in the reference evaluator a lens producer that throws before it yields 1`] = `
+{
+  "output": 
+"using 101
+closed 101
+never opened 9
+"
+,
+  "value": null,
+}
+`;
+
+exports[`throwing programs in the reference evaluator a definition passed where more may be thrown 1`] = `
+{
+  "output": "",
+  "value": [
+    18,
+    -1,
+    2,
+  ],
+}
+`;
+
+exports[`throwing programs in the reference evaluator a try inside a handler, and one inside a branch of a try 1`] = `
+{
+  "output": "",
+  "value": [
+    "first 0 then second 1; start",
+    "second 1; start",
+    "ok 2; inner first 0",
+    "ok 3; start",
+  ],
+}
+`;
+
+exports[`throwing programs in the reference evaluator errors that carry heap data through several frames 1`] = `
+{
+  "output": "",
+  "value": [
+    "b start",
+    "b at 1",
+    "b at 1",
+  ],
+}
+`;
+
+exports[`throwing programs in the reference evaluator half-built values of every kind are freed 1`] = `
+{
+  "output": "",
+  "value": [
+    "tree",
+    "big 9",
+    "first 1 third 1",
+    "count 9",
+    "record",
+    "count 9",
+    "node 1",
+    "big 9",
+    "tuple",
+    "big 9",
+  ],
+}
+`;
+
+exports[`throwing programs in the reference evaluator closures that hold heap data are freed or shared correctly 1`] = `
+{
+  "output": "",
+  "value": [
+    "caught",
+    "caught",
+  ],
+}
+`;
+
+exports[`throwing programs in the reference evaluator a throw while other lens arguments are set up 1`] = `
+{
+  "output": "",
+  "value": [
+    "set 1 set 0 also 1 also 0",
+    "l r x y",
+  ],
+}
+`;
+
+exports[`throwing programs in the reference evaluator a shared value read before a throw is released 1`] = `
+{
+  "output": "",
+  "value": [
+    "boxed 1 / boxed 1",
+    "caught / boxed 9",
+  ],
+}
+`;
+
+exports[`throwing programs in the reference evaluator a dependency that lists what it throws 1`] = `
+{
+  "output": "",
+  "value": [
+    0,
+    2,
+  ],
+}
+`;
+
+exports[`throwing programs in the reference evaluator a union that holds a throwing function 1`] = `
+{
+  "output": "",
+  "value": [
+    "too big: 9",
+    "2",
+  ],
+}
+`;
+
+exports[`throwing programs in the reference evaluator recursion under a signature with a plain result 1`] = `
+{
+  "output": "",
+  "value": [
+    51,
+    0,
+  ],
+}
+`;
+
+exports[`throwing programs in the reference evaluator a union that takes what its function throws as a parameter 1`] = `
+{
+  "output": 
+"big
+x
+"
+,
+  "value": [
+    1,
+    2,
+    3,
+    4,
+    5,
+  ],
+}
+`;
+
+exports[`throwing programs in the reference evaluator a throw from an \`if\` without \`else\` 1`] = `
+{
+  "output": "",
+  "value": [
+    10,
+    15,
+  ],
+}
+`;

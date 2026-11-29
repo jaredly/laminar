@@ -1,3 +1,4 @@
+import { concreteBlocks } from './concrete-ir.ts';
 import { dsl as l, stringify, type Node } from '../parser-generator/lexer.ts';
 import type {
     ConcreteProgram,
@@ -434,6 +435,9 @@ export function lconcrete(program: ConcreteProgram, options: ConcretePrintOption
                 case 'supply':
                 case 'widen':
                     throw new Error('Specialization passes dependencies as arguments');
+                case 'throw':
+                case 'try':
+                    throw new Error('Throwing programs cannot be compiled yet');
                 default: {
                     const unknown: never = i;
                     throw new Error(`Unknown concrete operation: ${JSON.stringify(unknown)}`);
@@ -468,9 +472,7 @@ export function lconcrete(program: ConcreteProgram, options: ConcretePrintOption
                     value(i.out.id);
                     if (i.out.type.tag === 'flow') lensResults.add(i.out.id);
                 }
-                if (i.op === 'scope') reserve(i.body);
-                if (i.op === 'aslens') reserve(i.cleanup);
-                else if (i.op === 'case') i.cases.forEach((c) => reserve(c.body));
+                concreteBlocks(i).forEach(reserve);
             }
         };
         reserve(fn.body);

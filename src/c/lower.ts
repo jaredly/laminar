@@ -3,7 +3,7 @@ import { Declaration, References, reachableNames, typeDependencies } from '../ba
 import type { ConcreteProgram, ConcreteBlock } from '../concrete-ir.ts';
 import type { SemanticFlow } from '../elaborated.ts';
 import { Storage, type Cell, type Data, type Leaf, type View } from './storage.ts';
-import { decodeNumber, type IRPattern, type SlotRef, positions } from '../typed-ir.ts';
+import { decodeNumber, type IRPattern, type SlotRef, positions, type UnwindStep } from '../typed-ir.ts';
 import { verifyConcreteProgram } from '../verify-concrete.ts';
 import { BackendDiagnostic } from '../backend/target.ts';
 import { cSyntax, identifier, type Statement, type TranslationUnit } from './syntax.ts';
@@ -360,10 +360,36 @@ export function lowerC(
             declareType(type(l.id), cText`typedef ${stringType} *${type(l.id)};`);
         else if (l.kind !== 'f64' && l.kind !== 'bool')
             declareType(type(l.id), cText`typedef struct ${type(l.id)} ${type(l.id)};`);
+    // A call that may throw returns its result or its error, and which of the two it is.
+    const abiOf = (id: string) => program.abis.find((a) => a.id === id)!;
+    const outcomes = new Map<string, { name: string; result: string; error: string }>();
+    const outcomeKey = (abi: { result: string; error?: string }) =>
+        cText`${abi.result}>${abi.error}`;
+    for (const a of program.abis) {
+        if (!a.error) continue;
+        const key = outcomeKey(a);
+        if (!outcomes.has(key)) {
+            const name = packageNames.unique(cText`Outcome${outcomes.size}`);
+            outcomes.set(key, { name, result: a.result, error: a.error });
+            declarationTypes.set(name, [names.get(a.result)!, names.get(a.error)!]);
+            declareType(name, cText`typedef struct ${name} ${name};`);
+        }
+        declarationTypes.get(abiNames.get(a.id)!)!.push(outcomes.get(key)!.name);
+    }
+    /** The C type a function with this ABI returns. */
+    const returns = (abi: { result: string; error?: string }): string => {
+        if (!abi.error) return type(abi.result);
+        const { name } = outcomes.get(outcomeKey(abi))!;
+        if (trackTypeUses) typeRoots.add(name);
+        return name;
+    };
+    /** What a function with this ABI returns when it does not throw. */
+    const returning = (abi: { result: string; error?: string }, value: Expr): Expr =>
+        abi.error ? cc`(${returns(abi)}){.as.ok = ${value}}` : value;
     for (const a of program.abis)
         declareType(
             abiNames.get(a.id)!,
-            cText`typedef ${type(a.result)} (*${abiNames.get(a.id)})(void *${a.arguments.map((id) => `, ${type(id)}`).join('')});`,
+            cText`typedef ${a.error ? outcomes.get(outcomeKey(a))!.name : type(a.result)} (*${abiNames.get(a.id)})(void *${a.arguments.map((id) => `, ${type(id)}`).join('')});`,
         );
     for (const l of program.layouts)
         if (l.kind === 'union') {
@@ -395,12 +421,18 @@ export function lowerC(
                 cText`struct ${type(l.id)} { ${l.fields.map((f) => (f.kind === 'value' ? cc`${type(f.layout)} ${member(f.name)};` : f.kind === 'pointer' ? cc`${f.layout ? type(f.layout) : 'void'} *${member(f.name)};` : f.kind === 'tag' ? cc`uint32_t ${member(f.name)};` : cc`${abiNames.get(f.abi)} ${member(f.name)};`)).join(' ') || 'unsigned char inhabitant;'} };`,
             );
         }
+    // Complete only now, after everything they hold by value.
+    for (const { name, result, error } of outcomes.values())
+        declareType(
+            name,
+            cText`struct ${name} { bool failed; union { ${type(result)} ok; ${type(error)} error; } as; };`,
+        );
     // Everything below is retained executable code or its auxiliary declarations.
     // Type uses are conservative roots, including declarations later simplified away.
     trackTypeUses = true;
     executableStart = declarations.length;
     const signature = (c: ConcreteProgram['code'][number]) =>
-        cText`${type(c.body.layout)} ${codes.get(c.id)}(void *environment${c.parameters.map((p, i) => `, ${type(p.layout)} ${naming.get(c.id)!.parameterNames[i]}`).join('')})`;
+        cText`${returns(abiOf(c.abi))} ${codes.get(c.id)}(void *environment${c.parameters.map((p, i) => `, ${type(p.layout)} ${naming.get(c.id)!.parameterNames[i]}`).join('')})`;
     // The allocation counter is a package symbol: only code that mentions it keeps it.
     declarations.push(
         new Declaration('live_contexts', 'static size_t live_contexts = 0;'),
@@ -454,6 +486,44 @@ export function lowerC(
         });
         return name;
     };
+    const conversions = new Map<string, string>();
+    /**
+     * An error as one of a larger union, whose cases are numbered differently. What a case
+     * holds is moved, boxes and all.
+     */
+    const converted = (error: Expr, from: string, to: string): Expr => {
+        if (from === to) return error;
+        const key = cText`${from}>${to}`;
+        let name = conversions.get(key);
+        if (!name) {
+            const helper = packageNames.unique(cText`convert_error${conversions.size}`);
+            conversions.set(key, (name = helper));
+            refs.within(helper, () => {
+                const signature = cText`${type(to)} ${helper}(${type(from)} from)`;
+                declarations.push(new Declaration(helper, signature + ';'));
+                const target = layout(to).fields;
+                helpers.push({
+                    name: helper,
+                    signature,
+                    body: [
+                        ...layout(from).fields.map((f, n): Statement => {
+                            const at = target.findIndex((g) => g.name === f.name);
+                            if (at < 0) return unsupported('An error its handler does not expect');
+                            return {
+                                head: cText`if (from.tag == ${tagValue(from, n)})`,
+                                body: [
+                                    cText`return (${type(to)}){.tag = ${tagValue(to, at)}, .as.v${at} = from.as.v${n}};`,
+                                ],
+                            };
+                        }),
+                        'abort();',
+                    ],
+                });
+            });
+        }
+        return cc`${use(name)}(${error})`;
+    };
+    let raisedCounter = 0;
     /** Vector operations are C functions generated once per vector layout on first use. */
     const vectorHelpers = new Map<string, string>();
     const vectorHelper = (
@@ -1183,7 +1253,7 @@ export function lowerC(
             return unsupported('Result adapter requires a concrete body or native import');
         const raw = program.abis.find((a) => a.id === source.abi)!;
         const adapter = resultAdapters.get(w.id)!;
-        const signature = cText`${type(abi.result)} ${adapter}(void *environment${abi.arguments.map((id, n) => cText`, ${type(id)} arg${n}`).join('')})`;
+        const signature = cText`${returns(abi)} ${adapter}(void *environment${abi.arguments.map((id, n) => cText`, ${type(id)} arg${n}`).join('')})`;
         declarations.push(new Declaration(adapter, signature + ';'));
         if (w.kind === 'adapt-lens-result') {
             const context = `LensResult${adapter}`,
@@ -1237,11 +1307,24 @@ export function lowerC(
                     name: adapter,
                     signature,
                     body: [
-                        cc`${type(raw.result)} result = ${sourceCode}(environment${abi.arguments.map((_, n) => cc`, arg${n}`).join('')});`,
+                        ...(abi.error
+                            ? [
+                                  cc`${returns(raw)} outcome = ${sourceCode}(environment${abi.arguments.map((_, n) => cc`, arg${n}`).join('')});`,
+                                  {
+                                      head: 'if (outcome.failed)',
+                                      body: [
+                                          cc`return (${returns(abi)}){.failed = true, .as.error = outcome.as.error};`,
+                                      ],
+                                  },
+                                  cc`${type(raw.result)} result = outcome.as.ok;`,
+                              ]
+                            : [
+                                  cc`${type(raw.result)} result = ${sourceCode}(environment${abi.arguments.map((_, n) => cc`, arg${n}`).join('')});`,
+                              ]),
                         cc`${context} *ctx = ${use('allocate_context')}(sizeof *ctx);`,
                         'ctx->source = result;',
                         cc`ctx->read = ${read(storage.get(incoming('ctx->source', raw.result)), input)};`,
-                        cc`return (${type(abi.result)}){.read=&ctx->read${separate ? ', .replacement=&ctx->write' : ''}, .restore=${restore}, .context=ctx};`,
+                        cc`return ${returning(abi, cc`(${type(abi.result)}){.read=&ctx->read${separate ? ', .replacement=&ctx->write' : ''}, .restore=${restore}, .context=ctx}`)};`,
                     ],
                 });
             });
@@ -1284,6 +1367,20 @@ export function lowerC(
                 type: type(p.layout),
             }));
             const lensSlots = new Map<string, SlotRef>();
+            const own = abiOf(c.abi);
+            /** Where an error goes: the nearest `try` being lowered, or out of the function. */
+            type Handler = {
+                label: string;
+                error: string;
+                layout: string;
+                /** Each way into the handler, with the storage it arrives with. */
+                edges: {
+                    nested: Statement[];
+                    state: Map<Cell, Data>;
+                    lenses: Map<string, Lens>[];
+                }[];
+            };
+            const handlers: Handler[] = [];
             /** Owned lenses this function was handed, by place, until it ends or moves them. */
             const held = new Map<string, Lens>();
             const source = program.semantic.program.units
@@ -2166,6 +2263,138 @@ export function lowerC(
                     ],
                 });
             };
+            /**
+             * Leave for the handler with `error`, of the union `from`, after what `before` and
+             * the unwind list do, which includes freeing what the scopes left behind hold. This
+             * is a path of its own: nothing it does to storage or to the pending lenses is seen
+             * by the code that follows.
+             */
+            const leave = (
+                error: Expr,
+                from: string,
+                steps: readonly UnwindStep[],
+                output: Statement[],
+                before?: (body: Statement[]) => void,
+            ): void => {
+                const saved = storage.snapshot(),
+                    pendingLenses = [loans, held].map((map) => [map, [...map]] as const);
+                const way: Statement[] = [],
+                    exit: Statement[] = [];
+                output.push(way, exit);
+                before?.(way);
+                for (const step of steps) {
+                    if (step.kind === 'release') {
+                    loans.get(step.loan)?.finish(way);
+                    loans.delete(step.loan);
+                }
+                    else if (step.kind === 'end') {
+                        (held.get(step.slot.place) ?? unsupported('Missing owned lens')).finish(way);
+                        held.delete(step.slot.place);
+                    } else if (step.kind === 'drop-place') {
+                        if (!places.has(step.slot.place)) continue;
+                        drop(storage.get(ref(step.slot)), way);
+                        storage.put(ref(step.slot), { expression: zero(unit.id), layout: unit.id });
+                    } else if (step.kind === 'discard') {
+                        const lens = lenses.get(step.value),
+                            expression = values.get(step.value);
+                        if (lens) lens.finish(way);
+                        else if (expression !== undefined)
+                            drop(
+                                { expression, layout: outputLayouts.get(step.value)! },
+                                way,
+                            );
+                    }
+                }
+                const handler = handlers[handlers.length - 1];
+                if (handler) {
+                    way.push(locals.assign(handler.error, converted(error, from, handler.layout)));
+                    handler.edges.push({
+                        nested: way,
+                        state: storage.snapshot(),
+                        lenses: [loans, held].map((map) => new Map(map)),
+                    });
+                    exit.push(cText`goto ${handler.label};`);
+                } else {
+                    flushParameters(way);
+                    const thrown =
+                        own.error ??
+                        unsupported('A function that cannot throw has an error to pass on');
+                    exit.push(
+                        cc`return (${returns(own)}){.failed = true, .as.error = ${converted(error, from, thrown)}};`,
+                    );
+                }
+                storage.reset(saved);
+                for (const [map, entries] of pendingLenses) {
+                    map.clear();
+                    entries.forEach(([key, lens]) => map.set(key, lens));
+                }
+            };
+            /**
+             * One storage state for the cells in `before` after either side of a `try`, or after
+             * any of the throws into its handler. Each path gets the assignments that make it
+             * agree, to variables declared in `declarations`. What the paths agree on may be
+             * local to the `try` body, so only what was there before is kept as it is.
+             */
+            const joinPaths = (
+                paths: { nested: Statement[]; state: Map<Cell, Data> }[],
+                before: Map<Cell, Data>,
+                declarations: Statement[],
+            ): void => {
+                const merge = (data: Data[], previous?: Data): Data => {
+                    if (
+                        data.every((d) => JSON.stringify(d) === JSON.stringify(data[0])) &&
+                        JSON.stringify(data[0]) === JSON.stringify(previous)
+                    )
+                        return data[0]!;
+                    const first = data[0]!;
+                    if (
+                        !Array.isArray(first) &&
+                        data.every((d) => !Array.isArray(d) && d.layout === first.layout)
+                    ) {
+                        const phi = declare(first.layout, zero(first.layout), declarations);
+                        paths.forEach((path, n) =>
+                            path.nested.push(locals.assign(phi, read(data[n]!, first.layout))),
+                        );
+                        return { expression: phi, layout: first.layout };
+                    }
+                    const parts = data.map((d) => storage.parts(d));
+                    if (!parts[0]?.length || parts.some((p) => p.length !== parts[0]!.length))
+                        return unsupported('Storage version join requires an adapter');
+                    return parts[0].map((_, n) =>
+                        merge(
+                            parts.map((p) => p[n]!),
+                            previous && storage.parts(previous)[n],
+                        ),
+                    );
+                };
+                before.forEach(
+                    (previous, cell) =>
+                        (cell.data = merge(
+                            paths.map((path) => path.state.get(cell)!),
+                            previous,
+                        )),
+                );
+            };
+        /**
+         * A lens that some way through a `try` moved or ended has nothing left to join, and
+         * no path may be left reading its storage.
+         */
+        const forgetGone = (
+            paths: { state: Map<import('./storage.ts').Cell, Data>; lenses: Map<string, Lens>[] }[],
+            entering: Map<string, Lens>[],
+        ): void => {
+            entering.forEach((lensesThen, k) => {
+                for (const [key, lens] of lensesThen) {
+                    if (paths.every((path) => path.lenses[k]!.has(key))) continue;
+                    for (const path of paths) {
+                        path.lenses[k]!.delete(key);
+                        storage.reset(path.state);
+                        storage.put(lens.view, { expression: zero(unit.id), layout: unit.id });
+                        path.state = storage.snapshot();
+                    }
+                }
+            });
+        };
             const block = (b: ConcreteBlock, body: Statement[]): Expr => {
                 const finish = (body: Statement[]) =>
                     b.cleanup.forEach((c) => {
@@ -2597,6 +2826,102 @@ export function lowerC(
                             values.set(i.out.id, name);
                             continue;
                         }
+                        case 'throw': {
+                            const from = outputLayouts.get(i.value)!;
+                            if (layout(from).kind === 'unit') {
+                                // There are no values of an empty union, so this never runs.
+                                body.push('abort();');
+                            } else {
+                                // Taken before anything on the way out can write its storage.
+                                const thrown = fresh();
+                                cell(thrown, type(from), value(i.value), body);
+                                leave(thrown, from, i.unwind, body);
+                            }
+                            values.set(i.out.id, zero(id));
+                            continue;
+                        }
+                        case 'try': {
+                            const caught = i.caught.layout;
+                            const n = raisedCounter++;
+                            const handler: Handler = {
+                                label: cText`catch${n}`,
+                                error: fresh(),
+                                layout: caught,
+                                edges: [],
+                            };
+                            /** Declared here, so both sides of the join can assign them. */
+                            const declarations: Statement[] = [];
+                            body.push(declarations);
+                            cell(handler.error, type(caught), zero(caught), declarations);
+                            declare(id, zero(id), declarations, name);
+                            const before = storage.snapshot(),
+                                entering = [loans, held].map((map) => new Map(map));
+                            const restoreLenses = (to: Map<string, Lens>[]) =>
+                                [loans, held].forEach((map, k) => {
+                                    map.clear();
+                                    to[k]!.forEach((lens, key) => map.set(key, lens));
+                                });
+                            /** A side of the `try`: what it does, then how it leaves. */
+                            const side = (lowered: ConcreteBlock) => {
+                                const nested: Statement[] = [];
+                                const result = block(lowered, nested);
+                                if (!lowered.diverges) nested.push(locals.assign(name, result));
+                                return {
+                                    nested,
+                                    state: storage.snapshot(),
+                                    lenses: [loans, held].map((map) => new Map(map)),
+                                    reaches: !lowered.diverges,
+                                };
+                            };
+                            handlers.push(handler);
+                            const succeeded = side(i.body);
+                            handlers.pop();
+                            // The handler starts from whatever its ways in leave. With none,
+                            // nothing runs it.
+                            storage.reset(before);
+                            const arrivals = handler.edges;
+                            let handled: ReturnType<typeof side> | undefined;
+                            if (arrivals.length) {
+                                forgetGone(arrivals, entering);
+                                storage.reset(before);
+                                joinPaths(arrivals, before, declarations);
+                                restoreLenses(arrivals[0]!.lenses);
+                                for (const map of [loans, held])
+                                    for (const key of [...map.keys()])
+                                        if (!entering.some((was) => was.has(key))) map.delete(key);
+                                values.set(i.caught.id, handler.error);
+                                handled = side(i.handler);
+                            }
+                            const reaching = [succeeded, handled].filter(
+                                (v): v is ReturnType<typeof side> => !!v?.reaches,
+                            );
+                            forgetGone(reaching, entering);
+                            storage.reset(before);
+                            restoreLenses(entering);
+                            if (reaching.length) {
+                                joinPaths(reaching, before, declarations);
+                                restoreLenses(reaching[0]!.lenses);
+                            }
+                            // The braces keep a jump from landing where a local of the other
+                            // side is in scope.
+                            const done = cText`caught${n}`;
+                            body.push({
+                                head: '',
+                                body: [
+                                    succeeded.nested,
+                                    ...(handled && succeeded.reaches ? [cText`goto ${done};`] : []),
+                                ],
+                            });
+                            if (handled) {
+                                body.push(cText`${handler.label}: ;`, {
+                                    head: '',
+                                    body: handled.nested,
+                                });
+                                if (succeeded.reaches) body.push(cText`${done}: ;`);
+                            }
+                            values.set(i.out.id, name);
+                            continue;
+                        }
                         case 'scope': {
                             const result = block(i.body, body);
                             if (lenses.has(i.body.result)) {
@@ -2853,21 +3178,24 @@ export function lowerC(
                                 if (arm.retains && movedFrom.has(i.value))
                                     retainedOwners.set(arm.retains, movedFrom.get(i.value)!);
                                 const result = block(arm.body, nested);
-                                nested.push(locals.assign(name, result));
+                                // An arm that always throws says nothing about what follows.
+                                if (!arm.body.diverges) nested.push(locals.assign(name, result));
                                 const state = storage.snapshot();
                                 variables.length = outerVariables;
-                                for (const p of pending)
-                                    for (const [key] of p.entries)
-                                        if (!p.map.has(key)) p.gone.add(key);
-                                return { nested, state };
+                                if (!arm.body.diverges)
+                                    for (const p of pending)
+                                        for (const [key] of p.entries)
+                                            if (!p.map.has(key)) p.gone.add(key);
+                                return { nested, state, diverges: !!arm.body.diverges };
                             });
+                            const joining = arms.filter((arm) => !arm.diverges);
                             // A lens that ended or moved leaves nothing to join. Its storage
                             // may be freed, so no arm may be left reading it.
                             for (const p of pending)
                                 for (const [key, lens] of p.entries) {
                                     if (!p.gone.has(key)) continue;
                                     p.map.delete(key);
-                                    for (const arm of arms) {
+                                    for (const arm of joining) {
                                         storage.reset(arm.state);
                                         storage.put(lens.view, {
                                             expression: zero(unit.id),
@@ -2883,7 +3211,7 @@ export function lowerC(
                                     data.every(
                                         (d) => JSON.stringify(d) === JSON.stringify(data[0]),
                                     ) &&
-                                    (arms.length > 1 ||
+                                    (joining.length > 1 ||
                                         JSON.stringify(data[0]) === JSON.stringify(previous))
                                 )
                                     return data[0]!;
@@ -2895,7 +3223,7 @@ export function lowerC(
                                     )
                                 ) {
                                     const phi = declare(first.layout, zero(first.layout), body);
-                                    arms.forEach((arm, n) =>
+                                    joining.forEach((arm, n) =>
                                         arm.nested.push(
                                             locals.assign(phi, read(data[n]!, first.layout)),
                                         ),
@@ -2915,13 +3243,14 @@ export function lowerC(
                                     ),
                                 );
                             };
-                            before.forEach(
-                                (previous, cell) =>
-                                    (cell.data = merge(
-                                        arms.map((a) => a.state.get(cell)!),
-                                        previous,
-                                    )),
-                            );
+                            if (joining.length)
+                                before.forEach(
+                                    (previous, cell) =>
+                                        (cell.data = merge(
+                                            joining.map((a) => a.state.get(cell)!),
+                                            previous,
+                                        )),
+                                );
                             emitMatch(
                                 i.cases.map((arm) => arm.pattern),
                                 arms.map((arm) => arm.nested),
@@ -3057,11 +3386,32 @@ export function lowerC(
                                         unsupported(cText`Native import ${w.definition}`);
                                 } else return unsupported('Disposer invocation');
                             }
-                            declare(id, expr, body, name, {
-                                pure: pure || removable,
-                                inline: pure,
-                                effect: effect || !!(i.field !== undefined || w?.kind !== 'native'),
-                            });
+                            if (abi.error) {
+                                // A name of its own: the local passes see only what it calls.
+                                const raised = cText`raised${raisedCounter++}`;
+                                body.push(cc`${returns(abi)} ${raised} = ${expr};`);
+                                const failure: Statement[] = [];
+                                body.push({
+                                    head: cText`if (__builtin_expect(${raised}.failed, 0))`,
+                                    body: failure,
+                                });
+                                // The callee left its lenses as a return would, so what follows
+                                // a return follows here too.
+                                leave(
+                                    cText`${raised}.as.error`,
+                                    abi.error,
+                                    i.unwind ?? [],
+                                    failure,
+                                    finishAdapters,
+                                );
+                                declare(id, cc`${raised}.as.ok`, body, name);
+                            } else
+                                declare(id, expr, body, name, {
+                                    pure: pure || removable,
+                                    inline: pure,
+                                    effect:
+                                        effect || !!(i.field !== undefined || w?.kind !== 'native'),
+                                });
                             values.set(i.out.id, name);
                             if (isLens) {
                                 const rest = (body: Statement[]) => finishAdapters(body);
@@ -3081,6 +3431,8 @@ export function lowerC(
                     values.set(i.out.id, name);
                 }
                 if (tracked) enclosingFinishes.pop();
+                // Everything it held went out with the throw.
+                if (b.diverges) return zero(b.layout);
                 if (lenses.has(b.result)) {
                     const lens = lenses.get(b.result)!;
                     // A forwarding join inside already ran this block's cleanup in its arms.
@@ -3135,6 +3487,11 @@ export function lowerC(
                         index(i.cleanup);
                     }
                     if (i.op === 'case') i.cases.forEach((a) => index(a.body));
+                    if (i.op === 'try') {
+                        outputLayouts.set(i.caught.id, i.caught.layout);
+                        index(i.body);
+                        index(i.handler);
+                    }
                 });
             index(c.body);
             /** Lens-valued instructions whose result is the function's returned lens. */
@@ -3204,14 +3561,17 @@ export function lowerC(
                     }
                     return count(trial) === 0;
                 })();
-            if (returnsForwarded) {
-                body.push(locals.returnValue(forwardedResult!.expression));
+            if (c.body.diverges) {
+                // Every path has returned already, which the compiler cannot always see.
+                body.push('abort();');
+            } else if (returnsForwarded) {
+                body.push(locals.returnValue(returning(own, forwardedResult!.expression)));
             } else if (lenses.has(c.body.result)) {
                 const out = closureLens(lenses.get(c.body.result)!, c.body.layout, body, true);
-                body.push(cc`return ${out};`);
+                body.push(cc`return ${returning(own, out)};`);
             } else {
                 flushParameters(body);
-                body.push(locals.returnValue(result));
+                body.push(locals.returnValue(returning(own, result)));
             }
             const placed = locals.place(body);
             activeLocals = undefined;

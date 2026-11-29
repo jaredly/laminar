@@ -104,13 +104,15 @@ export class ConcreteLayoutTable {
         }
         return id;
     }
-    abi(args: string[], result: string): string {
+    /** `error` is the layout of what a call may throw instead of returning. */
+    abi(args: string[], result: string, error?: string): string {
         const key = JSON.stringify([
             'call-abi',
             this.targetIdentity,
             'opaque-pointer',
             args,
             result,
+            ...(error ? ['throws', error] : []),
         ]);
         const id = concreteName('abi', key);
         if (!this.abis.has(id))
@@ -122,6 +124,7 @@ export class ConcreteLayoutTable {
                     environment: 'opaque-pointer',
                     arguments: [...args],
                     result,
+                    ...(error ? { error } : {}),
                 }),
             );
         return id;

@@ -26,7 +26,7 @@ or a `Float`: the surrounding code decides, and it is an `Int` if nothing does. 
 to integer literal patterns. It converts no values. A variable or named constant has one type, so
 using an `Int` one in float arithmetic still needs `toFloat`.
 
-**A literal never makes a definition generic.** Each one has a concrete type once its definition
+**A plain literal never makes a definition generic.** Each one has a concrete type once its definition
 has been checked.
 
 ```
@@ -53,6 +53,33 @@ This is the main cost compared with having the spelling alone decide the type.
 An integer literal is range-checked against its final type. As an `Int` it must fit in 64 bits;
 the check runs after a leading `-` is folded in, so the minimum value can be written. As a
 `Float` it must be exactly representable, otherwise it is a compile error.
+
+### Generic literals: `2n` (later phase)
+
+Plain literals stay as above, because otherwise `fn ratio() { 7 / 2 }` would be generic and mean
+3 or 3.5 depending on its caller. A definition can opt in with the `n` ("numeric") suffix:
+
+```
+fn double(x) { x * 2 }     // (Int) => Int
+fn double(x) { x * 2n }    // (a) => a where Numeric(a)
+fn sum(xs) {               // (List(a)) => a where Numeric(a)
+    match xs {
+        nil -> 0n
+        cons(x, rest) -> x + sum(rest)
+    }
+}
+```
+
+- `2n : a where Numeric(a)`. Its surroundings can still make it an `Int` or a `Float`, and it
+  can be quantified. If it is undecided and not part of the scheme, it becomes `Int`.
+- Only whole numbers take the suffix. It must be within ±2^53, so both types hold it exactly.
+- It is allowed only in expressions at first, not in patterns.
+- A plain literal sharing its type still forces a concrete one. Without a signature,
+  `x * 2n + 1` is `Int` only. With a generic signature it is an error, which should suggest `1n`.
+- The suffix means something else in JavaScript (`bigint`), including in the evaluator's source.
+
+Until this phase, `2n` is not accepted. Nothing earlier depends on it, and adding it does not
+change what plain literals mean.
 
 ### Overloaded operators
 
@@ -207,6 +234,16 @@ files.
    through the evaluator and backends.
 6. **Cleanup.** Migrate `examples/*.lm` and `web/examples.ts`, regenerate the `.lm.c` and
    `.lm.go` files, and update `backend-contract.md` and `type-inference.md`.
+7. **Later: generic literals (`2n`).** This can wait until generic code needs its own numbers.
+   - Grammar and AST: accept the suffix and mark the literal. `2n` already lexes as one token.
+   - Inference: give it a `Numeric` bound without the early defaulting that plain literals get.
+   - Typed IR and verifier: allow a numeric literal whose type is a bounded type parameter.
+   - Specialization: choose the `Int` or `Float` encoding after substituting the type.
+   - Reference evaluator: this is the main work. It runs generic IR and currently drops type
+     arguments when it looks up a definition. Function values and closures need to carry them,
+     so that a literal such as `fn zero() { 0n }` gets the right runtime value.
+   - Library exports: a newly generic definition needs type arguments or a signature that fixes
+     its type, as other generic exports do.
 
 Phases 3 and 4 belong on one branch. When integer literals become `Int`, most backend execution
 tests will fail until phase 4 is done. Migrate each test program in the phase that breaks it.
@@ -225,6 +262,14 @@ Run only the targeted tests for each change.
   division by zero, `minInt / -1`, integers above 2^53, conversion traps, `-0.0`, NaN, and
   non-ASCII characters.
 - Constant and runtime versions of the arithmetic cases, to cover folding.
+
+For `2n`, in its own phase:
+
+- `double` and `sum` used at both types, in the evaluator and compiled backends.
+- A returned literal with no operand to take a type from, including through a closure, a
+  function value and nested generic calls.
+- Mixing it with a plain literal, with and without a generic signature.
+- The ±2^53 limit, rejection of `2.5n` and of patterns, and defaulting.
 
 ### Migration notes
 

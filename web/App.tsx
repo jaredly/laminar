@@ -1,7 +1,7 @@
 import React from "react";
 // import rsce from "react-simple-code-editor";
 import { CodeJar } from "codejar";
-import { examples } from "./examples";
+import { examples } from "./examples.ts";
 
 import { useProgram } from "./useProgram.ts";
 

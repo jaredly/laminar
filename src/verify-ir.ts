@@ -16,6 +16,7 @@ import {
     irUnit,
     mapSemantic,
     subpatterns,
+    nestedBlocks,
     type Instruction,
     type TypedProgram,
     type IRUnit,
@@ -25,7 +26,10 @@ import {
     type SlotRef,
     type Cleanup,
     type IRScheme,
+    type UnwindStep,
 } from './typed-ir.ts';
+import { diverges } from './ir-unwind.ts';
+import { erasedCases } from './erase-unions.ts';
 
 type Revisions = Map<string, number>;
 type Slot = { type: SemanticType; empty: Step[][]; version: Revisions };
@@ -102,6 +106,33 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
               typeof v === 'object' &&
               'number' in v &&
               ['NaN', 'Infinity', '-Infinity', '-0'].includes(String(v.number));
+    /** Whether every error of the row `inner` is one of the row `outer`. */
+    const throwsWithin = (
+        inner: SemanticType | undefined,
+        outer: SemanticType | undefined,
+    ): boolean => {
+        if (!inner) return true;
+        if (!outer) return false;
+        if (typeKey(inner) === typeKey(outer)) return true;
+        const narrow = erasedCases(inner),
+            wide = erasedCases(outer);
+        if (narrow && wide)
+            return [...narrow].every(([label, holds]) => {
+                const there = wide.get(label);
+                return (
+                    !!there &&
+                    there.length === holds.length &&
+                    holds.every((t, i) => typeKey(t) === typeKey(there[i]!))
+                );
+            });
+        if (inner.tag !== 'record' || outer.tag !== 'record') return false;
+        return (
+            inner.fields.every((f) =>
+                outer.fields.some((g) => g.name === f.name && typeKey(g.type) === typeKey(f.type)),
+            ) &&
+            (!inner.rest || (!!outer.rest && typeKey(inner.rest) === typeKey(outer.rest)))
+        );
+    };
     const valueType = (t: SemanticFlow): SemanticType =>
         t.tag === 'plain' ? t.value : fail('Expected an owned value type');
     const functionType = (t: SemanticType): SemanticType & { tag: 'fn' } =>
@@ -242,6 +273,7 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
                 t.args.forEach(validFlow);
                 validFlow(t.result);
                 if (t.needs) validType(t.needs);
+                if (t.throws) validType(t.throws);
                 return;
             case 'needs':
                 t.entries.forEach((e) => validType(e.type));
@@ -384,6 +416,7 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
     function verifyUnit(u: IRUnit): void {
         const origins = new Set(u.origins.map((n) => n.id));
         const emitted = new Set<string>();
+        const replayed = new Set<IRBlock>();
         const fs = new Map(u.functions.map((f) => [f.id, f]));
         if (fs.size !== u.functions.length) fail('Duplicate function identity');
         const loans = new Map(u.loans.map((l) => [l.id, l]));
@@ -423,6 +456,10 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
             for (const i of b.instructions) {
                 if (i.op === 'bind') indexPattern(i.pattern);
                 else if (i.op === 'scope' || i.op === 'inject') indexBlock(i.body, selected);
+                else if (i.op === 'try') {
+                    indexBlock(i.body, selected);
+                    indexBlock(i.handler, selected);
+                }
                 else if (i.op === 'case')
                     for (const c of i.cases) {
                         if (c.pattern.reconstructionOwner) {
@@ -859,10 +896,21 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
                 case 'aslens':
                     write(s, c.backing, type);
                     {
-                        const surrounding = ambient;
+                        const surrounding = ambient,
+                            outer = handler;
                         ambient = irUnit();
+                        handler = nowhere();
+                        // One cleanup runs on every way its lens ends, throws included.
+                        const again = (b: IRBlock): void =>
+                            b.instructions.forEach((v) => {
+                                if ('out' in v) emitted.delete(v.out.id);
+                                nestedBlocks(v).forEach(again);
+                            });
+                        if (replayed.has(c.cleanup)) again(c.cleanup);
+                        replayed.add(c.cleanup);
                         plain(verifyBlock(c.cleanup, s));
                         ambient = surrounding;
+                        handler = outer;
                     }
                     if (full(s, c.backing)) fail('Temporary backing was not consumed');
                     s.slots.delete(c.backing.place);
@@ -985,6 +1033,103 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
                 } else fail('Unknown cleanup operation');
             }
         };
+        /**
+         * Where an error goes from the code being verified: the nearest `try` around it, or
+         * out of its function. `row` is what may arrive there, and the rest is what lies
+         * outside, which the way there must leave as it is.
+         */
+        type Handler = {
+            row: SemanticType | undefined;
+            values: Set<string>;
+            loans: Set<string>;
+            places: Set<string>;
+        } & (
+            | { kind: 'try'; arrivals: State[] }
+            | { kind: 'function'; lenses: { place: string; write: SemanticType }[] }
+            | { kind: 'nowhere' }
+        );
+        const nowhere = (): Handler => ({
+            kind: 'nowhere',
+            row: undefined,
+            values: new Set(),
+            loans: new Set(),
+            places: new Set(),
+        });
+        let handler: Handler = nowhere();
+        const thrownBy = (t: SemanticType): SemanticType | undefined => {
+            // Erased, a thrown union is a nominal one, or unit if it has no cases.
+            if (erasedCases(t)) return t;
+            if (t.tag === 'tuple' && !t.items.length) return undefined;
+            const row = t.tag === 'union' ? t.row : fail('Only a structural union can be thrown');
+            return row.tag === 'record' && !row.fields.length && !row.rest ? undefined : row;
+        };
+        /** Follow the unwinding of one throw point on a copy of the state there. */
+        const leave = (
+            at: State,
+            steps: UnwindStep[],
+            row: SemanticType | undefined,
+            origin: string,
+        ): void => {
+            const to = handler;
+            if (to.kind === 'nowhere') return fail('Nothing can be thrown from here', origin);
+            if (!throwsWithin(row, to.row))
+                fail('An error is thrown where it is not expected', origin);
+            const s = clone(at);
+            const surrounding = handler;
+            // Ending a lens may run a cleanup, from which nothing can be thrown.
+            handler = nowhere();
+            for (const step of steps) {
+                if (step.kind !== 'discard') {
+                    cleanup(s, [step]);
+                    continue;
+                }
+                const v = take(s, step.value);
+                if (v.type.tag === 'flow') apply(s, cap(v), v.type.read);
+            }
+            handler = surrounding;
+            const outside = (held: Iterable<string>, kept: Set<string>, what: string) => {
+                for (const name of held)
+                    if (!kept.has(name)) fail(`A throw leaves ${what} behind`, origin);
+            };
+            outside(s.values.keys(), to.values, 'a temporary');
+            outside(s.loans.keys(), to.loans, 'a loan');
+            for (const [place] of s.slots)
+                if (!to.places.has(place)) {
+                    if (full(s, { place, path: [] })) fail('A throw loses a value', origin);
+                    s.slots.delete(place);
+                }
+            if (to.kind === 'try') {
+                to.arrivals.push(s);
+                return;
+            }
+            if (s.held.size) fail('A throw leaves an owned lens unended', origin);
+            for (const lens of to.lenses) {
+                if (!full(s, { place: lens.place, path: [] }))
+                    fail('A throw leaves a lens parameter empty', origin);
+                eq(focus(s, { place: lens.place, path: [] }), lens.write, origin);
+            }
+        };
+        /** Make two states one, which they must already agree on. */
+        const agree = (first: State, others: State[], places: string[]): void => {
+            for (const other of others) {
+                for (const key of ['loans', 'held', 'values'] as const)
+                    if (
+                        JSON.stringify([...first[key].keys()].sort()) !==
+                        JSON.stringify([...other[key].keys()].sort())
+                    )
+                        fail(`Joined paths disagree about their ${key}`);
+                for (const id of places) {
+                    const a = first.slots.get(id) ?? fail('A path retired outer storage'),
+                        b = other.slots.get(id) ?? fail('A path retired outer storage');
+                    eq(a.type, b.type);
+                    a.version = joinVersions([a.version, b.version]);
+                    const paths = (ps: Step[][]) =>
+                        [...new Set(ps.map((p) => JSON.stringify(p)))].sort().join(';');
+                    if (paths(a.empty) !== paths(b.empty))
+                        fail('Joined paths were not normalized with edge drops');
+                }
+            }
+        };
         const allocate = (s: State, place: string, type: SemanticType, backing = false): void => {
             if (!backing) lexicalPlace(place);
             if (s.slots.has(place)) fail('Place allocated twice');
@@ -1006,6 +1151,12 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
             )
                 fail(`Unsatisfied ${predicate} constraint`);
         };
+        const ownType = (): SemanticType | undefined => {
+            const made = u.entry.instructions[0];
+            return made?.op === 'closure'
+                ? u.functions.find((f) => f.id === made.function)?.type
+                : undefined;
+        };
         const instantiate = (i: Instance): SemanticType => {
             const scheme =
                 definitions.get(i.definition) ?? fail(`Unknown definition ${i.definition}`);
@@ -1023,7 +1174,10 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
                 if (row.tag === 'record' && row.fields.some((f) => r.lacks.includes(f.name)))
                     fail('Row argument has a label it must lack');
             }
-            const type = mapSemantic(scheme.type, (id) => args.get(id));
+            // A signature may publish an owned result as shared. A definition's use of itself
+            // has the type its body has, which the entry is checked to fit under that.
+            const own = i.definition === u.definition ? ownType() : undefined;
+            const type = mapSemantic(own ?? scheme.type, (id) => args.get(id));
             eq(type, i.type);
             return type;
         };
@@ -1174,6 +1328,8 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
                     s.loans.set(i.loan, { cap: c, type: v.type as SemanticFlow & { tag: 'flow' } });
                     continue;
                 }
+                if (diverges(i) && (!b.diverges || i !== b.instructions.at(-1)))
+                    fail('Code follows something that always throws', i.origin);
                 if (emitted.has(i.out.id)) fail('Duplicate temporary identity', i.origin);
                 emitted.add(i.out.id);
                 validFlow(i.out.type);
@@ -1474,6 +1630,17 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
                         fits(f.result, i.out.type);
                         // Restorations apply like nested scopes, the last argument first.
                         effects.reverse();
+                        const throws = !!f.throws && !i.detached;
+                        if (throws !== !!i.unwind)
+                            fail('Exactly a call that may throw says how to unwind', i.origin);
+                        if (i.detached && f.throws)
+                            fail('A spawned task cannot throw', i.origin);
+                        if (throws) {
+                            // The callee leaves its lens arguments as a return would.
+                            const left = clone(s);
+                            effects.forEach((e) => apply(left, e.cap, e.type));
+                            leave(left, i.unwind!, f.throws, i.origin);
+                        }
                         if (f.result.tag === 'plain')
                             effects.forEach((e) => apply(s, e.cap, e.type));
                         else
@@ -1558,6 +1725,10 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
                                 )
                                     refs.push(instruction.slot);
                                 else if (instruction.op === 'scope') scan(instruction.body);
+                                else if (instruction.op === 'try') {
+                                    scan(instruction.body);
+                                    scan(instruction.handler);
+                                }
                                 else if (instruction.op === 'case')
                                     for (const arm of instruction.cases) {
                                         patternPlaces(arm.pattern);
@@ -1608,8 +1779,51 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
                     }
                     case 'scope':
                         result = verifyBlock(i.body, s);
-                        feq(result.type, i.out.type);
+                        if (!i.body.diverges) feq(result.type, i.out.type);
                         break;
+                    case 'throw': {
+                        const row = thrownBy(plain(take(s, i.value)));
+                        leave(s, i.unwind, row, i.origin);
+                        break;
+                    }
+                    case 'try': {
+                        validFlow(i.caught.type);
+                        if (emitted.has(i.caught.id)) fail('Duplicate temporary identity', i.origin);
+                        emitted.add(i.caught.id);
+                        const surrounding = handler;
+                        const here: Handler = {
+                            kind: 'try',
+                            row: thrownBy(valueType(i.caught.type)),
+                            values: new Set(s.values.keys()),
+                            loans: new Set(s.loans.keys()),
+                            places: new Set(s.slots.keys()),
+                            arrivals: [],
+                        };
+                        const succeeded = clone(s);
+                        handler = here;
+                        const body = verifyBlock(i.body, succeeded);
+                        handler = surrounding;
+                        const [first, ...rest] = here.arrivals;
+                        const places = [...s.slots.keys()];
+                        if (first) agree(first, rest, places);
+                        // A body that cannot throw leaves its `catch` unreachable.
+                        const caught = first ?? clone(s);
+                        caught.values.set(i.caught.id, { type: i.caught.type });
+                        const handled = verifyBlock(i.handler, caught);
+                        if (!i.body.diverges) feq(body.type, i.out.type);
+                        if (!i.handler.diverges) feq(handled.type, i.out.type);
+                        const reached = [
+                            ...(i.body.diverges ? [] : [succeeded]),
+                            ...(i.handler.diverges ? [] : [caught]),
+                        ];
+                        const [joined = succeeded, ...others] = reached;
+                        agree(joined, others, places);
+                        s.slots = joined.slots;
+                        s.values = joined.values;
+                        s.loans = joined.loans;
+                        s.held = joined.held;
+                        break;
+                    }
                     case 'need': {
                         const held = visible(ambient).entries.get(i.name);
                         if (!held) fail(`Dependency ${i.name} is not available`, i.origin);
@@ -1626,9 +1840,16 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
                     case 'widen': {
                         const value = functionType(plain(take(s, i.value)));
                         const out = functionType(valueType(i.out.type));
-                        if (value.needs) fail('Only a function that needs nothing can be widened');
-                        const { needs: _, ...ignoring } = out;
-                        fits(irPlain(value), irPlain(ignoring));
+                        if (
+                            value.needs &&
+                            (!out.needs || typeKey(value.needs) !== typeKey(out.needs))
+                        )
+                            fail('Only a function that needs nothing can be given needs');
+                        if (!throwsWithin(value.throws, out.throws))
+                            fail('Widening cannot lose an error a function throws');
+                        const { needs: _, throws: __, ...was } = value;
+                        const { needs: ___, throws: ____, ...is } = out;
+                        fits(irPlain(was), irPlain(is));
                         break;
                     }
                     case 'inject': {
@@ -1643,7 +1864,7 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
                                   );
                         result = verifyBlock(i.body, s);
                         ambient = surrounding;
-                        feq(result.type, i.out.type);
+                        if (!i.body.diverges) feq(result.type, i.out.type);
                         break;
                     }
                     case 'case': {
@@ -1671,6 +1892,13 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
                                 pattern(branch, c.pattern.inner, c.pattern.inner.type);
                             } else pattern(branch, c.pattern, t);
                             const v = verifyBlock(c.body, branch);
+                            if (c.body.diverges)
+                                return {
+                                    state: branch,
+                                    result: v,
+                                    restored: [],
+                                    diverges: true,
+                                };
                             feq(v.type, i.out.type);
                             cleanup(branch, c.setup ?? []);
                             if (v.type.tag === 'plain') {
@@ -1684,6 +1912,9 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
                             } else eq(read(branch, cap(v)), v.type.read);
                             return { state: branch, result: v, restored: c.restored ?? [] };
                         });
+                        const reaching = branches.filter((v) => !v.diverges);
+                        if (i.out.type.tag === 'flow' && reaching.length !== branches.length)
+                            fail('A lens-valued case cannot throw from an arm', i.origin);
                         if (i.out.type.tag === 'flow') {
                             for (const branch of branches.slice(1))
                                 if (
@@ -1732,8 +1963,10 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
                             };
                             break;
                         }
-                        const first = branches[0].state;
-                        for (const other of branches.slice(1)) {
+                        // With every arm throwing nothing follows, and any state will do.
+                        const joining = reaching.length ? reaching : branches.slice(0, 1);
+                        const first = joining[0]!.state;
+                        for (const other of joining.slice(1)) {
                             if (
                                 JSON.stringify([...first.loans.keys()]) !==
                                 JSON.stringify([...other.state.loans.keys()])
@@ -1755,7 +1988,7 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
                             )
                                 fail('Branch temporary consumption mismatch');
                         }
-                        for (const other of branches.slice(1))
+                        for (const other of joining.slice(1))
                             if (
                                 JSON.stringify([...first.held.keys()]) !==
                                 JSON.stringify([...other.state.held.keys()])
@@ -1774,6 +2007,13 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
                 localValues.push(i.out.id);
             }
             const result = take(s, b.result);
+            if (b.diverges) {
+                const last = b.instructions.at(-1);
+                if (!last || !diverges(last) || b.cleanup.length)
+                    fail('A block that never returns must end in what throws', b.origin);
+                // Nothing runs after it, so what it still holds went out with the throw.
+                return result;
+            }
             if (localValues.some((id) => s.values.has(id)))
                 fail('Temporary was neither consumed nor explicitly discarded', b.origin);
             const retire = [...s.slots.keys()].filter((id) => !oldPlaces.has(id));
@@ -1814,7 +2054,25 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
                 }
             });
             ambient = f.type.needs ?? irUnit();
+            handler = {
+                kind: 'function',
+                row: f.type.throws,
+                values: new Set(),
+                loans: new Set(),
+                // What the caller owns stays; everything else is the function's to dispose.
+                places: new Set(
+                    f.parameters.flatMap((p) => (p.lensPlace ? [p.lensPlace] : [])),
+                ),
+                lenses: f.parameters.flatMap((p, n) => {
+                    const argument = f.type.args[n]!;
+                    return p.lensPlace && argument.tag === 'flow' && !argument.owned
+                        ? [{ place: p.lensPlace, write: argument.write }]
+                        : [];
+                }),
+            };
             const result = verifyBlock(f.body, state);
+            handler = nowhere();
+            if (f.body.diverges) continue;
             feq(result.type, f.type.result);
             if (result.type.tag === 'flow') {
                 const c = cap(result);

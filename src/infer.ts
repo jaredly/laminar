@@ -54,7 +54,11 @@ import {
     type FlowTy,
     type Scheme,
     type RecordTy,
+    NO_THROWS,
 } from './types.ts';
+import { Throws, type Sink } from './throws.ts';
+import { similarName } from './similar-name.ts';
+import { unwind, overlapping, type Handler, type Hazard, type Pending } from './unwind.ts';
 
 /** Whether a pattern takes every value of its type. */
 const irrefutable = (p: Pat): boolean =>
@@ -96,6 +100,16 @@ type Root = {
     /** The owned lens left for another holder, which also ends it. */
     moved?: boolean;
 };
+/** What a path may change about a place that outlives it. */
+type PathState = {
+    type: Ty;
+    empty: Step[][];
+    revisions: Map<string, number>;
+    moved?: boolean;
+    callsOnce?: OnceParameters;
+};
+/** One path through a branch. `run` may return the part whose effects are the path's own. */
+type BranchArm = { node: Linear; start?: () => PathState[]; run: () => void | (() => void) };
 type Binding = {
     id?: string;
     root: Root;
@@ -139,6 +153,7 @@ type LensArgument = {
     replacement: Ty;
     /** Unknown until the callee is: its signature says whether this call borrows or moves. */
     owned: Ty;
+    end: Pending<Root>;
 };
 export type InferOptions = {
     /** Linear types exist, so a closure may take an owned lens or become linear. */
@@ -277,6 +292,7 @@ export class Inferencer {
                     mapFlow(t.result, (t) => this.replace(t, vars)),
                     t.capture,
                     t.needs && this.replace(t.needs, vars),
+                    t.throws && this.replace(t.throws, vars),
                 );
             case 'needs':
                 return needs(
@@ -317,6 +333,15 @@ export class Inferencer {
                 'linear-plain',
                 `${name} holds a linear value, so it must be declared \`mut\``,
             ]);
+        // A temporary lens's backing is its cleanup's, not a scope's.
+        if (kind !== 'global' && name !== '$temporary' && !this.places.has(b.root))
+            this.places.set(b.root, {
+                name: name.startsWith('$') ? 'a matched value' : `\`${name}\``,
+                kept:
+                    this.sharedPattern ||
+                    name.startsWith('$plain') ||
+                    (loc !== undefined && !!this.options.plainBinders?.has(loc)),
+            });
         b.id = this.builder.binding({
             name,
             declaration: node ? this.builder.node(node) : undefined,
@@ -386,6 +411,9 @@ export class Inferencer {
             (node as { loc: number }).loc,
         );
         const recursive = !constructor && name === this.selfName;
+        if (recursive) this.selfUses++;
+        for (const [label, from] of Object.entries(scheme.loopedErrors ?? {}))
+            this.loopedErrors.set(label, from);
         const parameters = recursive
             ? []
             : (this.globalParameters.get((constructor ? 'constructor:' : 'value:') + name) ?? []);
@@ -405,6 +433,45 @@ export class Inferencer {
         return result.type;
     }
     private selfName?: string;
+    /** How many uses of the definition itself have been checked. */
+    private selfUses = 0;
+    /** What a `catch` around such a use names. */
+    private caughtAroundSelf = new Set<string>();
+    /** What the definition's own body throws, as against what only its row lists. */
+    private ownErrors: ReadonlyMap<string, number> = new Map();
+    /** Why rows that something outside could have filled were required to be empty. */
+    private silenced = new Set<string>();
+    /** The `silenced` of what the item uses. */
+    private inherited = new Set<string>();
+    /** The `loopedErrors` of what the item uses. */
+    private loopedErrors = new Map<string, string>();
+    private readonly throws = new Throws(this.solver);
+    /** Where what is thrown by the code being checked goes. */
+    private sink!: Sink;
+    /** What the item itself throws: what a call of itself does. */
+    private selfThrows!: Ty;
+    /**
+     * Types that something outside the code being checked has a say in: parameters, and what
+     * the definition itself throws. See `Throws.settle`.
+     */
+    private external: Ty[] = [];
+    /** The throws rows opened by `widen`, which are empty unless something fills them. */
+    private widenedThrows: Ty[] = [];
+    /** The path being checked has thrown, so what follows on it never runs. */
+    private diverged = false;
+    /** The places in scope, with what a throw may not lose. */
+    private places = new Map<Root, { name: string; kept?: boolean }>();
+    /** Lenses whose ends are pending, oldest first. */
+    private pending: Pending<Root>[] = [];
+    /** Values built for an expression that is not finished. */
+    private temporaries: { type: Ty; loc: number }[] = [];
+    private handlers: Handler<Root>[] = [];
+    /** What would go wrong if rows turn out to throw, judged once every type is known. */
+    private hazards: Hazard[] = [];
+    /** Places a throw could leave still holding something. */
+    private liveAtThrow = new Set<Root>();
+    /** The branches that always throw, which say nothing about what follows. */
+    private divergent = new WeakSet<object>();
     private sharedPattern = false;
     /** The expression being called, which is not used as a value of its own. */
     private callee?: object;
@@ -535,6 +602,169 @@ export class Inferencer {
         if (!this.available(b))
             this.error('unrestored-lens', loc, 'An owned lens must hold a value when it moves');
     }
+    /** Close the scope of everything declared since `before`. */
+    private forget(before: ReadonlySet<Root>): void {
+        for (const root of this.places.keys()) if (!before.has(root)) this.places.delete(root);
+    }
+    private inScope(): Set<Root> {
+        return new Set(this.places.keys());
+    }
+    /** Keep each operand while the ones after it are evaluated. */
+    private operands(items: Linear[], env: Env): Ty[] {
+        const mark = this.temporaries.length;
+        const types = items.map((v) => this.hold(v, this.linear(v, env)));
+        this.temporaries.length = mark;
+        return types;
+    }
+    private hold(node: Linear, type: Ty): Ty {
+        // A shared value is someone else's too, so nothing is lost with it.
+        if (this.solver.modeOf(this.modeOf(node)) !== 'shared')
+            this.temporaries.push({ type, loc: (node as { loc: number }).loc });
+        return type;
+    }
+    private endPending(end: Pending<Root>): void {
+        this.pending.splice(this.pending.lastIndexOf(end), 1);
+    }
+    /** End a lens, learning what that puts back where it left nothing. */
+    private watch(end: Pending<Root>, run: () => void): void {
+        this.endPending(end);
+        const before = [...this.places.keys()].map(
+            (root) => [root, root.empty.map((p) => [...p])] as const,
+        );
+        run();
+        end.restores = before.flatMap(([root, empty]) =>
+            empty
+                .filter((path) => !root.empty.some((p) => JSON.stringify(p) === JSON.stringify(path)))
+                .map((path) => ({ root, path, type: this.at(root.type, path, 0) })),
+        );
+    }
+    private neverThrows(row: Ty): boolean {
+        const t = this.solver.prune(row);
+        return t.tag === 'record' && !t.fields.length && !t.rest;
+    }
+    private throwPoint(row: Ty, loc: number, what: string): void {
+        if (this.neverThrows(row)) return;
+        this.handlers[this.handlers.length - 1]!.points.push({
+            row,
+            loc,
+            what,
+            places: [...this.places].map(([root, place]) => ({
+                root,
+                ...place,
+                type: root.type,
+                empty: root.empty.map((p) => [...p]),
+                moved: root.moved,
+                owned: !!root.ownedLens,
+            })),
+            temporaries: [...this.temporaries],
+            pending: [...this.pending],
+        });
+    }
+    private newHandler(outer: Set<Root>): Handler<Root> {
+        const handler: Handler<Root> = {
+            outer,
+            pending: this.pending.length,
+            temporaries: this.temporaries.length,
+            points: [],
+        };
+        this.handlers.push(handler);
+        return handler;
+    }
+    private erase(type: Ty, empty: Step[][]): Ty {
+        const root: Root = { type, empty: [], borrows: new Set(), revisions: new Map() };
+        // An empty ancestor subsumes all of its descendants.
+        for (const path of [...empty].sort((a, b) => b.length - a.length))
+            if (!empty.some((p) => p.length < path.length && this.overlaps(p, path)))
+                this.put({ root, path }, tuple(), 0, false);
+        return root.type;
+    }
+    private unwound(point: Handler<Root>['points'][number], handler: Handler<Root>) {
+        const result = unwind(point, handler, {
+            at: (type, path) => this.at(type, path, point.loc),
+            replace: (type, path, value) => this.replaceAt(type, path, value, point.loc),
+            erase: (type, empty) => this.erase(type, empty),
+        });
+        this.hazards.push(...result.hazards);
+        result.lost.forEach((root) => this.liveAtThrow.add(root));
+        return result;
+    }
+    /**
+     * Judge each thing a throw would leave wrong, now that types are known. Where the row may
+     * still be anything, such as a callback's, the first resort is to require that it throw
+     * nothing.
+     */
+    private resolveHazards(item: Ty): void {
+        // A row the item's type does not mention is one nothing can add to any more. A
+        // recursive call in a function that throws nothing is such a case.
+        const mentioned = this.solver.free(item);
+        for (const { row } of this.hazards) {
+            const tail = this.throws.tail(row);
+            if (tail && !mentioned.has(tail.id)) this.solver.closeRow(tail, 0);
+        }
+        const certain = (h: Hazard) =>
+            h.kind === 'hole' ||
+            (h.kind === 'lost' && isLinear(this.solver.resolve(h.type), this.declaredLinear));
+        for (const hazard of this.hazards.filter(certain)) this.forbidThrow(hazard, mentioned);
+        for (const hazard of this.hazards.filter((h) => !certain(h))) {
+            if (this.neverThrows(hazard.row)) continue;
+            if (hazard.kind === 'lost') {
+                // What is dropped on the way out must be something that can be dropped.
+                this.solver.abandoned(hazard.type);
+                this.solver.require('Droppable', hazard.type, hazard.loc, [
+                    'linear-live-at-throw',
+                    `${this.describe(hazard)}. To hold a linear value across it, write a signature in which it throws nothing, as in \`={e, []}>\``,
+                ]);
+            } else if (hazard.kind === 'retyped') {
+                const same = (a: Ty, b: Ty) =>
+                    JSON.stringify(this.solver.resolve(a)) ===
+                    JSON.stringify(this.solver.resolve(b));
+                if (same(hazard.found, hazard.expected)) continue;
+                // A row not yet known gives way before the types do: a lens that may change
+                // type stays able to, and what it is given has to throw nothing.
+                const row = this.solver.prune(hazard.row);
+                const tail = this.throws.tail(row);
+                if (
+                    !(row.tag === 'record' && row.fields.length) &&
+                    tail &&
+                    this.silence(tail, hazard.loc, mentioned, () => this.describe(hazard))
+                )
+                    continue;
+                try {
+                    this.solver.unify(hazard.found, hazard.expected, hazard.loc);
+                } catch (e) {
+                    if (!(e instanceof TypeDiagnostic)) throw e;
+                    this.forbidThrow(hazard, mentioned);
+                }
+            }
+        }
+        this.hazards = [];
+    }
+    /** The throw at fault must be one that never happens. */
+    private forbidThrow(hazard: Hazard, mentioned: ReadonlySet<number>): void {
+        const row = this.solver.prune(hazard.row);
+        const named = row.tag === 'record' && row.fields.length > 0;
+        const tail = this.throws.tail(row);
+        const why = () => this.describe(hazard);
+        if (named || (tail && !this.silence(tail, hazard.loc, mentioned, why)))
+            this.error(
+                hazard.kind === 'lost' ? 'linear-live-at-throw' : 'unrestored-lens-on-throw',
+                hazard.loc,
+                this.describe(hazard),
+            );
+    }
+    private describe(hazard: Hazard): string {
+        const row = this.solver.prune(hazard.row);
+        const listed = row.tag === 'record' ? row.fields.map((f) => f.name).join(', ') : '';
+        const throws = `${hazard.what} ${listed ? `can throw ${listed}` : 'may throw'}`;
+        switch (hazard.kind) {
+            case 'hole':
+                return `${hazard.name} is empty where ${throws}, so a throw there would leave nothing to restore. Put a value back first`;
+            case 'lost':
+                return `${hazard.name} is still live where ${throws}, and a throw there would lose it`;
+            case 'retyped':
+                return `${hazard.name} is ${printType(this.solver.resolve(hazard.found), undefined, this.options.linearTypes)} where ${throws}, but a throw must leave it ${printType(this.solver.resolve(hazard.expected), undefined, this.options.linearTypes)}`;
+        }
+    }
     private declaredLinear = (name: string): boolean => {
         const definition = this.typeDefinitions.get(name);
         return definition?.kind === 'union' && !!definition.linear;
@@ -614,6 +844,15 @@ export class Inferencer {
                 const args = types.map((t) => reads(t));
                 for (const type of types)
                     mapType(type, (t) => {
+                        if (t.tag === 'fn' && t.throws) {
+                            const thrown = this.solver.prune(t.throws);
+                            if (thrown.tag === 'record' && thrown.rest)
+                                this.error(
+                                    'open-throws-in-union',
+                                    item.loc,
+                                    'A function that a union constructor holds may throw listed errors or a type parameter, not both yet',
+                                );
+                        }
                         if (t.tag === 'union') {
                             const row = this.solver.prune(t.row);
                             // A parameter stands for a whole union, and prints as one.
@@ -668,6 +907,95 @@ export class Inferencer {
     }
 
     infer(ast: Linear, declaration?: Decl): Inference {
+        this.selfName = undefined;
+        this.caughtAroundSelf = new Set();
+        this.ownErrors = new Map();
+        this.loopedErrors = new Map();
+        this.silenced = new Set();
+        this.inherited = new Set();
+        try {
+            return this.inferItem(ast, declaration);
+        } catch (e) {
+            if (e instanceof TypeDiagnostic) this.hintRecursion(e, declaration);
+            throw e;
+        }
+    }
+    /**
+     * A call of the definition being checked has the one type the definition does, so a
+     * `catch` around it can leave what it names among the definition's errors.
+     */
+    private hintRecursion(e: TypeDiagnostic, declaration?: Decl): void {
+        const fix = (name: string) =>
+            `a signature that lists what \`${name}\` throws fixes that (\`={[]}>\` for nothing)`;
+        if (
+            e.code === 'throws-lacks' &&
+            this.selfName &&
+            this.caughtAroundSelf.size &&
+            !(declaration && this.statedThrows(declaration))
+        )
+            e.message += `. \`${this.selfName}\` calls itself inside a \`try\`, which can mix what it catches into what it throws; ${fix(this.selfName)}`;
+        if (!['uncaught-error', 'undeclared-throw', 'throws-mismatch'].includes(e.code)) return;
+        for (const [label, name] of this.loopedErrors)
+            if (new RegExp(`\\b${label}\\b`).test(e.message)) {
+                e.message += `. ${label} may be listed only because \`${name}\` catches it around a call of itself; ${fix(name)}`;
+                return;
+            }
+    }
+    /**
+     * Require that an unknown row hold nothing. If something outside has a say in it, a
+     * caller may later find it cannot pass what it meant to, and `why` is what to tell it.
+     */
+    private silence(row: Ty, loc: number, outside: ReadonlySet<number>, why: () => string): boolean {
+        const tail = this.throws.tail(row);
+        if (!tail) return false;
+        const reason = outside.has(tail.id) ? why() : undefined;
+        if (!this.solver.closeRow(tail, loc)) return false;
+        if (reason) this.silenced.add(reason);
+        return true;
+    }
+    /** Fit an argument or a call to the callee named `name`, saying why if errors differ. */
+    private fitting<T>(name: string | undefined, scheme: Scheme | undefined, fit: () => T): T {
+        const reasons = scheme?.silenced;
+        if (!reasons) return fit();
+        // This item may hand the callee one of its own parameters.
+        reasons.forEach((r) => this.inherited.add(r.startsWith('in ') ? r : `in \`${name}\`, ${r}`));
+        try {
+            return fit();
+        } catch (e) {
+            if (e instanceof TypeDiagnostic && e.code === 'throws-mismatch' && !e.explained) {
+                e.explained = true;
+                e.message += `. \`${name}\` requires a function it is given to throw nothing: ${reasons.join('; ')}`;
+            }
+            throw e;
+        }
+    }
+    /** Why a function this definition is given must throw nothing, if it must. */
+    private silencedBy(scheme: Scheme): string[] | undefined {
+        const type = this.solver.prune(scheme.body);
+        if (type.tag !== 'fn') return undefined;
+        const takesSilent = (t: Ty): boolean => {
+            const r = this.solver.prune(t);
+            if (r.tag === 'fn') return !r.throws || this.neverThrows(r.throws);
+            if (r.tag === 'tuple') return r.items.some(takesSilent);
+            return r.tag === 'record' && r.fields.some((f) => takesSilent(f.type));
+        };
+        const given = type.args.some((a) => a.tag === 'plain' && takesSilent(a.value));
+        const reasons = new Set([...this.silenced, ...(given ? this.inherited : [])]);
+        return reasons.size ? [...reasons] : undefined;
+    }
+    /** What `scheme` says it throws that may be there only because of recursion. */
+    private loopedBy(scheme: Scheme): Record<string, string> | undefined {
+        const type = this.solver.prune(scheme.body);
+        const thrown = type.tag === 'fn' && type.throws && this.solver.prune(type.throws);
+        if (!thrown || thrown.tag !== 'record') return undefined;
+        const looped = thrown.fields.flatMap(({ name }) => {
+            const own = this.caughtAroundSelf.has(name) && !this.ownErrors.has(name);
+            const from = own ? this.selfName : this.loopedErrors.get(name);
+            return from ? [[name, from] as const] : [];
+        });
+        return looped.length ? Object.fromEntries(looped) : undefined;
+    }
+    private inferItem(ast: Linear, declaration?: Decl): Inference {
         const prepared = this.builder.prepare(ast, declaration);
         ast = prepared.ast;
         declaration = prepared.declaration;
@@ -697,8 +1025,11 @@ export class Inferencer {
                 type: entries.length ? needs(entries, rest) : NO_NEEDS,
             };
         }
+        const limit = declaration && ast.type === 'fn' ? this.statedThrows(declaration) : undefined;
+        this.selfThrows = limit ?? this.throws.freshRow(ast.loc);
         let self: Ty | undefined;
         if (ast.type === 'fn' && ast.name) {
+            this.reserved(ast.name, ast.loc);
             self = this.solver.fresh();
             // Recursion is reusable at runtime, but monomorphic during inference.
             this.selfName = ast.name;
@@ -709,14 +1040,22 @@ export class Inferencer {
         }
         this.rootFunction = ast;
         this.rootDeclaration = declaration;
+        const item = (this.sink = this.throws.sink());
+        // Nothing catches what the item itself throws, so nothing needs to be left in order.
+        this.newHandler(new Set());
         const type = this.linear(ast, env);
+        this.handlers.pop();
         if (self) this.solver.unify(self, type, ast.loc);
         this.deferred.forEach((check) => check());
         this.requireNoNeeds(root, ast.loc);
+        this.requireNoThrows(item);
         this.closeOwnNeeds(type);
+        this.closeOwnThrows(type, declaration?.ann);
+        this.resolveHazards(type);
         const omitted: number[] = (this.omitted = []);
         const declared = declaration && this.annotation(declaration.ann, new Map());
         this.omitted = undefined;
+        if (declared?.tag === 'plain') this.closeOwnVariable(declared.value, omitted);
         if (declared?.tag === 'plain') this.statedModes(declared.value, type);
         this.settleConversions();
         this.findAbandoned();
@@ -799,6 +1138,11 @@ export class Inferencer {
         );
         const callsOnce = this.callsOnce.get(ast);
         if (callsOnce?.length) scheme.callsOnce = callsOnce;
+        // A stated list is the definition's own word.
+        const looped = limit ? undefined : this.loopedBy(scheme);
+        if (looped) scheme.loopedErrors = looped;
+        const silenced = this.silencedBy(scheme);
+        if (silenced) scheme.silenced = silenced;
         const elaboration = this.builder.finish(
             ast,
             declaration,
@@ -825,6 +1169,75 @@ export class Inferencer {
         };
     }
     /**
+     * What a signature says its definition throws, which the body is held to. A row variable
+     * in it is the signature's, so the body cannot decide what it holds.
+     */
+    private statedThrows(declaration: Decl): Ty | undefined {
+        if (declaration.ann.type !== 'fn' || declaration.ann.needs === undefined) return undefined;
+        const stated = this.annotation(declaration.ann, new Map());
+        if (stated.tag !== 'plain' || stated.value.tag !== 'fn') return undefined;
+        this.closeOwnVariable(stated.value, []);
+        const row = this.solver.prune(stated.value.throws ?? NO_THROWS);
+        const tail = this.throws.tail(row);
+        if (tail?.tag === 'meta') this.solver.frozen.add(tail.id);
+        return row;
+    }
+    /** The item itself must not throw: nothing would catch it. */
+    private requireNoThrows(item: Sink): void {
+        this.throws.settle(item, new Set());
+        const row = this.solver.prune(item.row);
+        if (row.tag === 'record' && row.fields.length) {
+            const listed = row.fields.map((f) => f.name);
+            this.error(
+                'uncaught-error',
+                item.origins.get(listed[0]!) ?? 0,
+                `Nothing catches ${listed.join(', ')}, thrown here`,
+            );
+        }
+        const tail = this.throws.tail(row);
+        if (tail) this.solver.closeRow(tail, 0);
+    }
+    /**
+     * An arrow the definition answers with throws only what its body does: a remainder that
+     * nothing else mentions is empty. It can still go where more may be thrown: see `widen`.
+     */
+    private closeOwnThrows(type: Ty, written: Type | undefined): void {
+        const uses = new Map<number, number>();
+        mapType(this.solver.resolve(type), (v) => {
+            if (v.tag === 'meta') uses.set(v.id, (uses.get(v.id) ?? 0) + 1);
+            return undefined;
+        });
+        // Where a signature lists errors, it says what that arrow throws.
+        const visit = (type: Ty, said: Type | undefined): void => {
+            const t = this.solver.prune(type);
+            const written = said?.type === 'mut' ? said.value : said;
+            if (t.tag === 'tuple')
+                t.items.forEach((v, i) =>
+                    visit(v, written?.type === 'tuple' ? written.items[i] : undefined),
+                );
+            if (t.tag !== 'fn') return;
+            const arrow = written?.type === 'fn' ? written : undefined;
+            const tail = t.throws && this.throws.tail(t.throws);
+            if (tail && uses.get(tail.id) === 1 && arrow?.needs === undefined)
+                this.solver.closeRow(tail, 0);
+            if (t.result.tag === 'plain') visit(t.result.value, arrow?.body);
+        };
+        visit(type, written);
+        // What `widen` opened and no use filled, and the item's type does not mention.
+        const mentioned = this.solver.free(type);
+        for (const row of this.widenedThrows) {
+            const tail = this.throws.tail(row);
+            if (tail && !mentioned.has(tail.id)) this.solver.closeRow(tail, 0);
+        }
+        this.widenedThrows = [];
+    }
+    /** The variables that something outside the code being checked has a say in. */
+    private externalVariables(): Set<number> {
+        return new Set(
+            [...this.external, this.selfThrows].flatMap((t) => [...this.solver.free(t)]),
+        );
+    }
+    /**
      * A self-call sees only a type variable while the body is checked, and an unknown callee
      * borrows. Where the signature says otherwise, give the recursion that shape up front.
      */
@@ -846,6 +1259,7 @@ export class Inferencer {
                 n.body.type === 'lens' ? lens(this.resultOwnership(n)) : value(),
                 undefined,
                 this.limit?.type ?? this.solver.fresh(),
+                this.selfThrows,
             ),
             n.loc,
         );
@@ -936,18 +1350,21 @@ export class Inferencer {
                 );
             case 'fn': {
                 const args = t.args.map((v) => this.parameterType(v, vars, closed));
-                let needed: Ty | undefined;
-                if (t.needs) needed = this.needsAnnotation(t.needs, vars, closed);
+                let needed: Ty | undefined, thrown: Ty | undefined;
+                if (t.needs)
+                    ({ needed, thrown } = this.effectsAnnotation(t.needs, vars, closed));
                 else if (this.inferOmitted) {
                     needed = this.solver.fresh();
-                    this.omitted?.push((needed as Ty & { tag: 'meta' }).id);
+                    thrown = this.freshThrows(0);
+                    for (const row of [needed, thrown])
+                        this.omitted?.push((row as Ty & { tag: 'meta' }).id);
                 }
                 const result = this.resultType(t.body, args, vars, closed);
                 if (t.kind && !this.options.linearTypes)
                     this.error('dual-only', 0, `\`${t.kind}\` needs dual mode`);
                 const capture: Capture | undefined =
                     t.kind === 'once' ? 'state' : t.kind ? 'linear' : undefined;
-                return plain(fn(args, result, capture, needed));
+                return plain(fn(args, result, capture, needed, thrown));
             }
         }
     }
@@ -1063,10 +1480,27 @@ export class Inferencer {
             !this.typeDefinitions.has(type.text)
         );
     }
-    /** `={...}>`: record aliases and fields, merged, and at most one row variable. */
-    private needsAnnotation(items: NeedsItem[], vars: Map<string, Ty>, closed: boolean): Ty {
+    /** A throws row that nothing has said anything about yet. */
+    private freshThrows(loc: number): Ty {
+        const row = this.solver.fresh() as Ty & { tag: 'meta' };
+        this.solver.markRow(row, 'union', loc);
+        return row;
+    }
+    /**
+     * `={...}>`. Records and fields are what a function needs, merged, with at most one row
+     * variable. Unions are what it throws. Where there is a union, the unions are all it
+     * throws; otherwise a row variable stands for what is needed and for what is thrown.
+     */
+    private effectsAnnotation(
+        items: NeedsItem[],
+        vars: Map<string, Ty>,
+        closed: boolean,
+    ): { needed: Ty; thrown?: Ty } {
         const entries: Need[] = [];
         let rest: Ty | undefined;
+        /** The name of the row variable, which names a throws row too. */
+        let variable: Id | undefined;
+        const thrown: { row: Ty; loc: number }[] = [];
         const add = (name: string, type: Ty, loc: number) => {
             if (entries.some((e) => e.name === name))
                 this.error('duplicate-dependency', loc, `The dependency ${name} is listed twice`);
@@ -1075,6 +1509,7 @@ export class Inferencer {
         };
         const remainder = (id: Id) => {
             if (rest) this.error('invalid-needs', id.loc, 'At most one row variable can be listed');
+            variable = id;
             rest =
                 id.text === '_' && !closed
                     ? this.solver.fresh()
@@ -1087,16 +1522,70 @@ export class Inferencer {
             else if (this.isRowName(item.include)) remainder(item.include);
             else {
                 const type = this.solver.prune(this.valueAnnotation(item.include, vars, closed));
-                if (type.tag !== 'record' || type.rest)
+                if (type.tag === 'union') thrown.push({ row: type.row, loc: item.loc });
+                else if (type.tag !== 'record' || type.rest)
                     this.error(
                         'invalid-needs',
                         item.loc,
-                        'A list of needs names closed record types, fields and one row variable',
+                        'A list in `={...}>` names closed record types, fields, unions that are thrown, and one row variable',
                     );
                 else type.fields.forEach((f) => add(f.name, f.type, item.loc));
             }
         }
-        return needs(entries, rest);
+        const needed = needs(entries, rest);
+        if (thrown.length) return { needed, thrown: this.mergedThrows(thrown) };
+        // A union declaration infers nothing, so there a variable only stands for needs.
+        if (!variable || closed) return { needed };
+        const key = `$throws:${variable.text}`;
+        let row = variable.text === '_' ? undefined : vars.get(key);
+        if (!row) {
+            row = this.freshThrows(variable.loc);
+            if (variable.text !== '_') vars.set(key, row);
+        }
+        return { needed, thrown: row };
+    }
+    /** Several unions as one throws row: no case twice, and at most one of them open. */
+    private mergedThrows(unions: { row: Ty; loc: number }[]): Ty {
+        if (unions.length === 1) return this.solver.prune(unions[0]!.row);
+        const fields = new Map<string, Ty>();
+        let rest: Ty | undefined;
+        for (const { row, loc } of unions) {
+            let t: Ty | undefined = this.solver.prune(row);
+            if (t.tag === 'record') {
+                for (const f of t.fields) {
+                    if (fields.has(f.name))
+                        this.error('duplicate-case', loc, `The error ${f.name} is listed twice`);
+                    fields.set(f.name, f.type);
+                }
+                t = t.rest;
+            }
+            if (!t) continue;
+            if (rest)
+                this.error('invalid-needs', loc, 'At most one of the unions thrown can be open');
+            rest = t;
+        }
+        return this.solver.row(
+            [...fields].map(([name, type]) => ({ name, type })),
+            rest,
+            unions[0]!.loc,
+            'union',
+        );
+    }
+    /**
+     * A throws row that only the signature's own arrow mentions brings nothing: no argument
+     * can say what is in it.
+     */
+    private closeOwnVariable(signature: Ty, omitted: readonly number[]): void {
+        const t = this.solver.prune(signature);
+        const row = t.tag === 'fn' && t.throws && this.solver.prune(t.throws);
+        const tail = row ? (row.tag === 'record' ? row.rest : row) : undefined;
+        if (!tail || tail.tag !== 'meta' || omitted.includes(tail.id)) return;
+        let uses = 0;
+        mapType(this.solver.resolve(t), (v) => {
+            if (v.tag === 'meta' && v.id === tail.id) uses++;
+            return undefined;
+        });
+        if (uses === 1) this.solver.closeRow(tail, 0);
     }
     private valueAnnotation(t: Type, vars: Map<string, Ty>, closed = false): Ty {
         const a = this.annotation(t, vars, closed);
@@ -1122,7 +1611,12 @@ export class Inferencer {
         this.solver.unify(type, tuple(...items), loc);
         return items;
     }
+    private reserved(name: string, loc: number): void {
+        if (name === 'try' || name === 'catch' || name === 'throw')
+            this.error('reserved-word', loc, `\`${name}\` is a keyword, so it cannot be a name`);
+    }
     private pattern(p: Pat, type: Ty, env: Env, source?: Binding, seen = new Set<string>()): void {
+        if (p.type === 'id') this.reserved(p.text, p.loc);
         this.record(p, plain(type));
         switch (p.type) {
             case 'id': {
@@ -1457,7 +1951,11 @@ export class Inferencer {
                 // A plain binding's reads are shared; a dependency is read the same way.
                 return this.options.linearTypes ? SHARED : OWNED;
             case 'case':
-                return join(n.cases.map((c) => c.body));
+                return join(n.cases.map((c) => c.body).filter((b) => !this.divergent.has(b)));
+            case 'try':
+                return join(
+                    [n.body, ...n.cases.map((c) => c.body)].filter((b) => !this.divergent.has(b)),
+                );
             default:
                 return OWNED;
         }
@@ -1514,13 +2012,15 @@ export class Inferencer {
             case 'tuple':
                 return n.items.length === 1
                     ? this.linear(n.items[0], env)
-                    : tuple(...n.items.map((v) => this.linear(v, env)));
+                    : tuple(...this.operands(n.items, env));
             case 'record': {
                 // Fields evaluate in source order; the type is order-independent.
                 this.uniqueFields(n.fields, n.loc);
-                return record(
-                    n.fields.map((f) => ({ name: f.name, type: this.linear(f.value, env) })),
+                const values = this.operands(
+                    n.fields.map((f) => f.value),
+                    env,
                 );
+                return record(n.fields.map((f, i) => ({ name: f.name, type: values[i]! })));
             }
             case 'update':
                 return this.update(n, env);
@@ -1544,7 +2044,7 @@ export class Inferencer {
                 }
             }
             case 'constructor': {
-                const args = n.args.map((v) => this.linear(v, env)),
+                const args = this.operands(n.args, env),
                     matched = n.rebuilds && this.types.get(n.rebuilds);
                 if (matched?.tag === 'plain' && !this.constructors.has(n.name))
                     return this.restoreCase(n.name, args, matched.value, n.loc);
@@ -1606,7 +2106,199 @@ export class Inferencer {
                 return this.lambda(n, env);
             case 'case':
                 return this.caseBody(n, env);
+            case 'throw':
+                return this.throwValue(n, env);
+            case 'try':
+                return this.tryBody(n, env);
         }
+    }
+    private throwValue(n: Linear & { type: 'throw' }, env: Env): Ty {
+        const value = this.linear(n.value, env);
+        let t = this.solver.prune(value);
+        if (t.tag === 'meta') {
+            this.solver.unify(t, union(this.throws.freshRow(n.loc)), n.loc);
+            t = this.solver.prune(value);
+        }
+        if (t.tag !== 'union') {
+            const shown = printType(this.solver.resolve(t), undefined, this.options.linearTypes);
+            return this.error(
+                'throw-not-union',
+                n.loc,
+                t.tag === 'con' && this.typeDefinitions.get(t.name)?.kind === 'union'
+                    ? `${shown} is a declared union, so it cannot be thrown; wrap it in a case of its own, as in \`throw Failed(e)\``
+                    : `Only a structural union can be thrown, and this is ${shown}`,
+            );
+        }
+        this.throws.include(this.sink, t.row, n.loc);
+        this.throwPoint(t.row, n.loc, '`throw`');
+        this.diverged = true;
+        // Nothing comes back, so this stands for any type.
+        return this.solver.fresh();
+    }
+    /** `try body catch {...}`: the arms match a union of everything the body can throw. */
+    private tryBody(n: Linear & { type: 'try' }, env: Env): Ty {
+        const surrounding = this.sink,
+            thrown = this.throws.sink(),
+            result = this.solver.fresh(),
+            caught = union(thrown.row);
+        if (!n.cases.length) this.error('empty-case', n.loc, '`catch` requires at least one arm');
+        const roots = [...new Set([...env.values()].map((b) => b.root))];
+        /** The state each arm starts in: what the throws in the body leave. */
+        let found = roots.map((r) => this.pathState(r));
+        this.joinArms(n, env, roots, [
+            {
+                node: n.body,
+                run: () => {
+                    this.sink = thrown;
+                    const handler = this.newHandler(this.inScope());
+                    const uses = this.selfUses;
+                    try {
+                        this.solver.unify(result, this.linear(n.body, env), n.body.loc);
+                        if (this.selfUses > uses)
+                            for (const { pat } of n.cases)
+                                if (pat.type === 'constructor')
+                                    this.caughtAroundSelf.add(pat.name);
+                    } finally {
+                        this.sink = surrounding;
+                        this.handlers.pop();
+                    }
+                    this.settleTry(thrown);
+                    found = this.caughtState(handler, roots, found, n.loc);
+                },
+            },
+            ...n.cases.map((arm, at) => ({
+                node: arm.body,
+                start: () => found,
+                run: () => {
+                    this.requireCatchable(arm.pat, thrown);
+                    const sub = new Map(env);
+                    this.armPattern(n.cases, at, caught, sub);
+                    this.solver.unify(result, this.linear(arm.body, sub), arm.body.loc);
+                    this.bindingScope(arm, sub);
+                },
+            })),
+        ]);
+        // A catch is never closed: what its arms do not match is thrown on.
+        this.closeMatch(
+            n.cases.map((arm) => arm.pat),
+            n.loc,
+            true,
+        );
+        // What is thrown on leaves from the state the arms start in.
+        const after = roots.map((r) => this.pathState(r));
+        const joined = this.builder.branches.at(-1)!;
+        this.restorePaths(roots, found);
+        joined.caught = this.states(env);
+        this.rethrow(n, thrown, surrounding);
+        this.restorePaths(roots, after);
+        return result;
+    }
+    /**
+     * What a `catch` finds: the places that outlive its `try`, as the throws that reach it
+     * leave them. A place one throw emptied is empty, so what another left there is lost.
+     */
+    private caughtState(
+        handler: Handler<Root>,
+        roots: Root[],
+        entry: PathState[],
+        loc: number,
+    ): PathState[] {
+        const reaching = handler.points
+            .filter((point) => !this.neverThrows(point.row))
+            .map((point) => {
+                const { states } = this.unwound(point, handler);
+                return {
+                    point,
+                    states: roots.map((root, i): PathState => {
+                        const state = states.get(root);
+                        if (!state) return entry[i]!;
+                        return {
+                            type: state.type,
+                            empty: state.empty,
+                            moved: state.moved,
+                            revisions: new Map(root.revisions),
+                        };
+                    }),
+                };
+            });
+        if (!reaching.length) return entry;
+        const joined = this.joinStates(
+            reaching.map((r) => r.states),
+            loc,
+        );
+        // An owned lens that one throw leaves behind and another has moved ends on the way.
+        for (const { point, states } of reaching)
+            joined.forEach((after, i) => {
+                if (after.moved && !states[i]!.moved && states[i]!.empty.length)
+                    this.hazards.push({
+                        kind: 'hole',
+                        row: point.row,
+                        loc: point.loc,
+                        what: point.what,
+                        name: this.places.get(roots[i]!)?.name ?? 'an owned lens',
+                    });
+            });
+        for (const { point, states } of reaching)
+            joined.forEach((after, i) => {
+                const place = this.places.get(roots[i]!);
+                if (!place || place.kept) return;
+                for (const path of after.empty) {
+                    if (states[i]!.empty.some((p) => overlapping(p, path))) continue;
+                    const part = this.partAt(states[i]!.type, path);
+                    if (part)
+                        this.hazards.push({
+                            kind: 'lost',
+                            row: point.row,
+                            loc: point.loc,
+                            what: point.what,
+                            name: place.name,
+                            type: part,
+                        });
+                }
+            });
+        return joined;
+    }
+    /** The `try` body is done: close the part of what it throws that nothing can add to. */
+    private settleTry(thrown: Sink): void {
+        const external = this.externalVariables();
+        this.throws.settle(thrown, external);
+        const tail = this.throws.tail(thrown.row);
+        if (tail?.tag === 'meta' && !external.has(tail.id)) this.solver.closeRow(tail, 0);
+    }
+    /** An arm for something that is never thrown is most likely a misspelled case. */
+    private requireCatchable(pat: Pat, thrown: Sink): void {
+        if (pat.type !== 'constructor' || this.constructors.has(pat.name)) return;
+        const row = this.solver.prune(thrown.row);
+        if (row.tag !== 'record' || row.rest) return;
+        const listed = row.fields.map((f) => f.name);
+        if (listed.includes(pat.name)) return;
+        const meant = similarName(pat.name, listed);
+        this.error(
+            'unreachable-catch',
+            pat.loc,
+            `Nothing in this \`try\` throws ${pat.name}${meant ? `. Did you mean ${meant}?` : ''}`,
+        );
+    }
+    private rethrow(n: Linear & { type: 'try' }, thrown: Sink, into: Sink): void {
+        if (n.cases.some((c) => ['id', 'drop', 'others'].includes(c.pat.type))) return;
+        // A case is caught if an arm takes it whatever it holds.
+        const handled = new Set(
+            n.cases.flatMap((c) =>
+                c.pat.type === 'constructor' && c.pat.args.every(irrefutable) ? [c.pat.name] : [],
+            ),
+        );
+        const row = this.solver.prune(thrown.row);
+        const rest =
+            row.tag === 'record'
+                ? this.solver.row(
+                      row.fields.filter((f) => !handled.has(f.name)),
+                      row.rest,
+                      n.loc,
+                      'union',
+                  )
+                : row;
+        this.throws.include(into, rest, n.loc);
+        this.throwPoint(rest, n.loc, 'this `try`');
     }
     /**
      * Pure mode: `#name` copies an entry each time, and a function value is never copied. A
@@ -1661,7 +2353,7 @@ export class Inferencer {
                 );
             this.requireEntries(row.entries, loc);
         }
-        return fn(type.args, type.result, type.capture);
+        return fn(type.args, type.result, type.capture, undefined, type.throws);
     }
     /** The surrounding code must hold the first entry of each name, at these types. */
     private requireEntries(entries: Need[], loc: number): void {
@@ -1750,7 +2442,9 @@ export class Inferencer {
         };
         const args = t.args.map((a) => position(a, true)),
             result = position(t.result, false);
-        return changed ? this.solver.alike(fn(args, result, t.capture, t.needs), t) : t;
+        return changed
+            ? this.solver.alike(fn(args, result, t.capture, t.needs, t.throws), t)
+            : t;
     }
     /** What a conversion that happened requires of the values it passes. */
     private settleConversions(): void {
@@ -1777,9 +2471,17 @@ export class Inferencer {
      */
     private widen(type: Ty): Ty {
         const t = this.solver.prune(type);
-        return t.tag === 'fn' && !t.needs && t.args.every((a) => a.tag === 'plain')
-            ? { ...t, needs: this.solver.fresh() }
-            : type;
+        if (t.tag !== 'fn' || !t.args.every((a) => a.tag === 'plain')) return type;
+        const thrown = this.solver.prune(t.throws ?? NO_THROWS);
+        const closed = !this.throws.tail(thrown) && thrown.tag === 'record';
+        if (t.needs && !closed) return type;
+        let wider = thrown;
+        if (closed) {
+            const rest = this.throws.freshRow(0);
+            wider = this.solver.row(thrown.fields, rest, 0, 'union');
+            this.widenedThrows.push(rest);
+        }
+        return { ...t, needs: t.needs ?? this.solver.fresh(), throws: wider };
     }
     /**
      * A call of a parameter says nothing about who owns its arguments or its result, so a
@@ -1863,7 +2565,7 @@ export class Inferencer {
         }
         for (const branch of this.builder.branches)
             for (const after of branch.output)
-                for (const arm of branch.arms) {
+                for (const arm of branch.arms.filter((a) => !a.diverges)) {
                     const state = arm.output.find((s) => s.place === after.place);
                     for (const path of after.empty) {
                         if (!state || state.empty.some((p) => p.every((v, i) => path[i] === v)))
@@ -1963,14 +2665,17 @@ export class Inferencer {
             );
         const values = new Map<RecordItem, SpreadValue>(),
             operands = new Map<RecordItem, Ty>();
+        const held = this.temporaries.length;
         for (const item of n.items) {
             if (item.kind === 'field') {
-                if (item.value) operands.set(item, this.linear(item.value, env));
+                if (item.value)
+                    operands.set(item, this.hold(item.value, this.linear(item.value, env)));
             } else if (!this.isPlace(item.value, env)) {
-                const type = this.linear(item.value, env);
+                const type = this.hold(item.value, this.linear(item.value, env));
                 values.set(item, { current: type, original: type, holes: new Set() });
             }
         }
+        this.temporaries.length = held;
         for (const item of n.items)
             if (item.kind === 'spread' && !values.has(item))
                 values.set(item, this.takeSpread(item.value, env));
@@ -2078,7 +2783,64 @@ export class Inferencer {
             n.loc,
         );
     }
+    /**
+     * A function that throws leaves the lenses it borrowed as if it had returned: full, and
+     * holding what its caller expects of them.
+     */
+    private leaveByThrowing(
+        handler: Handler<Root>,
+        exits: { root: Binding; read: Ty; write: Ty }[],
+        returnsLens: boolean,
+        /** The owned lenses the closure captured, which it ends as it leaves. */
+        captured: { captured: Binding; final: Ty }[],
+    ): void {
+        for (const point of handler.points) {
+            if (this.neverThrows(point.row)) continue;
+            const { states } = this.unwound(point, handler);
+            for (const { captured: lens, final } of captured) {
+                const state = states.get(lens.root);
+                // An empty one is a hole, which the unwinding has found already.
+                if (state && !state.moved && !state.empty.length)
+                    this.hazards.push({
+                        row: point.row,
+                        loc: point.loc,
+                        what: point.what,
+                        kind: 'retyped',
+                        name: this.places.get(lens.root)?.name ?? 'a captured lens',
+                        found: state.type,
+                        expected: final,
+                    });
+            }
+            for (const exit of exits) {
+                const state = states.get(exit.root.root);
+                if (!state || state.moved) continue;
+                const base = { row: point.row, loc: point.loc, what: point.what };
+                const name = this.places.get(exit.root.root)!.name;
+                if (state.empty.length) {
+                    this.hazards.push({ ...base, kind: 'hole', name });
+                    continue;
+                }
+                this.hazards.push({
+                    ...base,
+                    kind: 'retyped',
+                    name,
+                    found: state.type,
+                    expected: exit.write,
+                });
+                // A returned lens decides what is written back, and a throw returns none.
+                if (returnsLens)
+                    this.hazards.push({
+                        ...base,
+                        kind: 'retyped',
+                        name,
+                        found: exit.read,
+                        expected: exit.write,
+                    });
+            }
+        }
+    }
     private lambda(n: Linear & { type: 'fn' }, env: Env): Ty {
+        const outerPlaces = this.inScope();
         const bound = new Set(n.args.flatMap((a) => names(a.pat)));
         const { values: captures, lenses: borrowed } = captureUses(n.body, bound);
         const sub = new Map(env),
@@ -2152,6 +2914,13 @@ export class Inferencer {
         const limited = n === this.rootFunction ? this.limit : undefined;
         // Creating a closure needs nothing: its caller supplies what its body uses.
         const needed = (this.ambient = limited?.body ?? this.solver.fresh());
+        // Nor does it throw anything: its caller catches what its body throws.
+        const surroundingDiverged = this.diverged;
+        this.diverged = false;
+        const surroundingSink = this.sink,
+            own = n === this.rootFunction,
+            thrown = (this.sink = this.throws.sink(own ? this.selfThrows : undefined)),
+            outside = this.external.length;
         const exits: { root: Binding; read: Ty; write: Ty }[] = [];
         const seen = new Set<string>();
         const parameters: string[][] = [],
@@ -2163,6 +2932,11 @@ export class Inferencer {
                 const root = this.freshBinding(read),
                     write = this.solver.fresh();
                 if (a.ownedLens) root.root.ownedLens = {};
+                // The caller's storage, which a throw has rules of its own for.
+                this.places.set(root.root, {
+                    name: names(a.pat)[0] ? `\`${names(a.pat)[0]}\`` : 'a lens parameter',
+                    kept: true,
+                });
                 this.pattern(a.pat.inner, read, sub, root, seen);
                 this.closeMatch([a.pat], n.loc);
                 exits.push({ root, read, write });
@@ -2178,6 +2952,7 @@ export class Inferencer {
                     a.shared === undefined ? this.solver.freshMode() : a.shared ? SHARED : OWNED,
                 );
             }
+            this.external.push(...(type.tag === 'plain' ? [type.value] : [type.read, type.write]));
             parameters.push(names(a.pat).map((name) => sub.get(name)!.id!));
             parameterPlaces.push(
                 a.pat.type === 'lens'
@@ -2216,6 +2991,7 @@ export class Inferencer {
         const bodyStart = this.builder.transitions.length,
             branchStart = this.builder.branches.length;
         let result: FlowTy;
+        const handler = this.newHandler(outerPlaces);
         if (n.body.type === 'lens') {
             const view = this.lens(n.body.lens, sub),
                 write = this.solver.fresh();
@@ -2234,6 +3010,8 @@ export class Inferencer {
             const value = this.linear(n.body, sub);
             result = plain(value, this.modeOf(n.body));
         }
+        this.handlers.pop();
+        this.leaveByThrowing(handler, exits, n.body.type === 'lens', lensEnds);
         exits.forEach((v) => this.solver.unify(v.write, this.ending(v.root, n.loc), n.loc));
         lensEnds.forEach((v) => this.solver.unify(v.final, this.ending(v.captured, n.loc), n.loc));
         if (n.ann) this.solver.unifyFlow(result, this.annotation(n.ann, vars), n.loc, false);
@@ -2258,7 +3036,17 @@ export class Inferencer {
                 ? 'state'
                 : undefined;
         this.ambient = surrounding;
-        return fn(args, result, capture, limited?.type ?? needed);
+        this.external.push(...(result.tag === 'plain' ? [result.value] : [result.read, result.write]));
+        const variables = this.externalVariables();
+        // What the definition itself throws is settled by its own body.
+        if (own) variables.delete(this.throws.tail(this.selfThrows)?.id ?? -1);
+        this.throws.settle(thrown, variables);
+        if (own) this.ownErrors = thrown.origins;
+        this.external.length = outside;
+        this.sink = surroundingSink;
+        this.diverged = surroundingDiverged;
+        this.forget(outerPlaces);
+        return fn(args, result, capture, limited?.type ?? needed, thrown.row);
     }
     /**
      * Whether a value of this type might be changed by whoever holds it, so that two holders
@@ -2299,6 +3087,7 @@ export class Inferencer {
                 root = sub.get(a.pat.text)!.root;
             const consumed = (s: RawState) => s.empty.some((path) => !path.length);
             if (
+                !this.liveAtThrow.has(root) &&
                 consumed(this.state(root)) &&
                 !this.builder.captures.some((c) => c.from === id) &&
                 this.builder.uses
@@ -2428,9 +3217,17 @@ export class Inferencer {
                 permit: borrow,
                 replaceable: n.borrowedOwner ? undefined : b.replaceable,
             };
+            const scope = this.inScope();
             this.pattern(p, type, sub, alias);
             this.closeMatch([p], n.loc);
+            const end: Pending<Root> = {
+                what: 'a borrow',
+                holds: { root: b.root, path: b.path, name: this.places.get(b.root)?.name ?? 'a lens' },
+            };
+            this.pending.push(end);
             const close = () => {
+                this.endPending(end);
+                this.forget(scope);
                 // End the borrow before checking the owner's restored state.
                 const before = this.state(b.root);
                 b.root.borrows.delete(borrow);
@@ -2467,16 +3264,19 @@ export class Inferencer {
                 n.value.loc,
                 'A plain (shared) value cannot initialize a `mut` binding; `dup(x)` it first',
             );
+        const scope = this.inScope();
         this.pattern(p, type, sub);
         this.closeMatch([p], n.loc);
         if (p.type === 'id') sub.get(p.text)!.root.callsOnce = this.callsOnce.get(n.value);
         // First-class functions are affine monotypes; only top-level definitions are reusable schemes.
-        const close = () =>
+        const close = () => {
+            this.forget(scope);
             this.builder.scopes.push({
                 node: this.builder.node(n),
                 bindings: names(p).map((name) => sub.get(name)!.id!),
                 exit: names(p).map((name) => this.state(sub.get(name)!.root)),
             });
+        };
         if (isLens) {
             const view = this.lens(n.body as Lens, sub);
             return {
@@ -2532,14 +3332,25 @@ export class Inferencer {
             })),
         });
         focus.root.borrows.add(loan);
+        const scope = this.inScope();
+        // The focus is the lens's, which its end deals with.
+        const name = names(p)[0] ? `\`${names(p)[0]}\`` : 'a lens';
+        this.places.set(focus.root, { name, kept: true });
         this.pattern(p, read, sub, { ...focus, permit: loan });
         this.closeMatch([p], n.loc);
+        const end: Pending<Root> = {
+            what: 'a lens',
+            holds: { root: focus.root, path: [], name },
+        };
+        this.pending.push(end);
         const close = () => {
             focus.root.borrows.delete(loan);
             const final = this.ending(focus, n.loc);
+            if (!focus.root.moved) end.final = final;
             protections.forEach(({ target, borrow }) => target.root.borrows.delete(borrow));
             // The producer's cleanup is checked here wherever the lens ends.
-            view.put(final);
+            this.watch(end, () => view.put(final));
+            this.forget(scope);
             this.builder.scopes.push({
                 node: this.builder.node(n),
                 bindings: names(p).map((name) => sub.get(name)!.id!),
@@ -2764,16 +3575,21 @@ export class Inferencer {
             const view = this.lens(a.lens, env);
             for (const earlier of lenses.values())
                 this.disjoint(view.targets, n.loc, earlier.view.targets);
+            const end: Pending<Root> = { what: 'a lens argument' };
+            this.pending.push(end);
             lenses.set(i, {
                 source: a.lens,
                 view,
                 revisions: view.targets.map((b) => this.revision(b)),
                 replacement: this.solver.fresh(),
                 owned: this.solver.fresh(),
+                end,
             });
         });
         this.callee = n.fn;
+        const held = this.temporaries.length;
         const callee = this.linear(n.fn, env);
+        if (!(n.fn.type === 'id' && this.bindings.get(n.fn)?.scheme)) this.hold(n.fn, callee);
         const signature = this.solver.prune(callee);
         for (const [i, { view }] of lenses) {
             const parameter = signature.tag === 'fn' ? signature.args[i] : undefined;
@@ -2788,6 +3604,7 @@ export class Inferencer {
         const global =
             n.fn.type === 'id' && this.bindings.get(n.fn)?.scheme ? n.fn.text : undefined;
         const recursive = global !== undefined && global === this.selfName;
+        const scheme = global === undefined ? undefined : this.bindings.get(n.fn)?.scheme;
         const accepts = this.callsOnce.get(n.fn);
         // A copy of a callable has the same callback contract as its source.
         const copied = global === 'dup' ? lenses.get(0)?.source : undefined;
@@ -2807,13 +3624,17 @@ export class Inferencer {
             }
             if (accepts?.includes(i) && a.type === 'id')
                 this.consumingUses.add(this.builder.node(a));
-            this.recheckArgument(callee, i, value, accepts, a);
-            const passed =
-                global === 'chanSend' && i === 1
+            const passed = this.fitting(global, scheme, () => {
+                this.recheckArgument(callee, i, value, accepts, a);
+                return global === 'chanSend' && i === 1
                     ? this.sent(value, carriedBy)
                     : this.argumentType(callee, i, value, accepts, a);
+            });
+            this.hold(a, value);
             return plain(passed, this.solver.freshMode());
         });
+        // The callee has them all now.
+        this.temporaries.length = held;
         for (const { source, view, revisions } of lenses.values())
             if (
                 source.type !== 'id' &&
@@ -2834,16 +3655,26 @@ export class Inferencer {
             resultOwned = this.solver.fresh();
         const needed = this.calleeNeeds(callee, recursive, n.loc);
         const known = this.solver.prune(callee);
+        // A call of the definition throws what the definition does.
+        const thrown = recursive
+            ? this.selfThrows
+            : known.tag === 'fn'
+              ? (known.throws ?? NO_THROWS)
+              : this.throws.freshRow(n.loc);
         const used = fn(
             args,
             lensResult ? flow(read, write, replaceable, resultOwned) : plain(read, resultMode),
             known.tag === 'fn' ? known.capture : undefined,
             needed,
+            recursive && known.tag === 'fn' ? known.throws : thrown,
         ) as Ty & { tag: 'fn' };
         // A call says nothing about the kind of what it calls.
         if (known.tag === 'fn') this.solver.alike(used, known);
         else used.unstated = true;
-        this.solver.unify(callee, used, n.loc);
+        this.fitting(global, scheme, () => this.solver.unify(callee, used, n.loc));
+        if ((n as { detached?: boolean }).detached) this.requireSilentTask(thrown, n.loc);
+        else this.throws.include(this.sink, thrown, n.loc);
+        const what = n.fn.type === 'id' || n.fn.type === 'op' ? `\`${n.fn.text}\`` : 'this call';
         // A callee that says nothing borrows.
         for (const flag of [
             ...[...lenses.values()].map((l) => l.owned),
@@ -2854,10 +3685,15 @@ export class Inferencer {
         const borrowed: LensArgument[] = [];
         for (const argument of lenses.values())
             if (this.solver.lensOwnership(argument.owned) === 'owned')
-                this.moveLens(n, argument.source, argument.view, argument.replacement);
+                this.watch(argument.end, () =>
+                    this.moveLens(n, argument.source, argument.view, argument.replacement),
+                );
             else borrowed.push(argument);
         // Lenses end like nested scopes: the last one set up is restored first.
-        const restore = () => [...borrowed].reverse().forEach((l) => l.view.put(l.replacement));
+        const restore = () =>
+            [...borrowed]
+                .reverse()
+                .forEach((l) => this.watch(l.end, () => l.view.put(l.replacement)));
         this.resultModes.set(n, (n as { share?: boolean }).share ? SHARED : resultMode);
         n.args.forEach((a, i) => {
             const param = args[i];
@@ -2875,12 +3711,16 @@ export class Inferencer {
         });
         if (!lensResult) {
             restore();
+            // A callee that throws leaves its lenses as one that returns does.
+            this.throwPoint(thrown, n.loc, what);
             if (copy && !copy.path.length) {
                 copy.root.callsOnce = copiedOnce;
                 this.callsOnce.set(n, copiedOnce);
             }
             return { read, put: () => {}, targets: [] };
         }
+        // A callee that throws gives no lens, so what it borrows is still to be put back.
+        this.throwPoint(thrown, n.loc, what);
         // A moved lens is the callee's now, so the result does not hang off the caller's storage.
         return {
             read,
@@ -2893,6 +3733,19 @@ export class Inferencer {
                 restore();
             },
         };
+    }
+    /** Nothing waits for a spawned task, so nothing could catch what it threw. */
+    private requireSilentTask(thrown: Ty, loc: number): void {
+        const row = this.solver.prune(thrown);
+        const named = row.tag === 'record' ? row.fields.map((f) => f.name) : [];
+        const tail = this.throws.tail(row);
+        const why = () => 'it is called in a spawned task, where nothing could catch an error';
+        if (named.length || (tail && !this.silence(tail, loc, this.externalVariables(), why)))
+            this.error(
+                'throw-in-task',
+                loc,
+                `A spawned task cannot throw${named.length ? `, and this one can throw ${named.join(', ')}` : ''}; catch the errors inside it`,
+            );
     }
     private moveLens(n: Linear | Lens, source: Lens, view: View, replacement: Ty): void {
         const loc = (n as { loc: number }).loc;
@@ -2922,7 +3775,7 @@ export class Inferencer {
         if (t.tag === 'fn') {
             if (t.open) return value;
             if (e?.tag === 'fn' && !e.open) return this.fitKind(t, e);
-            const copy = fn(t.args, t.result, 'linear', t.needs) as Ty & { tag: 'fn' };
+            const copy = fn(t.args, t.result, 'linear', t.needs, t.throws) as Ty & { tag: 'fn' };
             if (!e || e.tag !== 'fn') {
                 this.solver.openKind(copy, kindRank(t.capture));
                 return copy;
@@ -2944,7 +3797,7 @@ export class Inferencer {
                 !t.open &&
                 !e.open &&
                 kindRank(t.capture) < kindRank(e.capture)
-                ? fn(t.args, t.result, e.capture, t.needs)
+                ? fn(t.args, t.result, e.capture, t.needs, t.throws)
                 : value;
         return e ? this.withParts(value, e, (v, w) => this.fitKind(v, w)) : value;
     }
@@ -3037,7 +3890,7 @@ export class Inferencer {
         if (expected.tag !== 'fn') return value;
         if (argument.open) return value;
         const as = (capture: Capture | undefined) =>
-            fn(argument.args, argument.result, capture, argument.needs);
+            fn(argument.args, argument.result, capture, argument.needs, argument.throws);
         if (expected.open) {
             expected.open.floor = Math.max(expected.open.floor, kindRank(argument.capture));
             return this.solver.alike(as(expected.capture), expected);
@@ -3048,6 +3901,19 @@ export class Inferencer {
         if (expected.capture === 'linear' || !argument.capture) return as(expected.capture);
         if (!accepts?.includes(index)) this.unaccepted(node, argument.capture);
         return as(expected.capture);
+    }
+    /** A cleanup runs while an error may already be on its way out. */
+    private requireNoCleanupThrows(cleanup: Sink, loc: number): void {
+        const row = this.solver.prune(cleanup.row);
+        const names = row.tag === 'record' ? row.fields.map((f) => f.name) : [];
+        const tail = this.throws.tail(row);
+        const why = () => 'it is called in the cleanup of a lens, which cannot throw';
+        if (names.length || (tail && !this.silence(tail, loc, this.externalVariables(), why)))
+            this.error(
+                'throw-in-cleanup',
+                cleanup.origins.get(names[0]!) ?? loc,
+                'The cleanup of a lens cannot throw; catch the error inside it',
+            );
     }
     private aslens(n: Lens & { type: 'aslens' }, env: Env): View {
         const read = this.linear(n.value, env);
@@ -3083,8 +3949,16 @@ export class Inferencer {
             // A cleanup runs when its lens ends, perhaps outside the block that created it.
             const surrounding = this.ambient;
             this.ambient = NO_NEEDS;
+            const surroundingSink = this.sink,
+                cleanupThrows = (this.sink = this.throws.sink());
+            const scope = this.inScope();
+            // Nothing leaves a cleanup by throwing.
+            const handlers = this.handlers.length;
+            this.newHandler(scope);
             try {
                 this.linear(n.body, sub);
+                this.throws.settle(cleanupThrows, this.externalVariables());
+                this.requireNoCleanupThrows(cleanupThrows, n.loc);
             } catch (e) {
                 if (e instanceof TypeDiagnostic && e.code === 'missing-dependency')
                     this.error(
@@ -3094,6 +3968,8 @@ export class Inferencer {
                     );
                 throw e;
             } finally {
+                this.handlers.length = handlers;
+                this.sink = surroundingSink;
                 this.ambient = surrounding;
             }
             const locals = names(n.pat).map((name) => sub.get(name)!);
@@ -3102,6 +3978,7 @@ export class Inferencer {
                 bindings: locals.map((b) => b.id!),
                 exit: locals.map((b) => this.state(b.root)),
             });
+            this.forget(scope);
             record.cleaned = [...this.states(env), this.state(temporary.root)];
         };
         return {
@@ -3284,6 +4161,147 @@ export class Inferencer {
             },
         };
     }
+    /** An arm is the scope of what its pattern binds. */
+    private bindingScope(arm: { pat: Pat; body: Linear }, sub: Env): void {
+        const bound = names(arm.pat).map((name) => sub.get(name)!);
+        if (bound.length)
+            this.builder.scopes.push({
+                node: this.builder.node(arm.body),
+                bindings: bound.map((b) => b.id!),
+                exit: bound.map((b) => this.state(b.root)),
+            });
+    }
+    /** What a path may change about a place that outlives it. */
+    private pathState(r: Root): PathState {
+        return {
+            type: r.type,
+            empty: [...r.empty],
+            revisions: new Map(r.revisions),
+            moved: r.moved,
+            callsOnce: r.callsOnce,
+        };
+    }
+    private restorePaths(roots: Root[], states: PathState[]): void {
+        roots.forEach((r, i) => {
+            const state = states[i]!;
+            r.type = state.type;
+            r.empty = [...state.empty];
+            r.revisions = new Map(state.revisions);
+            r.moved = state.moved;
+            r.callsOnce = state.callsOnce;
+        });
+    }
+    /**
+     * One state for the places `roots` after any of several paths, each given as how they
+     * leave them. A place a path emptied is empty, and what the others kept there is dropped.
+     */
+    private joinStates(states: PathState[][], loc: number): PathState[] {
+        return states.slice(1).reduce((joined, next) => {
+            return joined.map((before, i) => {
+                const after = next[i]!;
+                try {
+                    const empty = [...before.empty, ...after.empty];
+                    const erase = (type: Ty): Ty => {
+                        const root: Root = {
+                            type,
+                            empty: [],
+                            borrows: new Set(),
+                            revisions: new Map(),
+                        };
+                        for (const path of empty.sort((a, b) => b.length - a.length)) {
+                            // An empty ancestor subsumes all of its descendants.
+                            if (
+                                !empty.some(
+                                    (p) => p.length < path.length && this.overlaps(p, path),
+                                )
+                            )
+                                this.put({ root, path }, tuple(), loc);
+                        }
+                        return root.type;
+                    };
+                    const type = erase(before.type);
+                    this.solver.unify(type, erase(after.type), loc);
+                    return {
+                        callsOnce: commonOnceParameters(before.callsOnce, after.callsOnce),
+                        type,
+                        empty,
+                        revisions: this.joinRevisions([before.revisions, after.revisions]),
+                        moved: before.moved || after.moved,
+                    };
+                } catch (e) {
+                    if (e instanceof TypeDiagnostic)
+                        this.error(
+                            'branch-state',
+                            loc,
+                            `Branches leave incompatible binding types: ${e.message}`,
+                        );
+                    throw e;
+                }
+            });
+        }, states[0]!);
+    }
+    /**
+     * Check the paths of a branch one after another, each from the state it starts in, and
+     * join what they leave. A path that throws leaves nothing behind.
+     */
+    private joinArms(n: Linear, env: Env, roots: Root[], arms: BranchArm[]): void {
+        const branchRecord: (typeof this.builder.branches)[number] = {
+            node: this.builder.node(n),
+            input: this.states(env),
+            arms: [],
+            output: [],
+        };
+        const initial = roots.map((r) => this.pathState(r));
+        // Per outer place: whether some arm moved it, and whether some arm left it unrestorable.
+        const moved = roots.map(() => false),
+            unrestorable = roots.map(() => false);
+        const before = this.diverged;
+        const finished: PathState[][] = [],
+            all: PathState[][] = [];
+        for (const arm of arms) {
+            this.restorePaths(roots, arm.start?.() ?? initial);
+            this.diverged = false;
+            // A `match` binds its pattern before what the arm itself does is recorded.
+            const firstTransition = this.builder.transitions.length;
+            const scope = this.inScope();
+            const body = arm.run();
+            const start = body ? this.builder.transitions.length : firstTransition;
+            body?.();
+            this.forget(scope);
+            const diverges = this.diverged;
+            if (diverges) this.divergent.add(arm.node);
+            else {
+                finished.push(roots.map((r) => this.pathState(r)));
+                roots.forEach((r, i) => {
+                    if (r.moved) moved[i] = true;
+                    else if (r.empty.length) unrestorable[i] = true;
+                });
+            }
+            all.push(roots.map((r) => this.pathState(r)));
+            branchRecord.arms.push({
+                node: this.builder.node(arm.node),
+                output: this.states(env),
+                transitions: [start, this.builder.transitions.length],
+                ...(diverges ? { diverges: true as const } : {}),
+            });
+        }
+        // Where every path throws, nothing follows, and any state will do.
+        const joined = this.joinStates(finished.length ? finished : [all[0]!], n.loc);
+        this.diverged = before || !finished.length;
+        this.restorePaths(roots, joined);
+        roots.forEach((r, i) => {
+            // Moved on one path is moved afterwards; the other paths end it at the branch edge.
+            if (moved[i] && unrestorable[i])
+                this.error(
+                    'unrestored-lens',
+                    n.loc,
+                    'An owned lens that one branch moves must hold a value in the others',
+                );
+            r.moved = moved[i] || initial[i]!.moved;
+        });
+        branchRecord.output = this.states(env);
+        this.builder.branches.push(branchRecord);
+    }
     private caseBody(n: Linear & { type: 'case' }, env: Env): Ty {
         if (n.value.type === 'lens')
             return this.error(
@@ -3295,127 +4313,30 @@ export class Inferencer {
             result = this.solver.fresh();
         if (!n.cases.length) this.error('empty-case', n.loc, 'Case requires at least one branch');
         const roots = [...new Set([...env.values()].map((b) => b.root))];
-        const branchRecord: (typeof this.builder.branches)[number] = {
-            node: this.builder.node(n),
-            input: this.states(env),
-            arms: [],
-            output: [],
-        };
-        const initial = roots.map((r) => ({
-            type: r.type,
-            empty: [...r.empty],
-            revisions: new Map(r.revisions),
-            moved: r.moved,
-            callsOnce: r.callsOnce,
-        }));
-        // Per outer place: whether some arm moved it, and whether some arm left it unrestorable.
-        const moved = roots.map(() => false),
-            unrestorable = roots.map(() => false);
-        let joined:
-            | {
-                  type: Ty;
-                  empty: Step[][];
-                  revisions: Map<string, number>;
-                  callsOnce: OnceParameters;
-              }[]
-            | undefined;
-        for (const [at, branch] of n.cases.entries()) {
-            roots.forEach((r, i) => {
-                r.type = initial[i].type;
-                r.empty = [...initial[i].empty];
-                r.revisions = new Map(initial[i].revisions);
-                r.moved = initial[i].moved;
-                r.callsOnce = initial[i].callsOnce;
-            });
-            const sub = new Map(env);
-            this.armPattern(n.cases, at, scrutinee, sub);
-            const firstTransition = this.builder.transitions.length;
-            this.solver.unify(result, this.linear(branch.body, sub), branch.body.loc);
-            // An arm is the scope of what its pattern binds.
-            const bound = names(branch.pat).map((name) => sub.get(name)!);
-            if (bound.length)
-                this.builder.scopes.push({
-                    node: this.builder.node(branch.body),
-                    bindings: bound.map((b) => b.id!),
-                    exit: bound.map((b) => this.state(b.root)),
-                });
-            roots.forEach((r, i) => {
-                if (r.moved) moved[i] = true;
-                else if (r.empty.length) unrestorable[i] = true;
-            });
-            branchRecord.arms.push({
-                node: this.builder.node(branch.body),
-                output: this.states(env),
-                transitions: [firstTransition, this.builder.transitions.length],
-            });
-            if (!joined)
-                joined = roots.map((r) => ({
-                    type: r.type,
-                    callsOnce: r.callsOnce,
-                    empty: [...r.empty],
-                    revisions: new Map(r.revisions),
-                }));
-            else
-                roots.forEach((r, i) => {
-                    try {
-                        const empty = [...joined![i].empty, ...r.empty];
-                        const erase = (type: Ty): Ty => {
-                            const root: Root = {
-                                type,
-                                empty: [],
-                                borrows: new Set(),
-                                revisions: new Map(),
-                            };
-                            for (const path of empty.sort((a, b) => b.length - a.length)) {
-                                // An empty ancestor subsumes all of its descendants.
-                                if (
-                                    !empty.some(
-                                        (p) => p.length < path.length && this.overlaps(p, path),
-                                    )
-                                )
-                                    this.put({ root, path }, tuple(), n.loc);
-                            }
-                            return root.type;
-                        };
-                        const type = erase(joined![i].type);
-                        this.solver.unify(type, erase(r.type), n.loc);
-                        joined![i] = {
-                            callsOnce: commonOnceParameters(joined![i].callsOnce, r.callsOnce),
-                            type,
-                            empty,
-                            revisions: this.joinRevisions([joined![i].revisions, r.revisions]),
-                        };
-                    } catch (e) {
-                        if (e instanceof TypeDiagnostic)
-                            this.error(
-                                'branch-state',
-                                n.loc,
-                                `Branches leave incompatible binding types: ${e.message}`,
-                            );
-                        throw e;
-                    }
-                });
-        }
+        this.joinArms(
+            n,
+            env,
+            roots,
+            n.cases.map((branch, at) => ({
+                node: branch.body,
+                run: () => {
+                    const sub = new Map(env);
+                    this.armPattern(n.cases, at, scrutinee, sub);
+                    return () => {
+                        this.solver.unify(
+                            result,
+                            this.linear(branch.body, sub),
+                            branch.body.loc,
+                        );
+                        this.bindingScope(branch, sub);
+                    };
+                },
+            })),
+        );
         this.closeMatch(
             n.cases.map((arm) => arm.pat),
             n.loc,
         );
-        roots.forEach((r, i) => {
-            r.type = joined![i].type;
-            r.callsOnce = joined![i].callsOnce;
-            r.empty = joined![i].empty;
-            r.revisions = new Map(joined![i].revisions);
-            // Moved on one path is moved afterwards; the other paths end it at the branch edge.
-            if (moved[i] && unrestorable[i])
-                this.error(
-                    'unrestored-lens',
-                    n.loc,
-                    'An owned lens that one branch moves must hold a value in the others',
-                );
-            r.moved = moved[i] || initial[i].moved;
-        });
-        branchRecord.output = this.states(env);
-        this.builder.branches.push(branchRecord);
         this.callsOnce.set(
             n,
             n.cases.map((arm) => this.callsOnce.get(arm.body)).reduce(commonOnceParameters),

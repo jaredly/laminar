@@ -49,6 +49,11 @@ const definitionName = (id: string | undefined) => id?.match(/^unit\/definition\
  */
 export function lowerZig(program: ConcreteProgram): ZigFile {
     verifyConcreteProgram(program);
+    if (program.abis.some((a) => a.error))
+        throw new BackendDiagnostic(
+            'unsupported-throws',
+            'The Zig backend does not compile programs that throw yet',
+        );
 
     const layouts = new Map(program.layouts.map((l) => [l.id, l]));
     const abis = new Map(program.abis.map((a) => [a.id, a]));

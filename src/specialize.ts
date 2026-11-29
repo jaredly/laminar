@@ -1,8 +1,11 @@
+import type { SemanticFlow } from './elaborated.ts';
 import { comparableUnions, linearUnions, requirements } from './constraints.ts';
 import { createHash } from 'node:crypto';
 import { freezeTree, type SemanticType } from './elaborated.ts';
 import { BackendDiagnostic, targetConfig, targetKey, type TargetConfig } from './backend/target.ts';
 import {
+    type IRBlock,
+    nestedBlocks,
     eraseRecords,
     mapSemantic,
     typeKey,
@@ -105,6 +108,41 @@ export function withEmptyNeeds(
     return scheme.quantified.map((p) => (rows.has(p) ? unitType : given.shift()!));
 }
 
+/**
+ * With every row known, drop what only matters where something can be thrown: the unwinding
+ * of calls that turn out to throw nothing, and a `try` whose body cannot reach its `catch`.
+ */
+function settleThrows(unit: IRUnit): void {
+    const types = new Map<string, SemanticFlow>();
+    const index = (b: IRBlock): void =>
+        b.instructions.forEach((i) => {
+            if ('out' in i) types.set(i.out.id, i.out.type);
+            if (i.op === 'try') types.set(i.caught.id, i.caught.type);
+            nestedBlocks(i).forEach(index);
+        });
+    const thrown = (b: IRBlock): boolean =>
+        b.instructions.some((i) => i.op === 'throw' || nestedBlocks(i).some(thrown));
+    const visit = (b: IRBlock): void => {
+        b.instructions = b.instructions.map((i) => {
+            if (i.op === 'call' && i.unwind) {
+                const callee = types.get(i.callee);
+                if (callee?.tag === 'plain' && callee.value.tag === 'fn' && !callee.value.throws)
+                    delete i.unwind;
+            }
+            nestedBlocks(i).forEach(visit);
+            if (i.op !== 'try' || i.caught.type.tag !== 'plain') return i;
+            const union = i.caught.type.value;
+            const row = union.tag === 'union' ? union.row : undefined;
+            return row?.tag === 'record' && !row.fields.length && !row.rest && !thrown(i.body)
+                ? { op: 'scope', origin: i.origin, out: i.out, body: i.body }
+                : i;
+        });
+    };
+    const blocks = [unit.entry, ...unit.functions.map((f) => f.body)];
+    blocks.forEach(index);
+    blocks.forEach(visit);
+}
+
 /** Reachable semantic specialization. Representation arguments and concrete ABIs are a later pass. */
 export function specializeProgram(
     input: TypedProgram,
@@ -115,7 +153,7 @@ export function specializeProgram(
     const detached = structuredClone(input);
     // Layouts are derived from these, so they must say what the specialized program does.
     // That includes the unions a declared one holds; its units keep theirs, which may be open.
-    const unions = new UnionEraser();
+    const unions = new UnionEraser(input.imports);
     const declared = unions.types(lowerImportNeeds(detached.imports));
     verifyTypedProgram(input);
     const nominal = comparableUnions(input.imports);
@@ -256,6 +294,7 @@ export function specializeProgram(
                 ? applied
                 : { definition: dependency.id, arguments: [], type: applied.type };
         });
+        settleThrows(specialized);
         record.dependencies = [...new Set(record.dependencies)].sort();
         emitted.push(specialized);
         return record;
