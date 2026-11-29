@@ -1,0 +1,1 @@
+type-mismatch-branches.lm:2:22: type error [type-mismatch]: Cannot unify Int with String

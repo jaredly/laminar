@@ -1,0 +1,1 @@
+syntax-if-without-else.lm: `if` with `then` needs `else`

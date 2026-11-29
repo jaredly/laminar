@@ -1,0 +1,1 @@
+syntax-trailing-operator.lm: Expected an operand after an operator

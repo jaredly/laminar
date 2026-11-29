@@ -1,0 +1,1 @@
+syntax-missing-equals.lm:1:1: parse error [syntax]: Unrecognized top-level item

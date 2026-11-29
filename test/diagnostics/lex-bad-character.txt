@@ -1,0 +1,1 @@
+lex-bad-character.lm: parse error [lex]: cannot read until closer } at {"line":0,"char":11}

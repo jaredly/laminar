@@ -1,0 +1,3 @@
+fn f(p) { p.person.age + 1 }
+
+f({person: {name: "a", age: "old"}})

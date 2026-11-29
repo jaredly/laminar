@@ -1,0 +1,1 @@
+type-arity.lm:3:1: type error [arity-mismatch]: Expected 2 arguments, found 1

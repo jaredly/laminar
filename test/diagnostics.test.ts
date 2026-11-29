@@ -1,0 +1,32 @@
+/**
+ * One broken program per mistake, with everything the compiler says about it. After a change
+ * to the messages, `UPDATE_DIAGNOSTICS=1 bun test test/diagnostics.test.ts` rewrites them,
+ * to be reviewed in the diff.
+ */
+import { expect, it } from 'bun:test';
+import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { CompileError, checkSource } from '../src/frontend.ts';
+
+const directory = join(import.meta.dir, 'diagnostics');
+
+/** What `laminar check` prints for a source file. */
+function report(source: string, file: string): string {
+    try {
+        checkSource(source);
+    } catch (error) {
+        if (error instanceof CompileError) return error.format(file) + '\n';
+        return `${file}: ${(error as Error).message}\n`;
+    }
+    return `${file}: ok\n`;
+}
+
+for (const file of readdirSync(directory).filter((f) => f.endsWith('.lm'))) {
+    it(file, () => {
+        const found = report(readFileSync(join(directory, file), 'utf8'), file),
+            expected = join(directory, file.replace(/\.lm$/, '.txt'));
+        if (process.env.UPDATE_DIAGNOSTICS || !existsSync(expected))
+            writeFileSync(expected, found);
+        expect(found).toBe(readFileSync(expected, 'utf8'));
+    });
+}

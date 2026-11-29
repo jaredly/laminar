@@ -1,0 +1,4 @@
+f :: (Int) => String
+fn f(x) { x + 1 }
+
+f(1)

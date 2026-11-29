@@ -1,0 +1,7 @@
+fn f(x) {
+    let y = x
+    y
+
+fn g() { 1 }
+
+g()
