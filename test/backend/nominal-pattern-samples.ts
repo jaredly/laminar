@@ -4,16 +4,22 @@
  * needs. It holds what a list's first cell would, and its parameters let both parts change.
  */
 export const rowType = 'type Row(a, b) := [Row(a, b)]\n';
-const row = (head: unknown, rest: unknown) => ({ kind: 'variant', name: 'Row', items: [head, rest] });
+const row = (head: unknown, rest: unknown) => ({
+    kind: 'variant',
+    name: 'Row',
+    items: [head, rest],
+});
 export const borrowedNominalSamples = [
     [
         'constructor aliases',
-        rowType + '{let xs = Row.Row(1, [2])\n {let Row(h, rest) = ~xs\n h := 3\n rest := []}\n xs}',
+        rowType +
+            '{let xs = Row.Row(1, [2])\n {let Row(h, rest) = ~xs\n h := 3\n rest := []}\n xs}',
         row(3, []),
     ],
     [
         'owned replacement after aliases end',
-        rowType + '{let xs = Row.Row(1, [2])\n {let Row(h, rest) = ~xs\n h := 3}\n xs := Row.Row(0, [])\n xs}',
+        rowType +
+            '{let xs = Row.Row(1, [2])\n {let Row(h, rest) = ~xs\n h := 3}\n xs := Row.Row(0, [])\n xs}',
         row(0, []),
     ],
     [
@@ -33,7 +39,8 @@ export const borrowedNominalSamples = [
     ],
     [
         'type-changing fields',
-        rowType + '{let xs = Row.Row(1, [2])\n {let Row(h, rest) = ~xs\n h := true\n rest := []}\n xs}',
+        rowType +
+            '{let xs = Row.Row(1, [2])\n {let Row(h, rest) = ~xs\n h := true\n rest := []}\n xs}',
         row(true, []),
     ],
     ['borrowed tuple match', '{let xs = (1, 2)\n match ~xs {(h, rest) -> {h := 3}}\n xs}', [3, 2]],
@@ -63,31 +70,40 @@ export const borrowedNominalSamples = [
     ),
     [
         'reconstructed field captured and refilled',
-        rowType + '{let xs = Row.Row(1, [2])\n {let Row(h, rest) = ~xs\n let f = fn () h\n h := 4\n f()}\n xs}',
+        rowType +
+            '{let xs = Row.Row(1, [2])\n {let Row(h, rest) = ~xs\n let f = fn () h\n h := 4\n f()}\n xs}',
         row(4, [2]),
     ],
     [
         'temporary cleanup updates reconstructed sibling',
-        rowType + '{let xs = Row.Row(1, [2])\n {let Row(h, rest) = ~xs\n {let f = ~{{lens finalFocus <- h\nh := finalFocus\n{rest := []}}}\n f := 4}}\n xs}',
+        rowType +
+            '{let xs = Row.Row(1, [2])\n {let Row(h, rest) = ~xs\n {let f = ~{{lens finalFocus <- h\nh := finalFocus\n{rest := []}}}\n f := 4}}\n xs}',
         row(4, []),
     ],
     [
         'temporary cleanup refills reconstructed field',
-        rowType + '{let xs = Row.Row(1, [2])\n {let Row(h, rest) = ~xs\n {let f = ~{lens v <- h\n h := v}\n f := 4}}\n xs}',
+        rowType +
+            '{let xs = Row.Row(1, [2])\n {let Row(h, rest) = ~xs\n {let f = ~{lens v <- h\n h := v}\n f := 4}}\n xs}',
         row(4, [2]),
     ],
 ] as const;
 export const aslensNominalSamples = [
     [
         'constructor final type',
-        rowType + '{let seen = 0\n {let f = ~{lens Row.Row(h, t) <- 1\n seen := (h, t)}\n f := Row.Row(3, [4])}\n seen}',
+        rowType +
+            '{let seen = 0\n {let f = ~{lens Row.Row(h, t) <- 1\n seen := (h, t)}\n f := Row.Row(3, [4])}\n seen}',
         [3, [4]],
     ],
     [
         'nested literals',
-        rowType + '{let seen = 0\n {let f = ~{lens Row.Row(1, v) <- ()\n seen := v}\n f := Row.Row(1, 3)}\n seen}',
+        rowType +
+            '{let seen = 0\n {let f = ~{lens Row.Row(1, v) <- ()\n seen := v}\n f := Row.Row(1, 3)}\n seen}',
         3,
     ],
     ['string literal', '{let f = ~{lens "done" <- 1\n ()}\n f := "done"}', 1],
-    ['owned fields need no refill', rowType + '{let f = ~{lens Row.Row(h, t) <- 1\n (h, t)}\n f := Row.Row(3, [4])}', 1],
+    [
+        'owned fields need no refill',
+        rowType + '{let f = ~{lens Row.Row(h, t) <- 1\n (h, t)}\n f := Row.Row(3, [4])}',
+        1,
+    ],
 ] as const;

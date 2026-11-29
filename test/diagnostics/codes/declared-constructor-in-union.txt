@@ -1,5 +1,0 @@
-type error [declared-constructor-in-union]: A is a declared constructor, so it cannot be a case of a structural union
-  --> codes/declared-constructor-in-union.lm:4:11
-    |
-  4 | type S = [A, B]
-    |           ^

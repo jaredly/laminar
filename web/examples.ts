@@ -3,12 +3,7 @@ export const examples = {
 // laminar: dual
 // snake in the terminal: steer with w/a/s/d, quit with q.
 // (the reference target reads keys without a timeout, so the snake only moves when you press one.)
-type direction {
-    Up
-    Down
-    Left
-    Right
-}
+type Direction := [Up, Down, Left, Right]
 
 fn width() { 20 }
 fn height() { 10 }

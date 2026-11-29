@@ -10,7 +10,7 @@ import { TypeDiagnostic, printScheme } from '../src/frontend/types.ts';
 
 /** `accepted`, or the code of the first diagnostic. */
 const code = (source: string, mode: Mode = 'dual') => {
-    const checker = new Checker(undefined, undefined, undefined, policyFor(mode));
+    const checker = new Checker(undefined, undefined, policyFor(mode));
     let declaration: Decl | undefined;
     try {
         for (const node of readLines(source).nodes) {
@@ -41,7 +41,7 @@ const keeps = (value: string) => `fn main() { let mut k = ${value}\n  k := "y"\n
 
 /** The printed scheme of each definition, in order. */
 const schemes = (source: string, mode: Mode) => {
-    const checker = new Checker(undefined, undefined, undefined, policyFor(mode));
+    const checker = new Checker(undefined, undefined, policyFor(mode));
     let declaration: Decl | undefined;
     const printed: string[] = [];
     for (const node of readLines(source).nodes) {

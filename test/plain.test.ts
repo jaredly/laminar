@@ -102,7 +102,7 @@ it('runs a borrowed match over a mut owner', () => {
 });
 
 it('keeps a linear value out of generic functions that copy their arguments', () => {
-    const own = 'type linear Fd := Float\ntype Own(a) {\n    Own(a)\n}\n';
+    const own = 'type linear Fd := Float\ntype Own(a) := [Own(a)]\n';
     // `wrap` takes x plain, so it copies x.
     expect(code(`${own}fn wrap(x) {Own(x)}\n{let mut f = Fd.(1)\n wrap(f)}`)).toBe('dup-linear');
     expect(code(`${own}fn wrap(x) {Own(x)}\n{let n = 1\n wrap(n)}`)).toBe('ok');

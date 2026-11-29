@@ -800,8 +800,10 @@ preserved.
 
 Union storage is derived, not registered. `deriveNominalLayoutDefinitions`
 (`src/concrete-ir/layout-definitions.ts`) groups the generic program's constructor imports by
-result type. The checker imports every constructor of every union in declaration
-order, so each group is the union's complete variant list and its order is the tag
+result type. A constructor is named by its type and tag, `constructor/Color/Red`, since two
+types may share a tag. The checker imports every constructor of every nominal type in
+declaration order (a type that wraps something other than a union has one, tagged with its
+name), so each group is the union's complete variant list and its order is the tag
 order. Explicit `layoutDefinitions` still override derivation. A variant payload
 is its single argument, a tuple of several, or unit. A variant is boxed when its
 generic payload mentions any nominal type; every recursive cycle passes through such

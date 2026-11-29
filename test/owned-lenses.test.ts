@@ -13,7 +13,7 @@ import { net as printing } from './backend/owned-lens-samples.ts';
 
 /** The checker alone, so a rejection is the checker's. */
 const code = (source: string) => {
-    const checker = new Checker(undefined, undefined, undefined, dualMode);
+    const checker = new Checker(undefined, undefined, dualMode);
     let declaration: Decl | undefined;
     try {
         for (const node of readLines(source).nodes) {
@@ -311,10 +311,10 @@ it('keeps callback evidence on schemes imported by another checker', () => {
         if (parsed.type === 'failure') throw Error('Syntax');
         return parsed.value as Linear;
     };
-    const first = new Checker(undefined, undefined, 'first', dualMode);
+    const first = new Checker(undefined, 'first', dualMode);
     for (const source of ['fn run(mut f) { f() }', 'fn maybe(mut f) { if true then f() else 0 }'])
         first.publish(first.check(parse(source)));
-    const second = new Checker(first.definitions, first.constructorDefinitions, 'second', dualMode);
+    const second = new Checker(first.definitions, 'second', dualMode);
     second.addType(parse('type linear Fd := Int') as unknown as TypeDecl);
     const call = (name: string) =>
         parse(`{

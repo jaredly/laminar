@@ -273,11 +273,7 @@ export function nominalCase(
     tag: string,
 ): SemanticType[] | undefined {
     const scheme = imports.find((i) => i.definition === `constructor/${type.name}/${tag}`)?.type;
-    if (
-        scheme?.tag !== 'fn' ||
-        scheme.result.tag !== 'plain' ||
-        scheme.result.value.tag !== 'con'
-    )
+    if (scheme?.tag !== 'fn' || scheme.result.tag !== 'plain' || scheme.result.value.tag !== 'con')
         return undefined;
     const filled = new Map(
         scheme.result.value.args.flatMap((a, i) =>

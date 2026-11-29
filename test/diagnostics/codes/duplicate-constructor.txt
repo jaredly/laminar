@@ -1,8 +1,0 @@
-type error [duplicate-constructor]: Constructor A already exists
-  --> codes/duplicate-constructor.lm:6:5
-    |
-  2 |     A
-    |     - it is declared here
-  ...
-  6 |     A
-    |     ^

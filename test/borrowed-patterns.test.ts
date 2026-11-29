@@ -129,9 +129,7 @@ for (const mutation of ['contract', 'tag', 'fields', 'target', 'cleanup', 'permi
         else if (mutation === 'cleanup') m.cleanup.instructions = [];
         else if (mutation === 'permissions') m.holds = [];
         else if (mutation === 'tag' || mutation === 'fields') {
-            const c = m.cleanup.instructions.find(
-                (i) => i.op === 'construct' && i.name === 'Row',
-            )!;
+            const c = m.cleanup.instructions.find((i) => i.op === 'construct' && i.name === 'Row')!;
             if (c.op !== 'construct') throw Error('Missing cons');
             if (mutation === 'tag') c.name = 'nil';
             else c.items.reverse();

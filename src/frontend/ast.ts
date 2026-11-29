@@ -88,11 +88,9 @@ export type Needs = NeedsItem[];
 export type TypeDecl =
     | { type: 'type-alias'; name: Id; alias: Type; loc: Loc; args?: Id[]; linear?: boolean }
     /** `type Name := Backing`: a new type that wraps its backing type. */
-    | { type: 'nominal'; name: Id; backing: Type; loc: Loc; args?: Id[]; linear?: boolean }
-    | { type: 'union'; name: Id; args?: Id[]; items: TypeConstr[]; loc: Loc; linear?: boolean };
-export type TypeConstr = { name: Id; loc: Loc; args?: Type[] };
+    | { type: 'nominal'; name: Id; backing: Type; loc: Loc; args?: Id[]; linear?: boolean };
 export const isTypeDecl = <T extends { type: string }>(item: T): item is T & TypeDecl =>
-    item.type === 'type-alias' || item.type === 'nominal' || item.type === 'union';
+    item.type === 'type-alias' || item.type === 'nominal';
 
 export type File = TopItem[];
 /** An item of a program. */

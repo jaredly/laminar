@@ -1,6 +1,9 @@
 # Plan: one kind of union
 
-Status: proposed, revised 2026-11-28. Nothing here is built. It follows
+Status: built on 2026-11-29, in one commit for each phase, except for
+[field access on nominal records](#wrappers-over-other-types). The current behavior is described
+in [type inference](../type-inference.md#nominal-types); the text below is the plan as it was,
+with what was found while building it. It follows
 [structural unions](../done/polymorphic-unions-plan.md) and
 [checked exceptions](../done/exceptions-plan.md). It implements the nominal types of the
 [nominal types design](../nominal-types-and-type-modules.md). The [decisions](#decisions) are all made.

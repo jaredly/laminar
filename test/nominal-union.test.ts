@@ -3,6 +3,12 @@
  * Run on every selected backend (`LAMINAR_BACKENDS=reference,native,go`).
  */
 import { describe, expect, it } from 'bun:test';
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { compileLibrary } from '../src/compiler.ts';
+import { wasm32Emscripten } from '../src/backend/target.ts';
 import { readLines } from '../parser-generator/lexer.ts';
 import { grammar } from '../src/frontend/laminar-parser.ts';
 import { isTypeDecl, type Decl, type FileItem } from '../src/frontend/ast.ts';
@@ -42,7 +48,7 @@ const checkAll = (source: string, checker = new Checker()) => {
 };
 const typeOf = (source: string) => checkAll(source);
 const dualTypeOf = (source: string) =>
-    checkAll(source, new Checker(undefined, undefined, undefined, dualMode));
+    checkAll(source, new Checker(undefined, undefined, dualMode));
 const failure = (source: string, check: (source: string) => unknown = typeOf) => {
     try {
         check(source);
@@ -167,9 +173,9 @@ fn paint(c) {
 `;
     it('means the type a signature states, in patterns and in results', () => {
         expect(typeOf(`${color}${paint}`)).toBe('(Color) => Int');
-        expect(typeOf(`${color}pick :: (Bool) => Color\nfn pick(b) { if b then Red else Blue }`)).toBe(
-            '(Bool) => Color',
-        );
+        expect(
+            typeOf(`${color}pick :: (Bool) => Color\nfn pick(b) { if b then Red else Blue }`),
+        ).toBe('(Bool) => Color');
         expect(
             typeOf(`${color}f :: () => (Color, List(Color), {c: Color})
 fn f() { (Red, [Green, Blue], {c: Red}) }`),
@@ -187,10 +193,7 @@ fn f() { (Red, [Green, Blue], {c: Red}) }`),
         ).toBe('(Tree) => Int');
     });
     it('means the type a known parameter has', () => {
-        for (const use of [
-            'paint(Red)',
-            'paint(if true then Red else Blue)',
-        ])
+        for (const use of ['paint(Red)', 'paint(if true then Red else Blue)'])
             expect(typeOf(`${color}${paint}${use}`)).toBe('Int');
         expect(typeOf(`${color}Color.Red == Blue`)).toBe('Bool');
         expect(
@@ -342,9 +345,9 @@ fn f(v) {
     it('may be linear over any backing type', () => {
         const conn = 'type linear Conn := Int\n';
         expect(code(`${conn}type Pool := Vector(Conn)`, dualTypeOf)).toBe('linear-field');
-        expect(
-            code(`${conn}f :: (mut Conn) => mut Int\nfn f(mut c) { 0 }`, dualTypeOf),
-        ).toBe('linear-unconsumed');
+        expect(code(`${conn}f :: (mut Conn) => mut Int\nfn f(mut c) { 0 }`, dualTypeOf)).toBe(
+            'linear-unconsumed',
+        );
         expect(
             code(
                 `${conn}f :: (mut Conn) => mut Int\nfn f(mut c) { let mut d = dup(~c)\n 0 }`,
@@ -404,9 +407,9 @@ describe('`List` and `Option`', () => {
 }`),
         ).toBe('(List(a)) => Option(a)');
         expect(typeOf('Some(1)')).toBe('Option(Int)');
-        expect(typeOf('fn f(o) {\n    match o {\n        None -> 0\n        _ -> 1\n    }\n}')).toBe(
-            '(Option(a)) => Int',
-        );
+        expect(
+            typeOf('fn f(o) {\n    match o {\n        None -> 0\n        _ -> 1\n    }\n}'),
+        ).toBe('(Option(a)) => Int');
     });
     it('give way to a signature or a qualified arm naming another type', () => {
         const mode = 'type Mode := [None, Fast]\n';
@@ -434,9 +437,7 @@ describe('`List` and `Option`', () => {
     });
     it('keep what is thrown structural', () => {
         expect(typeOf('fn f() { throw None }')).toBe('() ={[None]}> a');
-        expect(typeOf('fn f() { try { throw None } catch {\n    None -> 1\n} }')).toBe(
-            '() => Int',
-        );
+        expect(typeOf('fn f() { try { throw None } catch {\n    None -> 1\n} }')).toBe('() => Int');
     });
     it('print as themselves in signatures', () => {
         expect(typeOf('f :: (List(Int)) => Option(Int)\nfn f(x) { None }')).toBe(
@@ -460,9 +461,9 @@ describe('`List` and `Option`', () => {
         expect(
             code('fn f(xs) {\n    match xs {\n        [] -> 0\n        [a, b] -> a\n    }\n}'),
         ).toBe('non-exhaustive-match');
-        expect(typeOf('fn f(xs) {\n    match xs {\n        [a, b] -> a\n        _ -> 0\n    }\n}')).toBe(
-            '(List(Int)) => Int',
-        );
+        expect(
+            typeOf('fn f(xs) {\n    match xs {\n        [a, b] -> a\n        _ -> 0\n    }\n}'),
+        ).toBe('(List(Int)) => Int');
     });
 });
 
@@ -543,7 +544,8 @@ describe('linear', () => {
     });
     it('may not be dropped or copied, however deep it is', () => {
         const pool = 'type linear Pool := [Empty, Held(Int, Pool)]\n';
-        const f = (body: string) => `${pool}f :: (mut Pool) => mut Int\nfn f(mut p) {\n    ${body}\n}`;
+        const f = (body: string) =>
+            `${pool}f :: (mut Pool) => mut Int\nfn f(mut p) {\n    ${body}\n}`;
         expect(code(f('0'), dualTypeOf)).toBe('linear-unconsumed');
         expect(code(f('let mut q = dup(~p)\n    0'), dualTypeOf)).toBe('dup-linear');
     });
@@ -557,6 +559,75 @@ describe('IR identity', () => {
             'constructor/B/Leaf',
         ]);
     });
+});
+
+describe('recursive values', () => {
+    // Built, narrowed through `...rest`, half built when an error is thrown, and wrapped.
+    const source = `// laminar: dual
+type Tree := [Leaf, Node(Tree, String, Tree)]
+type Named := {name: String, tree: Tree}
+build :: (Int) => mut Tree
+fn build(n) {
+    if n < 1 then Leaf else Node(build(n - 1), "node \${n}", build(n - 1))
+}
+count :: (mut Tree) => mut Int
+fn count(mut t) {
+    match t {
+        mut Node(l, _, r) -> count(l) + 1 + count(r)
+        ...rest -> match rest {
+            Leaf -> 0
+        }
+    }
+}
+check :: (Int) => mut Tree
+fn check(n) { if n > 2 then throw Deep("at \${n}") else build(n + 0) }
+total :: (Int) => mut Int
+fn total(n) {
+    try {
+        count(Node(build(n + 0), "top", check(n + 0)))
+    } catch {
+        Deep(_) -> 0 - 1
+    }
+}
+named :: (Int) => mut Named
+fn named(n) { {name: "named \${n}", tree: build(n + 0)} }`;
+    (process.env.LAMINAR_EXEC ? it : it.skip)(
+        'leave no live allocations',
+        () => {
+            const { code, header } = compileLibrary(source, {
+                target: wasm32Emscripten('test'),
+                exports: [{ name: 'total' }, { name: 'named' }],
+            });
+            const directory = mkdtempSync(join(tmpdir(), 'laminar-nominal-host-'));
+            writeFileSync(join(directory, 'laminar.c'), code);
+            writeFileSync(join(directory, 'laminar.h'), header);
+            writeFileSync(
+                join(directory, 'host.c'),
+                `#include <stdio.h>
+#include "laminar.h"
+int main(void) {
+    printf("%lld %lld\\n", (long long)laminar_total(2), (long long)laminar_total(5));
+    laminar_drop_Named(laminar_named(3));
+    return laminar_live_allocations() != 0;
+}
+`,
+            );
+            const env = { ...process.env };
+            delete env.CPATH;
+            delete env.C_INCLUDE_PATH;
+            const flags = ['-std=c11', '-Wall', '-Wextra', '-Werror', '-pedantic'];
+            const built = spawnSync(
+                'clang',
+                [...flags, '-fsanitize=address,undefined', 'host.c', 'laminar.c', '-o', 'host'],
+                { cwd: directory, encoding: 'utf8', env },
+            );
+            expect(built.stderr).toBe('');
+            const run = spawnSync(join(directory, 'host'), { encoding: 'utf8' });
+            expect([run.status, run.stdout]).toEqual([0, '7 -1\n']);
+            rmSync(directory, { recursive: true });
+        },
+        60_000,
+    );
 });
 
 for (const backend of selectedBackends())

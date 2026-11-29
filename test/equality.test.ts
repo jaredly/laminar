@@ -72,9 +72,7 @@ it('rejects comparing functions, linear values and mismatched types', () => {
         expect(errorCode('{"a" == "a"}', mode)).toBe('ok');
     }
     expect(
-        errorCode(
-            'type linear L := Float\n{let mut a = L.(1)\n let mut b = L.(1)\n a == b}',
-        ),
+        errorCode('type linear L := Float\n{let mut a = L.(1)\n let mut b = L.(1)\n a == b}'),
     ).toBe('dup-linear');
 });
 

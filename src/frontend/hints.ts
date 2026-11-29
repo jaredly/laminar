@@ -52,8 +52,7 @@ export const resultHint = (solver: Solver, hint: Hint): Hint => {
     return t?.tag === 'fn' ? valueOf(t.result) : undefined;
 };
 
-export const valueOf = (t: FlowTy | undefined): Hint =>
-    t && (t.tag === 'plain' ? t.value : t.read);
+export const valueOf = (t: FlowTy | undefined): Hint => t && (t.tag === 'plain' ? t.value : t.read);
 
 /**
  * What each of some positions of a generic shape is expected to hold, as the others are

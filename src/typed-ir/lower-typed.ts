@@ -3,7 +3,7 @@ import type { Elaboration, SemanticFlow, SemanticType, BindingRecord } from '../
 import { freezeTree, semanticRecord,
     semanticUnion, semanticNeeds, needsProperty, throwsProperty } from '../frontend/elaborated.ts';
 import { Solver, type Ty, type Scheme } from '../frontend/types.ts';
-import { builtinTypes, constructorTypes } from '../frontend/builtins.ts';
+import { builtinTypes, preludeConstructors } from '../frontend/builtins.ts';
 import { BackendDiagnostic } from '../backend/target.ts';
 import { verifyElaboration } from '../backend/verify-elaboration.ts';
 import { verifyTypedProgram } from './verify-ir.ts';
@@ -110,7 +110,7 @@ export function importScheme(definition: string, scheme: Scheme): IRScheme {
 export function defaultIRImports(): IRScheme[] {
     return [
         ...[...builtinTypes()].map(([n, s]) => importScheme(`native/${n}`, s)),
-        ...[...constructorTypes()].map(([n, s]) => importScheme(`constructor/${n}`, s)),
+        ...[...preludeConstructors()].map(([n, s]) => importScheme(`constructor/${n}`, s)),
     ];
 }
 

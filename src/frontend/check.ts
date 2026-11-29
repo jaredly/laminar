@@ -1,6 +1,13 @@
 import type { Bound } from './constraints.ts';
 import { freezeTree } from './elaborated.ts';
-import { isTypeDecl, type Decl, type File, type Linear, type TestItem, type TypeDecl } from './ast.ts';
+import {
+    isTypeDecl,
+    type Decl,
+    type File,
+    type Linear,
+    type TestItem,
+    type TypeDecl,
+} from './ast.ts';
 import { linearToExpr, type Scope } from '../decompose.ts';
 import type { Expr } from '../expr.ts';
 import {
@@ -10,7 +17,7 @@ import {
     type TypeDefinitions,
     type TypeEnvironment,
 } from './infer.ts';
-import { builtinTypes, constructorTypes, preludeTypes } from './builtins.ts';
+import { builtinTypes, preludeConstructors, preludeTypes } from './builtins.ts';
 import { TypeDiagnostic, NOWHERE, type Scheme } from './types.ts';
 import { desugarRecords } from './desugar-records.ts';
 import { verifyElaboration } from '../backend/verify-elaboration.ts';
@@ -28,13 +35,12 @@ export type CheckedExpression = Inference & { readonly ast: Linear };
 /** Owns persistent definition schemes. A failed check never publishes a definition. */
 export class Checker {
     private environment: Map<string, Scheme>;
-    /** Where each definition, type and constructor in the source was written. */
+    /** Where each definition and type in the source was written. */
     private definedAt = new Map<string, number>();
     private declaredAt: ReadonlyMap<string, { loc: number; end?: number }> = new Map();
-    private constructors: Map<string, Scheme>;
+    /** What each type's declaration derives to build and match it, by type and tag. */
+    private constructors = preludeConstructors();
     private types = new Map<string, TypeDefinition>(preludeTypes());
-    /** Constructors that checked items used without declaring. */
-    private structural = new Set<string>();
     private definitionIds = new Map<string, string>();
     private nextExpression = 0;
     private checked = new WeakMap<
@@ -50,7 +56,6 @@ export class Checker {
     >();
     constructor(
         environment: TypeEnvironment | undefined = undefined,
-        constructors: TypeEnvironment = constructorTypes(),
         private unitId = 'unit',
         /** Where the pure and dual languages differ; the checker consults it in later phases. */
         readonly policy: Policy = pureMode,
@@ -58,17 +63,12 @@ export class Checker {
         this.environment = structuredClone(
             new Map(environment ?? builtinTypes(policy.linearTypes)),
         );
-        this.constructors = structuredClone(new Map(constructors));
         for (const name of this.environment.keys()) this.definitionIds.set(name, `native/${name}`);
     }
     get definitions(): TypeEnvironment {
         return structuredClone(this.environment);
     }
 
-    /** Constructor schemes, including those introduced by declared unions. */
-    get constructorDefinitions(): TypeEnvironment {
-        return structuredClone(this.constructors);
-    }
     private constructorImports(): IRScheme[] {
         return [...this.constructors].map(([name, scheme]) => {
             const entry = importScheme(`constructor/${name}`, scheme);
@@ -224,7 +224,6 @@ export class Checker {
             this.types,
             {
                 linearTypes: this.policy.linearTypes,
-                structural: this.structural,
                 declarations: this.declaredAt,
             },
         );
@@ -242,7 +241,6 @@ export class Checker {
                         node.loc,
                         `Type ${node.name.text} holds a linear value, so it must be declared \`type linear ${node.name.text}\``,
                     );
-        for (const name of inferencer.structuralNames) this.structural.add(name);
         this.declaredAt = inferencer.declarations;
         this.types.set(node.name.text, definition);
         for (const [name, scheme] of constructors) this.constructors.set(name, scheme);
@@ -250,9 +248,9 @@ export class Checker {
 
     /** A copy that sees every definition so far. Nothing checked by it is published here. */
     fork(unitId: string): Checker {
-        const copy = new Checker(this.environment, this.constructors, unitId, this.policy);
+        const copy = new Checker(this.environment, unitId, this.policy);
+        copy.constructors = structuredClone(this.constructors);
         copy.types = structuredClone(this.types);
-        copy.structural = new Set(this.structural);
         copy.definitionIds = new Map(this.definitionIds);
         copy.declaredAt = new Map(this.declaredAt);
         copy.definedAt = new Map(this.definedAt);
@@ -333,7 +331,6 @@ export class Checker {
                   },
               })
             : inference.elaboration;
-        for (const name of inferencer.structuralNames) this.structural.add(name);
         const result = { ...inference, scheme, elaboration, ast: elaboration.source };
         this.checked.set(result, {
             ast: inference.elaboration.source,
@@ -407,14 +404,13 @@ export class Checker {
 export function checkFile(
     file: File,
     environment: TypeEnvironment = builtinTypes(),
-    constructors: TypeEnvironment = constructorTypes(),
     unitId = 'unit',
 ): {
     expressions: CheckedExpression[];
     ir: Expr[];
     definitions: TypeEnvironment;
 } {
-    const { checker, expressions } = checkItems(file, environment, constructors, unitId);
+    const { checker, expressions } = checkItems(file, environment, unitId);
     return {
         expressions,
         // Lowered on demand: the legacy decomposition cannot express every checked program.
@@ -429,10 +425,9 @@ export function checkFile(
 export function checkTypedFile(
     file: File,
     environment: TypeEnvironment = builtinTypes(),
-    constructors: TypeEnvironment = constructorTypes(),
     unitId = 'unit',
 ): { program: TypedProgram; definitions: TypeEnvironment } {
-    const { checker, expressions } = checkItems(file, environment, constructors, unitId);
+    const { checker, expressions } = checkItems(file, environment, unitId);
     return {
         program: lowerTypedProgram(
             expressions.map((e) => e.elaboration),
@@ -445,10 +440,9 @@ export function checkTypedFile(
 function checkItems(
     file: File,
     environment: TypeEnvironment,
-    constructors: TypeEnvironment,
     unitId: string,
 ): { checker: Checker; expressions: CheckedExpression[] } {
-    const checker = new Checker(environment, constructors, unitId);
+    const checker = new Checker(environment, unitId);
     const expressions: CheckedExpression[] = [];
     let declaration: Decl | undefined;
     for (const item of file) {

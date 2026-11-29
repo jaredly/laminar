@@ -23,7 +23,7 @@ function parse(source: string): FileItem[] {
     });
 }
 function elaborate(source: string, unit = 'test'): { checker: Checker; results: Elaboration[] } {
-    const checker = new Checker(undefined, undefined, unit),
+    const checker = new Checker(undefined, unit),
         results: Elaboration[] = [];
     let declaration: Decl | undefined;
     for (const item of parse(source)) {

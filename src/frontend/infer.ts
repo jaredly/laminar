@@ -183,17 +183,12 @@ export type InferOptions = {
     /** Linear types exist, so a closure may take an owned lens or become linear. */
     linearTypes?: boolean;
     plainBinders?: ReadonlySet<number>;
-    /** Constructors that earlier items used without declaring, which cannot be declared now. */
-    structural?: ReadonlySet<string>;
-    /** Where the types and constructors of earlier items were declared. */
+    /** Where the types of earlier items were declared. */
     declarations?: ReadonlyMap<string, { loc: number; end?: number }>;
 };
 export type TypeEnvironment = ReadonlyMap<string, Scheme>;
-/** User-declared type names. Unions are nominal; aliases expand at each use. */
-export type TypeDefinition =
-    | { kind: 'union'; params: string[]; linear?: boolean }
-    | NominalDefinition
-    | { kind: 'alias'; params: string[]; body: Type };
+/** Declared type names. A \`:=\` type is a type of its own; an alias expands at each use. */
+export type TypeDefinition = NominalDefinition | { kind: 'alias'; params: string[]; body: Type };
 /** `type Name := Backing`: a type of its own, wrapping its backing type. */
 export type NominalDefinition = {
     kind: 'nominal';
@@ -303,16 +298,9 @@ export class Inferencer {
     private deferred: (() => void)[] = [];
     /** The literals written without a point, whose types are checked once they are settled. */
     private integerLiterals: { digits: string; type: Ty; loc: number }[] = [];
-    /** The undeclared constructors this item uses. */
-    readonly structuralNames = new Set<string>();
     private globalParameters = new Map<string, { local: number; parameter: string }[]>();
     /** Every constructor of every nominal type, by its type and tag. */
     private constructors: Map<string, Scheme>;
-    /**
-     * The tags that name a constructor without saying whose: those of the builtins and of
-     * unions declared with `type Name { ... }`. A tag of a `:=` type is its own type's.
-     */
-    private globalTags = new Map<string, string>();
     /**
      * The constructor each node that builds or matches a nominal type has turned out to use.
      * A node that is a case of a structural union is there too, with none.
@@ -334,13 +322,7 @@ export class Inferencer {
         this.declarations = new Map(options.declarations);
         this.solver.plainEntries = !!options.linearTypes;
         this.solver.singleUseFunctions = !options.linearTypes;
-        for (const key of constructors.keys())
-            if (typeDefinitions.get(typeOf(key))?.kind !== 'nominal')
-                this.globalTags.set(tagOf(key), key);
-        this.solver.declaredConstructors = [
-            ...this.globalTags.keys(),
-            ...Object.keys(preludeDefaults),
-        ];
+        this.solver.declaredConstructors = [...new Set([...constructors.keys()].map(tagOf))];
         this.solver.nominalTypes = new Map(
             [...typeDefinitions].flatMap(([name, d]) =>
                 d.kind === 'nominal' ? [[name, { cases: d.cases, wraps: !!d.wraps }] as const] : [],
@@ -430,7 +412,7 @@ export class Inferencer {
         const found = similarName(name, known);
         return found ? `. Did you mean ${found}?` : '';
     }
-    /** Where each type and constructor was declared, by `type X` and `constructor X`. */
+    /** Where each type was declared, by `type X`. */
     readonly declarations: Map<string, Spot>;
     /** Where what `path` held was moved from `root`, if that is known. */
     private movedAt(root: Root, path: Step[]) {
@@ -992,9 +974,7 @@ export class Inferencer {
     ): Ty[] {
         const mark = this.temporaries.length;
         const types: Ty[] = [];
-        items.forEach((v, i) =>
-            types.push(this.hold(v, this.linear(v, env, hint?.(i, types)))),
-        );
+        items.forEach((v, i) => types.push(this.hold(v, this.linear(v, env, hint?.(i, types)))));
         this.temporaries.length = mark;
         return types;
     }
@@ -1200,65 +1180,13 @@ export class Inferencer {
         }
         const constructors = new Map<string, Scheme>();
         if (node.type === 'nominal') return this.nominalDeclaration(node, params);
-        if (node.type === 'type-alias') {
-            // The alias is not yet registered, so a self-reference is an unknown type.
-            this.annotation(node.alias, params, true);
-            this.refuseLinearResults(constructors);
-            return {
-                definition: { kind: 'alias', params: [...params.keys()], body: node.alias },
-                constructors,
-            };
-        }
-        const definition: TypeDefinition = {
-            kind: 'union',
-            params: [...params.keys()],
-            ...(node.linear ? { linear: true } : {}),
+        // The alias is not yet registered, so a self-reference is an unknown type.
+        this.annotation(node.alias, params, true);
+        this.refuseLinearResults(constructors);
+        return {
+            definition: { kind: 'alias', params: [...params.keys()], body: node.alias },
+            constructors,
         };
-        const result = plain(con(name, ...params.values()));
-        // Unions are nominal, so constructors may refer to the union itself.
-        const previous = this.typeDefinitions;
-        this.typeDefinitions = new Map(previous).set(name, definition);
-        // A constructor has nothing to infer needs from, so a bare arrow needs nothing.
-        this.inferOmitted = false;
-        try {
-            for (const item of node.items) {
-                const constructor = item.name.text;
-                const key = constructorKey(name, constructor);
-                if (this.globalTags.has(constructor) || constructors.has(key))
-                    this.error(
-                        'duplicate-constructor',
-                        item.loc,
-                        `Constructor ${constructor} already exists`,
-                        this.labelled(
-                            this.declarations.get(`constructor ${constructor}`),
-                            'it is declared here',
-                        ),
-                    );
-                this.declarations.set(`constructor ${constructor}`, item);
-                if (this.options.structural?.has(constructor))
-                    this.error(
-                        'constructor-declared-after-use',
-                        item.loc,
-                        `Constructor ${constructor} was already used without a declaration; declare ${name} before its first use`,
-                    );
-                const types = (item.args ?? []).map((t) => this.valueAnnotation(t, params, true));
-                const args = types.map((t) => reads(t));
-                for (const type of types) this.requireClosed(type, item.loc, 'A union constructor');
-                constructors.set(key, this.solver.generalize(fn(args, result), []));
-            }
-            for (const item of node.items)
-                if (this.structuralNames.has(item.name.text))
-                    this.error(
-                        'constructor-declared-after-use',
-                        item.loc,
-                        `Constructor ${item.name.text} is used without a declaration within ${name}, which declares it`,
-                    );
-            this.refuseLinearResults(constructors);
-        } finally {
-            this.typeDefinitions = previous;
-            this.inferOmitted = true;
-        }
-        return { definition, constructors };
     }
 
     /** Nothing a declaration holds may be open: every value of it must have one layout. */
@@ -1554,7 +1482,8 @@ export class Inferencer {
         }
         this.rootFunction = ast;
         this.rootDeclaration = declaration;
-        this.signature = declaration && ast.type === 'fn' ? this.statedType(declaration) : undefined;
+        this.signature =
+            declaration && ast.type === 'fn' ? this.statedType(declaration) : undefined;
         const item = (this.sink = this.throws.sink());
         // Nothing catches what the item itself throws, so nothing needs to be left in order.
         this.newHandler(new Set());
@@ -1928,13 +1857,6 @@ export class Inferencer {
                     this.labelled(first, 'it is first here'),
                 );
             seen.set(c.name, c);
-            if (this.globalTags.has(c.name))
-                this.error(
-                    'declared-constructor-in-union',
-                    c.loc,
-                    `${c.name} is a declared constructor, so it cannot be a case of a structural union`,
-                );
-            this.structuralNames.add(c.name);
             return { name: c.name, args: c.args.map((a) => this.valueAnnotation(a, vars, closed)) };
         });
         const rest = !t.rest
@@ -2444,7 +2366,7 @@ export class Inferencer {
     /**
      * A tag written without a type. It belongs to the `:=` type that is already expected, or
      * that another arm of the same match names. Otherwise it is structural, apart from the
-     * tags that name a constructor wherever they are written.
+     * prelude's `Some` and `None`.
      */
     private bare(node: { loc?: number }, name: string, expected: Hint): string | undefined {
         // List syntax, which `[]`, `[x]` and `[x, ...rest]` are, always means `List`.
@@ -2458,19 +2380,18 @@ export class Inferencer {
         if (hint) {
             const key = constructorKey(hint.type, name);
             if (this.constructors.has(key)) return key;
-            const other = this.globalTags.get(name);
-            if (other) return other;
             return this.missingCase(hint.type, name, node.loc ?? NOWHERE, hint.tag);
         }
-        const global = this.globalTags.get(name);
-        if (global || context) return global;
+        if (context) return undefined;
         // With nothing to say what they are, these are an `Option`'s.
         const fallback = constructorKey(preludeDefaults[name] ?? '', name);
         return this.constructors.has(fallback) ? fallback : undefined;
     }
     private nominalRecord(name: string): NominalDefinition | undefined {
         const definition = this.typeDefinitions.get(name);
-        return definition?.kind === 'nominal' && definition.wraps && definition.backing.tag === 'record'
+        return definition?.kind === 'nominal' &&
+            definition.wraps &&
+            definition.backing.tag === 'record'
             ? definition
             : undefined;
     }
@@ -2478,10 +2399,7 @@ export class Inferencer {
      * The \`:=\` type over a record that a record written at \`node\` belongs to, if it is
      * already expected there or another arm of the match names it.
      */
-    private recordType(
-        node: object & { rebuilds?: Pat },
-        expected: Hint,
-    ): string | undefined {
+    private recordType(node: object & { rebuilds?: Pat }, expected: Hint): string | undefined {
         if (node.rebuilds) {
             const key = this.resolved.get(node.rebuilds);
             // A borrowed match rebuilds the record a wrapper holds as it does any other.
@@ -2625,9 +2543,8 @@ export class Inferencer {
                 this.error(
                     'unknown-constructor',
                     loc,
-                    `Unknown constructor ${name}${this.meant(name, [...this.globalTags.keys(), 'nil', 'cons'])}`,
+                    `Unknown constructor ${name}${this.meant(name, this.solver.declaredConstructors)}`,
                 );
-            this.structuralNames.add(name);
             this.solver.unify(result, this.solver.cases([{ name, args }], rest, loc), loc);
             return false;
         }
@@ -2807,11 +2724,7 @@ export class Inferencer {
         );
     }
     /** A match on a `:=` type over a union handles every case it declares. */
-    private closeNominal(
-        type: Ty & { tag: 'con' },
-        handled: Set<string>,
-        loc: number,
-    ): void {
+    private closeNominal(type: Ty & { tag: 'con' }, handled: Set<string>, loc: number): void {
         const definition = this.typeDefinitions.get(type.name);
         if (definition?.kind !== 'nominal') return;
         const missing = definition.cases.filter((c) => !handled.has(c));
@@ -2956,9 +2869,7 @@ export class Inferencer {
                 return n.items.length === 1
                     ? this.linear(n.items[0], env, expected)
                     : tuple(
-                          ...this.operands(n.items, env, (i) =>
-                              itemHint(this.solver, expected, i),
-                          ),
+                          ...this.operands(n.items, env, (i) => itemHint(this.solver, expected, i)),
                       );
             case 'record': {
                 // Fields evaluate in source order; the type is order-independent.
@@ -3020,13 +2931,21 @@ export class Inferencer {
                 const element = this.solver.fresh();
                 const wanted = argumentHint(this.solver, expected, 'Vector', 0);
                 n.items.forEach((v, i) =>
-                    this.expect(element, this.linear(v, env, either(this.solver, wanted, element)), v.loc, () => ({
-                        subject: 'this element of the vector',
-                        expected: 0,
-                        related: i
-                            ? this.typedBy(n.items[0]!, (type) => `the first one is \`${type}\``)
-                            : [],
-                    })),
+                    this.expect(
+                        element,
+                        this.linear(v, env, either(this.solver, wanted, element)),
+                        v.loc,
+                        () => ({
+                            subject: 'this element of the vector',
+                            expected: 0,
+                            related: i
+                                ? this.typedBy(
+                                      n.items[0]!,
+                                      (type) => `the first one is \`${type}\``,
+                                  )
+                                : [],
+                        }),
+                    ),
                 );
                 return con('Vector', element);
             }
@@ -3104,8 +3023,8 @@ export class Inferencer {
             return this.error(
                 'throw-not-union',
                 n.loc,
-                t.tag === 'con' && (this.typeDefinitions.get(t.name)?.kind ?? 'alias') !== 'alias'
-                    ? `${shown} is a ${this.typeDefinitions.get(t.name)!.kind === 'union' ? 'declared union' : 'type of its own'}, so it cannot be thrown; wrap it in a case of its own, as in \`throw Failed(e)\``
+                t.tag === 'con' && this.typeDefinitions.get(t.name)?.kind === 'nominal'
+                    ? `${shown} is a type of its own, so it cannot be thrown; wrap it in a case of its own, as in \`throw Failed(e)\``
                     : `Only a structural union can be thrown, and this is ${shown}`,
             );
         }
@@ -3133,11 +3052,7 @@ export class Inferencer {
                     const handler = this.newHandler(this.inScope());
                     const uses = this.selfUses;
                     try {
-                        this.solver.unify(
-                            result,
-                            this.linear(n.body, env, expected),
-                            n.body.loc,
-                        );
+                        this.solver.unify(result, this.linear(n.body, env, expected), n.body.loc);
                         if (this.selfUses > uses)
                             for (const { pat } of n.cases)
                                 if (pat.type === 'constructor') this.caughtAroundSelf.add(pat.name);
@@ -3255,7 +3170,7 @@ export class Inferencer {
     }
     /** An arm for something that is never thrown is most likely a misspelled case. */
     private requireCatchable(pat: Pat, thrown: Sink): void {
-        if (pat.type !== 'constructor' || pat.of || this.globalTags.has(pat.name)) return;
+        if (pat.type !== 'constructor' || pat.of) return;
         const row = this.solver.prune(thrown.row);
         if (row.tag !== 'record' || row.rest) return;
         const listed = row.fields.map((f) => f.name);
@@ -3966,7 +3881,9 @@ export class Inferencer {
             this.seed(read, valueOf(annotated), a.typ);
             // What a callee that is already checked passes here. A function's kind and
             // ownership are left for the call to settle.
-            const passed = root ? undefined : knownHint(this.solver, parameterHint(this.solver, expected, i));
+            const passed = root
+                ? undefined
+                : knownHint(this.solver, parameterHint(this.solver, expected, i));
             if (passed && this.isData(passed)) this.seed(read, passed);
             let type: FlowTy;
             if (a.pat.type === 'lens') {

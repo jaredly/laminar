@@ -12,7 +12,6 @@ import { executeTypedProgram } from '../src/eval-typed.ts';
 import { legacyReference } from './backend/legacy-reference.ts';
 import { BackendDiagnostic } from '../src/backend/target.ts';
 import { Solver, con, fn, plain } from '../src/frontend/types.ts';
-import { constructorTypes } from '../src/frontend/builtins.ts';
 import {
     irCon,
     irPlain,
@@ -195,20 +194,14 @@ it('preserves all numeric literal values through JSON serialization', () => {
     expect(executeTypedProgram(JSON.parse(JSON.stringify(ir)))).toBe(1);
 });
 
-it('verifies registered constructor schemas and executes their patterns', () => {
-    const solver = new Solver(),
-        a = solver.fresh(),
-        option = con('Option', a);
-    const constructors = constructorTypes();
-    constructors.set('Option/Some', solver.generalize(fn([plain(a)], plain(option)), []));
-    constructors.set('Option/None', solver.generalize(fn([], plain(option)), []));
+it('verifies derived constructor schemas and executes their patterns', () => {
     const source = 'match Some(2) {Some(x) -> x; None -> 0}';
     const items = readLines(source).nodes.map((node) => {
         const result = grammar.parse<FileItem>('FileItem', node);
         if (result.type === 'failure') throw new Error('Invalid constructor test');
         return result.value;
     });
-    const { program: ir } = checkTypedFile(items, undefined, constructors);
+    const { program: ir } = checkTypedFile(items);
     expect(executeTypedProgram(ir)).toBe(2);
     const corrupt = structuredClone(ir);
     const construct = allInstructions(corrupt).find((i) => i.op === 'construct')!;

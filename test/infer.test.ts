@@ -385,7 +385,7 @@ describe('AST inference', () => {
 
 describe('checked compilation', () => {
     it('publishes the constraints of the chosen checked handle', () => {
-        const checker = new Checker(undefined, undefined, 'test', dualMode);
+        const checker = new Checker(undefined, 'test', dualMode);
         const drops = checker.check(expression('fn f(mut x) { () }'));
         checker.check(expression('fn f(mut x) { x }'));
         checker.publish(drops);

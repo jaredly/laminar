@@ -132,7 +132,6 @@ function intended(rules: ReadonlySet<string> | undefined): string {
     if (tried('Linear', 'Term', 'Lens')) return 'expression';
     if (tried('Pat', 'FnArg', 'PatField')) return 'pattern';
     if (tried('Type', 'TypeField', 'UnionPart', 'NeedsItem')) return 'type';
-    if (tried('TypeConstr')) return 'constructor';
     return 'piece of syntax';
 }
 
@@ -194,11 +193,21 @@ function explain(path: Node[], trace: Trace): Explanation {
             help: ['write `fn name(a, b) { ... }`'],
         };
     if (head === 'type') {
-        const block = parts.find((p) => p.type === 'wrapper' && p.kind === '{');
+        const body = parts.find((p) => p.type === 'wrapper' && p.kind === '{');
+        // The cases written in braces after the name, with nothing between them.
+        if (body && !parts.some((p) => text(p) === '=' || text(p) === ':='))
+            return {
+                message: 'a type is declared with `:=` and what it wraps',
+                at: span(body),
+                help: ['write `type Name := [A, B(Int)]`, or `type Name := Int`'],
+            };
+        const block = parts.find((p) => p.type === 'wrapper' && p.kind === '[');
         const lower =
             block &&
             inside(block)
-                .flatMap((c) => (c.type === 'list' && c.kind === '\n' ? c.children : [c]))
+                .flatMap((c) =>
+                    c.type === 'list' && (c.kind === '\n' || c.kind === ',') ? c.children : [c],
+                )
                 .find((c) => /^[a-z_]/.test(firstWord(c) ?? ''));
         if (lower)
             return {

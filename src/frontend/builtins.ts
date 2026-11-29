@@ -1,5 +1,5 @@
 import { Solver, con, fn, plain, reads, unionOf, type Scheme, type Ty } from './types.ts';
-import type { NominalDefinition } from './infer.ts';
+import { constructorKey, type NominalDefinition } from './infer.ts';
 import { checkConventions, checkReads, runtimeImports } from '../runtime-imports.ts';
 
 /** Source signatures, derived from the runtime import registry. */
@@ -58,16 +58,24 @@ export function preludeTypes(): Map<string, NominalDefinition> {
     ]);
 }
 
-export function constructorTypes(): Map<string, Scheme> {
-    const s = new Solver(),
-        a = s.fresh(),
-        list = con('List', a),
-        b = s.fresh(),
-        option = con('Option', b);
-    return new Map([
-        ['List/nil', s.generalize(fn([], plain(list)), [])],
-        ['List/cons', s.generalize(fn([reads(a), reads(list)], plain(list)), [])],
-        ['Option/Some', s.generalize(fn([reads(b)], plain(option)), [])],
-        ['Option/None', s.generalize(fn([], plain(option)), [])],
-    ]);
+/**
+ * The constructors of the built-in types, each by its type and tag, as a declaration of the
+ * type would derive them.
+ */
+export function preludeConstructors(): Map<string, Scheme> {
+    return new Map(
+        [...preludeTypes()].flatMap(([name, { backing, cases }]) => {
+            const solver = new Solver(),
+                // The first variable, which is the one the backing type names.
+                element = solver.fresh(),
+                row = backing.tag === 'union' && backing.row;
+            return cases.map((tag): [string, Scheme] => {
+                const payload =
+                    row && row.tag === 'record' && row.fields.find((f) => f.name === tag)?.type;
+                if (!payload || payload.tag !== 'tuple') throw new Error(`No case ${tag}`);
+                const made = fn(payload.items.map(reads), plain(con(name, element)));
+                return [constructorKey(name, tag), solver.generalize(made, [])];
+            });
+        }),
+    );
 }

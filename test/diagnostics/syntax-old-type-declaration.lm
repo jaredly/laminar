@@ -1,4 +1,6 @@
 type T {
     A
+    B(Int)
 }
-type S = [A, B]
+
+1

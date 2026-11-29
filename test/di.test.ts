@@ -22,7 +22,7 @@ import { TypeDiagnostic, printScheme } from '../src/frontend/types.ts';
 
 /** The scheme of the last definition or expression. */
 const scheme = (source: string, mode: Mode = 'pure') => {
-    const checker = new Checker(undefined, undefined, undefined, policyFor(mode));
+    const checker = new Checker(undefined, undefined, policyFor(mode));
     let declaration: Decl | undefined,
         last = '';
     for (const node of readLines(source).nodes) {

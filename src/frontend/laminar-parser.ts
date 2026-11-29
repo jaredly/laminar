@@ -19,7 +19,6 @@ import {
     FileItem,
     RejectedItems,
     TypeDecl,
-    TypeConstr,
     Pat,
     TypeField,
     Needs,
@@ -210,41 +209,6 @@ grammar.add('TypeDecl', [
         list(
             ' ',
             lit('type'),
-            b('name', 'id'),
-            wrapper('{', list('\n', many('items', 'TypeConstr'))),
-        ),
-        ({ name, items, node }: { name: Id; items: TypeConstr[]; node: Node }): TypeDecl => ({
-            type: 'union',
-            name,
-            items,
-            loc: node.loc,
-        }),
-    ),
-    // TypeDecl:4
-    option(
-        list(
-            ' ',
-            lit('type'),
-            list('', b('name', 'id'), wrapper('(', list(',', many('args', 'id')))),
-            wrapper('{', list('\n', many('items', 'TypeConstr'))),
-        ),
-        ({
-            name,
-            args,
-            items,
-            node,
-        }: {
-            name: Id;
-            args: Id[];
-            items: TypeConstr[];
-            node: Node;
-        }): TypeDecl => ({ type: 'union', name, args, items, loc: node.loc }),
-    ),
-    // TypeDecl:5
-    option(
-        list(
-            ' ',
-            lit('type'),
             lit('linear'),
             b('name', 'id'),
             lit('='),
@@ -258,7 +222,7 @@ grammar.add('TypeDecl', [
             loc: node.loc,
         }),
     ),
-    // TypeDecl:6
+    // TypeDecl:4
     option(
         list(
             ' ',
@@ -287,6 +251,43 @@ grammar.add('TypeDecl', [
             loc: node.loc,
         }),
     ),
+    // TypeDecl:5
+    option(
+        list(' ', lit('type'), b('name', 'id'), lit(':='), rest('backing', 'Type', false)),
+        ({ name, backing, node }: { name: Id; backing: Type; node: Node }): TypeDecl => ({
+            type: 'nominal',
+            name,
+            backing,
+            loc: node.loc,
+        }),
+    ),
+    // TypeDecl:6
+    option(
+        list(
+            ' ',
+            lit('type'),
+            list('', b('name', 'id'), wrapper('(', list(',', many('args', 'id')))),
+            lit(':='),
+            rest('backing', 'Type', false),
+        ),
+        ({
+            name,
+            args,
+            backing,
+            node,
+        }: {
+            name: Id;
+            args: Id[];
+            backing: Type;
+            node: Node;
+        }): TypeDecl => ({
+            type: 'nominal',
+            name,
+            args,
+            backing,
+            loc: node.loc,
+        }),
+    ),
     // TypeDecl:7
     option(
         list(
@@ -294,12 +295,13 @@ grammar.add('TypeDecl', [
             lit('type'),
             lit('linear'),
             b('name', 'id'),
-            wrapper('{', list('\n', many('items', 'TypeConstr'))),
+            lit(':='),
+            rest('backing', 'Type', false),
         ),
-        ({ name, items, node }: { name: Id; items: TypeConstr[]; node: Node }): TypeDecl => ({
-            type: 'union',
+        ({ name, backing, node }: { name: Id; backing: Type; node: Node }): TypeDecl => ({
+            type: 'nominal',
             name,
-            items,
+            backing,
             linear: true,
             loc: node.loc,
         }),
@@ -311,89 +313,6 @@ grammar.add('TypeDecl', [
             lit('type'),
             lit('linear'),
             list('', b('name', 'id'), wrapper('(', list(',', many('args', 'id')))),
-            wrapper('{', list('\n', many('items', 'TypeConstr'))),
-        ),
-        ({
-            name,
-            args,
-            items,
-            node,
-        }: {
-            name: Id;
-            args: Id[];
-            items: TypeConstr[];
-            node: Node;
-        }): TypeDecl => ({
-            type: 'union',
-            name,
-            args,
-            items,
-            linear: true,
-            loc: node.loc,
-        }),
-    ),
-    // TypeDecl:9
-    option(
-        list(' ', lit('type'), b('name', 'id'), lit(':='), rest('backing', 'Type', false)),
-        ({ name, backing, node }: { name: Id; backing: Type; node: Node }): TypeDecl => ({
-            type: 'nominal',
-            name,
-            backing,
-            loc: node.loc,
-        }),
-    ),
-    // TypeDecl:10
-    option(
-        list(
-            ' ',
-            lit('type'),
-            list('', b('name', 'id'), wrapper('(', list(',', many('args', 'id')))),
-            lit(':='),
-            rest('backing', 'Type', false),
-        ),
-        ({
-            name,
-            args,
-            backing,
-            node,
-        }: {
-            name: Id;
-            args: Id[];
-            backing: Type;
-            node: Node;
-        }): TypeDecl => ({
-            type: 'nominal',
-            name,
-            args,
-            backing,
-            loc: node.loc,
-        }),
-    ),
-    // TypeDecl:11
-    option(
-        list(
-            ' ',
-            lit('type'),
-            lit('linear'),
-            b('name', 'id'),
-            lit(':='),
-            rest('backing', 'Type', false),
-        ),
-        ({ name, backing, node }: { name: Id; backing: Type; node: Node }): TypeDecl => ({
-            type: 'nominal',
-            name,
-            backing,
-            linear: true,
-            loc: node.loc,
-        }),
-    ),
-    // TypeDecl:12
-    option(
-        list(
-            ' ',
-            lit('type'),
-            lit('linear'),
-            list('', b('name', 'id'), wrapper('(', list(',', many('args', 'id')))),
             lit(':='),
             rest('backing', 'Type', false),
         ),
@@ -413,23 +332,6 @@ grammar.add('TypeDecl', [
             args,
             backing,
             linear: true,
-            loc: node.loc,
-        }),
-    ),
-]);
-
-grammar.add('TypeConstr', [
-    // TypeConstr:1
-    option(b('name', /^[A-Z]/), ({ name, node }: { name: Id; node: Node }): TypeConstr => ({
-        name,
-        loc: node.loc,
-    })),
-    // TypeConstr:2
-    option(
-        list('', b('name', /^[A-Z]/), wrapper('(', list(',', many('args', 'Type')))),
-        ({ name, args, node }: { name: Id; args: Type[]; node: Node }): TypeConstr => ({
-            name,
-            args,
             loc: node.loc,
         }),
     ),

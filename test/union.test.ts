@@ -32,7 +32,7 @@ const checkAll = (source: string, checker = new Checker()) => {
 };
 const typeOf = (source: string) => checkAll(source);
 const dualTypeOf = (source: string) =>
-    checkAll(source, new Checker(undefined, undefined, undefined, dualMode));
+    checkAll(source, new Checker(undefined, undefined, dualMode));
 const run = (source: string) => executeTypedProgram(checkTypedFile(parseFile(source)).program);
 const failure = (source: string, check: (source: string) => unknown = typeOf) => {
     try {
@@ -77,10 +77,8 @@ describe('unions: construction', () => {
             'unknown-constructor',
         );
     });
-    it('does not declare a name that was used without a declaration', () => {
-        expect(code('fn f() {\n    Foo\n}\ntype T {\n    Foo\n}')).toBe(
-            'constructor-declared-after-use',
-        );
+    it('lets a type declare a tag that was already used without one', () => {
+        expect(() => typeOf('fn f() {\n    Foo\n}\ntype T := [Foo]\nT.Foo')).not.toThrow();
     });
     it('keeps declared constructors nominal', () => {
         expect(typeOf('type T := [A, B]\nT.A')).toBe('T');
@@ -328,16 +326,11 @@ ${arms}
         });
         it('still refuses to join them without one', () => {
             expect(
-                code(
-                    kinds(`${plainArm}\n${onceArm}`).replace(/^f ::.*\n/, ''),
-                    dualTypeOf,
-                ),
+                code(kinds(`${plainArm}\n${onceArm}`).replace(/^f ::.*\n/, ''), dualTypeOf),
             ).toBe('stateful-closure-mismatch');
         });
         it('shows a field of a parameter it states', () => {
-            expect(
-                code('f :: ({a: Int}) => Int\nfn f(x) {\n    x.b\n}'),
-            ).toBe('unknown-field');
+            expect(code('f :: ({a: Int}) => Int\nfn f(x) {\n    x.b\n}')).toBe('unknown-field');
         });
     });
     it('narrows an exported type to the signature', () => {

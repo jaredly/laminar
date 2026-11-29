@@ -14,7 +14,13 @@ import { syntaxDiagnostic } from './frontend/syntax-errors.ts';
 import { Failed, signatureOnly } from './frontend/recovery.ts';
 import { helpFor } from './frontend/help.ts';
 import { grammar } from './frontend/laminar-parser.ts';
-import { isTypeDecl, type Decl, type Linear, type RejectsItem, type TopItem } from './frontend/ast.ts';
+import {
+    isTypeDecl,
+    type Decl,
+    type Linear,
+    type RejectsItem,
+    type TopItem,
+} from './frontend/ast.ts';
 import { Checker } from './frontend/check.ts';
 import { lowerTypedProgram } from './typed-ir/lower-typed.ts';
 import type { Elaboration } from './frontend/elaborated.ts';
@@ -232,10 +238,7 @@ function settleRejection(source: string, block: RejectsItem, checker: Checker): 
     let declaration: Decl | undefined;
     for (const [index, item] of block.items.entries()) {
         try {
-            if (
-                declaration &&
-                (item.type === 'decl' || isTypeDecl(item))
-            )
+            if (declaration && (item.type === 'decl' || isTypeDecl(item)))
                 throw orphaned(declaration);
             if (item.type === 'decl') {
                 declaration = item;
@@ -321,7 +324,7 @@ function analyze(source: string, options: { mode?: Mode }) {
             },
         ]);
     }
-    const checker = new Checker(undefined, undefined, undefined, policy),
+    const checker = new Checker(undefined, undefined, policy),
         elaborations: Elaboration[] = [],
         definitions: Elaboration[] = [];
     const tests: (

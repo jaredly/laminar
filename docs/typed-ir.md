@@ -13,7 +13,7 @@ const { program, definitions } = checkTypedFile(file);
 const result = executeTypedProgram(program);
 ```
 
-`checkTypedFile(file, environment?, constructors?, unitId?)` performs source inference once, lowers the retained elaborations, verifies the entire generic IR program, and returns frozen IR. It does not invoke legacy decomposition. Constructors and native signatures supplied to checking also become explicit generic import schemas in the program.
+`checkTypedFile(file, environment?, unitId?)` performs source inference once, lowers the retained elaborations, verifies the entire generic IR program, and returns frozen IR. It does not invoke legacy decomposition. The constructors of every nominal type and the native signatures supplied to checking also become explicit generic import schemas in the program.
 
 For callers already managing a `Checker`, `checker.lowerTyped(checked)` lowers and verifies an owned checked handle using the import signatures that were visible when it was checked. The result is one `IRUnit`; linking it into an executable program still requires its preceding definitions and imports. `lowerTypedProgram(elaborations, imports?)` builds and verifies a program directly from retained metadata, without rerunning source inference. `lowerTypedUnit` is the low-level lowering primitive; callers using it directly must verify the resulting linked program.
 

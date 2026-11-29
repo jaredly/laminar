@@ -49,8 +49,6 @@ export class Failed {
         if (item.type === 'fn' && item.name) this.values.add(item.name);
         if (item.type === 'decl') this.values.add(item.name.text);
         if (isTypeDecl(item)) this.types.add(item.name.text);
-        if (item.type === 'union')
-            for (const constructor of item.items) this.types.add(constructor.name.text);
     }
 
     /** The same for an item that did not parse, going by how it starts. */
