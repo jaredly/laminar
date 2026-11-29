@@ -219,3 +219,91 @@ test "a" { same(([1, 2], (1, 2)), ([1], (1, 3))) }`);
         );
     });
 });
+
+describe('rejects', () => {
+    const bad = 'fn bad(n) {\n    if n == 0 then throw Zero else 1\n}\n';
+
+    it.each([
+        ['one item', 'rejects "type-mismatch" { { 1 + "a" } }'],
+        [
+            'setup before the last item',
+            `rejects "unrestored-lens-on-throw" {
+    fn update(~x) { x := bad(x) }
+}`,
+        ],
+        [
+            'a signature, which is one item with its function',
+            `rejects "type-mismatch" {
+    f :: (Number) => String
+    fn f(x) { x * 1 }
+}`,
+        ],
+        [
+            'a signature with no function',
+            `rejects "orphan-declaration" {
+    f :: () => Number
+}`,
+        ],
+        ['a message', 'rejects "type-mismatch" "Number with String" { { 1 + "a" } }'],
+        ['a name that is taken', 'rejects "duplicate-definition" {\n    fn bad() { 1 }\n}'],
+    ])('passes with %s', (_, block) => {
+        const [report] = runTests(bad + block);
+        expect(report!.failure).toBeUndefined();
+    });
+
+    it.each([
+        ['nothing is refused', 'rejects "type-mismatch" {\n    fn f() { 1 }\n}', 'accepted'],
+        [
+            'an earlier item is refused, even with the expected code',
+            'rejects "unbound-name" {\n    { nope }\n    { 1 }\n}',
+            'early-rejection',
+        ],
+        ['the code differs', 'rejects "type-mismatch" {\n    fn f() { nope }\n}', 'wrong-code'],
+        ['the message differs', 'rejects "type-mismatch" "Bool" { { 1 + "a" } }', 'wrong-message'],
+    ])('fails when %s', (_, block, code) => {
+        const [report] = runTests(block);
+        expect(report!.failure!.code).toBe(code);
+    });
+
+    it('says where the refused item was, and what the checker said', () => {
+        const reports = runTests('rejects "type-mismatch" {\n    fn f() { nope }\n}');
+        expect(formatReports(reports, 'f.lm')).toBe(
+            'FAIL rejects type-mismatch (line 1)\n' +
+                '  f.lm:2:5: wrong-code: Expected type-mismatch, but the checker said\n' +
+                '  unbound-name: Unbound name nope\n' +
+                '0 passed, 1 failed\n',
+        );
+    });
+
+    it('keeps what its items declare to itself', () => {
+        const source = `rejects "unbound-name" {
+    type Shape { Square(Number) }
+    fn hidden() { 1 }
+    { nope }
+}
+type Shape { Square(String) }
+fn hidden() { "mine" }
+test "a" { assertEqual(hidden(), "mine") }`;
+        expect(outcomes(source)).toEqual(['rejects unbound-name (line 1): ok', 'a: ok']);
+    });
+
+    it('sees only the definitions above it', () => {
+        const source = 'rejects "unbound-name" { { later() } }\nfn later() { 1 }';
+        expect(outcomes(source)).toEqual(['rejects unbound-name (line 1): ok']);
+    });
+
+    it('has the mode of its file', () => {
+        const block =
+            'rejects "linear-unconsumed" {\n    type linear C { C(Number) }\n    fn f() {\n        let mut c = C(1)\n        ()\n    }\n}';
+        expect(runTests(block, { mode: 'dual' })[0]!.failure).toBeUndefined();
+    });
+
+    it('is not checked when the program is compiled', () => {
+        const source = 'rejects "type-mismatch" {\n    fn f() { 1 }\n}\n{ 2 }';
+        expect(checkSource(source).units).toHaveLength(1);
+    });
+
+    it('needs the file to parse', () => {
+        expect(() => runTests('rejects "syntax" { 1 + }')).toThrow();
+    });
+});

@@ -456,6 +456,8 @@ function checkItems(
             checker.addType(item);
             continue;
         }
+        // Only a test run says whether what a `rejects` block holds is refused.
+        if (item.type === 'rejects') continue;
         if (item.type === 'test') {
             if (declaration)
                 throw new TypeDiagnostic(
