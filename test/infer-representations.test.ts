@@ -47,7 +47,7 @@ it('gives strings primitive storage and diagnoses callable roots', () => {
     expect(() => analyze('fn id(x) x\nid')).toThrow('Callable entry roots');
     const p = typedProgram('fn id(x) x\nid(1)');
     const s = specializeProgram(p, target, [
-        { unit: p.units[0]!.id, arguments: [{ tag: 'con', name: 'Number', args: [] }] },
+        { unit: p.units[0]!.id, arguments: [{ tag: 'con', name: 'Float', args: [] }] },
     ]);
     expect(() => inferRepresentations(s)).toThrow('Callable entry roots');
 });

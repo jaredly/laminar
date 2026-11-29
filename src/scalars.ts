@@ -3,7 +3,7 @@
  * layouts, asks here, so a new one is a new row plus its operations.
  */
 export const scalarTypes = {
-    Number: { storage: 'f64' },
+    Float: { storage: 'f64' },
     Bool: { storage: 'bool' },
     String: { storage: 'string' },
 } as const;
@@ -25,4 +25,4 @@ export const scalarStorage = (name: string): ScalarStorage | undefined =>
     isScalarType(name) ? scalarTypes[name].storage : undefined;
 
 /** A channel is a handle, whatever it carries, and this is how a handle is stored. */
-export const handleStorage = scalarTypes.Number.storage;
+export const handleStorage = scalarTypes.Float.storage;

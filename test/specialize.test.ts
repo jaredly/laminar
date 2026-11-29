@@ -71,9 +71,9 @@ it('requires explicit concrete roots and validates budgets', () => {
         ]),
     ).toThrow('Reachable semantic');
     expect(() =>
-        specializeProgram(p, target, [{ unit, arguments: [irCon('Number')] }], { maxInstances: 0 }),
+        specializeProgram(p, target, [{ unit, arguments: [irCon('Float')] }], { maxInstances: 0 }),
     ).toThrow('positive integer');
-    const root = specializeProgram(p, target, [{ unit, arguments: [irCon('Number')] }]);
+    const root = specializeProgram(p, target, [{ unit, arguments: [irCon('Float')] }]);
     expect(root.program.units[0]!.signature.quantified).toEqual([]);
 });
 it('fails with the definition chain instead of returning a partial graph', () => {
@@ -85,7 +85,7 @@ it('fails with the definition chain instead of returning a partial graph', () =>
     ).toThrow(/budget 1 exceeded: .* -> .*id/);
 });
 it('diagnoses changing-specialization recursion in verified generic IR', () => {
-    const p = structuredClone(parse('loop :: (a) => Number\nfn loop(x) loop(x)\nloop(1)'));
+    const p = structuredClone(parse('loop :: (a) => Float\nfn loop(x) loop(x)\nloop(1)'));
     const body = p.units[0]!.functions[0]!.body;
     const global = body.instructions.find((i) => i.op === 'global')!;
     const call = body.instructions.find((i) => i.op === 'call')!;

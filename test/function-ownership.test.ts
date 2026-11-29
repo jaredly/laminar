@@ -32,7 +32,7 @@ const code = (source: string, mode: Mode = 'dual') => {
     return 'accepted';
 };
 
-const ticket = 'type linear Ticket { Ticket(Number) }\nfn close(mut h) { match h { Ticket(_) -> () } }\n';
+const ticket = 'type linear Ticket { Ticket(Float) }\nfn close(mut h) { match h { Ticket(_) -> () } }\n';
 const shared = 'fn same(s) { s }\n';
 const owned = 'fn make(s) { "x ${s}" }\n';
 /** `value` must be owned here. */
@@ -61,15 +61,15 @@ const schemes = (source: string, mode: Mode) => {
 
 describe('printed types', () => {
     it.each<[Mode, string, string]>([
-        ['dual', 'fn f(n) { n + 1 }', '(Number) => mut Number'],
+        ['dual', 'fn f(n) { n + 1 }', '(Float) => mut Float'],
         ['dual', 'fn f(mut s) { s }', '(mut a) => mut a'],
         ['dual', 'fn f(g) { g("a") }', '((mut String) ={a}> mut b) ={a}> mut b'],
         ['dual', 'fn f() { [:"a":] }', '() => mut Vector(String)'],
-        ['dual', 'fn f(~x) {x := x + 1}', '(~Number) => mut ()'],
+        ['dual', 'fn f(~x) {x := x + 1}', '(~Float) => mut ()'],
         ['dual', 'fn f(mut ~x) ~x', '(mut a/b) => mut a/b'],
         ['dual', 'fn f(~x) ~x', '(a/b) => a/b'],
         ['dual', 'fn f(~(x, y)) ~x', '((a, b)/(c, b)) => a/c'],
-        ['pure', 'fn f(~x) {x := x + 1}', '(~Number) => ()'],
+        ['pure', 'fn f(~x) {x := x + 1}', '(~Float) => ()'],
         ['pure', 'fn f(g, x) { g(x) }', '((a) ={b}> c, a) ={b}> c'],
     ])('%s: %s', (mode, definition, expected) => {
         const printed = schemes(definition, mode)[0]!;
@@ -88,17 +88,17 @@ describe('written results', () => {
         [`${owned}f :: (String) => String\nfn f(s) { make(s) }\n${keeps('f("a")')}`, 'shared-into-mut'],
         [`${shared}f :: (String) => String\nfn f(s) { same(s) }\nf("a")`, 'accepted'],
         // Recursion is held to what the body really returns.
-        ['f :: (Number) => Number\nfn f(n) { if n == 0 then 0 else f(n - 1) }\nf(3)', 'accepted'],
+        ['f :: (Float) => Float\nfn f(n) { if n == 0 then 0 else f(n - 1) }\nf(3)', 'accepted'],
         // A shared result cannot be linear.
-        [`${ticket}f :: (Number) => Ticket\nfn f(n) { Ticket(n) }\n0`, 'linear-plain'],
+        [`${ticket}f :: (Float) => Ticket\nfn f(n) { Ticket(n) }\n0`, 'linear-plain'],
         [`${ticket}f :: () => mut Ticket\nfn f() { Ticket(1) }\nfn main() { close(f()) }`, 'accepted'],
-        [`${ticket}f :: (Number) => (Number, Ticket)\nfn f(n) { (n, Ticket(n)) }\n0`, 'linear-plain'],
+        [`${ticket}f :: (Float) => (Float, Ticket)\nfn f(n) { (n, Ticket(n)) }\n0`, 'linear-plain'],
         // The requirement stays on a generic result.
         [`${ticket}f :: (mut a) => a\nfn f(mut x) { x }\nfn main() { f(Ticket(1))\n  () }`, 'dup-linear'],
         [`f :: (mut a) => a\nfn f(mut x) { x }\nfn main() { f(1)\n  () }`, 'accepted'],
         // Nor can it be a closure with state.
         [
-            'f :: () => () => Vector(Number)\nfn f() {\n let mut v = [:0:]\n fn () {\n  let mut w = v\n  w[0] := 1\n  w\n }\n}\n0',
+            'f :: () => () => Vector(Float)\nfn f() {\n let mut v = [:0:]\n fn () {\n  let mut w = v\n  w[0] := 1\n  w\n }\n}\n0',
             // The written result type is a reusable function.
             'stateful-closure-mismatch',
         ],
@@ -120,7 +120,7 @@ describe('written results', () => {
         ['type Op { Op(() => Ticket) }\n0', 'linear-plain'],
         ['type R = () => Ticket\n0', 'linear-plain'],
         ['type Op { Op(() => mut Ticket) }\n0', 'accepted'],
-        ['type Tree { Leaf(Number)\n Node(() => Tree) }\n0', 'accepted'],
+        ['type Tree { Leaf(Float)\n Node(() => Tree) }\n0', 'accepted'],
         ['type Op(a) { Op(() => a) }\n0', 'accepted'],
     ])('checks a result written in a type declaration: %s', (source, expected) => {
         expect(code(`${ticket}${source}`)).toBe(expected);
@@ -133,14 +133,14 @@ describe('written results', () => {
     });
 
     it('is dual-only in pure mode', () => {
-        expect(code('f :: (Number) => mut Number\nfn f(n) { n }\n0', 'pure')).toBe('dual-only');
-        expect(code('f :: (Number) => Number\nfn f(n) { n }\n0', 'pure')).toBe('accepted');
+        expect(code('f :: (Float) => mut Float\nfn f(n) { n }\n0', 'pure')).toBe('dual-only');
+        expect(code('f :: (Float) => Float\nfn f(n) { n }\n0', 'pure')).toBe('accepted');
     });
 });
 
 describe('using a function as another type of function', () => {
     const fns = `type linear Ticket {
-    Ticket(Number)
+    Ticket(Float)
 }
 fn show(s) { "x \${s}" }
 fn take(mut s) { "x \${s}" }
@@ -200,23 +200,23 @@ fn reads(f) { f("r") }
             'ownership of a linear value to a function that only reads',
             use(
                 'g(ignore)',
-                'g :: ((mut Ticket) => Number) => Number\nfn g(f) { f(Ticket(1)) }\n',
+                'g :: ((mut Ticket) => Float) => Float\nfn g(f) { f(Ticket(1)) }\n',
             ),
             'dup-linear',
         ],
         [
             'a linear result frozen',
-            use('h(mint)', 'h :: ((Number) => Ticket) => ()\nfn h(f) { () }\n'),
+            use('h(mint)', 'h :: ((Float) => Ticket) => ()\nfn h(f) { () }\n'),
             'linear-plain',
         ],
         [
             'a linear result frozen where it is generic',
-            use('let _ = h(mint)\n 0', 'h :: ((Number) => a) => a\nfn h(f) { f(1) }\n'),
+            use('let _ = h(mint)\n 0', 'h :: ((Float) => a) => a\nfn h(f) { f(1) }\n'),
             'dup-linear',
         ],
         [
             'a closure with state is still not a reusable function',
-            use('h(writer())', 'h :: (() => Vector(Number)) => ()\nfn h(f) { () }\n'),
+            use('h(writer())', 'h :: (() => Vector(Float)) => ()\nfn h(f) { () }\n'),
             'shared-closure',
         ],
         // A join counted as owned must not hold a part that turns out to be shared.
@@ -224,7 +224,7 @@ fn reads(f) { f("r") }
             'a join decided before what it joins',
             use(
                 'let kept = [:1:]\n let mut z = through(echo, kept, true)\n z[0] := 9\n kept',
-                'sink :: ((Vector(Number)) => Vector(Number)) => Number\nfn sink(f) { 0 }\nfn echo(s) { s }\nfn through(h, keep, c) {\n if c then (if c then h(keep) else [:0:]) else (if sink(h) == 0 then [:0:] else [:0:])\n }\n',
+                'sink :: ((Vector(Float)) => Vector(Float)) => Float\nfn sink(f) { 0 }\nfn echo(s) { s }\nfn through(h, keep, c) {\n if c then (if c then h(keep) else [:0:]) else (if sink(h) == 0 then [:0:] else [:0:])\n }\n',
             ),
             'shared-into-mut',
         ],
@@ -235,14 +235,14 @@ fn reads(f) { f("r") }
 
 describe('written kinds', () => {
     const fns = `type linear Ticket {
-    Ticket(Number)
+    Ticket(Float)
 }
 fn spend(mut t) { match t { mut Ticket(n) -> n } }
 fn two() { 2 }
 `;
     const withTicket = (body: string) => `fn main() {\n let mut t = Ticket(1)\n ${body}\n }\nmain()`;
-    const once = 'o :: (once () => mut Number) => mut Number\nfn o(mut f) { f() }\n';
-    const must = 'l :: (linear () => mut Number) => mut Number\nfn l(mut f) { f() }\n';
+    const once = 'o :: (once () => mut Float) => mut Float\nfn o(mut f) { f() }\n';
+    const must = 'l :: (linear () => mut Float) => mut Float\nfn l(mut f) { f() }\n';
 
     it.each([
         ['a once parameter takes a reusable function', `${once}fn main() { o(two) }`, 'accepted'],
@@ -251,26 +251,26 @@ fn two() { 2 }
         ['a once parameter that always calls', `${once}${withTicket('o(fn () { spend(t) })')}`, 'accepted'],
         [
             'a once parameter that may drop',
-            `d :: (once () => mut Number) => mut Number\nfn d(mut f) { 0 }\n${withTicket('d(fn () { spend(t) })')}`,
+            `d :: (once () => mut Float) => mut Float\nfn d(mut f) { 0 }\n${withTicket('d(fn () { spend(t) })')}`,
             'linear-unconsumed',
         ],
-        ['dropping a once function', 'd :: (once () => Number) => mut Number\nfn d(mut f) { 0 }\n0', 'accepted'],
-        ['dropping a linear one', 'd :: (linear () => Number) => mut Number\nfn d(mut f) { 0 }\n0', 'linear-unconsumed'],
-        ['calling a once function twice', 'd :: (once () => mut Number) => mut Number\nfn d(mut f) { f() + f() }\n0', 'use-after-move'],
-        ['a linear union field', 'type linear J {\n J(linear () => mut Number)\n }\nfn main() {\n match J(two) {\n  mut J(f) -> f()\n }\n }', 'accepted'],
-        ['a linear field in a union that is not', 'type J {\n J(linear () => Number)\n }\n0', 'linear-field'],
-        ['a once field', 'type J {\n J(once () => mut Number)\n }\nfn main() {\n match J(two) {\n  mut J(f) -> f()\n }\n }', 'accepted'],
-        ['an alias', 'type R = linear () => Number\nk :: (R) => R\nfn k(mut f) { f }\n0', 'accepted'],
-        ['a vector', 'k :: (mut Vector(once () => Number)) => mut Vector(once () => Number)\nfn k(mut v) { v }\n0', 'accepted'],
-        ['pure mode', 'o :: (once () => Number) => Number\nfn o(f) { f() }\n0', 'dual-only'],
+        ['dropping a once function', 'd :: (once () => Float) => mut Float\nfn d(mut f) { 0 }\n0', 'accepted'],
+        ['dropping a linear one', 'd :: (linear () => Float) => mut Float\nfn d(mut f) { 0 }\n0', 'linear-unconsumed'],
+        ['calling a once function twice', 'd :: (once () => mut Float) => mut Float\nfn d(mut f) { f() + f() }\n0', 'use-after-move'],
+        ['a linear union field', 'type linear J {\n J(linear () => mut Float)\n }\nfn main() {\n match J(two) {\n  mut J(f) -> f()\n }\n }', 'accepted'],
+        ['a linear field in a union that is not', 'type J {\n J(linear () => Float)\n }\n0', 'linear-field'],
+        ['a once field', 'type J {\n J(once () => mut Float)\n }\nfn main() {\n match J(two) {\n  mut J(f) -> f()\n }\n }', 'accepted'],
+        ['an alias', 'type R = linear () => Float\nk :: (R) => R\nfn k(mut f) { f }\n0', 'accepted'],
+        ['a vector', 'k :: (mut Vector(once () => Float)) => mut Vector(once () => Float)\nfn k(mut v) { v }\n0', 'accepted'],
+        ['pure mode', 'o :: (once () => Float) => Float\nfn o(f) { f() }\n0', 'dual-only'],
     ])('%s', (name, source, expected) => {
         expect(code(name === 'pure mode' ? source : `${fns}${source}`, name === 'pure mode' ? 'pure' : 'dual')).toBe(expected);
     });
 
     it.each([
-        ['(once () => Number) => mut Number', 'fn k(mut f) { f() + 1 }'],
-        ['(linear () => Number) => linear () => Number', 'fn k(mut f) { f }'],
-        ['(mut Vector(once () => Number)) => mut Vector(once () => Number)', 'fn k(mut v) { v }'],
+        ['(once () => Float) => mut Float', 'fn k(mut f) { f() + 1 }'],
+        ['(linear () => Float) => linear () => Float', 'fn k(mut f) { f }'],
+        ['(mut Vector(once () => Float)) => mut Vector(once () => Float)', 'fn k(mut v) { v }'],
     ])('prints %s as written', (written, definition) => {
         const printed = schemes(`k :: ${written}\n${definition}`, 'dual')[0]!;
         expect(schemes(`k :: ${printed}\n${definition}`, 'dual')[0]).toBe(printed);
@@ -293,13 +293,13 @@ describe('the kind of function a channel carries', () => {
     });
 
     const fns = `type linear Ticket {
-    Ticket(Number)
+    Ticket(Float)
 }
 fn spend(mut t) { match t { mut Ticket(n) -> n } }
 fn two() { 2 }
 `;
     const receives = (kind: string) =>
-        `w :: (Chan(${kind}() => mut Number)) => mut Number\nfn w(c) { let mut f = chanRecv(c)\n f() }\n`;
+        `w :: (Chan(${kind}() => mut Float)) => mut Float\nfn w(c) { let mut f = chanRecv(c)\n f() }\n`;
     const sends = (job: string) =>
         `fn main() {\n let c = chanNew()\n let mut t = Ticket(1)\n spawn(fn () { chanSend(c, ${job}) })\n let n = spend(t)\n w(c)\n }`;
 
@@ -307,10 +307,10 @@ fn two() { 2 }
         ['a reusable channel refuses a must-call closure', `${receives('')}fn main() {\n let c = chanNew()\n let mut t = Ticket(1)\n spawn(fn () { chanSend(c, fn () { spend(t) }) })\n w(c)\n }`, 'linear-closure-mismatch'],
         ['a linear channel takes a reusable function', `${receives('linear ')}${sends('two')}`, 'accepted'],
         ['a once channel takes a reusable function', `${receives('once ')}${sends('two')}`, 'accepted'],
-        ['a reusable channel is not a linear one', `${receives('linear ')}u :: (Chan(() => mut Number)) => mut Number\nfn u(c) { w(c) }\n0`, 'linear-closure-mismatch'],
-        ['nor a linear one a reusable one', `${receives('')}u :: (Chan(linear () => mut Number)) => mut Number\nfn u(c) { w(c) }\n0`, 'linear-closure-mismatch'],
+        ['a reusable channel is not a linear one', `${receives('linear ')}u :: (Chan(() => mut Float)) => mut Float\nfn u(c) { w(c) }\n0`, 'linear-closure-mismatch'],
+        ['nor a linear one a reusable one', `${receives('')}u :: (Chan(linear () => mut Float)) => mut Float\nfn u(c) { w(c) }\n0`, 'linear-closure-mismatch'],
         // A send in the same definition forces nothing, so this receiver takes must-call jobs.
-        ['an inferred receiver needs an annotation for a reusable channel', `fn w(c) { let mut f = chanRecv(c)\n f() }\nu :: (Chan(() => mut Number)) => mut Number\nfn u(c) { w(c) }\n0`, 'linear-closure-mismatch'],
+        ['an inferred receiver needs an annotation for a reusable channel', `fn w(c) { let mut f = chanRecv(c)\n f() }\nu :: (Chan(() => mut Float)) => mut Float\nfn u(c) { w(c) }\n0`, 'linear-closure-mismatch'],
     ])('%s', (_, source, expected) => {
         expect(code(`${fns}${source}`)).toBe(expected);
     });

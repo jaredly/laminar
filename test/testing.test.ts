@@ -118,7 +118,7 @@ test "b" {
 
     it('may be called while a lens is empty and a linear value is live', () => {
         const source = `// laminar: dual
-type linear Conn { Conn(Number) }
+type linear Conn { Conn(Float) }
 fn close(mut c) { match c { Conn(_) -> () } }
 fn replace(~x, f) {
     panic("first")
@@ -234,17 +234,17 @@ describe('rejects', () => {
         [
             'a signature, which is one item with its function',
             `rejects "type-mismatch" {
-    f :: (Number) => String
+    f :: (Float) => String
     fn f(x) { x * 1 }
 }`,
         ],
         [
             'a signature with no function',
             `rejects "orphan-declaration" {
-    f :: () => Number
+    f :: () => Float
 }`,
         ],
-        ['a message', 'rejects "type-mismatch" "Number with String" { { 1 + "a" } }'],
+        ['a message', 'rejects "type-mismatch" "Float with String" { { 1 + "a" } }'],
         ['a name that is taken', 'rejects "duplicate-definition" {\n    fn bad() { 1 }\n}'],
     ])('passes with %s', (_, block) => {
         const [report] = runTests(bad + block);
@@ -277,7 +277,7 @@ describe('rejects', () => {
 
     it('keeps what its items declare to itself', () => {
         const source = `rejects "unbound-name" {
-    type Shape { Square(Number) }
+    type Shape { Square(Float) }
     fn hidden() { 1 }
     { nope }
 }
@@ -294,7 +294,7 @@ test "a" { assertEqual(hidden(), "mine") }`;
 
     it('has the mode of its file', () => {
         const block =
-            'rejects "linear-unconsumed" {\n    type linear C { C(Number) }\n    fn f() {\n        let mut c = C(1)\n        ()\n    }\n}';
+            'rejects "linear-unconsumed" {\n    type linear C { C(Float) }\n    fn f() {\n        let mut c = C(1)\n        ()\n    }\n}';
         expect(runTests(block, { mode: 'dual' })[0]!.failure).toBeUndefined();
     });
 

@@ -10,7 +10,7 @@ import {
     type Ty,
 } from '../src/types.ts';
 
-const int = con('Number'),
+const int = con('Float'),
     bool = con('Bool');
 const field = (name: string, type: Ty) => ({ name, type });
 const setup = () => {
@@ -50,7 +50,7 @@ describe('row unification', () => {
             t = row();
         const left = open(r, ['a', int]);
         s.unify(left, open(t, ['b', bool]), 0);
-        expect(show(left)).toBe('{a: Number, b: Bool, ...a}');
+        expect(show(left)).toBe('{a: Float, b: Bool, ...a}');
         const tail = (s.prune(left) as Ty & { tag: 'record' }).rest as Ty & { tag: 'meta' };
         expect([...s.rowLacks(tail.id)!].sort()).toEqual(['a', 'b']);
     });
@@ -82,7 +82,7 @@ describe('row unification', () => {
         const r = row();
         const left = open(r, ['a', int]);
         s.unify(left, record([field('a', int), field('b', bool)]), 0);
-        expect(show(left)).toBe('{a: Number, b: Bool}');
+        expect(show(left)).toBe('{a: Float, b: Bool}');
         expect(code(() => s.unify(open(row(), ['z', int]), record([]), 0))).toBe('type-mismatch');
     });
     it('normalizes again when a payload settles a remainder', () => {
@@ -91,7 +91,7 @@ describe('row unification', () => {
         const left = open(r, ['a', record([], undefined)]);
         const right = record([field('a', record([])), field('b', int)]);
         s.unify(left, right, 0);
-        expect(show(left)).toBe('{a: {}, b: Number}');
+        expect(show(left)).toBe('{a: {}, b: Float}');
         const q = row(),
             payload = row();
         s.markRow(payload);

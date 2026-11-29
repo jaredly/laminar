@@ -65,7 +65,7 @@ it('freezes a mut binding into a plain one by moving it', () => {
 });
 
 it('keeps a linear value out of plain bindings, however it got there', () => {
-    const fd = 'type linear Fd {\n    Fd(Number)\n}\n';
+    const fd = 'type linear Fd {\n    Fd(Float)\n}\n';
     expect(code(`${fd}{let mut f = Fd(1)\n let p = f\n 0}`)).toBe('linear-plain');
     expect(code(`${fd}{let mut f = Fd(1)\n match f {\n Fd(n) -> n\n }}`)).toBe('ok');
     expect(code(`${fd}{let mut f = Fd(1)\n let mut g = dup(~f)\n g}`)).toBe('dup-linear');
@@ -82,7 +82,7 @@ it('rejects mut in pure mode', () => {
 });
 
 it('rejects a linear value in a plain binding', () => {
-    const fd = 'type linear Fd {\n    Fd(Number)\n}\n';
+    const fd = 'type linear Fd {\n    Fd(Float)\n}\n';
     expect(code(`${fd}{let f = Fd(1)\n f}`)).toBe('linear-plain');
     expect(code(`${fd}{let mut f = Fd(1)\n f}`)).toBe('ok');
 });
@@ -102,7 +102,7 @@ it('runs a borrowed match over a mut owner', () => {
 });
 
 it('keeps a linear value out of generic functions that copy their arguments', () => {
-    const own = 'type linear Fd {\n    Fd(Number)\n}\ntype Own(a) {\n    Own(a)\n}\n';
+    const own = 'type linear Fd {\n    Fd(Float)\n}\ntype Own(a) {\n    Own(a)\n}\n';
     // `wrap` takes x plain, so it copies x.
     expect(code(`${own}fn wrap(x) {Own(x)}\n{let mut f = Fd(1)\n wrap(f)}`)).toBe('dup-linear');
     expect(code(`${own}fn wrap(x) {Own(x)}\n{let n = 1\n wrap(n)}`)).toBe('ok');

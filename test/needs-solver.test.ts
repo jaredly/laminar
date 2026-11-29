@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'bun:test';
 import { Solver, TypeDiagnostic, con, fn, needs, plain, printType, type Ty } from '../src/types.ts';
 
-const int = con('Number'),
+const int = con('Float'),
     bool = con('Bool');
 const need = (name: string, type: Ty = int) => ({ name, type });
 const code = (run: () => unknown) => {
@@ -23,7 +23,7 @@ describe('dependency rows', () => {
         const left = needs([need('console')], e),
             right = needs([need('state', bool)], f);
         s.unify(left, right, 0);
-        expect(show(s, left)).toBe('{console: Number, state: Bool, ...a}');
+        expect(show(s, left)).toBe('{console: Float, state: Bool, ...a}');
         expect(show(s, right)).toBe(show(s, left));
     });
     it('keeps repeats, matched in order', () => {
@@ -75,7 +75,7 @@ describe('dependency rows', () => {
             row = s.fresh();
         const entry = s.requireEntry(row, 'log', 0);
         s.unify(entry, fn([plain(int)], plain(int), undefined, s.fresh()), 0);
-        expect(printType(s.resolve(entry))).toBe('(Number) => Number');
+        expect(printType(s.resolve(entry))).toBe('(Float) => Float');
         const other = s.requireEntry(row, 'now', 0);
         expect(
             code(() => s.unify(other, fn([], plain(int), undefined, needs([need('clock')])), 0)),

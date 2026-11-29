@@ -7,9 +7,9 @@ const dual = (source: string) => `// laminar: dual\n${source}`;
 export const throwsSamples: { name: string; source: string }[] = [
     {
         name: 'the example at the top of the plan',
-        source: dual(`type HttpError = [NotFound(Number), Unauthorized(String)]
+        source: dual(`type HttpError = [NotFound(Float), Unauthorized(String)]
 
-someFn :: (Number) ={HttpError}> Number
+someFn :: (Float) ={HttpError}> Float
 fn someFn(input) {
     if input < 12 then throw NotFound(23) else ()
     15
@@ -139,7 +139,7 @@ fn run(n) {
     {
         name: 'a throw through a borrowed match rebuilds the owner',
         source: dual(`type Pair {
-    Pair(Number, String)
+    Pair(Float, String)
 }
 fn poke(~pair, n) {
     match ~pair {
@@ -185,7 +185,7 @@ fn run(n) {
     {
         name: 'both paths finish a linear value',
         source: dual(`type linear Conn {
-    Conn(Number)
+    Conn(Float)
 }
 fn finish(mut c) {
     match c {
@@ -406,7 +406,7 @@ fn apply(f, n) {
         Odd -> 0 - 2
     }
 }
-choose :: (Bool) => (Number) ={[Big, Odd]}> mut Number
+choose :: (Bool) => (Float) ={[Big, Odd]}> mut Float
 fn choose(which) {
     if which then double else small
 }
@@ -606,8 +606,8 @@ fn run(n) {
     },
     {
         name: 'a dependency that lists what it throws',
-        source: dual(`type Svc = {get: (Number) ={[Big]}> Number}
-use :: (Number) ={Svc, [Big]}> Number
+        source: dual(`type Svc = {get: (Float) ={[Big]}> Float}
+use :: (Float) ={Svc, [Big]}> Float
 fn use(n) { #get(n) }
 fn bounded(n) { if n > 5 then throw Big else n * 1 }
 fn run(n) {
@@ -622,7 +622,7 @@ fn run(n) {
     {
         name: 'a union that holds a throwing function',
         source: dual(`type Job {
-    Job(() ={[Big(String)]}> Number)
+    Job(() ={[Big(String)]}> Float)
 }
 fn make(n) {
     Job(fn () { if n > 5 then throw Big("too big: \${n}") else n * 1 })
@@ -641,11 +641,11 @@ fn start(job) {
     },
     {
         name: 'recursion under a signature with a plain result',
-        source: dual(`count :: (Number) ={[Bottom(Number)]}> Number
+        source: dual(`count :: (Float) ={[Bottom(Float)]}> Float
 fn count(n) {
     if n > 50 then throw Bottom(n) else count(n + 1) + 1
 }
-down :: (Number) => Number
+down :: (Float) => Float
 fn down(n) { if n > 0 then down(n - 1) else n * 1 }
 fn caught() {
     try { count(0) } catch {
@@ -658,8 +658,8 @@ fn caught() {
     {
         name: 'a union that takes what its function throws as a parameter',
         source: dual(`type Job(x) {
-    Job(() ={[...x]}> Number)
-    Done(Number)
+    Job(() ={[...x]}> Float)
+    Done(Float)
 }
 type Named(y) {
     Named(Job(y), String)
@@ -703,11 +703,11 @@ fn nested() {
     {
         name: 'a throw from an `if` without `else`',
         source: dual(`type HttpError = [
-    NotFound(Number),
+    NotFound(Float),
     Unauthorized(String)
 ]
 
-someFn :: (Number) ={HttpError}> Number
+someFn :: (Float) ={HttpError}> Float
 fn someFn(input) {
     if input < 12 {
         throw NotFound(23)

@@ -14,7 +14,7 @@ const native = targetConfig({
     runtime: 'native',
     features: [],
 });
-const num = irCon('Number'),
+const num = irCon('Float'),
     bool = irCon('Bool');
 const tuple = (...items: SemanticType[]): SemanticType & { tag: 'tuple' } => ({
     tag: 'tuple',

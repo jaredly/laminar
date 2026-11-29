@@ -43,7 +43,7 @@ function elaborate(source: string, unit = 'test'): { checker: Checker; results: 
 }
 const named = (e: Elaboration, name: string) =>
     e.bindings.filter((b) => b.name === name && b.kind !== 'global');
-const number: SemanticType = { tag: 'con', name: 'Number', args: [] };
+const number: SemanticType = { tag: 'con', name: 'Float', args: [] };
 const unit: SemanticType = { tag: 'tuple', items: [] };
 
 it('indexes a frozen checked source and preserves its IDs across serialization', () => {
@@ -102,7 +102,7 @@ it('records identity type arguments for monomorphic self-recursion inside a gene
 });
 
 it('aligns annotated contracts with body types without leaking skolem variables', () => {
-    for (const signature of ['(a) => a', '(Number) => Number']) {
+    for (const signature of ['(a) => a', '(Float) => Float']) {
         const e = elaborate(`id :: ${signature}\nfn id(x) x`).results[0];
         expect(e.signature.bodyType).toEqual(e.signature.type);
         expect(e.signature.bodyVariables).toHaveLength(1);
@@ -110,7 +110,7 @@ it('aligns annotated contracts with body types without leaking skolem variables'
         expect(JSON.stringify(e)).not.toContain('"rigid":true');
         const parameter = named(e, 'x')[0];
         expect(parameter.initialType).toEqual(
-            signature.includes('Number')
+            signature.includes('Float')
                 ? number
                 : { tag: 'variable', id: `${e.id}/q0`, rigid: false },
         );

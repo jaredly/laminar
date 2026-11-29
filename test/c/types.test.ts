@@ -15,9 +15,9 @@ it('omits unused layout definitions, forwards and direct-call ABI typedefs', () 
 
 it('retains recursive union payloads and types used only by callable signatures', () => {
     const list = compile('[1, 2, 3]');
-    expect(list).toContain('typedef struct List_Number List_Number;');
-    expect(list).toContain('struct Tuple_Number_List_Number { double item0; List_Number item1; };');
-    expect(list).toContain('Unit v0; Tuple_Number_List_Number *v1;');
+    expect(list).toContain('typedef struct List_Float List_Float;');
+    expect(list).toContain('struct Tuple_Float_List_Float { double item0; List_Float item1; };');
+    expect(list).toContain('Unit v0; Tuple_Float_List_Float *v1;');
     const callable = compile('fn maker(n) {fn (x) {n + x}}\nmaker(2)(3)');
     expect(callable).toMatch(/typedef double \(\*Func_double_to_double_\w+\)\(void \*, double\);/);
     expect(callable).not.toContain('struct Environment_Empty');

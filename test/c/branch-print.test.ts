@@ -19,14 +19,14 @@ it('prints complete selected-branch C', () => {
 #include <math.h>
 #include <stdint.h>
 #include <stdbool.h>
-typedef struct Tuple_Bool_Number Tuple_Bool_Number;
 typedef struct Unit Unit;
-struct Tuple_Bool_Number { bool item0; double item1; };
+typedef struct Tuple_Bool_Float Tuple_Bool_Float;
 struct Unit { unsigned char inhabitant; };
+struct Tuple_Bool_Float { bool item0; double item1; };
 static size_t live_contexts = 0;
-Tuple_Bool_Number entry(void *environment);
+Tuple_Bool_Float entry(void *environment);
 void print_number(double x);
-Tuple_Bool_Number entry(void *environment) {
+Tuple_Bool_Float entry(void *environment) {
     (void)environment;
     double v0 = 1;
     int v6 = 0;
@@ -47,7 +47,7 @@ Tuple_Bool_Number entry(void *environment) {
     else {
         abort();
     }
-    return (Tuple_Bool_Number){true, 3};
+    return (Tuple_Bool_Float){true, 3};
 }
 void print_number(double x) {
     if (isnan(x)) {
@@ -64,7 +64,7 @@ void print_number(double x) {
     }
 }
 int main(void) {
-    Tuple_Bool_Number result0 = entry(NULL);
+    Tuple_Bool_Float result0 = entry(NULL);
     (void)result0;
     putchar('[');
     fputs(result0.item0 ? "true" : "false", stdout);
@@ -86,49 +86,49 @@ target "wasm32-unknown-emscripten" 32bit little c11 emscripten-node
 toolchain emscripten "test" features ()
 entries (entry0)
 forward {
-    layouts (L2, L3, L0, L4, L1, L5)
+    layouts (L0, L1, L2, L3, L4, L5)
     abis (abi0, abi1, abi2)
     code (entry0)
 }
 layouts {
-    L0 = bool
-    L1 = f64
-    L2 = record {
-        item0: L0
-        item1: L1
-    }
-    L3 = unit
-    L4 = record thin {
-        read: ptr<L3>
-        replacement: ptr<L1>
+    L0 = f64
+    L1 = record thin {
+        read: ptr<L2>
+        replacement: ptr<L0>
         restore: code<abi0>
         context: ptr<void>
     }
+    L2 = unit
+    L3 = bool
+    L4 = record {
+        item0: L3
+        item1: L0
+    }
     L5 = record thin {
-        read: ptr<L1>
-        replacement: ptr<L0>
+        read: ptr<L0>
+        replacement: ptr<L3>
         restore: code<abi2>
         context: ptr<void>
     }
 }
 abis {
-    abi0 = (env: ptr<void>, L1) -> L3
-    abi1 = (env: ptr<void>) -> L2
-    abi2 = (env: ptr<void>, L0) -> L3
+    abi0 = (env: ptr<void>, L0) -> L2
+    abi1 = (env: ptr<void>) -> L4
+    abi2 = (env: ptr<void>, L3) -> L2
 }
 wrappers {}
 callables {}
-fn entry0() : abi1 env L3 {
-    %0: L1 = 1
-    %1: L2 = scope {
+fn entry0() : abi1 env L2 {
+    %0: L0 = 1
+    %1: L4 = scope {
         bind $x = %0
-        %2: L1 = 2
-        %3: L2 = scope {
+        %2: L0 = 2
+        %3: L4 = scope {
             bind $spare = %2
-            %4: L0 = false
+            %4: L3 = false
             %5: L5 = match %4 selected-focus(thin, thin) -> thin {
                 true -> {
-                    %6: L1 = move $spare
+                    %6: L0 = move $spare
                     %7: L5 = scope {
                         bind _ = %6
                         %8: L5 = acquire $x
@@ -141,34 +141,34 @@ fn entry0() : abi1 env L3 {
                     return %9 : L5
                 }
             }
-            %10: L1 = scope {
+            %10: L0 = scope {
                 borrow loan0 = %5
                 %11: L5 = acquire $p0@loan0
-                %12: L0 = true
-                %13: L1 = swap(%11, %12)
-                return %13 : L1
+                %12: L3 = true
+                %13: L0 = swap(%11, %12)
+                return %13 : L0
                 cleanup {release loan0}
             }
-            %14: L2 = scope {
+            %14: L4 = scope {
                 bind _ = %10
-                %15: L4 = acquire $spare
-                %16: L1 = 3
-                %17: L3 = swap(%15, %16)
-                %18: L2 = scope {
+                %15: L1 = acquire $spare
+                %16: L0 = 3
+                %17: L2 = swap(%15, %16)
+                %18: L4 = scope {
                     bind _ = %17
-                    %19: L0 = move $x
-                    %20: L1 = move $spare
-                    %21: L2 = (%19, %20)
-                    return %21 : L2
+                    %19: L3 = move $x
+                    %20: L0 = move $spare
+                    %21: L4 = (%19, %20)
+                    return %21 : L4
                 }
-                return %18 : L2
+                return %18 : L4
             }
-            return %14 : L2
+            return %14 : L4
             cleanup {drop $spare}
         }
-        return %3 : L2
+        return %3 : L4
         cleanup {drop $x}
     }
-    return %1 : L2
+    return %1 : L4
 }`);
 });

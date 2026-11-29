@@ -31,7 +31,7 @@ it('preserves source function, parameter and local names', () => {
 
 it('names semantic and lens-representation specializations', () => {
     const { code } = compile(generic);
-    expect(code).toContain('func id_number(');
+    expect(code).toContain('func id_float(');
     expect(code).toContain('func id_bool(');
     const lenses = compile(forwarding, ['run']).code;
     expect(lenses).toContain('func run_thin(');

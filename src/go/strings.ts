@@ -106,7 +106,7 @@ export function goPart(kind: string, expression: string): string {
         default:
             throw new BackendDiagnostic(
                 'unsupported-go',
-                'String interpolation supports String, Number and Bool parts',
+                'String interpolation supports String, Float and Bool parts',
             );
     }
 }

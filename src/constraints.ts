@@ -158,7 +158,7 @@ export function linearUnions(
 export const predicateErrors: Record<Predicate, [string, string]> = {
     Display: [
         'not-displayable',
-        'Interpolation requires Display (String, Number, Bool, or a tuple of displayable values)',
+        'Interpolation requires Display (String, Float, Bool, or a tuple of displayable values)',
     ],
     Comparable: [
         'not-comparable',

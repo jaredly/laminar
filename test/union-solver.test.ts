@@ -14,7 +14,7 @@ import {
 import { comparableUnions, requirements } from '../src/constraints.ts';
 import { isLinear } from '../src/linear.ts';
 
-const int = con('Number'),
+const int = con('Float'),
     bool = con('Bool');
 const setup = () => {
     const s = new Solver();
@@ -47,8 +47,8 @@ const code = (run: () => unknown) => failure(run)[0];
 describe('union rows', () => {
     it('prints cases in label order, with their arguments', () => {
         const { s, closed, open, show } = setup();
-        expect(show(closed(['B'], ['A', int, bool]))).toBe('[A(Number, Bool), B]');
-        expect(show(open(s.fresh(), ['A', tuple(int, bool)]))).toBe('[A((Number, Bool)), ...a]');
+        expect(show(closed(['B'], ['A', int, bool]))).toBe('[A(Float, Bool), B]');
+        expect(show(open(s.fresh(), ['A', tuple(int, bool)]))).toBe('[A((Float, Bool)), ...a]');
         expect(show(closed())).toBe('[]');
         expect(show(union(s.fresh()))).toBe('[...a]');
     });
@@ -57,14 +57,14 @@ describe('union rows', () => {
         const a = open(s.fresh(), ['A', int]);
         const b = open(s.fresh(), ['B']);
         s.unify(a, b, 0);
-        expect(show(a)).toBe('[A(Number), B, ...a]');
-        expect(show(b)).toBe('[A(Number), B, ...a]');
+        expect(show(a)).toBe('[A(Float), B, ...a]');
+        expect(show(b)).toBe('[A(Float), B, ...a]');
     });
     it('gives an open union the cases of a closed one', () => {
         const { s, open, closed, show } = setup();
         const a = open(s.fresh(), ['A', s.fresh()]);
         s.unify(a, closed(['A', int], ['B']), 0);
-        expect(show(a)).toBe('[A(Number), B]');
+        expect(show(a)).toBe('[A(Float), B]');
     });
     it('names the case a closed union lacks', () => {
         const { s, open, closed } = setup();
@@ -102,7 +102,7 @@ describe('union rows', () => {
         const rest = s.fresh() as Ty & { tag: 'meta' };
         s.markRow(rest, 'union').add('Hidden');
         expect(printScheme(s.generalize(fn([plain(union(rest))], plain(int)), []))).toBe(
-            '([...a]) => Number where a lacks Hidden',
+            '([...a]) => Float where a lacks Hidden',
         );
     });
     it('does not let one variable be a row of both kinds', () => {

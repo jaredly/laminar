@@ -77,15 +77,15 @@ describe('written function types', () => {
         ['linear (a) ={}> b', 'linear fn[a]={0}[b]'],
         ['(linear () => a) => once () => b', 'fn[linear fn[][a]][once fn[][b]]'],
         ['mut once () => a', 'mut[once fn[][a]]'],
-        ['(linear () => a, Number)', 'tuple[linear fn[][a], Number]'],
+        ['(linear () => a, Float)', 'tuple[linear fn[][a], Float]'],
         ['Vector(once () => a)', 'Vector[once fn[][a]]'],
-        ['Chan(linear () => Number)', 'Chan[linear fn[][Number]]'],
+        ['Chan(linear () => Float)', 'Chan[linear fn[][Float]]'],
         ['{f: once () => a, g: linear () => a}', 'record[f: once fn[][a], g: linear fn[][a]]'],
     ])('parses %s', (written, expected) => {
         expect(parsed(written)).toEqual([expected, expected]);
     });
 
-    it.each(['linear Number', 'once linear () => a'])('rejects %s', (written) => {
+    it.each(['linear Float', 'once linear () => a'])('rejects %s', (written) => {
         expect(() => parsed(written)).toThrow('before a function type');
     });
 

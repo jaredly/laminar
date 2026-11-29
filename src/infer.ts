@@ -170,8 +170,7 @@ export type TypeDefinition =
     | { kind: 'alias'; params: string[]; body: Type };
 export type TypeDefinitions = ReadonlyMap<string, TypeDefinition>;
 const builtinTypeArity: Record<string, number> = {
-    Number: 0,
-    Int: 0,
+    Float: 0,
     Bool: 0,
     String: 0,
     World: 0,
@@ -1286,10 +1285,7 @@ export class Inferencer {
         };
         if (isBuiltinTypeName(id.text)) {
             arity(builtinTypeArity[id.text]);
-            const named = con(
-                id.text === 'Int' ? 'Number' : id.text,
-                ...args.map((t) => this.valueAnnotation(t, vars, closed)),
-            );
+            const named = con(id.text, ...args.map((t) => this.valueAnnotation(t, vars, closed)));
             this.solver.channels(named);
             return plain(named);
         }
@@ -1636,7 +1632,7 @@ export class Inferencer {
                 this.solver.unify(type, con('Bool'), p.loc);
                 return;
             case 'number':
-                this.solver.unify(type, con('Number'), p.loc);
+                this.solver.unify(type, con('Float'), p.loc);
                 return;
             case 'string':
                 this.solver.unify(type, con('String'), p.loc);
@@ -2002,7 +1998,7 @@ export class Inferencer {
                     : this.widen(instance);
             }
             case 'number':
-                return con('Number');
+                return con('Float');
             case 'bool':
                 return con('Bool');
             case 'string':

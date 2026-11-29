@@ -102,7 +102,7 @@ const execute = (source: string, name: 'native' | 'go'): string => {
     }
 };
 const tree = `type Tree {
-    Leaf(Number)
+    Leaf(Float)
     Node(Tree, Tree)
 }
 fn sum(t) {

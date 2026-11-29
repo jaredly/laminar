@@ -59,8 +59,8 @@ it('derives complete ordered union schemas from constructor imports', () => {
 
 it('keys layouts only on the schemas they reach', () => {
     const defs = deriveNominalLayoutDefinitions(typedProgram(`${tree}Leaf`).imports);
-    expect(layoutSchemaKey(defs, irCon('Number'))).toBe('');
-    const list = layoutSchemaKey(defs, irCon('List', irCon('Number')));
+    expect(layoutSchemaKey(defs, irCon('Float'))).toBe('');
+    const list = layoutSchemaKey(defs, irCon('List', irCon('Float')));
     expect(list).toContain('List');
     expect(list).not.toContain('tree');
     // Scalar layouts are identical with or without unrelated unions.
@@ -74,13 +74,13 @@ it('lowers boxed recursive variants to tagged C with owned drops and deep copies
     verifyConcreteProgram(JSON.parse(JSON.stringify(concrete)));
     const c = emitC(concrete);
     expect(c).toMatch(
-        /struct List_Number \{ uint32_t tag; union \{ Unit v0; Tuple_Number_List_Number \*v1; \} as; \};/,
+        /struct List_Float \{ uint32_t tag; union \{ Unit v0; Tuple_Float_List_Float \*v1; \} as; \};/,
     );
-    expect(c).toMatch(/List_Number dup_List_Number\(List_Number value\);/);
-    expect(c).toMatch(/drop_List_Number\(result0\.item1\);/);
+    expect(c).toMatch(/List_Float dup_List_Float\(List_Float value\);/);
+    expect(c).toMatch(/drop_List_Float\(result0\.item1\);/);
     expect(c).toContain('release_context(value.as.v1);');
     const go = emitGo(concrete);
-    expect(go).toMatch(/tag uint32\n\tv0 Unit\n\tv1 \*Tuple_Number_List_Number/);
+    expect(go).toMatch(/tag uint32\n\tv0 Unit\n\tv1 \*Tuple_Float_List_Float/);
 });
 
 it('reconstructs borrowed constructor patterns without a pattern-specific runtime', () => {

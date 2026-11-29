@@ -71,7 +71,7 @@ it('keeps exactly the string functions a program calls, and what they call', () 
     for (const name of ['string_dup', 'string_equals', 'builder_bytes', 'builder_number'])
         expect(lit).not.toContain(name);
 
-    // Interpolating a Number needs the builder, its formatter and its finisher only.
+    // Interpolating a Float needs the builder, its formatter and its finisher only.
     const text = defined(compile(interpolated));
     for (const name of ['builder_bytes', 'builder_number', 'builder_finish'])
         expect(text).toContain(name);
@@ -120,7 +120,7 @@ it('keeps a host export and what it calls, and nothing it does not', () => {
     // `greet` appends a String to a builder and finishes it.
     for (const name of ['string_new', 'builder_string', 'builder_bytes', 'builder_finish'])
         expect(have).toContain(name);
-    // Nothing prints, and nothing here interpolates a Number or a Bool.
+    // Nothing prints, and nothing here interpolates a Float or a Bool.
     for (const name of [
         'print_number',
         'print_string',
@@ -137,7 +137,7 @@ it('keeps a host export and what it calls, and nothing it does not', () => {
 for (const [name, source] of [
     ['a scalar entry that never allocates', scalar],
     ['a string literal', literal],
-    ['a Number interpolation', interpolated],
+    ['a Float interpolation', interpolated],
     ['a string dup', duplicated],
     ['a string match', matched],
 ] as const)

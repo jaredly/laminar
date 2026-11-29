@@ -51,7 +51,7 @@ it('returns a pointer into the matched box, with no restoration', () => {
     expect(find).toMatch(/\.read=&\(\*v\d+\)\.item1/);
     expect(find).toMatch(/= find_\(NULL, needle, v\d+\);/);
     // Only the empty-list arm needs a callback; the cons arm allocates nothing.
-    const cons = find.slice(find.indexOf('case List_Number_cons'), find.indexOf('case List_Number_nil'));
+    const cons = find.slice(find.indexOf('case List_Float_cons'), find.indexOf('case List_Float_nil'));
     expect(cons).not.toMatch(/allocate_context|release_context|restore|Backing/);
 });
 
@@ -71,8 +71,8 @@ it('returns a pointer into the matched box in Go too', () => {
     const { code } = compileSource(update('[1, 2, 3]', 2, 20), { target: goTarget('test') });
     const find = goBody(code, 'find_');
     expect(find).toMatch(/Lens_float64\{read: &\(\*v\d+\)\.item0\}/);
-    expect(find).toMatch(/= find_\(needle, Lens_List_Number\{read: &\(\*v\d+\)\.item1\}\)/);
-    const cons = find.slice(find.indexOf('case List_Number_cons'), find.indexOf('case List_Number_nil'));
+    expect(find).toMatch(/= find_\(needle, Lens_List_Float\{read: &\(\*v\d+\)\.item1\}\)/);
+    const cons = find.slice(find.indexOf('case List_Float_cons'), find.indexOf('case List_Float_nil'));
     expect(cons).not.toMatch(/restore|new\(|Backing/);
 });
 const executeGo = process.env.LAMINAR_EXEC && backendAvailable('go') ? it : it.skip;

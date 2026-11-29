@@ -66,7 +66,7 @@ describe('dependencies: inferred needs', () => {
         ['fn f() { (#a, #b) }', '() ={a: a, b: b, ...c}> (a, b)'],
         ['fn f() { (#b, #a) }', '() ={a: a, b: b, ...c}> (b, a)'],
         // A function that needs nothing says nothing.
-        ['fn inc(x) { x + 1 }', '(Number) => Number'],
+        ['fn inc(x) { x + 1 }', '(Float) => Float'],
         // Callbacks share the caller's needs.
         ['fn f(g, h) { g()\n h() }', '(() ={a}> b, () ={a}> c) ={a}> c'],
         [
@@ -77,12 +77,12 @@ describe('dependencies: inferred needs', () => {
         ['fn go() { #http.get("x") }', '() ={http: {get: (String) => a, ...b}, ...c}> a'],
         [
             'fn f() {\n let before = #a + 1\n let inner = {\n inject a = "s"\n #a\n }\n (before, inner, #a + 2)\n }',
-            '() ={a: Number, ...a}> (Number, String, Number)',
+            '() ={a: Float, ...a}> (Float, String, Float)',
         ],
         // A callback under `inject` needs the injected entry in front of the outer one.
         [
             'fn quiet(m) { 0 }\nfn quietly(job) {\n let loud = #log\n inject log = quiet\n (loud, job())\n }',
-            '(() ={log: (a) => Number, log: b, ...c}> d) ={log: b, ...c}> (b, d)',
+            '(() ={log: (a) => Float, log: b, ...c}> d) ={log: b, ...c}> (b, d)',
         ],
         // An injected function's needs are supplied there, so they become the injector's.
         [
@@ -91,7 +91,7 @@ describe('dependencies: inferred needs', () => {
         ],
         [
             'fn loop(n) { if !n > 0 then loop(n - #step) else 0 }',
-            '(Number) ={step: Number, ...a}> Number',
+            '(Float) ={step: Float, ...a}> Float',
         ],
     ])('%s', (source, expected) => {
         const found = scheme(source);
@@ -115,7 +115,7 @@ describe('dependencies: rejections', () => {
             'dual',
         ],
         [
-            'type linear H {\n H(Number)\n }\nfn go() {\n inject h = H(1)\n 1\n }',
+            'type linear H {\n H(Float)\n }\nfn go() {\n inject h = H(1)\n 1\n }',
             'linear-dependency',
             'dual',
         ],
@@ -138,16 +138,16 @@ describe('dependencies: rejections', () => {
 
 describe('dependencies: signatures', () => {
     it('limits the body of a definition to a closed list, not its callers', () => {
-        expect(code('f :: (Number) ={}> Number\nfn f(n) { n + #a }')).toBe('missing-dependency');
-        expect(scheme('f :: (Number) ={}> Number\nfn f(n) { n + 1 }')).toBe('(Number) => Number');
+        expect(code('f :: (Float) ={}> Float\nfn f(n) { n + #a }')).toBe('missing-dependency');
+        expect(scheme('f :: (Float) ={}> Float\nfn f(n) { n + 1 }')).toBe('(Float) => Float');
         expect(code(`${aliases}f :: (String) ={Clock}> String\nfn f(u) { #get(u) }`)).toBe(
             'missing-dependency',
         );
-        expect(code('fn g() { #b }\nf :: () ={a: Number}> Number\nfn f() { g() }')).toBe(
+        expect(code('fn g() { #b }\nf :: () ={a: Float}> Float\nfn f() { g() }')).toBe(
             'missing-dependency',
         );
-        expect(scheme('f :: () ={a: Number}> Number\nfn f() { #a }\nfn g() { (f(), #b) }')).toBe(
-            '() ={a: Number, b: a, ...b}> (Number, a)',
+        expect(scheme('f :: () ={a: Float}> Float\nfn f() { #a }\nfn g() { (f(), #b) }')).toBe(
+            '() ={a: Float, b: a, ...b}> (Float, a)',
         );
     });
     it('merges record aliases', () => {
@@ -157,11 +157,11 @@ describe('dependencies: signatures', () => {
         expect(code(`${aliases}f :: () ={Clock, Clock}> String\nfn f() { #now() }`)).toBe(
             'duplicate-dependency',
         );
-        expect(code('f :: () ={Number}> Number\nfn f() { 1 }')).toBe('invalid-needs');
+        expect(code('f :: () ={Float}> Float\nfn f() { 1 }')).toBe('invalid-needs');
     });
     it('infers needs a signature leaves out', () => {
-        expect(scheme('f :: (Number) => Number\nfn f(n) { n + #a }')).toBe(
-            '(Number) ={a: Number, ...a}> Number',
+        expect(scheme('f :: (Float) => Float\nfn f(n) { n + #a }')).toBe(
+            '(Float) ={a: Float, ...a}> Float',
         );
     });
     it('takes a row variable as the row itself', () => {
@@ -171,18 +171,18 @@ describe('dependencies: signatures', () => {
         // Calling a callback is something the body does, so it may need no more than the list.
         expect(
             code(
-                'f :: (() => Number) ={}> Number\nfn f(g) { g() }\nfn a() { #a }\nfn go() { f(a) }',
+                'f :: (() => Float) ={}> Float\nfn f(g) { g() }\nfn a() { #a }\nfn go() { f(a) }',
             ),
         ).toBe('needs-mismatch');
     });
     it('means no needs in a union, unless the union takes the row', () => {
-        const union = 'type Job {\n Job(() => Number)\n }\n';
+        const union = 'type Job {\n Job(() => Float)\n }\n';
         expect(code(`${union}fn a() { #a + 0 }\nfn go() { Job(a) }`)).toBe('needs-mismatch');
         expect(
             scheme(
-                'type Job(e) {\n Job(() ={e}> Number)\n }\nfn run(j) { match j { Job(f) -> f() } }\nfn a() { #a + 0 }\nfn go() { run(Job(a)) }',
+                'type Job(e) {\n Job(() ={e}> Float)\n }\nfn run(j) { match j { Job(f) -> f() } }\nfn a() { #a + 0 }\nfn go() { run(Job(a)) }',
             ),
-        ).toBe('() ={a: Number, ...a}> Number');
+        ).toBe('() ={a: Float, ...a}> Float');
     });
     it('declares dependencies in dual mode, where entry parameters are plain', () => {
         expect(
@@ -216,22 +216,22 @@ describe('`mut` in written function types', () => {
             'accepted',
         ],
         // A signature must agree with its definition about `mut`.
-        ['f :: (mut Number) => Number\nfn f(mut x) { x }\n1', 'accepted'],
-        ['f :: (Number) => Number\nfn f(mut x) { x }\n1', 'mode-mismatch'],
-        ['f :: (mut Number) => Number\nfn f(x) { x }\n1', 'mode-mismatch'],
+        ['f :: (mut Float) => Float\nfn f(mut x) { x }\n1', 'accepted'],
+        ['f :: (Float) => Float\nfn f(mut x) { x }\n1', 'mode-mismatch'],
+        ['f :: (mut Float) => Float\nfn f(x) { x }\n1', 'mode-mismatch'],
         ['f :: (String) => String\nfn f(x) { x }\n1', 'accepted'],
         [
-            'f :: (mut Number) => Number\nfn f(mut x) { x }\nx :: (mut Number) => mut Number\nfn x(mut n) { n }\n1',
+            'f :: (mut Float) => Float\nfn f(mut x) { x }\nx :: (mut Float) => mut Float\nfn x(mut n) { n }\n1',
             'accepted',
         ],
     ])('%s', (source, expected) => {
         expect(dual(source)).toBe(expected);
     });
     it('needs dual mode', () => {
-        expect(code('f :: (mut Number) => Number\nfn f(x) { x }\n1')).toBe('dual-only');
+        expect(code('f :: (mut Float) => Float\nfn f(x) { x }\n1')).toBe('dual-only');
     });
     it('is only for the parameters of a function type', () => {
-        expect(dual('f :: (Chan(mut Number)) => ()\nfn f(c) { () }\n1')).toBe('invalid-mut');
+        expect(dual('f :: (Chan(mut Float)) => ()\nfn f(c) { () }\n1')).toBe('invalid-mut');
     });
 });
 
@@ -404,7 +404,7 @@ go()`,
     ],
     [
         'recursion under inject with a declaration',
-        `f :: (Number) ={depth: Number}> Number
+        `f :: (Float) ={depth: Float}> Float
 fn f(n) { if !n > 0 then {
     inject depth = !n
     f(n - 1)
@@ -417,7 +417,7 @@ fn f(n) { if !n > 0 then {
     ],
     [
         'a closed definition called with more entries',
-        `f :: () ={a: Number}> Number
+        `f :: () ={a: Float}> Float
 fn f() { #a }
 fn g() { (f(), #b) }
 {
@@ -585,7 +585,7 @@ go()`,
     [
         'a union with an unused needs row',
         `type Job(e) {
-    Job(() ={e}> Number)
+    Job(() ={e}> Float)
 }
 fn run(j) { match j { Job(f) -> f() } }
 fn one() { 1 }
@@ -595,7 +595,7 @@ run(Job(one))`,
     [
         'a union with a needy function',
         `type Job(e) {
-    Job(() ={e}> Number)
+    Job(() ={e}> Float)
 }
 fn run(j) { match j { Job(f) -> f() } }
 fn needy() { #a + 0 }
@@ -630,7 +630,7 @@ fn needy() { #a + 0 }
     ],
     [
         'callbacks in a list',
-        'fn one() { #a }\nfn two() { #a + 1 }\nfn sum(list) {\n    match list {\n        [f, ...rest] -> f() + sum(rest)\n        [] -> 0\n    }\n}\nsums :: () ={a: Number}> Number\nfn sums() { sum([one, two]) }\n{\n    inject a = 10\n    sums()\n}',
+        'fn one() { #a }\nfn two() { #a + 1 }\nfn sum(list) {\n    match list {\n        [f, ...rest] -> f() + sum(rest)\n        [] -> 0\n    }\n}\nsums :: () ={a: Float}> Float\nfn sums() { sum([one, two]) }\n{\n    inject a = 10\n    sums()\n}',
         21,
     ],
     [

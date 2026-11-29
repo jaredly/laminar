@@ -47,7 +47,7 @@ fn handle(text, mut ~conn) {
 `;
 /** The same shape over a linear type. */
 const conn = `type linear Conn {
-    Conn(Number)
+    Conn(Float)
 }
 fn finish(mut c) {match c {mut Conn(fd) -> closeHandle(fd)}}
 fn connection(listener) ~{
@@ -177,7 +177,7 @@ it('passes a linear closure only to a function that consumes it', () => {
 it('carries exactly-once callback evidence through function values', () => {
     const source = (bind: string) =>
         `// laminar: dual
-type linear Token { Token(Number) }
+type linear Token { Token(Float) }
 fn finish(mut t) { match t { mut Token(n) -> n } }
 fn run(mut f) { f() }
 fn maybe(mut f) { if true then f() else 0 }
@@ -316,7 +316,7 @@ it('keeps callback evidence on schemes imported by another checker', () => {
     for (const source of ['fn run(mut f) { f() }', 'fn maybe(mut f) { if true then f() else 0 }'])
         first.publish(first.check(parse(source)));
     const second = new Checker(first.definitions, first.constructorDefinitions, 'second', dualMode);
-    second.addType(parse('type linear Fd { Fd(Number) }') as unknown as TypeDecl);
+    second.addType(parse('type linear Fd { Fd(Float) }') as unknown as TypeDecl);
     const call = (name: string) =>
         parse(`{
     let runner = ${name}
@@ -357,22 +357,22 @@ ${use}
     // unannotated, the call borrows, so the connection is still here afterwards
     expect(each('', 'peek(~conn)\n ()')).toBe('ok');
     expect(each('', '()', 'each(1, drain)')).toBe('lens-ownership-mismatch');
-    const owned = 'each :: (mut Number, mut (mut ~Number) => ()) => ()';
+    const owned = 'each :: (mut Float, mut (mut ~Float) => ()) => ()';
     expect(each(owned, '()', 'each(1, drain)')).toBe('ok');
     expect(each(owned, 'peek(~conn)\n ()')).toBe('use-after-move');
 });
 
 it('reads a declared result as owned exactly when no lens is borrowed', () => {
     const through = 'fn through(~x) ~{lens v <- dup(~x)\n x := v}';
-    expect(code(`through :: (~Number) => ~Number\n${through}\n0`)).toBe('ok');
+    expect(code(`through :: (~Float) => ~Float\n${through}\n0`)).toBe('ok');
     const made = 'fn made(mut x) ~{lens v <- x\n let _ = v\n () }';
     const moved = '{let h = ~made(1)\n handle("a", ~h)\n 0}';
-    expect(code(`${net}made :: (mut Number) => mut ~Number\n${made}\n${moved}`)).toBe('ok');
+    expect(code(`${net}made :: (mut Float) => mut ~Float\n${made}\n${moved}`)).toBe('ok');
     // The written ownership has to be the one the parameters give.
-    expect(code(`${net}made :: (mut Number) => ~Number\n${made}\n0`)).toBe(
+    expect(code(`${net}made :: (mut Float) => ~Float\n${made}\n0`)).toBe(
         'lens-ownership-mismatch',
     );
-    expect(code(`through :: (~Number) => mut ~Number\n${through}\n0`)).toBe(
+    expect(code(`through :: (~Float) => mut ~Float\n${through}\n0`)).toBe(
         'lens-ownership-mismatch',
     );
 });

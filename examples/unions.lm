@@ -37,7 +37,7 @@ fn double(~shape) {
 
 // Recursive data goes through a declared type, which may hold a union written out.
 type Tree {
-    Tree([Leaf(Number), Node(Tree, Tree)])
+    Tree([Leaf(Float), Node(Tree, Tree)])
 }
 
 fn total(tree) {

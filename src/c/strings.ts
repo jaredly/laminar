@@ -297,7 +297,7 @@ export function appendFunction(kind: string): string {
         default:
             throw new BackendDiagnostic(
                 'unsupported-c',
-                'String interpolation supports String, Number and Bool parts',
+                'String interpolation supports String, Float and Bool parts',
             );
     }
 }

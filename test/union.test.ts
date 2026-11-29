@@ -53,7 +53,7 @@ const area = `fn area(s) {
 describe('unions: construction', () => {
     it('needs no declaration', () => {
         expect(typeOf('Foo')).toBe('[Foo, ...a]');
-        expect(typeOf('Foo(1, true)')).toBe('[Foo(Number, Bool), ...a]');
+        expect(typeOf('Foo(1, true)')).toBe('[Foo(Float, Bool), ...a]');
         expect(typeOf('fn circle(r) {\n    Circle(r)\n}')).toBe('(a) => [Circle(a), ...b]');
     });
     it('joins branches that build different constructors', () => {
@@ -61,10 +61,10 @@ describe('unions: construction', () => {
             typeOf(
                 'fn pick(c) {\n    match c {\n        true -> A(1)\n        false -> B\n    }\n}',
             ),
-        ).toBe('(Bool) => [A(Number), B, ...a]');
+        ).toBe('(Bool) => [A(Float), B, ...a]');
     });
     it('lets unrelated unions share a label', () => {
-        expect(typeOf('(Box(1), Box(true))')).toBe('([Box(Number), ...a], [Box(Bool), ...b])');
+        expect(typeOf('(Box(1), Box(true))')).toBe('([Box(Float), ...a], [Box(Bool), ...b])');
     });
     it('keeps one arity and one type for a label within a row', () => {
         expect(code('[A(1), A]')).toBe('constructor-arity');
@@ -88,11 +88,11 @@ describe('unions: construction', () => {
 
 describe('unions: matching', () => {
     it('closes a match without a catch-all', () => {
-        expect(typeOf(area)).toBe('([Circle(Number), Square(Number)]) => Number');
+        expect(typeOf(area)).toBe('([Circle(Float), Square(Float)]) => Float');
     });
     it('rejects a caller with a case the match does not handle', () => {
         expect(code(`${area}\narea(Triangle(1))`)).toBe('type-mismatch');
-        expect(typeOf(`${area}\narea(Circle(1))`)).toBe('Number');
+        expect(typeOf(`${area}\narea(Circle(1))`)).toBe('Float');
     });
     it('rejects a match that misses a case the value is known to have', () => {
         const error = failure(`fn f(b) {
@@ -126,7 +126,7 @@ describe('unions: matching', () => {
         Pair(_, _) -> 3
     }
 }`),
-        ).toBe('([Pair([A, ...a], [B, ...b])]) => Number');
+        ).toBe('([Pair([A, ...a], [B, ...b])]) => Float');
         expect(
             typeOf(`fn f(p) {
     match p {
@@ -134,7 +134,7 @@ describe('unions: matching', () => {
         (B, D) -> 2
     }
 }`),
-        ).toBe('(([A, B], [C, D])) => Number');
+        ).toBe('(([A, B], [C, D])) => Float');
         expect(
             typeOf(`fn f(p) {
     match p {
@@ -142,7 +142,7 @@ describe('unions: matching', () => {
         _ -> 2
     }
 }`),
-        ).toBe('([Wrap([A, ...a]), ...b]) => Number');
+        ).toBe('([Wrap([A, ...a]), ...b]) => Float');
     });
     it('treats a field a record pattern leaves out as a catch-all', () => {
         expect(
@@ -152,11 +152,11 @@ describe('unions: matching', () => {
         {x: B} -> 2
     }
 }`),
-        ).toBe('({x: [A, B], y: [C, ...a], ...b}) => Number');
+        ).toBe('({x: [A, B], y: [C, ...a], ...b}) => Float');
     });
     it('closes a constructor with a literal payload', () => {
         expect(typeOf('fn f(x) {\n    match x {\n        A(1) -> 1\n    }\n}')).toBe(
-            '([A(Number)]) => Number',
+            '([A(Float)]) => Float',
         );
     });
     it('closes a destructuring binding and parameter', () => {
@@ -243,7 +243,7 @@ describe('unions: signatures', () => {
         expect(parsed('type S = [A]')).toMatchObject({
             alias: { cases: [{ name: 'A', args: [] }] },
         });
-        expect(parsed('type S = [A(Number, Bool)]')).toMatchObject({
+        expect(parsed('type S = [A(Float, Bool)]')).toMatchObject({
             alias: { cases: [{ name: 'A', args: [{}, {}] }] },
         });
         expect(parsed('type S = [...r]')).toMatchObject({
@@ -256,15 +256,15 @@ describe('unions: signatures', () => {
     });
     it('accepts what it prints', () => {
         for (const written of [
-            '([A, B(Number)]) => Number',
-            '([]) => Number',
-            '([A(a), ...b]) => Number',
-            '([...a]) => Number',
-            '({x: [A, ...a]}) => Number',
+            '([A, B(Float)]) => Float',
+            '([]) => Float',
+            '([A(a), ...b]) => Float',
+            '([...a]) => Float',
+            '({x: [A, ...a]}) => Float',
         ])
             expect(signature(written, constant)).toBe(written);
-        expect(signature('([A((Number, Bool))]) => Number', constant)).toBe(
-            '([A((Number, Bool))]) => Number',
+        expect(signature('([A((Float, Bool))]) => Float', constant)).toBe(
+            '([A((Float, Bool))]) => Float',
         );
     });
     it('keeps what a declared row must lack', () => {
@@ -279,25 +279,25 @@ describe('unions: signatures', () => {
     it('holds the body to a rigid remainder', () => {
         // The match closes the row before the signature is applied, which then disagrees.
         const error = failure(
-            `f :: ([A, ...r]) => Number\nfn f(x) {\n    match x {\n        A -> 1\n    }\n}`,
+            `f :: ([A, ...r]) => Float\nfn f(x) {\n    match x {\n        A -> 1\n    }\n}`,
         );
         expect(error.code).toBe('type-mismatch');
         expect(error.message).toContain('Cannot unify [A] with [A, ...');
         expect(
             signature(
-                '([A, ...r]) => Number',
+                '([A, ...r]) => Float',
                 'fn f(x) {\n    match x {\n        A -> 1\n        _ -> 2\n    }\n}',
             ),
-        ).toBe('([A, ...a]) => Number');
+        ).toBe('([A, ...a]) => Float');
         expect(
             code(
-                `f :: ([A, ...r]) => Number\nfn f(x) {\n    match x {\n        B -> 1\n        _ -> 2\n    }\n}`,
+                `f :: ([A, ...r]) => Float\nfn f(x) {\n    match x {\n        B -> 1\n        _ -> 2\n    }\n}`,
             ),
         ).toBe('type-mismatch');
     });
     it('says which case a signature has that the body cannot take', () => {
         const error = failure(
-            `f :: ([A, B]) => Number\nfn f(x) {\n    match x {\n        A -> 1\n    }\n}`,
+            `f :: ([A, B]) => Float\nfn f(x) {\n    match x {\n        A -> 1\n    }\n}`,
         );
         expect(error.code).toBe('type-mismatch');
         expect(error.message).toContain('[A] has no case B');
@@ -306,27 +306,27 @@ describe('unions: signatures', () => {
         expect(typeOf('f :: () => [A, B]\nfn f() {\n    A\n}\nf()')).toBe('[A, B]');
     });
     it('splices an alias parameter', () => {
-        const shapes = 'type Shape(r) = [Circle(Number), ...r]\n';
-        expect(typeOf(`${shapes}f :: (Shape([Square])) => Number\n${constant}`)).toBe(
-            '([Circle(Number), Square]) => Number',
+        const shapes = 'type Shape(r) = [Circle(Float), ...r]\n';
+        expect(typeOf(`${shapes}f :: (Shape([Square])) => Float\n${constant}`)).toBe(
+            '([Circle(Float), Square]) => Float',
         );
-        expect(typeOf(`${shapes}f :: (Shape([])) => Number\n${constant}`)).toBe(
-            '([Circle(Number)]) => Number',
+        expect(typeOf(`${shapes}f :: (Shape([])) => Float\n${constant}`)).toBe(
+            '([Circle(Float)]) => Float',
         );
-        expect(code(`${shapes}f :: (Shape(Number)) => Number\n${constant}`)).toBe('type-mismatch');
-        expect(code(`${shapes}f :: (Shape([Circle])) => Number\n${constant}`)).toBe('row-lacks');
+        expect(code(`${shapes}f :: (Shape(Float)) => Float\n${constant}`)).toBe('type-mismatch');
+        expect(code(`${shapes}f :: (Shape([Circle])) => Float\n${constant}`)).toBe('row-lacks');
     });
     it('does not mix a record remainder with a union one', () => {
         expect(['row-kind', 'type-mismatch']).toContain(
-            code(`f :: ({x: Number, ...r}, [A, ...r]) => Number\nfn f(x, y) {\n    1\n}`),
+            code(`f :: ({x: Float, ...r}, [A, ...r]) => Float\nfn f(x, y) {\n    1\n}`),
         );
         expect(['row-kind', 'type-mismatch']).toContain(
-            code(`f :: ([A, ...r], {x: Number, ...r}) => Number\nfn f(x, y) {\n    1\n}`),
+            code(`f :: ([A, ...r], {x: Float, ...r}) => Float\nfn f(x, y) {\n    1\n}`),
         );
     });
     it('lets a declared union hold a closed one, or take one as a parameter', () => {
-        expect(typeOf('type T {\n    Wrap([A, B(Number)])\n}\nWrap(A)')).toBe('T');
-        expect(code('type T {\n    Wrap([A, B(Number)])\n}\nWrap(C)')).toBe('type-mismatch');
+        expect(typeOf('type T {\n    Wrap([A, B(Float)])\n}\nWrap(A)')).toBe('T');
+        expect(code('type T {\n    Wrap([A, B(Float)])\n}\nWrap(C)')).toBe('type-mismatch');
         expect(typeOf('type Box(a) {\n    Box(a)\n}\nBox(A)')).toBe('Box([A, ...a])');
         expect(code('type T {\n    Wrap([A, ..._])\n}')).toBe('unknown-type');
         expect(code('type T(r) {\n    Wrap([A, ...r])\n}')).toBe('open-union-in-union');
@@ -350,7 +350,7 @@ describe('unions: borrowed matches', () => {
     }
 }`;
     it('keeps the type of what it borrows, the unknown cases included', () => {
-        expect(typeOf(bump)).toBe('(~[Count(Number), ...a]) => ()');
+        expect(typeOf(bump)).toBe('(~[Count(Float), ...a]) => ()');
         expect(
             typeOf(`${bump}
 {
@@ -364,7 +364,7 @@ describe('unions: borrowed matches', () => {
         Other(_) -> 0
     }
 }`),
-        ).toBe('Number');
+        ).toBe('Float');
     });
     it('closes a borrowed match without a catch-all', () => {
         expect(
@@ -377,7 +377,7 @@ describe('unions: borrowed matches', () => {
         B -> ()
     }
 }`),
-        ).toBe('(~[A(Number), B]) => ()');
+        ).toBe('(~[A(Float), B]) => ()');
     });
     it('does not change what a case holds', () => {
         const error = failure(`fn f(~s) {
@@ -456,7 +456,7 @@ describe('unions: constructor lenses', () => {
     }
     x
 }`),
-        ).toBe('List(Number)');
+        ).toBe('List(Float)');
     });
 });
 
@@ -474,7 +474,7 @@ describe('unions: narrowing', () => {
     }
 }`;
     it('binds the cases the earlier arms leave', () => {
-        expect(typeOf(areaOr)).toBe('([Circle(Number), ...a], ([...a]) ={b}> Number) ={b}> Number');
+        expect(typeOf(areaOr)).toBe('([Circle(Float), ...a], ([...a]) ={b}> Float) ={b}> Float');
     });
     it('lets a rewrite say which case is gone', () => {
         expect(typeOf(upgrade)).toBe('([New(a), Old(a), ...b]) => [New(a), ...b]');
@@ -487,7 +487,7 @@ describe('unions: narrowing', () => {
         other -> other
     }
 }`),
-        ).toBe('([Count(Number), ...a]) => [Count(Number), ...a]');
+        ).toBe('([Count(Float), ...a]) => [Count(Float), ...a]');
         expect(
             code(`fn tick(c) {
     match c {
@@ -507,7 +507,7 @@ describe('unions: narrowing', () => {
         ...r -> r
     }
 }`),
-        ).toBe('([A(Number), B, ...a]) => [A(Number), ...a]');
+        ).toBe('([A(Float), B, ...a]) => [A(Float), ...a]');
     });
     it('hands the rest to a match that need not handle what is gone', () => {
         const source = `fn one(x) {
@@ -517,7 +517,7 @@ describe('unions: narrowing', () => {
     }
 }`;
         const two = 'fn two(x) {\n    match x {\n        B -> 2\n        C -> 3\n    }\n}\n';
-        expect(typeOf(two + source)).toBe('([A, B, C]) => Number');
+        expect(typeOf(two + source)).toBe('([A, B, C]) => Float');
     });
     it('can leave nothing over', () => {
         expect(
@@ -533,7 +533,7 @@ fn f(x) {
     }
 }
 f(A)`),
-        ).toBe('Number');
+        ).toBe('Float');
     });
     it('is only the last arm of a match on a structural union', () => {
         expect(code('fn f(x) {\n    match x {\n        ...r -> 1\n        A -> 2\n    }\n}')).toBe(

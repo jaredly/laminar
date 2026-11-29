@@ -31,7 +31,7 @@ fn digits(chars, total) {
 }
 
 // a signature that lists errors is a limit on the body. without one they are inferred
-number :: (String) ={ParseError}> mut Number
+number :: (String) ={ParseError}> mut Float
 fn number(text) {
     if text == "" then throw Empty else digits(charList(text), 0)
 }

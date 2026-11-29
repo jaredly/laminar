@@ -80,27 +80,27 @@ describe('constructor lens syntax', () => {
 
 describe('non-replaceable lens type syntax', () => {
     it('keeps ~A and A/B replaceable', () => {
-        expect(strip(annotation('fn f(x): ~Number x'))).toEqual({
+        expect(strip(annotation('fn f(x): ~Float x'))).toEqual({
             type: 'lens',
-            left: { type: 'id', text: 'Number' },
+            left: { type: 'id', text: 'Float' },
         });
-        expect(strip(annotation('fn f(x): Number/String x'))).toEqual({
+        expect(strip(annotation('fn f(x): Float/String x'))).toEqual({
             type: 'lens',
-            left: { type: 'id', text: 'Number' },
+            left: { type: 'id', text: 'Float' },
             right: { type: 'id', text: 'String' },
         });
     });
     it('parses =A as a non-replaceable lens', () => {
-        expect(strip(annotation('fn f(x): =Number x'))).toEqual({
+        expect(strip(annotation('fn f(x): =Float x'))).toEqual({
             type: 'lens',
-            left: { type: 'id', text: 'Number' },
+            left: { type: 'id', text: 'Float' },
             replaceable: false,
         });
     });
     it('parses A/=B as a non-replaceable lens with distinct endpoints', () => {
-        expect(strip(annotation('fn f(x): Number/=String x'))).toEqual({
+        expect(strip(annotation('fn f(x): Float/=String x'))).toEqual({
             type: 'lens',
-            left: { type: 'id', text: 'Number' },
+            left: { type: 'id', text: 'Float' },
             right: { type: 'id', text: 'String' },
             replaceable: false,
         });

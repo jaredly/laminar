@@ -27,7 +27,7 @@ it('instantiates and forwards Display through local and higher-order calls', () 
     for (const bad of ['Some(1)', '[1]', '{x: 1}', '(false, [:1:])', 'fn (n) n'])
         expect(() => checkSource(through + 'render(' + bad + ')')).toThrow('Display');
     expect(() => checkSource(label + '{let f = label\n f([1])}')).toThrow('Display');
-    expect(() => checkSource('label :: (List(Number)) => String\n' + label)).toThrow('Display');
+    expect(() => checkSource('label :: (List(Float)) => String\n' + label)).toThrow('Display');
     const broken = structuredClone(program);
     delete broken.units[2]!.signature.bounds;
     expect(() => verifyTypedProgram(broken)).toThrow('Display');
@@ -45,7 +45,7 @@ it('exports Comparable and inspects the payloads of nominal types', () => {
     const eq = 'fn eq(x, y) {x == y}\nfn id(x) x\n';
     expect(() => checkSource(eq + 'eq(id, id)')).toThrow('cannot be compared');
     expect(() =>
-        checkSource('type F { F((Number) => Number) }\n' + eq + 'eq(F(id), F(id))'),
+        checkSource('type F { F((Float) => Float) }\n' + eq + 'eq(F(id), F(id))'),
     ).toThrow('cannot be compared');
     expect(
         checkSource(

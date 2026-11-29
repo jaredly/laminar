@@ -9,7 +9,7 @@ import { referenceRun } from './backend/reference-run.ts';
 import { typedProgram } from './backend/typed-program.ts';
 
 const tree = `type Tree {
-    Leaf(Number)
+    Leaf(Float)
     Node(Tree, Tree)
 }
 `;
@@ -76,7 +76,7 @@ it('rejects comparing functions, linear values and mismatched types', () => {
     }
     expect(
         errorCode(
-            'type linear L {\n    L(Number)\n}\n{let mut a = L(1)\n let mut b = L(1)\n a == b}',
+            'type linear L {\n    L(Float)\n}\n{let mut a = L(1)\n let mut b = L(1)\n a == b}',
         ),
     ).toBe('dup-linear');
 });

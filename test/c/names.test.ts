@@ -15,8 +15,8 @@ const library =
     'fn sin(x) {x + 1}\nfn double(x) {x * 2}\nfn free(x) {x - 1}\nfn main(x) {sin(double(free(x)))}\nmain(3)';
 const runtime =
     'fn allocate_context(n) {n + 1}\nfn environment(n) {match dup(~n) {0 -> 0; _ -> environment(n - 1)}}\n(allocate_context(1), environment(3))';
-// The discarded list parameter needs the generated drop_List_Number helper.
-const helper = 'fn drop_List_Number(l) {3}\ndrop_List_Number([4, 5, 6])';
+// The discarded list parameter needs the generated drop_List_Float helper.
+const helper = 'fn drop_List_Float(l) {3}\ndrop_List_Float([4, 5, 6])';
 
 it('preserves source function, parameter and layout names', () => {
     const { code } = compile(scalar);
@@ -24,12 +24,12 @@ it('preserves source function, parameter and layout names', () => {
     expect(code).not.toMatch(/\barg\d+\b/);
     expect(code).not.toMatch(/\bfn\d+\(/);
     expect(code).not.toMatch(/\bL\d+\b/);
-    expect(code).toContain('struct Tuple_Number_Number { double item0; double item1; };');
+    expect(code).toContain('struct Tuple_Float_Float { double item0; double item1; };');
 });
 
 it('names semantic specializations', () => {
     const { code } = compile(generic);
-    expect(code).toContain(' id_number(');
+    expect(code).toContain(' id_float(');
     expect(code).toContain(' id_bool(');
 });
 
@@ -43,7 +43,7 @@ it('escapes C keywords, library, runtime and generated helper names', () => {
         'index',
         'fn0',
         'L3',
-        'drop_List_Number',
+        'drop_List_Float',
         'String',
     ].map((n) => names.source(n));
     expect(chosen).toEqual([
@@ -54,13 +54,13 @@ it('escapes C keywords, library, runtime and generated helper names', () => {
         'index_2',
         'fn0_source',
         'L3_source',
-        'drop_List_Number_source',
+        'drop_List_Float_source',
         'String_2',
     ]);
     expect(compile(library).code).toMatch(/ sin_2\(void \*environment/);
     const helped = compile(helper).code;
-    expect(helped).toMatch(/ drop_List_Number_source\(void \*environment/);
-    expect(helped).toMatch(/ drop_List_Number\(List_Number value\)/);
+    expect(helped).toMatch(/ drop_List_Float_source\(void \*environment/);
+    expect(helped).toMatch(/ drop_List_Float\(List_Float value\)/);
 });
 
 it('emits the same names on repeated lowering', () => {
@@ -84,19 +84,19 @@ it('names union tags in constructors, matches and runtime helpers', () => {
     const { code } = compile(
         'fn len(l) {match l {[] -> 0; [x, ...rest] -> 1 + len(rest)}}\nlen([1, 2])',
     );
-    expect(code).toContain('enum { List_Number_nil = 0, List_Number_cons = 1 };');
-    expect(code).toContain('.tag=List_Number_cons');
+    expect(code).toContain('enum { List_Float_nil = 0, List_Float_cons = 1 };');
+    expect(code).toContain('.tag=List_Float_cons');
     // A complete match on every constructor is a switch over the named constants.
-    expect(code).toContain('case List_Number_cons:');
+    expect(code).toContain('case List_Float_cons:');
     expect(code).not.toMatch(/\.tag\s*(?:=|==)\s*\d/);
     expect(code).not.toMatch(/case \d/);
 });
 
 it('keeps constructor constants distinct across specializations', () => {
     const { code } = compile('([1], [true])');
-    expect(code).toContain('List_Number_cons = 1');
+    expect(code).toContain('List_Float_cons = 1');
     expect(code).toContain('List_Bool_cons = 1');
-    expect(code).toContain('value.tag == List_Number_cons');
+    expect(code).toContain('value.tag == List_Float_cons');
     expect(code).toContain('value.tag == List_Bool_cons');
 });
 
@@ -109,10 +109,10 @@ execute(
 it('allocates constructor constants in the reserved package namespace', () => {
     const { concrete } = compile('[1]');
     const union = concrete.layouts.find((l) => l.kind === 'union')!;
-    const allocator = new CNames(['List_Number_cons']);
-    const tags = unionTagNames(concrete, new Map([[union.id, 'List_Number']]), allocator);
-    expect(tags.get(union.id)).toEqual(['List_Number_nil', 'List_Number_cons_2']);
-    expect(allocator.source('List_Number_cons_2')).toBe('List_Number_cons_2_2');
+    const allocator = new CNames(['List_Float_cons']);
+    const tags = unionTagNames(concrete, new Map([[union.id, 'List_Float']]), allocator);
+    expect(tags.get(union.id)).toEqual(['List_Float_nil', 'List_Float_cons_2']);
+    expect(allocator.source('List_Float_cons_2')).toBe('List_Float_cons_2_2');
 });
 
 it('reserves the POSIX names an import needs only when the program calls it', () => {

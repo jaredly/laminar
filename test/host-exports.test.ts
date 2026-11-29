@@ -16,9 +16,9 @@ pick :: (Bool, String) => String
 fn pick(b, s) {match b {true -> s; false -> "no"}}
 fn len(l) {match l {[] -> 0; [x, ...rest] -> 1 + len(rest)}}
 fn count(s) {len(charList(s))}
-twice :: (String, Number) => (String, Number)
+twice :: (String, Float) => (String, Float)
 fn twice(s, n) {(s, n)}
-first :: ((String, Number)) => String
+first :: ((String, Float)) => String
 fn first(p) {match p {(s, n) -> s}}
 noop :: (()) => ()
 fn noop(u) u
@@ -43,13 +43,13 @@ it('declares a host ABI for scalars, buffers and handles', () => {
     for (const line of [
         'double laminar_inc(double arg0);',
         'laminar_string *laminar_greet(const char *arg0, size_t arg0_length);',
-        'typedef struct laminar_List_Number laminar_List_Number;',
-        'void laminar_drop_List_Number(laminar_List_Number *handle);',
-        'laminar_List_Number *laminar_range(double arg0);',
-        'double laminar_sum(laminar_List_Number *arg0);',
+        'typedef struct laminar_List_Float laminar_List_Float;',
+        'void laminar_drop_List_Float(laminar_List_Float *handle);',
+        'laminar_List_Float *laminar_range(double arg0);',
+        'double laminar_sum(laminar_List_Float *arg0);',
         'laminar_string *laminar_pick(bool arg0, const char *arg1, size_t arg1_length);',
-        'typedef struct laminar_Tuple_String_Number laminar_Tuple_String_Number;',
-        'laminar_Tuple_String_Number *laminar_twice(const char *arg0, size_t arg0_length, double arg1);',
+        'typedef struct laminar_Tuple_String_Float laminar_Tuple_String_Float;',
+        'laminar_Tuple_String_Float *laminar_twice(const char *arg0, size_t arg0_length, double arg1);',
         'void laminar_noop(void);',
         'size_t laminar_live_allocations(void);',
     ])
@@ -67,7 +67,7 @@ it('diagnoses exports without a host contract', () => {
     expect(
         failure(() => compileLibrary(source, { target, exports: [{ name: 'id' }] })).message,
     ).toBe('Export id needs 1 type argument(s)');
-    const number = { tag: 'con' as const, name: 'Number', args: [] };
+    const number = { tag: 'con' as const, name: 'Float', args: [] };
     expect(() =>
         compileLibrary(source, {
             target,
@@ -113,8 +113,8 @@ int main(void) {
     printf("%g\n", laminar_count("h\xc3\xa9!", 4));
     /* A handle passed to an export transfers ownership; drop disposes of a kept one. */
     printf("%g\n", laminar_sum(laminar_range(4)));
-    laminar_drop_List_Number(laminar_range(100));
-    laminar_drop_Tuple_String_Number(laminar_twice("kept", 4, 1));
+    laminar_drop_List_Float(laminar_range(100));
+    laminar_drop_Tuple_String_Float(laminar_twice("kept", 4, 1));
     show(laminar_first(laminar_twice("moved", 5, 2)));
     laminar_noop();
     printf("live %zu\n", laminar_live_allocations());

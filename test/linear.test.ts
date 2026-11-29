@@ -1,7 +1,7 @@
 import { expect, it } from 'bun:test';
 import { CompileError, checkSource } from '../src/compiler.ts';
 
-const fd = 'type linear Fd {\n    Fd(Number)\n}\n';
+const fd = 'type linear Fd {\n    Fd(Float)\n}\n';
 const code = (source: string, mode: 'pure' | 'dual' = 'dual') => {
     try {
         checkSource(source, { mode });
@@ -23,7 +23,7 @@ it('declares generic linear unions', () => {
 });
 
 it('rejects a linear alias, which would be transparent', () => {
-    expect(code('type linear Fd = Number\n1')).toBe('linear-alias');
+    expect(code('type linear Fd = Float\n1')).toBe('linear-alias');
 });
 
 it('rejects dup of a linear value', () => {
@@ -54,7 +54,7 @@ it('binds `lens p <- v` names as ordinary mut values of their own type', () => {
     const shifted = (cleanup: string) =>
         `fn shifted(~x) ~{lens v <- x + 2\n ${cleanup}}\n{let mut n = 1\n shifted(~n) := 5\n n}`;
     expect(code(shifted('x := v - 2'))).toBe('ok');
-    // A Number can be copied or dropped, as in the pure language.
+    // A Float can be copied or dropped, as in the pure language.
     expect(code(shifted('x := dup(~v) - 2'))).toBe('ok');
     expect(code(shifted('x := 0'))).toBe('ok');
     // A linear value bound this way is linear by its type.
@@ -63,7 +63,7 @@ it('binds `lens p <- v` names as ordinary mut values of their own type', () => {
 });
 
 it('requires a linear parameter to be consumed', () => {
-    const conn = 'type linear Conn {\n    Conn(Number)\n}\n';
+    const conn = 'type linear Conn {\n    Conn(Float)\n}\n';
     // dropped: nothing consumes it
     expect(code(`${conn}fn forget(mut c) {match ~c {Conn(fd) -> dup(~fd)}}\n1`)).toBe('linear-unconsumed');
     // consumed by a match, by being returned, or by being passed on
@@ -75,7 +75,7 @@ it('requires a linear parameter to be consumed', () => {
 });
 
 it('rejects a linear argument for a function that drops its parameter', () => {
-    const conn = 'type linear Conn {\n    Conn(Number)\n}\n';
+    const conn = 'type linear Conn {\n    Conn(Float)\n}\n';
     const ignore = 'fn ignore(mut x) {0}\n';
     expect(code(`${conn}${ignore}{let mut c = Conn(1)\n ignore(c)}`)).toBe('linear-unconsumed');
     // dropping a value that can be copied is fine

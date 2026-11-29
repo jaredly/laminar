@@ -3780,7 +3780,7 @@ export function lowerC(
         } else unsupported('Entry result requires a host contract');
     };
     /**
-     * Host ABI. Number and Bool pass by value; unit is omitted. A String argument is
+     * Host ABI. Float and Bool pass by value; unit is omitted. A String argument is
      * a borrowed (bytes, length) pair that is copied; a String result is an owned
      * length-delimited `laminar_string *`, read with `laminar_string_data/length`
      * and freed with `laminar_string_free`. Any other value is an opaque owned

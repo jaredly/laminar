@@ -25,7 +25,7 @@ it('names nominal types, union tags, tuple and lens layouts', () => {
     expect(code).toContain('type Choice struct');
     expect(code).toContain('Choice_A');
     expect(code).toContain('type Lens_Choice struct');
-    expect(code).toContain('type Tuple_Choice_Number struct');
+    expect(code).toContain('type Tuple_Choice_Float struct');
     expect(code).not.toMatch(/type [LA]\d+/);
 });
 it('deduplicates equivalent backing definitions without sharing cells', () => {
@@ -135,7 +135,7 @@ for (const [name, source, expected] of [
     ],
     [
         'tuple nominal name collision',
-        'type tuple_Number_Number { A\n B }\n(A, (1, 2))',
+        'type tuple_Float_Float { A\n B }\n(A, (1, 2))',
         [{ kind: 'variant', name: 'A', items: [] }, [1, 2]],
     ],
     ['runtime helper source names', 'fn print_Choice(x) {x + 1}\nprint_Choice(2)', 3],

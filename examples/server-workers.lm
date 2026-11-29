@@ -105,7 +105,7 @@ fn page(path, requests) {
 
 // a connection cannot be copied: dup(~conn) is a type error
 type linear Conn {
-    Conn(Number)
+    Conn(Float)
 }
 
 // these borrow the connection. A lens argument comes last.

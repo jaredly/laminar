@@ -150,7 +150,7 @@ it('declares pointer-recursive generic data and dependencies', () => {
     const id = t.data({
         tag: 'con',
         name: 'Node',
-        args: [{ tag: 'con', name: 'Number', args: [] }],
+        args: [{ tag: 'con', name: 'Float', args: [] }],
     });
     const p = t.finish();
     expect(p.forward).toContain(id);
@@ -214,13 +214,13 @@ it('diagnoses unbounded generic layout expansion', () => {
         8,
     );
     expect(() =>
-        t.data({ tag: 'con', name: 'Grow', args: [{ tag: 'con', name: 'Number', args: [] }] }),
+        t.data({ tag: 'con', name: 'Grow', args: [{ tag: 'con', name: 'Float', args: [] }] }),
     ).toThrow('Unbounded layout expansion');
 });
 it('compiles explicit generic function entries with concrete incoming lens topology', () => {
     const generic = typedProgram('fn inc(~(x, y)) {x := x + 1}');
     const semantic = specializeProgram(generic, target, [
-        { unit: generic.units[0]!.id, arguments: [{ tag: 'con', name: 'Number', args: [] }] },
+        { unit: generic.units[0]!.id, arguments: [{ tag: 'con', name: 'Float', args: [] }] },
     ]);
     const shapes = [
         { kind: 'thin' as const },
@@ -238,7 +238,7 @@ it('compiles explicit generic function entries with concrete incoming lens topol
 it('compiles an explicit generic scalar function entry', () => {
     const generic = typedProgram('fn id(x) x');
     const semantic = specializeProgram(generic, target, [
-        { unit: generic.units[0]!.id, arguments: [{ tag: 'con', name: 'Number', args: [] }] },
+        { unit: generic.units[0]!.id, arguments: [{ tag: 'con', name: 'Float', args: [] }] },
     ]);
     const analysis = inferRepresentations(semantic, {
         entryArguments: [{ unit: semantic.roots[0]!, arguments: [{ kind: 'data' }] }],
@@ -302,7 +302,7 @@ it('layout cache identities include normalized schema definitions', () => {
         type = {
             tag: 'con' as const,
             name: 'List',
-            args: [{ tag: 'con' as const, name: 'Number', args: [] }],
+            args: [{ tag: 'con' as const, name: 'Float', args: [] }],
         };
     expect(a.data(type)).not.toBe(b.data(type));
     const renamed = structuredClone(listSchemas);
@@ -412,7 +412,7 @@ it('compiles two explicit shape variants of the same generic function entry', ()
     const generic = typedProgram('fn inc(~(x, y)) {x := x + 1}');
     const base = {
         unit: generic.units[0]!.id,
-        arguments: [{ tag: 'con' as const, name: 'Number', args: [] }],
+        arguments: [{ tag: 'con' as const, name: 'Float', args: [] }],
     };
     const p = compileConcreteProgram(generic, target, [
         { ...base, parameters: [{ kind: 'lens', topology: { kind: 'thin' } }] },
@@ -449,13 +449,13 @@ it('does not leave partial layout cache records after a failed expansion', () =>
         t.data({
             tag: 'tuple',
             items: [
-                { tag: 'con', name: 'Number', args: [] },
+                { tag: 'con', name: 'Float', args: [] },
                 { tag: 'con', name: 'Missing', args: [] },
             ],
         }),
     ).toThrow('Missing concrete layout schema');
     expect(t.finish().layouts).toHaveLength(0);
-    expect(() => t.data({ tag: 'con', name: 'Number', args: [] })).not.toThrow();
+    expect(() => t.data({ tag: 'con', name: 'Float', args: [] })).not.toThrow();
 });
 it('preserves specialization and representation budgets through the whole phase-3 API', () => {
     const generic = typedProgram('fn id(x) x\n(id(1), id(true))'),

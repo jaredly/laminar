@@ -34,7 +34,7 @@ const samples: { name: string; source: string; expected: unknown }[] = [
     },
     {
         name: 'constructor pattern before another parameter',
-        source: 'type Box {\n    Box(Number)\n}\nfn set(~(Box(n)), v) {n := v}\n{let b = Box(1)\n set(~b, 5)\n match b {Box(n) -> n}}',
+        source: 'type Box {\n    Box(Float)\n}\nfn set(~(Box(n)), v) {n := v}\n{let b = Box(1)\n set(~b, 5)\n match b {Box(n) -> n}}',
         expected: 5,
     },
     {
@@ -65,7 +65,7 @@ for (const sample of samples) {
 
 it('moves an owned lens through a parameter that is not last', () => {
     const source = `// laminar: dual
-type linear Conn { Conn(Number) }
+type linear Conn { Conn(Float) }
 fn finish(mut c) { match c { mut Conn(n) -> n } }
 fn connection(n) ~{
     lens c <- Conn(n)
@@ -116,7 +116,7 @@ const several: typeof samples = [
     },
     {
         name: 'two constructor patterns',
-        source: 'type Box {\n    Box(Number)\n}\nfn move(~(Box(a)), ~(Box(b))) {a := dup(~b)\n b := 0}\n{let x = Box(1)\n let y = Box(2)\n move(~x, ~y)\n (match x {Box(n) -> n}, match y {Box(n) -> n})}',
+        source: 'type Box {\n    Box(Float)\n}\nfn move(~(Box(a)), ~(Box(b))) {a := dup(~b)\n b := 0}\n{let x = Box(1)\n let y = Box(2)\n move(~x, ~y)\n (match x {Box(n) -> n}, match y {Box(n) -> n})}',
         expected: [2, 0],
     },
 ];

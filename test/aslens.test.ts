@@ -292,7 +292,7 @@ it('verifies detached temporary elaboration with final-content bindings', () => 
     verifyElaboration(e);
     const m = e.temporaryLenses[0];
     const backing = e.bindings.find((b) => b.id === m.temporary)!;
-    expect(backing.initialType).toEqual({ tag: 'con', name: 'Number', args: [] });
+    expect(backing.initialType).toEqual({ tag: 'con', name: 'Float', args: [] });
     expect(e.bindings.find((b) => b.name === 'v')!.initialType).toEqual({
         tag: 'variable',
         id: `${e.id}/q0`,
@@ -332,14 +332,14 @@ it('rejects direct access to backing during consumer setup', () => {
                     slot: { place: m.backing, path: [] },
                     out: {
                         id: 'premature-move',
-                        type: { tag: 'plain', value: { tag: 'con', name: 'Number', args: [] } },
+                        type: { tag: 'plain', value: { tag: 'con', name: 'Float', args: [] } },
                     },
                 },
                 {
                     op: 'bind',
                     origin: m.origin,
                     value: 'premature-move',
-                    pattern: { kind: 'drop', type: { tag: 'con', name: 'Number', args: [] } },
+                    pattern: { kind: 'drop', type: { tag: 'con', name: 'Float', args: [] } },
                 },
             );
         for (const i of b.instructions) if (i.op === 'scope') visit(i.body);

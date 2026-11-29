@@ -24,7 +24,7 @@ it('a same-layout borrowed update reuses the box without allocating or freeing',
     const concrete = compile(`${bump}{let x = [1, 2]\n bump(~x)\n x}`);
     verifyConcreteProgram(JSON.parse(JSON.stringify(concrete)));
     expect(printConcreteProgram(concrete)).toMatch(/retains/);
-    const body = fn(emitC(concrete), 'Unit bump(void *environment, Lens_List_Number xs)');
+    const body = fn(emitC(concrete), 'Unit bump(void *environment, Lens_List_Float xs)');
     expect(body).not.toBe('');
     expect(body).not.toContain('allocate_context');
     expect(body).not.toContain('release_context');
@@ -66,7 +66,7 @@ it('a same-layout borrowed update projects its fields into the box', () => {
     const concrete = compile(`${bump}{let x = [1, 2]\n bump(~x)\n x}`);
     verifyConcreteProgram(JSON.parse(JSON.stringify(concrete)));
     expect(printConcreteProgram(concrete)).toMatch(/aslens in-place/);
-    const c = fn(emitC(concrete), 'Unit bump(void *environment, Lens_List_Number xs)');
+    const c = fn(emitC(concrete), 'Unit bump(void *environment, Lens_List_Float xs)');
     // No payload copy and no backing for the tail: it is lent by address.
     expect(c).not.toContain('Backing');
     expect(c).toMatch(/\.read=&\(\*v\d+\)\.item1/);

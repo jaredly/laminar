@@ -3,8 +3,8 @@
  * along with some basic tests of the functions
  */
 // ~a means the same as a/a,
-// so this has type `Int/Int -> ()`, modifying the integer it was passed in place.
-inc :: (~Int) => ()
+// so this has type `Float/Int -> ()`, modifying the integer it was passed in place.
+inc :: (~Float) => ()
 fn inc(~x) {x := x + 1}
 
 ir-> (&x0)=>swap(&x0, +(*x0, 1))
@@ -50,7 +50,7 @@ ir-> block{
     }{swap(&y2, 5)}{r4()}
 }{(*z1, *x0)}{}
 
-incFst :: (~(Int, a)) => ()
+incFst :: (~(Float, a)) => ()
 fn incFst(~x) inc(~fst(~x))
 
 ir-> (&x0)=>block{let (&t1, r2) = fst(&x0)}{inc(&t1)}{r2()}
@@ -493,7 +493,7 @@ closeFile :: Handle -> ~World -> ()
 // or printing the topmost number.
 // --------------------
 // Pop an element from a list in-place.
-// pop :: ~(List Int) -> Int
+// pop :: ~(List Float) -> Float
 fn pop(~xs) (
     match xs {
         [y, ...ys] -> {
@@ -523,7 +523,7 @@ ir-> block{
 }{*x0}{}
 
 // Push an element onto a list in-place.
-// push :: Int -> ~(List Int) -> ()
+// push :: Float -> ~(List Float) -> ()
 fn push(x, ~xs) {xs := [x, ...xs]}
 
 ir-> (*x0, &xs1)=>swap(&xs1, [*x0, ...*xs1])
@@ -561,7 +561,7 @@ ir-> block{let *x0 = "Hello"}{
     )
 }{}
 
-// exec :: List (Either Int Char) -> ~(List Int, World) -> ()
+// exec :: List (Either Float Char) -> ~(List Float, World) -> ()
 fn exec(is, ~(stk, w)) (
     match is {
         [] -> ()
@@ -687,7 +687,7 @@ false
 ir-> negate(true)
 
 // Consumes the input.
-// length' :: List String -> Int
+// length' :: List String -> Float
 fn length'(xs) (
     match xs {
         [] -> 0
@@ -711,7 +711,7 @@ ir-> (*xs0)=>(
 
 ir-> length'([1, 2, 3])
 
-// length :: ~List a -> Int
+// length :: ~List a -> Float
 fn length(~xs) (
     match ~xs {
         [] -> 0
@@ -819,12 +819,12 @@ fn lines(text) splitMany("\n", text)
 
 ir-> (*text0)=>splitMany("\n", *text0)
 
-// fileWords :: ~(World, Handle) -> Int
+// fileWords :: ~(World, Handle) -> Float
 fn fileWords(~(w, f)) length'(words(charList(readFile(~(w, f)))))
 
 ir-> (&(w0, f1))=>length'(words(charList(readFile(&(w0, f1)))))
 
-// fileLines :: ~(World, Handle) -> Int
+// fileLines :: ~(World, Handle) -> Float
 fn fileLines(~(w, f)) length'(lines(charList(readFile(~(w, f)))))
 
 ir-> (&(w0, f1))=>length'(lines(charList(readFile(&(w0, f1)))))

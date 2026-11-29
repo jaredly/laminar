@@ -16,7 +16,7 @@ import {
 // Nothing sets it to FIXED yet (constructor lenses are step 3), so these tests drive the
 // solver directly.
 
-const number = con('Number');
+const number = con('Float');
 const code = (f: () => void): string => {
     try {
         f();
@@ -116,10 +116,10 @@ describe('replaceable flag', () => {
     });
     it('prints a fixed lens with the /= syntax and leaves other lenses unchanged', () => {
         expect(printType(fn([flow(number, number)], flow(number, number)))).toBe(
-            '(~Number) => ~Number',
+            '(~Float) => ~Float',
         );
         expect(printType(fn([plain(number)], flow(number, con('Bool'), FIXED)))).toBe(
-            '(Number) => Number/=Bool',
+            '(Float) => Float/=Bool',
         );
     });
     it('cannot collide with a user-declared type name', () => {

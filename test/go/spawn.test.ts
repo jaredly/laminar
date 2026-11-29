@@ -19,7 +19,7 @@ const rejection = (source: string) => {
     }
     return 'ok';
 };
-const conn = 'type linear Conn {\n    Conn(Number)\n}\nfn finish(mut c) {match c {mut Conn(fd) -> closeHandle(fd)}}\n';
+const conn = 'type linear Conn {\n    Conn(Float)\n}\nfn finish(mut c) {match c {mut Conn(fd) -> closeHandle(fd)}}\n';
 
 it('runs a spawned task on a goroutine, reading the task on the spawning side', () => {
     const code = emit('{let k = 7\n spawn(fn () {print("task ${k}")})\n sleep(10)}');
@@ -107,7 +107,7 @@ for (const file of ['server.lm', 'server-pool.lm', 'server-bounded.lm', 'server-
 
 it('cannot copy a connection or hand a borrowed one to a task', () => {
     const lens =
-        'type linear Conn {\n    Conn(Number)\n}\nfn connection(l) ~{lens conn <- Conn(accept(l))\n match conn {Conn(fd) -> closeHandle(fd)}}\n';
+        'type linear Conn {\n    Conn(Float)\n}\nfn connection(l) ~{lens conn <- Conn(accept(l))\n match conn {Conn(fd) -> closeHandle(fd)}}\n';
     expect(rejection(`${lens}{let conn = ~connection(1)\n let mut copy = dup(~conn)\n copy}`)).toBe('dup-linear');
     expect(rejection(`${lens}{let conn = ~connection(1)\n spawn(fn () {let mut c = dup(~conn)\n print("x")})\n 0}`)).toBe('dup-linear');
     // a lens argument is borrowed from the caller, so it stays where it is

@@ -68,14 +68,14 @@ describe('row records: inferred schemes', () => {
         ],
         [
             'fn addX(r) { {...r, x: 1} }\nfn addY(r) { {...r, y: true} }\nfn addBoth(r) { addX(addY(r)) }',
-            '({...a}) => {x: Number, y: Bool, ...a}',
+            '({...a}) => {x: Float, y: Bool, ...a}',
         ],
         // A constraint nothing in the type shows is still part of the scheme.
         ['fn tmp(m) { {...{...m, t: 1}, -t} }', '({...a}) => {...a} where a lacks t'],
         ['fn split({name, ...rest}) { (name, rest) }', '({name: a, ...b}) => (a, {...b})'],
         [
             'fn merge(m) { {...{a: 1}, ...m, ...{z: true}} }',
-            '({...a}) => {a: Number, z: Bool, ...a}',
+            '({...a}) => {a: Float, z: Bool, ...a}',
         ],
     ])('%s', (source, expected) => {
         expect(scheme(source)).toBe(expected);
@@ -83,7 +83,7 @@ describe('row records: inferred schemes', () => {
 
     it('instantiates each use independently', () => {
         expect(scheme(`${withName}\n(withName({age: 42}), withName({zed: true}))`)).toBe(
-            '({age: Number, name: String}, {name: String, zed: Bool})',
+            '({age: Float, name: String}, {name: String, zed: Bool})',
         );
     });
 });
@@ -104,7 +104,7 @@ describe('row records: rejections', () => {
         ['fn f(a, b) { {...a, ...b} }', 'unknown-spread'],
         ['fn f(m) { {...{x: 1}, ...m, ...{x: 2}} }', 'duplicate-field'],
         ['fn f(~{x, ...r}) { 1 }', 'unsupported-lens-rest'],
-        ['type U(r) { U({a: Number, ...r}) }', 'open-record-in-union'],
+        ['type U(r) { U({a: Float, ...r}) }', 'open-record-in-union'],
         // A moved field must be removed or replaced, and `=` keeps the type it had.
         ['fn f(m) { {...m, copy: m.name} }', 'use-after-move'],
         ['fn g(x) { 1 }\nfn f(m) { {...m, x: g(m)} }', 'use-after-move'],
@@ -113,7 +113,7 @@ describe('row records: rejections', () => {
             'type-mismatch',
         ],
         [
-            'type B {\n B({a: Number, b: Number})\n}\nfn f(v) {\n match ~v {\n B({a}) -> 1\n }\n }',
+            'type B {\n B({a: Float, b: Float})\n}\nfn f(v) {\n match ~v {\n B({a}) -> 1\n }\n }',
             'type-mismatch',
         ],
     ])('%s', (source, expected) => {
@@ -127,17 +127,17 @@ describe('row records: signatures', () => {
         expect(scheme('f :: ({name: a, ...r}) => a\nfn f(m) { m.name }')).toBe(
             '({name: a, ...b}) => a',
         );
-        expect(scheme('f :: ({x: Number, ..._}) => Number\nfn f({x}) { x }')).toBe(
-            '({x: Number, ...a}) => Number',
+        expect(scheme('f :: ({x: Float, ..._}) => Float\nfn f({x}) { x }')).toBe(
+            '({x: Float, ...a}) => Float',
         );
         const named = 'type Named(r) = {name: String, ...r}\n';
-        expect(scheme(`${named}f :: (Named({age: Number})) => Number\nfn f(m) { m.age }`)).toBe(
-            '({age: Number, name: String}) => Number',
+        expect(scheme(`${named}f :: (Named({age: Float})) => Float\nfn f(m) { m.age }`)).toBe(
+            '({age: Float, name: String}) => Float',
         );
-        expect(code(`${named}f :: (Named({name: Number})) => Number\nfn f(m) { 1 }`)).toBe(
+        expect(code(`${named}f :: (Named({name: Float})) => Float\nfn f(m) { 1 }`)).toBe(
             'row-lacks',
         );
-        expect(code(`${named}f :: (Named(Number)) => Number\nfn f(m) { 1 }`)).toBe('type-mismatch');
+        expect(code(`${named}f :: (Named(Float)) => Float\nfn f(m) { 1 }`)).toBe('type-mismatch');
     });
     it('adds the lacks constraints the body needs to a declared contract', () => {
         const source = 'f :: ({...r}) => {...r}\nfn f(m) { {...{...m, tmp: 1}, -tmp} }';
@@ -145,12 +145,12 @@ describe('row records: signatures', () => {
         expect(code(`${source}\nf({tmp: 2})`)).toBe('row-lacks');
     });
     it('does not let a body give a declared remainder new fields', () => {
-        expect(code('f :: ({...r}) => Number\nfn f(m) { m.x }')).toBe('type-mismatch');
+        expect(code('f :: ({...r}) => Float\nfn f(m) { m.x }')).toBe('type-mismatch');
         expect(code('f :: ({...r}) => {...r}\nfn f(m) { {...m, a: 1} }')).toBe('type-mismatch');
     });
 });
 
-const closeH = 'type linear H {\n H(Number)\n}\nfn close(H(n)) { n }\n';
+const closeH = 'type linear H {\n H(Float)\n}\nfn close(H(n)) { n }\n';
 const holder = 'fn go() { f({h: H(1), a: 2}) }';
 
 describe('row records: functions hidden in a row', () => {
@@ -180,7 +180,7 @@ ${top}fn worker(ch) {
     });
     it('must still be called when the sender needs that', () => {
         const owning = 'fn () { close(h) }';
-        const spends = 'type linear H {\n H(Number)\n}\nfn close(mut h) { match h { mut H(n) -> n } }\n';
+        const spends = 'type linear H {\n H(Float)\n}\nfn close(mut h) { match h { mut H(n) -> n } }\n';
         const send = (body: string) =>
             worker(body, owning, spends).replace('spawn(', 'let mut h = H(2)\n    spawn(');
         expect(result(send('let mut {tag, job} = chanRecv(ch)\n    job() + tag'))).toBe(3);
@@ -289,7 +289,7 @@ const programs: [name: string, source: string, result: unknown][] = [
     ],
     [
         'borrowed constructor pattern with fields out of order',
-        'type Box {\n Box({a: Number, b: Number})\n}\n{\n let v = Box({b: 2, a: 1})\n match ~v {\n Box({b, a}) -> {\n b := b + 10\n 0\n }\n }\n v\n}',
+        'type Box {\n Box({a: Float, b: Float})\n}\n{\n let v = Box({b: 2, a: 1})\n match ~v {\n Box({b, a}) -> {\n b := b + 10\n 0\n }\n }\n v\n}',
         { kind: 'variant', name: 'Box', items: [[1, 12]] },
     ],
     [

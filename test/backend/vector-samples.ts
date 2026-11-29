@@ -87,7 +87,7 @@ export const vectorSamples = [
     },
     {
         name: 'dup copies tree nodes',
-        source: 'type Tree { Leaf(Number)\n Node(Tree, Tree) }\nfn inc(~t) {\n match ~t {\n Leaf(n) -> { n := n + 1 }\n Node(l, r) -> {\n inc(~l)\n }\n }\n}\n{let a = Node(Node(Leaf(1), Leaf(2)), Leaf(3))\n let b = dup(~a)\n inc(~b)\n (a, b)}',
+        source: 'type Tree { Leaf(Float)\n Node(Tree, Tree) }\nfn inc(~t) {\n match ~t {\n Leaf(n) -> { n := n + 1 }\n Node(l, r) -> {\n inc(~l)\n }\n }\n}\n{let a = Node(Node(Leaf(1), Leaf(2)), Leaf(3))\n let b = dup(~a)\n inc(~b)\n (a, b)}',
         expected: [
             {
                 kind: 'variant',

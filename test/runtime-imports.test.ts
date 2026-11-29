@@ -82,7 +82,7 @@ it('rejects conventions that disagree with the signature', () => {
     expect(() =>
         checkConventions(
             { ...runtimeImports[0]!, result: 'lens' },
-            fn([plain(con('Number')), plain(con('Number'))], plain(con('Number'))),
+            fn([plain(con('Float')), plain(con('Float'))], plain(con('Float'))),
         ),
     ).toThrow('conventions disagree');
 });

@@ -35,7 +35,7 @@ export type RuntimeImport = {
     semantics: string;
 };
 
-const number = con('Number'),
+const number = con('Float'),
     bool = con('Bool'),
     string = con('String');
 const all = ['reference', 'c', 'go'] as const;

@@ -1218,7 +1218,7 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
                         t,
                         irCon(
                             numberLiteral(p.value)
-                                ? 'Number'
+                                ? 'Float'
                                 : typeof p.value === 'boolean'
                                   ? 'Bool'
                                   : 'String',
@@ -1347,7 +1347,7 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
                             irPlain(
                                 i.value === null
                                     ? irUnit()
-                                    : irCon(typeof i.value === 'boolean' ? 'Bool' : 'Number'),
+                                    : irCon(typeof i.value === 'boolean' ? 'Bool' : 'Float'),
                             ),
                         );
                         break;

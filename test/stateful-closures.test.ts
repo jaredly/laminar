@@ -16,7 +16,7 @@ type Box(a) {
     Box(a)
 }
 type Job {
-    Job(() => Vector(Number))
+    Job(() => Vector(Float))
 }
 `;
 const code = (source: string) => {
@@ -113,7 +113,7 @@ const pureTop = `type Box(a) {
     Box(a)
 }
 type Job {
-    Job((Number) => Number)
+    Job((Float) => Float)
 }
 type Wrap {
     Wrap(Job)
@@ -200,7 +200,7 @@ describe('pure mode: the only functions a dependency holds are top-level ones', 
 describe('`array` copies its value', () => {
     it('so a linear one is refused', () => {
         const source =
-            '// laminar: dual\ntype linear H {\n    H(Number)\n}\nfn go() {\n let mut a = array(2, H(7))\n a\n}\ngo()';
+            '// laminar: dual\ntype linear H {\n    H(Float)\n}\nfn go() {\n let mut a = array(2, H(7))\n a\n}\ngo()';
         expect(code(source)).toBe('dup-linear');
     });
 });

@@ -14,7 +14,7 @@ import {
     type Ty,
 } from '../src/types.ts';
 
-const int = con('Number'),
+const int = con('Float'),
     bool = con('Bool');
 const code = (run: () => unknown) => {
     try {
@@ -111,11 +111,11 @@ describe('throws rows: function types', () => {
         expect(code(() => solver.unify(thunk(), thunk(row(['A'])), 0))).toBe('throws-mismatch');
         const open = solver.fresh();
         solver.unify(thunk(open), thunk(row(['A'])), 0);
-        expect(printType(solver.resolve(thunk(open)))).toBe('() ={[A]}> Number');
+        expect(printType(solver.resolve(thunk(open)))).toBe('() ={[A]}> Float');
     });
     it('omits a row that throws nothing', () => {
         expect(thunk(record([]))).not.toHaveProperty('throws');
-        expect(printType(thunk())).toBe('() => Number');
+        expect(printType(thunk())).toBe('() => Float');
     });
     it('generalizes and instantiates a throws row with what it lacks', () => {
         const { solver, row } = setup(),

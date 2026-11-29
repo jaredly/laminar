@@ -65,7 +65,7 @@ export const backendCorpus = [
     {
         name: 'narrow-contract',
         phase: 4,
-        source: 'id :: (Number) => Number\nfn id(x) x\nid(2)',
+        source: 'id :: (Float) => Float\nfn id(x) x\nid(2)',
         expected: 2,
     },
     {
