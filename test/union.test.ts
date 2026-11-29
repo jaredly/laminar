@@ -301,8 +301,42 @@ describe('unions: signatures', () => {
         const error = failure(
             `f :: ([A, B]) => Int\nfn f(x) {\n    match x {\n        A -> 1\n    }\n}`,
         );
-        expect(error.code).toBe('type-mismatch');
-        expect(error.message).toContain('`[A]` has no case B');
+        expect(error.code).toBe('non-exhaustive-match');
+        expect(error.message).toContain('does not handle B of [A, B]');
+    });
+    describe('a signature reaches the body', () => {
+        const run1 = 'Run(once () => Int)';
+        const kinds = (arms: string) => `f :: (Bool) => mut [${run1}, Skip]
+fn f(c) {
+    match c {
+${arms}
+    }
+}`;
+        const plainArm = '        true -> Run(fn () 1)';
+        const onceArm = `        false -> {
+            let mut v = [:2:]
+            Run(fn () {
+                let mut w = v
+                2
+            })
+        }`;
+        it('joins two kinds of function in one structural case, in either order', () => {
+            for (const arms of [`${plainArm}\n${onceArm}`, `${onceArm}\n${plainArm}`])
+                expect(dualTypeOf(kinds(arms))).toBe(`(Bool) => mut [${run1}, Skip]`);
+        });
+        it('still refuses to join them without one', () => {
+            expect(
+                code(
+                    kinds(`${plainArm}\n${onceArm}`).replace(/^f ::.*\n/, ''),
+                    dualTypeOf,
+                ),
+            ).toBe('stateful-closure-mismatch');
+        });
+        it('shows a field of a parameter it states', () => {
+            expect(
+                code('f :: ({a: Int}) => Int\nfn f(x) {\n    x.b\n}'),
+            ).toBe('unknown-field');
+        });
     });
     it('narrows an exported type to the signature', () => {
         expect(typeOf('f :: () => [A, B]\nfn f() {\n    A\n}\nf()')).toBe('[A, B]');

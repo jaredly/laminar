@@ -105,7 +105,8 @@ it('aligns annotated contracts with body types without leaking skolem variables'
     for (const signature of ['(a) => a', '(Int) => Int']) {
         const e = elaborate(`id :: ${signature}\nfn id(x) x`).results[0];
         expect(e.signature.bodyType).toEqual(e.signature.type);
-        expect(e.signature.bodyVariables).toHaveLength(1);
+        // The signature reaches the body first, so a type it states is no variable there.
+        expect(e.signature.bodyVariables).toHaveLength(signature.includes('Int') ? 0 : 1);
         expect(e.signature.unresolved).toEqual([]);
         expect(JSON.stringify(e)).not.toContain('"rigid":true');
         const parameter = named(e, 'x')[0];
