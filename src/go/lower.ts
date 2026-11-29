@@ -28,7 +28,7 @@ import {
     type GoFunction,
 } from './syntax.ts';
 import { goBytes, goPart, goStringRuntime } from './strings.ts';
-import { infixImports, requireImport, usesHost } from '../runtime-imports.ts';
+import { infixImports, requireImport, trapLine, usesHost } from '../runtime-imports.ts';
 import { GoNames, functionNames } from './names.ts';
 import { localNames, takesName } from '../backend/local-names.ts';
 import { GoLocals } from './locals.ts';
@@ -775,6 +775,41 @@ ${joinCode(
             }
             return go`${hostHelpers.get(name)!}(${args[0]})`;
         };
+        // A trap is a line on stderr and a failing exit, with no Go stack trace after it.
+        const trap = (code: Parameters<typeof trapLine>[0], message: string): Statement[] => {
+            hostImports.add('os');
+            return [
+                goText`fmt.Fprintln(os.Stderr, "${trapLine(code)}"+${message})`,
+                'os.Exit(2)',
+            ];
+        };
+        if (op === 'panic')
+            return helper(goText`hostPanic_${type(result)}`, {
+                signature: goText`func hostPanic_${type(result)}(value string) ${type(result)}`,
+                body: [...trap('panic', 'value'), go`return ${zero(result)}`],
+            });
+        if (op === 'assert')
+            return helper(goText`hostAssert_${type(result)}`, {
+                signature: goText`func hostAssert_${type(result)}(value bool) ${type(result)}`,
+                body: [
+                    { head: 'if !value', body: trap('assert', '"The condition is false"') },
+                    go`return ${zero(result)}`,
+                ],
+            });
+        if (op === 'assertEqual') {
+            const id = parameters[0]!;
+            const check = vectorHelper('assertEqual', id, (name) => ({
+                signature: goText`func ${name}(left ${type(id)}, right ${type(id)}) ${type(result)}`,
+                body: [
+                    {
+                        head: go`if !${equalValues('left', 'right', id)}`,
+                        body: trap('assert-equal', '"assertEqual failed"'),
+                    },
+                    go`return ${zero(result)}`,
+                ],
+            }));
+            return go`${check}(${args[0]}, ${args[1]})`;
+        }
         if (op === 'round')
             return helper('laminarRound', {
                 signature: 'func laminarRound(x float64) float64',

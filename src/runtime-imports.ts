@@ -102,7 +102,7 @@ export const runtimeImports: readonly RuntimeImport[] = [
         signature: (s) => fn([reads(string)], plain(s.fresh())),
         arguments: ['owned'],
         result: 'owned',
-        backends: ['reference'],
+        backends: all,
         semantics: 'Never returns: traps with the consumed string as the message',
     },
     {
@@ -110,20 +110,19 @@ export const runtimeImports: readonly RuntimeImport[] = [
         signature: () => fn([reads(bool)], plain(tuple())),
         arguments: ['owned'],
         result: 'owned',
-        backends: ['reference'],
+        backends: all,
         semantics: 'Traps if the consumed condition is false',
     },
     {
         // Operands and bounds are those of `==`; see `builtinTypes`.
         ...equality(
             'assertEqual',
-            'Traps unless the operands are equal as `==` compares them, showing both',
+            'Traps unless the operands are equal as `==` compares them. Only the reference evaluator shows their values',
         ),
         signature: (s) => {
             const a = s.fresh();
             return fn([reads(a), reads(a)], plain(tuple()));
         },
-        backends: ['reference'],
     },
     {
         name: 'heapsize',
@@ -380,6 +379,13 @@ export const runtimeImports: readonly RuntimeImport[] = [
             'A pseudo-random integer in [0, n) for an integer n in [1, 2^32), else trap. xorshift32 (13, 17, 5) over a seed taken from LAMINAR_SEED when set (read as an unsigned integer; 0 becomes 2463534242), else from the clock, so a fixed seed gives the same sequence on every backend',
     },
 ];
+
+/**
+ * What a compiled program writes to stderr, followed by a message and a newline, when one of
+ * the assertion natives traps. The trap's code is the one the reference evaluator uses.
+ */
+export const trapLine = (code: TrapCode): string => `laminar trap [${code}]: `;
+export type TrapCode = 'panic' | 'assert' | 'assert-equal';
 
 /** Natives a backend may spell as an infix operator: scalar operands, no effects, no traps. */
 export const infixImports: readonly string[] = [

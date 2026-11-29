@@ -1,6 +1,7 @@
 # Plan: test primitives
 
-Status: proposed. Nothing here is built.
+Status: implemented, with the decisions at the end as recommended. [As built](#as-built) lists
+where it differs from the text below, which is kept as the plan was written.
 
 ## What we are building
 
@@ -218,3 +219,40 @@ Tests for the work itself, run one file at a time:
 - Testing that something traps.
 - `test` blocks in the web playground and highlighting in `zed/tree-sitter-laminar`.
 - Test files separate from the code, once there are modules.
+
+## As built
+
+All four phases are in. The tests are `test/testing.test.ts` and `test/testing-execution.test.ts`;
+`LAMINAR_EXEC=1` runs the second one's compiled cases.
+
+```
+laminar test <file> [--target reference|native|go] [--filter <text>] [--mode pure|dual]
+                    [--optimize] [--sanitize]
+```
+
+- **Compiled traps do not show values.** Specialization turns records into positions, so the
+  field names are gone by the time C or Go is written, and the printers behind the entry result
+  write the result protocol to stdout. A compiled program says `assertEqual failed` and nothing
+  more. It writes `laminar trap [code]: message` to stderr, after flushing stdout.
+- **`laminar test` gets the values and the line from the reference evaluator.** A test that fails
+  compiled runs there too. If it fails there with the same code, the report is the
+  reference's. Only the codes are compared, so the values shown are the reference's even if
+  the compiled run compared others. If the reference passes the test or fails differently, the
+  report says so, since that is a difference between backends. A program run with
+  `laminar run` has no such second run.
+- **Each test is a build of its own,** not one build per file with a selector. This uses the
+  compiler as it is, with no made-up entry, and something a target lacks, such as `spawn` on
+  native, fails only the tests that use it. It costs one compiler run per test.
+- A compiled test is stopped after 10 seconds (`timeout`). wasm32 is not a test target.
+- `Checker.fork()` came with `test`, not with `rejects`: each test is checked on a copy too, so
+  a program is the same with and without its tests.
+- A test body is checked as `let () = body`, so a body of another type is `type-mismatch`.
+- `test` and `rejects` are in a grammar rule of their own, `TopItem`. `FileItem` is unchanged.
+- The reference evaluator stores lists and tuples alike. It now marks lists, so that a failed
+  `assertEqual` can write `[1, 2]` and `(1, 2)` apart, even inside a generic function.
+- A branch that panics must still consume the linear values its other branches consume. The
+  checker does not treat `panic` as never returning.
+
+Seen while testing, and not changed: the Go backend fails to build `spawn(fn () { () })`
+(`declared and not used`), as it does on `main`.
+

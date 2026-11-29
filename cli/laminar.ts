@@ -6,7 +6,8 @@
  *   laminar emit  <file> [--target native|wasm32|go] [-o <path>]
  *                        [--export <name,...> --header <path>] [--concrete]
  *                        [--specialize-lenses <name,...|*>]
- *   laminar test  <file> [--filter <text>]
+ *   laminar test  <file> [--target reference|native|go] [--filter <text>]
+ *                        [--optimize] [--sanitize]
  *   laminar run   <file> [--target native|wasm32|go|reference] [--optimize] [--sanitize]
  *
  * `emit` writes C (native, wasm32) or Go source without invoking a compiler. With
@@ -15,7 +16,8 @@
  * `run` builds with the target's toolchain and executes; `--target reference` runs
  * the typed-IR evaluator instead. Program output and input pass through; the
  * entry's result is printed last, as a JSON line.
- * `test` runs each `test` item on the reference evaluator, and exits with 1 if any fails.
+ * `test` runs each `test` item and `rejects` block, and exits with 1 if any fails. Tests run
+ * on the reference evaluator unless a compiled `--target` is given.
  */
 import { readFileSync, readSync, rmSync, writeFileSync } from 'node:fs';
 import { spawn } from 'node:child_process';
@@ -33,18 +35,19 @@ import { executeTypedProgram } from '../src/eval-typed.ts';
 import { nodeHost } from '../src/node-host.ts';
 import { printConcreteProgram } from '../src/print-concrete.ts';
 import { formatReports, runTests } from '../src/test-runner.ts';
+import { runCompiledTests } from '../src/compiled-test-runner.ts';
 
 const usage = `usage: laminar check <file>
        laminar emit <file> [--target native|wasm32|go] [-o <path>] [--export <name,...> --header <path>] [--concrete]
        laminar run <file> [--target native|wasm32|go|reference] [--optimize] [--sanitize]
-       laminar test <file> [--filter <text>]
+       laminar test <file> [--target reference|native|go] [--filter <text>] [--optimize] [--sanitize]
        emit/run: [--specialize-lenses <definition,...|*>] (default: off)
        all: [--mode pure|dual] (default: pure, or the file's \`// laminar: <mode>\` pragma)`;
 
 function parseArgs(argv: string[]) {
     const [command, file, ...rest] = argv;
     const flags = {
-        target: 'native',
+        target: undefined as string | undefined,
         output: undefined as string | undefined,
         header: undefined as string | undefined,
         exports: [] as string[],
@@ -93,16 +96,20 @@ function parseArgs(argv: string[]) {
         throw new CompileError('usage', 'usage', usage);
     if (flags.filter !== undefined && command !== 'test')
         throw new CompileError('usage', 'usage', `--filter needs test\n${usage}`);
-    const targets: string[] = [...targetNames, ...(command === 'run' ? ['reference'] : [])];
-    if (!targets.includes(flags.target))
+    const targets: string[] =
+        command === 'test'
+            ? ['reference', 'native', 'go']
+            : [...targetNames, ...(command === 'run' ? ['reference'] : [])];
+    const target = flags.target ?? (command === 'test' ? 'reference' : 'native');
+    if (!targets.includes(target))
         throw new CompileError(
             'usage',
             'usage',
-            `Unknown target ${flags.target}; expected ${targets.join(', ')}`,
+            `Unknown target ${target}; expected ${targets.join(', ')}`,
         );
     if (flags.exports.length && (command !== 'emit' || !flags.header))
         throw new CompileError('usage', 'usage', `--export needs emit and --header\n${usage}`);
-    return { command, file, ...flags };
+    return { command, file, ...flags, target };
 }
 
 /** One stdin line without its newline, read synchronously; end of input ends the line. */
@@ -126,12 +133,16 @@ async function main(argv: string[]): Promise<number> {
         }
         if (args.command === 'test') {
             const { seed, writeFileSync } = nodeHost();
-            const reports = runTests(source, {
-                mode: args.mode,
-                filter: args.filter,
-                seed,
-                writeFileSync,
-            });
+            const options = { mode: args.mode, filter: args.filter, seed, writeFileSync };
+            const reports =
+                args.target === 'reference'
+                    ? runTests(source, options)
+                    : runCompiledTests(source, {
+                          ...options,
+                          target: detectTarget(args.target as TargetName),
+                          optimize: args.optimize,
+                          sanitize: args.sanitize,
+                      });
             process.stdout.write(formatReports(reports, file));
             return reports.some((r) => r.failure) ? 1 : 0;
         }

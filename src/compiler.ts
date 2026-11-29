@@ -36,7 +36,15 @@ export type Compiled = {
  * symbol names depend only on the program and target.
  */
 export function compileSource(source: string, options: CompileOptions): Compiled {
-    const program = checkSource(source, { mode: options.mode });
+    return compileProgram(checkSource(source, { mode: options.mode }), source, options);
+}
+
+/** The same, for a program already checked from `source`. */
+export function compileProgram(
+    program: TypedProgram,
+    source: string,
+    options: Omit<CompileOptions, 'mode'>,
+): Compiled {
     const entry = program.units.findLast((u) => !u.definition);
     if (!entry)
         throw new CompileError('backend', 'missing-entry', 'No top-level expression to run');
