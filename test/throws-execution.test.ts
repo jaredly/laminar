@@ -43,6 +43,24 @@ for (const sample of throwsSamples)
         ).not.toThrow();
     });
 
+it('adds nothing to the instance of a function whose callback cannot throw', () => {
+    const sample = throwsSamples.find(
+        (s) => s.name === 'one higher-order function with a pure and a throwing callback',
+    )!;
+    const { code } = compileSource(sample.source, { target: wasm32Emscripten('test') });
+    const instances = [...code.matchAll(/^(\w+) (twice\w*)\(.*\) \{\n([\s\S]*?)^\}/gm)].map(
+        ([, result, , body]) => ({ result: result!, body: body! }),
+    );
+    expect(instances.map((i) => i.result.replace(/^Outcome\d+$/, 'Outcome')).sort()).toEqual([
+        'Outcome',
+        'double',
+    ]);
+    const pure = instances.find((i) => i.result === 'double')!;
+    expect(pure.body).not.toMatch(/Outcome|raised|failed/);
+    // The throwing instance is the one these words would find.
+    expect(instances.find((i) => i !== pure)!.body).toMatch(/failed/);
+});
+
 describe('what cannot be compiled yet', () => {
     const rejection = (run: () => unknown) => {
         try {

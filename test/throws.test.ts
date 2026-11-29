@@ -292,6 +292,31 @@ describe('throws: lenses that end are ended', () => {
             rule(`${source}\nfn go() {\n let mut n = 1\n mapInPlace(~n, fn (v) { parse(v) })\n }`),
         ).toBe('throws-mismatch');
     });
+    it('lets a signature leave such a callback open to throwing nothing only', () => {
+        const signed = (arrow: string) =>
+            code(
+                `mapInPlace :: (~a, (a) ${arrow} a) ={e}> ()\nfn mapInPlace(~x, f) {\n x := f(x)\n () }`,
+                'pure',
+            );
+        expect(signed('={e}>')).toBe('unrestored-lens-on-throw');
+        expect(signed('={e, []}>')).toBe('accepted');
+    });
+    it('lets a callback signed to throw nothing use any dependency', () => {
+        const source = `type Clock = {now: () => Number}
+m :: (~Number, (Number) ={e, []}> Number) ={e}> ()
+fn m(~x, f) {
+    x := f(x)
+    ()
+}
+fn go() {
+    let n = 1
+    m(~n, CALLBACK)
+    n
+}`;
+        const passing = (callback: string) => code(source.replace('CALLBACK', callback), 'pure');
+        expect(passing('fn (v) { v + #now() }')).toBe('accepted');
+        expect(passing('fn (v) { throw Bad }')).toBe('throws-mismatch');
+    });
     it('checks the same hole inside a `try` that catches everything', () => {
         // `x` outlives the `try`, so the arm may fill it.
         expect(
