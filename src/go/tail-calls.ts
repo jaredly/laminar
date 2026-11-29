@@ -10,7 +10,7 @@
  * statement tree, so a call whose result is used, or followed by cleanup, is left alone.
  */
 import { isExpr } from '../backend/imperative/code.ts';
-import { isLocal, type Statement } from '../backend/imperative/statements.ts';
+import { isLocal, type Single, type Statement } from '../backend/imperative/statements.ts';
 import { printGoStatements, type GoFunction } from './syntax.ts';
 
 /** Split at commas outside brackets and string or rune literals. */
@@ -68,7 +68,7 @@ const closureText = (text: string, open: number): string | undefined => {
     return undefined;
 };
 
-const flatten = (list: Statement[]): Statement[] =>
+const flatten = (list: Statement[]): Single[] =>
     list.flatMap((s) => (Array.isArray(s) ? flatten(s) : [s]));
 
 /**
