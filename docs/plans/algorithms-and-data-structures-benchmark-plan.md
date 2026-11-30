@@ -1,6 +1,14 @@
 # Algorithms and data structures benchmark plan
 
-Status: proposed.
+Status: in progress in `bench/algorithms/`.
+
+- Phase 1: initial capability audit and saved probes complete. Per-family checks continue before expansion.
+- Phase 2: complete four-way bottom-up stable mergesort / growing ring-queue slice; full-result model checks and retained build/execution artifacts.
+- Phase 3: initial execution/build measurement slice complete: distributions, ratio intervals, separate RSS, explicit caches, generic tuple-shape scaling. Full resource instrumentation and additional scaling axes remain tracked prerequisites/extensions.
+- Phase 4: core workload expansion and CI correctness profiles implemented (heap, vector AVL, integer map, Adler-32, bounded stored-zlib milestone). Secondary variants remain listed in the benchmark README; unsigned hashes and full DEFLATE have explicit prerequisites.
+- Phase 5: initial findings and source-lifetime improvement complete, with a saved reproducer, separate CPU profile, before/after RSS, and rerun comparisons. No compiler optimization claim; remaining variants and resource prerequisites are explicit in the README and findings.
+
+See [capability audit](../../bench/algorithms/FRICTION.md).
 
 Implement a representative collection of algorithms and containers in Laminar, with independent C and Go implementations, to answer two questions: where is ordinary systems programming cumbersome, and where does Laminar's compilation or execution model impose avoidable costs? Each implementation should produce both a usable example and a reproducible experiment. Success means explaining the observed costs and identifying concrete improvements; it does not require winning every benchmark.
 

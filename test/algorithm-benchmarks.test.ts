@@ -1,0 +1,170 @@
+import { describe, test, expect } from 'bun:test';
+import { readFileSync, mkdtempSync, rmSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { checkSource } from '../src/compiler.ts';
+import { executeTypedProgram } from '../src/eval-typed.ts';
+import { fixtures, expected, input } from '../bench/algorithms/fixtures.ts';
+import { manifest } from '../bench/algorithms/manifest.ts';
+import {
+    distribution,
+    ratioInterval,
+    nextBatchCount,
+    percentDifference,
+} from '../bench/algorithms/measure.ts';
+const root = join(import.meta.dir, '../bench/algorithms');
+describe('algorithm fixtures on typed-IR reference', () => {
+    for (const workload of manifest.workloads)
+        test(
+            workload,
+            () => {
+                const source =
+                    readFileSync(join(root, 'laminar/io.lm'), 'utf8') +
+                    '\n' +
+                    readFileSync(join(root, `laminar/${workload}.lm`), 'utf8');
+                const checked = checkSource(source);
+                for (const f of fixtures([0, 1, 16], 1729).filter((f) => f.workload === workload)) {
+                    const lines = input(f, 2).trim().split('\n');
+                    let at = 0;
+                    const result = executeTypedProgram(checked, {
+                        stdin: () => lines[at++] ?? '',
+                        stdout: () => {},
+                        maxSteps: 10_000_000,
+                    });
+                    expect(result).toEqual(expected(f, 2));
+                }
+            },
+            120000,
+        );
+    test('Adler known answers independently checked with Python zlib', () => {
+        for (const [values, digest] of [
+            [[], 1],
+            [Array.from('Wikipedia', (c) => c.charCodeAt(0)), 300286872],
+        ] as [number[], number][])
+            expect(expected({ id: 'known', workload: 'adler32', values }, 1)[0]).toBe(digest);
+    });
+    test('stored zlib cross-decodes with Python zlib and rejects malformed/unsupported streams', () => {
+        const source =
+            readFileSync(join(root, 'laminar/io.lm'), 'utf8') +
+            '\n' +
+            readFileSync(join(root, 'laminar/zlib-stored.lm'), 'utf8').split('// BENCH_ENTRY')[0];
+        const decoder = checkSource(
+            source +
+                `\n{ let n = readInt()
+ let mut stream = array(n, 0)
+ readValues(0, ~stream)
+ match decode(~stream) { Some(bytes) -> bytes
+ None -> [: -1 :] } }`,
+        );
+        const decode = (stream: number[]) => {
+            const lines = [stream.length, ...stream].map(String);
+            let at = 0;
+            return executeTypedProgram(decoder, {
+                stdin: () => lines[at++] ?? '',
+                stdout: () => {},
+                maxSteps: 10_000_000,
+            });
+        };
+        for (const bytes of [
+            [],
+            [0],
+            [0, 255, 0, 128],
+            Array.from('Wikipedia', (c) => c.charCodeAt(0)),
+            Array(257).fill(65),
+        ]) {
+            const oracle = spawnSync(
+                'python3',
+                [
+                    '-c',
+                    'import json,sys,zlib; v=bytes(json.load(sys.stdin)); print(json.dumps(list(zlib.compress(v,0))))',
+                ],
+                { input: JSON.stringify(bytes), encoding: 'utf8' },
+            );
+            expect(oracle.status).toBe(0);
+            expect(decode(JSON.parse(oracle.stdout))).toEqual(bytes);
+            const encoded = expected(
+                { id: 'oracle', workload: 'zlib-stored', values: bytes },
+                1,
+            )[0] as number[];
+            const decoded = spawnSync(
+                'python3',
+                [
+                    '-c',
+                    'import json,sys,zlib; print(json.dumps(list(zlib.decompress(bytes(json.load(sys.stdin))))))',
+                ],
+                { input: JSON.stringify(encoded), encoding: 'utf8' },
+            );
+            expect(decoded.status).toBe(0);
+            expect(JSON.parse(decoded.stdout)).toEqual(bytes);
+            expect(decode(encoded.slice(0, -1))).toEqual([-1]);
+            const bad = [...encoded];
+            bad[bad.length - 1] ^= 1;
+            expect(decode(bad)).toEqual([-1]);
+        }
+        const valid = expected(
+            { id: 'bad', workload: 'zlib-stored', values: [1, 2] },
+            1,
+        )[0] as number[];
+        for (const [index, value] of [
+            [0, 0],
+            [1, 32],
+            [2, 3],
+            [5, 0],
+            [7, 256],
+        ]) {
+            const bad = [...valid];
+            bad[index] = value;
+            expect(decode(bad)).toEqual([-1]);
+        }
+        expect(decode([])).toEqual([-1]);
+    }, 120000);
+    test('capability probes remain honest', () => {
+        expect(
+            executeTypedProgram(
+                checkSource(readFileSync(join(root, 'probes/integers.lm'), 'utf8')),
+            ),
+        ).toEqual([[2147483648, 4294836225], -1]);
+        expect(() => checkSource(readFileSync(join(root, 'probes/bitwise.lm'), 'utf8'))).toThrow(
+            'Unbound name bitOr',
+        );
+    });
+    test('distribution and ratio arithmetic', () => {
+        expect(distribution([3, 1, 2])?.medianMs).toBe(2);
+        expect(distribution([])).toBeNull();
+        expect(ratioInterval([4, 4, 4], [2, 2, 2])?.bootstrap95).toEqual([2, 2]);
+        expect(ratioInterval([1], [2])).toBeNull();
+    });
+});
+
+test('missing toolchains fail the experiment rather than becoming successful skips', () => {
+    const out = mkdtempSync(join(tmpdir(), 'algorithm-missing-'));
+    try {
+        const run = spawnSync(process.execPath, [join(root, 'run.ts'), '--quick', '--out', out], {
+            env: { ...process.env, PATH: '/nonexistent' },
+            encoding: 'utf8',
+            timeout: 120000,
+        });
+        expect(run.status).toBe(1);
+        const summary = JSON.parse(readFileSync(join(out, 'summary.json'), 'utf8'));
+        expect(summary.status).toBe('failed');
+        expect(summary.resultCount).toBe(0);
+        const builds = JSON.parse(readFileSync(join(out, 'builds.json'), 'utf8'));
+        expect(builds.length).toBe(manifest.workloads.length * 4);
+        expect(builds.every((b: { status: string }) => b.status === 'missing-toolchain')).toBe(
+            true,
+        );
+    } finally {
+        rmSync(out, { recursive: true, force: true });
+    }
+}, 120000);
+
+test('batch calibration keeps a common bounded workload and reports signed time differences', () => {
+    expect(nextBatchCount(100, 10, 40, 20000)).toBe(400);
+    expect(nextBatchCount(100, 50, 40, 20000)).toBe(100);
+    expect(nextBatchCount(100, 0, 40, 20000)).toBe(400);
+    expect(nextBatchCount(100, 1, 40, 200)).toBe(200);
+    expect(nextBatchCount(200, 1, 40, 200)).toBe(200);
+    expect(percentDifference(1.25)).toBe(25);
+    expect(percentDifference(0.75)).toBe(-25);
+});

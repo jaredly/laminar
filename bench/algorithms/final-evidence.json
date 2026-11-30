@@ -1,0 +1,1709 @@
+{
+  "environment": {
+    "revision": "9adc42a4dc5a2dbaed50a007f1281d3685d90bd9",
+    "dirty": "M bench/algorithms/laminar/avl-tree.lm\n M bench/algorithms/laminar/hash-map.lm\n M bench/algorithms/laminar/heap.lm\n M bench/algorithms/laminar/mergesort.lm\n M bench/algorithms/laminar/ring-queue.lm\n M bench/algorithms/laminar/zlib-stored.lm\n?? bench/algorithms/probes/batch-lifetime.lm\n?? bench/algorithms/profile.ts",
+    "platform": "darwin",
+    "arch": "arm64",
+    "os": "25.6.0",
+    "cpu": "Apple M5 Pro",
+    "logicalCpus": 18,
+    "memory": 51539607552,
+    "versions": {
+      "bun": "1.4.2\n",
+      "clang": "Apple clang version 21.0.0 (clang-2100.0.123.102)\nTarget: arm64-apple-darwin25.6.0\nThread model: posix\nInstalledDir: /Applications/Xcode-26.4.0.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin\n",
+      "go": "go version go1.26.3 darwin/arm64\n"
+    },
+    "settings": {
+      "sizes": [
+        0,
+        1,
+        64,
+        512
+      ],
+      "sampleCount": 5,
+      "batchCount": 100,
+      "coldGo": false,
+      "sanitize": false
+    },
+    "powerMode": "unavailable",
+    "goRuntime": {
+      "GOGC": "default",
+      "GOMAXPROCS": "default",
+      "GOMEMLIMIT": "default"
+    },
+    "manifest": {
+      "schema": 1,
+      "group": "matched",
+      "implementations": [
+        "laminar-c",
+        "laminar-go",
+        "c",
+        "go"
+      ],
+      "workloads": [
+        "mergesort",
+        "ring-queue",
+        "heap",
+        "avl-tree",
+        "hash-map",
+        "adler32",
+        "zlib-stored"
+      ],
+      "sizes": [
+        0,
+        1,
+        31,
+        256
+      ],
+      "seed": 1729,
+      "batches": 1000,
+      "samples": 5,
+      "warmups": 1,
+      "timeoutMs": 120000,
+      "timingBoundary": "process startup through input parsing, repeated construction/kernel/digest/cleanup, final full JSON output and exit",
+      "semantics": {
+        "mergesort": "Stable bottom-up merge, int64 key/position records, one reusable scratch per batch, copy back each run. Nonnegative exact integers <= 1000.",
+        "heap": "int64 binary min heap with capacity reserved to operation count; swaps; same signed push/pop trace as queue.",
+        "avl-tree": "Vector-indexed AVL set: (key,left,right,height) int64 fields; operation-count reserved slots, deleted slots not reused; insert/lookup/delete. Includes full ordered/balance/height audit after every operation on all paths.",
+        "hash-map": "Linear probing, 8 slots doubling at half live occupancy before puts, tombstones, bounded probing, hash key*17 modulo capacity; 3-int64 slots. Code%3 put/get/delete, key=floor(code/3)%23, value=floor(code/69).",
+        "zlib-stored": "Single final stored-block zlib encode/decode and full round-trip validation, <=65535 bytes; int64 byte vectors. Strict 0x7801 header. No Huffman/LZ77/streaming/dictionary support. Compressed size=n+11.",
+        "adler32": "Adler-32 byte values in int64 vectors on all four paths; modular reduction each byte; no packed-byte performance claim.",
+        "ring-queue": "int64 slots; capacity 2 doubling, copy live slots on growth. Nonnegative enqueue; -1 dequeue; output -2 on enqueue, -1 on empty pop. Full per-operation output."
+      },
+      "differences": [
+        "Laminar vector bounds checks and ownership cleanup",
+        "Go normal GC and bounds checks",
+        "C baseline explicit allocation failure exit; runner bounds fixtures",
+        "line parser versus buffered decimal scanning; parsing included",
+        "Laminar dual source mode, explicit scalar copies; no lens specialization"
+      ],
+      "build": {
+        "c": "-std=c11 -Wall -Wextra -Werror -pedantic -O2 -lm",
+        "go": "go build; default GC/runtime; inherited warm toolchain cache"
+      }
+    }
+  },
+  "summary": {
+    "status": "ok",
+    "profile": "timing",
+    "buildCount": 28,
+    "resultCount": 384,
+    "unavailable": [
+      "kernel-only time",
+      "allocation volume",
+      "peak live bytes",
+      "retains/releases",
+      "copied bytes",
+      "Go GC statistics",
+      "allocation/GC heap statistics (RSS is separate)",
+      "individual lowering/emission subphases"
+    ],
+    "out": "/tmp/algorithms-final-timing-fixed"
+  },
+  "selectedResults": [
+    {
+      "fixture": "sort-random-512",
+      "implementation": "laminar-c",
+      "inputSha256": "51b7b94e1c1d6fe387784596799e3cccd32ee3e87846d6a29210d58249607c9f",
+      "batches": 100,
+      "status": "ok",
+      "samplesMs": [
+        9.489583000002312,
+        14.511958000002778,
+        10.889333999999508,
+        9.377291000004334,
+        15.650291999998444
+      ],
+      "warmups": 1,
+      "distribution": {
+        "count": 5,
+        "medianMs": 10.889333999999508,
+        "p10Ms": 9.377291000004334,
+        "p90Ms": 14.511958000002778,
+        "minMs": 9.377291000004334,
+        "maxMs": 15.650291999998444
+      },
+      "ratioToBaseline": {
+        "ratio": 1.948075339489867,
+        "bootstrap95": [
+          1.6504222501303094,
+          2.8241768850942637
+        ],
+        "method": "independent process sample bootstrap, 1000 resamples; descriptive on uncontrolled host"
+      },
+      "peakRssBytes": 1654784
+    },
+    {
+      "fixture": "sort-random-512",
+      "implementation": "laminar-go",
+      "inputSha256": "51b7b94e1c1d6fe387784596799e3cccd32ee3e87846d6a29210d58249607c9f",
+      "batches": 100,
+      "status": "ok",
+      "samplesMs": [
+        9.876917000001413,
+        12.857332999999926,
+        15.949625000001106,
+        10.054041999996116,
+        9.737833999999566
+      ],
+      "warmups": 1,
+      "distribution": {
+        "count": 5,
+        "medianMs": 10.054041999996116,
+        "p10Ms": 9.737833999999566,
+        "p90Ms": 12.857332999999926,
+        "minMs": 9.737833999999566,
+        "maxMs": 15.949625000001106
+      },
+      "ratioToBaseline": {
+        "ratio": 1.4815494519952879,
+        "bootstrap95": [
+          1.1763527180718722,
+          2.35031424956163
+        ],
+        "method": "independent process sample bootstrap, 1000 resamples; descriptive on uncontrolled host"
+      },
+      "peakRssBytes": 5980160
+    },
+    {
+      "fixture": "sort-random-512",
+      "implementation": "c",
+      "inputSha256": "51b7b94e1c1d6fe387784596799e3cccd32ee3e87846d6a29210d58249607c9f",
+      "batches": 100,
+      "status": "ok",
+      "samplesMs": [
+        5.589790999998513,
+        5.833375000001979,
+        5.055790999998862,
+        5.541540999998688,
+        5.749791000002006
+      ],
+      "warmups": 1,
+      "distribution": {
+        "count": 5,
+        "medianMs": 5.589790999998513,
+        "p10Ms": 5.055790999998862,
+        "p90Ms": 5.749791000002006,
+        "minMs": 5.055790999998862,
+        "maxMs": 5.833375000001979
+      },
+      "ratioToBaseline": {
+        "ratio": 1,
+        "bootstrap95": [
+          0.9044687001714746,
+          1.105621454684296
+        ],
+        "method": "independent process sample bootstrap, 1000 resamples; descriptive on uncontrolled host"
+      },
+      "peakRssBytes": 1540096
+    },
+    {
+      "fixture": "sort-random-512",
+      "implementation": "go",
+      "inputSha256": "51b7b94e1c1d6fe387784596799e3cccd32ee3e87846d6a29210d58249607c9f",
+      "batches": 100,
+      "status": "ok",
+      "samplesMs": [
+        8.546792000001005,
+        6.786166999998386,
+        6.45762499999546,
+        6.451166999999259,
+        7.524125000003551
+      ],
+      "warmups": 1,
+      "distribution": {
+        "count": 5,
+        "medianMs": 6.786166999998386,
+        "p10Ms": 6.451166999999259,
+        "p90Ms": 7.524125000003551,
+        "minMs": 6.451166999999259,
+        "maxMs": 8.546792000001005
+      },
+      "ratioToBaseline": {
+        "ratio": 1,
+        "bootstrap95": [
+          0.7940016558256697,
+          1.2594432173571677
+        ],
+        "method": "independent process sample bootstrap, 1000 resamples; descriptive on uncontrolled host"
+      },
+      "peakRssBytes": 6307840
+    },
+    {
+      "fixture": "queue-grow-drain-512",
+      "implementation": "laminar-c",
+      "inputSha256": "d033c934398784eae3e2182a4420748a23d93ece68ccec40ae59b5de13f6a821",
+      "batches": 100,
+      "status": "ok",
+      "samplesMs": [
+        7.09083400000236,
+        6.757249999995111,
+        7.638333999995666,
+        7.3006249999962165,
+        7.122583000003942
+      ],
+      "warmups": 1,
+      "distribution": {
+        "count": 5,
+        "medianMs": 7.122583000003942,
+        "p10Ms": 6.757249999995111,
+        "p90Ms": 7.3006249999962165,
+        "minMs": 6.757249999995111,
+        "maxMs": 7.638333999995666
+      },
+      "ratioToBaseline": {
+        "ratio": 1.280100063210266,
+        "bootstrap95": [
+          1.2144409060752992,
+          1.4207121712302437
+        ],
+        "method": "independent process sample bootstrap, 1000 resamples; descriptive on uncontrolled host"
+      },
+      "peakRssBytes": 1982464
+    },
+    {
+      "fixture": "queue-grow-drain-512",
+      "implementation": "laminar-go",
+      "inputSha256": "d033c934398784eae3e2182a4420748a23d93ece68ccec40ae59b5de13f6a821",
+      "batches": 100,
+      "status": "ok",
+      "samplesMs": [
+        8.477666999999201,
+        8.06974999999511,
+        9.695166999998037,
+        7.685707999997248,
+        7.907290999995894
+      ],
+      "warmups": 1,
+      "distribution": {
+        "count": 5,
+        "medianMs": 8.06974999999511,
+        "p10Ms": 7.685707999997248,
+        "p90Ms": 8.477666999999201,
+        "minMs": 7.685707999997248,
+        "maxMs": 9.695166999998037
+      },
+      "ratioToBaseline": {
+        "ratio": 1.1795150332888775,
+        "bootstrap95": [
+          0.9032501783885183,
+          1.417094114037094
+        ],
+        "method": "independent process sample bootstrap, 1000 resamples; descriptive on uncontrolled host"
+      },
+      "peakRssBytes": 6242304
+    },
+    {
+      "fixture": "queue-grow-drain-512",
+      "implementation": "c",
+      "inputSha256": "d033c934398784eae3e2182a4420748a23d93ece68ccec40ae59b5de13f6a821",
+      "batches": 100,
+      "status": "ok",
+      "samplesMs": [
+        5.818874999997206,
+        5.564082999997481,
+        5.242082999997365,
+        5.650582999995095,
+        5.138707999998587
+      ],
+      "warmups": 1,
+      "distribution": {
+        "count": 5,
+        "medianMs": 5.564082999997481,
+        "p10Ms": 5.138707999998587,
+        "p90Ms": 5.650582999995095,
+        "minMs": 5.138707999998587,
+        "maxMs": 5.818874999997206
+      },
+      "ratioToBaseline": {
+        "ratio": 1,
+        "bootstrap95": [
+          0.9094120022665003,
+          1.099611614436284
+        ],
+        "method": "independent process sample bootstrap, 1000 resamples; descriptive on uncontrolled host"
+      },
+      "peakRssBytes": 1654784
+    },
+    {
+      "fixture": "queue-grow-drain-512",
+      "implementation": "go",
+      "inputSha256": "d033c934398784eae3e2182a4420748a23d93ece68ccec40ae59b5de13f6a821",
+      "batches": 100,
+      "status": "ok",
+      "samplesMs": [
+        6.841583000001265,
+        7.71912500000326,
+        8.934124999999767,
+        6.398124999999709,
+        6.147624999997788
+      ],
+      "warmups": 1,
+      "distribution": {
+        "count": 5,
+        "medianMs": 6.841583000001265,
+        "p10Ms": 6.147624999997788,
+        "p90Ms": 7.71912500000326,
+        "minMs": 6.147624999997788,
+        "maxMs": 8.934124999999767
+      },
+      "ratioToBaseline": {
+        "ratio": 1,
+        "bootstrap95": [
+          0.7657809802304583,
+          1.3058564077930672
+        ],
+        "method": "independent process sample bootstrap, 1000 resamples; descriptive on uncontrolled host"
+      },
+      "peakRssBytes": 6307840
+    },
+    {
+      "fixture": "heap-0-512",
+      "implementation": "laminar-c",
+      "inputSha256": "d033c934398784eae3e2182a4420748a23d93ece68ccec40ae59b5de13f6a821",
+      "batches": 100,
+      "status": "ok",
+      "samplesMs": [
+        7.196916000000783,
+        7.9192909999983385,
+        7.535582999997132,
+        7.920540999999503,
+        7.2057500000009895
+      ],
+      "warmups": 1,
+      "distribution": {
+        "count": 5,
+        "medianMs": 7.535582999997132,
+        "p10Ms": 7.196916000000783,
+        "p90Ms": 7.9192909999983385,
+        "minMs": 7.196916000000783,
+        "maxMs": 7.920540999999503
+      },
+      "ratioToBaseline": {
+        "ratio": 1.3547015653454135,
+        "bootstrap95": [
+          1.196037335698398,
+          1.4852404931429002
+        ],
+        "method": "independent process sample bootstrap, 1000 resamples; descriptive on uncontrolled host"
+      },
+      "peakRssBytes": 1802240
+    },
+    {
+      "fixture": "heap-0-512",
+      "implementation": "laminar-go",
+      "inputSha256": "d033c934398784eae3e2182a4420748a23d93ece68ccec40ae59b5de13f6a821",
+      "batches": 100,
+      "status": "ok",
+      "samplesMs": [
+        9.590750000003027,
+        9.329375000001164,
+        8.54200000000128,
+        10.584000000002561,
+        9.545708999998169
+      ],
+      "warmups": 1,
+      "distribution": {
+        "count": 5,
+        "medianMs": 9.545708999998169,
+        "p10Ms": 8.54200000000128,
+        "p90Ms": 9.590750000003027,
+        "minMs": 8.54200000000128,
+        "maxMs": 10.584000000002561
+      },
+      "ratioToBaseline": {
+        "ratio": 1.3841548444653657,
+        "bootstrap95": [
+          0.9992498593352208,
+          1.5776834451715955
+        ],
+        "method": "independent process sample bootstrap, 1000 resamples; descriptive on uncontrolled host"
+      },
+      "peakRssBytes": 6324224
+    },
+    {
+      "fixture": "heap-0-512",
+      "implementation": "c",
+      "inputSha256": "d033c934398784eae3e2182a4420748a23d93ece68ccec40ae59b5de13f6a821",
+      "batches": 100,
+      "status": "ok",
+      "samplesMs": [
+        5.562540999999328,
+        6.300457999997889,
+        5.332833999993454,
+        5.642249999997148,
+        5.246541000000434
+      ],
+      "warmups": 1,
+      "distribution": {
+        "count": 5,
+        "medianMs": 5.562540999999328,
+        "p10Ms": 5.246541000000434,
+        "p90Ms": 5.642249999997148,
+        "minMs": 5.246541000000434,
+        "maxMs": 6.300457999997889
+      },
+      "ratioToBaseline": {
+        "ratio": 1,
+        "bootstrap95": [
+          0.8828788319835149,
+          1.1814464879284865
+        ],
+        "method": "independent process sample bootstrap, 1000 resamples; descriptive on uncontrolled host"
+      },
+      "peakRssBytes": 1507328
+    },
+    {
+      "fixture": "heap-0-512",
+      "implementation": "go",
+      "inputSha256": "d033c934398784eae3e2182a4420748a23d93ece68ccec40ae59b5de13f6a821",
+      "batches": 100,
+      "status": "ok",
+      "samplesMs": [
+        6.8964169999962905,
+        6.767375000003085,
+        9.552875000001222,
+        7.319167000001471,
+        6.050459000005503
+      ],
+      "warmups": 1,
+      "distribution": {
+        "count": 5,
+        "medianMs": 6.8964169999962905,
+        "p10Ms": 6.050459000005503,
+        "p90Ms": 7.319167000001471,
+        "minMs": 6.050459000005503,
+        "maxMs": 9.552875000001222
+      },
+      "ratioToBaseline": {
+        "ratio": 1,
+        "bootstrap95": [
+          0.7219205736488133,
+          1.385193934764438
+        ],
+        "method": "independent process sample bootstrap, 1000 resamples; descriptive on uncontrolled host"
+      },
+      "peakRssBytes": 6389760
+    },
+    {
+      "fixture": "hash-map-random-512",
+      "implementation": "laminar-c",
+      "inputSha256": "cfb26213942c99465fa21172a3ac66a14dd047c56b78d0f5f1f0a692fd649a3e",
+      "batches": 100,
+      "status": "ok",
+      "samplesMs": [
+        7.0584169999929145,
+        7.096959000002244,
+        6.933833000002778,
+        6.532875000004424,
+        8.705583000002662
+      ],
+      "warmups": 1,
+      "distribution": {
+        "count": 5,
+        "medianMs": 7.0584169999929145,
+        "p10Ms": 6.532875000004424,
+        "p90Ms": 7.096959000002244,
+        "minMs": 6.532875000004424,
+        "maxMs": 8.705583000002662
+      },
+      "ratioToBaseline": {
+        "ratio": 1.3322377970004273,
+        "bootstrap95": [
+          1.0062550065636666,
+          1.643131415661551
+        ],
+        "method": "independent process sample bootstrap, 1000 resamples; descriptive on uncontrolled host"
+      },
+      "peakRssBytes": 1851392
+    },
+    {
+      "fixture": "hash-map-random-512",
+      "implementation": "laminar-go",
+      "inputSha256": "cfb26213942c99465fa21172a3ac66a14dd047c56b78d0f5f1f0a692fd649a3e",
+      "batches": 100,
+      "status": "ok",
+      "samplesMs": [
+        8.057333000004292,
+        8.719666999997571,
+        8.422292000002926,
+        8.290667000008398,
+        9.594584000005852
+      ],
+      "warmups": 1,
+      "distribution": {
+        "count": 5,
+        "medianMs": 8.422292000002926,
+        "p10Ms": 8.057333000004292,
+        "p90Ms": 8.719666999997571,
+        "minMs": 8.057333000004292,
+        "maxMs": 9.594584000005852
+      },
+      "ratioToBaseline": {
+        "ratio": 1.2893320276160722,
+        "bootstrap95": [
+          1.2239255086461789,
+          1.479257049287152
+        ],
+        "method": "independent process sample bootstrap, 1000 resamples; descriptive on uncontrolled host"
+      },
+      "peakRssBytes": 5586944
+    },
+    {
+      "fixture": "hash-map-random-512",
+      "implementation": "c",
+      "inputSha256": "cfb26213942c99465fa21172a3ac66a14dd047c56b78d0f5f1f0a692fd649a3e",
+      "batches": 100,
+      "status": "ok",
+      "samplesMs": [
+        5.298166000007768,
+        4.941208000003826,
+        5.097458000003826,
+        5.864000000001397,
+        7.014540999996825
+      ],
+      "warmups": 1,
+      "distribution": {
+        "count": 5,
+        "medianMs": 5.298166000007768,
+        "p10Ms": 4.941208000003826,
+        "p90Ms": 5.864000000001397,
+        "minMs": 4.941208000003826,
+        "maxMs": 7.014540999996825
+      },
+      "ratioToBaseline": {
+        "ratio": 1,
+        "bootstrap95": [
+          0.7553118586105871,
+          1.3239564407733808
+        ],
+        "method": "independent process sample bootstrap, 1000 resamples; descriptive on uncontrolled host"
+      },
+      "peakRssBytes": 1605632
+    },
+    {
+      "fixture": "hash-map-random-512",
+      "implementation": "go",
+      "inputSha256": "cfb26213942c99465fa21172a3ac66a14dd047c56b78d0f5f1f0a692fd649a3e",
+      "batches": 100,
+      "status": "ok",
+      "samplesMs": [
+        6.4860829999961425,
+        6.773832999999286,
+        6.631500000003143,
+        6.198875000001863,
+        6.532290999995894
+      ],
+      "warmups": 1,
+      "distribution": {
+        "count": 5,
+        "medianMs": 6.532290999995894,
+        "p10Ms": 6.198875000001863,
+        "p90Ms": 6.631500000003143,
+        "minMs": 6.198875000001863,
+        "maxMs": 6.773832999999286
+      },
+      "ratioToBaseline": {
+        "ratio": 1,
+        "bootstrap95": [
+          0.9489587956209788,
+          1.0537865338458883
+        ],
+        "method": "independent process sample bootstrap, 1000 resamples; descriptive on uncontrolled host"
+      },
+      "peakRssBytes": 5980160
+    },
+    {
+      "fixture": "avl-tree-random-512",
+      "implementation": "laminar-c",
+      "inputSha256": "cb86e0ed2159e520a8bbe73da3c6b67de81d15be9f1a759b9ddbec32d65c8ddb",
+      "batches": 100,
+      "status": "ok",
+      "samplesMs": [
+        20.270916000008583,
+        17.170708000005106,
+        15.757416000007652,
+        15.228083000009065,
+        16.173916999992798
+      ],
+      "warmups": 1,
+      "distribution": {
+        "count": 5,
+        "medianMs": 16.173916999992798,
+        "p10Ms": 15.228083000009065,
+        "p90Ms": 17.170708000005106,
+        "minMs": 15.228083000009065,
+        "maxMs": 20.270916000008583
+      },
+      "ratioToBaseline": {
+        "ratio": 1.3518444362922577,
+        "bootstrap95": [
+          1.176296047019884,
+          1.6942788202246561
+        ],
+        "method": "independent process sample bootstrap, 1000 resamples; descriptive on uncontrolled host"
+      },
+      "peakRssBytes": 1933312
+    },
+    {
+      "fixture": "avl-tree-random-512",
+      "implementation": "laminar-go",
+      "inputSha256": "cb86e0ed2159e520a8bbe73da3c6b67de81d15be9f1a759b9ddbec32d65c8ddb",
+      "batches": 100,
+      "status": "ok",
+      "samplesMs": [
+        37.65429099999892,
+        36.89891699999862,
+        31.508333999998285,
+        31.500374999988708,
+        31.638749999998254
+      ],
+      "warmups": 1,
+      "distribution": {
+        "count": 5,
+        "medianMs": 31.638749999998254,
+        "p10Ms": 31.500374999988708,
+        "p90Ms": 36.89891699999862,
+        "minMs": 31.500374999988708,
+        "maxMs": 37.65429099999892
+      },
+      "ratioToBaseline": {
+        "ratio": 2.2200099988589677,
+        "bootstrap95": [
+          1.2819807368710792,
+          2.68525819843006
+        ],
+        "method": "independent process sample bootstrap, 1000 resamples; descriptive on uncontrolled host"
+      },
+      "peakRssBytes": 9224192
+    },
+    {
+      "fixture": "avl-tree-random-512",
+      "implementation": "c",
+      "inputSha256": "cb86e0ed2159e520a8bbe73da3c6b67de81d15be9f1a759b9ddbec32d65c8ddb",
+      "batches": 100,
+      "status": "ok",
+      "samplesMs": [
+        13.395791000002646,
+        13.23162500000035,
+        11.964332999996259,
+        11.330583000002662,
+        11.642166999998153
+      ],
+      "warmups": 1,
+      "distribution": {
+        "count": 5,
+        "medianMs": 11.964332999996259,
+        "p10Ms": 11.330583000002662,
+        "p90Ms": 13.23162500000035,
+        "minMs": 11.330583000002662,
+        "maxMs": 13.395791000002646
+      },
+      "ratioToBaseline": {
+        "ratio": 1,
+        "bootstrap95": [
+          0.8690914183414666,
+          1.150626940843983
+        ],
+        "method": "independent process sample bootstrap, 1000 resamples; descriptive on uncontrolled host"
+      },
+      "peakRssBytes": 1572864
+    },
+    {
+      "fixture": "avl-tree-random-512",
+      "implementation": "go",
+      "inputSha256": "cb86e0ed2159e520a8bbe73da3c6b67de81d15be9f1a759b9ddbec32d65c8ddb",
+      "batches": 100,
+      "status": "ok",
+      "samplesMs": [
+        24.67958299999009,
+        16.84891700001026,
+        13.767250000004424,
+        13.741291999991518,
+        14.251625000004424
+      ],
+      "warmups": 1,
+      "distribution": {
+        "count": 5,
+        "medianMs": 14.251625000004424,
+        "p10Ms": 13.741291999991518,
+        "p90Ms": 16.84891700001026,
+        "minMs": 13.741291999991518,
+        "maxMs": 24.67958299999009
+      },
+      "ratioToBaseline": {
+        "ratio": 1,
+        "bootstrap95": [
+          0.5774661994900865,
+          1.731703086488904
+        ],
+        "method": "independent process sample bootstrap, 1000 resamples; descriptive on uncontrolled host"
+      },
+      "peakRssBytes": 8028160
+    },
+    {
+      "fixture": "zlib-stored-0-512",
+      "implementation": "laminar-c",
+      "inputSha256": "97d48200536097d20dc5f101cb6aa88e8d1be2210d2f0d02708e47293875d386",
+      "batches": 100,
+      "status": "ok",
+      "samplesMs": [
+        7.076792000007117,
+        8.08749999999418,
+        11.058291999986977,
+        7.240583000006154,
+        7.087666999999783
+      ],
+      "warmups": 1,
+      "distribution": {
+        "count": 5,
+        "medianMs": 7.240583000006154,
+        "p10Ms": 7.076792000007117,
+        "p90Ms": 8.08749999999418,
+        "minMs": 7.076792000007117,
+        "maxMs": 11.058291999986977
+      },
+      "ratioToBaseline": {
+        "ratio": 1.3025852616462592,
+        "bootstrap95": [
+          0.7604389942313693,
+          1.9893934201364072
+        ],
+        "method": "independent process sample bootstrap, 1000 resamples; descriptive on uncontrolled host"
+      },
+      "peakRssBytes": 1671168
+    },
+    {
+      "fixture": "zlib-stored-0-512",
+      "implementation": "laminar-go",
+      "inputSha256": "97d48200536097d20dc5f101cb6aa88e8d1be2210d2f0d02708e47293875d386",
+      "batches": 100,
+      "status": "ok",
+      "samplesMs": [
+        7.782082999998238,
+        7.664042000003974,
+        8.084124999993946,
+        7.2893329999933485,
+        13.296500000011292
+      ],
+      "warmups": 1,
+      "distribution": {
+        "count": 5,
+        "medianMs": 7.782082999998238,
+        "p10Ms": 7.2893329999933485,
+        "p90Ms": 8.084124999993946,
+        "minMs": 7.2893329999933485,
+        "maxMs": 13.296500000011292
+      },
+      "ratioToBaseline": {
+        "ratio": 1.222508846675752,
+        "bootstrap95": [
+          0.870921460217993,
+          2.0887837973254237
+        ],
+        "method": "independent process sample bootstrap, 1000 resamples; descriptive on uncontrolled host"
+      },
+      "peakRssBytes": 6176768
+    },
+    {
+      "fixture": "zlib-stored-0-512",
+      "implementation": "c",
+      "inputSha256": "97d48200536097d20dc5f101cb6aa88e8d1be2210d2f0d02708e47293875d386",
+      "batches": 100,
+      "status": "ok",
+      "samplesMs": [
+        5.3027080000028946,
+        5.997124999994412,
+        5.55862499999057,
+        9.52158299999428,
+        5.0233749999897555
+      ],
+      "warmups": 1,
+      "distribution": {
+        "count": 5,
+        "medianMs": 5.55862499999057,
+        "p10Ms": 5.0233749999897555,
+        "p90Ms": 5.997124999994412,
+        "minMs": 5.0233749999897555,
+        "maxMs": 9.52158299999428
+      },
+      "ratioToBaseline": {
+        "ratio": 1,
+        "bootstrap95": [
+          0.5837921068370574,
+          1.7129385414577225
+        ],
+        "method": "independent process sample bootstrap, 1000 resamples; descriptive on uncontrolled host"
+      },
+      "peakRssBytes": 1556480
+    },
+    {
+      "fixture": "zlib-stored-0-512",
+      "implementation": "go",
+      "inputSha256": "97d48200536097d20dc5f101cb6aa88e8d1be2210d2f0d02708e47293875d386",
+      "batches": 100,
+      "status": "ok",
+      "samplesMs": [
+        6.206958000009763,
+        7.2505419999943115,
+        8.935459000000264,
+        6.365666000012425,
+        6.007833999989089
+      ],
+      "warmups": 1,
+      "distribution": {
+        "count": 5,
+        "medianMs": 6.365666000012425,
+        "p10Ms": 6.007833999989089,
+        "p90Ms": 7.2505419999943115,
+        "minMs": 6.007833999989089,
+        "maxMs": 8.935459000000264
+      },
+      "ratioToBaseline": {
+        "ratio": 1,
+        "bootstrap95": [
+          0.7124050370565448,
+          1.4036958583725292
+        ],
+        "method": "independent process sample bootstrap, 1000 resamples; descriptive on uncontrolled host"
+      },
+      "peakRssBytes": 5341184
+    },
+    {
+      "fixture": "adler-0-512",
+      "implementation": "laminar-c",
+      "inputSha256": "97d48200536097d20dc5f101cb6aa88e8d1be2210d2f0d02708e47293875d386",
+      "batches": 100,
+      "status": "ok",
+      "samplesMs": [
+        12.356500000008964,
+        5.58429199999955,
+        5.373375000010128,
+        5.5934159999887925,
+        9.258667000001878
+      ],
+      "warmups": 1,
+      "distribution": {
+        "count": 5,
+        "medianMs": 5.5934159999887925,
+        "p10Ms": 5.373375000010128,
+        "p90Ms": 9.258667000001878,
+        "minMs": 5.373375000010128,
+        "maxMs": 12.356500000008964
+      },
+      "ratioToBaseline": {
+        "ratio": 0.9626463180668132,
+        "bootstrap95": [
+          0.9247764978257252,
+          2.126596560889632
+        ],
+        "method": "independent process sample bootstrap, 1000 resamples; descriptive on uncontrolled host"
+      },
+      "peakRssBytes": 1638400
+    },
+    {
+      "fixture": "adler-0-512",
+      "implementation": "laminar-go",
+      "inputSha256": "97d48200536097d20dc5f101cb6aa88e8d1be2210d2f0d02708e47293875d386",
+      "batches": 100,
+      "status": "ok",
+      "samplesMs": [
+        7.020624999990105,
+        5.849084000001312,
+        6.103291999999783,
+        8.130917000002228,
+        16.74337500000547
+      ],
+      "warmups": 1,
+      "distribution": {
+        "count": 5,
+        "medianMs": 7.020624999990105,
+        "p10Ms": 5.849084000001312,
+        "p90Ms": 8.130917000002228,
+        "minMs": 5.849084000001312,
+        "maxMs": 16.74337500000547
+      },
+      "ratioToBaseline": {
+        "ratio": 1.0393354944245476,
+        "bootstrap95": [
+          0.8522841806012432,
+          2.4786944088298157
+        ],
+        "method": "independent process sample bootstrap, 1000 resamples; descriptive on uncontrolled host"
+      },
+      "peakRssBytes": 4194304
+    },
+    {
+      "fixture": "adler-0-512",
+      "implementation": "c",
+      "inputSha256": "97d48200536097d20dc5f101cb6aa88e8d1be2210d2f0d02708e47293875d386",
+      "batches": 100,
+      "status": "ok",
+      "samplesMs": [
+        5.810458000007202,
+        5.042333000004874,
+        5.8122500000026776,
+        5.1062090000050375,
+        5.9202080000104615
+      ],
+      "warmups": 1,
+      "distribution": {
+        "count": 5,
+        "medianMs": 5.810458000007202,
+        "p10Ms": 5.042333000004874,
+        "p90Ms": 5.8122500000026776,
+        "minMs": 5.042333000004874,
+        "maxMs": 5.9202080000104615
+      },
+      "ratioToBaseline": {
+        "ratio": 1,
+        "bootstrap95": [
+          0.8675354638913589,
+          1.1526906295155555
+        ],
+        "method": "independent process sample bootstrap, 1000 resamples; descriptive on uncontrolled host"
+      },
+      "peakRssBytes": 1490944
+    },
+    {
+      "fixture": "adler-0-512",
+      "implementation": "go",
+      "inputSha256": "97d48200536097d20dc5f101cb6aa88e8d1be2210d2f0d02708e47293875d386",
+      "batches": 100,
+      "status": "ok",
+      "samplesMs": [
+        5.778875000003609,
+        5.746417000002111,
+        6.8628329999919515,
+        6.754916999998386,
+        7.68362499999057
+      ],
+      "warmups": 1,
+      "distribution": {
+        "count": 5,
+        "medianMs": 6.754916999998386,
+        "p10Ms": 5.746417000002111,
+        "p90Ms": 6.8628329999919515,
+        "minMs": 5.746417000002111,
+        "maxMs": 7.68362499999057
+      },
+      "ratioToBaseline": {
+        "ratio": 1,
+        "bootstrap95": [
+          0.83732432364431,
+          1.1942803663551445
+        ],
+        "method": "independent process sample bootstrap, 1000 resamples; descriptive on uncontrolled host"
+      },
+      "peakRssBytes": 4423680
+    }
+  ],
+  "builds": [
+    {
+      "id": "mergesort-laminar-c",
+      "workload": "mergesort",
+      "implementation": "laminar-c",
+      "sourceToExecutableMs": 945.123417,
+      "command": "/tmp/algorithms-final-timing-fixed/mergesort-laminar-c/program",
+      "args": [],
+      "phases": {
+        "frontendMs": 71.74958299999999,
+        "lowerAndEmitMs": 666.9982910000001,
+        "downstreamMs": 103.97020899999995
+      },
+      "workerMs": 916.639625,
+      "status": "ok",
+      "binaryBytes": 36008,
+      "emittedSourceBytes": 22469,
+      "cacheCondition": "inherited warm toolchain cache; OS filesystem cache uncontrolled",
+      "compilePeakRssBytes": 429506560
+    },
+    {
+      "id": "mergesort-laminar-go",
+      "workload": "mergesort",
+      "implementation": "laminar-go",
+      "sourceToExecutableMs": 878.6418329999999,
+      "command": "/tmp/algorithms-final-timing-fixed/mergesort-laminar-go/program",
+      "args": [],
+      "phases": {
+        "frontendMs": 78.452958,
+        "lowerAndEmitMs": 628.468042,
+        "downstreamMs": 128.04554200000007
+      },
+      "workerMs": 845.2019170000001,
+      "status": "ok",
+      "binaryBytes": 2510690,
+      "emittedSourceBytes": 9844,
+      "cacheCondition": "inherited warm toolchain cache; OS filesystem cache uncontrolled",
+      "compilePeakRssBytes": 408436736
+    },
+    {
+      "id": "mergesort-c",
+      "workload": "mergesort",
+      "implementation": "c",
+      "sourceToExecutableMs": 100.39266699999962,
+      "command": "/tmp/algorithms-final-timing-fixed/mergesort-c/program",
+      "args": [],
+      "phases": {},
+      "workerMs": 74.628208,
+      "status": "ok",
+      "binaryBytes": 33608,
+      "emittedSourceBytes": 1422,
+      "cacheCondition": "inherited warm toolchain cache; OS filesystem cache uncontrolled",
+      "compilePeakRssBytes": 55607296
+    },
+    {
+      "id": "mergesort-go",
+      "workload": "mergesort",
+      "implementation": "go",
+      "sourceToExecutableMs": 166.83000000000038,
+      "command": "/tmp/algorithms-final-timing-fixed/mergesort-go/program",
+      "args": [],
+      "phases": {},
+      "workerMs": 140.11570799999998,
+      "status": "ok",
+      "binaryBytes": 2971586,
+      "emittedSourceBytes": 1150,
+      "cacheCondition": "inherited warm toolchain cache; OS filesystem cache uncontrolled",
+      "compilePeakRssBytes": 78626816
+    },
+    {
+      "id": "ring-queue-laminar-c",
+      "workload": "ring-queue",
+      "implementation": "laminar-c",
+      "sourceToExecutableMs": 806.468167,
+      "command": "/tmp/algorithms-final-timing-fixed/ring-queue-laminar-c/program",
+      "args": [],
+      "phases": {
+        "frontendMs": 69.964709,
+        "lowerAndEmitMs": 524.3116660000001,
+        "downstreamMs": 108.80779199999995
+      },
+      "workerMs": 775.276291,
+      "status": "ok",
+      "binaryBytes": 35832,
+      "emittedSourceBytes": 18862,
+      "cacheCondition": "inherited warm toolchain cache; OS filesystem cache uncontrolled",
+      "compilePeakRssBytes": 408780800
+    },
+    {
+      "id": "ring-queue-laminar-go",
+      "workload": "ring-queue",
+      "implementation": "laminar-go",
+      "sourceToExecutableMs": 705.2174580000001,
+      "command": "/tmp/algorithms-final-timing-fixed/ring-queue-laminar-go/program",
+      "args": [],
+      "phases": {
+        "frontendMs": 63.84774999999999,
+        "lowerAndEmitMs": 450.844417,
+        "downstreamMs": 148.09624999999994
+      },
+      "workerMs": 671.01725,
+      "status": "ok",
+      "binaryBytes": 2510690,
+      "emittedSourceBytes": 7886,
+      "cacheCondition": "inherited warm toolchain cache; OS filesystem cache uncontrolled",
+      "compilePeakRssBytes": 365936640
+    },
+    {
+      "id": "ring-queue-c",
+      "workload": "ring-queue",
+      "implementation": "c",
+      "sourceToExecutableMs": 98.00287500000013,
+      "command": "/tmp/algorithms-final-timing-fixed/ring-queue-c/program",
+      "args": [],
+      "phases": {},
+      "workerMs": 70.62254200000001,
+      "status": "ok",
+      "binaryBytes": 33624,
+      "emittedSourceBytes": 1477,
+      "cacheCondition": "inherited warm toolchain cache; OS filesystem cache uncontrolled",
+      "compilePeakRssBytes": 54706176
+    },
+    {
+      "id": "ring-queue-go",
+      "workload": "ring-queue",
+      "implementation": "go",
+      "sourceToExecutableMs": 168.95137499999964,
+      "command": "/tmp/algorithms-final-timing-fixed/ring-queue-go/program",
+      "args": [],
+      "phases": {},
+      "workerMs": 143.36262499999998,
+      "status": "ok",
+      "binaryBytes": 2971522,
+      "emittedSourceBytes": 1226,
+      "cacheCondition": "inherited warm toolchain cache; OS filesystem cache uncontrolled",
+      "compilePeakRssBytes": 77660160
+    },
+    {
+      "id": "heap-laminar-c",
+      "workload": "heap",
+      "implementation": "laminar-c",
+      "sourceToExecutableMs": 677.9385409999995,
+      "command": "/tmp/algorithms-final-timing-fixed/heap-laminar-c/program",
+      "args": [],
+      "phases": {
+        "frontendMs": 74.06925000000001,
+        "lowerAndEmitMs": 397.2736249999999,
+        "downstreamMs": 104.31849999999997
+      },
+      "workerMs": 648.809459,
+      "status": "ok",
+      "binaryBytes": 35768,
+      "emittedSourceBytes": 18640,
+      "cacheCondition": "inherited warm toolchain cache; OS filesystem cache uncontrolled",
+      "compilePeakRssBytes": 311803904
+    },
+    {
+      "id": "heap-laminar-go",
+      "workload": "heap",
+      "implementation": "laminar-go",
+      "sourceToExecutableMs": 588.6216660000009,
+      "command": "/tmp/algorithms-final-timing-fixed/heap-laminar-go/program",
+      "args": [],
+      "phases": {
+        "frontendMs": 60.524333,
+        "lowerAndEmitMs": 358.251542,
+        "downstreamMs": 129.55437499999994
+      },
+      "workerMs": 559.023417,
+      "status": "ok",
+      "binaryBytes": 2510690,
+      "emittedSourceBytes": 7749,
+      "cacheCondition": "inherited warm toolchain cache; OS filesystem cache uncontrolled",
+      "compilePeakRssBytes": 314212352
+    },
+    {
+      "id": "heap-c",
+      "workload": "heap",
+      "implementation": "c",
+      "sourceToExecutableMs": 96.48708299999998,
+      "command": "/tmp/algorithms-final-timing-fixed/heap-c/program",
+      "args": [],
+      "phases": {},
+      "workerMs": 71.225167,
+      "status": "ok",
+      "binaryBytes": 33560,
+      "emittedSourceBytes": 1094,
+      "cacheCondition": "inherited warm toolchain cache; OS filesystem cache uncontrolled",
+      "compilePeakRssBytes": 53641216
+    },
+    {
+      "id": "heap-go",
+      "workload": "heap",
+      "implementation": "go",
+      "sourceToExecutableMs": 150.85520799999904,
+      "command": "/tmp/algorithms-final-timing-fixed/heap-go/program",
+      "args": [],
+      "phases": {},
+      "workerMs": 127.17479099999998,
+      "status": "ok",
+      "binaryBytes": 2971522,
+      "emittedSourceBytes": 1190,
+      "cacheCondition": "inherited warm toolchain cache; OS filesystem cache uncontrolled",
+      "compilePeakRssBytes": 78118912
+    },
+    {
+      "id": "avl-tree-laminar-c",
+      "workload": "avl-tree",
+      "implementation": "laminar-c",
+      "sourceToExecutableMs": 2233.42375,
+      "command": "/tmp/algorithms-final-timing-fixed/avl-tree-laminar-c/program",
+      "args": [],
+      "phases": {
+        "frontendMs": 131.088583,
+        "lowerAndEmitMs": 1881.377042,
+        "downstreamMs": 116.50574999999981
+      },
+      "workerMs": 2194.034458,
+      "status": "ok",
+      "binaryBytes": 36920,
+      "emittedSourceBytes": 30558,
+      "cacheCondition": "inherited warm toolchain cache; OS filesystem cache uncontrolled",
+      "compilePeakRssBytes": 791625728
+    },
+    {
+      "id": "avl-tree-laminar-go",
+      "workload": "avl-tree",
+      "implementation": "laminar-go",
+      "sourceToExecutableMs": 2149.9654579999988,
+      "command": "/tmp/algorithms-final-timing-fixed/avl-tree-laminar-go/program",
+      "args": [],
+      "phases": {
+        "frontendMs": 128.876041,
+        "lowerAndEmitMs": 1835.399375,
+        "downstreamMs": 135.88837500000022
+      },
+      "workerMs": 2108.6952920000003,
+      "status": "ok",
+      "binaryBytes": 2544242,
+      "emittedSourceBytes": 14369,
+      "cacheCondition": "inherited warm toolchain cache; OS filesystem cache uncontrolled",
+      "compilePeakRssBytes": 768212992
+    },
+    {
+      "id": "avl-tree-c",
+      "workload": "avl-tree",
+      "implementation": "c",
+      "sourceToExecutableMs": 114.51629199999661,
+      "command": "/tmp/algorithms-final-timing-fixed/avl-tree-c/program",
+      "args": [],
+      "phases": {},
+      "workerMs": 85.74337500000001,
+      "status": "ok",
+      "binaryBytes": 33912,
+      "emittedSourceBytes": 2761,
+      "cacheCondition": "inherited warm toolchain cache; OS filesystem cache uncontrolled",
+      "compilePeakRssBytes": 56131584
+    },
+    {
+      "id": "avl-tree-go",
+      "workload": "avl-tree",
+      "implementation": "go",
+      "sourceToExecutableMs": 167.88195799999812,
+      "command": "/tmp/algorithms-final-timing-fixed/avl-tree-go/program",
+      "args": [],
+      "phases": {},
+      "workerMs": 142.73424999999997,
+      "status": "ok",
+      "binaryBytes": 2971794,
+      "emittedSourceBytes": 3062,
+      "cacheCondition": "inherited warm toolchain cache; OS filesystem cache uncontrolled",
+      "compilePeakRssBytes": 79478784
+    },
+    {
+      "id": "hash-map-laminar-c",
+      "workload": "hash-map",
+      "implementation": "laminar-c",
+      "sourceToExecutableMs": 1038.1468330000025,
+      "command": "/tmp/algorithms-final-timing-fixed/hash-map-laminar-c/program",
+      "args": [],
+      "phases": {
+        "frontendMs": 85.631792,
+        "lowerAndEmitMs": 729.0794589999999,
+        "downstreamMs": 127.39904200000012
+      },
+      "workerMs": 1005.691542,
+      "status": "ok",
+      "binaryBytes": 36520,
+      "emittedSourceBytes": 24337,
+      "cacheCondition": "inherited warm toolchain cache; OS filesystem cache uncontrolled",
+      "compilePeakRssBytes": 433766400
+    },
+    {
+      "id": "hash-map-laminar-go",
+      "workload": "hash-map",
+      "implementation": "laminar-go",
+      "sourceToExecutableMs": 973.1077499999992,
+      "command": "/tmp/algorithms-final-timing-fixed/hash-map-laminar-go/program",
+      "args": [],
+      "phases": {
+        "frontendMs": 76.83170899999999,
+        "lowerAndEmitMs": 715.762208,
+        "downstreamMs": 137.50620800000002
+      },
+      "workerMs": 938.839375,
+      "status": "ok",
+      "binaryBytes": 2511074,
+      "emittedSourceBytes": 10897,
+      "cacheCondition": "inherited warm toolchain cache; OS filesystem cache uncontrolled",
+      "compilePeakRssBytes": 451477504
+    },
+    {
+      "id": "hash-map-c",
+      "workload": "hash-map",
+      "implementation": "c",
+      "sourceToExecutableMs": 104.61529199999859,
+      "command": "/tmp/algorithms-final-timing-fixed/hash-map-c/program",
+      "args": [],
+      "phases": {},
+      "workerMs": 79.818791,
+      "status": "ok",
+      "binaryBytes": 33656,
+      "emittedSourceBytes": 1822,
+      "cacheCondition": "inherited warm toolchain cache; OS filesystem cache uncontrolled",
+      "compilePeakRssBytes": 55656448
+    },
+    {
+      "id": "hash-map-go",
+      "workload": "hash-map",
+      "implementation": "go",
+      "sourceToExecutableMs": 169.1170839999977,
+      "command": "/tmp/algorithms-final-timing-fixed/hash-map-go/program",
+      "args": [],
+      "phases": {},
+      "workerMs": 143.03191700000002,
+      "status": "ok",
+      "binaryBytes": 2971698,
+      "emittedSourceBytes": 1804,
+      "cacheCondition": "inherited warm toolchain cache; OS filesystem cache uncontrolled",
+      "compilePeakRssBytes": 78348288
+    },
+    {
+      "id": "adler32-laminar-c",
+      "workload": "adler32",
+      "implementation": "laminar-c",
+      "sourceToExecutableMs": 351.7387090000011,
+      "command": "/tmp/algorithms-final-timing-fixed/adler32-laminar-c/program",
+      "args": [],
+      "phases": {
+        "frontendMs": 38.080208,
+        "lowerAndEmitMs": 116.14874999999999,
+        "downstreamMs": 103.64391599999999
+      },
+      "workerMs": 322.421875,
+      "status": "ok",
+      "binaryBytes": 35368,
+      "emittedSourceBytes": 11681,
+      "cacheCondition": "inherited warm toolchain cache; OS filesystem cache uncontrolled",
+      "compilePeakRssBytes": 144736256
+    },
+    {
+      "id": "adler32-laminar-go",
+      "workload": "adler32",
+      "implementation": "laminar-go",
+      "sourceToExecutableMs": 328.98341699999946,
+      "command": "/tmp/algorithms-final-timing-fixed/adler32-laminar-go/program",
+      "args": [],
+      "phases": {
+        "frontendMs": 37.822041999999996,
+        "lowerAndEmitMs": 117.52924999999999,
+        "downstreamMs": 135.743417
+      },
+      "workerMs": 301.490292,
+      "status": "ok",
+      "binaryBytes": 2510530,
+      "emittedSourceBytes": 3983,
+      "cacheCondition": "inherited warm toolchain cache; OS filesystem cache uncontrolled",
+      "compilePeakRssBytes": 137723904
+    },
+    {
+      "id": "adler32-c",
+      "workload": "adler32",
+      "implementation": "c",
+      "sourceToExecutableMs": 98.32720800000243,
+      "command": "/tmp/algorithms-final-timing-fixed/adler32-c/program",
+      "args": [],
+      "phases": {},
+      "workerMs": 71.06525,
+      "status": "ok",
+      "binaryBytes": 33560,
+      "emittedSourceBytes": 521,
+      "cacheCondition": "inherited warm toolchain cache; OS filesystem cache uncontrolled",
+      "compilePeakRssBytes": 52576256
+    },
+    {
+      "id": "adler32-go",
+      "workload": "adler32",
+      "implementation": "go",
+      "sourceToExecutableMs": 158.5089999999982,
+      "command": "/tmp/algorithms-final-timing-fixed/adler32-go/program",
+      "args": [],
+      "phases": {},
+      "workerMs": 133.841167,
+      "status": "ok",
+      "binaryBytes": 2971442,
+      "emittedSourceBytes": 624,
+      "cacheCondition": "inherited warm toolchain cache; OS filesystem cache uncontrolled",
+      "compilePeakRssBytes": 77529088
+    },
+    {
+      "id": "zlib-stored-laminar-c",
+      "workload": "zlib-stored",
+      "implementation": "laminar-c",
+      "sourceToExecutableMs": 796.599000000002,
+      "command": "/tmp/algorithms-final-timing-fixed/zlib-stored-laminar-c/program",
+      "args": [],
+      "phases": {
+        "frontendMs": 77.76083299999999,
+        "lowerAndEmitMs": 494.912792,
+        "downstreamMs": 116.32133399999998
+      },
+      "workerMs": 759.7268750000001,
+      "status": "ok",
+      "binaryBytes": 36440,
+      "emittedSourceBytes": 23607,
+      "cacheCondition": "inherited warm toolchain cache; OS filesystem cache uncontrolled",
+      "compilePeakRssBytes": 335921152
+    },
+    {
+      "id": "zlib-stored-laminar-go",
+      "workload": "zlib-stored",
+      "implementation": "laminar-go",
+      "sourceToExecutableMs": 733.0985830000027,
+      "command": "/tmp/algorithms-final-timing-fixed/zlib-stored-laminar-go/program",
+      "args": [],
+      "phases": {
+        "frontendMs": 68.837333,
+        "lowerAndEmitMs": 481.61050000000006,
+        "downstreamMs": 140.964791
+      },
+      "workerMs": 701.452625,
+      "status": "ok",
+      "binaryBytes": 2527602,
+      "emittedSourceBytes": 11096,
+      "cacheCondition": "inherited warm toolchain cache; OS filesystem cache uncontrolled",
+      "compilePeakRssBytes": 327401472
+    },
+    {
+      "id": "zlib-stored-c",
+      "workload": "zlib-stored",
+      "implementation": "c",
+      "sourceToExecutableMs": 107.09237499999654,
+      "command": "/tmp/algorithms-final-timing-fixed/zlib-stored-c/program",
+      "args": [],
+      "phases": {},
+      "workerMs": 82.054375,
+      "status": "ok",
+      "binaryBytes": 33816,
+      "emittedSourceBytes": 1690,
+      "cacheCondition": "inherited warm toolchain cache; OS filesystem cache uncontrolled",
+      "compilePeakRssBytes": 56180736
+    },
+    {
+      "id": "zlib-stored-go",
+      "workload": "zlib-stored",
+      "implementation": "go",
+      "sourceToExecutableMs": 160.72095799999806,
+      "command": "/tmp/algorithms-final-timing-fixed/zlib-stored-go/program",
+      "args": [],
+      "phases": {},
+      "workerMs": 134.127417,
+      "status": "ok",
+      "binaryBytes": 2971586,
+      "emittedSourceBytes": 1703,
+      "cacheCondition": "inherited warm toolchain cache; OS filesystem cache uncontrolled",
+      "compilePeakRssBytes": 79052800
+    }
+  ],
+  "lifetimeExperiment": {
+    "inputPath": "/tmp/algorithms-phase3/sort-random-512.input",
+    "before": "/tmp/algorithms-phase4-final",
+    "after": "/tmp/algorithms-final-timing-fixed",
+    "records": [
+      {
+        "version": "before",
+        "implementation": "laminar-c",
+        "batches": 100,
+        "status": "ok",
+        "peakRssBytes": 3850240
+      },
+      {
+        "version": "before",
+        "implementation": "laminar-go",
+        "batches": 100,
+        "status": "ok",
+        "peakRssBytes": 6225920
+      },
+      {
+        "version": "before",
+        "implementation": "c",
+        "batches": 100,
+        "status": "ok",
+        "peakRssBytes": 1540096
+      },
+      {
+        "version": "before",
+        "implementation": "go",
+        "batches": 100,
+        "status": "ok",
+        "peakRssBytes": 6438912
+      },
+      {
+        "version": "after",
+        "implementation": "laminar-c",
+        "batches": 100,
+        "status": "ok",
+        "peakRssBytes": 1654784
+      },
+      {
+        "version": "after",
+        "implementation": "laminar-go",
+        "batches": 100,
+        "status": "ok",
+        "peakRssBytes": 6111232
+      },
+      {
+        "version": "after",
+        "implementation": "c",
+        "batches": 100,
+        "status": "ok",
+        "peakRssBytes": 1540096
+      },
+      {
+        "version": "after",
+        "implementation": "go",
+        "batches": 100,
+        "status": "ok",
+        "peakRssBytes": 6373376
+      },
+      {
+        "version": "before",
+        "implementation": "laminar-c",
+        "batches": 1000,
+        "status": "ok",
+        "peakRssBytes": 23756800
+      },
+      {
+        "version": "before",
+        "implementation": "laminar-go",
+        "batches": 1000,
+        "status": "ok",
+        "peakRssBytes": 11042816
+      },
+      {
+        "version": "before",
+        "implementation": "c",
+        "batches": 1000,
+        "status": "ok",
+        "peakRssBytes": 1540096
+      },
+      {
+        "version": "before",
+        "implementation": "go",
+        "batches": 1000,
+        "status": "ok",
+        "peakRssBytes": 10764288
+      },
+      {
+        "version": "after",
+        "implementation": "laminar-c",
+        "batches": 1000,
+        "status": "ok",
+        "peakRssBytes": 1769472
+      },
+      {
+        "version": "after",
+        "implementation": "laminar-go",
+        "batches": 1000,
+        "status": "ok",
+        "peakRssBytes": 9699328
+      },
+      {
+        "version": "after",
+        "implementation": "c",
+        "batches": 1000,
+        "status": "ok",
+        "peakRssBytes": 1540096
+      },
+      {
+        "version": "after",
+        "implementation": "go",
+        "batches": 1000,
+        "status": "ok",
+        "peakRssBytes": 9846784
+      },
+      {
+        "version": "before",
+        "implementation": "laminar-c",
+        "batches": 10000,
+        "status": "ok",
+        "peakRssBytes": 223051776
+      },
+      {
+        "version": "before",
+        "implementation": "laminar-go",
+        "batches": 10000,
+        "status": "ok",
+        "peakRssBytes": 16465920
+      },
+      {
+        "version": "before",
+        "implementation": "c",
+        "batches": 10000,
+        "status": "ok",
+        "peakRssBytes": 1540096
+      },
+      {
+        "version": "before",
+        "implementation": "go",
+        "batches": 10000,
+        "status": "ok",
+        "peakRssBytes": 11599872
+      },
+      {
+        "version": "after",
+        "implementation": "laminar-c",
+        "batches": 10000,
+        "status": "ok",
+        "peakRssBytes": 2916352
+      },
+      {
+        "version": "after",
+        "implementation": "laminar-go",
+        "batches": 10000,
+        "status": "ok",
+        "peakRssBytes": 16269312
+      },
+      {
+        "version": "after",
+        "implementation": "c",
+        "batches": 10000,
+        "status": "ok",
+        "peakRssBytes": 1540096
+      },
+      {
+        "version": "after",
+        "implementation": "go",
+        "batches": 10000,
+        "status": "ok",
+        "peakRssBytes": 11829248
+      }
+    ]
+  },
+  "validation": {
+    "ordinary": {
+      "status": "ok",
+      "profile": "timing",
+      "buildCount": 28,
+      "resultCount": 288,
+      "unavailable": [
+        "kernel-only time",
+        "allocation volume",
+        "peak live bytes",
+        "retains/releases",
+        "copied bytes",
+        "Go GC statistics",
+        "allocation/GC heap statistics (RSS is separate)",
+        "individual lowering/emission subphases"
+      ],
+      "out": "/tmp/algorithms-phase4-final"
+    },
+    "sanitizersAfterScopeFix": {
+      "status": "ok",
+      "profile": "ASan/UBSan correctness",
+      "buildCount": 14,
+      "resultCount": 144,
+      "unavailable": [
+        "kernel-only time",
+        "allocation volume",
+        "peak live bytes",
+        "retains/releases",
+        "copied bytes",
+        "Go GC statistics",
+        "allocation/GC heap statistics (RSS is separate)",
+        "individual lowering/emission subphases"
+      ],
+      "out": "/tmp/algorithms-sanitized-final"
+    },
+    "interop": {
+      "passed": 104,
+      "artifacts": "/tmp/algorithms-native-interop-fixed"
+    },
+    "referenceAndHarnessTests": {
+      "pass": 12,
+      "fail": 0,
+      "assertions": 121
+    },
+    "repositorySuite": {
+      "pass": 4866,
+      "skip": 486,
+      "fail": 1,
+      "failure": "unchanged parser-generator/reconciliation.test.ts strict syntax table mismatch; independently reproduced",
+      "log": "/tmp/algorithm-repository-tests.log"
+    }
+  },
+  "profileBefore": "File: program\nType: cpu\nTime: 2026-11-29 20:52:31 CST\nDuration: 403.50ms, Total samples = 260ms (64.44%)\nShowing nodes accounting for 260ms, 100% of 260ms total\n      flat  flat%   sum%        cum   cum%\n     100ms 38.46% 38.46%      110ms 42.31%  main.merge\n      30ms 11.54% 50.00%       30ms 11.54%  runtime.(*atomicHeadTailIndex).incTail\n      30ms 11.54% 61.54%       30ms 11.54%  runtime.pthread_cond_wait\n      20ms  7.69% 69.23%       30ms 11.54%  main.recordDigest\n      10ms  3.85% 73.08%       10ms  3.85%  main.laminarRem (inline)\n      10ms  3.85% 76.92%       10ms  3.85%  main.vector_at_Vector_Tuple_Int_Int (inline)\n      10ms  3.85% 80.77%       10ms  3.85%  runtime.(*mspan).init\n      10ms  3.85% 84.62%       10ms  3.85%  runtime.kevent\n      10ms  3.85% 88.46%       10ms  3.85%  runtime.madvise\n      10ms  3.85% 92.31%       10ms  3.85%  runtime.memclrNoHeapPointers\n      10ms  3.85% 96.15%       10ms  3.85%  runtime.pthread_cond_signal\n      10ms  3.85%   100%       10ms  3.85%  syscall.rawsyscalln\n         0     0%   100%       10ms  3.85%  fmt.Fprint\n         0     0%   100%       10ms  3.85%  fmt.Print (inline)\n         0     0%   100%       10ms  3.85%  internal/poll.(*FD).Write\n         0     0%   100%       10ms  3.85%  internal/poll.ignoringEINTRIO (inline)\n         0     0%   100%      190ms 73.08%  main.batch\n         0     0%   100%       10ms  3.85%  main.main\n         0     0%   100%      110ms 42.31%  main.passes (inline)\n         0     0%   100%       10ms  3.85%  main.printInt (inline)\n         0     0%   100%      110ms 42.31%  main.runs\n         0     0%   100%       50ms 19.23%  main.vector_array_Vector_Tuple_Int_Int (inline)\n         0     0%   100%       10ms  3.85%  os.(*File).Write\n         0     0%   100%       10ms  3.85%  os.(*File).write (inline)\n         0     0%   100%       40ms 15.38%  runtime.(*mcache).nextFree\n         0     0%   100%       40ms 15.38%  runtime.(*mcache).refill\n         0     0%   100%       10ms  3.85%  runtime.(*mcentral).cacheSpan\n         0     0%   100%       10ms  3.85%  runtime.(*mcentral).grow\n         0     0%   100%       30ms 11.54%  runtime.(*mcentral).uncacheSpan\n         0     0%   100%       10ms  3.85%  runtime.(*mheap).alloc\n         0     0%   100%       10ms  3.85%  runtime.(*mheap).alloc.func1\n         0     0%   100%       10ms  3.85%  runtime.(*mheap).allocManual\n         0     0%   100%       20ms  7.69%  runtime.(*mheap).allocSpan\n         0     0%   100%       10ms  3.85%  runtime.(*mheap).initSpan\n         0     0%   100%       30ms 11.54%  runtime.(*spanSet).push\n         0     0%   100%       10ms  3.85%  runtime.(*stackScanState).addObject\n         0     0%   100%       30ms 11.54%  runtime.findRunnable\n         0     0%   100%       10ms  3.85%  runtime.gcBgMarkWorker.func2\n         0     0%   100%       10ms  3.85%  runtime.gcDrain\n         0     0%   100%       10ms  3.85%  runtime.gcDrainMarkWorkerDedicated (inline)\n         0     0%   100%       10ms  3.85%  runtime.gcStart.func4\n         0     0%   100%       10ms  3.85%  runtime.getempty\n         0     0%   100%       10ms  3.85%  runtime.getempty.func1\n         0     0%   100%       10ms  3.85%  runtime.gopreempt_m (inline)\n         0     0%   100%       10ms  3.85%  runtime.goschedImpl\n         0     0%   100%       30ms 11.54%  runtime.mPark (inline)\n         0     0%   100%       10ms  3.85%  runtime.main\n         0     0%   100%       50ms 19.23%  runtime.makeslice\n         0     0%   100%       50ms 19.23%  runtime.mallocgc\n         0     0%   100%       50ms 19.23%  runtime.mallocgcSmallNoscan\n         0     0%   100%       10ms  3.85%  runtime.markroot\n         0     0%   100%       10ms  3.85%  runtime.markroot.func1\n         0     0%   100%       30ms 11.54%  runtime.mcall\n         0     0%   100%       10ms  3.85%  runtime.morestack\n         0     0%   100%       10ms  3.85%  runtime.netpoll\n         0     0%   100%       10ms  3.85%  runtime.newstack\n         0     0%   100%       30ms 11.54%  runtime.notesleep\n         0     0%   100%       10ms  3.85%  runtime.notewakeup\n         0     0%   100%       30ms 11.54%  runtime.park_m\n         0     0%   100%       10ms  3.85%  runtime.scanframeworker\n         0     0%   100%       10ms  3.85%  runtime.scanstack\n         0     0%   100%       30ms 11.54%  runtime.schedule\n         0     0%   100%       30ms 11.54%  runtime.semasleep\n         0     0%   100%       10ms  3.85%  runtime.semawakeup\n         0     0%   100%       10ms  3.85%  runtime.startTheWorldWithSema\n         0     0%   100%       10ms  3.85%  runtime.startm\n         0     0%   100%       30ms 11.54%  runtime.stopm\n         0     0%   100%       10ms  3.85%  runtime.sysUsed (inline)\n         0     0%   100%       10ms  3.85%  runtime.sysUsedOS (inline)\n         0     0%   100%       30ms 11.54%  runtime.systemstack\n         0     0%   100%       10ms  3.85%  runtime.wakep\n         0     0%   100%       10ms  3.85%  syscall.Write (inline)\n         0     0%   100%       10ms  3.85%  syscall.syscall\n         0     0%   100%       10ms  3.85%  syscall.syscalln\n         0     0%   100%       10ms  3.85%  syscall.write\n",
+  "profileAfter": "File: program\nType: cpu\nTime: 2026-11-29 20:56:01 CST\nDuration: 403.21ms, Total samples = 240ms (59.52%)\nShowing nodes accounting for 240ms, 100% of 240ms total\n      flat  flat%   sum%        cum   cum%\n     120ms 50.00% 50.00%      120ms 50.00%  main.merge\n      40ms 16.67% 66.67%       40ms 16.67%  runtime.kevent\n      30ms 12.50% 79.17%       30ms 12.50%  runtime.pthread_cond_wait\n      10ms  4.17% 83.33%       10ms  4.17%  main.copyRange (inline)\n      10ms  4.17% 87.50%       30ms 12.50%  main.vector_array_Vector_Tuple_Int_Int (inline)\n      10ms  4.17% 91.67%       10ms  4.17%  runtime.(*fixalloc).alloc\n      10ms  4.17% 95.83%       10ms  4.17%  runtime.madvise\n      10ms  4.17%   100%       20ms  8.33%  runtime.mallocgcSmallNoscan\n         0     0%   100%      160ms 66.67%  main.batch\n         0     0%   100%      160ms 66.67%  main.kernel\n         0     0%   100%      130ms 54.17%  main.passes (inline)\n         0     0%   100%      130ms 54.17%  main.runs\n         0     0%   100%       10ms  4.17%  runtime.(*mcache).nextFree\n         0     0%   100%       10ms  4.17%  runtime.(*mcache).refill\n         0     0%   100%       10ms  4.17%  runtime.(*mcentral).cacheSpan\n         0     0%   100%       10ms  4.17%  runtime.(*mcentral).grow\n         0     0%   100%       10ms  4.17%  runtime.(*mheap).alloc\n         0     0%   100%       20ms  8.33%  runtime.(*mheap).alloc.func1\n         0     0%   100%       10ms  4.17%  runtime.(*mheap).allocMSpanLocked\n         0     0%   100%       20ms  8.33%  runtime.(*mheap).allocSpan\n         0     0%   100%       30ms 12.50%  runtime.findRunnable\n         0     0%   100%       40ms 16.67%  runtime.gcStart.func4\n         0     0%   100%       30ms 12.50%  runtime.mPark (inline)\n         0     0%   100%       20ms  8.33%  runtime.makeslice\n         0     0%   100%       20ms  8.33%  runtime.mallocgc\n         0     0%   100%       30ms 12.50%  runtime.mcall\n         0     0%   100%       40ms 16.67%  runtime.netpoll\n         0     0%   100%       30ms 12.50%  runtime.notesleep\n         0     0%   100%       30ms 12.50%  runtime.park_m\n         0     0%   100%       30ms 12.50%  runtime.schedule\n         0     0%   100%       30ms 12.50%  runtime.semasleep\n         0     0%   100%       40ms 16.67%  runtime.startTheWorldWithSema\n         0     0%   100%       30ms 12.50%  runtime.stopm\n         0     0%   100%       10ms  4.17%  runtime.sysUsed (inline)\n         0     0%   100%       10ms  4.17%  runtime.sysUsedOS (inline)\n         0     0%   100%       60ms 25.00%  runtime.systemstack\n",
+  "historicalResults": "initial-results.json predates the lifetime fix; do not use it to attribute compiler overhead"
+}

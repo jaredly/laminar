@@ -1,0 +1,206 @@
+{
+  "ordinary": {
+    "environment.json": {
+      "revision": "6b3495f6768553f68016af8dc5be74d847d49bed",
+      "dirty": "M .github/workflows/backend.yml\n M bench/algorithms/fixtures.ts\n M bench/algorithms/manifest.ts\n?? bench/algorithms/c/adler32.c\n?? bench/algorithms/c/avl-tree.c\n?? bench/algorithms/c/hash-map.c\n?? bench/algorithms/c/heap.c\n?? bench/algorithms/c/zlib-stored.c\n?? bench/algorithms/go/adler32.go\n?? bench/algorithms/go/avl-tree.go\n?? bench/algorithms/go/hash-map.go\n?? bench/algorithms/go/heap.go\n?? bench/algorithms/go/zlib-stored.go\n?? bench/algorithms/laminar/adler32.lm\n?? bench/algorithms/laminar/avl-tree.lm\n?? bench/algorithms/laminar/hash-map.lm\n?? bench/algorithms/laminar/heap.lm\n?? bench/algorithms/laminar/zlib-stored.lm\n?? test/algorithm-benchmarks.test.ts",
+      "platform": "darwin",
+      "arch": "arm64",
+      "os": "25.6.0",
+      "cpu": "Apple M5 Pro",
+      "logicalCpus": 18,
+      "memory": 51539607552,
+      "versions": {
+        "bun": "1.4.2\n",
+        "clang": "Apple clang version 21.0.0 (clang-2100.0.123.102)\nTarget: arm64-apple-darwin25.6.0\nThread model: posix\nInstalledDir: /Applications/Xcode-26.4.0.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin\n",
+        "go": "go version go1.26.3 darwin/arm64\n"
+      },
+      "settings": {
+        "sizes": [
+          0,
+          1,
+          16
+        ],
+        "sampleCount": 1,
+        "batchCount": 1,
+        "coldGo": false,
+        "sanitize": false
+      },
+      "powerMode": "unavailable",
+      "goRuntime": {
+        "GOGC": "default",
+        "GOMAXPROCS": "default",
+        "GOMEMLIMIT": "default"
+      },
+      "manifest": {
+        "schema": 1,
+        "group": "matched",
+        "implementations": [
+          "laminar-c",
+          "laminar-go",
+          "c",
+          "go"
+        ],
+        "workloads": [
+          "mergesort",
+          "ring-queue",
+          "heap",
+          "avl-tree",
+          "hash-map",
+          "adler32",
+          "zlib-stored"
+        ],
+        "sizes": [
+          0,
+          1,
+          31,
+          256
+        ],
+        "seed": 1729,
+        "batches": 1000,
+        "samples": 5,
+        "warmups": 1,
+        "timeoutMs": 120000,
+        "timingBoundary": "process startup through input parsing, repeated construction/kernel/digest/cleanup, final full JSON output and exit",
+        "semantics": {
+          "mergesort": "Stable bottom-up merge, int64 key/position records, one reusable scratch per batch, copy back each run. Nonnegative exact integers <= 1000.",
+          "heap": "int64 binary min heap with capacity reserved to operation count; swaps; same signed push/pop trace as queue.",
+          "avl-tree": "Vector-indexed AVL set: (key,left,right,height) int64 fields; operation-count reserved slots, deleted slots not reused; insert/lookup/delete. Includes full ordered/balance/height audit after every operation on all paths.",
+          "hash-map": "Linear probing, 8 slots doubling at half live occupancy before puts, tombstones, bounded probing, hash key*17 modulo capacity; 3-int64 slots. Code%3 put/get/delete, key=floor(code/3)%23, value=floor(code/69).",
+          "zlib-stored": "Single final stored-block zlib encode/decode and full round-trip validation, <=65535 bytes; int64 byte vectors. Strict 0x7801 header. No Huffman/LZ77/streaming/dictionary support. Compressed size=n+11.",
+          "adler32": "Adler-32 byte values in int64 vectors on all four paths; modular reduction each byte; no packed-byte performance claim.",
+          "ring-queue": "int64 slots; capacity 2 doubling, copy live slots on growth. Nonnegative enqueue; -1 dequeue; output -2 on enqueue, -1 on empty pop. Full per-operation output."
+        },
+        "differences": [
+          "Laminar vector bounds checks and ownership cleanup",
+          "Go normal GC and bounds checks",
+          "C baseline explicit allocation failure exit; runner bounds fixtures",
+          "line parser versus buffered decimal scanning; parsing included",
+          "Laminar dual source mode, explicit scalar copies; no lens specialization"
+        ],
+        "build": {
+          "c": "-std=c11 -Wall -Wextra -Werror -pedantic -O2 -lm",
+          "go": "go build; default GC/runtime; inherited warm toolchain cache"
+        }
+      }
+    },
+    "summary.json": {
+      "status": "ok",
+      "profile": "timing",
+      "buildCount": 28,
+      "resultCount": 288,
+      "unavailable": [
+        "kernel-only time",
+        "allocation volume",
+        "peak live bytes",
+        "retains/releases",
+        "copied bytes",
+        "Go GC statistics",
+        "allocation/GC heap statistics (RSS is separate)",
+        "individual lowering/emission subphases"
+      ],
+      "out": "/tmp/algorithms-phase4-final"
+    }
+  },
+  "sanitized": {
+    "environment.json": {
+      "revision": "6b3495f6768553f68016af8dc5be74d847d49bed",
+      "dirty": "M .github/workflows/backend.yml\n M bench/algorithms/fixtures.ts\n M bench/algorithms/manifest.ts\n?? bench/algorithms/c/adler32.c\n?? bench/algorithms/c/avl-tree.c\n?? bench/algorithms/c/hash-map.c\n?? bench/algorithms/c/heap.c\n?? bench/algorithms/c/zlib-stored.c\n?? bench/algorithms/go/adler32.go\n?? bench/algorithms/go/avl-tree.go\n?? bench/algorithms/go/hash-map.go\n?? bench/algorithms/go/heap.go\n?? bench/algorithms/go/zlib-stored.go\n?? bench/algorithms/laminar/adler32.lm\n?? bench/algorithms/laminar/avl-tree.lm\n?? bench/algorithms/laminar/hash-map.lm\n?? bench/algorithms/laminar/heap.lm\n?? bench/algorithms/laminar/zlib-stored.lm\n?? test/algorithm-benchmarks.test.ts",
+      "platform": "darwin",
+      "arch": "arm64",
+      "os": "25.6.0",
+      "cpu": "Apple M5 Pro",
+      "logicalCpus": 18,
+      "memory": 51539607552,
+      "versions": {
+        "bun": "1.4.2\n",
+        "clang": "Apple clang version 21.0.0 (clang-2100.0.123.102)\nTarget: arm64-apple-darwin25.6.0\nThread model: posix\nInstalledDir: /Applications/Xcode-26.4.0.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin\n",
+        "go": "go version go1.26.3 darwin/arm64\n"
+      },
+      "settings": {
+        "sizes": [
+          0,
+          1,
+          16
+        ],
+        "sampleCount": 1,
+        "batchCount": 1,
+        "coldGo": false,
+        "sanitize": true
+      },
+      "powerMode": "unavailable",
+      "goRuntime": {
+        "GOGC": "default",
+        "GOMAXPROCS": "default",
+        "GOMEMLIMIT": "default"
+      },
+      "manifest": {
+        "schema": 1,
+        "group": "matched",
+        "implementations": [
+          "laminar-c",
+          "laminar-go",
+          "c",
+          "go"
+        ],
+        "workloads": [
+          "mergesort",
+          "ring-queue",
+          "heap",
+          "avl-tree",
+          "hash-map",
+          "adler32",
+          "zlib-stored"
+        ],
+        "sizes": [
+          0,
+          1,
+          31,
+          256
+        ],
+        "seed": 1729,
+        "batches": 1000,
+        "samples": 5,
+        "warmups": 1,
+        "timeoutMs": 120000,
+        "timingBoundary": "process startup through input parsing, repeated construction/kernel/digest/cleanup, final full JSON output and exit",
+        "semantics": {
+          "mergesort": "Stable bottom-up merge, int64 key/position records, one reusable scratch per batch, copy back each run. Nonnegative exact integers <= 1000.",
+          "heap": "int64 binary min heap with capacity reserved to operation count; swaps; same signed push/pop trace as queue.",
+          "avl-tree": "Vector-indexed AVL set: (key,left,right,height) int64 fields; operation-count reserved slots, deleted slots not reused; insert/lookup/delete. Includes full ordered/balance/height audit after every operation on all paths.",
+          "hash-map": "Linear probing, 8 slots doubling at half live occupancy before puts, tombstones, bounded probing, hash key*17 modulo capacity; 3-int64 slots. Code%3 put/get/delete, key=floor(code/3)%23, value=floor(code/69).",
+          "zlib-stored": "Single final stored-block zlib encode/decode and full round-trip validation, <=65535 bytes; int64 byte vectors. Strict 0x7801 header. No Huffman/LZ77/streaming/dictionary support. Compressed size=n+11.",
+          "adler32": "Adler-32 byte values in int64 vectors on all four paths; modular reduction each byte; no packed-byte performance claim.",
+          "ring-queue": "int64 slots; capacity 2 doubling, copy live slots on growth. Nonnegative enqueue; -1 dequeue; output -2 on enqueue, -1 on empty pop. Full per-operation output."
+        },
+        "differences": [
+          "Laminar vector bounds checks and ownership cleanup",
+          "Go normal GC and bounds checks",
+          "C baseline explicit allocation failure exit; runner bounds fixtures",
+          "line parser versus buffered decimal scanning; parsing included",
+          "Laminar dual source mode, explicit scalar copies; no lens specialization"
+        ],
+        "build": {
+          "c": "-std=c11 -Wall -Wextra -Werror -pedantic -O2 -lm",
+          "go": "go build; default GC/runtime; inherited warm toolchain cache"
+        }
+      }
+    },
+    "summary.json": {
+      "status": "ok",
+      "profile": "ASan/UBSan correctness",
+      "buildCount": 14,
+      "resultCount": 144,
+      "unavailable": [
+        "kernel-only time",
+        "allocation volume",
+        "peak live bytes",
+        "retains/releases",
+        "copied bytes",
+        "Go GC statistics",
+        "allocation/GC heap statistics (RSS is separate)",
+        "individual lowering/emission subphases"
+      ],
+      "out": "/tmp/algorithms-sanitized"
+    }
+  }
+}

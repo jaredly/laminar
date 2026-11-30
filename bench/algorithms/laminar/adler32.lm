@@ -1,0 +1,17 @@
+// Byte values represented as Vector<Int>, not packed bytes.
+fn checksum(i, a, b, ~bytes) {
+    if i == size(~bytes) then b * 65536 + a else {
+        let next = (a + dup(~bytes[i])) % 65521
+        checksum(i + 1, next, (b + next) % 65521, ~bytes)
+    }
+}
+fn batch(b, ~bytes, acc) {
+    let d = checksum(0, 1, 0, ~bytes)
+    let total = (acc + d) % 1000000007
+    if b == 1 then (d, total) else batch(b - 1, ~bytes, total)
+}
+{ let n = readInt()
+  let b = readInt()
+  let mut bytes = array(n, 0)
+  readValues(0, ~bytes)
+  batch(b, ~bytes, 0) }

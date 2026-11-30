@@ -24,6 +24,12 @@ jobs:
         env:
           LAMINAR_EXEC: '1'
         run: bun test test/corpus.test.ts test/host-exports.test.ts test/compiler.test.ts test/lens-specialization.test.ts test/go/demand.test.ts test/go/names.test.ts test/go/locals.test.ts test/go/simplify.test.ts test/go/dead-values.test.ts test/go/control-flow.test.ts test/go/redundant-writes.test.ts test/go/lens-staging.test.ts test/go/types.test.ts test/go/direct-calls.test.ts test/go/writeback.test.ts
+      - name: Algorithm differential correctness (timings informational)
+        run: bun bench/algorithms/run.ts --quick --out /tmp/algorithm-ci
+      - name: Stored zlib native interoperability and malformed-input checks
+        run: bun bench/algorithms/interop.ts /tmp/algorithm-interop-ci
+      - name: Algorithm C sanitizers
+        run: bun bench/algorithms/run.ts --quick --sanitize --out /tmp/algorithm-asan-ci
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
@@ -32,3 +38,5 @@ jobs:
             /tmp/laminar-c-*
             /tmp/laminar-go-*
             /tmp/laminar-build-*
+            /tmp/algorithm-*-ci
+            /tmp/algorithm-ci
