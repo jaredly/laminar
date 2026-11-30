@@ -47,3 +47,27 @@ and Go generic struct identity functions expose matching source growth. Total fi
 grow quadratically; this is one scaling axis, not isolated specialization causality.
 Comparator/capture/lens composition axes and warm in-process compilation remain
 future extensions.
+
+Implemented families: stable bottom-up record mergesort; growing ring queue; binary
+min heap; vector-indexed AVL set; integer linear-probing map; Adler-32; stored zlib
+round trip. All have independent C/Go sources, reference/model checks, and four-way
+runner support. Heap capacity and tree node slots are reserved to operation count;
+tree deletion does not recycle slots. AVL includes a full order/height/balance
+invariant audit after each operation **in its timing boundary**. Map traces cover
+updates, misses, deletion churn, collisions and resizing; exhaustive final queries
+observe all keys. The map has one fixed half-live-occupancy growth policy.
+
+The zlib profile is deliberately limited: exactly header `78 01`, one final stored
+block, 0–65535 bytes, LEN/NLEN agreement, exact input consumption, valid bytes and
+Adler trailer. Decoder returns None on malformed/truncated/unsupported streams.
+No fixed/dynamic Huffman, LZ77 match search, streaming or dictionaries. Byte vectors
+use int64 elements throughout the matched comparison. Encoded size is n+11 bytes;
+the benchmark includes encoding, decoding and complete round-trip validation.
+Python's standard zlib is the independent interoperability oracle in tests. No
+claim of a full zlib replacement or practical compression performance is made.
+
+Secondary variants remain future work: recursive/generic-comparator/list sorting,
+linked queues, boxed/unbalanced trees, byte-key maps, varying map load factors,
+packed-byte practical baselines and standard-library sort/map performance. CRC,
+FNV, SHA and full compression prerequisites are recorded in FRICTION.md. The suite
+makes useful progress without labelling these missing variants as completed.

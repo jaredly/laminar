@@ -1,0 +1,58 @@
+// Fixed operation-count capacity
+// priority queue with minimum at root.
+fn exchange(i, j, ~buf) {
+    let x = dup(~buf[i])
+    let y = dup(~buf[j])
+    buf[i] := dup(y)
+    buf[j] := dup(x)
+    ()
+}
+fn up(i, ~buf) {
+    if i == 0 then () else {
+        let p = (i - 1) / 2
+        if dup(~buf[i]) < dup(~buf[p]) then { exchange(i, p, ~buf)
+ up(p, ~buf) } else ()
+    }
+}
+fn down(i, n, ~buf) {
+    let l = 2 * i + 1
+    if l >= n then () else {
+        let j = if l + 1 < n then (if dup(~buf[l + 1]) < dup(~buf[l]) then l + 1 else l) else l
+        if dup(~buf[j]) < dup(~buf[i]) then { exchange(i, j, ~buf)
+ down(j, n, ~buf) } else ()
+    }
+}
+fn operate(op, ~buf, ~count) {
+    if op >= 0 then {
+        buf[dup(~count)] := dup(op)
+        up(dup(~count), ~buf)
+        count := dup(dup(~count) + 1)
+        -2
+    } else if dup(~count) == 0 then -1 else {
+        let result = dup(~buf[0])
+        count := dup(dup(~count) - 1)
+        if dup(~count) > 0 then { let last = dup(~buf[dup(~count)])
+ buf[0] := dup(last)
+ down(0, dup(~count), ~buf) } else ()
+        result
+    }
+}
+fn trace(i, ~ops, ~out, ~buf, ~count) {
+    if i == size(~ops) then () else {
+        out[i] := dup(operate(dup(~ops[i]), ~buf, ~count))
+        trace(i + 1, ~ops, ~out, ~buf, ~count)
+    }
+}
+fn batch(b, ~ops, acc) {
+    let mut buf = array(size(~ops), 0)
+    let mut count = 0
+    let mut out = array(size(~ops), 0)
+    trace(0, ~ops, ~out, ~buf, ~count)
+    let d = (acc + digest(0, ~out, 0)) % 1000000007
+    if b == 1 then (out, d) else batch(b - 1, ~ops, d)
+}
+{ let n = readInt()
+  let b = readInt()
+  let mut ops = array(n, 0)
+  readValues(0, ~ops)
+  batch(b, ~ops, 0) }

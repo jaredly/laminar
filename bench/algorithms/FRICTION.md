@@ -29,3 +29,21 @@ keep q exclusively borrowed. Workaround: `full(~q)` returns a Bool and releases
 its aliases before `grow(~q)`. This helper is a language-rule workaround, not
 evidence of copying. In dual mode, shared scalar results also need explicit
 `dup(...)` on assignment into owned vector slots.
+
+F8 (awkward language rule): `buf[i] := dup(~buf[j])` is rejected with
+`alias-conflict` because preparing the RHS borrows the same vector whose computed
+index lens is active. Heap exchange uses `let y = dup(~buf[j])` before `buf[i] :=
+dup(y)`. Saved runnable source: laminar/heap.lm. This adds source ceremony; it does
+not establish a runtime cost.
+
+F4 feasibility resolved for vector-indexed AVL nodes: insertion, single/double
+rotations, deletion and complete order/height/balance checks pass all four paths.
+F5 integer map feasibility resolved: tombstones, bounded probing, rehashing and
+updates/deletion pass the shared operation model. Boxed nodes and byte keys remain
+separate variants rather than blockers for these implementations.
+
+F3 useful milestone: `laminar/zlib-stored.lm` supports bounded single stored-block
+zlib encoding/decoding; tests cross-decode with Python zlib and reject corruption.
+This uses decimal division/remainder for aligned LEN/NLEN and trailer bytes, not
+bit-operation emulation in a hash/compressed-block timing. General bit I/O, Huffman,
+CRC/FNV/SHA and full DEFLATE remain blocked on F2 and explicit binary interfaces.
