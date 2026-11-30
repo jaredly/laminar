@@ -6,7 +6,7 @@ import { goTarget, wasm32Emscripten } from '../src/backend/target.ts';
 const cases = [
     ['DivisionByZero', 'DivisionByZero'],
     ['NegativeShift(Int)', 'NegativeShift(-1)'],
-    ['IntConversion(Float)', 'IntConversion(1.0 / 0.0)'],
+    ['IntConversion(Float)', 'IntConversion(1.0)'],
     ['InvalidCharCode(Int)', 'InvalidCharCode(55296)'],
     ['InvalidArrayLength(Int)', 'InvalidArrayLength(-1)'],
     ['InvalidRandomBound(Int)', 'InvalidRandomBound(0)'],

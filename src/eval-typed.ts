@@ -787,10 +787,48 @@ export function* startTypedProgram(
         if (callee.kind === 'function')
             return { run: call(callee, args, callee.supplied ?? needs) };
         if (waits.has(callee.name)) return { run: wait(callee.name, args) };
-        if (callee.name === 'panic' && callee.throws)
-            return {
-                value: { kind: 'raised', error: construct('Panic', [owned(data(args[0]!))]) },
-            };
+        const raised = (label: string, payload: Data[] = []): { value: Raised } => ({
+            value: { kind: 'raised', error: construct(label, payload) },
+        });
+        const first = args[0] === undefined || isLens(args[0]) ? null : data(args[0]);
+        const second = args[1] === undefined || isLens(args[1]) ? null : data(args[1]);
+        const word = (v: Data): bigint | undefined =>
+            v && typeof v === 'object' && !Array.isArray(v) && v.kind === 'word'
+                ? v.value
+                : undefined;
+        if (
+            ['/', '%'].includes(callee.name) &&
+            (typeof second === 'bigint' ? second === 0n : word(second) === 0n)
+        )
+            return raised('DivisionByZero');
+        if (['bitShiftLeft', 'bitShiftRight'].includes(callee.name) && (second as bigint) < 0n)
+            return raised('NegativeShift', [second]);
+        if (
+            callee.name === 'charFromCode' &&
+            ((first as bigint) < 0n ||
+                (first as bigint) > 0x10ffffn ||
+                ((first as bigint) >= 0xd800n && (first as bigint) <= 0xdfffn))
+        )
+            return raised('InvalidCharCode', [first]);
+        if (
+            ['round', 'floor', 'ceil', 'trunc'].includes(callee.name) &&
+            !((first as number) >= -(2 ** 63) && (first as number) < 2 ** 63)
+        )
+            return raised('IntConversion', [first]);
+        if (callee.name === 'random' && ((first as bigint) < 1n || (first as bigint) >= 2n ** 32n))
+            return raised('InvalidRandomBound', [first]);
+        if (callee.name === 'panic') return raised('Panic', [owned(first)]);
+        if (callee.name === 'assert')
+            return first ? { value: null } : raised('AssertionFailed', ['The condition is false']);
+        if (callee.name === 'assertEqual') {
+            const same = equal(first, second);
+            const message = same
+                ? ''
+                : `assertEqual failed\n  actual:   ${describe(first)}\n  expected: ${describe(second)}`;
+            dispose(first);
+            dispose(second);
+            return same ? { value: null } : raised('AssertionFailed', [message]);
+        }
         return { value: native(callee.name, args) };
     };
     const native = (name: string, args: Argument[]): Argument => {
@@ -939,20 +977,6 @@ export function* startTypedProgram(
                 return whole(Math.trunc(float(0)));
             case 'dup':
                 return copy(owned(lens(args[0]).peek()));
-            case 'assert':
-                if (data(args[0])) return null;
-                throw new BackendDiagnostic('assert', 'The condition is false');
-            case 'assertEqual': {
-                const actual = data(args[0]),
-                    expected = data(args[1]);
-                if (equal(actual, expected)) return null;
-                throw new BackendDiagnostic(
-                    'assert-equal',
-                    `assertEqual failed\n  actual:   ${describe(actual)}\n  expected: ${describe(expected)}`,
-                );
-            }
-            case 'panic':
-                throw new BackendDiagnostic('panic', data(args[0]) as string);
             case 'chanNew': {
                 const handle = channels.size + 1;
                 channels.set(handle, channel());

@@ -42,7 +42,7 @@ import {
     type GoFunction,
 } from './syntax.ts';
 import { goBytes, goPart, goStringRuntime } from './strings.ts';
-import { infixImports, requireImport, trapLine, usesHost } from '../../runtime-imports.ts';
+import { infixImports, requireImport, usesHost } from '../../runtime-imports.ts';
 import { GoNames, functionNames } from './names.ts';
 import { localNames, takesName } from '../../backend/local-names.ts';
 import { GoLocals } from './locals.ts';
@@ -1033,38 +1033,6 @@ ${joinCode(
             }
             return go`${hostHelpers.get(name)!}(${args[0]})`;
         };
-        // A trap is a line on stderr and a failing exit, with no Go stack trace after it.
-        const trap = (code: Parameters<typeof trapLine>[0], message: string): Statement[] => {
-            hostImports.add('os');
-            return [goText`fmt.Fprintln(os.Stderr, "${trapLine(code)}"+${message})`, 'os.Exit(2)'];
-        };
-        if (op === 'panic')
-            return helper(goText`hostPanic_${type(result)}`, {
-                signature: goText`func hostPanic_${type(result)}(value string) ${type(result)}`,
-                body: [...trap('panic', 'value'), go`return ${zero(result)}`],
-            });
-        if (op === 'assert')
-            return helper(goText`hostAssert_${type(result)}`, {
-                signature: goText`func hostAssert_${type(result)}(value bool) ${type(result)}`,
-                body: [
-                    { head: 'if !value', body: trap('assert', '"The condition is false"') },
-                    go`return ${zero(result)}`,
-                ],
-            });
-        if (op === 'assertEqual') {
-            const id = parameters[0]!;
-            const check = vectorHelper('assertEqual', id, (name) => ({
-                signature: goText`func ${name}(left ${type(id)}, right ${type(id)}) ${type(result)}`,
-                body: [
-                    {
-                        head: go`if !${equalValues('left', 'right', id)}`,
-                        body: trap('assert-equal', '"assertEqual failed"'),
-                    },
-                    go`return ${zero(result)}`,
-                ],
-            }));
-            return go`${check}(${args[0]}, ${args[1]})`;
-        }
         if (op === 'print')
             return helper(goText`hostPrint_${type(result)}`, {
                 signature: goText`func hostPrint_${type(result)}(value string) ${type(result)}`,
@@ -1374,16 +1342,60 @@ ${joinCode(
         const body: Statement[] = [];
         let result: Expr;
         const op = requireImport(w.definition, 'go').name;
-        if (abi.error && op === 'panic') {
-            const n = tagOf(abi.error, 'Panic');
+        const failure = (label: string, payload?: Expr): Statement[] => {
+            if (!abi.error) return unsupported('A checked native requires an error ABI');
+            const statements: Statement[] = [];
+            const n = tagOf(abi.error, label);
             const v = variant(abi.error, n);
-            const contents = v.boxed ? '&failurePayload' : 'arg0';
-            if (v.boxed) body.push('failurePayload := arg0');
-            body.push(
+            const contents = v.boxed ? '&failurePayload' : (payload ?? zero(v.layout));
+            if (v.boxed) statements.push(go`failurePayload := ${payload ?? zero(v.layout)}`);
+            statements.push(
                 go`return ${zero(abi.result)}, ${type(abi.error)}{tag: ${tagValue(abi.error, n)}, v${n}: ${contents}}, true`,
             );
+            return statements;
+        };
+        if (abi.error && op === 'panic') {
+            body.push(...failure('Panic', 'arg0'));
             helpers.push({ signature, body });
             continue;
+        }
+        if (abi.error) {
+            const check = (condition: string, label: string, payload?: Expr) =>
+                body.push({ head: goText`if ${condition}`, body: failure(label, payload) });
+            if (['/', '%'].includes(op) && isIntegerStorage(layout(abi.arguments[0]!).kind))
+                check('arg1 == 0', 'DivisionByZero');
+            if (['bitShiftLeft', 'bitShiftRight'].includes(op))
+                check('arg1 < 0', 'NegativeShift', 'arg1');
+            if (op === 'charFromCode')
+                check(
+                    'arg0 < 0 || arg0 > 0x10FFFF || (arg0 >= 0xD800 && arg0 <= 0xDFFF)',
+                    'InvalidCharCode',
+                    'arg0',
+                );
+            if (['round', 'floor', 'ceil', 'trunc'].includes(op))
+                check(
+                    '!(arg0 >= -9223372036854775808.0 && arg0 < 9223372036854775808.0)',
+                    'IntConversion',
+                    'arg0',
+                );
+            if (op === 'random')
+                check('arg0 < 1 || arg0 >= 4294967296', 'InvalidRandomBound', 'arg0');
+            if (op === 'assert') {
+                check('!arg0', 'AssertionFailed', '"The condition is false"');
+                body.push(go`return ${returning(abi, zero(abi.result))}`);
+                helpers.push({ signature, body });
+                continue;
+            }
+            if (op === 'assertEqual') {
+                check(
+                    goText`!${equalValues('arg0', 'arg1', abi.arguments[0]!)}`,
+                    'AssertionFailed',
+                    '"assertEqual failed"',
+                );
+                body.push(go`return ${returning(abi, zero(abi.result))}`);
+                helpers.push({ signature, body });
+                continue;
+            }
         }
         const simple = simpleNative(
             op,

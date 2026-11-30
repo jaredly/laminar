@@ -1,3 +1,4 @@
+import { runtimeErrorRow, type RuntimeErrorName } from './runtime-errors.ts';
 import { BackendDiagnostic, type TargetConfig } from './backend/target.ts';
 import type { NumberPredicate } from './frontend/constraints.ts';
 import {
@@ -121,19 +122,23 @@ const equality = (name: string, semantics: string): RuntimeImport => ({
     semantics,
 });
 
-export const runtimeImports: readonly RuntimeImport[] = [
+const importDefinitions: readonly RuntimeImport[] = [
     operator('+', 'Numeric', 'Addition: an Int wraps; a Float is IEEE-754 double addition'),
     operator('-', 'Numeric', 'Subtraction: an Int wraps; a Float is IEEE-754 double subtraction'),
-    operator('*', 'Numeric', 'Multiplication: an Int wraps; a Float is IEEE-754 double multiplication'),
+    operator(
+        '*',
+        'Numeric',
+        'Multiplication: an Int wraps; a Float is IEEE-754 double multiplication',
+    ),
     operator(
         '/',
         'Numeric',
-        'Division: an Int truncates toward zero, wraps for the least Int over -1 and traps on a zero divisor; a Float is IEEE-754 double division',
+        'Division: an Int truncates toward zero, wraps for the least Int over -1 and throws DivisionByZero on a zero divisor; a Float is IEEE-754 double division',
     ),
     operator(
         '%',
         'Numeric',
-        'ECMAScript remainder: truncated division, the result has the dividend sign. An Int traps on a zero divisor',
+        'ECMAScript remainder: truncated division, the result has the dividend sign. An Int throws DivisionByZero on a zero divisor',
     ),
     {
         name: '~-',
@@ -164,11 +169,11 @@ export const runtimeImports: readonly RuntimeImport[] = [
     },
     shifting(
         'bitShiftLeft',
-        'Shifts a word left, discarding high bits. A count of its width or more gives 0; a negative count traps',
+        'Shifts a word left, discarding high bits. A count of its width or more gives 0; a negative count throws NegativeShift',
     ),
     shifting(
         'bitShiftRight',
-        'Shifts a word right, filling with zeros. A count of its width or more gives 0; a negative count traps',
+        'Shifts a word right, filling with zeros. A count of its width or more gives 0; a negative count throws NegativeShift',
     ),
     shifting(
         'bitRotateLeft',
@@ -205,19 +210,39 @@ export const runtimeImports: readonly RuntimeImport[] = [
         'charFromCode',
         int,
         char,
-        'The Char with a Unicode scalar value; traps for a surrogate or a value outside Unicode',
+        'The Char with a Unicode scalar value; throws InvalidCharCode for a surrogate or a value outside Unicode',
     ),
-    scalar('round', float, int, 'The nearest Int, halves toward +Infinity; traps if that is no Int'),
-    scalar('floor', float, int, 'The greatest Int no more than the Float; traps if there is none'),
-    scalar('ceil', float, int, 'The least Int no less than the Float; traps if there is none'),
-    scalar('trunc', float, int, 'The Float without its fraction; traps if that is no Int'),
+    scalar(
+        'round',
+        float,
+        int,
+        'The nearest Int, halves toward +Infinity; throws IntConversion if that is no Int',
+    ),
+    scalar(
+        'floor',
+        float,
+        int,
+        'The greatest Int no more than the Float; throws IntConversion if there is none',
+    ),
+    scalar(
+        'ceil',
+        float,
+        int,
+        'The least Int no less than the Float; throws IntConversion if there is none',
+    ),
+    scalar(
+        'trunc',
+        float,
+        int,
+        'The Float without its fraction; throws IntConversion if that is no Int',
+    ),
     {
         name: 'panic',
         signature: (s) => fn([reads(string)], plain(s.fresh())),
         arguments: ['owned'],
         result: 'owned',
         backends: all,
-        semantics: 'Never returns: traps with the consumed string as the message',
+        semantics: 'Never returns: throws Panic with the consumed string as the message',
     },
     {
         name: 'assert',
@@ -225,13 +250,13 @@ export const runtimeImports: readonly RuntimeImport[] = [
         arguments: ['owned'],
         result: 'owned',
         backends: all,
-        semantics: 'Traps if the consumed condition is false',
+        semantics: 'Throws AssertionFailed if the consumed condition is false',
     },
     {
         // Operands and bounds are those of `==`; see `builtinTypes`.
         ...equality(
             'assertEqual',
-            'Traps unless the operands are equal as `==` compares them. Only the reference evaluator shows their values',
+            'Throws AssertionFailed unless the operands are equal as `==` compares them',
         ),
         signature: (s) => {
             const a = s.fresh();
@@ -537,16 +562,42 @@ export const runtimeImports: readonly RuntimeImport[] = [
         result: 'owned',
         backends: all,
         semantics:
-            'A pseudo-random integer in [0, n) for an integer n in [1, 2^32), else trap. xorshift32 (13, 17, 5) over a seed taken from LAMINAR_SEED when set (read as an unsigned integer; 0 becomes 2463534242), else from the clock, so a fixed seed gives the same sequence on every backend',
+            'A pseudo-random integer in [0, n) for an integer n in [1, 2^32), else throws InvalidRandomBound. xorshift32 (13, 17, 5) over a seed taken from LAMINAR_SEED when set (read as an unsigned integer; 0 becomes 2463534242), else from the clock, so a fixed seed gives the same sequence on every backend',
     },
 ];
 
-/**
- * What a compiled program writes to stderr, followed by a message and a newline, when one of
- * the assertion natives traps. The trap's code is the one the reference evaluator uses.
- */
-export const trapLine = (code: TrapCode): string => `laminar trap [${code}]: `;
-export type TrapCode = 'panic' | 'assert' | 'assert-equal';
+/** Each contract becomes part of the registry signature before inference/generalization. */
+const checkedErrors: Partial<Record<string, RuntimeErrorName[]>> = {
+    '/': ['DivisionByZero'],
+    '%': ['DivisionByZero'],
+    bitShiftLeft: ['NegativeShift'],
+    bitShiftRight: ['NegativeShift'],
+    charFromCode: ['InvalidCharCode'],
+    round: ['IntConversion'],
+    floor: ['IntConversion'],
+    ceil: ['IntConversion'],
+    trunc: ['IntConversion'],
+    random: ['InvalidRandomBound'],
+    panic: ['Panic'],
+    assert: ['AssertionFailed'],
+    assertEqual: ['AssertionFailed'],
+};
+/** Verifiers use the same contract that builds source signatures. */
+export const runtimeImportErrors = (definition: string): readonly RuntimeErrorName[] =>
+    checkedErrors[importName(definition)] ?? [];
+export const runtimeImports: readonly RuntimeImport[] = importDefinitions.map((entry) => {
+    const errors = checkedErrors[entry.name];
+    return errors
+        ? {
+              ...entry,
+              signature: (s) => {
+                  const type = entry.signature(s);
+                  if (type.tag !== 'fn') throw Error('A runtime import must be a function');
+                  return { ...type, throws: runtimeErrorRow(...errors) };
+              },
+          }
+        : entry;
+});
 
 /** Natives a backend may spell as an infix operator: scalar operands, no effects, no traps. */
 export const infixImports: readonly string[] = [

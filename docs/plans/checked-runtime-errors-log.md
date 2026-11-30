@@ -40,9 +40,33 @@
   the assertion/runner migration; legacy fatal failures keep their old diagnostics
   until their signatures change.
 
+## Phase 3 — scalar and explicit checked failures
+
+- Native signatures now declare DivisionByZero (conservatively at Float too),
+  NegativeShift, IntConversion, InvalidCharCode, InvalidRandomBound, Panic, and
+  AssertionFailed. All use the existing inferred error row and cleanup rules.
+- Reference/C/Go adapters preflight scalar failures and return typed error values.
+  Assertion failures dispose comparison operands; panic transfers its string.
+  Removed the fatal assertion/panic helpers and TrapCode/trapLine exports.
+- Typed-IR verification independently rejects imports that omit a native's required
+  errors or alter a payload, including checking labels after union erasure.
+- Added 30 focused scalar regressions covering all word widths, discarded results,
+  payloads, NaN/infinity behavior, integer wrapping, and forged native signatures.
+  Native/Go execution: 82 passed, including sanitized and optimized native builds.
+  Zig: 8 checked-scalar/error execution tests passed. Focused contracts/native/
+  scalar suite: 50 passed, 4 execution-gated skips. TypeScript checking passes.
+- The full migration scan currently has 4703 passing, 556 skipped, 131 failing
+  tests (log `/tmp/laminar-phase3-full.log`). Legacy callers/tests that assumed
+  nonthrowing primitives must be migrated in phase 7, including examples,
+  numeric fixtures, assertion diagnostics, and old runtime-import probes. This
+  is not a green full-suite checkpoint and no final completion is claimed.
+- Compiled assertion payloads are currently generic messages; reference payloads
+  retain compared values. Uniform rich rendering and source metadata remain an
+  explicit diagnostic completion item before phase 8 finishes.
+
 ## Remaining work
 
-Phases 3–8 remain: native/boundary exception plumbing (including Zig), scalar
+Phases 4–8 remain: native/boundary exception plumbing (including Zig), scalar
 and explicit failures, vectors/total cleanup, host errors, exhaustive patterns,
 resource accounting/user migration, and legacy trap removal. Do not interpret
 phase 1's tests as evidence that current native traps are catchable.

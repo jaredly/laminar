@@ -45,6 +45,8 @@ import {
 } from './typed-ir.ts';
 import { diverges } from '../ir-unwind.ts';
 import { erasedCases } from '../frontend/erase-unions.ts';
+import { runtimeImportErrors } from '../runtime-imports.ts';
+import { runtimeErrors } from '../runtime-errors.ts';
 
 type Revisions = Map<string, number>;
 type Slot = { type: SemanticType; empty: Step[][]; version: Revisions };
@@ -453,9 +455,7 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
                     'Ordered',
                     'Integer',
                     'Word',
-                ].includes(
-                    b.predicate,
-                ) ||
+                ].includes(b.predicate) ||
                 !Number.isInteger(b.parameter) ||
                 b.parameter < 0 ||
                 b.parameter >= scheme.quantified.length
@@ -479,6 +479,37 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
     for (const imported of program.imports) {
         if (definitions.has(imported.definition)) fail('Duplicate import');
         closedScheme(imported, imported.definition);
+        if (imported.definition.startsWith('native/')) {
+            const required = runtimeImportErrors(imported.definition);
+            const row = imported.type.tag === 'fn' ? imported.type.throws : undefined;
+            const cases =
+                row?.tag === 'record'
+                    ? new Map(
+                          row.fields.map((f) => [
+                              f.name,
+                              f.type.tag === 'tuple' ? f.type.items : [],
+                          ]),
+                      )
+                    : row
+                      ? erasedCases(row)
+                      : undefined;
+            for (const label of required) {
+                const payload =
+                    cases?.get(label) ??
+                    fail(`Native import ${imported.definition} omits checked error ${label}`);
+                if (payload.length !== runtimeErrors[label].length)
+                    fail(`Native import ${imported.definition} omits checked error ${label}`);
+                if (
+                    row?.tag === 'record' &&
+                    payload.some(
+                        (t, n) => typeKey(t) !== typeKey(runtimeErrors[label][n] as SemanticType),
+                    )
+                )
+                    fail(
+                        `Native import ${imported.definition} changes checked error ${label}'s payload`,
+                    );
+            }
+        }
         definitions.set(imported.definition, imported);
     }
     const units = new Set<string>();

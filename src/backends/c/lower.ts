@@ -36,13 +36,7 @@ import { isIntegerStorage, isWordStorage } from '../../scalars.ts';
 import { cChar, cScalar, cWord } from './syntax.ts';
 import { loopSelfTailCalls } from './tail-calls.ts';
 import { isScalarStorage } from '../../scalars.ts';
-import {
-    importName,
-    infixImports,
-    requireImport,
-    trapLine,
-    usesHost,
-} from '../../runtime-imports.ts';
+import { importName, infixImports, requireImport, usesHost } from '../../runtime-imports.ts';
 import { functionNames } from '../../backend/names.ts';
 import { localNames, takesName } from '../../backend/local-names.ts';
 import { layoutNames, unionTagNames } from '../../backend/type-names.ts';
@@ -1222,68 +1216,6 @@ export function lowerC(
         if (op === 'round' || op === 'floor' || op === 'ceil' || op === 'trunc')
             return cc`${use(`float_${op}`)}(${args[0]})`;
         if (op === 'not') return cc`(!${args[0]})`;
-        // Output so far must survive the abort, which flushes nothing.
-        if (op === 'panic')
-            return cc`${unionHelper(
-                'panic',
-                result,
-                type(result),
-                (body) =>
-                    body.push(
-                        'fflush(stdout);',
-                        cText`fputs("${trapLine('panic')}", stderr);`,
-                        {
-                            head: 'if (value)',
-                            body: ['fwrite(value->bytes, 1, value->length, stderr);'],
-                        },
-                        "fputc('\\n', stderr);",
-                        'abort();',
-                        cc`return ${zero(result)};`,
-                    ),
-                type(parameters[0]!),
-            )}(${args[0]})`;
-        if (op === 'assert')
-            return cc`${unionHelper(
-                'assert',
-                result,
-                type(result),
-                (body) =>
-                    body.push(
-                        {
-                            head: 'if (!value)',
-                            body: [
-                                'fflush(stdout);',
-                                cText`fputs("${trapLine('assert')}The condition is false\\n", stderr);`,
-                                'abort();',
-                            ],
-                        },
-                        cc`return ${zero(result)};`,
-                    ),
-                type(parameters[0]!),
-            )}(${args[0]})`;
-        if (op === 'assertEqual') {
-            const id = parameters[0]!;
-            // Like `==`, this consumes both operands.
-            return cc`${vectorHelper(
-                'assert_equal',
-                id,
-                type(result),
-                cText`${type(id)} left, ${type(id)} right`,
-                (body) => {
-                    body.push('(void)left;', '(void)right;', {
-                        head: cc`if (!${equalValues('left', 'right', id)})`,
-                        body: [
-                            'fflush(stdout);',
-                            cText`fputs("${trapLine('assert-equal')}assertEqual failed\\n", stderr);`,
-                            'abort();',
-                        ],
-                    });
-                    drop({ expression: 'left', layout: id }, body);
-                    drop({ expression: 'right', layout: id }, body);
-                    body.push(cc`return ${zero(result)};`);
-                },
-            )}(${args[0]}, ${args[1]})`;
-        }
         if (op === '%') return cc`fmod(${args[0]}, ${args[1]})`;
         if (op === 'charList') return cc`${charList(result)}(${args[0]})`;
         if (op === 'heapsize') return constant(0n);
@@ -1566,22 +1498,77 @@ export function lowerC(
             ];
             let result: Expr;
             const op = requireImport(w.definition, 'c').name;
-            if (abi.error && op === 'panic') {
-                const n = tagOf(abi.error, 'Panic');
+            const failure = (label: string, payload?: Expr): Statement[] => {
+                if (!abi.error) return unsupported('A checked native requires an error ABI');
+                const statements: Statement[] = [];
+                const n = tagOf(abi.error, label);
                 const v = variant(abi.error, n);
-                let contents: Expr = 'arg0';
+                let contents: Expr = payload ?? zero(v.layout);
                 if (v.boxed) {
-                    body.push(
+                    statements.push(
                         cc`${type(v.layout)} *failurePayload = ${use('allocate_context')}(sizeof *failurePayload);`,
-                        ' *failurePayload = arg0;',
+                        cc`*failurePayload = ${contents};`,
                     );
                     contents = 'failurePayload';
                 }
-                body.push(
+                statements.push(
                     cc`return (${returns(abi)}){.failed=true, .as.error=(${type(abi.error)}){.tag=${tagValue(abi.error, n)}, .as.v${n}=${contents}}};`,
                 );
+                return statements;
+            };
+            const string = (text: string): Expr => {
+                const bytes = cBytes(text);
+                return cc`${use('string_new')}(${bytes.literal}, ${bytes.length})`;
+            };
+            if (abi.error && op === 'panic') {
+                body.push(...failure('Panic', 'arg0'));
                 helpers.push({ name, signature, body });
                 return;
+            }
+            if (abi.error) {
+                const check = (condition: string, label: string, payload?: Expr) =>
+                    body.push({ head: cText`if (${condition})`, body: failure(label, payload) });
+                if (['/', '%'].includes(op) && isIntegerStorage(layout(abi.arguments[0]!).kind))
+                    check('arg1 == 0', 'DivisionByZero');
+                if (['bitShiftLeft', 'bitShiftRight'].includes(op))
+                    check('arg1 < 0', 'NegativeShift', 'arg1');
+                if (op === 'charFromCode')
+                    check(
+                        'arg0 < 0 || arg0 > 0x10FFFF || (arg0 >= 0xD800 && arg0 <= 0xDFFF)',
+                        'InvalidCharCode',
+                        'arg0',
+                    );
+                if (['round', 'floor', 'ceil', 'trunc'].includes(op))
+                    check(
+                        '!(arg0 >= -9223372036854775808.0 && arg0 < 9223372036854775808.0)',
+                        'IntConversion',
+                        'arg0',
+                    );
+                if (op === 'random')
+                    check('arg0 < 1 || arg0 >= INT64_C(4294967296)', 'InvalidRandomBound', 'arg0');
+                if (op === 'assert') {
+                    check('!arg0', 'AssertionFailed', string('The condition is false'));
+                    body.push(cc`return ${returning(abi, zero(abi.result))};`);
+                    helpers.push({ name, signature, body });
+                    return;
+                }
+                if (op === 'assertEqual') {
+                    const bad = failure('AssertionFailed', string('assertEqual failed'));
+                    const dropped: Statement[] = [];
+                    abi.arguments.forEach((id, n) =>
+                        drop({ expression: cText`arg${n}`, layout: id }, dropped),
+                    );
+                    body.push(
+                        {
+                            head: cc`if (!${equalValues('arg0', 'arg1', abi.arguments[0]!)})`,
+                            body: [...dropped, ...bad],
+                        },
+                        ...dropped,
+                        cc`return ${returning(abi, zero(abi.result))};`,
+                    );
+                    helpers.push({ name, signature, body });
+                    return;
+                }
             }
             const simple = simpleNative(
                 op,
