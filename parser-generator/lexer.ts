@@ -120,10 +120,10 @@ export const stringify = (node: Node): string => {
 const idrx = /[0-9a-zA-Z_][0-9a-zA-Z_']*/y;
 const oprx = /[-+/~=*!@:#$%^&<>?.|]+/y;
 const aftercolon = /[=:]+/y;
-const lineCommentrx = /\s*\/\/[^\n]*\n/y;
-const multiCommentrx = /\s*\/\*.+?\*\//sy;
+const lineCommentrx = /\s*\/\/[^\n]*(?:\n|$)/y;
+const multiCommentrx = /\s*\/\*.*?\*\//sy;
 
-type Config = {
+export type Config = {
     id: RegExp;
     op: RegExp;
     aftercolon: RegExp;
@@ -200,10 +200,10 @@ const unclosed = (text: string, opener: number, closer: string): LexError => {
 
 /** A character where nothing can start: most often a delimiter that closes nothing open. */
 const unexpected = (text: string, at: number, closer: string | undefined, opener: number) => {
-    const found = text[at]!;
+    const found = String.fromCodePoint(text.codePointAt(at)!);
     if (!')]}'.includes(found)) {
         const name = found === '`' ? 'a backtick' : `\`${found}\``;
-        return new LexError(at, `${name} cannot be used here`);
+        return new LexError(at, `${name} cannot be used here`, at + found.length);
     }
     if (!closer) {
         const error = new LexError(at, `this \`${found}\` closes nothing`);
@@ -369,6 +369,9 @@ const skipComments = (i: number, text: string, config: Config): [number, boolean
                 continue;
             }
         }
+        const at = i + (/^\s*/.exec(text.slice(i))?.[0].length ?? 0);
+        if (config.multiComment === multiCommentrx && text.startsWith('/*', at))
+            throw new LexError(at, 'this block comment is never closed', text.length);
         break;
     }
     return [i, lineComments];
@@ -393,7 +396,12 @@ const readId = (i: number, text: string, config: Config): void | { i: number; no
     }
 };
 
-const read_ = (i: number, text: string, config: Config): void | { i: number; node: Node } => {
+const read_ = (
+    i: number,
+    text: string,
+    config: Config,
+    state?: ReaderState,
+): void | { i: number; node: Node } => {
     const idop = readId(i, text, config);
     if (idop) {
         return idop;
@@ -401,7 +409,7 @@ const read_ = (i: number, text: string, config: Config): void | { i: number; nod
 
     switch (text[i]) {
         case '"':
-            return readString(i, text, config);
+            return readString(i, text, config, state);
         case "'":
             return readChar(i, text);
         // case '<':
@@ -410,17 +418,24 @@ const read_ = (i: number, text: string, config: Config): void | { i: number; nod
         case '{': {
             const result =
                 text[i + 1] === ':'
-                    ? readUntilCloser(i + 2, text, config, closer[(text[i] + ':') as '[:'], i)
-                    : readUntilCloser(i + 1, text, config, closer[text[i]], i);
+                    ? readUntilCloser(
+                          i + 2,
+                          text,
+                          config,
+                          closer[(text[i] + ':') as '[:'],
+                          i,
+                          state,
+                      )
+                    : readUntilCloser(i + 1, text, config, closer[text[i]], i, state);
             if (!result) throw new LexError(i, 'could not read what is inside ' + text[i]);
             return {
-                i: result.i + 1,
+                i: result.i + (result.closed === false ? 0 : 1),
                 node: {
                     type: 'wrapper',
                     kind: (text[i] + (text[i + 1] === ':' ? ':' : '')) as WrapperKind,
                     child: result.node,
                     loc: i,
-                    end: result.i + 1,
+                    end: result.i + (result.closed === false ? 0 : 1),
                 },
             };
         }
@@ -429,67 +444,201 @@ const read_ = (i: number, text: string, config: Config): void | { i: number; nod
 
 export const listLevels: ListKind[] = ['\n', ';', ',', ' ', ':', ''];
 
+/** Reader repairs are side metadata; strict nodes and grammar acceptance stay unchanged. */
+export type ReaderRecovery =
+    | { kind: 'skipped'; span: { start: number; end: number }; diagnosticId: number }
+    | { kind: 'missing'; expected: string; at: number; opener: number; diagnosticId: number };
+export type ReaderOptions = { maxDepth?: number; maxSteps?: number; maxRepairs?: number };
+type ReaderState = {
+    stack: string[];
+    errors: LexError[];
+    recoveries: ReaderRecovery[];
+    complete: boolean;
+    suffixDiagnosticId?: number;
+    damagedOpeners: Map<number, number>;
+    steps: number;
+    options: Required<ReaderOptions>;
+};
+
+function skipped(state: ReaderState, error: LexError, start: number, end: number) {
+    const diagnosticId = state.errors.push(error) - 1;
+    state.recoveries.push({ kind: 'skipped', span: { start, end }, diagnosticId });
+    if (!state.complete) state.suffixDiagnosticId ??= diagnosticId;
+}
+function missing(state: ReaderState, text: string, opener: number, expected: string, at: number) {
+    const error = new LexError(
+        at,
+        `expected \`${expected}\` to close \`${text.slice(opener, opener + expected.length)}\``,
+        at,
+    );
+    error.related.push({ loc: opener, end: opener + expected.length, label: 'opened here' });
+    const diagnosticId =
+        state.suffixDiagnosticId ??
+        state.damagedOpeners.get(opener) ??
+        state.errors.push(error) - 1;
+    state.recoveries.push({ kind: 'missing', expected, at, opener, diagnosticId });
+}
+
+/** Read all trustworthy structure, without guessing boundaries inside strings or comments. */
+export function readLinesTolerant(
+    text: string,
+    config = defaultConfig,
+    options: ReaderOptions = {},
+) {
+    const state: ReaderState = {
+        stack: [],
+        errors: [],
+        recoveries: [],
+        complete: true,
+        steps: 0,
+        damagedOpeners: new Map(),
+        options: { maxDepth: 128, maxSteps: 100_000, maxRepairs: 200, ...options },
+    };
+    const { node } = readUntilCloser(0, text, config, undefined, 0, state);
+    return {
+        nodes: !node ? [] : node.type === 'list' && node.kind === '\n' ? node.children : [node],
+        errors: state.errors,
+        recoveries: state.recoveries,
+        complete: state.complete,
+        pos: locLines(text.split('\n')),
+    };
+}
+
 const readUntilCloser = (
     i: number,
     text: string,
     config: Config,
-    closer?: string,
-    /** Where the delimiter that `closer` closes was written. */
+    expected?: string,
     opener = 0,
-): { i: number; node?: Node } => {
-    let node: { child?: Node } = {};
-    // let node: Wrapper = { type: 'wrapper', kind: wrapper, loc: i };
-    while (i < text.length && text[i] !== closer) {
-        if (closer?.length === 2 && text[i] === closer[0] && text[i + 1] === closer[1]) {
-            i++;
-            break;
-        }
-        let lc;
-        [i, lc] = skipComments(i, text, config);
-        if (i >= text.length || text[i] === closer) break;
-        if (closer?.length === 2 && text[i] === closer[0] && text[i + 1] === closer[1]) {
-            i++;
-            break;
-        }
-        let level = listLevels.length - 1;
-        if (lc) {
-            level = listLevels.indexOf('\n');
-        }
-        while (listLevels.includes(text[i] as '')) {
-            if (text[i] === ':') {
-                config.aftercolon.lastIndex = i + 1;
-                if (config.aftercolon.exec(text)) {
-                    break; // allow : to be at the start of operators
-                }
+    state?: ReaderState,
+): { i: number; node?: Node; closed?: boolean } => {
+    const node: { child?: Node } = {};
+    const finish = (closed: boolean) => {
+        if (node.child) closeLists(node.child);
+        return { i, node: node.child, closed };
+    };
+    if (expected) state?.stack.push(expected);
+    try {
+        let pendingLevel = listLevels.length - 1;
+        while (i < text.length) {
+            if (expected && text.startsWith(expected, i)) {
+                i += expected.length - 1;
+                return finish(true);
             }
-            // between whitespace and colon, colon always wins
-            if (level === listLevels.length - 2 && text[i] === ' ') {
-                // ignore the whitespace if we have a colon already
-            } else if (level === listLevels.indexOf(' ') && text[i] === ':') {
-                level = listLevels.indexOf(':');
-            } else if (level < listLevels.length - 1 && text[i] === '\n') {
-                // ignore newline if we alreayd have another sep
-            } else {
-                if (text[i] === ':' && level < listLevels.indexOf(':')) {
-                    throw new LexError(i, `a ':' cannot be here`);
+            const from = i;
+            let level = pendingLevel;
+            try {
+                if (
+                    state &&
+                    (++state.steps > state.options.maxSteps ||
+                        state.stack.length > state.options.maxDepth ||
+                        state.recoveries.length >= state.options.maxRepairs)
+                ) {
+                    state.complete = false;
+                    throw new LexError(
+                        i,
+                        'structural reading stopped at its work limit',
+                        text.length,
+                    );
                 }
-                level = Math.min(level, listLevels.indexOf(text[i] as ''));
+                let lc;
+                [i, lc] = skipComments(i, text, config);
+                level = lc ? listLevels.indexOf('\n') : pendingLevel;
+                pendingLevel = listLevels.length - 1;
+                while (i < text.length) {
+                    if (expected && text.startsWith(expected, i)) break;
+                    if (text[i] === '\r' || text[i] === '\t') {
+                        if (text[i] === '\t') level = Math.min(level, listLevels.indexOf(' '));
+                        i++;
+                        continue;
+                    }
+                    if (!listLevels.includes(text[i] as '')) break;
+                    if (text[i] === ':') {
+                        config.aftercolon.lastIndex = i + 1;
+                        if (config.aftercolon.exec(text)) break;
+                        // A two-character closer belongs to a wrapper, never a separator.
+                        if (state && /^:[)\]}]/.test(text.slice(i, i + 2))) break;
+                    }
+                    if (level === listLevels.length - 2 && text[i] === ' ') {
+                        // A colon binds across spaces.
+                    } else if (level === listLevels.indexOf(' ') && text[i] === ':') {
+                        level = listLevels.indexOf(':');
+                    } else if (level < listLevels.length - 1 && text[i] === '\n') {
+                        // An explicit separator binds across a newline.
+                    } else {
+                        if (text[i] === ':' && level < listLevels.indexOf(':'))
+                            throw new LexError(i, `a ':' cannot be here`);
+                        level = Math.min(level, listLevels.indexOf(text[i] as ''));
+                    }
+                    i++;
+                    // The default comment regexes can look across whitespace. Re-running
+                    // them for each space would make a whitespace-only suffix quadratic.
+                    if (
+                        !/\s/.test(text[i] ?? '') ||
+                        config.lineComment !== lineCommentrx ||
+                        config.multiComment !== multiCommentrx
+                    )
+                        i = skipComments(i, text, config)[0];
+                }
+                if (i >= text.length) break;
+                if (expected && text.startsWith(expected, i)) {
+                    i += expected.length - 1;
+                    return finish(true);
+                }
+                const found = /^:[)\]}]|^[)\]}]/.exec(text.slice(i, i + 2))?.[0];
+                if (state && found) {
+                    if (state.stack.slice(0, -1).includes(found) && expected) {
+                        missing(state, text, opener, expected, i);
+                        return finish(false);
+                    }
+                    const error = unexpected(text, i + (found.length - 1), expected, opener);
+                    skipped(state, error, i, i + found.length);
+                    if (expected) state.damagedOpeners.set(opener, state.errors.length - 1);
+                    i += found.length;
+                    pendingLevel = level;
+                    continue;
+                }
+                const next = read_(i, text, config, state);
+                if (!next) throw unexpected(text, i, expected, opener);
+                addToWrapper(node, listLevels[level], next.node);
+                i = next.i;
+            } catch (error) {
+                if (!state || !(error instanceof LexError)) throw error;
+                // Unclosed literals/comments have no trustworthy restart boundary.
+                if (text.slice(from, error.loc).includes('\n')) level = 0;
+                const suffix = error.message.includes('never closed') || !state.complete;
+                let end = suffix ? text.length : i + (text.codePointAt(i)! > 0xffff ? 2 : 1);
+                if (text[i] === "'" && !suffix) {
+                    end = i + 1;
+                    while (end < text.length && !'\n\r,;()[]{}'.includes(text[end])) {
+                        if (text[end++] === "'") break;
+                    }
+                }
+                end = Math.min(text.length, Math.max(from + 1, error.end, end));
+                if (suffix) state.complete = false;
+                skipped(state, error, error.loc, end);
+                // Retain suffix evidence even when no normal source node could be read.
+                if (suffix) {
+                    state.complete = false;
+                    addToWrapper(node, listLevels[level], {
+                        type: 'id',
+                        text: text.slice(error.loc, end),
+                        loc: error.loc,
+                        end,
+                    });
+                }
+                pendingLevel = level;
+                i = end;
             }
-            i = skipComments(i + 1, text, config)[0];
         }
-        if (i >= text.length || text[i] === closer) break;
-        if (closer?.length === 2 && text[i] === closer[0] && text[i + 1] === closer[1]) {
-            i++;
-            break;
+        if (expected) {
+            if (!state) throw unclosed(text, opener, expected);
+            missing(state, text, opener, expected, i);
         }
-        const next = read_(i, text, config);
-        if (!next) throw unexpected(text, i, closer, opener);
-        addToWrapper(node, listLevels[level], next.node);
-        i = next.i;
+        return finish(false);
+    } finally {
+        if (expected) state?.stack.pop();
     }
-    if (closer && i >= text.length) throw unclosed(text, opener, closer);
-    if (node.child) closeLists(node.child);
-    return { i, node: node.child };
 };
 
 /** What each escape other than the character itself stands for. */
@@ -528,7 +677,12 @@ const readChar = (loc: number, text: string): { i: number; node: Node } => {
     return { i: i + 1, node: { type: 'id', text: text.slice(loc, i + 1), loc, end: i + 1 } };
 };
 
-const readString = (i: number, text: string, config: Config): { i: number; node: Node } => {
+const readString = (
+    i: number,
+    text: string,
+    config: Config,
+    state?: ReaderState,
+): { i: number; node: Node } => {
     const nodes: Node[] = [];
     const loc = i;
     i++;
@@ -548,10 +702,34 @@ const readString = (i: number, text: string, config: Config): { i: number; node:
             nodes.push({ type: 'id', text: head, loc: hi, end: i });
             head = '';
             let li = i + 2;
-            const result = readUntilCloser(li, text, config, '}', i + 1);
+            const result = readUntilCloser(li, text, config, '}', i + 1, state);
             if (!result) throw new LexError(i, `could not read this interpolation`, i + 2);
-            if (!result.node)
-                throw new LexError(i, `\`\${}\` must have something in it`, result.i + 1);
+            if (state && result.closed === false) {
+                // An ancestor delimiter is not a trustworthy boundary for a broken string.
+                state.complete = false;
+                const diagnosticId =
+                    state.suffixDiagnosticId ?? state.recoveries.at(-1)!.diagnosticId;
+                state.suffixDiagnosticId = diagnosticId;
+                state.recoveries.push({
+                    kind: 'skipped',
+                    span: { start: loc, end: text.length },
+                    diagnosticId,
+                });
+                missing(state, text, loc, '"', text.length);
+                if (result.node) nodes.push(result.node);
+                return {
+                    i: text.length,
+                    node: { type: 'list', kind: '"', children: nodes, loc, end: text.length },
+                };
+            }
+            if (!result.node) {
+                const error = new LexError(i, `\`\${}\` must have something in it`, result.i + 1);
+                if (!state) throw error;
+                skipped(state, error, i, result.i + 1);
+                i = result.i + 1;
+                hi = i;
+                continue;
+            }
             i = result.i + 1;
             hi = i;
             nodes.push(result.node);
@@ -576,3 +754,132 @@ const readString = (i: number, text: string, config: Config): { i: number; node:
 // < at the start of something makes a list
 // if ': ' exists inside a {[( list, then it wraps higher than a ' '
 // if it's within a ' ', then it's lower.
+
+export type SourceToken = {
+    start: number;
+    end: number;
+    kind:
+        | 'identifier'
+        | 'number'
+        | 'string'
+        | 'escape'
+        | 'comment'
+        | 'operator'
+        | 'punctuation'
+        | 'whitespace'
+        | 'unknown';
+};
+
+/** Lossless lexical events, including damaged suffixes. Uses the reader's token rules. */
+export function scanSource(text: string, config = defaultConfig): SourceToken[] {
+    const tokens: SourceToken[] = [];
+    const modes: ({ kind: 'string' } | { kind: 'code'; braces: number })[] = [
+        { kind: 'code', braces: 0 },
+    ];
+    const emit = (start: number, end: number, kind: SourceToken['kind']) => {
+        if (end > start) tokens.push({ start, end, kind });
+        return end;
+    };
+    let i = 0;
+    while (i < text.length) {
+        const mode = modes.at(-1)!;
+        if (mode.kind === 'string') {
+            if (text[i] === '\\') {
+                const width = text.codePointAt(i + 1)! > 0xffff ? 2 : 1;
+                i = emit(i, Math.min(text.length, i + 1 + width), 'escape');
+            } else if (text.startsWith('${', i)) {
+                i = emit(i, i + 2, 'punctuation');
+                modes.push({ kind: 'code', braces: 0 });
+            } else if (text[i] === '"') {
+                i = emit(i, i + 1, 'string');
+                modes.pop();
+            } else {
+                let end = i + 1;
+                while (
+                    end < text.length &&
+                    !['"', '\\'].includes(text[end]) &&
+                    !text.startsWith('${', end)
+                )
+                    end++;
+                i = emit(i, end, 'string');
+            }
+            continue;
+        }
+        if (/\s/.test(text[i])) {
+            let end = i + 1;
+            while (end < text.length && /\s/.test(text[end])) end++;
+            i = emit(i, end, 'whitespace');
+            continue;
+        }
+        let comment: RegExpExecArray | null = null;
+        for (const rx of [config.lineComment, config.multiComment]) {
+            if (!rx) continue;
+            rx.lastIndex = i;
+            comment = rx.exec(text);
+            if (comment) break;
+        }
+        if (comment) {
+            i = emit(i, i + comment[0].length, 'comment');
+            continue;
+        }
+        if (config.multiComment === multiCommentrx && text.startsWith('/*', i)) {
+            i = emit(i, text.length, 'comment');
+            continue;
+        }
+        if (text[i] === '"') {
+            i = emit(i, i + 1, 'string');
+            modes.push({ kind: 'string' });
+            continue;
+        }
+        if (text[i] === '}' && modes.length > 1 && mode.braces === 0) {
+            i = emit(i, i + 1, 'punctuation');
+            modes.pop();
+            continue;
+        }
+        const pair = /^(?:[([{]:|:[)\]}])/.exec(text.slice(i, i + 2));
+        if (pair) {
+            if (pair[0][0] === '{') mode.braces++;
+            if (pair[0] === ':}') mode.braces--;
+            i = emit(i, i + 2, 'punctuation');
+            continue;
+        }
+        if ('()[]{},;'.includes(text[i])) {
+            if (text[i] === '{') mode.braces++;
+            if (text[i] === '}') mode.braces--;
+            i = emit(i, i + 1, 'punctuation');
+            continue;
+        }
+        if (text[i] === ':') {
+            config.aftercolon.lastIndex = i + 1;
+            if (!config.aftercolon.exec(text)) {
+                i = emit(i, i + 1, 'punctuation');
+                continue;
+            }
+        }
+        const token = readId(i, text, config);
+        if (token && (token.node.type === 'id' || token.node.type === 'op')) {
+            const kind =
+                token.node.type === 'op'
+                    ? 'operator'
+                    : /^\d+$/.test(token.node.text)
+                      ? 'number'
+                      : 'identifier';
+            i = emit(i, token.i, kind);
+            continue;
+        }
+        if (text[i] === "'") {
+            let end: number;
+            try {
+                end = readChar(i, text).i;
+            } catch {
+                end = i + 1;
+                while (end < text.length && !'\n\r,;()[]{}'.includes(text[end]))
+                    if (text[end++] === "'") break;
+            }
+            i = emit(i, end, 'string');
+            continue;
+        }
+        i = emit(i, i + (text.codePointAt(i)! > 0xffff ? 2 : 1), 'unknown');
+    }
+    return tokens;
+}

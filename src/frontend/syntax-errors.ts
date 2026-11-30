@@ -4,7 +4,12 @@
 // part of it before it is explained: the part that no rule would take, though it took
 // everything else around it. The explanation then looks at what that part is shaped like.
 import type { Node } from '../../parser-generator/lexer.ts';
-import type { Failure, Trace } from '../../parser-generator/grammar-lexer.ts';
+import {
+    MatchLimit,
+    type Failure,
+    type Trace,
+    type MatchLimits,
+} from '../../parser-generator/grammar-lexer.ts';
 import type { Diagnostic, Span } from '../diagnostics.ts';
 import { grammar } from './laminar-parser.ts';
 
@@ -264,8 +269,8 @@ function written(part: Node, at: Span): string {
 }
 
 /** What is wrong with `item`, a top-level part of the source that the grammar does not match. */
-export function syntaxDiagnostic(item: Node): Diagnostic {
-    const trace = grammar.trace('TopItem', item);
+export function syntaxDiagnostic(item: Node, limits?: MatchLimits): Diagnostic {
+    const trace = grammar.trace('TopItem', item, limits);
     const { message, at, label, help = [] } = explain(culpritPath(item, trace), trace);
     return {
         stage: 'parse',
@@ -275,4 +280,42 @@ export function syntaxDiagnostic(item: Node): Diagnostic {
         related: [],
         help,
     };
+}
+
+/** Diagnose explicitly separated arms only after the enclosing strict parse has failed. */
+export function syntaxDiagnostics(item: Node, limit = 20, limits?: MatchLimits): Diagnostic[] {
+    const found: Diagnostic[] = [];
+    let steps = 0;
+    const visit = (node: Node, parents: Node[]) => {
+        if (++steps > 10_000) throw new MatchLimit();
+        if (found.length >= limit + 1) return;
+        const parts = words(node);
+        for (let i = 0; i < parts.length; i++) {
+            if (!['match', 'catch'].includes(text(parts[i]) ?? '')) continue;
+            const block = parts.slice(i + 1).find((p) => p.type === 'wrapper' && p.kind === '{');
+            if (!block || block.type !== 'wrapper' || !block.child) continue;
+            const children =
+                block.child.type === 'list' && ['\n', ';'].includes(block.child.kind)
+                    ? block.child.children
+                    : [block.child];
+            for (const child of children) {
+                if (found.length >= limit + 1) break;
+                if (grammar.parse('LinearCase', child, limits).type === 'success') continue;
+                const trace = grammar.trace('LinearCase', child, limits);
+                const path = [...parents, node, block, ...culpritPath(child, trace)];
+                const { message, at, label, help = [] } = explain(path, trace);
+                found.push({
+                    stage: 'parse',
+                    code: 'syntax',
+                    message,
+                    primary: { span: at, label },
+                    related: [],
+                    help,
+                });
+            }
+        }
+        for (const child of inside(node)) visit(child, [...parents, node]);
+    };
+    visit(item, []);
+    return found.length ? found : [syntaxDiagnostic(item, limits)];
 }

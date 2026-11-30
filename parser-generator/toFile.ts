@@ -1,10 +1,5 @@
-import {
-    FileItem,
-    ConfigValue,
-    Grammar,
-    Pat,
-    collectBindings,
-} from './grammar-lexer.ts';
+import { validateCaptures } from './highlight-metadata.ts';
+import { FileItem, ConfigValue, Grammar, Pat, collectBindings } from './grammar-lexer.ts';
 import { stringify } from './lexer.ts';
 
 export const toFile = (items: FileItem[], config: ToFileConfig) => {
@@ -151,4 +146,47 @@ export const asSyntax = (pat: Pat): string => {
         case 'many-items':
             return `...${pat.name.text}:(${pat.items.map(asSyntax).join(' ')})`;
     }
+};
+
+/** Emit syntax alone. Importing this table cannot run compiler actions or AST helpers. */
+export const toHighlightFile = (
+    items: FileItem[],
+    config: { lib: string; metadata: string },
+    captures: import('./highlight-metadata.ts').CaptureSpec[],
+    keywords: string[],
+) => {
+    const rules = Object.fromEntries(
+        items
+            .filter((i) => i.type === 'rule')
+            .map((i) => [i.rule.name.name.text, i.rule.options.map((o) => o.pat)]),
+    );
+    validateCaptures(rules, captures);
+    const imports = new Set<string>();
+    Object.values(rules)
+        .flat()
+        .forEach((p) => dslImports(p, imports));
+    const reserved = items
+        .filter((i) => i.type === 'config')
+        .flatMap((i) => (i.values.reserved as string[]) ?? []);
+    const literals = new Set<string>(reserved);
+    const discover = (pat: Pat) => {
+        if (pat.type === 'literal') literals.add(pat.text.text);
+        const rx =
+            pat.type === 'regexp'
+                ? pat.regexp
+                : pat.type === 'rule' && pat.rule.type === 'regex'
+                  ? pat.rule.rx
+                  : undefined;
+        if (rx) for (const part of rx.source.split('|')) literals.add(part.replace(/^\^|\$$/g, ''));
+        if (pat.type === 'wrapper' && pat.child) discover(pat.child);
+        if (pat.type === 'list' || pat.type === 'many-items') pat.items.forEach(discover);
+    };
+    Object.values(rules).flat().forEach(discover);
+    for (const keyword of keywords)
+        if (!literals.has(keyword)) throw new Error(`Unknown highlight keyword ${keyword}`);
+    return `// Generated with the strict parser. Do not edit.\nimport { ${[...imports].join(', ')} } from ${JSON.stringify(config.lib)};\nimport type { SyntaxDescription } from ${JSON.stringify(config.metadata)};\nexport const syntax: SyntaxDescription = {\nreserved: ${JSON.stringify(reserved)},\nkeywords: ${JSON.stringify(keywords)},\ncaptures: ${JSON.stringify(captures)},\nrules: {\n${Object.entries(
+        rules,
+    )
+        .map(([name, pats]) => JSON.stringify(name) + ': [' + pats.map(asDSL).join(',\n') + ']')
+        .join(',\n')}\n}};\n`;
 };

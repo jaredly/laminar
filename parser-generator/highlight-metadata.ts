@@ -1,0 +1,107 @@
+import type { Pat } from './grammar-lexer.ts';
+
+export type HighlightRole =
+    | 'keyword'
+    | 'operator'
+    | 'punctuation'
+    | 'number'
+    | 'string'
+    | 'escape'
+    | 'comment'
+    | 'identifier'
+    | 'function-declaration'
+    | 'parameter-declaration'
+    | 'type'
+    | 'field';
+export type CaptureSpec = { rule: string; when?: string; bindings: Record<string, HighlightRole> };
+export type SyntaxDescription = {
+    rules: Record<string, Pat[]>;
+    reserved: string[];
+    keywords: string[];
+    captures: CaptureSpec[];
+};
+
+/** Binding paths describe syntax explicitly; no action source is inspected. */
+export const laminarCaptures: CaptureSpec[] = [
+    {
+        rule: 'Linear',
+        when: 'fn',
+        bindings: {
+            name: 'function-declaration',
+            'args.pat': 'parameter-declaration',
+            ann: 'type',
+        },
+    },
+    { rule: 'TypeDecl', bindings: { name: 'type', args: 'type', alias: 'type', backing: 'type' } },
+    { rule: 'Type', bindings: { text: 'type', name: 'type' } },
+    { rule: 'TypeField', bindings: { name: 'field' } },
+    { rule: 'PatField', bindings: { name: 'field' } },
+    { rule: 'RecordField', bindings: { name: 'field' } },
+    { rule: 'RecordItem', bindings: { name: 'field' } },
+    { rule: 'FnArg', bindings: { typ: 'type' } },
+];
+export const laminarKeywords = [
+    'fn',
+    'type',
+    'test',
+    'rejects',
+    'match',
+    'try',
+    'catch',
+    'throw',
+    'inject',
+    'let',
+    'lens',
+    'mut',
+    'linear',
+    'once',
+    'not',
+    'if',
+    'then',
+    'else',
+    'true',
+    'false',
+];
+
+function bindings(pat: Pat): Map<string, Pat[]> {
+    const result = new Map<string, Pat[]>();
+    const walk = (pat: Pat) => {
+        if ('name' in pat) result.set(pat.name.text, [...(result.get(pat.name.text) ?? []), pat]);
+        if (pat.type === 'wrapper' && pat.child) walk(pat.child);
+        if (pat.type === 'list' || pat.type === 'many-items') pat.items.forEach(walk);
+    };
+    walk(pat);
+    return result;
+}
+
+/** Fail generation for stale rule or binding paths, including paths through repeated rules. */
+export function validateCaptures(rules: Record<string, Pat[]>, captures: CaptureSpec[]) {
+    const resolves = (patterns: Pat[], path: string[]): boolean => {
+        const [head, ...tail] = path;
+        const matches = patterns.flatMap((p) => bindings(p).get(head) ?? []);
+        if (!tail.length) return matches.length > 0;
+        return matches.some((p) => {
+            if (p.type === 'rule')
+                return p.rule.type !== 'regex' && resolves(rules[p.rule.text] ?? [], tail);
+            if (p.type === 'many' || p.type === 'rest')
+                return resolves(rules[p.rule.text] ?? [], tail);
+            return false;
+        });
+    };
+    for (const capture of captures) {
+        if (!rules[capture.rule]) throw new Error(`Unknown highlight rule ${capture.rule}`);
+        const hasLiteral = (pat: Pat): boolean =>
+            pat.type === 'literal'
+                ? pat.text.text === capture.when
+                : pat.type === 'wrapper'
+                  ? !!pat.child && hasLiteral(pat.child)
+                  : pat.type === 'list' || pat.type === 'many-items'
+                    ? pat.items.some(hasLiteral)
+                    : false;
+        if (capture.when && !rules[capture.rule].some(hasLiteral))
+            throw new Error(`Unknown highlight selector ${capture.rule}.${capture.when}`);
+        for (const path of Object.keys(capture.bindings))
+            if (!resolves(rules[capture.rule], path.split('.')))
+                throw new Error(`Unknown highlight binding ${capture.rule}.${path}`);
+    }
+}

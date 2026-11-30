@@ -207,6 +207,14 @@ export type Trace = {
     faults: Failure[];
 };
 
+export type MatchLimits = { maxSteps?: number; maxDepth?: number };
+export class MatchLimit extends Error {
+    constructor() {
+        super('syntax matching stopped at its work limit');
+        this.name = 'MatchLimit';
+    }
+}
+
 export class Grammar {
     rules: Record<string, Option[]> = {};
     fns: Record<string, Pat[]> = {};
@@ -244,11 +252,11 @@ export class Grammar {
     parsePat(pat: Pat, node: Node): PatResult {
         return parsePat(pat, node, this.context());
     }
-    parse<T>(rule: string, node: Node): ParseResult<T> {
-        return parse<T>(rule, node, this.context());
+    parse<T>(rule: string, node: Node, limits?: MatchLimits): ParseResult<T> {
+        return parse<T>(rule, node, this.context(limits));
     }
     /** Parse again, noting what the rules made of each part. */
-    trace(rule: string, node: Node): Trace {
+    trace(rule: string, node: Node, limits?: MatchLimits): Trace {
         const trace: Trace = {
             matched: new Set(),
             shaped: new Set(),
@@ -256,11 +264,16 @@ export class Grammar {
             refused: new Map(),
             faults: [],
         };
-        parse(rule, node, { ...this.context(), trace });
+        parse(rule, node, { ...this.context(limits), trace });
         return trace;
     }
-    private context(): Context {
-        return { rules: this.rules, config: this.config };
+    private context(limits?: MatchLimits): Context {
+        return {
+            rules: this.rules,
+            config: this.config,
+            remaining: limits?.maxSteps,
+            maxDepth: limits?.maxDepth,
+        };
     }
 }
 
@@ -268,6 +281,8 @@ type Rules = Record<string, Option[]>;
 
 /** What one `parse` of one tree knows. */
 type Context = {
+    remaining?: number;
+    maxDepth?: number;
     rules: Rules;
     config: GrammarConfig;
     /**
@@ -299,6 +314,11 @@ export const parsePat = (pat: Pat, node: Node, ctx: Context, depth = 0): PatResu
 };
 
 const matchPat = (pat: Pat, node: Node, ctx: Context, depth: number): PatResult => {
+    if (
+        (ctx.remaining !== undefined && --ctx.remaining < 0) ||
+        (ctx.maxDepth !== undefined && depth > ctx.maxDepth)
+    )
+        throw new MatchLimit();
     if (depth > 1000) throw new Error('The grammar recursed too deeply');
     switch (pat.type) {
         case 'regexp': {
