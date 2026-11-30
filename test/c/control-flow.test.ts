@@ -38,10 +38,10 @@ it('makes a catch-all the else, with no trap after it', () => {
     expect(code).not.toContain('else if (1)');
 });
 
-it('emits a leading catch-all directly, and keeps a trap only where a match can fall through', () => {
+it('emits a leading catch-all directly and rejects partial matches', () => {
     const code = body(compile(leadingCatchAll), 'only');
     expect(code).not.toMatch(/\bif\b|abort/);
-    expect(body(compile(partial), 'pick')).toContain('abort();');
+    expect(() => compile(partial)).toThrow('These patterns do not cover every value');
 });
 
 it('tests a Bool once', () => {
@@ -53,14 +53,13 @@ it('tests a Bool once', () => {
     }
 });
 
-it('switches over a complete set of constructors, and only then drops the trap', () => {
+it('switches over complete constructors and rejects incomplete matches', () => {
     const done = body(compile(complete), 't');
     expect(done).toMatch(/switch \(o\.tag\)/);
     expect(done).toMatch(/case \w+_Some:/);
     expect(done).toMatch(/case \w+_None:/);
     expect(done).not.toMatch(/abort|default:/);
-    const partialCode = body(compile(incomplete), 't');
-    expect(partialCode).toContain('abort();');
+    expect(() => compile(incomplete)).toThrow('These patterns do not cover every value');
 });
 
 it('runs a call whose result nothing reads as a statement', () => {
@@ -87,7 +86,6 @@ it('passes NULL when the callee has no captures, and its environment when it doe
 for (const [name, source] of [
     ['catch-all arm', catchAll],
     ['leading catch-all', leadingCatchAll],
-    ['partial match', partial],
     ['Bool match', bool],
     ['Bool match, false first', boolFirstFalse],
     ['complete constructor match', complete],

@@ -74,7 +74,7 @@ export const samples: ExecutionSample[] = [
     },
     {
         name: 'focus: literals beside a field that changes type',
-        source: 'type Row(a, b) := [Row(a, b, String)]\n{\n    let r = Row.Row(1, 2, "tag")\n    let a = {\n        match ~r {\n            Row.Row(1, b, "tag") -> {\n                b := b + 5\n                1\n            }\n            Row.Row(x, y, z) -> 2\n        }\n    }\n    let s = Row.Row(3, 4, "x")\n    match ~s {\n        Row.Row(3, b, tag) -> { b := true }\n    }\n    (a, r, s)\n}\n',
+        source: 'type Row(a, b) := [Row(a, b, String)]\n{\n    let r = Row.Row(1, 2, "tag")\n    let a = {\n        match ~r {\n            Row.Row(1, b, "tag") -> {\n                b := b + 5\n                1\n            }\n            Row.Row(x, y, z) -> 2\n        }\n    }\n    let s = Row.Row(3, 4, "x")\n    match ~s {\n        Row.Row(_, b, tag) -> { b := true }\n    }\n    (a, r, s)\n}\n',
         expected: [
             1,
             { kind: 'variant', name: 'Row', items: [1, 7, 'tag'] },

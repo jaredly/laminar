@@ -1,6 +1,6 @@
 # Plan: replace runtime traps with checked exceptions
 
-Status: implementation in progress; see [implementation log](checked-runtime-errors-log.md). Written 2026-11-30 after inspecting the runtime import registry,
+Status: phases 1–6 implemented; phases 7–8 remain; see [implementation log](checked-runtime-errors-log.md). Written 2026-11-30 after inspecting the runtime import registry,
 typed evaluator, C/Go/Zig lowering, exception rules, and test runners. The phase gates below govern the migration; incomplete work is tracked explicitly.
 
 ## Goal

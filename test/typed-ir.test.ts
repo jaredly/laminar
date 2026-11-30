@@ -209,9 +209,9 @@ it('verifies derived constructor schemas and executes their patterns', () => {
     expect(() => verifyTypedProgram(corrupt)).toThrow(BackendDiagnostic);
 });
 
-it('traps unmatched cases and applies a deterministic reference step limit', () => {
-    expect(() => executeTypedProgram(program('match true {false -> 1}'))).toThrow(
-        'No case arm matched',
+it('rejects unmatched cases and applies a deterministic reference step limit', () => {
+    expect(() => program('match true {false -> 1}')).toThrow(
+        'These patterns do not cover every value',
     );
     expect(() =>
         executeTypedProgram(program('fn loop(x) loop(x)\nloop(1)'), { maxSteps: 40 }),

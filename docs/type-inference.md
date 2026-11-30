@@ -67,7 +67,7 @@ Patterns cannot be negative numbers.
 
 ## Current restrictions
 
-Scoped restoration is supported for the documented forms. `aslens` accepts identifier, wildcard, tuple, constructor, and literal cleanup patterns; borrowed matches and constructor aliases use scoped same-constructor reconstruction. Branches producing lenses are checked with separate setup and restoration state joins; only the selected branch executes, and its pattern storage and cleanup remain live until restoration. The typed reference and legacy evaluators execute these branches. Representation and concrete lowering retain a selected-branch restoration adapter, and scalar/tuple branch cases execute on C/Wasm, including thin/scattered joins. Persistent aliases accept computed and tuple lenses, retaining an independent focus and deferred restoration while protecting their owners. Raw returned lenses must be based on a lens parameter. An `aslens` focus owns its backing until cleanup and disposal. Overlapping tuple lenses and overlapping changes to an active computed owner are rejected; disjoint sibling changes are permitted. Affine use and lens restoration are checked statically. Unused owned bindings are permitted; exhaustiveness and a stricter exactly-once resource discipline remain future work. Runtime checks remain in place.
+Scoped restoration is supported for the documented forms. `aslens` accepts irrefutable identifier, wildcard, tuple, and constructor cleanup patterns; borrowed matches and constructor aliases use scoped same-constructor reconstruction. Branches producing lenses are checked with separate setup and restoration state joins; only the selected branch executes, and its pattern storage and cleanup remain live until restoration. The typed reference and legacy evaluators execute these branches. Representation and concrete lowering retain a selected-branch restoration adapter, and scalar/tuple branch cases execute on C/Wasm, including thin/scattered joins. Persistent aliases accept computed and tuple lenses, retaining an independent focus and deferred restoration while protecting their owners. Raw returned lenses must be based on a lens parameter. An `aslens` focus owns its backing until cleanup and disposal. Overlapping tuple lenses and overlapping changes to an active computed owner are rejected; disjoint sibling changes are permitted. Affine use and lens restoration are checked statically. Unused owned bindings are permitted; a stricter exactly-once resource discipline remains future work. Whole-pattern exhaustiveness is checked statically; defensive runtime checks remain for invalid IR.
 
 Assignment returns the value currently in its target when the swap happens. If the RHS has already consumed that value, the empty slot has unit type: `fn inc(~x) { x := x + 1 }` therefore returns unit. Swapping a full slot, as in `fn take(~x) { x := () }`, returns its old type. This distinction is tracked separately from whether a slot contains an actual unit value. Existing unchecked snapshots remain available for evaluator coverage.
 
@@ -124,10 +124,13 @@ union, and shares its rules.
 - A misspelled constructor is a new one. It usually surfaces as a type error that suggests the
   close name, but behind a catch-all the misspelled arm simply never matches.
 
-A match with no catch-all must handle every case: it closes the union to the constructors its
-arms list, so passing a value that may be anything else is a type error. Nested positions are
-judged separately. This covers constructors, not what they hold: `A(1)` alone still traps on
-`A(2)`. `let A(x) = v` closes `v` to `[A]`.
+A match must cover every value of its inferred type, including constructor payloads and
+correlations between tuple or record fields. `A(1)` alone is rejected: other Int payloads
+need a catch-all. Bool needs both alternatives; Int, Float, Char, and String literal patterns
+need wildcard coverage. A binding or parameter must be irrefutable over its input type.
+Union inference still closes `let A(x) = v` to `[A]`; declared nominal unions retain every
+constructor. Analysis has conservative work and recursion limits: add a catch-all if coverage
+cannot be established within them.
 
 ```
 fn isEmpty(s) {              // ([Empty, ...a]) => Bool
@@ -238,7 +241,7 @@ always mean `List`.
 Matching unwraps the type, so the structural rules apply, using every case of the declaration:
 
 - A match, a `let` or a lens pattern must cover every case. As with structural unions this is
-  about tags: `[a, b]` leaves out the lists of other lengths, which a catch-all has to take.
+  whole-pattern coverage: `[a, b]` leaves out lists of other lengths, which a catch-all has to take.
 - A `...rest` arm binds a structural union of the cases left. A plain catch-all keeps the type.
 - A lens through a constructor can replace the whole value where there is one case, which
   includes every type that wraps something other than a union.
@@ -412,7 +415,8 @@ try {
   the callee's list is closed. `throw` and `catch` take structural unions only (`throw-not-union`).
 - A `catch` arm for something the body cannot throw is `unreachable-catch`. What no arm matches
   goes on to the caller. `...rest` binds the cases the other arms leave, and a plain name binds all
-  of them.
+  of them. A constructor leaves the residual row only when earlier arms collectively cover
+  every payload: `A(true)` plus `A(false)` handles `A(Bool)`, while `A(1)` alone retains `A(Int)`.
 - Nothing catches what a top-level expression throws (`uncaught-error`). Spawned tasks
   (`throw-in-task`), lens cleanups (`throw-in-cleanup`) and host exports cannot throw.
 - Signatures list errors in the needs braces. A record there is a dependency and a union is thrown.
@@ -504,9 +508,9 @@ The [generic typed IR path](typed-ir.md) is now available through `checker.lower
  cleanup}` evaluates `value` once into owned backing.
 At restoration it stages the replacement, then binds `pattern` to the final
 contents and runs `cleanup`. The pattern describes the replacement type and shape,
-which may differ from the initial value. Identifier, wildcard, tuple, constructor, and literal patterns are supported.
-Constructor/literal constraints match the final contents at restoration; an
-unmatched pattern traps before the cleanup body. Owned field bindings may be
+which may differ from the initial value. Identifier, wildcard, tuple, and irrefutable constructor patterns are supported.
+The cleanup pattern must be irrefutable over its replacement type. Refutable constructor
+payloads and literal constraints are rejected before execution. Owned field bindings may be
 consumed without reconstructing the constructor. Nominal physical-layout
 restrictions remain separate from checking and reference execution.
 
@@ -536,7 +540,7 @@ Source normalization expands these forms into private owned matching and scoped
 expansion; the caller's AST is untouched. Elaboration retains selected-pattern and
 reconstruction-owner correspondence, and typed lowering turns the expansion into
 `case-focus` ([specification](plans/focus-spec.md)), which the typed IR verifier
-checks independently. Non-exhaustive patterns trap before the body.
+checks independently. Non-exhaustive patterns are rejected before execution.
 
 Returning a field of an owned local list or tuple remains rejected, both by the
 checker and by the typed IR verifier.

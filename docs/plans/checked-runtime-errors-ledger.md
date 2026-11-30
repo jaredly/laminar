@@ -1,6 +1,6 @@
 # Runtime failure migration ledger
 
-Status: phase 1 audit, 2026-11-30. Companion to
+Status: migration through phase 6, 2026-11-30. Companion to
 [the implementation plan](checked-runtime-errors-plan.md).
 
 Public payload shapes are defined in `src/runtime-errors.ts`. Contract tests in
@@ -61,7 +61,7 @@ resource checks require capacity/budget handling. Invariant guards remain bug
 | `src/eval-typed.ts:357` | `const base = f.places.get(r.place) ?? error(`Unknown or retired place ${r.place}`);` | invariant/configuration diagnostic; verify source unreachability | pending |
 | `src/eval-typed.ts:374` | `if (value !== EMPTY && value !== null) error('Invalid unit lens replacement');` | invariant/configuration diagnostic; verify source unreachability | pending |
 | `src/eval-typed.ts:378` | `error('Tuple lens arity mismatch');` | invariant/configuration diagnostic; verify source unreachability | pending |
-| `src/eval-typed.ts:404` | `return error('Constructor lens tag mismatch');` | static lens/pattern prevention (phases 4, 6) | pending |
+| `src/eval-typed.ts:404` | `return error('Constructor lens tag mismatch');` | static lens/pattern prevention (phases 4, 6) | source prevented (6); defensive invariant guard |
 | `src/eval-typed.ts:422` | `if (parts.length !== items.length) error('Constructor lens arity mismatch');` | invariant/configuration diagnostic; verify source unreachability | pending |
 | `src/eval-typed.ts:437` | `if (v.used) return error('Closure disposed or invoked twice');` | invariant/configuration diagnostic; verify source unreachability | pending |
 | `src/eval-typed.ts:438` | `if (v.lenses.size) return error('Dropped a closure that holds an owned lens');` | invariant/configuration diagnostic; verify source unreachability | pending |
@@ -114,13 +114,13 @@ resource checks require capacity/budget handling. Invariant guards remain bug
 | `src/eval-typed.ts:1348` | `yield* enter(unwind(f, i.unwind ?? error('Unexpected throw', i.origin)));` | invariant/configuration diagnostic; verify source unreachability | pending |
 | `src/eval-typed.ts:1362` | `if (isRaised(ran)) return error('A cleanup threw', i.origin);` | invariant/configuration diagnostic; verify source unreachability | pending |
 | `src/eval-typed.ts:1395` | `if (held === undefined) return error(`No dependency ${i.name}`, i.origin);` | invariant/configuration diagnostic; verify source unreachability | pending |
-| `src/eval-typed.ts:1432` | `throw new BackendDiagnostic(` | static lens/pattern prevention (phases 4, 6) | pending |
+| `src/eval-typed.ts:1432` | `throw new BackendDiagnostic(` | static lens/pattern prevention (phases 4, 6) | source prevented (6); defensive invariant guard |
 | `src/eval-typed.ts:1495` | `if (isRaised(ran)) return error('An error nothing caught');` | invariant/configuration diagnostic; verify source unreachability | pending |
 | `src/eval-typed.ts:1506` | `return error('A reusable definition must be a closed function');` | invariant/configuration diagnostic; verify source unreachability | pending |
 | `src/eval-typed.ts:1514` | `throw new BackendDiagnostic(` | structured run outcome | pending |
 | `src/backends/go/lower.ts:75` | `throw new BackendDiagnostic('unsupported-go', message);` | invariant/configuration diagnostic; verify source unreachability | pending |
-| `src/backends/go/lower.ts:363` | `body: ['panic("constructor lens tag mismatch")'],` | static lens/pattern prevention (phases 4, 6) | pending |
-| `src/backends/go/lower.ts:520` | `'panic("unmatched case")',` | static lens/pattern prevention (phases 4, 6) | pending |
+| `src/backends/go/lower.ts:363` | `body: ['panic("constructor lens tag mismatch")'],` | static lens/pattern prevention (phases 4, 6) | source prevented (6); defensive invariant guard |
+| `src/backends/go/lower.ts:520` | `'panic("unmatched case")',` | static lens/pattern prevention (phases 4, 6) | source prevented (6); defensive invariant guard |
 | `src/backends/go/lower.ts:631` | `body: ['panic("slice bounds out of range")'],` | checked domain/host error (phases 3–5) | checked entry (4); validated before mutation |
 | `src/backends/go/lower.ts:643` | `body: ['panic("a slice view was replaced or resized")'],` | static lens/pattern prevention (phases 4, 6) | source prevented by fixed permissions (4); defensive diagnostic |
 | `src/backends/go/lower.ts:661` | `body: ['panic(err)'],` | checked domain/host error (phases 3–5) | checked host entry (5); setup failures remain configuration diagnostics |
@@ -139,11 +139,11 @@ resource checks require capacity/budget handling. Invariant guards remain bug
 | `src/backends/go/lower.ts:1235` | `body: ['panic("writeFile bytes must be integers in [0, 255]")'],` | checked domain/host error (phases 3–5) | checked host entry (5); setup failures remain configuration diagnostics |
 | `src/backends/go/lower.ts:1242` | `body: ['panic(err)'],` | checked domain/host error (phases 3–5) | checked host entry (5); setup failures remain configuration diagnostics |
 | `src/backends/go/lower.ts:1258` | `body: ['panic("random bound must be an integer in [1, 2^32)")'],` | checked domain/host error (phases 3–5) | checked entry (3); private invariant guards may remain |
-| `src/backends/go/lower.ts:2195` | `cases.push({ body: ['panic("unmatched case")'] });` | static lens/pattern prevention (phases 4, 6) | pending |
-| `src/backends/go/lower.ts:2223` | `if (wildcard < 0) chain.push({ body: ['panic("unmatched case")'] });` | static lens/pattern prevention (phases 4, 6) | pending |
-| `src/backends/go/lower.ts:3145` | `body: ['panic("constructor lens tag mismatch")'],` | static lens/pattern prevention (phases 4, 6) | pending |
+| `src/backends/go/lower.ts:2195` | `cases.push({ body: ['panic("unmatched case")'] });` | static lens/pattern prevention (phases 4, 6) | source prevented (6); defensive invariant guard |
+| `src/backends/go/lower.ts:2223` | `if (wildcard < 0) chain.push({ body: ['panic("unmatched case")'] });` | static lens/pattern prevention (phases 4, 6) | source prevented (6); defensive invariant guard |
+| `src/backends/go/lower.ts:3145` | `body: ['panic("constructor lens tag mismatch")'],` | static lens/pattern prevention (phases 4, 6) | source prevented (6); defensive invariant guard |
 | `src/backends/go/lower.ts:3617` | `body.push('panic("unreachable")');` | invariant/configuration diagnostic; verify source unreachability | pending |
-| `src/backends/go/lower.ts:3937` | `{ body: ['panic("unmatched case")'] },` | static lens/pattern prevention (phases 4, 6) | pending |
+| `src/backends/go/lower.ts:3937` | `{ body: ['panic("unmatched case")'] },` | static lens/pattern prevention (phases 4, 6) | source prevented (6); defensive invariant guard |
 | `src/backends/go/lower.ts:4142` | `body.push('panic("unreachable")');` | invariant/configuration diagnostic; verify source unreachability | pending |
 | `src/backends/c/strings.ts:15` | `throw new BackendDiagnostic(` | invariant/configuration diagnostic; verify source unreachability | pending |
 | `src/backends/c/strings.ts:109` | `{ head: 'if (!grown)', body: ['abort();'] },` | resource capacity/budget (phase 7) | pending |
@@ -154,7 +154,7 @@ resource checks require capacity/budget handling. Invariant guards remain bug
 | `src/backends/c/numbers.ts:134` | `body: ['fflush(stdout);', 'abort();'],` | checked scalar error (phase 3) | checked entry (3); private invariant guards may remain |
 | `src/backends/c/numbers.ts:160` | `body: ['fflush(stdout);', 'abort();'],` | checked scalar error (phase 3) | checked entry (3); private invariant guards may remain |
 | `src/backends/c/lower.ts:64` | `throw new BackendDiagnostic('unsupported-c', message);` | invariant/configuration diagnostic; verify source unreachability | pending |
-| `src/backends/c/lower.ts:358` | `body: ['abort();'],` | static lens/pattern prevention (phases 4, 6) | pending |
+| `src/backends/c/lower.ts:358` | `body: ['abort();'],` | static lens/pattern prevention (phases 4, 6) | source prevented (6); defensive invariant guard |
 | `src/backends/c/lower.ts:643` | `'abort();',` | resource capacity/budget (phase 7) | pending |
 | `src/backends/c/lower.ts:692` | `body: ['abort();'],` | checked domain/host error (phases 3–5); separate capacity checks | checked entry (4); validated before mutation |
 | `src/backends/c/lower.ts:714` | `body: ['abort();'],` | static lens/pattern prevention (phases 4, 6) | source prevented by fixed permissions (4); defensive diagnostic |
@@ -164,7 +164,7 @@ resource checks require capacity/budget handling. Invariant guards remain bug
 | `src/backends/c/lower.ts:754` | `body: ['abort();'],` | checked domain/host error (phases 3–5); separate capacity checks | checked host entry (5); setup failures remain configuration diagnostics |
 | `src/backends/c/lower.ts:803` | `body: ['abort();'],` | checked domain/host error (phases 3–5); separate capacity checks | checked entry (4); validated before mutation |
 | `src/backends/c/lower.ts:829` | `body: ['abort();'],` | checked domain/host error (phases 3–5); separate capacity checks | checked entry (4); validated before mutation |
-| `src/backends/c/lower.ts:1100` | `body.push({ head: 'if (value.capacity == SIZE_MAX)', body: ['abort();'] });` | static lens/pattern prevention (phases 4, 6) | pending |
+| `src/backends/c/lower.ts:1100` | `body.push({ head: 'if (value.capacity == SIZE_MAX)', body: ['abort();'] });` | static lens/pattern prevention (phases 4, 6) | source prevented (6); defensive invariant guard |
 | `src/backends/c/lower.ts:1145` | `{ head: 'if (!points)', body: ['abort();'] },` | resource capacity/budget (phase 7) | pending |
 | `src/backends/c/lower.ts:1240` | `'abort();',` | checked domain/host error (phases 3–5); separate capacity checks | pending |
 | `src/backends/c/lower.ts:1257` | `'abort();',` | checked domain/host error (phases 3–5); separate capacity checks | pending |
@@ -182,11 +182,11 @@ resource checks require capacity/budget handling. Invariant guards remain bug
 | `src/backends/c/lower.ts:1436` | `body: ['abort();'],` | checked domain/host error (phases 3–5); separate capacity checks | pending |
 | `src/backends/c/lower.ts:2327` | `arms: [{ condition: `!${ctx}`, body: ['abort();'] }],` | resource capacity/budget (phase 7) | pending |
 | `src/backends/c/lower.ts:2580` | `arms: [{ condition: cc`!${name}`, body: ['abort();'] }],` | resource capacity/budget (phase 7) | pending |
-| `src/backends/c/lower.ts:2804` | `cases.push({ body: ['abort();'] });` | static lens/pattern prevention (phases 4, 6) | pending |
-| `src/backends/c/lower.ts:2816` | `...(wildcard < 0 ? [{ body: ['abort();'] }] : []),` | static lens/pattern prevention (phases 4, 6) | pending |
-| `src/backends/c/lower.ts:3284` | `body: ['abort();'],` | static lens/pattern prevention (phases 4, 6) | pending |
+| `src/backends/c/lower.ts:2804` | `cases.push({ body: ['abort();'] });` | static lens/pattern prevention (phases 4, 6) | source prevented (6); defensive invariant guard |
+| `src/backends/c/lower.ts:2816` | `...(wildcard < 0 ? [{ body: ['abort();'] }] : []),` | static lens/pattern prevention (phases 4, 6) | source prevented (6); defensive invariant guard |
+| `src/backends/c/lower.ts:3284` | `body: ['abort();'],` | static lens/pattern prevention (phases 4, 6) | source prevented (6); defensive invariant guard |
 | `src/backends/c/lower.ts:3333` | `body.push('abort();');` | invariant/configuration diagnostic; verify source unreachability | pending |
-| `src/backends/c/lower.ts:3673` | `{ body: ['abort();'] },` | static lens/pattern prevention (phases 4, 6) | pending |
+| `src/backends/c/lower.ts:3673` | `{ body: ['abort();'] },` | static lens/pattern prevention (phases 4, 6) | source prevented (6); defensive invariant guard |
 | `src/backends/c/lower.ts:4148` | `body.push('abort();');` | invariant/configuration diagnostic; verify source unreachability | pending |
 | `src/backends/c/lower.ts:4194` | `{ head: 'if (!context)', body: ['abort();'] },` | resource capacity/budget (phase 7) | pending |
 | `src/backends/c/lower.ts:4214` | `{ head: 'if (!context &#124;&#124; live_contexts == 0)', body: ['abort();'] },` | invariant/configuration diagnostic; verify source unreachability | pending |
@@ -218,3 +218,31 @@ samples and slice/ownership suites. Host errors: file/network/host adapter suite
 Patterns: exhaustiveness tests including product correlations and partial catches.
 Resource failures: deterministic injected budgets at every allocation family.
 Legacy traps and stderr parsing: test-runner/compiler integration suites.
+
+## Phase 6 pattern and restoration evidence
+
+Whole-pattern matrices now reject incomplete ordinary matches, plain/lens bindings,
+parameters, and temporary-lens cleanup patterns before execution. Catch payload
+coverage is collective; partially handled constructors remain in residual error
+rows. Typed IR independently verifies these obligations before and after union
+and record erasure. Generated rest conversions use constructor exclusions derived
+from earlier arms, carried only through owned whole-value moves/bindings. Every
+write clears storage facts, and joins conservatively forget them. Serialized IR
+needs no trusted coverage flag.
+
+Constructor/scattered lens tag guards remain defensive invariants: multi-case
+constructor lenses cannot be replaced as a whole, including through calls and
+bindings. The IR verifier now independently rejects a forged replaceable nominal
+constructor lens, as it already did for structural unions. A single-case lens
+has only one possible tag. `case-focus` verifies equal read/write pattern shape,
+constructor signatures and field types, while fixed slice permissions prevent
+owning disposal of a view (`capacity == SIZE_MAX`). Pattern shape guards follow
+from verified input types, constructor arities, and valid field projections.
+
+Regression evidence: `test/pattern-coverage.test.ts`, `test/constructor-lens-ir.test.ts`,
+`test/borrowed-patterns.test.ts`, `test/aslens-patterns.test.ts`, and
+`test/lens-branches.test.ts`. These cover source rejection, forged cases/focuses,
+parameters, bindings, post-erasure remainder evidence, mutable-write invalidation,
+recursive constructors, wrapper records, and successful C/Go execution. Guards
+are retained for malformed runtime data and compiler bugs. Resource accounting
+and the legacy caller/diagnostic migration remain phase 7–8 work.

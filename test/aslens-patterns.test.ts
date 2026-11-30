@@ -27,10 +27,8 @@ for (const source of [
     rowType + '{let f = ~{lens Row.Row(1, t) <- 1\n t}\n f := Row.Row(2, 3)}',
     rowType + '{let f = ~{lens Row.Row(h, 5) <- 1\n h}\n f := Row.Row(2, 3)}',
 ])
-    it(`traps an unmatched final cleanup pattern: ${source}`, () => {
-        const p = JSON.parse(JSON.stringify(typedProgram(source)));
-        expect(() => executeTypedProgram(p)).toThrow('No case arm matched');
-        expect(() => legacyReference(source)).toThrow();
+    it(`rejects a refutable final cleanup pattern: ${source}`, () => {
+        expect(() => typedProgram(source)).toThrow('These patterns do not cover every value');
     });
 
 import { Checker } from '../src/frontend/check.ts';
@@ -82,7 +80,11 @@ for (const [source, code, message] of [
         'duplicate-pattern',
         'Duplicate pattern name h',
     ],
-    ['{let f = ~{lens true <- 1\n ()}\n f := 3}', 'type-mismatch', 'this pattern matches `Bool`, but the value matched is `Int`'],
+    [
+        '{let f = ~{lens true <- 1\n ()}\n f := 3}',
+        'type-mismatch',
+        'this pattern matches `Bool`, but the value matched is `Int`',
+    ],
     [
         rowType + 'fn bad(~xs) ~{lens Row.Row(h, t) <- xs\n h}',
         'unrestored-lens',
@@ -100,25 +102,18 @@ for (const [source, code, message] of [
         }
     });
 
-it('traps before cleanup effects when a final literal does not match', () => {
-    const p = typedProgram(
-        '{let seen = 0\n {let f = ~{lens 4 <- 1\n seen := true}\n f := 3}\n seen}',
-    );
-    let swaps = 0;
+it('rejects refutable cleanup patterns before any effects execute', () => {
     expect(() =>
-        executeTypedProgram(JSON.parse(JSON.stringify(p)), {
-            onStep: (_, op) => {
-                if (op === 'swap') swaps++;
-            },
-        }),
-    ).toThrow('No case arm matched');
-    expect(swaps).toBe(1);
+        typedProgram('{let seen = 0\n {let f = ~{lens 4 <- 1\n seen := true}\n f := 3}\n seen}'),
+    ).toThrow('These patterns do not cover every value');
 });
 
 it('independently requires disposal of constructor cleanup locals', () => {
     const p = JSON.parse(
         JSON.stringify(
-            typedProgram(rowType + '{let f = ~{lens Row.Row(h, t) <- 1\n ()}\n f := Row.Row(2, 3)}'),
+            typedProgram(
+                rowType + '{let f = ~{lens Row.Row(h, t) <- 1\n ()}\n f := Row.Row(2, 3)}',
+            ),
         ),
     );
     let changed = false;

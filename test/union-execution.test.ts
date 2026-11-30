@@ -63,7 +63,7 @@ f(B)`;
         const arm = find(p)!;
         expect(arm.excluded).toEqual(['B']);
         arm.excluded.push('A');
-        expect(() => verifyTypedProgram(p)).toThrow('no earlier arm always takes');
+        expect(() => verifyTypedProgram(p)).toThrow('earlier arms do not fully cover');
     });
 });
 

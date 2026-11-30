@@ -1,3 +1,5 @@
+import { coversPatterns, coveredConstructors } from '../pattern-coverage.ts';
+import { sourceDomain, sourcePattern } from './pattern-coverage.ts';
 import { isScalarType, isWordType, maxInt, maxWord, minInt } from '../scalars.ts';
 import { comparableUnions, type Capture } from './constraints.ts';
 import {
@@ -2710,13 +2712,37 @@ export class Inferencer {
         }
         return true;
     }
-    /**
-     * Close the structural unions a match leaves nothing else for. `patterns` are those at one
-     * position, one for each arm that says something about it; `undefined` stands for an arm
-     * that matches anything there. A position is judged apart from the others, except that a
-     * catch-all covers everything below it.
-     */
+    /** Close inferred union shapes, then independently validate whole-pattern coverage. */
     private closeMatch(patterns: (Pat | undefined)[], loc: number, caught = false): void {
+        this.closeShape(patterns, loc, caught);
+        if (caught) return;
+        const first = patterns.find((p) => p !== undefined);
+        const root = first?.type === 'lens' ? first.inner : first;
+        const type = root && this.types.get(root);
+        if (!type) return;
+        const value = type.tag === 'plain' ? type.value : type.read;
+        this.deferred.push(() => {
+            if (
+                !coversPatterns(
+                    sourceDomain(value, (t) => this.solver.resolve(t), this.typeDefinitions),
+                    patterns.map(sourcePattern),
+                )
+            )
+                this.error(
+                    'non-exhaustive-match',
+                    loc,
+                    'These patterns do not cover every value; add a catch-all or use an irrefutable binding',
+                );
+        });
+    }
+    private coveredCases(type: Ty, patterns: Pat[]): Set<string> {
+        return coveredConstructors(
+            sourceDomain(type, (t) => this.solver.resolve(t), this.typeDefinitions),
+            patterns.map(sourcePattern),
+        );
+    }
+    /** Infer each union position's accepted tags without treating that as a coverage proof. */
+    private closeShape(patterns: (Pat | undefined)[], loc: number, caught = false): void {
         // What a wrapper holds is judged as the whole of its position: there is one shape.
         const at = patterns.map((p) => this.wrappedPattern(p?.type === 'lens' ? p.inner : p));
         const open =
@@ -2734,7 +2760,7 @@ export class Inferencer {
             for (const name of new Set(constructors.map((p) => p.name))) {
                 const named = constructors.filter((p) => p.name === name);
                 named[0]!.args.forEach((_, i) =>
-                    this.closeMatch(
+                    this.closeShape(
                         named.map((p) => p.args[i]),
                         loc,
                         open,
@@ -2744,7 +2770,7 @@ export class Inferencer {
         }
         const tuples = at.flatMap((p) => (p?.type === 'tuple' ? [p] : []));
         tuples[0]?.items.forEach((_, i) =>
-            this.closeMatch(
+            this.closeShape(
                 tuples.map((p) => p.items[i]),
                 loc,
                 open,
@@ -2752,7 +2778,7 @@ export class Inferencer {
         );
         const records = at.flatMap((p) => (p?.type === 'record' ? [p] : []));
         for (const name of new Set(records.flatMap((p) => p.fields.map((f) => f.name))))
-            this.closeMatch(
+            this.closeShape(
                 // A record pattern that does not name a field matches anything there.
                 records.map((p) => p.fields.find((f) => f.name === name)?.pat),
                 loc,
@@ -2773,14 +2799,9 @@ export class Inferencer {
             this.error('invalid-rest', pat.loc, '`...` takes a name or `_`');
         this.record(pat, plain(scrutinee));
         // A case is handled if an arm takes it whatever it holds.
-        const handled = new Set(
-            arms
-                .slice(0, at)
-                .flatMap((arm) =>
-                    arm.pat.type === 'constructor' && arm.pat.args.every(irrefutable)
-                        ? [arm.pat.name]
-                        : [],
-                ),
+        const handled = this.coveredCases(
+            scrutinee,
+            arms.slice(0, at).map((arm) => arm.pat),
         );
         this.pattern(pat.inner, this.otherCases(scrutinee, handled, pat.loc), env);
     }
@@ -3313,10 +3334,9 @@ export class Inferencer {
     private rethrow(n: Linear & { type: 'try' }, thrown: Sink, into: Sink): void {
         if (n.cases.some((c) => ['id', 'drop', 'others'].includes(c.pat.type))) return;
         // A case is caught if an arm takes it whatever it holds.
-        const handled = new Set(
-            n.cases.flatMap((c) =>
-                c.pat.type === 'constructor' && c.pat.args.every(irrefutable) ? [c.pat.name] : [],
-            ),
+        const handled = this.coveredCases(
+            union(thrown.row),
+            n.cases.map((c) => c.pat),
         );
         const row = this.solver.prune(thrown.row);
         const rest =

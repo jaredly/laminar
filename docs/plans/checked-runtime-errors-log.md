@@ -114,9 +114,44 @@
 - Legacy corpus cleanups must now handle logging/close errors explicitly (phase 7).
   This phase does not weaken throw-in-cleanup or hide I/O failures globally.
 
+## Phase 6 — whole-pattern coverage and restoration invariants
+
+- Added a bounded, memoized whole-pattern matrix engine with independent source
+  and typed-IR adapters. Matches, plain/lens bindings and parameters, and temporary
+  cleanup patterns must cover their input type. Product correlations, Bool,
+  recursive nominal families, wrapper records, and unconstrained record rows are
+  handled without scalar singleton inference.
+- Catch residual rows and `...rest` exclusions now use collective payload
+  coverage. Partial payload handlers retain their constructor in the throws row.
+- Fixed erased remainder conversions by deriving constructor exclusions from
+  verified preceding arms. Facts follow only owned whole-value bindings/moves;
+  writes invalidate them and joins conservatively forget them. Clone/serialization
+  requires no trusted exhaustive annotation and there is no unchecked fallback.
+- Independently reject forged replaceability on nominal multi-constructor lenses.
+  Audited constructor/scattered tag and pattern-shape guards against fixed lens
+  permissions, same-shape focus restoration, constructor signatures/arity, and
+  coverage. Retained defensive diagnostics for invalid IR/compiler bugs.
+- Migrated pattern-specific tests from runtime trap expectations to static
+  rejection. Positive cleanup fixtures bind irrefutable values and inspect them
+  explicitly; borrowed type-changing fixtures cover their whole input.
+- Verification: 256 focused pattern/restoration tests passed; the final additional
+  pure/dual mode test passed (36 tests in its file). Reference/C/Go checked-runtime
+  execution: 233 passed; final C/Go pattern execution: 59 passed. Zig checked-error
+  execution: 8 passed. TypeScript checking and whitespace checks pass.
+- Reproduced the full phase-5 checkpoint from a clean `git archive HEAD` in a
+  temporary directory: 4307 passed, 556 skipped, 548 failed, 6 failed snapshots.
+  Final phase-6 full run: 4341 passed, 555 skipped, 548 failed, the same 6 failed
+  snapshots. The sets of failing test names are identical. Logs:
+  `/tmp/laminar-phase5-checkpoint.log` and
+  `/tmp/laminar-phase6-verified-full.log`. The final additive mode regression was
+  run separately after full-suite discovery. This is not a green repository.
+- Updated language docs, pattern proposal, ledger, and handoff. Resource budgets,
+  broad legacy caller migration, rich compiled diagnostics, and trap-runner
+  cleanup remain unimplemented phase 7–8 work.
+
 ## Remaining work
 
-Phases 6–8 remain: native/boundary exception plumbing (including Zig), scalar
-and explicit failures, vectors/total cleanup, host errors, exhaustive patterns,
-resource accounting/user migration, and legacy trap removal. Do not interpret
-phase 1's tests as evidence that current native traps are catchable.
+Phases 7–8 remain: checked capacity and managed allocation accounting, migration
+of callers/tests/examples/cleanups, uniform rich assertion/source diagnostics,
+legacy trap-contract removal, and final ledger/corpus reconciliation. The overall
+no-language-traps migration is incomplete.

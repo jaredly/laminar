@@ -1,3 +1,5 @@
+import { coversPatterns, coveredConstructors } from '../pattern-coverage.ts';
+import { semanticDomain, irPattern } from './pattern-coverage.ts';
 import { isEncodedChar, isEncodedInt, isEncodedWord } from './typed-ir.ts';
 import { isWordType, maxInt, maxWord, minInt } from '../scalars.ts';
 import {
@@ -49,7 +51,12 @@ import { runtimeImportErrors } from '../runtime-imports.ts';
 import { runtimeErrors } from '../runtime-errors.ts';
 
 type Revisions = Map<string, number>;
-type Slot = { type: SemanticType; empty: Step[][]; version: Revisions };
+type Slot = {
+    type: SemanticType;
+    empty: Step[][];
+    version: Revisions;
+    excluded?: ReadonlySet<string>;
+};
 type Cap =
     | { kind: 'place'; slot: SlotRef }
     | { kind: 'tuple'; items: Cap[] }
@@ -95,7 +102,7 @@ type Cap =
           guards: { place: string; path: Step[]; version: number }[];
           arms: { state: State; cap: Cap; restored: Cleanup[] }[];
       };
-type Value = { type: SemanticFlow; cap?: Cap };
+type Value = { type: SemanticFlow; cap?: Cap; excluded?: ReadonlySet<string> };
 type State = {
     slots: Map<string, Slot>;
     values: Map<string, Value>;
@@ -252,12 +259,6 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
             i.definition === `constructor/${result.name}/${name}`
         );
     };
-    /** Whether a pattern takes every value of its type. */
-    const irrefutable = (p: IRPattern): boolean =>
-        p.kind === 'bind' ||
-        p.kind === 'drop' ||
-        (p.kind === 'tuple' && p.items.every(irrefutable)) ||
-        (p.kind === 'record' && subpatterns(p).every(irrefutable));
     /** The cases of a nominal type over a union, as the row of a structural one. */
     const unwrapped = (type: SemanticType & { tag: 'con' }): SemanticType => {
         const tags = constructorsOfType(program.imports, type.name);
@@ -271,21 +272,16 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
     };
     /** A `...rest` arm leaves out only cases that the arms before it always take. */
     const narrows = (p: IRPattern & { kind: 'others' }, earlier: IRPattern[]): void => {
-        const nominal = p.type.tag === 'con';
         if (p.type.tag !== 'union' && p.type.tag !== 'con') return fail('`...rest` needs a union');
         const row = p.type.tag === 'con' ? unwrapped(p.type) : p.type.row;
         const fields = row.tag === 'record' ? row.fields : [];
+        const covered = coveredConstructors(
+            semanticDomain(p.type, program.imports),
+            earlier.map(irPattern),
+        );
         for (const name of p.excluded)
-            if (
-                !fields.some((f) => f.name === name) ||
-                !earlier.some(
-                    (a) =>
-                        a.kind === (nominal ? 'constructor' : 'variant') &&
-                        a.name === name &&
-                        a.items.every(irrefutable),
-                )
-            )
-                fail(`\`...rest\` leaves out ${name}, which no earlier arm always takes`);
+            if (!fields.some((f) => f.name === name) || !covered.has(name))
+                fail(`\`...rest\` leaves out ${name}, which earlier arms do not fully cover`);
         const narrowed = semanticUnion(
             semanticRecord(
                 fields.filter((f) => !p.excluded.includes(f.name)),
@@ -584,6 +580,23 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
             loans: new Map(s.loans),
             held: new Map(s.held),
         });
+        // Facts describe owned whole values only. Never infer them from mutable lens reads.
+        const coverageDomain = (type: SemanticType, excluded?: ReadonlySet<string>) => {
+            const domain = semanticDomain(type, program.imports);
+            const constructors = domain.constructors;
+            return excluded?.size && constructors
+                ? {
+                      ...domain,
+                      key: `${domain.key}/except:${[...excluded].sort().join(',')}`,
+                      constructors: () => constructors().filter((c) => !excluded.has(c.tag)),
+                  }
+                : domain;
+        };
+        // Joins conservatively forget facts; no branch-specific evidence may leak out.
+        const forgetFacts = (s: State): void => {
+            for (const slot of s.slots.values()) delete slot.excluded;
+            for (const [id, value] of s.values) s.values.set(id, { ...value, excluded: undefined });
+        };
         const take = (s: State, id: string): Value => {
             const v =
                 s.values.get(id) ?? fail(`Undefined, out-of-scope, or consumed temporary ${id}`);
@@ -656,6 +669,7 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
                           ),
                       };
             };
+            delete slot.excluded;
             slot.type = update(slot.type, r.path);
             observe?.(u.id, r.place, r.path, positions);
             slot.empty = slot.empty.filter((p) => !overlap(p, r.path));
@@ -738,6 +752,8 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
             }
         };
         const mergeStates = (into: State, branches: State[], places: string[]): void => {
+            branches.forEach(forgetFacts);
+            forgetFacts(into);
             for (const place of places) {
                 const first = branches[0].slots.get(place) ?? fail('Branch retired outer storage');
                 for (const other of branches.slice(1)) {
@@ -1007,6 +1023,7 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
         };
         /** Make two states one, which they must already agree on. */
         const agree = (first: State, others: State[], places: string[]): void => {
+            [first, ...others].forEach(forgetFacts);
             for (const other of others) {
                 for (const key of ['loans', 'held', 'values'] as const)
                     if (
@@ -1244,7 +1261,17 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
             for (const i of b.instructions) {
                 source(i.origin);
                 if (i.op === 'bind') {
-                    pattern(s, i.pattern, plain(take(s, i.value)));
+                    const taken = take(s, i.value);
+                    const value = plain(taken);
+                    if (
+                        !coversPatterns(coverageDomain(value, taken.excluded), [
+                            irPattern(i.pattern),
+                        ])
+                    )
+                        fail('Refutable binding pattern', i.origin);
+                    pattern(s, i.pattern, value);
+                    if (i.pattern.kind === 'bind')
+                        s.slots.get(i.pattern.slot.place)!.excluded = taken.excluded;
                     continue;
                 }
                 if (i.op === 'borrow') {
@@ -1405,6 +1432,8 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
                         if (!backingTransfers.has(i)) lexicalPlace(i.slot.place);
                         if (!full(s, i.slot)) fail('Use after move', i.origin);
                         fits(irPlain(focus(s, i.slot)), i.out.type);
+                        if (!i.slot.path.length && !i.slot.permit)
+                            result.excluded = access(s, i.slot).excluded;
                         write(s, i.slot, irUnit(), true);
                         break;
                     }
@@ -1490,6 +1519,12 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
                         const out = i.out.type as SemanticFlow & { tag: 'flow' };
                         eq(out.read, read);
                         eq(out.write, write);
+                        if (
+                            out.replaceable !== false &&
+                            (semanticDomain(write, program.imports).constructors?.().length ??
+                                0) !== 1
+                        )
+                            fail('A multi-constructor lens cannot be replaced');
                         result.cap = {
                             kind: 'constructor',
                             read,
@@ -1842,6 +1877,14 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
                         const t = owner ? read(s, owner) : plain(scrutinee);
                         if (owner && empty(s, owner).length) fail('Use after move', i.origin);
                         if (!i.cases.length) fail('Empty case');
+                        const domain = coverageDomain(t, owner ? undefined : scrutinee.excluded);
+                        if (
+                            !coversPatterns(
+                                domain,
+                                i.cases.map((c) => irPattern(c.pattern)),
+                            )
+                        )
+                            fail('Non-exhaustive case patterns', i.origin);
                         const branches = i.cases.map((c, index) => {
                             if (
                                 i.out.type.tag === 'plain' &&
@@ -1867,7 +1910,19 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
                                 if (earlier.length !== i.cases.length - 1)
                                     fail('A `...rest` arm must be the last one');
                                 pattern(branch, c.pattern.inner, c.pattern.inner.type);
-                            } else pattern(branch, c.pattern, t);
+                            } else {
+                                pattern(branch, c.pattern, t);
+                                if (c.pattern.kind === 'bind') {
+                                    const excluded = coveredConstructors(
+                                        domain,
+                                        i.cases.slice(0, index).map((a) => irPattern(a.pattern)),
+                                    );
+                                    branch.slots.get(c.pattern.slot.place)!.excluded = new Set([
+                                        ...(scrutinee.excluded ?? []),
+                                        ...excluded,
+                                    ]);
+                                }
+                            }
                             const v = verifyBlock(c.body, branch);
                             if (c.body.diverges)
                                 return {
@@ -1942,6 +1997,7 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
                         }
                         // With every arm throwing nothing follows, and any state will do.
                         const joining = reaching.length ? reaching : branches.slice(0, 1);
+                        joining.forEach((b) => forgetFacts(b.state));
                         const first = joining[0]!.state;
                         for (const other of joining.slice(1)) {
                             if (
@@ -2019,6 +2075,9 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
             const lensPlaces = new Set<string>();
             f.parameters.forEach((p, n) => {
                 const argument = f.type.args[n];
+                const input = argument.tag === 'flow' ? argument.read : argument.value;
+                if (!coversPatterns(semanticDomain(input, program.imports), [irPattern(p.pattern)]))
+                    fail('Refutable parameter pattern', f.origin);
                 if (argument.tag === 'flow') {
                     if (!p.lensPlace) fail('Missing lens parameter place');
                     allocate(state, p.lensPlace!, argument.read);

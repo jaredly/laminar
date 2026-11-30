@@ -101,12 +101,12 @@ export const aslensNominalSamples = [
         [3, [4]],
     ],
     [
-        'nested literals',
+        'nested cleanup fields',
         rowType +
-            '{let seen = 0\n {let f = ~{lens Row.Row(1, v) <- ()\n seen := v}\n f := Row.Row(1, 3)}\n seen}',
+            '{let seen = 0\n {let f = ~{lens Row.Row(_, v) <- ()\n seen := v}\n f := Row.Row(1, 3)}\n seen}',
         3,
     ],
-    ['string literal', '{let f = ~{lens "done" <- 1\n ()}\n f := "done"}', 1],
+    ['string cleanup', '{let f = ~{lens _ <- 1\n ()}\n f := "done"}', 1],
     [
         'owned fields need no refill',
         rowType + '{let f = ~{lens Row.Row(h, t) <- 1\n (h, t)}\n f := Row.Row(3, [4])}',

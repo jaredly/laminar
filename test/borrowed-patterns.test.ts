@@ -94,15 +94,13 @@ for (const [name, source, expected] of samples)
         expect<unknown>(executeTypedProgram(detached)).toEqual(expected);
     });
 
-it('traps an unmatched borrowed pattern before running its body', () => {
-    // A literal covers no more than itself, so the match checks and can still miss.
+it('rejects a refutable borrowed pattern before running its body', () => {
+    // Literal payloads cannot establish total coverage.
     for (const source of [
         rowType + '{let r = Row.Row(1, 2)\n {let Row(9, b) = ~r\n b := 3}\n r}',
         rowType + '{let r = Row.Row(1, 2)\n match ~r {Row.Row(9, b) -> {b := 3\n ()}}}',
     ]) {
-        const p = JSON.parse(JSON.stringify(typedProgram(source)));
-        expect(() => executeTypedProgram(p)).toThrow('No case arm matched');
-        expect(() => legacyReference(source)).toThrow();
+        expect(() => typedProgram(source)).toThrow('These patterns do not cover every value');
     }
 });
 
