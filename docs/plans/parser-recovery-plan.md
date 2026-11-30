@@ -1,7 +1,57 @@
 # Plan: parser error recovery and permissive syntax highlighting
 
-Status: proposed (2026-11-29). This document describes options and a recommended
-implementation sequence; it does not implement recovery.
+Status: implemented initial recovery/highlighting release (2026-11-29).
+
+The original design below is retained for context. Implementation now provides:
+
+- `src/parse.ts`: `parseSource` returns ordered valid/invalid items, shared diagnostics,
+  missing/skipped recovery markers, and completion status. Compilation and test
+  checking reject reports with any parse diagnostic or incomplete work before
+  constructing a checker. Type-error recovery for syntactically valid files remains.
+- `readLinesTolerant` in `parser-generator/lexer.ts` shares the strict reader's logic,
+  maintains an opener stack, and handles extra/ancestor closers, EOF insertions,
+  bounded malformed character literals, and unknown Unicode code points. Unclosed
+  strings/interpolations/comments preserve prior items and mark the suffix incomplete.
+  Default limits are 128 reader levels, 100,000 reader steps and 200 repairs.
+- Nested diagnostic recovery initially covers explicitly separated `match` and
+  `catch` arms. It strictly parses each intact arm after the enclosing item fails
+  and discards that item's AST. Existing common-mistake explanations are reused;
+  block sequencing and comma-separated recovery remain future extensions.
+- `scanSource` emits lossless raw lexical events. `src/highlight.ts` exports
+  `highlightSource`, backed by an independent bounded evaluator and generated
+  `src/frontend/laminar-syntax.ts`. The playground's CodeJar callback colors buffers
+  synchronously without compilation. Role bindings and selectors live in the validated
+  companion `parser-generator/highlight-metadata.ts`; regenerate both tables with
+  `bun run laminar-parser`. No AST action or checker is imported by this path.
+- Parse reports retain 20 primary diagnostics plus a truncation notice by default.
+  Item count and grammar matching also have independent limits, with incomplete
+  reports on exhaustion. Highlight grammar work defaults to 50,000 steps and always
+  retains full-buffer lexical fallback.
+
+Decisions: recovery remains a sidecar; no AST holes or inferred missing-close
+boundaries are introduced. Highlight captures use named binding paths, optionally
+selected by a distinctive literal, rather than action-source inspection or numeric
+alternative indexes. Distinctive declaration prefixes (the explicit `fn` selector)
+retain priority over broad expression patterns that would only fail inside semantic
+actions; this keeps incomplete function declarations colorable. Other complete
+matches use grammar order, and tied conflicting partial captures stay generic.
+The editor adapter is synchronous, so stale-response versioning
+is not needed. Phase 5 remains a future decision gate.
+
+Validation includes raw-span checks for every prefix and middle edits of representative
+programs, delimiter mutations, all six active wrapper pairs, EOF damage, Unicode,
+CRLF, diagnostic caps, reader/matcher limits, grammar reconciliation, metadata
+validation, and action/checker independence. Local warm-run measurements for 300
+small definitions: strict/tolerant reading both approximately 0.5–0.6 ms, parse reports
+approximately 6 ms, highlighting approximately 9 ms. Malformed nested matches at
+depths 10/20/40/80 took approximately 13/21/63/121 ms; these are local measurements,
+not performance guarantees.
+
+Verification: the full `bun test` suite passed with 4,589 tests passing and 485
+skipped (Zig caches redirected to writable temporary directories); TypeScript
+checking and `vite build web` passed. Focused parser/highlighting checks were rerun
+after the final lexical and capture refinements (221 focused tests passing). A further
+480 malformed prefixes and insertions passed a source-span and diagnostic-reference audit.
 
 ## Recommendation
 

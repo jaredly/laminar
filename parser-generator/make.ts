@@ -1,15 +1,16 @@
+import { laminarCaptures, laminarKeywords } from './highlight-metadata.ts';
 /**
  * Yey make a new one
  */
 
 import { readFileSync, writeFileSync } from 'fs';
 import { File } from './grammar-lexer.ts';
-import { toFile } from './toFile.ts';
+import { toFile, toHighlightFile } from './toFile.ts';
 import { findDeepest, showDeepest, showFailure } from './debugFailures.ts';
 import { grammar as self } from './self-lexer.ts';
 import { grammarConfig, readFile } from './lexer.ts';
 
-const [_, __, infile, outfile, types, lib = './grammar.ts'] = process.argv;
+const [_, __, infile, outfile, types, lib = './grammar.ts', highlightOut] = process.argv;
 
 if (!infile || !outfile || !types) {
     console.error(`Usage: make.ts grammar infile outfile types`);
@@ -34,3 +35,17 @@ if (file.type === 'failure') {
 }
 const full = toFile(file.value, { lib, types });
 writeFileSync(outfile, full);
+
+if (highlightOut)
+    writeFileSync(
+        highlightOut,
+        toHighlightFile(
+            file.value,
+            {
+                lib,
+                metadata: '../../parser-generator/highlight-metadata.ts',
+            },
+            laminarCaptures,
+            laminarKeywords,
+        ),
+    );

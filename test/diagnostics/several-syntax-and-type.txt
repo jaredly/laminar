@@ -4,12 +4,6 @@ parse error [syntax]: expected `=` after the pattern of this `let`
   2 |     let y 2
     |           ^ expected `=`
 
-type error [unbound-name]: Unbound name nope
-  --> several-syntax-and-type.lm:8:20
-    |
-  8 | fn independent() { nope }
-    |                    ^^^^
-
 parse error [syntax]: expected `,` or an operator before this
   --> several-syntax-and-type.lm:10:4
      |

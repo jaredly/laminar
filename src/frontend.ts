@@ -1,5 +1,7 @@
 // The platform-neutral front end: this module and its imports must run in a browser.
-import { LexError, readLines } from '../parser-generator/lexer.ts';
+import { parseSource } from './parse.ts';
+export { parseSource } from './parse.ts';
+export type { ParseReport, ParsedItem, Recovery } from './parse.ts';
 import {
     excerpt,
     locate,
@@ -10,10 +12,8 @@ import {
     type Diagnostic,
     type SourceLocation,
 } from './diagnostics.ts';
-import { syntaxDiagnostic } from './frontend/syntax-errors.ts';
 import { Failed, signatureOnly } from './frontend/recovery.ts';
 import { helpFor } from './frontend/help.ts';
-import { grammar } from './frontend/laminar-parser.ts';
 import {
     isTypeDecl,
     type Decl,
@@ -57,8 +57,9 @@ export class CompileError extends Error {
     }
     /** The error for `diagnostics`, which are about `source` and in its order. */
     static of(source: string, found: readonly Diagnostic[]): CompileError {
-        const diagnostics = found.slice(0, mostErrors),
-            first = diagnostics[0]!;
+        const diagnostics = found.slice(0, mostErrors);
+        if (found[mostErrors]?.code === 'diagnostic-limit') diagnostics.push(found[mostErrors]!);
+        const first = diagnostics[0]!;
         return new CompileError(
             first.stage,
             first.code,
@@ -301,29 +302,9 @@ function checkItem(
 
 function analyze(source: string, options: { mode?: Mode }) {
     const policy = resolvePolicy(source, options.mode);
-    let nodes;
-    try {
-        nodes = readLines(source).nodes;
-    } catch (error) {
-        if (!(error instanceof LexError))
-            throw new CompileError('parse', 'internal', (error as Error).message);
-        throw CompileError.of(source, [
-            {
-                stage: 'parse',
-                code: 'lex',
-                message: error.message,
-                primary: {
-                    span: { start: error.loc, end: error.end },
-                    ...(error.label ? { label: error.label } : {}),
-                },
-                related: error.related.map(({ loc, end, label }) => ({
-                    span: { start: loc, end },
-                    label,
-                })),
-                help: [],
-            },
-        ]);
-    }
+    const report = parseSource(source);
+    if (report.diagnostics.length || !report.complete)
+        throw CompileError.of(source, report.diagnostics);
     const checker = new Checker(undefined, undefined, policy),
         elaborations: Elaboration[] = [],
         definitions: Elaboration[] = [];
@@ -355,16 +336,8 @@ function analyze(source: string, options: { mode?: Mode }) {
         failed.add(item);
     };
     let declaration: Decl | undefined;
-    for (const node of nodes) {
-        const parsed = grammar.parse<TopItem>('TopItem', node);
-        if (parsed.type === 'failure') {
-            problems.push(syntaxDiagnostic(node));
-            failed.addUnparsed(node);
-            // A signature before this was for it.
-            if (declaration) failed.add(declaration);
-            declaration = undefined;
-            continue;
-        }
+    for (const parsed of report.items) {
+        if (parsed.kind !== 'valid') throw new Error('invalid item passed the parse gate');
         const item = parsed.value;
         if (item.type === 'decl') {
             declaration = item;
@@ -418,7 +391,7 @@ function analyze(source: string, options: { mode?: Mode }) {
             problems.push(
                 error instanceof TypeDiagnostic
                     ? typeDiagnostic(source, error)
-                    : internalDiagnostic(source, node.loc, error),
+                    : internalDiagnostic(source, item.loc, error),
             );
             abandon(item, signature);
         }
