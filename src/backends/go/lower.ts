@@ -3368,7 +3368,9 @@ ${joinCode(
                                             (d) => JSON.stringify(d) === JSON.stringify(data[0]),
                                         ) &&
                                         (arms.length > 1 ||
-                                            JSON.stringify(data[0]) === JSON.stringify(previous))
+                                            JSON.stringify(data[0]) === JSON.stringify(previous) ||
+                                            // Live storage that outlives the frame needs no copy out of the arm.
+                                            (!Array.isArray(data[0]) && data[0]!.heap))
                                     )
                                         return data[0]!;
                                     const first = data[0]!;
