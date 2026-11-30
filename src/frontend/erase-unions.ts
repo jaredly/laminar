@@ -422,6 +422,16 @@ export class UnionEraser {
                         : {}),
                 };
             if (i.op === 'case') return { ...i, cases: arms(i, unit) };
+            if (i.op === 'case-focus')
+                return {
+                    ...i,
+                    cases: i.cases.map((arm) => ({
+                        ...arm,
+                        pattern: pattern(arm.pattern, i.origin),
+                        written: pattern(arm.written, i.origin),
+                        body: block(arm.body, unit),
+                    })),
+                };
             return i;
         };
         const block = (b: IRBlock, unit: IRUnit): IRBlock => ({

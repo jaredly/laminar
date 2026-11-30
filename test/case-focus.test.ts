@@ -1,0 +1,160 @@
+/** `case-focus`, the typed-IR form of a borrowed match (docs/plans/focus-spec.md). */
+import { describe, expect, it } from 'bun:test';
+import { typedProgram } from './backend/typed-program.ts';
+import { borrowedPatternSamples } from './backend/borrowed-pattern-samples.ts';
+import { borrowedNominalSamples } from './backend/nominal-pattern-samples.ts';
+import { samples } from './backend/execution-samples.ts';
+import { throwsSamples } from './backend/throws-samples.ts';
+import { executeTypedProgram } from '../src/eval-typed.ts';
+import { verifyTypedProgram } from '../src/typed-ir/verify-ir.ts';
+import { referenceRun } from './backend/reference-run.ts';
+import { nestedBlocks, type IRBlock, type Instruction } from '../src/typed-ir/typed-ir.ts';
+
+const focused = (source: string) => typedProgram(source, { focus: true });
+
+/** Every instruction of a program, outermost first. */
+const instructions = (program: ReturnType<typeof focused>): Instruction[] => {
+    const walk = (b: IRBlock): Instruction[] =>
+        b.instructions.flatMap((i) => [i, ...nestedBlocks(i).flatMap(walk)]);
+    return program.units.flatMap((u) => [u.entry, ...u.functions.map((f) => f.body)].flatMap(walk));
+};
+
+const bump =
+    'fn bump(~xs) {\n match ~xs {\n [] -> ()\n [h, ...t] -> {\n h := h + 1\n bump(~t)\n }\n }\n}\n';
+
+describe('lowering', () => {
+    it('focuses the owner instead of moving it out and rebuilding it', () => {
+        const ops = instructions(focused(`${bump}{let x = [1, 2]\n bump(~x)\n x}`)).map(
+            (i) => i.op,
+        );
+        expect(ops).toContain('case-focus');
+        expect(ops).not.toContain('aslens');
+        // Nothing constructs a list but the literal.
+        expect(ops.filter((op) => op === 'case')).toEqual([]);
+    });
+
+    it('leaves a user `lens` temporary alone', () => {
+        const ops = instructions(
+            focused('fn record(x) ()\n{let f = ~{lens v <- 1\n record(v)}\n f := 3}'),
+        ).map((i) => i.op);
+        expect(ops).toContain('aslens');
+    });
+});
+
+describe('reference semantics', () => {
+    for (const { name, source, expected } of borrowedPatternSamples)
+        it(name, () => {
+            expect(executeTypedProgram(focused(source))).toEqual(expected as never);
+        });
+    for (const [name, source, expected] of borrowedNominalSamples)
+        it(name as string, () => {
+            expect(executeTypedProgram(focused(source as string))).toEqual(expected as never);
+        });
+
+    const borrowed = samples.filter((s) =>
+        /match ~|let [[(A-Z].*= ~|fn \w+\([^)]*~[[(]/.test(s.source),
+    );
+    for (const sample of borrowed)
+        it(`agrees with the expansion: ${sample.name}`, () => {
+            expect(referenceRun(focused(sample.source), sample.stdin)).toEqual(
+                referenceRun(typedProgram(sample.source), sample.stdin),
+            );
+        });
+
+    for (const { name, source } of throwsSamples)
+        it(`agrees with the expansion: ${name}`, () => {
+            expect(referenceRun(focused(source))).toEqual(referenceRun(typedProgram(source)));
+        });
+
+    it('writes the owner back when an arm throws', () => {
+        const source = `// laminar: dual
+fn fail(~xs) {
+    match ~xs {
+        [] -> ()
+        [h, ...t] -> {
+            h := h + 10
+            if dup(~h) > 11 then throw Big(dup(~h)) else fail(~t)
+        }
+    }
+}
+{
+    let mut x = [1, 2, 3]
+    let caught = try {
+        fail(~x)
+        0
+    } catch {
+        Big(n) -> n
+    }
+    (caught, x)
+}
+`;
+        expect(executeTypedProgram(focused(source))).toEqual([12, [11, 12, 3]]);
+    });
+});
+
+describe('verification', () => {
+    const program = () => structuredClone(focused(`${bump}{let x = [1, 2]\n bump(~x)\n x}`)) as any;
+    const focus = (p: any): any => instructions(p).find((i) => i.op === 'case-focus');
+    const unit = (p: any): any =>
+        p.units.find((u: any) => u.functions.some((f: any) => f.id.includes('bump')));
+
+    it('accepts what lowering produces', () => {
+        verifyTypedProgram(program());
+    });
+    it('rejects an arm that never ends its focus', () => {
+        const p = program();
+        focus(p).cases[1].body.cleanup = [];
+        expect(() => verifyTypedProgram(p)).toThrow();
+    });
+    it('rejects a view that is not restored', () => {
+        const p = program();
+        const body = focus(p).cases[1].body;
+        // Take a field out of the view and drop it, after the body is done with it.
+        const move = body.instructions.find((i: any) => i.op === 'move');
+        const { value } = move.out.type;
+        const nested = body.instructions.at(-1).body;
+        nested.instructions.push(
+            { ...structuredClone(move), out: { ...move.out, id: 'stolen' } },
+            {
+                op: 'bind',
+                origin: move.origin,
+                value: 'stolen',
+                pattern: { kind: 'drop', type: value },
+            },
+        );
+        expect(() => verifyTypedProgram(p)).toThrow(/Use after move|Unrestored borrowed focus/);
+    });
+    it('rejects use of the owner while it is focused', () => {
+        const p = program();
+        const owner = instructions(p).find(
+            (i: any) => i.op === 'acquire' && i.out.id === focus(p).value,
+        ) as any;
+        const arm = focus(p).cases[0];
+        arm.body.instructions.unshift({
+            ...structuredClone(owner),
+            out: { ...owner.out, id: 'again' },
+        });
+        expect(() => verifyTypedProgram(p)).toThrow('Use while exclusively borrowed');
+    });
+    it('rejects a written pattern of another shape', () => {
+        const p = program();
+        const arm = focus(p).cases[1];
+        arm.written = { kind: 'drop', type: arm.written.type };
+        expect(() => verifyTypedProgram(p)).toThrow('changes the shape');
+    });
+    it('rejects a focus whose loan does not protect the owner', () => {
+        const p = program();
+        const loan = unit(p).loans.find((l: any) => l.id === focus(p).cases[1].loan);
+        loan.owners = [{ place: loan.owners[0].place, path: [] }];
+        expect(() => verifyTypedProgram(p)).toThrow('Focus owner protection mismatch');
+    });
+    it('rejects a lens returned from a focus on local storage', () => {
+        const source =
+            'type Row(a) := [Row(a, a)]\nfn pick(~xs) ~{match ~xs {Row.Row(h, t) -> h}}\n{let x = Row.Row(1, 2)\n pick(~x) := 5\n x}';
+        expect(executeTypedProgram(focused(source))).toEqual({
+            kind: 'variant',
+            name: 'Row',
+            items: [5, 2],
+        });
+    });
+});

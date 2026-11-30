@@ -1,7 +1,18 @@
 import type { Linear, Lens, Pat } from '../frontend/ast.ts';
-import type { Elaboration, SemanticFlow, SemanticType, BindingRecord } from '../frontend/elaborated.ts';
-import { freezeTree, semanticRecord,
-    semanticUnion, semanticNeeds, needsProperty, throwsProperty } from '../frontend/elaborated.ts';
+import type {
+    Elaboration,
+    SemanticFlow,
+    SemanticType,
+    BindingRecord,
+} from '../frontend/elaborated.ts';
+import {
+    freezeTree,
+    semanticRecord,
+    semanticUnion,
+    semanticNeeds,
+    needsProperty,
+    throwsProperty,
+} from '../frontend/elaborated.ts';
 import { Solver, type Ty, type Scheme } from '../frontend/types.ts';
 import { builtinTypes, preludeConstructors } from '../frontend/builtins.ts';
 import { BackendDiagnostic } from '../backend/target.ts';
@@ -128,8 +139,37 @@ const takesAll = (p: Pat): boolean =>
 const caseNames = (type: SemanticType): string[] =>
     type.tag === 'union' && type.row.tag === 'record' ? type.row.fields.map((f) => f.name) : [];
 
+export type TypedLoweringOptions = {
+    /** Lower borrowed matches to `case-focus` (docs/plans/focus-spec.md). */
+    focus?: boolean;
+};
+
+/** A focus pattern binds nothing: the arm reaches every position through its view. */
+const unbound = (p: IRPattern): IRPattern => {
+    const { reconstructionOwner: _, reconstructionId: __, ...node } = p;
+    switch (node.kind) {
+        case 'bind':
+            return { kind: 'drop', type: node.type };
+        case 'tuple':
+        case 'constructor':
+        case 'variant':
+            return { ...node, items: node.items.map(unbound) };
+        case 'record':
+            return {
+                ...node,
+                fields: node.fields.map((f) => ({ name: f.name, pattern: unbound(f.pattern) })),
+            };
+        default:
+            return node;
+    }
+};
+
 /** Source typing has finished. This pass only consumes retained, verified elaboration. */
-export function lowerTypedUnit(e: Elaboration, imports: readonly IRScheme[]): IRUnit {
+export function lowerTypedUnit(
+    e: Elaboration,
+    imports: readonly IRScheme[],
+    options: TypedLoweringOptions = {},
+): IRUnit {
     verifyElaboration(e);
     let next = 0;
     const functions: IRFunction[] = [];
@@ -232,8 +272,7 @@ export function lowerTypedUnit(e: Elaboration, imports: readonly IRScheme[]): IR
                 const inner = pattern(p.inner);
                 const kept = new Set(caseNames(inner.type));
                 // The cases of a `:=` type are those its constructors make.
-                const all =
-                    t.tag === 'con' ? constructorsOfType(imports, t.name) : caseNames(t);
+                const all = t.tag === 'con' ? constructorsOfType(imports, t.name) : caseNames(t);
                 return {
                     kind: 'others',
                     type: t,
@@ -299,10 +338,10 @@ export function lowerTypedUnit(e: Elaboration, imports: readonly IRScheme[]): IR
             : p.kind === 'others'
               ? slots(p.inner)
               : p.kind === 'tuple' || p.kind === 'constructor' || p.kind === 'variant'
-              ? p.items.flatMap(slots)
-              : p.kind === 'record'
-                ? subpatterns(p).flatMap(slots)
-                : [];
+                ? p.items.flatMap(slots)
+                : p.kind === 'record'
+                  ? subpatterns(p).flatMap(slots)
+                  : [];
     const drops = (p: IRPattern): Cleanup[] =>
         [...new Set(slots(p).map((s) => s.place))].map((place) => ({
             kind: 'drop-place',
@@ -407,10 +446,15 @@ export function lowerTypedUnit(e: Elaboration, imports: readonly IRScheme[]): IR
         });
         const lens = type(n.lens);
         if (lens.tag !== 'flow') return fail('Assignment target is not a lens', n);
-        const target = emit(b, n.lens, { op: 'acquire', slot: ref(binding(n.lens)) }, {
-            ...lens,
-            read: irUnit(),
-        });
+        const target = emit(
+            b,
+            n.lens,
+            { op: 'acquire', slot: ref(binding(n.lens)) },
+            {
+                ...lens,
+                read: irUnit(),
+            },
+        );
         return emit(b, n, { op: 'swap', lens: target.id, value: value.id }, nothing);
     };
     const linear = (n: Linear, b: IRBlock): IRValue => {
@@ -561,12 +605,10 @@ export function lowerTypedUnit(e: Elaboration, imports: readonly IRScheme[]): IR
                 if (!nested) return made;
                 nested.result = made.id;
                 nested.cleanup.push(
-                    ...[...holders.values()].map(
-                        (holder): Cleanup => ({
-                            kind: 'drop-place',
-                            slot: { place: holder.place, path: [] },
-                        }),
-                    ),
+                    ...[...holders.values()].map((holder): Cleanup => ({
+                        kind: 'drop-place',
+                        slot: { place: holder.place, path: [] },
+                    })),
                 );
                 return emit(b, n, { op: 'scope', body: nested });
             }
@@ -714,8 +756,33 @@ export function lowerTypedUnit(e: Elaboration, imports: readonly IRScheme[]): IR
             case 'case': {
                 if (n.value.type === 'lens')
                     return fail('Lens cases have not been semantically checked', n);
-                const value = linear(n.value, b);
                 const join = e.branches.find((v) => v.node === id(n))!;
+                if (isFocus(n)) {
+                    const { owner, arms } = focusParts(n, b);
+                    const cases = arms.map(({ alias, write: _, ...arm }) => ({
+                        ...arm,
+                        alias,
+                        body: block(alias),
+                    }));
+                    joinEdges(
+                        join,
+                        cases.map(({ alias, loan, body }, i) => ({
+                            body,
+                            at: i,
+                            lower: () => {
+                                body.result = linear(alias.body as Linear, body).id;
+                                releaseFocus(loan, body);
+                            },
+                            drops: () => [],
+                        })),
+                    );
+                    return emit(b, n, {
+                        op: 'case-focus',
+                        value: owner.id,
+                        cases: cases.map(({ alias: _, ...arm }) => arm),
+                    });
+                }
+                const value = linear(n.value, b);
                 const lowered = n.cases.map((arm) => ({
                     pattern: pattern(arm.pat),
                     body: block(arm.body),
@@ -736,6 +803,104 @@ export function lowerTypedUnit(e: Elaboration, imports: readonly IRScheme[]): IR
             }
         }
     };
+    /** For each focus loan, the temporary backing its borrow no longer goes through. */
+    const focused = new Map<string, string>();
+    type BorrowedCase = (Linear | Lens) & { type: 'case' };
+    /** Whether `n` is the expansion of a borrowed match, to be lowered as a focus. */
+    const isFocus = (n: BorrowedCase): boolean =>
+        // The variable selects the new form for a whole test run, while both exist.
+        !!(options.focus ?? process.env.LAMINAR_FOCUS) &&
+        n.cases.length > 0 &&
+        n.cases.every((arm) => !!arm.pat.reconstructionOwner);
+    /**
+     * `pattern`, retyped as what the arm leaves behind. The expansion says what that is in
+     * the expression that rebuilds the owner, so this reads it off that expression's IR.
+     */
+    const written = (pattern: IRPattern, restore: Linear): IRPattern => {
+        const scratch = block(restore);
+        const result = linear(restore, scratch).id;
+        const made = new Map(
+            scratch.instructions.flatMap((i) => ('out' in i ? [[i.out.id, i] as const] : [])),
+        );
+        const visit = (p: IRPattern, value: ValueId): IRPattern => {
+            const i = made.get(value);
+            if (!i || i.out.type.tag !== 'plain') return fail('Unexpected reconstruction', restore);
+            const type = i.out.type.value;
+            const items = 'items' in i ? i.items : [];
+            const each = (parts: IRPattern[]) => parts.map((q, n) => visit(q, items[n]!));
+            switch (p.kind) {
+                case 'drop':
+                case 'literal':
+                    return { ...p, type };
+                case 'tuple':
+                    return { ...p, type, items: each(p.items) };
+                case 'record': {
+                    const parts = each(p.fields.map((f) => f.pattern));
+                    return {
+                        ...p,
+                        type,
+                        fields: p.fields.map((f, n) => ({ name: f.name, pattern: parts[n]! })),
+                    };
+                }
+                case 'variant':
+                    return { ...p, type, items: each(p.items) };
+                case 'constructor':
+                    return i.op === 'construct'
+                        ? { ...p, type, items: each(p.items), instance: i.instance }
+                        : fail('Unexpected reconstruction', restore);
+                default:
+                    return fail('Unexpected borrowed pattern', restore);
+            }
+        };
+        return visit(pattern, result);
+    };
+    /** The owner's lens and what each arm of a borrowed match needs, before its body. */
+    const focusParts = (n: BorrowedCase, b: IRBlock) => {
+        const arms = n.cases.map((arm) => {
+            const alias = arm.body as (Linear | Lens) & { type: 'let' };
+            const temporary =
+                alias.type === 'let' &&
+                alias.value.type === 'lens' &&
+                alias.value.lens.type === 'aslens'
+                    ? alias.value.lens
+                    : fail('Unexpected borrowed match expansion', alias);
+            const restore =
+                temporary.body.type === 'assign'
+                    ? temporary.body
+                    : fail('Unexpected borrowed match expansion', alias);
+            const loan =
+                e.borrows.find((loan) => loan.node === id(alias)) ??
+                fail('Missing lexical borrow', alias);
+            const backing =
+                e.bindings.find(
+                    (v) =>
+                        v.id === e.temporaryLenses.find((m) => m.node === id(temporary))?.temporary,
+                ) ?? fail('Missing temporary lens backing', temporary);
+            focused.set(loan.id, backing.place);
+            const matched = unbound(pattern(arm.pat));
+            const owner = type(restore.lens);
+            return {
+                alias,
+                pattern: matched,
+                written: written(matched, restore.value),
+                place: loan.place,
+                loan: loan.id,
+                write: owner.tag === 'flow' ? owner.write : fail('Owner is not a lens', alias),
+            };
+        });
+        const value = n.value as Linear & { type: 'id' };
+        const owner = emit(
+            b,
+            value,
+            { op: 'acquire', slot: ref(binding(value)) },
+            { tag: 'flow', read: plainType(value), write: arms[0]!.write },
+        );
+        return { owner, arms };
+    };
+    /** End the arm's loan on its view, unless the lens it holds was given away. */
+    const releaseFocus = (loan: string, body: IRBlock): void => {
+        if (!given.delete(holderKey({ loan }))) body.cleanup.push({ kind: 'release', loan });
+    };
     /**
      * Lower the paths of a branch, each ending in what makes it agree with the others. `at` is
      * a path's place in the checker's record of the branch; one without is never joined.
@@ -753,9 +918,7 @@ export function lowerTypedUnit(e: Elaboration, imports: readonly IRScheme[]): IR
     ): void => {
         const before = new Map(given);
         const armGiven: (typeof given)[] = [];
-        const reaches = arms.map(
-            (arm) => arm.at !== undefined && !join.arms[arm.at]!.diverges,
-        );
+        const reaches = arms.map((arm) => arm.at !== undefined && !join.arms[arm.at]!.diverges);
         arms.forEach((arm, i) => {
             given = new Map(before);
             for (const g of arm.gone?.() ?? []) given.set(holderKey(g.from), g);
@@ -778,8 +941,7 @@ export function lowerTypedUnit(e: Elaboration, imports: readonly IRScheme[]): IR
         });
     };
     const tryCatch = (n: Linear & { type: 'try' }, b: IRBlock): IRValue => {
-        const join =
-            e.branches.find((v) => v.node === id(n)) ?? fail('Missing `try` metadata', n);
+        const join = e.branches.find((v) => v.node === id(n)) ?? fail('Missing `try` metadata', n);
         // Every arm matches the union of what the body throws.
         const thrown = plainType(n.cases[0]!.pat);
         if (thrown.tag !== 'union') return fail('A `catch` matches a union', n);
@@ -808,9 +970,7 @@ export function lowerTypedUnit(e: Elaboration, imports: readonly IRScheme[]): IR
                             nestedBlocks(v).forEach(find);
                         });
                     find(body);
-                    movedByBody = gives
-                        .slice(from)
-                        .filter((g) => !inner.has(holderKey(g.from)));
+                    movedByBody = gives.slice(from).filter((g) => !inner.has(holderKey(g.from)));
                 },
                 drops: (): Cleanup[] => [],
             },
@@ -841,10 +1001,7 @@ export function lowerTypedUnit(e: Elaboration, imports: readonly IRScheme[]): IR
                   ]
                 : []),
         ]);
-        const cases = [
-            ...lowered,
-            ...(rest ? [{ pattern: rest.pattern, body: rest.body }] : []),
-        ];
+        const cases = [...lowered, ...(rest ? [{ pattern: rest.pattern, body: rest.body }] : [])];
         const result = emit(handler, n, { op: 'case', value: caught.id, cases });
         handler.result = result.id;
         const out = emit(b, n, { op: 'try', body, caught, handler });
@@ -869,10 +1026,7 @@ export function lowerTypedUnit(e: Elaboration, imports: readonly IRScheme[]): IR
         return out;
     };
     /** The arm a `catch` without a catch-all has anyway: it throws on what is left. */
-    const rethrown = (
-        n: Linear & { type: 'try' },
-        thrown: SemanticType & { tag: 'union' },
-    ) => {
+    const rethrown = (n: Linear & { type: 'try' }, thrown: SemanticType & { tag: 'union' }) => {
         const handled = new Set(
             n.cases.flatMap((c) =>
                 c.pat.type === 'constructor' && c.pat.args.every(takesAll) ? [c.pat.name] : [],
@@ -897,12 +1051,7 @@ export function lowerTypedUnit(e: Elaboration, imports: readonly IRScheme[]): IR
             body: arm,
             lower: () => {
                 const value = emit(arm, n, { op: 'move', slot }, irPlain(remainder));
-                arm.result = emit(
-                    arm,
-                    n,
-                    { op: 'throw', value: value.id, unwind: [] },
-                    type(n),
-                ).id;
+                arm.result = emit(arm, n, { op: 'throw', value: value.id, unwind: [] }, type(n)).id;
             },
         };
     };
@@ -1024,26 +1173,39 @@ export function lowerTypedUnit(e: Elaboration, imports: readonly IRScheme[]): IR
                 return fail('Vector syntax is expanded before lowering', n);
             case 'case': {
                 if (n.value.type === 'lens') return fail('Borrowed matching is not checked', n);
-                const value = linear(n.value, b);
                 const join = e.branches.find((v) => v.node === id(n))!;
                 const before = given.size;
-                const cases = n.cases.map((arm, i) => {
-                    const p = pattern(arm.pat),
-                        body = block(arm.body);
-                    body.result = lens(arm.body, body).id;
+                const unmoved = (arm: Lens) => {
                     if (given.size !== before)
                         throw new BackendDiagnostic(
                             'unsupported-owned-lens',
                             'An owned lens cannot yet move inside a lens-valued branch',
-                            id(arm.body),
+                            id(arm),
                         );
+                };
+                const edges = (i: number) => ({
+                    setup: edgeDrops(join.arms[i]!.output, join.output),
+                    restored: edgeDrops(join.arms[i]!.restored!, join.restored!),
+                });
+                if (isFocus(n)) {
+                    const { owner, arms } = focusParts(n, b);
+                    const cases = arms.map(({ alias, write: _, ...arm }, i) => {
+                        const body = block(alias);
+                        body.result = lens(alias.body as Lens, body).id;
+                        releaseFocus(arm.loan, body);
+                        unmoved(alias as Lens);
+                        return { ...arm, body, ...edges(i) };
+                    });
+                    return emit(b, n, { op: 'case-focus', value: owner.id, cases });
+                }
+                const value = linear(n.value, b);
+                const cases = n.cases.map((arm, i) => {
+                    const p = pattern(arm.pat),
+                        body = block(arm.body);
+                    body.result = lens(arm.body, body).id;
+                    unmoved(arm.body);
                     body.cleanup.push(...drops(p));
-                    return {
-                        pattern: p,
-                        body,
-                        setup: edgeDrops(join.arms[i].output, join.output),
-                        restored: edgeDrops(join.arms[i].restored!, join.restored!),
-                    };
+                    return { pattern: p, body, ...edges(i) };
                 });
                 return emit(b, n, { op: 'case', value: value.id, cases });
             }
@@ -1068,7 +1230,12 @@ export function lowerTypedUnit(e: Elaboration, imports: readonly IRScheme[]): IR
         },
         origins: e.nodes.map((n) => ({ id: n.id, loc: n.loc })),
         bindings: e.bindings,
-        loans: e.borrows,
+        loans: e.borrows.map((loan) => {
+            const backing = focused.get(loan.id);
+            return backing === undefined
+                ? loan
+                : { ...loan, owners: loan.owners?.filter((o) => o.place !== backing) };
+        }),
         functions,
         entry,
     });
@@ -1077,11 +1244,12 @@ export function lowerTypedUnit(e: Elaboration, imports: readonly IRScheme[]): IR
 export function lowerTypedProgram(
     elaborations: readonly Elaboration[],
     imports = defaultIRImports(),
+    options: TypedLoweringOptions = {},
 ): TypedProgram {
     const program: TypedProgram = {
         schemaVersion: 1,
         imports: structuredClone(imports),
-        units: elaborations.map((e) => lowerTypedUnit(e, imports)),
+        units: elaborations.map((e) => lowerTypedUnit(e, imports, options)),
     };
     verifyTypedProgram(program);
     return freezeTree(program);

@@ -6,7 +6,14 @@ import {
     linearUnions,
     type Predicate,
 } from '../frontend/constraints.ts';
-import { semanticRecord, semanticUnion, semanticNeeds, type SemanticFlow, type SemanticType, type Step } from '../frontend/elaborated.ts';
+import {
+    semanticRecord,
+    semanticUnion,
+    semanticNeeds,
+    type SemanticFlow,
+    type SemanticType,
+    type Step,
+} from '../frontend/elaborated.ts';
 import { BackendDiagnostic } from '../backend/target.ts';
 import {
     typeKey,
@@ -21,6 +28,8 @@ import {
     nominalCase,
     subpatterns,
     nestedBlocks,
+    focusViewType,
+    type FocusArm,
     type Instruction,
     type TypedProgram,
     type IRUnit,
@@ -58,6 +67,11 @@ type Cap =
           guards: { place: string; path: Step[]; version: number }[];
       }
     | { kind: 'scope'; inner: Cap; cleanup: Cleanup[]; retire: string[] }
+    /**
+     * What the loan on a `case-focus` view returns its fields to: ending it writes a `write`
+     * into the owner's lens. `view` is the view's final type.
+     */
+    | { kind: 'focus'; owner: Cap; view: SemanticType; write: SemanticType }
     | {
           kind: 'aslens';
           backing: SlotRef;
@@ -126,13 +140,7 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
     const numberLiteral = (v: unknown): boolean => intLiteral(v) || floatLiteral(v);
     /** The type of a literal that is not a string. */
     const literalType = (v: unknown): string =>
-        typeof v === 'boolean'
-            ? 'Bool'
-            : charLiteral(v)
-              ? 'Char'
-              : intLiteral(v)
-                ? 'Int'
-                : 'Float';
+        typeof v === 'boolean' ? 'Bool' : charLiteral(v) ? 'Char' : intLiteral(v) ? 'Int' : 'Float';
     /** Whether every error of the row `inner` is one of the row `outer`. */
     const throwsWithin = (
         inner: SemanticType | undefined,
@@ -197,7 +205,8 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
             want = visible(needed);
         for (const [name, type] of want.entries) {
             const held = has.entries.get(name);
-            if (!held || typeKey(held) !== typeKey(type)) fail(`Dependency ${name} is not supplied`, at);
+            if (!held || typeKey(held) !== typeKey(type))
+                fail(`Dependency ${name} is not supplied`, at);
         }
         if (want.rest && (!has.rest || typeKey(has.rest) !== typeKey(want.rest)))
             fail('A row of dependencies is not supplied', at);
@@ -247,8 +256,7 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
     /** A `...rest` arm leaves out only cases that the arms before it always take. */
     const narrows = (p: IRPattern & { kind: 'others' }, earlier: IRPattern[]): void => {
         const nominal = p.type.tag === 'con';
-        if (p.type.tag !== 'union' && p.type.tag !== 'con')
-            return fail('`...rest` needs a union');
+        if (p.type.tag !== 'union' && p.type.tag !== 'con') return fail('`...rest` needs a union');
         const row = p.type.tag === 'con' ? unwrapped(p.type) : p.type.row;
         const fields = row.tag === 'record' ? row.fields : [];
         for (const name of p.excluded)
@@ -347,7 +355,10 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
         if (typeKey(a) !== typeKey(b))
             fail(`Type mismatch: ${typeKey(a)} versus ${typeKey(b)}`, origin);
         if (checksOwnership && ownershipKey(a) !== ownershipKey(b))
-            fail(`Function ownership mismatch: ${ownershipKey(a)} versus ${ownershipKey(b)}`, origin);
+            fail(
+                `Function ownership mismatch: ${ownershipKey(a)} versus ${ownershipKey(b)}`,
+                origin,
+            );
     };
     const feq = (a: SemanticFlow, b: SemanticFlow, origin?: string) => {
         validFlow(a);
@@ -371,8 +382,7 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
                 origin,
             );
     };
-    const prefix = (a: Step[], b: Step[]) =>
-        a.length <= b.length && a.every((v, i) => v === b[i]);
+    const prefix = (a: Step[], b: Step[]) => a.length <= b.length && a.every((v, i) => v === b[i]);
     const overlap = (a: Step[], b: Step[]) => prefix(a, b) || prefix(b, a);
     // Each exact write path has a counter. A focus observes writes to itself,
     // descendants, and ancestors, but not disjoint siblings of the same root.
@@ -420,14 +430,9 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
         }
         for (const b of scheme.bounds ?? [])
             if (
-                ![
-                    'Display',
-                    'Comparable',
-                    'Copyable',
-                    'Droppable',
-                    'Numeric',
-                    'Ordered',
-                ].includes(b.predicate) ||
+                !['Display', 'Comparable', 'Copyable', 'Droppable', 'Numeric', 'Ordered'].includes(
+                    b.predicate,
+                ) ||
                 !Number.isInteger(b.parameter) ||
                 b.parameter < 0 ||
                 b.parameter >= scheme.quantified.length
@@ -510,7 +515,12 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
                 else if (i.op === 'try') {
                     indexBlock(i.body, selected);
                     indexBlock(i.handler, selected);
-                }
+                } else if (i.op === 'case-focus')
+                    for (const c of i.cases) {
+                        indexPattern(c.pattern);
+                        indexPattern(c.written);
+                        indexBlock(c.body, selected);
+                    }
                 else if (i.op === 'case')
                     for (const c of i.cases) {
                         if (c.pattern.reconstructionOwner) {
@@ -568,25 +578,25 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
                       : p.kind === 'variant'
                         ? [p.name, p.items.map(patternKey)]
                         : p.kind === 'constructor'
-                        ? [
-                              p.name,
-                              p.items.map(patternKey),
-                              p.instance.definition,
-                              typeKey(p.instance.type),
-                              p.instance.arguments
-                                  .map((a) => [a.parameter, typeKey(a.type)])
-                                  .sort(),
-                          ]
-                        : p.kind === 'tuple'
-                          ? p.items.map(patternKey)
-                          : p.kind === 'record'
-                            ? [
-                                  p.fields.map((f) => [f.name, patternKey(f.pattern)]),
-                                  p.rest ? patternKey(p.rest) : null,
-                              ]
-                            : p.kind === 'others'
-                              ? [p.excluded, patternKey(p.inner)]
-                              : null,
+                          ? [
+                                p.name,
+                                p.items.map(patternKey),
+                                p.instance.definition,
+                                typeKey(p.instance.type),
+                                p.instance.arguments
+                                    .map((a) => [a.parameter, typeKey(a.type)])
+                                    .sort(),
+                            ]
+                          : p.kind === 'tuple'
+                            ? p.items.map(patternKey)
+                            : p.kind === 'record'
+                              ? [
+                                    p.fields.map((f) => [f.name, patternKey(f.pattern)]),
+                                    p.rest ? patternKey(p.rest) : null,
+                                ]
+                              : p.kind === 'others'
+                                ? [p.excluded, patternKey(p.inner)]
+                                : null,
             ]);
         indexBlock(u.entry);
         u.functions.forEach((f) => indexBlock(f.body));
@@ -673,11 +683,7 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
                                 (i as Extract<Instruction, { op: 'tuple' }>).items[n]!,
                             ),
                         );
-                } else if (
-                    p.kind === 'constructor' ||
-                    p.kind === 'variant' ||
-                    p.kind === 'tuple'
-                ) {
+                } else if (p.kind === 'constructor' || p.kind === 'variant' || p.kind === 'tuple') {
                     if (
                         (p.kind === 'tuple'
                             ? i!.op !== 'tuple'
@@ -845,16 +851,18 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
             c.kind === 'given'
                 ? []
                 : c.kind === 'aslens'
-                ? [c.backing, ...c.holds]
-                : c.kind === 'choice'
-                  ? c.refs
-                  : c.kind === 'place'
-                    ? [c.slot]
-                    : c.kind === 'tuple' || c.kind === 'constructor'
-                      ? c.items.flatMap(targets)
-                      : c.kind === 'scope'
-                        ? targets(c.inner)
-                        : c.effects.flatMap((e) => targets(e.cap));
+                  ? [c.backing, ...c.holds]
+                  : c.kind === 'choice'
+                    ? c.refs
+                    : c.kind === 'place'
+                      ? [c.slot]
+                      : c.kind === 'tuple' || c.kind === 'constructor'
+                        ? c.items.flatMap(targets)
+                        : c.kind === 'scope'
+                          ? targets(c.inner)
+                          : c.kind === 'focus'
+                            ? targets(c.owner)
+                            : c.effects.flatMap((e) => targets(e.cap));
         const constructorTargets = (c: Cap): void => {
             const refs = targets(c);
             refs.forEach((a, n) =>
@@ -868,16 +876,18 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
             c.kind === 'given'
                 ? c.read
                 : c.kind === 'aslens'
-                ? focus(s, c.backing)
-                : c.kind === 'choice'
-                  ? c.read
-                  : c.kind === 'place'
-                    ? focus(s, c.slot)
-                    : c.kind === 'tuple'
-                      ? { tag: 'tuple', items: c.items.map((v) => read(s, v)) }
-                      : c.kind === 'scope'
-                        ? read(s, c.inner)
-                        : c.read;
+                  ? focus(s, c.backing)
+                  : c.kind === 'choice'
+                    ? c.read
+                    : c.kind === 'place'
+                      ? focus(s, c.slot)
+                      : c.kind === 'tuple'
+                        ? { tag: 'tuple', items: c.items.map((v) => read(s, v)) }
+                        : c.kind === 'scope'
+                          ? read(s, c.inner)
+                          : c.kind === 'focus'
+                            ? fail('A focus is read through its view')
+                            : c.read;
         const empty = (s: State, c: Cap): Step[][] => {
             switch (c.kind) {
                 case 'place':
@@ -891,6 +901,8 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
                     return empty(s, { kind: 'place', slot: c.backing });
                 case 'scope':
                     return empty(s, c.inner);
+                case 'focus':
+                    return empty(s, c.owner);
                 case 'call':
                 case 'given':
                     return [];
@@ -920,6 +932,7 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
             if (c.kind === 'choice')
                 return c.arms.flatMap((a) => externalTargets(outer, a.state, a.cap));
             if (c.kind === 'scope') return externalTargets(outer, branch, c.inner);
+            if (c.kind === 'focus') return externalTargets(outer, branch, c.owner);
             if (c.kind === 'given') return [];
             if (c.kind === 'aslens')
                 return targets(c).flatMap((slot) =>
@@ -1015,6 +1028,10 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
                 case 'place':
                     write(s, c.slot, type);
                     return;
+                case 'focus':
+                    eq(type, c.view);
+                    apply(s, c.owner, c.write);
+                    return;
                 case 'tuple':
                     if (type.tag !== 'tuple' || type.items.length !== c.items.length)
                         fail('Tuple lens replacement shape mismatch');
@@ -1068,8 +1085,7 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
                     eq(read(s, borrowed.cap), borrowed.type.write);
                 } else if (action.kind === 'end') {
                     lexicalPlace(action.slot.place);
-                    const contract =
-                        s.held.get(action.slot.place) ?? fail('No owned lens to end');
+                    const contract = s.held.get(action.slot.place) ?? fail('No owned lens to end');
                     if (action.slot.path.length || !full(s, action.slot))
                         fail('Unrestored owned lens');
                     eq(focus(s, action.slot), contract);
@@ -1268,12 +1284,7 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
                         typeof p.value !== 'string'
                     )
                         fail('Invalid literal pattern payload');
-                    eq(
-                        t,
-                        irCon(
-                            typeof p.value === 'string' ? 'String' : literalType(p.value),
-                        ),
-                    );
+                    eq(t, irCon(typeof p.value === 'string' ? 'String' : literalType(p.value)));
                     return;
                 case 'tuple':
                     if (t.tag !== 'tuple' || tupleItems(t).length !== p.items.length)
@@ -1288,7 +1299,8 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
                         return fail('Record pattern on a value that is not one');
                     for (const f of p.fields) {
                         const part =
-                            component(matched, f.name) ?? fail('Record pattern names a missing field');
+                            component(matched, f.name) ??
+                            fail('Record pattern names a missing field');
                         pattern(
                             s,
                             f.pattern,
@@ -1331,6 +1343,70 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
                 default:
                     fail('Unknown pattern kind');
             }
+        };
+        /** A focus pattern binds nothing: the arm reaches every position through its view. */
+        const focusPattern = (p: IRPattern): void => {
+            switch (p.kind) {
+                case 'drop':
+                case 'literal':
+                    return;
+                case 'tuple':
+                case 'constructor':
+                case 'variant':
+                    p.items.forEach(focusPattern);
+                    return;
+                case 'record':
+                    if (p.rest) fail('A focus pattern cannot bind the other fields');
+                    p.fields.forEach((f) => focusPattern(f.pattern));
+                    return;
+                default:
+                    fail('A focus pattern binds nothing');
+            }
+        };
+        /** Everything about a pattern but the types it is matched at. */
+        const shapeKey = (p: IRPattern): string =>
+            JSON.stringify(
+                p.kind === 'literal'
+                    ? [p.kind, p.value]
+                    : p.kind === 'tuple'
+                      ? [p.kind, p.items.map(shapeKey)]
+                      : p.kind === 'constructor' || p.kind === 'variant'
+                        ? [p.kind, p.name, p.items.map(shapeKey)]
+                        : p.kind === 'record'
+                          ? [p.kind, p.fields.map((f) => [f.name, shapeKey(f.pattern)])]
+                          : [p.kind],
+            );
+        /** Lend an arm its view: a computed loan whose ending writes the owner back. */
+        const enterFocus = (s: State, arm: FocusArm, owner: Cap, type: SemanticFlow): void => {
+            if (type.tag !== 'flow') return fail('A focus needs an owner lens');
+            focusPattern(arm.pattern);
+            focusPattern(arm.written);
+            if (shapeKey(arm.pattern) !== shapeKey(arm.written))
+                fail('A focus changes the shape of what it matched');
+            // Binding nothing, these only check the two trees' types.
+            pattern(s, arm.pattern, type.read);
+            pattern(s, arm.written, type.write);
+            const loan = loans.get(arm.loan) ?? fail('Unknown lexical loan');
+            if (
+                s.loans.has(arm.loan) ||
+                !loan.owners?.length ||
+                loan.place !== arm.place ||
+                loan.path.length ||
+                loan.parent
+            )
+                fail('Invalid focus loan');
+            const refs = targets(owner);
+            const key = (r: SlotRef) => JSON.stringify([r.place, r.path, r.permit ?? null]);
+            if (JSON.stringify(refs.map(key)) !== JSON.stringify(loan.owners!.map(key)))
+                fail('Focus owner protection mismatch');
+            refs.forEach((r) => access(s, r));
+            const view = focusViewType(arm.pattern),
+                left = focusViewType(arm.written);
+            allocate(s, arm.place, view);
+            s.loans.set(arm.loan, {
+                cap: { kind: 'focus', owner, view: left, write: type.write },
+                type: { tag: 'flow', read: view, write: left },
+            });
         };
         /** What the block being verified needs: its function's row, plus what it injected. */
         let ambient: SemanticType = irUnit();
@@ -1395,11 +1471,7 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
                             fail('Invalid constant payload');
                         feq(
                             i.out.type,
-                            irPlain(
-                                i.value === null
-                                    ? irUnit()
-                                    : irCon(literalType(i.value)),
-                            ),
+                            irPlain(i.value === null ? irUnit() : irCon(literalType(i.value))),
                         );
                         break;
                     case 'string':
@@ -1577,7 +1649,10 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
                             fail('A non-replaceable lens cannot be a constructor lens field');
                         const readSig = functionType(instantiate(i.instance)),
                             writeSig = functionType(instantiate(i.writeInstance));
-                        if (readSig.args.length !== items.length || writeSig.args.length !== items.length)
+                        if (
+                            readSig.args.length !== items.length ||
+                            writeSig.args.length !== items.length
+                        )
                             fail('Constructor lens arity mismatch');
                         inputs.forEach((v, n) => {
                             eq(v.read, valueType(readSig.args[n]));
@@ -1686,8 +1761,7 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
                         const throws = !!f.throws && !i.detached;
                         if (throws !== !!i.unwind)
                             fail('Exactly a call that may throw says how to unwind', i.origin);
-                        if (i.detached && f.throws)
-                            fail('A spawned task cannot throw', i.origin);
+                        if (i.detached && f.throws) fail('A spawned task cannot throw', i.origin);
                         if (throws) {
                             // The callee leaves its lens arguments as a return would.
                             const left = clone(s);
@@ -1780,7 +1854,17 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
                                 else if (instruction.op === 'try') {
                                     scan(instruction.body);
                                     scan(instruction.handler);
-                                }
+                                } else if (instruction.op === 'case-focus')
+                                    for (const arm of instruction.cases) {
+                                        local.add(arm.place);
+                                        scopedLoans.add(arm.loan);
+                                        scan(arm.body);
+                                        for (const a of [
+                                            ...(arm.setup ?? []),
+                                            ...(arm.restored ?? []),
+                                        ])
+                                            if (a.kind !== 'release') refs.push(a.slot);
+                                    }
                                 else if (instruction.op === 'case')
                                     for (const arm of instruction.cases) {
                                         patternPlaces(arm.pattern);
@@ -1840,7 +1924,8 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
                     }
                     case 'try': {
                         validFlow(i.caught.type);
-                        if (emitted.has(i.caught.id)) fail('Duplicate temporary identity', i.origin);
+                        if (emitted.has(i.caught.id))
+                            fail('Duplicate temporary identity', i.origin);
                         emitted.add(i.caught.id);
                         const surrounding = handler;
                         const here: Handler = {
@@ -1911,7 +1996,12 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
                             surrounding.tag === 'variable'
                                 ? semanticNeeds([entry], surrounding)
                                 : semanticNeeds(
-                                      [entry, ...(surrounding.tag === 'needs' ? surrounding.entries : [])],
+                                      [
+                                          entry,
+                                          ...(surrounding.tag === 'needs'
+                                              ? surrounding.entries
+                                              : []),
+                                      ],
                                       surrounding.tag === 'needs' ? surrounding.rest : undefined,
                                   );
                         result = verifyBlock(i.body, s);
@@ -1919,10 +2009,14 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
                         if (!i.body.diverges) feq(result.type, i.out.type);
                         break;
                     }
-                    case 'case': {
-                        const t = plain(take(s, i.value));
+                    case 'case':
+                    case 'case-focus': {
+                        const scrutinee = take(s, i.value);
+                        const owner = i.op === 'case-focus' ? cap(scrutinee) : undefined;
+                        const t = owner ? read(s, owner) : plain(scrutinee);
+                        if (owner && empty(s, owner).length) fail('Use after move', i.origin);
                         if (!i.cases.length) fail('Empty case');
-                        const branches = i.cases.map((c) => {
+                        const branches = i.cases.map((c, index) => {
                             if (
                                 i.out.type.tag === 'plain' &&
                                 (c.setup?.length || c.restored?.length)
@@ -1935,10 +2029,15 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
                             )
                                 fail('Branch normalization must only discard places');
                             const branch = clone(s);
-                            if (c.pattern.kind === 'others') {
+                            if (i.op === 'case-focus')
+                                enterFocus(branch, i.cases[index]!, owner!, scrutinee.type);
+                            else if (c.pattern.kind === 'others') {
                                 eq(c.pattern.type, t);
-                                const earlier = i.cases.slice(0, i.cases.indexOf(c));
-                                narrows(c.pattern, earlier.map((a) => a.pattern));
+                                const earlier = i.cases.slice(0, index);
+                                narrows(
+                                    c.pattern,
+                                    earlier.map((a) => a.pattern),
+                                );
                                 if (earlier.length !== i.cases.length - 1)
                                     fail('A `...rest` arm must be the last one');
                                 pattern(branch, c.pattern.inner, c.pattern.inner.type);
@@ -2112,9 +2211,7 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
                 values: new Set(),
                 loans: new Set(),
                 // What the caller owns stays; everything else is the function's to dispose.
-                places: new Set(
-                    f.parameters.flatMap((p) => (p.lensPlace ? [p.lensPlace] : [])),
-                ),
+                places: new Set(f.parameters.flatMap((p) => (p.lensPlace ? [p.lensPlace] : []))),
                 lenses: f.parameters.flatMap((p, n) => {
                     const argument = f.type.args[n]!;
                     return p.lensPlace && argument.tag === 'flow' && !argument.owned
@@ -2131,6 +2228,7 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
                 const escapes = (state: State, c: Cap): boolean => {
                     if (c.kind === 'choice') return c.arms.some((a) => escapes(a.state, a.cap));
                     if (c.kind === 'scope') return escapes(state, c.inner);
+                    if (c.kind === 'focus') return escapes(state, c.owner);
                     if (c.kind === 'aslens')
                         return c.reconstructionOwner
                             ? escapes(state, { kind: 'place', slot: c.reconstructionOwner })

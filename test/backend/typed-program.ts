@@ -7,7 +7,10 @@ import { lowerTypedProgram } from '../../src/typed-ir/lower-typed.ts';
 import type { Elaboration } from '../../src/frontend/elaborated.ts';
 import type { TypeEnvironment } from '../../src/frontend/infer.ts';
 import { declaredMode, policyFor } from '../../src/frontend/mode.ts';
-export function typedProgram(source: string, opts?: { environment?: TypeEnvironment }) {
+export function typedProgram(
+    source: string,
+    opts?: { environment?: TypeEnvironment; focus?: boolean },
+) {
     // A `// laminar: dual` pragma selects the dual language, as it does for the compiler.
     const declared = declaredMode(source);
     const checker = new Checker(
@@ -34,5 +37,5 @@ export function typedProgram(source: string, opts?: { environment?: TypeEnvironm
         if (item.type === 'fn' && item.name) checker.publish(checked);
         declaration = undefined;
     }
-    return lowerTypedProgram(elaborations, checker.imports);
+    return lowerTypedProgram(elaborations, checker.imports, { focus: opts?.focus });
 }
