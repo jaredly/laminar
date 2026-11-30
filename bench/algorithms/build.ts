@@ -4,7 +4,7 @@ import {join, resolve} from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {checkSource, compileProgram, buildCompiled} from '../../src/compiler.ts';
 import {detectTarget} from '../../src/backend/host.ts';
-const [implementation, workload, output, profile='timing'] = process.argv.slice(2) as [string,string,string,string?];
+const [implementation, workload, output, profile='timing', sourceOverride] = process.argv.slice(2) as [string,string,string,string?,string?];
 const root=resolve(import.meta.dir);
 const directory=resolve(output);
 const now=()=>performance.now();
@@ -13,7 +13,7 @@ let command: string, args: string[]=[];
 const phases: Record<string,number>={};
 if(implementation.startsWith('laminar')) {
     const target=detectTarget(implementation==='laminar-c'?'native':'go');
-    const source=readFileSync(join(root,'laminar/io.lm'),'utf8')+'\n'+readFileSync(join(root,`laminar/${workload}.lm`),'utf8');
+    const source=sourceOverride?readFileSync(sourceOverride,'utf8'):readFileSync(join(root,'laminar/io.lm'),'utf8')+'\n'+readFileSync(join(root,`laminar/${workload}.lm`),'utf8');
     writeFileSync(join(directory,'source.lm'),source);
     let at=now(); const program=checkSource(source); phases.frontendMs=now()-at;
     at=now();const compiled=compileProgram(program,source,{target});phases.lowerAndEmitMs=now()-at;
@@ -23,7 +23,7 @@ if(implementation.startsWith('laminar')) {
     writeFileSync(join(directory,'target.json'),JSON.stringify(target,null,2));
 } else {
     const go=implementation==='go';
-    const source=readFileSync(join(root,implementation,`${workload}.${go?'go':'c'}`),'utf8');
+    const source=readFileSync(sourceOverride??join(root,implementation,`${workload}.${go?'go':'c'}`),'utf8');
     const file=join(directory,go?'main.go':'program.c');writeFileSync(file,source);
     command=join(directory,'program');
     const buildArgs=go?['build','-o',command,file]:['-std=c11','-Wall','-Wextra','-Werror','-pedantic','-O2',file,'-o',command,'-lm',...(profile==='sanitize'?['-fsanitize=address,undefined','-fno-sanitize-recover=all','-fno-omit-frame-pointer']:[])];

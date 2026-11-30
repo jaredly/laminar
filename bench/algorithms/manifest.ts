@@ -5,7 +5,7 @@ export const manifest = {
     workloads: ['mergesort', 'ring-queue'],
     sizes: [0, 1, 31, 256],
     seed: 1729,
-    batches: 10,
+    batches: 1000,
     samples: 5,
     warmups: 1,
     timeoutMs: 120_000,
