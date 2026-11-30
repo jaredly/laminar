@@ -35,21 +35,16 @@ backends implement the same lifecycle.
 
 ## Borrowed patterns
 
-A borrowed match exclusively holds the original owner and moves the selected
-pattern's stored fields into an `aslens` temporary. The field aliases are scoped
-loans, so consumed fields must be refilled. Cleanup moves the final fields out,
-rebuilds the selected constructor or tuple, and restores the original owner.
-Wildcard fields are retained and literal fields are reconstructed unchanged.
-
-Detached verification checks that the selected pattern came from the original
-owner, that the initial and final field mappings agree with it, and that cleanup
-restores the same owner and constructor. Returning a field through the temporary
-still carries the owner's provenance. A raw local owner cannot escape through a
-borrowed field.
+A borrowed match is not an `aslens` in typed IR. The checker still checks it as one:
+source normalization moves the selected fields into a temporary whose cleanup rebuilds
+the owner. Typed lowering recognizes that expansion and emits `case-focus`, which
+lends each arm a view of the owner's fields and never empties the owner. See the
+[`case-focus` specification](plans/focus-spec.md). In typed and concrete IR, `aslens`
+comes only from user-written temporaries.
 
 ## Serialized compatibility
 
 The serialized program envelopes still use version 1. Artifacts with the removed
-instruction must be rebuilt from source. Older readers do not understand
-reconstruction attached to `aslens`. Elaboration snapshots that contain
+instruction must be rebuilt from source, as must ones that attach a reconstruction
+contract to `aslens`. Older readers do not understand `case-focus`. Elaboration snapshots that contain
 temporary lenses must also be regenerated to get the revised metadata.

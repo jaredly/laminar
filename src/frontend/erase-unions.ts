@@ -305,13 +305,11 @@ export class UnionEraser {
                         type: whole,
                         name: label,
                         instance: taken,
-                        items: items.map(
-                            (item): IRPattern => ({
-                                kind: 'bind',
-                                type: item.type,
-                                slot: { place: item.place, path: [] },
-                            }),
-                        ),
+                        items: items.map((item): IRPattern => ({
+                            kind: 'bind',
+                            type: item.type,
+                            slot: { place: item.place, path: [] },
+                        })),
                     },
                     body: {
                         origin,
@@ -381,8 +379,7 @@ export class UnionEraser {
             i.cases.flatMap((arm) => {
                 const p = arm.pattern;
                 const body = block(arm.body, unit);
-                if (p.kind !== 'others')
-                    return [{ ...arm, pattern: pattern(p, i.origin), body }];
+                if (p.kind !== 'others') return [{ ...arm, pattern: pattern(p, i.origin), body }];
                 const inner = pattern(p.inner, i.origin);
                 // A structural union that loses no case is laid out as it was.
                 const same = typeKey(p.type) === typeKey(inner.type);
@@ -413,14 +410,7 @@ export class UnionEraser {
             if (i.op === 'scope' || i.op === 'inject') return { ...i, body: block(i.body, unit) };
             if (i.op === 'try')
                 return { ...i, body: block(i.body, unit), handler: block(i.handler, unit) };
-            if (i.op === 'aslens')
-                return {
-                    ...i,
-                    cleanup: block(i.cleanup, unit),
-                    ...(i.reconstruction
-                        ? { reconstruction: pattern(i.reconstruction, i.origin) }
-                        : {}),
-                };
+            if (i.op === 'aslens') return { ...i, cleanup: block(i.cleanup, unit) };
             if (i.op === 'case') return { ...i, cases: arms(i, unit) };
             if (i.op === 'case-focus')
                 return {

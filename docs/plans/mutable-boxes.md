@@ -1,8 +1,10 @@
 # Mutable heap data: `dup` pays for copies
 
-Status: partly implemented (2026-11-21). Vectors, Go `dup` copying boxes (step 1), the
-concrete IR reuse contract and verifier (step 2), and C and Go reuse (step 3) are done.
-Direct field lenses and owned reuse are not, and no benchmark has been run.
+Status: partly implemented (2026-11-21). Vectors and Go `dup` copying boxes (step 1) are
+done. The box reuse contract and its lowering (steps 2 and 3) were replaced on
+2026-11-29 by `case-focus` ([direct field lenses](direct-field-lenses.md)), which writes a
+matched box in place instead of rebuilding into it. Owned reuse is not done, and no
+benchmark has been run. The `retains`/`reuses` notes below describe the removed contract.
 
 Implemented as follows:
 

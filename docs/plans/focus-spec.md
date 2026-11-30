@@ -1,6 +1,6 @@
 # `case-focus`: typed IR specification
 
-Status: spec, revised 2026-11-29. Part of the
+Status: implemented (2026-11-29). Part of the
 [focus proposal](direct-field-lenses.md). This fixes what `verify-ir.ts` must check and
 what the evaluator and `lower-typed.ts` must do.
 

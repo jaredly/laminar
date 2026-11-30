@@ -139,37 +139,27 @@ const takesAll = (p: Pat): boolean =>
 const caseNames = (type: SemanticType): string[] =>
     type.tag === 'union' && type.row.tag === 'record' ? type.row.fields.map((f) => f.name) : [];
 
-export type TypedLoweringOptions = {
-    /** Lower borrowed matches to `case-focus` (docs/plans/focus-spec.md). On by default. */
-    focus?: boolean;
-};
-
 /** A focus pattern binds nothing: the arm reaches every position through its view. */
 const unbound = (p: IRPattern): IRPattern => {
-    const { reconstructionOwner: _, reconstructionId: __, ...node } = p;
-    switch (node.kind) {
+    switch (p.kind) {
         case 'bind':
-            return { kind: 'drop', type: node.type };
+            return { kind: 'drop', type: p.type };
         case 'tuple':
         case 'constructor':
         case 'variant':
-            return { ...node, items: node.items.map(unbound) };
+            return { ...p, items: p.items.map(unbound) };
         case 'record':
             return {
-                ...node,
-                fields: node.fields.map((f) => ({ name: f.name, pattern: unbound(f.pattern) })),
+                ...p,
+                fields: p.fields.map((f) => ({ name: f.name, pattern: unbound(f.pattern) })),
             };
         default:
-            return node;
+            return p;
     }
 };
 
 /** Source typing has finished. This pass only consumes retained, verified elaboration. */
-export function lowerTypedUnit(
-    e: Elaboration,
-    imports: readonly IRScheme[],
-    options: TypedLoweringOptions = {},
-): IRUnit {
+export function lowerTypedUnit(e: Elaboration, imports: readonly IRScheme[]): IRUnit {
     verifyElaboration(e);
     let next = 0;
     const functions: IRFunction[] = [];
@@ -256,15 +246,6 @@ export function lowerTypedUnit(
             ? encodeInt(BigInt(n.int))
             : encodeNumber(n.value);
     const pattern = (p: Pat): IRPattern => {
-        const result = patternInner(p);
-        const owner = p.reconstructionOwner;
-        if (owner) {
-            result.reconstructionOwner = ref(binding(owner));
-            result.reconstructionId = id(p);
-        }
-        return result;
-    };
-    const patternInner = (p: Pat): IRPattern => {
         if (p.type === 'lens') return pattern(p.inner);
         const t = plainType(p);
         switch (p.type) {
@@ -806,11 +787,9 @@ export function lowerTypedUnit(
     /** For each focus loan, the temporary backing its borrow no longer goes through. */
     const focused = new Map<string, string>();
     type BorrowedCase = (Linear | Lens) & { type: 'case' };
-    /** Whether `n` is the expansion of a borrowed match, to be lowered as a focus. */
+    /** Whether `n` is the expansion of a borrowed match, which is lowered as a focus. */
     const isFocus = (n: BorrowedCase): boolean =>
-        (options.focus ?? true) &&
-        n.cases.length > 0 &&
-        n.cases.every((arm) => !!arm.pat.reconstructionOwner);
+        n.cases.length > 0 && n.cases.every((arm) => !!arm.pat.reconstructionOwner);
     /**
      * `pattern`, retyped as what the arm leaves behind. The expansion says what that is in
      * the expression that rebuilds the owner, so this reads it off that expression's IR.
@@ -1163,9 +1142,6 @@ export function lowerTypedUnit(
                         .filter((id) => id !== backing.id)
                         .map((id) => ref(e.bindings.find((v) => v.id === id)!)),
                     cleanup,
-                    ...(n.reconstructionPattern
-                        ? { reconstruction: pattern(n.reconstructionPattern) }
-                        : {}),
                 });
             }
             case 'index':
@@ -1243,12 +1219,11 @@ export function lowerTypedUnit(
 export function lowerTypedProgram(
     elaborations: readonly Elaboration[],
     imports = defaultIRImports(),
-    options: TypedLoweringOptions = {},
 ): TypedProgram {
     const program: TypedProgram = {
         schemaVersion: 1,
         imports: structuredClone(imports),
-        units: elaborations.map((e) => lowerTypedUnit(e, imports, options)),
+        units: elaborations.map((e) => lowerTypedUnit(e, imports)),
     };
     verifyTypedProgram(program);
     return freezeTree(program);

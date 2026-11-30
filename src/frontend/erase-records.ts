@@ -253,14 +253,7 @@ export function eraseRecordForms(program: TypedProgram): TypedProgram {
                         body: block(i.body),
                         handler: block(i.handler),
                     });
-                else if (i.op === 'aslens')
-                    instructions.push({
-                        ...i,
-                        cleanup: block(i.cleanup),
-                        ...(i.reconstruction
-                            ? { reconstruction: pattern(i.reconstruction, i.origin).pattern }
-                            : {}),
-                    });
+                else if (i.op === 'aslens') instructions.push({ ...i, cleanup: block(i.cleanup) });
                 else if (i.op === 'case-focus')
                     // A focus pattern binds nothing, so erasing it creates no places.
                     instructions.push({

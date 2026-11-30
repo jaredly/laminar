@@ -132,12 +132,14 @@ emits disposal of the cleanup result.
 Version 1 artifacts that contain the removed `manual` operation require
 recompilation.
 
-## Borrowed-pattern reconstruction
+## Borrowed matches
 
-Concrete reconstruction uses the same owned `aslens` operation and retains the
-typed reconstruction contract on the instruction. The concrete verifier checks
-the operation against the detached typed program, whose verifier validates the
-selected pattern, field mapping, and owner restoration.
+A concrete `case-focus` arm states its physical form. `in-place` means every field
+keeps its type, so the view may be the owner's own storage: fields are read and
+written through the matched box, and the owner is written only where a changed part
+has no address. `rebuild` copies the fields out, and ending the focus builds the new
+value and writes the owner once. The verifier checks that the arm matches the typed
+instruction and rejects `in-place` when a type changes.
 
 The following sections record backend milestones. References to manual
 restoration in those sections describe the backend before the removal.

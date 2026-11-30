@@ -1688,7 +1688,8 @@ ${joinCode(
             if (p.kind !== 'constructor') return unsupported('Unknown focus pattern');
             const n = tagOf(from, p.name),
                 v = variant(from, n);
-            if (!Array.isArray(data) && data.scattered) return openScattered(p, data, from, n);
+            if (!Array.isArray(data) && data.scattered)
+                return openScattered(p, data, from, n, body);
             const whole: Leaf =
                 matched ??
                 (!Array.isArray(data) && data.layout === from
@@ -1804,6 +1805,7 @@ ${joinCode(
             data: Leaf,
             from: string,
             n: number,
+            body: Statement[],
         ): Opened => {
             const { lens, layout: lensLayout } = data.scattered!;
             const pointers = sumParts(lensLayout)!
@@ -1820,20 +1822,25 @@ ${joinCode(
                 : pointers[0]!.name.includes('_')
                   ? pointers.map(leaf)
                   : leaf(pointers[0]!);
-            const parts =
+            const parts: Data[] =
                 p.items.length === 1 ? [contents] : p.items.length ? storage.parts(contents) : [];
-            if (p.items.some((q) => q.kind !== 'drop' && q.kind !== 'literal'))
-                return unsupported('Nested pattern over a constructor lens');
-            const live = p.items.map((q, k): Data => (q.kind === 'drop' ? parts[k]! : nothing()));
+            const held = variant(from, n).layout;
+            const layoutOf = (k: number) => (p.items.length === 1 ? held : fieldLayout(held, k));
+            // Each field is storage the lens points at, whatever the pattern does inside it.
+            const items = p.items.map((q, k) => open(q, parts[k]!, layoutOf(k), body, true));
             return {
-                view: live.length === 1 ? live[0]! : live.length ? live : nothing(),
-                close: (after, _, body) => {
-                    const afters = live.length === 1 ? [after] : storage.parts(after);
-                    p.items.forEach((q, k) => {
-                        if (q.kind !== 'drop') return;
-                        const before = live[k]!;
-                        if (!Array.isArray(before))
-                            writeBack(before, afters[k]!, before.layout, body);
+                view:
+                    items.length === 1
+                        ? items[0]!.view
+                        : items.length
+                          ? items.map((o) => o.view)
+                          : nothing(),
+                close: (view, _, output) => {
+                    const views = items.length > 1 ? storage.parts(view) : [view];
+                    items.forEach((o, k) => {
+                        const closed = o.close(views[k]!, layoutOf(k), output);
+                        // A part with no address of its own is made of parts that have one.
+                        if (closed !== parts[k]) settle(parts[k]!, closed, output);
                     });
                     return data;
                 },
@@ -1843,11 +1850,7 @@ ${joinCode(
         const parameters: { expression: Expr; layout: string; view: View }[] = [];
         const physicalLenses: { expression: Expr; layout: string; data: Data }[] = [];
         const setup: Statement[] = [];
-        /** Boxes kept by borrowed matches, by reconstruction id, until a construct reuses them. */
-        const retainedBoxes = new Map<string, string>();
-        /** Reconstructions whose temporary lens is the retained box's payload. */
-        const inPlaceIds = new Set<string>();
-        /** Storage cells that are a retained box's payload. */
+        /** Storage cells that are a focus view over its owner's own storage. */
         const inPlaceCells = new Set<import('./storage.ts').Cell>();
         /** The live leaf an in-place field had before a move emptied it, by cell and path. */
         const homes = new Map<import('./storage.ts').Cell, Map<string, Data>>();
@@ -1861,20 +1864,6 @@ ${joinCode(
         };
         const home = (view: View): Data | undefined =>
             Array.isArray(view) ? undefined : homes.get(view.cell)?.get(JSON.stringify(view.path));
-        /** The scattered lens each emptied view held before a match moved it out, by cell and path. */
-        const scatteredHomes = new Map<import('./storage.ts').Cell, Map<string, Leaf>>();
-        const rememberScattered = (view: View) => {
-            if (Array.isArray(view)) return;
-            const leaf = storage.get(view);
-            if (Array.isArray(leaf) || !leaf.scattered) return;
-            const at = scatteredHomes.get(view.cell) ?? new Map<string, Leaf>();
-            at.set(JSON.stringify(view.path), leaf);
-            scatteredHomes.set(view.cell, at);
-        };
-        /** What a retained arm's owner held before the match moved it out, by reconstruction id. */
-        const retainedOwners = new Map<string, Data>();
-        /** The storage each moved value came from. */
-        const movedFrom = new Map<string, Data>();
         /** An lvalue for the storage behind an address. */
         const through = (address: Expr): Expr => {
             const text = String(address);
@@ -1895,85 +1884,20 @@ ${joinCode(
                 writeBack(from[n]!, to[n]!, (f as { layout: string }).layout, body),
             );
         };
-        const bind = (p: IRPattern, data: Data, body: Statement[] = setup, retains?: string) => {
+        const bind = (p: IRPattern, data: Data, body: Statement[] = setup) => {
             if (p.kind === 'bind') {
                 places.set(p.slot.place, storage.own(data));
             } else if (p.kind === 'tuple') {
                 p.items.forEach((item, i) => bind(item, storage.parts(data)[i]!, body));
             } else if (p.kind === 'constructor') {
-                // The matched value is still a scattered lens: its fields are the pointers it
-                // carries, so they are read and written in place and nothing is rebuilt.
-                if (!Array.isArray(data) && data.scattered) {
-                    const { lens, layout: lensLayout } = data.scattered;
-                    const n = tagOf(data.layout, p.name);
-                    const pointers = sumParts(lensLayout)!
-                        .pointers.filter((q) => q.variant === n)
-                        .sort((a, b) => a.index - b.index);
-                    const leaf = (q: (typeof pointers)[number]): Data => ({
-                        expression: star(dot(lens, q.name)),
-                        layout: q.layout,
-                        address: dot(lens, q.name),
-                        heap: true,
-                    });
-                    const contents: Data = !pointers.length
-                        ? {
-                              expression: zero(variant(data.layout, n).layout),
-                              layout: variant(data.layout, n).layout,
-                          }
-                        : pointers[0]!.name.includes('_')
-                          ? pointers.map(leaf)
-                          : leaf(pointers[0]!);
-                    if (p.items.length === 1) bind(p.items[0]!, contents, body);
-                    else
-                        p.items.forEach((item, k) => bind(item, storage.parts(contents)[k]!, body));
-                    return;
-                }
                 // A wrapper moved while split is already apart: its payload, then any box.
                 if (Array.isArray(data) && p.items.length === 1) {
-                    const box = boxPart(data);
-                    if (retains !== undefined && box) {
-                        const kept = fresh();
-                        body.push(
-                            locals.declaration(kept, type(box.layout), code(box.expression), {
-                                pure: true,
-                            }),
-                        );
-                        retainedBoxes.set(retains, kept);
-                    }
                     bind(p.items[0]!, data[0]!, body);
                     return;
                 }
-                // Borrowed matches moved their owner out first; reconstruction is explicit IR.
                 if (Array.isArray(data)) return unsupported('Constructor pattern over a tuple');
                 const n = tagOf(data.layout, p.name),
                     v = variant(data.layout, n);
-                // Keep the owner's box so the reconstruction can write into it. A value
-                // constructed in place has no box, so its reconstruction allocates.
-                if (retains !== undefined && v.boxed && !data.constructed) {
-                    const box = fresh();
-                    body.push(
-                        locals.declaration(
-                            box,
-                            goText`*${type(v.layout)}`,
-                            dot(code(data.expression), `v${n}`),
-                            { pure: true },
-                        ),
-                    );
-                    retainedBoxes.set(retains, box);
-                    // The fields stay in the box and are read and written through it.
-                    if (inPlaceIds.has(retains) && retainedOwners.has(retains)) {
-                        const live: Data = {
-                            expression: go`(*${box})`,
-                            layout: v.layout,
-                            address: box,
-                            heap: true,
-                        };
-                        if (p.items.length === 1) bind(p.items[0]!, live, body);
-                        else
-                            p.items.forEach((item, k) => bind(item, storage.parts(live)[k]!, body));
-                        return;
-                    }
-                }
                 const contents: Data = data.constructed
                     ? data.constructed.name === p.name
                         ? data.constructed.payload
@@ -2523,10 +2447,7 @@ ${joinCode(
                     outputTypes.set(i.out.id, i.out.type);
                 }
                 if (i.op === 'scope') index(i.body);
-                if (i.op === 'aslens') {
-                    if (i.inPlace) inPlaceIds.add(i.inPlace);
-                    index(i.cleanup);
-                }
+                if (i.op === 'aslens') index(i.cleanup);
                 if (i.op === 'case' || i.op === 'case-focus') i.cases.forEach((a) => index(a.body));
                 if (i.op === 'try') {
                     outputLayouts.set(i.caught.id, i.caught.layout);
@@ -2980,16 +2901,14 @@ ${joinCode(
                                             ', ',
                                         )}}`;
                             if (v.boxed) {
-                                const kept = i.reuses ? retainedBoxes.get(i.reuses) : undefined;
-                                const box = kept ?? fresh();
-                                if (!kept)
-                                    construction.push(
-                                        locals.declaration(
-                                            box,
-                                            goText`*${type(v.layout)}`,
-                                            go`new(${type(v.layout)})`,
-                                        ),
-                                    );
+                                const box = fresh();
+                                construction.push(
+                                    locals.declaration(
+                                        box,
+                                        goText`*${type(v.layout)}`,
+                                        go`new(${type(v.layout)})`,
+                                    ),
+                                );
                                 construction.push(go`*${box} = ${contents}`);
                                 contents = box;
                             }
@@ -3018,9 +2937,7 @@ ${joinCode(
                     }
                     case 'move': {
                         const contents = storage.get(ref(i.slot));
-                        movedFrom.set(i.out.id, contents);
                         rememberHome(ref(i.slot));
-                        rememberScattered(ref(i.slot));
                         // A scattered lens is read through its pointers when matched, so there is
                         // no union to copy out now.
                         const moved =
@@ -3146,42 +3063,6 @@ ${joinCode(
                         const lens = lenses.get(i.lens)!;
                         const contents = storage.get(lens.view);
                         const old = snapshot(contents, id, body, name);
-                        // Putting a constructed value back into a scattered lens: its constructor is
-                        // the one that was matched, so write each field through its pointer now
-                        // (after the old value's reserved read) and leave the lens as it was.
-                        const scattered = Array.isArray(lens.view)
-                            ? undefined
-                            : scatteredHomes
-                                  .get(lens.view.cell)
-                                  ?.get(JSON.stringify(lens.view.path));
-                        const built = datum(i.value);
-                        if (scattered && !Array.isArray(built) && built.constructed) {
-                            const parts = sumParts(scattered.scattered!.layout)!;
-                            const pointers = parts.pointers
-                                .filter(
-                                    (p) =>
-                                        p.variant === tagOf(parts.union, built.constructed!.name),
-                                )
-                                .sort((a, b) => a.index - b.index);
-                            const payloadData = built.constructed.payload;
-                            const fields: Data[] = !pointers.length
-                                ? []
-                                : pointers[0]!.name.includes('_')
-                                  ? storage.parts(payloadData)
-                                  : [payloadData];
-                            if (fields.length === pointers.length) {
-                                pointers.forEach((p, k) =>
-                                    body.push(
-                                        go`${star(dot(scattered.scattered!.lens, p.name))} = ${read(fields[k]!, p.layout)}`,
-                                    ),
-                                );
-                                storage.put(lens.view, scattered);
-                                lens.finish(body);
-                                dataValues.set(i.out.id, old);
-                                values.set(i.out.id, () => read(old, id));
-                                continue;
-                            }
-                        }
                         const live =
                             Array.isArray(lens.view) || !inPlaceCells.has(lens.view.cell)
                                 ? undefined
@@ -3689,32 +3570,6 @@ ${joinCode(
                         continue;
                     }
                     case 'aslens': {
-                        const box = i.inPlace ? retainedBoxes.get(i.inPlace) : undefined;
-                        const owner = i.inPlace ? retainedOwners.get(i.inPlace) : undefined;
-                        const slot = i.reconstruction?.reconstructionOwner;
-                        if (box && owner && slot && inPlaceIds.has(i.inPlace!)) {
-                            // The temporary is the box payload: fields are live reads through
-                            // it, written back only when changed. The owner's header is
-                            // unchanged, so restoring it needs no reconstruction.
-                            const payload = outputLayouts.get(i.initial)!;
-                            const view = storage.own({
-                                expression: go`(*${box})`,
-                                layout: payload,
-                                address: box,
-                                heap: true,
-                            });
-                            const live = storage.get(view);
-                            if (!Array.isArray(view)) inPlaceCells.add(view.cell);
-                            places.set(i.backing, view);
-                            lenses.set(i.out.id, {
-                                view,
-                                finish: (output) => {
-                                    writeBack(live, storage.get(view), payload, output);
-                                    storage.put(ref(slot), owner);
-                                },
-                            });
-                            continue;
-                        }
                         const view = storage.own(datum(i.initial));
                         places.set(i.backing, view);
                         lenses.set(i.out.id, {
@@ -3744,9 +3599,7 @@ ${joinCode(
                         /** Bind what the arm's pattern names, as the arm starts. */
                         const select = (arm: (typeof i.cases)[number], nested: Statement[]) => {
                             if ('place' in arm) return enterFocus(i.value, arm, subject(), nested);
-                            if (arm.retains && movedFrom.has(i.value))
-                                retainedOwners.set(arm.retains, movedFrom.get(i.value)!);
-                            bind(arm.pattern, datum(i.value), nested, arm.retains);
+                            bind(arm.pattern, datum(i.value), nested);
                         };
                         if (i.lensJoin) {
                             const before = storage.snapshot();

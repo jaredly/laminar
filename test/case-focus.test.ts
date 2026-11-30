@@ -3,11 +3,8 @@ import { describe, expect, it } from 'bun:test';
 import { typedProgram } from './backend/typed-program.ts';
 import { borrowedPatternSamples } from './backend/borrowed-pattern-samples.ts';
 import { borrowedNominalSamples } from './backend/nominal-pattern-samples.ts';
-import { samples } from './backend/execution-samples.ts';
-import { throwsSamples } from './backend/throws-samples.ts';
 import { executeTypedProgram } from '../src/eval-typed.ts';
 import { verifyTypedProgram } from '../src/typed-ir/verify-ir.ts';
-import { referenceRun } from './backend/reference-run.ts';
 import { nestedBlocks, type IRBlock, type Instruction } from '../src/typed-ir/typed-ir.ts';
 import { compileConcreteProgram } from '../src/concrete-ir/lower-concrete.ts';
 import { concreteBlocks } from '../src/concrete-ir/concrete-ir.ts';
@@ -17,7 +14,7 @@ import { wasm32Emscripten } from '../src/backend/target.ts';
 import { emitC } from '../src/backends/c/emit.ts';
 import { emitGo } from '../src/backends/go/emit.ts';
 
-const focused = (source: string) => typedProgram(source, { focus: true });
+const focused = (source: string) => typedProgram(source);
 
 /** Every instruction of a program, outermost first. */
 const instructions = (program: ReturnType<typeof focused>): Instruction[] => {
@@ -56,21 +53,6 @@ describe('reference semantics', () => {
     for (const [name, source, expected] of borrowedNominalSamples)
         it(name as string, () => {
             expect(executeTypedProgram(focused(source as string))).toEqual(expected as never);
-        });
-
-    const borrowed = samples.filter((s) =>
-        /match ~|let [[(A-Z].*= ~|fn \w+\([^)]*~[[(]/.test(s.source),
-    );
-    for (const sample of borrowed)
-        it(`agrees with the expansion: ${sample.name}`, () => {
-            expect(referenceRun(focused(sample.source), sample.stdin)).toEqual(
-                referenceRun(typedProgram(sample.source), sample.stdin),
-            );
-        });
-
-    for (const { name, source } of throwsSamples)
-        it(`agrees with the expansion: ${name}`, () => {
-            expect(referenceRun(focused(source))).toEqual(referenceRun(typedProgram(source)));
         });
 
     it('writes the owner back when an arm throws', () => {

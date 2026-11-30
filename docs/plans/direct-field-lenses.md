@@ -1,8 +1,8 @@
 # A focus operation for borrowed constructor patterns
 
-Status: in progress. Written 2026-11-21, revised 2026-11-29 against the current code.
-Follows step 3 of [mutable boxes](mutable-boxes.md). The typed-IR instruction is
-specified in [focus-spec.md](focus-spec.md).
+Status: implemented (2026-11-29). Written 2026-11-21, revised against the current code
+before implementation. Follows step 3 of [mutable boxes](mutable-boxes.md). The
+typed-IR instruction is specified in [focus-spec.md](focus-spec.md).
 
 The motivation is **intelligible generated code**, not speed. A reader of the Go or C
 for `bump` should see "add one to the head, recurse on the tail", not a payload copy,
@@ -26,7 +26,7 @@ restoration really is arbitrary.
 
 The source language, the normalizer and the checker do not change.
 
-## Where things stand
+## Where things stood before this work
 
 Already implemented, in C and Go:
 
@@ -123,24 +123,32 @@ there is nothing to write back.
 
 ## Phases
 
-Each phase is one commit and leaves the targeted tests passing. Until phase 4,
-`case-focus` is produced only when asked for (a `lowerTypedProgram` option), so the old
-and new forms can run side by side over the same programs.
+Done, one commit each. Phases 1 to 3 produced `case-focus` only when asked, so the old
+and new forms ran side by side over the same programs.
 
-1. **Typed IR.** The instruction, its verifier rules, reference semantics in
-   `eval-typed.ts`, the recognizer in `lower-typed.ts`, and the passes that only
-   traverse typed IR. Test: the evaluator agrees on both forms.
-2. **Concrete IR, `rebuild` only.** Representation inference and its verifier, concrete
-   lowering, printer and verifier, and `rebuild` lowering in C and Go. This reproduces
-   today's behavior and gives a baseline.
+1. **Typed IR.** The instruction, its verifier rules, reference semantics, the
+   recognizer in `lower-typed.ts`, and the passes that only traverse typed IR.
+2. **Concrete IR, `rebuild` only.** Representations, concrete lowering and
+   verification, and C and Go lowering that behaved as the expansion did.
 3. **`in-place`** in C and Go.
-4. **Default.** Produce `case-focus` for every borrowed pattern.
-5. **Delete** the typed `reconstruction*` fields and their verifier check, the
-   `retains`/`reuses`/`inPlace` contract with `markBoxReuse`, and the backend repairs.
-   The `reconstruction*` fields in `ast.ts`, `infer.ts` and the elaboration stay: the
-   checker still checks the expansion, and the recognizer reads it. Producing the
-   focus from the normalizer instead would mean teaching the checker about it, which
-   this plan does not do.
+4. **Default** for every borrowed pattern.
+5. **Delete** the typed `reconstruction*` fields and their verifier check, box reuse
+   (`retains`/`reuses`/`inPlace`, `markBoxReuse`) and the backend repairs
+   (`scatteredHomes`, `constructedBy`, retained owners). The `reconstruction*` fields
+   in `ast.ts`, `infer.ts` and the elaboration stay: the checker still checks the
+   expansion, and the recognizer reads it.
+
+## What the implementation turned out to need
+
+- The verifier change is one capability kind (`focus`) plus entering an arm. Release,
+  unwinding, lens-valued joins and the escape check needed no new rules.
+- No pattern shape needed separate staging: tuple, nested, literal, record and
+  whole-value patterns and all three entry points came with the recognizer.
+- A backend arm is opened along its pattern and closed when its loan is released.
+  Closing answers the original value when every changed part was written through an
+  address, so "the owner was not written" falls out and needs no separate analysis.
+- In the `rebuild` form, a forwarding join could leave a retired view holding values
+  local to an arm's callback. Closing a focus now clears its view.
 
 ## Risks
 
@@ -167,3 +175,14 @@ and new forms can run side by side over the same programs.
 - The verifiers reject a focus whose owner is used while it is live, whose view is not
   restored, or that claims `in-place` when the layouts differ.
 - Readability: review the output for `examples/bump.lm` and a tree update as text.
+
+## Not done
+
+- Producing the focus from the normalizer, which would remove the expansion the checker
+  still checks.
+- Reusing the box in the `rebuild` form when only some field types change: it allocates
+  the new box and frees the old one.
+- A nested pattern over a constructor lens is rejected by the C and Go backends
+  (`Nested pattern over a constructor lens`).
+- The Zig backend does not compile borrowed matches, as before.
+

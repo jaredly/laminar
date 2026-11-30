@@ -77,7 +77,6 @@ type Cap =
           backing: SlotRef;
           holds: SlotRef[];
           cleanup: IRBlock;
-          reconstructionOwner?: SlotRef;
       }
     /**
      * An owned lens taken out of its holder. It borrows nothing, and ending it means leaving
@@ -480,66 +479,11 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
         const source = (id: string) => {
             if (!origins.has(id)) fail('Missing source origin', id);
         };
-        // A reconstruction contract must correspond to an actual selected input
-        // pattern, and its deferred swap must rebuild that exact tag/field tree.
-        const reconstructionPatterns = new Map<string, IRPattern>();
-        const reconstructions: {
-            temporary: Extract<Instruction, { op: 'aslens' }>;
-            inputs: Map<string, Instruction>;
-        }[] = [];
-        const outputs = (instructions: Instruction[]) =>
-            new Map(instructions.flatMap((i) => ('out' in i ? [[i.out.id, i] as const] : [])));
-        const indexPattern = (p: IRPattern): void => {
-            if (p.reconstructionOwner || p.reconstructionId) {
-                if (
-                    !p.reconstructionOwner ||
-                    !p.reconstructionId ||
-                    reconstructionPatterns.has(p.reconstructionId)
-                )
-                    fail('Invalid reconstruction pattern identity');
-                source(p.reconstructionId!);
-                reconstructionPatterns.set(p.reconstructionId!, p);
-            }
-            if (p.kind === 'tuple' || p.kind === 'constructor' || p.kind === 'variant')
-                p.items.forEach(indexPattern);
-            if (p.kind === 'record') subpatterns(p).forEach(indexPattern);
-            if (p.kind === 'others') indexPattern(p.inner);
-        };
         const backingPlaces = new Set<string>();
         const backingTransfers = new Set<Instruction>();
-        const indexBlock = (b: IRBlock, selected: readonly string[] = []): void => {
-            const inputs = outputs(b.instructions);
+        const indexBlock = (b: IRBlock): void => {
             for (const i of b.instructions) {
-                if (i.op === 'bind') indexPattern(i.pattern);
-                else if (i.op === 'scope' || i.op === 'inject') indexBlock(i.body, selected);
-                else if (i.op === 'try') {
-                    indexBlock(i.body, selected);
-                    indexBlock(i.handler, selected);
-                } else if (i.op === 'case-focus')
-                    for (const c of i.cases) {
-                        indexPattern(c.pattern);
-                        indexPattern(c.written);
-                        indexBlock(c.body, selected);
-                    }
-                else if (i.op === 'case')
-                    for (const c of i.cases) {
-                        if (c.pattern.reconstructionOwner) {
-                            const owner = inputs.get(i.value);
-                            if (
-                                owner?.op !== 'move' ||
-                                slotKey(owner.slot) !== slotKey(c.pattern.reconstructionOwner)
-                            )
-                                fail('Reconstruction pattern selects a different owner');
-                        }
-                        indexPattern(c.pattern);
-                        indexBlock(
-                            c.body,
-                            c.pattern.reconstructionId
-                                ? [...selected, c.pattern.reconstructionId]
-                                : selected,
-                        );
-                    }
-                else if (i.op === 'aslens') {
+                if (i.op === 'aslens') {
                     if (backingPlaces.has(i.backing)) fail('Duplicate temporary backing');
                     backingPlaces.add(i.backing);
                     const transfer = i.cleanup?.instructions[0];
@@ -551,195 +495,16 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
                     )
                         fail('Cleanup must move the entire temporary backing first');
                     backingTransfers.add(transfer!);
-                    if (i.reconstruction) {
-                        if (!selected.includes(i.reconstruction.reconstructionId!))
-                            fail('Reconstruction is outside its selected pattern');
-                        reconstructions.push({ temporary: i, inputs });
-                    }
-                    indexBlock(i.cleanup, selected);
                 }
+                nestedBlocks(i).forEach(indexBlock);
             }
         };
         const lexicalPlace = (place: string) => {
             if (backingPlaces.has(place)) fail('Temporary backing cannot be accessed directly');
         };
         for (const loan of u.loans) lexicalPlace(loan.place);
-        const slotKey = (r: SlotRef) => JSON.stringify([r.place, r.path, r.permit ?? null]);
-        const patternKey = (p: IRPattern): string =>
-            JSON.stringify([
-                p.kind,
-                typeKey(p.type),
-                p.reconstructionId,
-                p.reconstructionOwner && slotKey(p.reconstructionOwner),
-                p.kind === 'bind'
-                    ? slotKey(p.slot)
-                    : p.kind === 'literal'
-                      ? p.value
-                      : p.kind === 'variant'
-                        ? [p.name, p.items.map(patternKey)]
-                        : p.kind === 'constructor'
-                          ? [
-                                p.name,
-                                p.items.map(patternKey),
-                                p.instance.definition,
-                                typeKey(p.instance.type),
-                                p.instance.arguments
-                                    .map((a) => [a.parameter, typeKey(a.type)])
-                                    .sort(),
-                            ]
-                          : p.kind === 'tuple'
-                            ? p.items.map(patternKey)
-                            : p.kind === 'record'
-                              ? [
-                                    p.fields.map((f) => [f.name, patternKey(f.pattern)]),
-                                    p.rest ? patternKey(p.rest) : null,
-                                ]
-                              : p.kind === 'others'
-                                ? [p.excluded, patternKey(p.inner)]
-                                : null,
-            ]);
         indexBlock(u.entry);
         u.functions.forEach((f) => indexBlock(f.body));
-        const seenReconstruction = new Set<string>();
-        for (const { temporary: m, inputs } of reconstructions) {
-            const p = m.reconstruction!;
-            const original = p.reconstructionId && reconstructionPatterns.get(p.reconstructionId);
-            if (
-                !original ||
-                patternKey(original) !== patternKey(p) ||
-                seenReconstruction.has(p.reconstructionId!)
-            )
-                fail('Reconstruction does not match its selected pattern');
-            seenReconstruction.add(p.reconstructionId!);
-            const [transfer, bind, ...body] = m.cleanup.instructions;
-            if (transfer.op !== 'move' || bind?.op !== 'bind' || bind.value !== transfer.out.id)
-                return fail('Missing reconstruction final field bindings');
-            const fields = new Map<IRPattern, SlotRef>();
-            const matchFields = (p: IRPattern, final: IRPattern, initial: string): void => {
-                const input = inputs.get(initial);
-                if (p.kind === 'bind') {
-                    if (
-                        input?.op !== 'move' ||
-                        slotKey(input.slot) !== slotKey(p.slot) ||
-                        final.kind !== 'bind'
-                    )
-                        return fail('Reconstruction field mapping changed');
-                    fields.set(p, final.slot);
-                    return;
-                }
-                if ((p.kind === 'constructor' || p.kind === 'variant') && p.items.length === 1) {
-                    matchFields(p.items[0]!, final, initial);
-                    return;
-                }
-                // A record's parts stay in the order the pattern names them.
-                const items =
-                    p.kind === 'literal'
-                        ? []
-                        : p.kind === 'tuple' || p.kind === 'constructor' || p.kind === 'variant'
-                          ? p.items
-                          : p.kind === 'record' && !p.rest
-                            ? p.fields.map((f) => f.pattern)
-                            : fail('Reconstruction discards an unmatched field');
-                if (
-                    !items.length &&
-                    final.kind === 'tuple' &&
-                    !final.items.length &&
-                    input?.op === 'constant' &&
-                    input.value === null
-                )
-                    return;
-                if (
-                    input?.op !== 'tuple' ||
-                    final.kind !== 'tuple' ||
-                    input.items.length !== items.length ||
-                    final.items.length !== items.length
-                )
-                    return fail('Reconstruction field shape changed');
-                items.forEach((child, n) => matchFields(child, final.items[n]!, input.items[n]!));
-            };
-            matchFields(p, bind.pattern, m.initial);
-            const instructions = outputs(body);
-            const used = new Set<string>();
-            const rebuild = (p: IRPattern, value: string): void => {
-                if (used.has(value)) fail('Reconstruction duplicates a field');
-                used.add(value);
-                const i = instructions.get(value);
-                if (!i) fail('Missing reconstruction value');
-                if (p.kind === 'bind') {
-                    if (i!.op !== 'move' || slotKey(i!.slot) !== slotKey(fields.get(p)!))
-                        fail('Reconstruction field changed');
-                } else if (p.kind === 'tuple' && !p.items.length) {
-                    if (i!.op !== 'constant' || i!.value !== null)
-                        fail('Reconstruction constructor or shape changed');
-                } else if (p.kind === 'record') {
-                    // The rebuilt record is stored in name order.
-                    if (i!.op !== 'tuple' || i!.items.length !== p.fields.length)
-                        fail('Reconstruction constructor or shape changed');
-                    [...p.fields]
-                        .sort((a, b) => (a.name < b.name ? -1 : 1))
-                        .forEach((field, n) =>
-                            rebuild(
-                                field.pattern,
-                                (i as Extract<Instruction, { op: 'tuple' }>).items[n]!,
-                            ),
-                        );
-                } else if (p.kind === 'constructor' || p.kind === 'variant' || p.kind === 'tuple') {
-                    if (
-                        (p.kind === 'tuple'
-                            ? i!.op !== 'tuple'
-                            : i!.op !== (p.kind === 'variant' ? 'variant' : 'construct') ||
-                              i!.name !== p.name) ||
-                        !('items' in i!) ||
-                        i!.items.length !== p.items.length
-                    )
-                        fail('Reconstruction constructor or shape changed');
-                    p.items.forEach((child, n) =>
-                        rebuild(
-                            child,
-                            (i as Extract<Instruction, { op: 'tuple' | 'construct' | 'variant' }>)
-                                .items[n],
-                        ),
-                    );
-                } else if (p.kind === 'literal') {
-                    if (typeof p.value === 'string') {
-                        if (i!.op !== 'string' || i!.head !== p.value || i!.parts.length)
-                            fail('Reconstruction literal changed');
-                    } else if (
-                        i!.op !== 'constant' ||
-                        JSON.stringify(i!.value) !== JSON.stringify(p.value)
-                    )
-                        fail('Reconstruction literal changed');
-                } else fail('Reconstruction discards an unmatched field');
-            };
-            const swap = instructions.get(m.cleanup.result);
-            if (!swap || swap.op !== 'swap') fail('Reconstruction does not restore its owner');
-            const target = instructions.get((swap as Extract<Instruction, { op: 'swap' }>).lens);
-            if (
-                !target ||
-                target.op !== 'acquire' ||
-                slotKey(target.slot) !== slotKey(p.reconstructionOwner!)
-            )
-                fail('Reconstruction restores a different owner');
-            used.add(swap!.out.id);
-            used.add(target!.out.id);
-            rebuild(p, (swap as Extract<Instruction, { op: 'swap' }>).value);
-            const drops = m.cleanup.cleanup;
-            const expected = [...fields.values()].map(slotKey).sort();
-            if (
-                used.size !== body.length ||
-                drops.some((drop) => drop.kind !== 'drop-place') ||
-                JSON.stringify(
-                    drops
-                        .map((drop) =>
-                            slotKey((drop as Extract<Cleanup, { kind: 'drop-place' }>).slot),
-                        )
-                        .sort(),
-                ) !== JSON.stringify(expected)
-            )
-                fail('Unexpected reconstruction cleanup effects');
-        }
-        if (seenReconstruction.size !== reconstructionPatterns.size)
-            fail('Missing selected-pattern reconstruction');
         const fresh = (): State => ({
             slots: new Map(),
             values: new Map(),
@@ -1909,7 +1674,6 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
                             backing,
                             holds: i.holds,
                             cleanup: i.cleanup,
-                            reconstructionOwner: i.reconstruction?.reconstructionOwner,
                         };
                         break;
                     }
@@ -2229,10 +1993,7 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
                     if (c.kind === 'choice') return c.arms.some((a) => escapes(a.state, a.cap));
                     if (c.kind === 'scope') return escapes(state, c.inner);
                     if (c.kind === 'focus') return escapes(state, c.owner);
-                    if (c.kind === 'aslens')
-                        return c.reconstructionOwner
-                            ? escapes(state, { kind: 'place', slot: c.reconstructionOwner })
-                            : false;
+                    if (c.kind === 'aslens') return false;
                     if (c.kind === 'tuple' || c.kind === 'constructor')
                         return c.items.some((v) => escapes(state, v));
                     if (c.kind === 'call') return c.effects.some((e) => escapes(state, e.cap));

@@ -138,13 +138,14 @@ discarded captures, computed-focus `dup`, branch changes, and empty/unit lenses.
 Captured callbacks and corrupt concrete artifacts have positive execution and
 negative verification tests.
 
-## Owned temporary focuses and borrowed reconstruction
+## Owned temporary focuses and borrowed matches
 
 The C lowering implements `aslens` with a private logical storage cell. On
 restoration its deferred block moves the final value into the cleanup pattern.
 The adapter disposes the result and the block disposes residual owned locals.
-Borrowed reconstruction uses the same operation with an independently verified
-selected-pattern and owner contract. See [owned temporary lenses](aslens-core-ir.md).
+A borrowed match is a `case-focus` instead (see [concrete IR](concrete-ir.md)):
+each arm opens the owner along its pattern, and releasing the arm's loan closes it.
+An `in-place` arm allocates and frees nothing for fields that keep their type.
 
 The milestone sections below retain descriptions of earlier restoration adapters.
 

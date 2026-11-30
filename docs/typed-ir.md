@@ -129,12 +129,11 @@ body if it fails to match.
 Artifacts that contain the removed `manual` operation require recompilation.
 See [owned temporary lenses](aslens-core-ir.md) for compatibility details.
 
-## Borrowed-pattern reconstruction
+## Borrowed matches
 
-Borrowed matches and constructor aliases use an `aslens` with a reconstruction
-contract that identifies the selected pattern and original owner. The initial
-operand moves exactly the selected fields into private backing. The final
-cleanup binds those fields and restores the same constructor or tuple, including
-literal and wildcard contents. Field aliases require refill and preserve the
-original owner's escape restrictions. Detached verification checks the selected
-pattern, field mapping, restoration target, and cleanup effects.
+Borrowed matches, constructor aliases and constructor-pattern lens parameters use
+`case-focus`: a case over the owner's lens whose arms borrow a view of the matched
+fields. The owner is never emptied. The view is an ordinary borrowed loan, so field
+aliases require refill, a throw restores the owner on its way out, and a returned
+lens keeps the owner's escape restrictions. The [specification](plans/focus-spec.md)
+gives the verifier rules.

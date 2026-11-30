@@ -63,11 +63,7 @@ export function decodeNumber(value: EncodedNumber): number {
 export type SlotRef = { place: string; path: Step[]; permit?: string };
 /** A path in specialized IR, where records are gone and every step is a position. */
 export const positions = (path: Step[]): number[] => path as number[];
-export type IRPattern = {
-    type: SemanticType;
-    reconstructionOwner?: SlotRef;
-    reconstructionId?: string;
-} & (
+export type IRPattern = { type: SemanticType } & (
     | { kind: 'bind'; slot: SlotRef }
     | { kind: 'drop' }
     | { kind: 'literal'; value: EncodedLiteral | boolean | string }
@@ -170,7 +166,6 @@ export type Instruction =
           op: 'aslens';
           initial: ValueId;
           backing: string;
-          reconstruction?: IRPattern;
           holds: SlotRef[];
           cleanup: IRBlock;
       })
