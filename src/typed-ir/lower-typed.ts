@@ -140,7 +140,7 @@ const caseNames = (type: SemanticType): string[] =>
     type.tag === 'union' && type.row.tag === 'record' ? type.row.fields.map((f) => f.name) : [];
 
 export type TypedLoweringOptions = {
-    /** Lower borrowed matches to `case-focus` (docs/plans/focus-spec.md). */
+    /** Lower borrowed matches to `case-focus` (docs/plans/focus-spec.md). On by default. */
     focus?: boolean;
 };
 
@@ -808,8 +808,7 @@ export function lowerTypedUnit(
     type BorrowedCase = (Linear | Lens) & { type: 'case' };
     /** Whether `n` is the expansion of a borrowed match, to be lowered as a focus. */
     const isFocus = (n: BorrowedCase): boolean =>
-        // The variable selects the new form for a whole test run, while both exist.
-        !!(options.focus ?? process.env.LAMINAR_FOCUS) &&
+        (options.focus ?? true) &&
         n.cases.length > 0 &&
         n.cases.every((arm) => !!arm.pat.reconstructionOwner);
     /**

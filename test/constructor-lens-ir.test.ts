@@ -2,7 +2,7 @@ import { describe, expect, it } from 'bun:test';
 import { typedProgram } from './backend/typed-program.ts';
 import { executeTypedProgram } from '../src/eval-typed.ts';
 import { verifyTypedProgram } from '../src/typed-ir/verify-ir.ts';
-import type { IRBlock, Instruction } from '../src/typed-ir/typed-ir.ts';
+import { nestedBlocks, type IRBlock, type Instruction } from '../src/typed-ir/typed-ir.ts';
 import { specializeProgram } from '../src/specialize/specialize.ts';
 import { inferRepresentations } from '../src/representations/infer-representations.ts';
 import { wasm32Emscripten } from '../src/backend/target.ts';
@@ -121,14 +121,14 @@ fn bx(~a) ~{Box.Box(a)}
 const instructions = (b: IRBlock, out: Instruction[] = []): Instruction[] => {
     for (const i of b.instructions) {
         out.push(i);
-        if (i.op === 'scope') instructions(i.body, out);
-        if (i.op === 'case') i.cases.forEach((c) => instructions(c.body, out));
-        if (i.op === 'aslens') instructions(i.cleanup, out);
+        nestedBlocks(i).forEach((inner) => instructions(inner, out));
     }
     return out;
 };
 const everything = (p: ReturnType<typeof typedProgram>): Instruction[] =>
-    p.units.flatMap((u) => [u.entry, ...u.functions.map((f) => f.body)].flatMap((b) => instructions(b)));
+    p.units.flatMap((u) =>
+        [u.entry, ...u.functions.map((f) => f.body)].flatMap((b) => instructions(b)),
+    );
 const clone = () => JSON.parse(JSON.stringify(typedProgram(updateFirst('[1, 2, 3]', 2, 20))));
 const find1 = (p: ReturnType<typeof clone>, op: Instruction['op']) =>
     everything(p).find((i) => i.op === op)!;
@@ -177,7 +177,9 @@ describe('verifying constructor lenses independently', () => {
         const item = everything(p).find((i) => 'out' in i && i.out.id === tuple.items[0])!;
         if (!('out' in item) || item.out.type.tag !== 'flow') throw new Error('Expected a lens');
         item.out.type.replaceable = false;
-        expect(() => verifyTypedProgram(p)).toThrow('non-replaceable lens cannot be a tuple lens item');
+        expect(() => verifyTypedProgram(p)).toThrow(
+            'non-replaceable lens cannot be a tuple lens item',
+        );
     });
 });
 

@@ -52,53 +52,41 @@ type Backing_List_Int_d98167e7da struct {
 
 func replace(needle int64, repl int64, lst Lens_List_Int) Unit {
 	for {
-		v2 := *lst.read
-		switch v2.tag {
+		v4 := *lst.read
+		switch v4.tag {
 		case List_Int_cons:
-			v5 := v2.v1
-			one := ((*v5)).item0
+			v6 := v4.v1
+			one := ((*v6)).item0
 			if (one == needle) {
-				(*v5).item0 = repl
+				(*v6).item0 = repl
 			} else {
-				lst = Lens_List_Int{read: &(*v5).item1}
+				lst = Lens_List_Int{read: &(*v6).item1}
 				continue
 			}
 		case List_Int_nil:
-			v44 := List_Int{tag: List_Int_nil, v0: Unit{}}
-			*lst.read = v44
 		}
 		return Unit{}
 	}
 }
 
 func find(needle int64, lst Lens_List_Int) Fields_Option_Int {
-	v2 := *lst.read
-	v48 := Fields_Option_Int{}
-	switch v2.tag {
+	v4 := *lst.read
+	v34 := Fields_Option_Int{}
+	switch v4.tag {
 	case List_Int_cons:
-		v6 := v2.v1
-		one := ((*v6)).item0
-		v36 := Fields_Option_Int{}
+		v7 := v4.v1
+		one := ((*v7)).item0
+		v31 := Fields_Option_Int{}
 		if (one == needle) {
-			v36 = Fields_Option_Int{tag: Option_Int_Some, v0: &(*v6).item0}
+			v31 = Fields_Option_Int{tag: Option_Int_Some, v0: &(*v7).item0}
 		} else {
-			v36 = find(needle, Lens_List_Int{read: &(*v6).item1})
+			v31 = find(needle, Lens_List_Int{read: &(*v7).item1})
 		}
-		v48 = v36
+		v34 = v31
 	case List_Int_nil:
-		v49 := Option_Int{tag: Option_Int_None, v1: Unit{}}
-		v50 := Fields_Option_Int{tag: v49.tag, v0: &v49.v0}
-		v50.restore = func(_ any, replacement Option_Int) Unit {
-			if replacement.tag != Option_Int_None {
-				panic("constructor lens tag mismatch")
-			}
-			v53 := List_Int{tag: List_Int_nil, v0: Unit{}}
-			*lst.read = v53
-			return Unit{}
-		}
-		v48 = v50
+		v34 = Fields_Option_Int{tag: Option_Int_None}
 	}
-	return v48
+	return v34
 }
 
 func entry() List_Int {
@@ -128,14 +116,14 @@ func entry() List_Int {
 	case Option_Int_None:
 	}
 	if v34.restore != nil {
-		var v65 Option_Int
+		var v49 Option_Int
 		switch v34.tag {
 		case Option_Int_Some:
-			v65 = Option_Int{tag: Option_Int_Some, v0: *v34.v0}
+			v49 = Option_Int{tag: Option_Int_Some, v0: *v34.v0}
 		case Option_Int_None:
-			v65 = Option_Int{tag: Option_Int_None, v1: Unit{}}
+			v49 = Option_Int{tag: Option_Int_None, v1: Unit{}}
 		}
-		v34.restore(v34.context, v65)
+		v34.restore(v34.context, v49)
 	}
 	return *v35.read
 }
