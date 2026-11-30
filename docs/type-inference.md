@@ -245,8 +245,17 @@ Matching unwraps the type, so the structural rules apply, using every case of th
 - A borrowed match may change what a case holds where that changes the type's arguments.
 - A function stored in a case is converted to the kind the declaration states.
 
-A lens-returning match cannot have an arm that only calls `panic`, since that is not a lens, so
-it can only be written over a type whose cases all give one.
+Every arm of a lens-returning match must give a lens, and a call to `panic` is not one. Where a
+case has nothing to focus, return an `Option` that holds the lens, which the caller matches:
+
+```
+fn first(~xs) ~{
+    match ~xs {
+        [h, ...rest] -> Some(h)     // writing to it changes the list
+        [] -> None
+    }
+}
+```
 
 Not built yet: `.x` on a nominal record, and spreading one. Match it with `Point.{x, y}`.
 

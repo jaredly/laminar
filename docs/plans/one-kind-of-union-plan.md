@@ -384,8 +384,9 @@ Run on copies of the examples with every declared union rewritten with `:=`.
   - the tests of a runtime trap on a missing constructor, which now miss by a literal;
   - four definitions in the two older `.lm` corpora, which are recorded as rejected.
 - **What can no longer be written:** a `let`, a lens pattern or a lens-returning `match` that
-  takes only some cases of a `List`. The first two can be a `match` with a `panic` arm. The
-  last has no replacement, since a `panic` arm is not a lens.
+  takes only some cases of a `List`. The first two can be a `match` with a `panic` arm. A
+  lens-returning match cannot, since a `panic` arm is not a lens: it can return an `Option`
+  that holds the lens instead, which the caller matches.
 - **A bare constructor with no context is now a structural tag,** so a linear value built that
   way is not linear. Several linear tests silently checked until their constructors were
   qualified.
