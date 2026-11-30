@@ -265,18 +265,35 @@ export class Checker {
     }
 
     /**
-     * Check a test body as a top-level expression of type `()`. It is checked on a copy, so
-     * that a program is the same with and without its tests.
+     * A test body returns `()`, but its errors belong to the runner boundary. The entry
+     * returns TestPassed on success, or TestFailed(error) on failure.
+     * Check on a copy so definitions do not depend on whether tests are enabled.
      */
     checkTest(test: TestItem): { checked: CheckedExpression; imports: IRScheme[] } {
         const checker = this.fork(`${this.unitId}/test/${test.loc}`),
             unit: Linear = { type: 'tuple', items: [], loc: test.loc };
-        const checked = checker.check({
+        const body: Linear = {
             type: 'let',
             pat: { type: 'tuple', items: [], loc: test.loc },
             value: test.body,
-            body: unit,
+            body: { type: 'constructor', name: 'TestPassed', args: [], loc: test.loc },
             loc: test.loc,
+        };
+        const checked = checker.check({
+            type: 'try',
+            body,
+            loc: test.loc,
+            cases: [
+                {
+                    pat: { type: 'id', text: '$testError', loc: test.loc },
+                    body: {
+                        type: 'constructor',
+                        name: 'TestFailed',
+                        args: [{ type: 'id', text: '$testError', loc: test.loc }],
+                        loc: test.loc,
+                    },
+                },
+            ],
         });
         return { checked, imports: checker.imports };
     }
@@ -394,6 +411,36 @@ export class Checker {
         this.environment.set(stored.ast.name, structuredClone(stored.scheme));
         this.definitionIds.set(stored.ast.name, stored.definitionId);
     }
+    /** Recovery only: no elaboration or executable implementation is manufactured. */
+    recoverSignature(item: Linear & { type: 'fn' }, declaration: Decl): void {
+        if (!item.name || item.name !== declaration.name.text || this.environment.has(item.name))
+            throw new TypeDiagnostic(
+                'declaration-name',
+                declaration.loc,
+                'Declaration must name its implementation',
+            );
+        const inferencer = new Inferencer(
+            this.environment,
+            this.constructors,
+            undefined,
+            this.types,
+            { linearTypes: this.policy.linearTypes },
+        );
+        const scheme = inferencer.recoverySignature(declaration);
+        if (scheme.body.tag !== 'fn' || scheme.body.args.length !== item.args.length)
+            throw new TypeDiagnostic(
+                'annotation-mismatch',
+                declaration.loc,
+                'Signature and definition must have the same number of arguments',
+            );
+        this.environment.set(item.name, structuredClone(scheme));
+        this.definedAt.set(item.name, item.loc);
+        this.definitionIds.set(
+            item.name,
+            `${this.unitId}/definition/${encodeURIComponent(item.name)}`,
+        );
+    }
+
     define(
         ast: Linear & { type: 'fn' },
         declaration?: Decl,

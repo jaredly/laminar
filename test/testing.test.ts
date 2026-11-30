@@ -21,6 +21,18 @@ const refused = (source: string) => {
 };
 
 describe('test items', () => {
+    it('reports a checked error after cleanup and continues with the next test', () => {
+        expect(outcomes('test "error" { throw Bad(3) }\ntest "next" { () }')).toEqual([
+            'error: uncaught-error: Bad(3)',
+            'next: ok',
+        ]);
+    });
+
+    it('allows a test to handle its own checked error', () => {
+        expect(outcomes('test "caught" { try { throw Bad(3) } catch { Bad(_) -> () } }')).toEqual([
+            'caught: ok',
+        ]);
+    });
     it('runs every test, whether or not an earlier one fails', () => {
         const source = `fn double(x) { x * 2 }
 test "passes" { if double(2) == 4 then () else panic("wrong") }
@@ -62,7 +74,6 @@ test "still runs" { () }`;
         ['test "a" { 1 }', 'type-mismatch'],
         ['test "a" { () }\ntest "a" { () }', 'duplicate-test'],
         ['f :: () => ()\ntest "a" { () }', 'orphan-declaration'],
-        ['test "a" { throw Bad }', 'uncaught-error'],
         ['test "a" { #log("x") }', 'missing-dependency'],
     ])('refuses %s', (source, code) => expect(refused(source)).toBe(code));
 
@@ -94,7 +105,9 @@ test "waits" {
     });
 
     it('still type checks a test that is left out', () => {
-        expect(() => checkSource('test "a" { 1 + "b" }')).toThrow('must be `Int`, but it is `String`');
+        expect(() => checkSource('test "a" { 1 + "b" }')).toThrow(
+            'must be `Int`, but it is `String`',
+        );
     });
 
     it('does not reserve the word', () => {
@@ -246,7 +259,10 @@ describe('rejects', () => {
     f :: () => Float
 }`,
         ],
-        ['a message', 'rejects "type-mismatch" "must be `Int`, but it is `String`" { { 1 + "a" } }'],
+        [
+            'a message',
+            'rejects "type-mismatch" "must be `Int`, but it is `String`" { { 1 + "a" } }',
+        ],
         ['a name that is taken', 'rejects "duplicate-definition" {\n    fn bad() { 1 }\n}'],
     ])('passes with %s', (_, block) => {
         const [report] = runTests(bad + block);

@@ -1538,6 +1538,9 @@ export function lowerC(
     // Native values fill their type's ABI entries; direct intrinsics retain the
     // explicit storage lowering below.
     const nativeEntries = new Set([
+        ...program.wrappers
+            .filter((w) => w.kind === 'native' && program.abis.find((a) => a.id === w.abi)?.error)
+            .map((w) => w.id),
         ...program.callables
             .filter((c) => c.descriptor.kind === 'native')
             .flatMap((c) => c.entries.map((e) => e.wrapper)),
@@ -1555,7 +1558,7 @@ export function lowerC(
         const name = cText`native${nativeCodes.size}`;
         nativeCodes.set(w.id, name);
         refs.within(name, () => {
-            const signature = cText`${type(abi.result)} ${name}(void *environment${abi.arguments.map((id, i) => cText`, ${type(id)} arg${i}`).join('')})`;
+            const signature = cText`${returns(abi)} ${name}(void *environment${abi.arguments.map((id, i) => cText`, ${type(id)} arg${i}`).join('')})`;
             declarations.push(new Declaration(name, signature + ';'));
             const body: Statement[] = [
                 '(void)environment;',
@@ -1563,6 +1566,23 @@ export function lowerC(
             ];
             let result: Expr;
             const op = requireImport(w.definition, 'c').name;
+            if (abi.error && op === 'panic') {
+                const n = tagOf(abi.error, 'Panic');
+                const v = variant(abi.error, n);
+                let contents: Expr = 'arg0';
+                if (v.boxed) {
+                    body.push(
+                        cc`${type(v.layout)} *failurePayload = ${use('allocate_context')}(sizeof *failurePayload);`,
+                        ' *failurePayload = arg0;',
+                    );
+                    contents = 'failurePayload';
+                }
+                body.push(
+                    cc`return (${returns(abi)}){.failed=true, .as.error=(${type(abi.error)}){.tag=${tagValue(abi.error, n)}, .as.v${n}=${contents}}};`,
+                );
+                helpers.push({ name, signature, body });
+                return;
+            }
             const simple = simpleNative(
                 op,
                 abi.arguments.map((_, i) => `arg${i}`),
@@ -1611,7 +1631,7 @@ export function lowerC(
                     result = cc`(${type(abi.result)}){.read=&arg0.read->item0${output.fields.some((f) => f.name === 'replacement') ? cc`, .replacement=&arg0.${replacement ? 'replacement' : 'read'}->item0` : ''}}`;
                 } else result = 'arg0.item0';
             } else return unsupported(cText`Native import ${w.definition}`);
-            body.push(cc`return ${result};`);
+            body.push(cc`return ${returning(abi, result)};`);
             helpers.push({ name, signature, body });
         });
     }
@@ -2686,22 +2706,22 @@ export function lowerC(
                       : isEncodedWord(v)
                         ? cWord(v.word, v.type)
                         : isEncodedInt(v)
-                        ? cScalar(BigInt(v.int))
-                        : isEncodedChar(v)
-                          ? cChar(v.char)
-                          : typeof v === 'number'
-                            ? // Integral literals beyond the safe range exceed every C integer type.
-                              Number.isSafeInteger(v) || /[.e]/.test(String(v))
-                                ? String(v)
-                                : cc`${v}.0`
-                            : v && typeof v === 'object' && 'number' in v
-                              ? {
-                                    NaN: 'NAN',
-                                    Infinity: 'INFINITY',
-                                    '-Infinity': '(-INFINITY)',
-                                    '-0': '(-0.0)',
-                                }[String(v.number)]!
-                              : unsupported('Literal');
+                          ? cScalar(BigInt(v.int))
+                          : isEncodedChar(v)
+                            ? cChar(v.char)
+                            : typeof v === 'number'
+                              ? // Integral literals beyond the safe range exceed every C integer type.
+                                Number.isSafeInteger(v) || /[.e]/.test(String(v))
+                                  ? String(v)
+                                  : cc`${v}.0`
+                              : v && typeof v === 'object' && 'number' in v
+                                ? {
+                                      NaN: 'NAN',
+                                      Infinity: 'INFINITY',
+                                      '-Infinity': '(-INFINITY)',
+                                      '-0': '(-0.0)',
+                                  }[String(v.number)]!
+                                : unsupported('Literal');
             const matches = (p: IRPattern, expr: Expr, id: string): Expr => {
                 if (p.kind === 'literal') {
                     if (layout(id).kind !== 'string')
@@ -3946,28 +3966,35 @@ export function lowerC(
                                                   '',
                                               )})`;
                                 else if (w?.kind === 'native') {
-                                    const op = requireImport(w.definition, 'c').name;
-                                    const kind = abi.arguments.length
-                                        ? layout(abi.arguments[0]!).kind
-                                        : undefined;
-                                    pure =
-                                        // Dividing an Int can trap, so it is neither moved
-                                        // nor dropped.
-                                        (((infixImports.includes(op) &&
-                                            (!['==', '!='].includes(op) || isDirect(kind!))) ||
-                                            op === '%') &&
-                                            !(
-                                                isIntegerStorage(kind) &&
-                                                (op === '/' || op === '%')
-                                            )) ||
-                                        op === '~-' ||
-                                        op === 'toFloat' ||
-                                        op === 'charCode' ||
-                                        op === 'not';
-                                    effect = !pure && op !== 'heapsize' && op !== '[::]';
-                                    expr =
-                                        simpleNative(op, args, id, abi.arguments) ??
-                                        unsupported(cText`Native import ${w.definition}`);
+                                    if (abi.error) {
+                                        expr = cc`${wrapperFunction(w.id)}(NULL${joinCode(
+                                            args.map((a) => cc`, ${a}`),
+                                            '',
+                                        )})`;
+                                    } else {
+                                        const op = requireImport(w.definition, 'c').name;
+                                        const kind = abi.arguments.length
+                                            ? layout(abi.arguments[0]!).kind
+                                            : undefined;
+                                        pure =
+                                            // Dividing an Int can trap, so it is neither moved
+                                            // nor dropped.
+                                            (((infixImports.includes(op) &&
+                                                (!['==', '!='].includes(op) || isDirect(kind!))) ||
+                                                op === '%') &&
+                                                !(
+                                                    isIntegerStorage(kind) &&
+                                                    (op === '/' || op === '%')
+                                                )) ||
+                                            op === '~-' ||
+                                            op === 'toFloat' ||
+                                            op === 'charCode' ||
+                                            op === 'not';
+                                        effect = !pure && op !== 'heapsize' && op !== '[::]';
+                                        expr =
+                                            simpleNative(op, args, id, abi.arguments) ??
+                                            unsupported(cText`Native import ${w.definition}`);
+                                    }
                                 } else return unsupported('Disposer invocation');
                             }
                             if (abi.error) {

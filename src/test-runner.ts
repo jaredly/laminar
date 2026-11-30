@@ -1,5 +1,6 @@
 /** Runs a file's tests on the reference evaluator. Platform neutral, as the front end is. */
 import { executeTypedProgram, type ReferenceOptions } from './eval-typed.ts';
+import { displayValue } from './frontend/display.ts';
 import { excerpt } from './diagnostics.ts';
 import {
     CompileError,
@@ -57,13 +58,13 @@ export function runOnReference(source: string, test: CheckedTest, host: TestHost
     const { name, location, program } = test;
     let output = '';
     try {
-        executeTypedProgram(program, {
+        const result = executeTypedProgram(program, {
             ...host,
             stdout: (text) => (output += text),
             stdin: () => '',
             key: () => '',
         });
-        return { name, location, output };
+        return { name, location, output, ...testResult(result) };
     } catch (error) {
         const failure =
             error instanceof BackendDiagnostic
@@ -83,6 +84,32 @@ export function runOnReference(source: string, test: CheckedTest, host: TestHost
             },
         };
     }
+}
+
+/** The typed test boundary's value, shared by reference and compiled runners. */
+export function testResult(result: unknown): { failure?: TestFailure } {
+    if (!result || typeof result !== 'object' || !('name' in result))
+        throw new Error('Invalid test boundary result');
+    if (result.name === 'TestPassed') return {};
+    if (result.name !== 'TestFailed' || !('items' in result) || !Array.isArray(result.items))
+        throw new Error('Invalid test boundary result');
+    const display = (value: unknown): string => {
+        if (
+            value &&
+            typeof value === 'object' &&
+            'kind' in value &&
+            value.kind === 'variant' &&
+            'name' in value &&
+            'items' in value &&
+            Array.isArray(value.items)
+        )
+            return (
+                String(value.name) +
+                (value.items.length ? `(${value.items.map(display).join(', ')})` : '')
+            );
+        return displayValue(value);
+    };
+    return { failure: { code: 'uncaught-error', message: display(result.items[0]) } };
 }
 
 const marked = (source: string | undefined, diagnostic: Diagnostic) => {

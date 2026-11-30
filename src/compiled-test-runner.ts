@@ -8,6 +8,7 @@ import {
     isRejection,
     runOnReference,
     selectTests,
+    testResult,
     type TestOptions,
     type TestReport,
 } from './test-runner.ts';
@@ -51,8 +52,19 @@ function runCompiled(source: string, test: CheckedTest, options: CompiledTestOpt
         const output = ran.stdout ?? '';
         // A run that finishes prints the test's `()` last, after a record separator if the
         // program does any host I/O.
-        if (ran.status === 0)
-            return { name, location, output: output.replace(/\x1e?(null)?\n$/, '') };
+        if (ran.status === 0) {
+            // The runner boundary catches language errors and returns a display string.
+            // Host output precedes the final JSON string, separated by a record marker.
+            const end = output.trimEnd();
+            const start = end.lastIndexOf('\x1e') + 1;
+            const result = JSON.parse(end.slice(start)) as unknown;
+            return {
+                name,
+                location,
+                output: output.slice(0, start ? start - 1 : 0),
+                ...testResult(result),
+            };
+        }
         if ((ran.error as NodeJS.ErrnoException | undefined)?.code === 'ETIMEDOUT')
             return {
                 name,

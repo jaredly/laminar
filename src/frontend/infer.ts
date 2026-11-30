@@ -1525,6 +1525,19 @@ export class Inferencer {
         });
         return looped.length ? Object.fromEntries(looped) : undefined;
     }
+    /** Validate a failed definition's stated contract without inferring a fabricated body. */
+    recoverySignature(declaration: Decl): Scheme {
+        const type = this.annotation(declaration.ann, new Map());
+        if (type.tag !== 'plain' || type.value.tag !== 'fn')
+            this.error(
+                'annotation-mismatch',
+                declaration.loc,
+                'Definition signature must be a function type',
+            );
+        this.closeOwnVariable(type.value, []);
+        return this.solver.generalize(type.value, []);
+    }
+
     private inferItem(ast: Linear, declaration?: Decl): Inference {
         const prepared = this.builder.prepare(ast, declaration);
         ast = prepared.ast;

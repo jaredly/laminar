@@ -12,7 +12,7 @@ import {
     type Diagnostic,
     type SourceLocation,
 } from './diagnostics.ts';
-import { Failed, signatureOnly } from './frontend/recovery.ts';
+import { Failed } from './frontend/recovery.ts';
 import { helpFor } from './frontend/help.ts';
 import {
     isTypeDecl,
@@ -328,7 +328,7 @@ function analyze(source: string, options: { mode?: Mode }) {
             !failed.usedBy({ ...item, body: unitBody(item.loc) }, signature)
         )
             try {
-                checkItem(checker, signatureOnly(item) as typeof item, signature);
+                checker.recoverSignature(item, signature);
                 return;
             } catch (error) {
                 if (!(error instanceof TypeDiagnostic)) throw error;

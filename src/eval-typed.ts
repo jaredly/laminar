@@ -28,6 +28,7 @@ import {
     schedule,
     type Channel,
     type HostRequest,
+    type HostReply,
     type Run,
 } from './eval-tasks.ts';
 import { requireImport } from './runtime-imports.ts';
@@ -46,7 +47,7 @@ type FunctionValue = {
     /** Dependencies supplied where it was injected; otherwise its caller's. */
     supplied?: ReadonlyMap<string, Data>;
 };
-type NativeValue = { kind: 'native'; name: string };
+type NativeValue = { kind: 'native'; name: string; throws?: SemanticType };
 /**
  * Elements are always initialized: index lenses keep every element full. `view` marks the
  * focus of one `slice`, which must be what is there when that focus ends.
@@ -191,10 +192,10 @@ const wraps = (v: Data, step: Step) =>
         ? v
         : undefined;
 
-export type { HostRequest } from './eval-tasks.ts';
+export type { HostRequest, HostReply } from './eval-tasks.ts';
 
 /** A paused or running program. Pass `next` the answer to the request it last yielded. */
-export type Execution = Generator<HostRequest, ReferenceValue, string>;
+export type Execution = Generator<HostRequest, ReferenceValue, HostReply>;
 
 /** Run to completion, answering input requests immediately from `stdin` and `key`. */
 export function executeTypedProgram(
@@ -211,11 +212,18 @@ export function executeTypedProgram(
                 `The host does not provide \`${service}\``,
             );
         };
-        step = execution.next(
-            request.op === 'input'
-                ? (options.stdin ?? (() => missing('stdin')))()
-                : (options.key ?? (() => missing('key')))(request.milliseconds),
-        );
+        if (request.op === 'input' ? !options.stdin : !options.key)
+            missing(request.op === 'input' ? 'stdin' : 'key');
+        let reply: HostReply;
+        try {
+            reply = request.op === 'input' ? options.stdin!() : options.key!(request.milliseconds);
+        } catch (error) {
+            reply = {
+                kind: 'host-error',
+                message: error instanceof Error ? error.message : String(error),
+            };
+        }
+        step = execution.next(reply);
     }
     return step.value;
 }
@@ -717,7 +725,7 @@ export function* startTypedProgram(
             : error('Expected a vector');
     /** The natives that may have to wait for another task or for the host. */
     const waits = new Set(['chanSend', 'chanRecv', 'sleep', 'getInput', 'waitKey']);
-    const wait = function* (name: string, args: Argument[]): Run<Argument> {
+    const wait = function* (name: string, args: Argument[]): Run<Argument | Raised> {
         const number = (n: number) => data(args[n]) as number;
         const milliseconds = () => Number(data(args[0]) as bigint);
         switch (name) {
@@ -726,11 +734,35 @@ export function* startTypedProgram(
                 return null;
             case 'chanRecv':
                 return (yield { op: 'receive', channel: channelAt(number(0)) }) as Data;
-            case 'getInput':
+            case 'getInput': {
                 host('stdout')(data(args[0]!) as string);
-                return (yield { op: 'input' }) as string;
-            case 'waitKey':
-                return (yield { op: 'key', milliseconds: milliseconds() }) as string;
+                const reply = (yield { op: 'input' }) as HostReply;
+                return typeof reply === 'string'
+                    ? reply
+                    : {
+                          kind: 'raised',
+                          error: construct('IoError', [
+                              named(
+                                  [reply.message, name, 'stdin'],
+                                  ['message', 'operation', 'resource'],
+                              ),
+                          ]),
+                      };
+            }
+            case 'waitKey': {
+                const reply = (yield { op: 'key', milliseconds: milliseconds() }) as HostReply;
+                return typeof reply === 'string'
+                    ? reply
+                    : {
+                          kind: 'raised',
+                          error: construct('IoError', [
+                              named(
+                                  [reply.message, name, 'stdin'],
+                                  ['message', 'operation', 'resource'],
+                              ),
+                          ]),
+                      };
+            }
             default:
                 yield { op: 'sleep', milliseconds: milliseconds() };
                 return null;
@@ -744,7 +776,7 @@ export function* startTypedProgram(
         callee: Data,
         args: Argument[],
         needs: ReadonlyMap<string, Data>,
-    ): { run: Run<Argument | Raised> } | { value: Argument } => {
+    ): { run: Run<Argument | Raised> } | { value: Argument | Raised } => {
         if (
             !callee ||
             typeof callee !== 'object' ||
@@ -755,6 +787,10 @@ export function* startTypedProgram(
         if (callee.kind === 'function')
             return { run: call(callee, args, callee.supplied ?? needs) };
         if (waits.has(callee.name)) return { run: wait(callee.name, args) };
+        if (callee.name === 'panic' && callee.throws)
+            return {
+                value: { kind: 'raised', error: construct('Panic', [owned(data(args[0]!))]) },
+            };
         return { value: native(callee.name, args) };
     };
     const native = (name: string, args: Argument[]): Argument => {
@@ -1216,6 +1252,10 @@ export function* startTypedProgram(
                         ? {
                               kind: 'native',
                               name: requireImport(i.instance.definition, 'reference').name,
+                              throws:
+                                  i.out.type.tag === 'plain' && i.out.type.value.tag === 'fn'
+                                      ? i.out.type.value.throws
+                                      : undefined,
                           }
                         : (definitions.get(i.instance.definition) ??
                           error('Unavailable definition', i.origin));

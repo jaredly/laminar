@@ -80,6 +80,7 @@ test "unmatched" {
     }
 }
 rejects "type-mismatch" { { 1 + "a" } }
+test "checked error" { throw Bad(3) }
 test "still runs" { () }`;
 
 const summary = (reports: TestReport[]) =>

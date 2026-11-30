@@ -573,6 +573,9 @@ ${joinCode(
     const payload = (expr: Expr, id: string, n: number): Expr =>
         variant(id, n).boxed ? star(dot(expr, `v${n}`)) : dot(expr, `v${n}`);
     const nativeEntries = new Set([
+        ...program.wrappers
+            .filter((w) => w.kind === 'native' && program.abis.find((a) => a.id === w.abi)?.error)
+            .map((w) => w.id),
         ...program.callables
             .filter((c) => c.descriptor.kind === 'native')
             .flatMap((c) => c.entries.map((e) => e.wrapper)),
@@ -1367,10 +1370,21 @@ ${joinCode(
             abi.arguments.map((id, i) => go`, arg${i} ${type(id)}`),
             '',
         );
-        const signature = goText`func ${name}(environment any${args}) ${type(abi.result)}`;
+        const signature = goText`func ${name}(environment any${args}) ${returns(abi)}`;
         const body: Statement[] = [];
         let result: Expr;
         const op = requireImport(w.definition, 'go').name;
+        if (abi.error && op === 'panic') {
+            const n = tagOf(abi.error, 'Panic');
+            const v = variant(abi.error, n);
+            const contents = v.boxed ? '&failurePayload' : 'arg0';
+            if (v.boxed) body.push('failurePayload := arg0');
+            body.push(
+                go`return ${zero(abi.result)}, ${type(abi.error)}{tag: ${tagValue(abi.error, n)}, v${n}: ${contents}}, true`,
+            );
+            helpers.push({ signature, body });
+            continue;
+        }
         const simple = simpleNative(
             op,
             abi.arguments.map((_, i) => go`arg${i}`),
@@ -1416,7 +1430,7 @@ ${joinCode(
                 result = go`${type(abi.result)}{read: &arg0.read.item0${output.fields.some((f) => f.name === 'replacement') ? go`, replacement: &arg0.${replacement ? 'replacement' : 'read'}.item0` : ''}}`;
             } else result = 'arg0.item0';
         } else return unsupported(goText`Native import ${w.definition}`);
-        body.push(go`return ${result}`);
+        body.push(go`return ${returning(abi, result)}`);
         helpers.push({ signature, body });
     }
 
@@ -3373,10 +3387,7 @@ ${joinCode(
                             values.set(i.out.id, name);
                             lens.finish(body);
                             continue;
-                        } else if (
-                            w?.kind === 'native' &&
-                            w.definition === 'native/swapElements'
-                        ) {
+                        } else if (w?.kind === 'native' && w.definition === 'native/swapElements') {
                             const lens = lenses.get(i.args[2]!)!,
                                 vector = endpoint(outputLayouts.get(i.args[2]!)!, 'read');
                             body.push(
@@ -3514,13 +3525,17 @@ ${joinCode(
                                                 '',
                                             )})`;
                             } else if (w?.kind === 'native') {
-                                expr =
-                                    simpleNative(
-                                        requireImport(w.definition, 'go').name,
-                                        args,
-                                        id,
-                                        nativeParameters(w),
-                                    ) ?? unsupported(goText`Native import ${w.definition}`);
+                                expr = abi.error
+                                    ? go`${nativeCodes.get(w.id)!}(nil${joinCode(
+                                          args.map((a) => go`, ${a}`),
+                                          '',
+                                      )})`
+                                    : (simpleNative(
+                                          requireImport(w.definition, 'go').name,
+                                          args,
+                                          id,
+                                          nativeParameters(w),
+                                      ) ?? unsupported(goText`Native import ${w.definition}`));
                             } else {
                                 return unsupported(goText`Wrapper kind ${w?.kind}`);
                             }
