@@ -34,6 +34,7 @@ import { intOperators, intRuntime } from './numbers.ts';
 import { wordConversions, wordOperations } from '../../backend/words.ts';
 import { isIntegerStorage, isWordStorage } from '../../scalars.ts';
 import { cChar, cScalar, cWord } from './syntax.ts';
+import { loopSelfTailCalls } from './tail-calls.ts';
 import { isScalarStorage } from '../../scalars.ts';
 import {
     importName,
@@ -4159,7 +4160,18 @@ export function lowerC(
             return {
                 name: codes.get(c.id)!,
                 signature: signature(c),
-                body: suppressUnused(locals, placed, parameterNames),
+                body: loopSelfTailCalls(
+                    {
+                        name: codes.get(c.id)!,
+                        parameters: c.parameters.map((p, i) => ({
+                            name: naming.get(c.id)!.parameterNames[i]!,
+                            type: type(p.layout),
+                        })),
+                        // Spelled here, since asking `zero` for it would keep the type.
+                        unit: `(${names.get(unit.id)}){0}`,
+                    },
+                    suppressUnused(locals, placed, parameterNames),
+                ),
             };
         }),
     );

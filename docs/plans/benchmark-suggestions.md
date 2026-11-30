@@ -158,6 +158,11 @@ shared instrumentation. RSS remains supporting evidence, not an allocation count
 
 ### 2. Explicit lowering of eligible self-tail calls to loops
 
+**Implemented** for C and Go ([semantics](../compiler.md#self-tail-calls),
+`test/tail-calls.test.ts`), ahead of suggestion 1. Cleanup is not moved, so a call that still
+has a drop after it, in C, is not eligible. The pass is shared between the targets and works
+on each lowered function.
+
 After cleanup placement, identify self-tail calls with no remaining restoration or
 other required continuation and lower them to loops. Evaluate next arguments
 before replacing current parameters, and dispose of replaced owned values exactly

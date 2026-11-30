@@ -1,0 +1,286 @@
+/**
+ * Self tail calls are loops on both compiled targets. The programs run with a count small
+ * enough for the reference evaluator, which every backend must agree with, and again with one
+ * far past what a stack holds: native code at `-O0` under the sanitizers overflows its stack
+ * long before it, and Go's stack limit of 1 GB cannot hold that many frames either.
+ */
+import { describe, expect, it } from 'bun:test';
+import { detectTarget } from '../src/backend/host.ts';
+import type { Statement } from '../src/backend/imperative/statements.ts';
+import { goTarget } from '../src/backend/target.ts';
+import { loopSelfTailCalls } from '../src/backends/c/tail-calls.ts';
+import { checkSource, compileSource } from '../src/compiler.ts';
+import { backendAvailable, expectRun } from './backend/backends.ts';
+import { referenceRun } from './backend/reference-run.ts';
+
+const execution = (name: 'native' | 'go') =>
+    process.env.LAMINAR_EXEC && backendAvailable(name) ? it : it.skip;
+const dual = (source: string) => `// laminar: dual\n${source}`;
+const small = 30;
+const large = 30_000_000;
+
+type Program = {
+    name: string;
+    /** The function that must become a loop. */
+    loops: string;
+    source: (n: number) => string;
+    expected: (n: number) => unknown;
+    output?: (n: number) => string;
+};
+
+const programs: Program[] = [
+    {
+        name: 'an accumulator',
+        loops: 'sum',
+        source: (n) => `fn sum(n, acc) { if n == 0 then acc else sum(n - 1, acc + n) }
+{sum(${n}, 0)}`,
+        expected: (n) => (n * (n + 1)) / 2,
+    },
+    {
+        // Every argument is another parameter's value, so none may be stored early.
+        name: 'permuted arguments',
+        loops: 'permute',
+        source: (
+            n,
+        ) => `fn permute(n, a, b, c) { if n == 0 then (a, b, c) else permute(n - 1, c, a, b) }
+{permute(${n}, 1, 2, 3)}`,
+        expected: (n) => [
+            [1, 2, 3],
+            [3, 1, 2],
+            [2, 3, 1],
+        ][n % 3],
+    },
+    {
+        name: 'owned arguments that trade places',
+        loops: 'trade',
+        source: (n) => `fn trade(n, mut a, mut b) { if n == 0 then (a, b) else trade(n - 1, b, a) }
+{trade(${n}, [:1:], [:2, 3:])}`,
+        expected: (n) => (n % 2 ? [[2, 3], [1]] : [[1], [2, 3]]),
+    },
+    {
+        // Each pass drops the buffer it replaces, once: the leak guard and ASan check it.
+        name: 'an owned argument replaced on each pass',
+        loops: 'replace',
+        source: (n) => `fn replace(n, mut v) {
+    if n == 0 then v else {
+        v := array(2, dup(n))
+        replace(n - 1, v)
+    }
+}
+{replace(${n}, [::])}`,
+        expected: () => [1, 1],
+    },
+    {
+        name: 'a lens parameter passed along',
+        loops: 'fill',
+        source: (n) => `fn fill(i, ~v) {
+    if i == size(~v) then () else {
+        v[i] := dup(i)
+        fill(i + 1, ~v)
+    }
+}
+{
+    let mut v = array(${n}, 0)
+    fill(0, ~v)
+    (dup(~v[0]), dup(~v[size(~v) - 1]))
+}`,
+        expected: (n) => [0, n - 1],
+    },
+    {
+        // The error passes through the loop, and what the last pass owns is dropped.
+        name: 'an error thrown after many passes',
+        loops: 'search',
+        source: (n) => `fn search(n, mut seen) {
+    if n == 0 then throw Done(size(~seen)) else search(n - 1, seen)
+}
+{try { search(${n}, [:1, 2, 3:]) } catch { Done(count) -> count }}`,
+        expected: () => 3,
+    },
+    {
+        name: 'a unit function that prints a string it builds',
+        loops: 'countdown',
+        source: (n) => `fn countdown(n) {
+    if n == 0 then () else {
+        if n % 10000000 == 0 then print("at \${n}") else ()
+        countdown(n - 1)
+    }
+}
+{countdown(${n})}`,
+        expected: () => null,
+        output: (n) => (n === large ? 'at 30000000\nat 20000000\nat 10000000\n' : ''),
+    },
+];
+
+/**
+ * Programs whose self call must stay a call on the targets listed, which are the ones that
+ * still have something to do after it.
+ */
+const calls: {
+    name: string;
+    function: string;
+    targets: readonly ('native' | 'go')[];
+    source: string;
+    expected: unknown;
+}[] = [
+    {
+        targets: ['native', 'go'],
+        name: 'its result is used',
+        function: 'sum',
+        source: dual('fn sum(n) { if n == 0 then 0 else dup(n) + sum(n - 1) }\n{sum(30)}'),
+        expected: 465,
+    },
+    {
+        // Go has no drop to run, so there the call is the last thing and is a jump.
+        targets: ['native'],
+        name: 'it has a value to drop afterwards',
+        function: 'say',
+        source: dual(`fn say(n, mut text) { if n == 0 then text else say(n - 1, "n=\${n}") }
+{say(30, "")}`),
+        expected: 'n=1',
+    },
+    {
+        targets: ['native', 'go'],
+        name: 'it has a view to end afterwards',
+        function: 'shrink',
+        source: dual(`fn shrink(~v) {
+    if size(~v) == 1 then dup(~v[0]) else shrink(~slice(1, size(~v), ~v))
+}
+{
+    let mut v = [:1, 2, 3, 4:]
+    shrink(~v)
+}`),
+        expected: 4,
+    },
+];
+/**
+ * A lens on a local points into the frame in C, which a loop would reuse. Go's local
+ * outlives its pass, so there the call is a jump.
+ */
+const frameLens = dual(`fn chain(n, ~last) {
+    if n == 0 then dup(~last) else {
+        let mut next = dup(n) * 10 + dup(~last)
+        chain(n - 1, ~next)
+    }
+}
+{
+    let mut start = 0
+    chain(5, ~start)
+}`);
+
+/** The text of one function in emitted C or Go. */
+const body = (code: string, name: string) => {
+    const at = new RegExp(`^(?:func ${name}\\(|[A-Za-z].* \\*?${name}\\(void .*\\{$)`, 'm').exec(code);
+    if (!at) throw Error(`No function ${name}`);
+    return code.slice(at.index, code.indexOf('\n}', at.index));
+};
+const emitted = (source: string, name: string, target: 'native' | 'go') =>
+    body(
+        compileSource(source, {
+            target: target === 'go' ? goTarget('test') : detectTarget('native'),
+        }).code,
+        name,
+    );
+
+describe('pointers into the frame in C', () => {
+    /** Whether a function that passes `argument` to itself becomes a loop. */
+    const loops = (argument: string) => {
+        const body: Statement[] = [
+            { kind: 'local', name: 'v', type: 'int64_t', value: '0' },
+            {
+                kind: 'if',
+                arms: [
+                    {
+                        condition: 'p.read',
+                        body: [
+                            { kind: 'local', name: 'lens', type: 'Lens', value: argument },
+                            { kind: 'set', name: 'v', value: 'f(NULL, lens)' },
+                        ],
+                    },
+                    { body: [] },
+                ],
+            },
+            'return v;',
+        ];
+        const fn = { name: 'f', parameters: [{ name: 'p', type: 'Lens' }], unit: '(Unit){0}' };
+        return loopSelfTailCalls(fn, body) !== body;
+    };
+    it('keeps a call given the address of a local, however it is written', () => {
+        for (const address of [
+            '&local',
+            '&local.read0',
+            '&(local).read0',
+            '&((local)).read0',
+            '&p',
+            '&p.read',
+            '&(Backing){0}',
+            '&local.items[0]',
+        ])
+            expect([address, loops(`(Lens){.read=${address}}`)]).toEqual([address, false]);
+    });
+    it('loops a call given a pointer that leads out of the frame', () => {
+        for (const address of [
+            '&p.read->item0',
+            '&(p.read)->item0',
+            '&box->item1',
+            '&(*box).item1',
+            'p.read',
+        ])
+            expect([address, loops(`(Lens){.read=${address}}`)]).toEqual([address, true]);
+    });
+});
+
+describe('self tail calls', () => {
+    for (const p of programs) {
+        it(`loops ${p.name} on both targets`, () => {
+            for (const target of ['native', 'go'] as const) {
+                const text = emitted(dual(p.source(small)), p.loops, target);
+                expect(text).toContain('continue');
+                // The signature is the one place the function is still named.
+                expect(text.split(`${p.loops}(`)).toHaveLength(2);
+            }
+        });
+        it(`runs ${p.name} in the reference evaluator`, () => {
+            const run = referenceRun(checkSource(dual(p.source(small))));
+            expect(run.result).toEqual(p.expected(small) as never);
+        });
+        for (const name of ['native', 'go'] as const)
+            execution(name)(
+                `runs ${p.name} on ${name} in a bounded stack`,
+                async () => {
+                    for (const n of [small, large])
+                        await expectRun(name, dual(p.source(n)), {
+                            expected: p.expected(n),
+                            output: p.output?.(n),
+                        });
+                },
+                240000,
+            );
+    }
+    for (const c of calls) {
+        it(`keeps a call when ${c.name}`, () => {
+            for (const target of c.targets) {
+                const text = emitted(c.source, c.function, target);
+                expect(text).not.toContain('continue');
+                expect(text.split(`${c.function}(`).length).toBeGreaterThan(2);
+            }
+            expect(referenceRun(checkSource(c.source)).result).toEqual(c.expected as never);
+        });
+        for (const name of ['native', 'go'] as const)
+            execution(name)(
+                `runs on ${name} when ${c.name}`,
+                () => expectRun(name, c.source, { expected: c.expected }),
+                120000,
+            );
+    }
+    it('keeps a call in C that is given a lens on a local', () => {
+        expect(emitted(frameLens, 'chain', 'native')).not.toContain('continue');
+        expect(emitted(frameLens, 'chain', 'go')).toContain('continue');
+        expect(referenceRun(checkSource(frameLens)).result).toBe(150 as never);
+    });
+    for (const name of ['native', 'go'] as const)
+        execution(name)(
+            `gives each pass its own local on ${name}`,
+            () => expectRun(name, frameLens, { expected: 150 }),
+            120000,
+        );
+});

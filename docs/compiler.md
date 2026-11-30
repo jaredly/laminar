@@ -103,6 +103,31 @@ Any other use of the destination's root in the value, such as passing `~buf` to 
 borrowing a part of it with another lens or assigning to it, is still `alias-conflict`, and
 needs a `let` of its own. The same holds for a program that binds `dup` or `size` itself.
 
+## Self tail calls
+
+Neither compiled target relies on the target compiler or its stack for a function that ends
+by calling itself: C and Go both lower such a call to a loop. Every argument of the next
+call is evaluated before any parameter changes. This holds at any optimization level, so a
+recursive function can stand in for a loop of any length.
+
+The call must be the last thing the function does, which is judged on the lowered function,
+with all of its cleanup in place. It stays an ordinary call, using stack on each step, when:
+
+- its result is used, as in `n + sum(n - 1)`;
+- **something is dropped after it**, such as a string or buffer that the function still
+  owns and does not pass on. Nothing yet moves that cleanup ahead of the call. Pass the value
+  on, replace it before the call, or end its scope first. Go has no drops, so such a function
+  may loop there and not in C;
+- a lens must be ended after it, as when it is given `~slice(...)`, `~v[i]` or another lens
+  that has something to restore;
+- in C, it is given a lens on a local, which points into the frame that a loop would
+  reuse. Go's local outlives its pass, so there the call loops;
+- its error is caught, or changed on the way out, rather than passed straight on;
+- it is a closure that captured something, or it calls itself through a function value.
+
+Only calls of a function to itself are looped, not mutual recursion. The reference evaluator
+has no stack limit of this kind, but stops at a step limit.
+
 ## Moving elements without copying
 
 Copying stays explicit: `dup` is the only operation here that copies a buffer. Two others
