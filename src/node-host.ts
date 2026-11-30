@@ -1,15 +1,11 @@
 import createPrompt from 'prompt-sync';
-import { readFileSync, readSync, writeFileSync } from 'node:fs';
+import { readFileSync, readSync, writeSync, writeFileSync } from 'node:fs';
 import type { ReferenceOptions } from './eval-typed.ts';
 
 /** One byte of stdin as a string, "" at end of input. Blocks: the timeout is ignored. */
 const readKey = (): string => {
     const byte = Buffer.alloc(1);
-    try {
-        return readSync(0, byte, 0, 1, null) === 1 ? String.fromCharCode(byte[0]!) : '';
-    } catch {
-        return '';
-    }
+    return readSync(0, byte, 0, 1, null) === 1 ? String.fromCharCode(byte[0]!) : '';
 };
 
 /**
@@ -19,7 +15,14 @@ const readKey = (): string => {
 export function nodeHost(): ReferenceOptions {
     const seed = process.env.LAMINAR_SEED;
     return {
-        stdout: (text) => process.stdout.write(text),
+        stdout: (text) => {
+            const bytes = Buffer.from(text);
+            for (let offset = 0; offset < bytes.length;) {
+                const written = writeSync(1, bytes, offset, bytes.length - offset);
+                if (written === 0) throw Error('stdout write made no progress');
+                offset += written;
+            }
+        },
         stdin: () => createPrompt()('') ?? '',
         key: readKey,
         writeFileSync,

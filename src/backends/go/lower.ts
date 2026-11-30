@@ -844,6 +844,39 @@ ${joinCode(
             ],
         }));
     const hostHelpers = new Map<string, string>();
+    // The lowering of a call site runs once per call, so package state is declared once.
+    const declareOnce = (name: string, text: string) => {
+        if (!hostHelpers.has(`var ${name}`)) {
+            hostHelpers.set(`var ${name}`, name);
+            declarePackage(name, text, []);
+        }
+    };
+    const hostFunction = (name: string, signature: string, body: Statement[]) => {
+        if (!hostHelpers.has(name)) {
+            hostHelpers.set(name, name);
+            helpers.push({ signature, body });
+        }
+    };
+    // Handles name host objects (channels, listeners, connections) in one locked table, so
+    // the program only ever holds numbers and the host decides what they mean.
+    const table = () => {
+        hostImports.add('sync');
+        declareOnce('hostMu', 'var hostMu sync.Mutex');
+        declareOnce('hostObjects', 'var hostObjects = map[int64]any{}');
+        declareOnce('hostNext', 'var hostNext int64');
+        hostFunction('hostRegister', 'func hostRegister(object any) int64', [
+            'hostMu.Lock()',
+            'defer hostMu.Unlock()',
+            'hostNext++',
+            'hostObjects[hostNext] = object',
+            'return hostNext',
+        ]);
+        hostFunction('hostLookup', 'func hostLookup(handle int64) any', [
+            'hostMu.Lock()',
+            'defer hostMu.Unlock()',
+            'return hostObjects[handle]',
+        ]);
+    };
     /** Natives that take and return plain data, by registered name. Lens natives are separate. */
     const simpleNative = (
         op: string,
@@ -1008,19 +1041,6 @@ ${joinCode(
         if (op === '[::]') return zero(result);
         if (op === '[:push:]') return go`append(${args[0]}, ${args[1]})`;
         if (op === 'array') return go`${vectorArray(result)}(${args[0]}, ${args[1]})`;
-        // The lowering of a call site runs once per call, so package state is declared once.
-        const declareOnce = (name: string, text: string) => {
-            if (!hostHelpers.has(`var ${name}`)) {
-                hostHelpers.set(`var ${name}`, name);
-                declarePackage(name, text, []);
-            }
-        };
-        const hostFunction = (name: string, signature: string, body: Statement[]) => {
-            if (!hostHelpers.has(name)) {
-                hostHelpers.set(name, name);
-                helpers.push({ signature, body });
-            }
-        };
         const helper = (name: string, fn: GoFunction, declaration?: string) => {
             if (!hostHelpers.has(name)) {
                 const actual = /^host(Print|Write)_/.test(name) ? packageNames.unique(name) : name;
@@ -1045,26 +1065,6 @@ ${joinCode(
             });
         if (op === 'spawn')
             return unsupported('spawn runs a task detached, which only dual mode can express');
-        // Handles name host objects (channels, listeners, connections) in one locked table, so
-        // the program only ever holds numbers and the host decides what they mean.
-        const table = () => {
-            hostImports.add('sync');
-            declareOnce('hostMu', 'var hostMu sync.Mutex');
-            declareOnce('hostObjects', 'var hostObjects = map[int64]any{}');
-            declareOnce('hostNext', 'var hostNext int64');
-            hostFunction('hostRegister', 'func hostRegister(object any) int64', [
-                'hostMu.Lock()',
-                'defer hostMu.Unlock()',
-                'hostNext++',
-                'hostObjects[hostNext] = object',
-                'return hostNext',
-            ]);
-            hostFunction('hostLookup', 'func hostLookup(handle int64) any', [
-                'hostMu.Lock()',
-                'defer hostMu.Unlock()',
-                'return hostObjects[handle]',
-            ]);
-        };
         const unit = go`return ${zero(result)}`;
         if (op === 'sleep') {
             hostImports.add('time');
@@ -1361,6 +1361,212 @@ ${joinCode(
                 ', ',
             )}}`;
         };
+        if (
+            abi.error &&
+            [
+                'print',
+                'write',
+                'getInput',
+                'waitKey',
+                'readBytes',
+                'writeFile',
+                'writeBytes',
+                'listen',
+                'accept',
+                'recv',
+                'send',
+                'closeHandle',
+            ].includes(op)
+        ) {
+            const io = (resource: Expr, message: Expr): Statement[] =>
+                failure('IoError', recordPayload('IoError', [message, goBytes(op), resource]));
+            hostImports.add('os').add('io');
+            const finish = (result: Expr = zero(abi.result)) =>
+                body.push(go`return ${returning(abi, result)}`);
+            const error = (resource: Expr) => ({
+                head: 'if err != nil',
+                body: io(resource, 'err.Error()'),
+            });
+            if (op === 'print' || op === 'write' || op === 'getInput') {
+                body.push(
+                    go`outputText := arg0${op === 'print' ? ' + "\\n"' : ''}`,
+                    'written, err := io.WriteString(os.Stdout, outputText)',
+                    {
+                        head: 'if err == nil && written != len(outputText)',
+                        body: ['err = io.ErrShortWrite'],
+                    },
+                    error('"stdout"'),
+                );
+                if (op === 'getInput') {
+                    hostImports.add('bufio');
+                    declareOnce('checkedStdin', 'var checkedStdin *bufio.Reader');
+                    body.push(
+                        {
+                            head: 'if checkedStdin == nil',
+                            body: ['checkedStdin = bufio.NewReader(os.Stdin)'],
+                        },
+                        "line, err := checkedStdin.ReadString('\\n')",
+                        {
+                            head: 'if err != nil && err != io.EOF',
+                            body: io('"stdin"', 'err.Error()'),
+                        },
+                        {
+                            head: "if len(line) > 0 && line[len(line)-1] == '\\n'",
+                            body: ['line = line[:len(line)-1]'],
+                        },
+                    );
+                    finish('line');
+                } else finish();
+            } else if (op === 'readBytes') {
+                body.push('contents, err := os.ReadFile(arg0)', error('arg0'));
+                finish(go`${type(abi.result)}(contents)`);
+            } else if (op === 'writeBytes' || op === 'writeFile') {
+                if (op === 'writeFile') {
+                    body.push('contents := make([]byte, len(arg1))', {
+                        head: 'for index, value := range arg1',
+                        body: [
+                            {
+                                head: 'if value < 0 || value > 255',
+                                body: failure(
+                                    'InvalidByte',
+                                    recordPayload('InvalidByte', ['int64(index)', 'value']),
+                                ),
+                            },
+                            'contents[index] = byte(value)',
+                        ],
+                    });
+                } else {
+                    const vector = endpoint(abi.arguments[1]!, 'read');
+                    body.push(
+                        go`contents := []byte(${read(storage.get(incoming('arg1', abi.arguments[1]!)), vector)})`,
+                    );
+                }
+                body.push('err := os.WriteFile(arg0, contents, 0o644)', error('arg0'));
+                finish();
+            } else if (op === 'waitKey') {
+                hostImports.add('sync').add('time').add('os/exec').add('strings');
+                declareOnce('checkedKeys', 'var checkedKeys = make(chan byte, 1)');
+                declareOnce('checkedKeysOnce', 'var checkedKeysOnce sync.Once');
+                declareOnce('checkedKeyFailure', 'var checkedKeyFailure error');
+                hostFunction(
+                    'checkedWaitKey',
+                    'func checkedWaitKey(milliseconds int64) (value string, failure error)',
+                    [
+                        'info, err := os.Stdin.Stat()',
+                        { head: 'if err != nil', body: ['return "", err'] },
+                        {
+                            head: 'if info.Mode()&os.ModeCharDevice != 0',
+                            body: [
+                                'query := exec.Command("stty", "-g")',
+                                'query.Stdin = os.Stdin',
+                                'saved, err := query.Output()',
+                                { head: 'if err != nil', body: ['return "", err'] },
+                                'raw := exec.Command("stty", "-icanon", "-echo")',
+                                'raw.Stdin = os.Stdin',
+                                {
+                                    head: 'if err := raw.Run(); err != nil',
+                                    body: ['return "", err'],
+                                },
+                                'defer func() { back := exec.Command("stty", strings.TrimSpace(string(saved))); back.Stdin = os.Stdin; if err := back.Run(); failure == nil { failure = err } }()',
+                            ],
+                        },
+                        'checkedKeysOnce.Do(func() { go func() { defer close(checkedKeys); buffer := make([]byte, 1); for { n, err := os.Stdin.Read(buffer); if n > 0 { checkedKeys <- buffer[0] }; if err != nil { if err != io.EOF { checkedKeyFailure = err }; return } } }() })',
+                        { head: 'if milliseconds < 0', body: ['milliseconds = 0'] },
+                        {
+                            head: 'if milliseconds > 9223372036854',
+                            body: ['milliseconds = 9223372036854'],
+                        },
+                        'select {',
+                        'case keyByte, ok := <-checkedKeys:',
+                        '\tif !ok { return "", checkedKeyFailure }',
+                        '\treturn string([]byte{keyByte}), nil',
+                        'case <-time.After(time.Duration(milliseconds) * time.Millisecond):',
+                        '\treturn "", nil',
+                        '}',
+                    ],
+                );
+                body.push('key, err := checkedWaitKey(arg0)', error('"stdin"'));
+                finish('key');
+            } else {
+                table();
+                hostImports.add('net').add('strconv');
+                const invalid = (): Statement[] =>
+                    failure('InvalidHandle', recordPayload('InvalidHandle', ['arg0', goBytes(op)]));
+                if (op === 'listen') {
+                    body.push(
+                        {
+                            head: 'if arg0 < 0 || arg0 >= 65536',
+                            body: failure('InvalidPort', 'arg0'),
+                        },
+                        'listener, err := net.Listen("tcp", ":"+strconv.FormatInt(arg0, 10))',
+                        error('strconv.FormatInt(arg0, 10)'),
+                    );
+                    finish('hostRegister(listener)');
+                } else if (op === 'accept') {
+                    body.push(
+                        'listener, valid := hostLookup(arg0).(net.Listener)',
+                        { head: 'if !valid', body: invalid() },
+                        'connection, err := listener.Accept()',
+                        error('strconv.FormatInt(arg0, 10)'),
+                    );
+                    finish('hostRegister(connection)');
+                } else if (op === 'closeHandle') {
+                    body.push(
+                        'hostMu.Lock()',
+                        'object := hostObjects[arg0]',
+                        {
+                            head: 'if object == nil',
+                            body: [
+                                'hostMu.Unlock()',
+                                go`return ${returning(abi, zero(abi.result))}`,
+                            ],
+                        },
+                        'closer, valid := object.(interface { Close() error })',
+                        { head: 'if !valid', body: ['hostMu.Unlock()', ...invalid()] },
+                        'delete(hostObjects, arg0)',
+                        'hostMu.Unlock()',
+                        'err := closer.Close()',
+                        error('strconv.FormatInt(arg0, 10)'),
+                    );
+                    finish();
+                } else {
+                    body.push('connection, valid := hostLookup(arg0).(net.Conn)', {
+                        head: 'if !valid',
+                        body: invalid(),
+                    });
+                    if (op === 'recv') {
+                        body.push(
+                            'buffer := make([]byte, 8192)',
+                            'n, err := connection.Read(buffer)',
+                            {
+                                head: 'if n == 0 && err != nil && err != io.EOF',
+                                body: io('strconv.FormatInt(arg0, 10)', 'err.Error()'),
+                            },
+                        );
+                        finish('string(buffer[:n])');
+                    } else {
+                        body.push('remaining := []byte(arg1)', {
+                            head: 'for len(remaining) > 0',
+                            body: [
+                                'n, err := connection.Write(remaining)',
+                                error('strconv.FormatInt(arg0, 10)'),
+                                {
+                                    head: 'if n == 0',
+                                    body: io(
+                                        'strconv.FormatInt(arg0, 10)',
+                                        'io.ErrNoProgress.Error()',
+                                    ),
+                                },
+                                'remaining = remaining[n:]',
+                            ],
+                        });
+                        finish();
+                    }
+                }
+            }
+            helpers.push({ signature, body });
+            continue;
+        }
         if (abi.error && op === 'panic') {
             body.push(...failure('Panic', 'arg0'));
             helpers.push({ signature, body });
@@ -3452,7 +3658,11 @@ ${joinCode(
                             values.set(i.out.id, zero(id));
                             lens.finish(body);
                             continue;
-                        } else if (w?.kind === 'native' && w.definition === 'native/writeBytes') {
+                        } else if (
+                            w?.kind === 'native' &&
+                            w.definition === 'native/writeBytes' &&
+                            !abi.error
+                        ) {
                             const lens = lenses.get(i.args[1]!)!,
                                 vector = endpoint(outputLayouts.get(i.args[1]!)!, 'read');
                             body.push(

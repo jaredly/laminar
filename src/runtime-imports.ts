@@ -420,7 +420,7 @@ const importDefinitions: readonly RuntimeImport[] = [
         capability: 'files',
         backends: all,
         semantics:
-            'Consumes a path and a vector of byte values and writes the bytes to that file, replacing it. Every element must be an integer in [0, 255] and the file must be writable, else trap',
+            'Consumes a path and a vector of byte values and writes the bytes to that file, replacing it. Every element must be an integer in [0, 255] and the file must be writable; invalid bytes throw InvalidByte and host failures throw IoError',
     },
     {
         name: 'readBytes',
@@ -430,7 +430,7 @@ const importDefinitions: readonly RuntimeImport[] = [
         capability: 'files',
         backends: all,
         semantics:
-            'Consumes a path and gives the bytes of that file, packed. Nothing is decoded. Traps unless the file can be read',
+            'Consumes a path and gives the bytes of that file, packed. Nothing is decoded. Throws IoError unless the file can be read',
     },
     {
         name: 'writeBytes',
@@ -443,7 +443,7 @@ const importDefinitions: readonly RuntimeImport[] = [
         capability: 'files',
         backends: all,
         semantics:
-            'Consumes a path and writes the bytes of the focused vector or view to that file, replacing it; the vector is restored unchanged. Traps unless the file is writable',
+            'Consumes a path and writes the bytes of the focused vector or view to that file, replacing it; the vector is restored unchanged. Throws IoError unless the file is writable',
     },
     {
         name: 'spawn',
@@ -507,7 +507,7 @@ const importDefinitions: readonly RuntimeImport[] = [
         capability: 'network',
         backends: ['go'],
         semantics:
-            'Listens for TCP connections on the port and returns a handle; traps if the port cannot be bound',
+            'Listens for TCP connections on the port and returns a handle; throws InvalidPort for an invalid port or IoError if the port cannot be bound',
     },
     {
         name: 'accept',
@@ -526,7 +526,7 @@ const importDefinitions: readonly RuntimeImport[] = [
         capability: 'network',
         backends: ['go'],
         semantics:
-            'Reads what one read of the connection returns, up to 8192 bytes, as text; "" at end of input or on an error',
+            'Reads what one read of the connection returns, up to 8192 bytes, as text; "" at end of input; InvalidHandle or IoError on failure when no bytes were read',
     },
     {
         name: 'send',
@@ -535,7 +535,8 @@ const importDefinitions: readonly RuntimeImport[] = [
         result: 'owned',
         capability: 'network',
         backends: ['go'],
-        semantics: 'Writes the text to the connection; errors are ignored',
+        semantics:
+            'Writes all text to the connection; throws InvalidHandle or IoError on failure (partial writes may remain)',
     },
     {
         name: 'closeHandle',
@@ -569,6 +570,18 @@ const importDefinitions: readonly RuntimeImport[] = [
 
 /** Each contract becomes part of the registry signature before inference/generalization. */
 const checkedErrors: Partial<Record<string, RuntimeErrorName[]>> = {
+    print: ['IoError'],
+    write: ['IoError'],
+    getInput: ['IoError'],
+    waitKey: ['IoError'],
+    readBytes: ['IoError'],
+    writeBytes: ['IoError'],
+    writeFile: ['IoError', 'InvalidByte'],
+    listen: ['InvalidPort', 'IoError'],
+    accept: ['InvalidHandle', 'IoError'],
+    recv: ['InvalidHandle', 'IoError'],
+    send: ['InvalidHandle', 'IoError'],
+    closeHandle: ['InvalidHandle', 'IoError'],
     array: ['InvalidArrayLength'],
     '[]': ['IndexOutOfBounds'],
     swapElements: ['IndexOutOfBounds'],

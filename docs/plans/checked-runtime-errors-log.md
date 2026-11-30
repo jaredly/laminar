@@ -88,9 +88,35 @@
   a new public view data type. This preserves Vector element APIs while enforcing
   the required identity/extent restriction through calls.
 
+## Phase 5 — host failures and handle validation
+
+- Filesystem, stdout/stdin/key input, and Go networking now declare IoError.
+  Invalid bytes, ports, and live wrong-kind/stale handles use their typed errors.
+  Byte validation precedes opening/truncating files; borrowed byte vectors remain
+  available after failed writes. EOF, key timeout, and repeated close stay normal.
+- C checks short I/O, flush and close failures, path representation limits, and
+  terminal setup/restoration. Go checks writes/reads and propagates terminal errors;
+  send completes all bytes or reports failure with partial writes left visible.
+  recv returns available bytes first and reports errors when a read produces none.
+- Reference adapters translate only host callback failures, preserving missing
+  service and implementation diagnostics. Node stdout now writes synchronously
+  and handles short writes; key input no longer hides host errors.
+- Fixed a source-reachable table bug: a forged network close could remove a typed
+  channel handle. Wrong-kind close now rejects without removing that channel.
+- Fixed unwind insertion for locally handled errors inside lens cleanup. Cleanups
+  remain nonthrowing at their outer boundary; their internal tries get independent
+  unwind paths rather than inheriting the producer's live stack.
+- Verification: host tests cover missing/unwritable files, byte validation without
+  truncation, borrowed restoration, stdout, EOF/key input, errors caught during
+  cleanup, invalid Go handles/ports, and channel preservation. Reference/C/Go
+  execution and native sanitizer/optimized checks pass. Native cleanup fixtures:
+  9 execution tests passed. TypeScript checking and whitespace checks pass.
+- Legacy corpus cleanups must now handle logging/close errors explicitly (phase 7).
+  This phase does not weaken throw-in-cleanup or hide I/O failures globally.
+
 ## Remaining work
 
-Phases 5–8 remain: native/boundary exception plumbing (including Zig), scalar
+Phases 6–8 remain: native/boundary exception plumbing (including Zig), scalar
 and explicit failures, vectors/total cleanup, host errors, exhaustive patterns,
 resource accounting/user migration, and legacy trap removal. Do not interpret
 phase 1's tests as evidence that current native traps are catchable.

@@ -724,6 +724,23 @@ export function* startTypedProgram(
             ? v
             : error('Expected a vector');
     /** The natives that may have to wait for another task or for the host. */
+    const ioFailure = (operation: string, resource: string, failure: unknown): Raised => ({
+        kind: 'raised',
+        error: construct('IoError', [
+            named(
+                [failure instanceof Error ? failure.message : String(failure), operation, resource],
+                ['message', 'operation', 'resource'],
+            ),
+        ]),
+    });
+    const hostCall = <T>(operation: string, resource: string, call: () => T): T | Raised => {
+        try {
+            return call();
+        } catch (failure) {
+            if (failure instanceof BackendDiagnostic) throw failure;
+            return ioFailure(operation, resource, failure);
+        }
+    };
     const waits = new Set(['chanSend', 'chanRecv', 'sleep', 'getInput', 'waitKey']);
     const wait = function* (name: string, args: Argument[]): Run<Argument | Raised> {
         const number = (n: number) => data(args[n]) as number;
@@ -735,7 +752,9 @@ export function* startTypedProgram(
             case 'chanRecv':
                 return (yield { op: 'receive', channel: channelAt(number(0)) }) as Data;
             case 'getInput': {
-                host('stdout')(data(args[0]!) as string);
+                const stdout = host('stdout');
+                const printed = hostCall(name, 'stdout', () => stdout(data(args[0]!) as string));
+                if (printed && isRaised(printed)) return printed;
                 const reply = (yield { op: 'input' }) as HostReply;
                 return typeof reply === 'string'
                     ? reply
@@ -852,6 +871,54 @@ export function* startTypedProgram(
             dispose(first);
             dispose(second);
             return same ? { value: null } : raised('AssertionFailed', [message]);
+        }
+        if (callee.name === 'print' || callee.name === 'write') {
+            const stdout = host('stdout');
+            const printed = hostCall(callee.name, 'stdout', () => {
+                stdout(String(first) + (callee.name === 'print' ? '\n' : ''));
+                return null;
+            });
+            return { value: printed };
+        }
+        if (callee.name === 'writeFile' || callee.name === 'writeBytes') {
+            const write = host('writeFileSync');
+            const items = vector(
+                callee.name === 'writeFile' ? owned(second) : lens(args[1]!).peek(),
+            ).items;
+            if (callee.name === 'writeFile') {
+                const bad = items.findIndex(
+                    (item) => (item as bigint) < 0n || (item as bigint) >= 256n,
+                );
+                if (bad >= 0) {
+                    const value = items[bad]!;
+                    dispose(second);
+                    return raised('InvalidByte', [named([BigInt(bad), value], ['index', 'value'])]);
+                }
+            }
+            const bytes = Uint8Array.from(
+                items.map((item) => Number(callee.name === 'writeFile' ? item : word(item))),
+            );
+            const written = hostCall(callee.name, first as string, () => {
+                write(first as string, bytes);
+                return null;
+            });
+            if (callee.name === 'writeFile') dispose(second);
+            return { value: written };
+        }
+        if (callee.name === 'readBytes') {
+            const read = host('readFileSync');
+            const bytes = hostCall(callee.name, first as string, () => read(first as string));
+            if (!(bytes instanceof Uint8Array)) return { value: bytes };
+            return {
+                value: {
+                    kind: 'vector',
+                    items: Array.from(bytes, (b): WordValue => ({
+                        kind: 'word',
+                        type: 'U8',
+                        value: BigInt(b),
+                    })),
+                },
+            };
         }
         return { value: native(callee.name, args) };
     };

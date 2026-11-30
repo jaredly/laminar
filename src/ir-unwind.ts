@@ -253,6 +253,16 @@ export function insertUnwind(
             if (i.op === 'throw') i.unwind = unwinding(mine, handler);
             else if (i.op === 'call') {
                 if (!i.detached && throwing(i.callee)) i.unwind = unwinding(mine, handler);
+            } else if (i.op === 'aslens') {
+                // A cleanup can handle errors locally even though no error may escape it.
+                // It executes later, with its own backing and exception boundaries; walking
+                // it as part of the producer's live stack would drop unrelated caller data.
+                const surrounding = local;
+                local = placesOf(i.cleanup, [i.backing]);
+                walk(i.cleanup, [], { outer: new Set(), moved: new Set(), drops: [] }, [
+                    { kind: 'place', place: i.backing },
+                ]);
+                local = surrounding;
             } else if (i.op === 'scope' || i.op === 'inject')
                 nested(i.body, handler).forEach(consume);
             else if (i.op === 'case') {

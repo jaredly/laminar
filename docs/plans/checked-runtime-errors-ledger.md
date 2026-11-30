@@ -50,7 +50,7 @@ resource checks require capacity/budget handling. Invariant guards remain bug
 | `src/backends/zig/lower.ts:223` | `'if (b == 0) @panic("Int division by zero");',` | checked scalar error; add Zig exception ABI (phases 2–3) | checked entry (3); private invariant guards may remain |
 | `src/eval-typed.ts:209` | `throw new BackendDiagnostic(` | invariant/configuration diagnostic; verify source unreachability | pending |
 | `src/eval-typed.ts:255` | `throw new BackendDiagnostic('reference-runtime', message, origin);` | invariant/configuration diagnostic; verify source unreachability | pending |
-| `src/eval-typed.ts:260` | `options[service] ?? error(`The host does not provide \`${service}\``);` | checked domain/host error (phases 3–5) | pending |
+| `src/eval-typed.ts:260` | `options[service] ?? error(`The host does not provide \`${service}\``);` | checked domain/host error (phases 3–5) | checked host entry (5); setup failures remain configuration diagnostics |
 | `src/eval-typed.ts:263` | `const data = (v: Argument): Data => (isLens(v) ? error('Expected an owned value') : v);` | invariant/configuration diagnostic; verify source unreachability | pending |
 | `src/eval-typed.ts:264` | `const lens = (v: Argument): Lens => (isLens(v) ? v : error('Expected a lens'));` | invariant/configuration diagnostic; verify source unreachability | pending |
 | `src/eval-typed.ts:270` | `const owned = (v: Data): Data => (full(v) ? v : error('Read from an empty place'));` | invariant/configuration diagnostic; verify source unreachability | pending |
@@ -89,7 +89,7 @@ resource checks require capacity/budget handling. Invariant guards remain bug
 | `src/eval-typed.ts:908` | `throw new BackendDiagnostic('assert', 'The condition is false');` | checked domain/host error (phases 3–5) | checked entry (3); private invariant guards may remain |
 | `src/eval-typed.ts:913` | `throw new BackendDiagnostic(` | checked domain/host error (phases 3–5) | checked entry (3); private invariant guards may remain |
 | `src/eval-typed.ts:919` | `throw new BackendDiagnostic('panic', data(args[0]) as string);` | checked domain/host error (phases 3–5) | checked entry (3); private invariant guards may remain |
-| `src/eval-typed.ts:934` | `: error('writeFile bytes must be integers in [0, 255]');` | checked domain/host error (phases 3–5) | pending |
+| `src/eval-typed.ts:934` | `: error('writeFile bytes must be integers in [0, 255]');` | checked domain/host error (phases 3–5) | checked host entry (5); setup failures remain configuration diagnostics |
 | `src/eval-typed.ts:942` | `return error('random bound must be an integer in [1, 2^32)');` | checked domain/host error (phases 3–5) | checked entry (3); private invariant guards may remain |
 | `src/eval-typed.ts:967` | `if (length < 0) return error('array length must be a non-negative integer');` | checked domain/host error (phases 3–5) | checked entry (4); validated before mutation |
 | `src/eval-typed.ts:984` | `if (at < 0 &#124;&#124; at >= items().length) return error('Vector index out of bounds');` | checked domain/host error (phases 3–5) | checked entry (4); validated before mutation |
@@ -123,7 +123,7 @@ resource checks require capacity/budget handling. Invariant guards remain bug
 | `src/backends/go/lower.ts:520` | `'panic("unmatched case")',` | static lens/pattern prevention (phases 4, 6) | pending |
 | `src/backends/go/lower.ts:631` | `body: ['panic("slice bounds out of range")'],` | checked domain/host error (phases 3–5) | checked entry (4); validated before mutation |
 | `src/backends/go/lower.ts:643` | `body: ['panic("a slice view was replaced or resized")'],` | static lens/pattern prevention (phases 4, 6) | source prevented by fixed permissions (4); defensive diagnostic |
-| `src/backends/go/lower.ts:661` | `body: ['panic(err)'],` | checked domain/host error (phases 3–5) | pending |
+| `src/backends/go/lower.ts:661` | `body: ['panic(err)'],` | checked domain/host error (phases 3–5) | checked host entry (5); setup failures remain configuration diagnostics |
 | `src/backends/go/lower.ts:815` | `body: ['panic("array length must be a non-negative integer")'],` | checked domain/host error (phases 3–5) | checked entry (4); validated before mutation |
 | `src/backends/go/lower.ts:838` | `body: ['panic("vector index out of bounds")'],` | checked domain/host error (phases 3–5) | checked entry (4); validated before mutation |
 | `src/backends/go/lower.ts:923` | `body: ['panic("no Char has this code")'],` | checked domain/host error (phases 3–5) | checked entry (3); private invariant guards may remain |
@@ -131,13 +131,13 @@ resource checks require capacity/budget handling. Invariant guards remain bug
 | `src/backends/go/lower.ts:1036` | `return [goText`fmt.Fprintln(os.Stderr, "${trapLine(code)}"+${message})`, 'os.Exit(2)'];` | checked domain/host error (phases 3–5) | checked entry (3); private invariant guards may remain |
 | `src/backends/go/lower.ts:1121` | `{ head: 'if !ok', body: ['panic("not a channel handle")'] },` | channel handle provenance audit | pending |
 | `src/backends/go/lower.ts:1133` | `{ head: 'if !ok', body: ['panic("not a channel handle")'] },` | channel handle provenance audit | pending |
-| `src/backends/go/lower.ts:1144` | `body: ['panic("listen needs a port from 0 to 65535")'],` | checked domain/host error (phases 3–5) | pending |
-| `src/backends/go/lower.ts:1147` | `{ head: 'if err != nil', body: ['panic(err)'] },` | checked domain/host error (phases 3–5) | pending |
-| `src/backends/go/lower.ts:1157` | `{ head: 'if !ok', body: ['panic("not a listener handle")'] },` | checked domain/host error (phases 3–5) | pending |
-| `src/backends/go/lower.ts:1159` | `{ head: 'if err != nil', body: ['panic(err)'] },` | checked domain/host error (phases 3–5) | pending |
-| `src/backends/go/lower.ts:1217` | `{ head: 'if err != nil', body: ['panic(err)'] },` | checked domain/host error (phases 3–5) | pending |
-| `src/backends/go/lower.ts:1235` | `body: ['panic("writeFile bytes must be integers in [0, 255]")'],` | checked domain/host error (phases 3–5) | pending |
-| `src/backends/go/lower.ts:1242` | `body: ['panic(err)'],` | checked domain/host error (phases 3–5) | pending |
+| `src/backends/go/lower.ts:1144` | `body: ['panic("listen needs a port from 0 to 65535")'],` | checked domain/host error (phases 3–5) | checked host entry (5); setup failures remain configuration diagnostics |
+| `src/backends/go/lower.ts:1147` | `{ head: 'if err != nil', body: ['panic(err)'] },` | checked domain/host error (phases 3–5) | checked host entry (5); setup failures remain configuration diagnostics |
+| `src/backends/go/lower.ts:1157` | `{ head: 'if !ok', body: ['panic("not a listener handle")'] },` | checked domain/host error (phases 3–5) | checked host entry (5); setup failures remain configuration diagnostics |
+| `src/backends/go/lower.ts:1159` | `{ head: 'if err != nil', body: ['panic(err)'] },` | checked domain/host error (phases 3–5) | checked host entry (5); setup failures remain configuration diagnostics |
+| `src/backends/go/lower.ts:1217` | `{ head: 'if err != nil', body: ['panic(err)'] },` | checked domain/host error (phases 3–5) | checked host entry (5); setup failures remain configuration diagnostics |
+| `src/backends/go/lower.ts:1235` | `body: ['panic("writeFile bytes must be integers in [0, 255]")'],` | checked domain/host error (phases 3–5) | checked host entry (5); setup failures remain configuration diagnostics |
+| `src/backends/go/lower.ts:1242` | `body: ['panic(err)'],` | checked domain/host error (phases 3–5) | checked host entry (5); setup failures remain configuration diagnostics |
 | `src/backends/go/lower.ts:1258` | `body: ['panic("random bound must be an integer in [1, 2^32)")'],` | checked domain/host error (phases 3–5) | checked entry (3); private invariant guards may remain |
 | `src/backends/go/lower.ts:2195` | `cases.push({ body: ['panic("unmatched case")'] });` | static lens/pattern prevention (phases 4, 6) | pending |
 | `src/backends/go/lower.ts:2223` | `if (wildcard < 0) chain.push({ body: ['panic("unmatched case")'] });` | static lens/pattern prevention (phases 4, 6) | pending |
@@ -159,9 +159,9 @@ resource checks require capacity/budget handling. Invariant guards remain bug
 | `src/backends/c/lower.ts:692` | `body: ['abort();'],` | checked domain/host error (phases 3–5); separate capacity checks | checked entry (4); validated before mutation |
 | `src/backends/c/lower.ts:714` | `body: ['abort();'],` | static lens/pattern prevention (phases 4, 6) | source prevented by fixed permissions (4); defensive diagnostic |
 | `src/backends/c/lower.ts:728` | `body: ['abort();'],` | checked domain/host error (phases 3–5); separate capacity checks | checked entry (4); validated before mutation |
-| `src/backends/c/lower.ts:746` | `{ head: 'if (!path &#124;&#124; path->length >= sizeof name)', body: ['abort();'] },` | checked domain/host error (phases 3–5); separate capacity checks | pending |
-| `src/backends/c/lower.ts:750` | `{ head: 'if (!file)', body: ['abort();'] },` | checked domain/host error (phases 3–5); separate capacity checks | pending |
-| `src/backends/c/lower.ts:754` | `body: ['abort();'],` | checked domain/host error (phases 3–5); separate capacity checks | pending |
+| `src/backends/c/lower.ts:746` | `{ head: 'if (!path &#124;&#124; path->length >= sizeof name)', body: ['abort();'] },` | checked domain/host error (phases 3–5); separate capacity checks | checked host entry (5); setup failures remain configuration diagnostics |
+| `src/backends/c/lower.ts:750` | `{ head: 'if (!file)', body: ['abort();'] },` | checked domain/host error (phases 3–5); separate capacity checks | checked host entry (5); setup failures remain configuration diagnostics |
+| `src/backends/c/lower.ts:754` | `body: ['abort();'],` | checked domain/host error (phases 3–5); separate capacity checks | checked host entry (5); setup failures remain configuration diagnostics |
 | `src/backends/c/lower.ts:803` | `body: ['abort();'],` | checked domain/host error (phases 3–5); separate capacity checks | checked entry (4); validated before mutation |
 | `src/backends/c/lower.ts:829` | `body: ['abort();'],` | checked domain/host error (phases 3–5); separate capacity checks | checked entry (4); validated before mutation |
 | `src/backends/c/lower.ts:1100` | `body.push({ head: 'if (value.capacity == SIZE_MAX)', body: ['abort();'] });` | static lens/pattern prevention (phases 4, 6) | pending |
@@ -169,16 +169,16 @@ resource checks require capacity/budget handling. Invariant guards remain bug
 | `src/backends/c/lower.ts:1240` | `'abort();',` | checked domain/host error (phases 3–5); separate capacity checks | pending |
 | `src/backends/c/lower.ts:1257` | `'abort();',` | checked domain/host error (phases 3–5); separate capacity checks | pending |
 | `src/backends/c/lower.ts:1278` | `'abort();',` | checked domain/host error (phases 3–5); separate capacity checks | pending |
-| `src/backends/c/lower.ts:1338` | `body: ['abort();'],` | checked domain/host error (phases 3–5); separate capacity checks | pending |
-| `src/backends/c/lower.ts:1343` | `{ head: 'if (!file)', body: ['abort();'] },` | checked domain/host error (phases 3–5); separate capacity checks | pending |
+| `src/backends/c/lower.ts:1338` | `body: ['abort();'],` | checked domain/host error (phases 3–5); separate capacity checks | checked host entry (5); setup failures remain configuration diagnostics |
+| `src/backends/c/lower.ts:1343` | `{ head: 'if (!file)', body: ['abort();'] },` | checked domain/host error (phases 3–5); separate capacity checks | checked host entry (5); setup failures remain configuration diagnostics |
 | `src/backends/c/lower.ts:1354` | `{ head: 'if (!read)', body: ['abort();'] },` | resource capacity/budget (phase 7) | pending |
-| `src/backends/c/lower.ts:1363` | `head: 'if (ferror(file) &#124;&#124; fclose(file) != 0)',` | invariant/configuration diagnostic; verify source unreachability | pending |
-| `src/backends/c/lower.ts:1364` | `body: ['abort();'],` | checked domain/host error (phases 3–5); separate capacity checks | pending |
+| `src/backends/c/lower.ts:1363` | `head: 'if (ferror(file) &#124;&#124; fclose(file) != 0)',` | invariant/configuration diagnostic; verify source unreachability | checked host entry (5); setup failures remain configuration diagnostics |
+| `src/backends/c/lower.ts:1364` | `body: ['abort();'],` | checked domain/host error (phases 3–5); separate capacity checks | checked host entry (5); setup failures remain configuration diagnostics |
 | `src/backends/c/lower.ts:1393` | `body: ['abort();'],` | invariant/configuration diagnostic; verify source unreachability | pending |
 | `src/backends/c/lower.ts:1399` | `{ head: 'if (!packed)', body: ['abort();'] },` | resource capacity/budget (phase 7) | pending |
-| `src/backends/c/lower.ts:1406` | `body: ['abort();'],` | checked domain/host error (phases 3–5); separate capacity checks | pending |
-| `src/backends/c/lower.ts:1412` | `{ head: 'if (!file)', body: ['abort();'] },` | checked domain/host error (phases 3–5); separate capacity checks | pending |
-| `src/backends/c/lower.ts:1416` | `body: ['abort();'],` | checked domain/host error (phases 3–5); separate capacity checks | pending |
+| `src/backends/c/lower.ts:1406` | `body: ['abort();'],` | checked domain/host error (phases 3–5); separate capacity checks | checked host entry (5); setup failures remain configuration diagnostics |
+| `src/backends/c/lower.ts:1412` | `{ head: 'if (!file)', body: ['abort();'] },` | checked domain/host error (phases 3–5); separate capacity checks | checked host entry (5); setup failures remain configuration diagnostics |
+| `src/backends/c/lower.ts:1416` | `body: ['abort();'],` | checked domain/host error (phases 3–5); separate capacity checks | checked host entry (5); setup failures remain configuration diagnostics |
 | `src/backends/c/lower.ts:1436` | `body: ['abort();'],` | checked domain/host error (phases 3–5); separate capacity checks | pending |
 | `src/backends/c/lower.ts:2327` | `arms: [{ condition: `!${ctx}`, body: ['abort();'] }],` | resource capacity/budget (phase 7) | pending |
 | `src/backends/c/lower.ts:2580` | `arms: [{ condition: cc`!${name}`, body: ['abort();'] }],` | resource capacity/budget (phase 7) | pending |

@@ -422,6 +422,7 @@ export function lowerC(
         '#include <math.h>',
         '#include <stdint.h>',
         '#include <stdbool.h>',
+        '#include <errno.h>',
         ...(usesImport('waitKey')
             ? ['#include <poll.h>', '#include <termios.h>', '#include <unistd.h>']
             : []),
@@ -1527,6 +1528,241 @@ export function lowerC(
                     ', ',
                 )}}`;
             };
+            if (
+                abi.error &&
+                [
+                    'print',
+                    'write',
+                    'getInput',
+                    'waitKey',
+                    'readBytes',
+                    'writeFile',
+                    'writeBytes',
+                ].includes(op)
+            ) {
+                const io = (resource: Expr, message: Expr): Statement[] =>
+                    failure('IoError', recordPayload('IoError', [message, string(op), resource]));
+                const errnoMessage = cc`${use('string_new')}(strerror(savedError), strlen(strerror(savedError)))`;
+                const ioErrno = (resource: Expr): Statement[] => io(resource, errnoMessage);
+                const savedError = 'int savedError = errno ? errno : EIO;';
+                if (op === 'print' || op === 'write' || op === 'getInput') {
+                    body.push('int outputFailed = 0;', {
+                        head: 'if (arg0 && fwrite(arg0->bytes, 1, arg0->length, stdout) != arg0->length)',
+                        body: ['outputFailed = 1;'],
+                    });
+                    if (op === 'print')
+                        body.push({
+                            head: "if (fputc('\\n', stdout) == EOF)",
+                            body: ['outputFailed = 1;'],
+                        });
+                    body.push(
+                        'if (fflush(stdout) != 0) outputFailed = 1;',
+                        cc`${use('string_drop')}(arg0);`,
+                        {
+                            head: 'if (outputFailed)',
+                            body: [savedError, ...ioErrno(string('stdout'))],
+                        },
+                    );
+                    if (op === 'getInput') {
+                        body.push(
+                            'string_builder line = {0};',
+                            'int input;',
+                            {
+                                head: 'while ((input = getchar()) != EOF && input != 10)',
+                                body: [
+                                    'char byte = (char)input;',
+                                    cc`${use('builder_bytes')}(&line, &byte, 1);`,
+                                ],
+                            },
+                            {
+                                head: 'if (ferror(stdin))',
+                                body: [
+                                    savedError,
+                                    'free(line.bytes);',
+                                    ...ioErrno(string('stdin')),
+                                ],
+                            },
+                            cc`return ${returning(abi, cc`${use('builder_finish')}(&line)`)};`,
+                        );
+                    } else body.push(cc`return ${returning(abi, zero(abi.result))};`);
+                } else if (op === 'waitKey') {
+                    body.push(
+                        {
+                            head: 'if (fflush(stdout) != 0)',
+                            body: [savedError, ...ioErrno(string('stdout'))],
+                        },
+                        'struct termios saved;',
+                        'int raw = 0, savedError = 0;',
+                        {
+                            head: 'if (isatty(0))',
+                            body: [
+                                {
+                                    head: 'if (tcgetattr(0, &saved) != 0)',
+                                    body: ['savedError = errno ? errno : EIO;'],
+                                },
+                                {
+                                    head: 'else',
+                                    body: [
+                                        'struct termios unbuffered = saved;',
+                                        'unbuffered.c_lflag &= (tcflag_t)~(ICANON | ECHO);',
+                                        'unbuffered.c_cc[VMIN] = 1;',
+                                        'unbuffered.c_cc[VTIME] = 0;',
+                                        {
+                                            head: 'if (tcsetattr(0, TCSANOW, &unbuffered) != 0)',
+                                            body: ['savedError = errno ? errno : EIO;'],
+                                        },
+                                        { head: 'else', body: ['raw = 1;'] },
+                                    ],
+                                },
+                            ],
+                        },
+                        'char byte = 0;',
+                        'ssize_t count = 0;',
+                        {
+                            head: 'if (!savedError)',
+                            body: [
+                                'int timeout = arg0 < 0 ? 0 : arg0 > 2147483647 ? 2147483647 : (int)arg0;',
+                                'struct pollfd ready = {0, POLLIN, 0};',
+                                'int readyCount = poll(&ready, 1, timeout);',
+                                {
+                                    head: 'if (readyCount < 0 || (ready.revents & (POLLERR | POLLNVAL)))',
+                                    body: ['savedError = errno ? errno : EIO;'],
+                                },
+                                {
+                                    head: 'else if (readyCount > 0)',
+                                    body: [
+                                        'count = read(0, &byte, 1);',
+                                        {
+                                            head: 'if (count < 0)',
+                                            body: ['savedError = errno ? errno : EIO;'],
+                                        },
+                                    ],
+                                },
+                            ],
+                        },
+                        {
+                            head: 'if (raw && tcsetattr(0, TCSANOW, &saved) != 0 && !savedError)',
+                            body: ['savedError = errno ? errno : EIO;'],
+                        },
+                        { head: 'if (savedError)', body: ioErrno(string('stdin')) },
+                        cc`return ${returning(abi, cc`${use('string_new')}(&byte, count == 1 ? 1 : 0)`)};`,
+                    );
+                } else {
+                    const ownedVector: Statement[] = [];
+                    if (op === 'writeFile')
+                        drop({ expression: 'arg1', layout: abi.arguments[1]! }, ownedVector);
+                    if (op === 'writeFile') {
+                        const invalid = recordPayload('InvalidByte', ['(int64_t)index', 'invalid']);
+                        body.push({
+                            head: 'for (size_t index = 0; index < arg1.length; index++)',
+                            body: [
+                                'int64_t invalid = arg1.elements[index];',
+                                {
+                                    head: 'if (invalid < 0 || invalid >= 256)',
+                                    body: [
+                                        cc`${use('string_drop')}(arg0);`,
+                                        ...ownedVector,
+                                        ...failure('InvalidByte', invalid),
+                                    ],
+                                },
+                            ],
+                        });
+                    }
+                    body.push(
+                        'char path[4096];',
+                        {
+                            head: 'if (arg0 && (arg0->length >= sizeof path || memchr(arg0->bytes, 0, arg0->length)))',
+                            body: [
+                                ...ownedVector,
+                                ...io('arg0', string('Invalid or unsupported path')),
+                            ],
+                        },
+                        'size_t pathLength = arg0 ? arg0->length : 0;',
+                        'if (pathLength) memcpy(path, arg0->bytes, pathLength);',
+                        'path[pathLength] = 0;',
+                    );
+                    if (op === 'readBytes') {
+                        body.push(
+                            'FILE *file = fopen(path, "rb");',
+                            { head: 'if (!file)', body: [savedError, ...ioErrno('arg0')] },
+                            'string_builder contents = {0};',
+                            'char chunk[4096];',
+                            'size_t count;',
+                            {
+                                head: 'while ((count = fread(chunk, 1, sizeof chunk, file)) != 0)',
+                                body: [cc`${use('builder_bytes')}(&contents, chunk, count);`],
+                            },
+                            'int savedError = ferror(file) ? (errno ? errno : EIO) : 0;',
+                            'if (fclose(file) != 0 && !savedError) savedError = errno ? errno : EIO;',
+                            {
+                                head: 'if (savedError)',
+                                body: ['free(contents.bytes);', ...ioErrno('arg0')],
+                            },
+                            cc`${type(abi.result)} result = {0};`,
+                            {
+                                head: 'if (contents.length)',
+                                body: [
+                                    'result.length = result.capacity = contents.length;',
+                                    cc`result.elements = ${use('allocate_context')}(contents.length);`,
+                                    'memcpy(result.elements, contents.bytes, contents.length);',
+                                ],
+                            },
+                            'free(contents.bytes);',
+                            cc`${use('string_drop')}(arg0);`,
+                            cc`return ${returning(abi, 'result')};`,
+                        );
+                    } else {
+                        const vector =
+                            op === 'writeFile'
+                                ? abi.arguments[1]!
+                                : endpoint(abi.arguments[1]!, 'read');
+                        const source =
+                            op === 'writeFile'
+                                ? 'arg1'
+                                : read(storage.get(incoming('arg1', abi.arguments[1]!)), vector);
+                        body.push(cc`${type(vector)} bytes = ${source};`);
+                        const packedCleanup: Statement[] =
+                            op === 'writeFile'
+                                ? [
+                                      {
+                                          head: 'if (packed)',
+                                          body: [cc`${use('release_context')}(packed);`],
+                                      },
+                                  ]
+                                : [];
+                        if (op === 'writeFile')
+                            body.push(
+                                cc`unsigned char *packed = bytes.length ? ${use('allocate_context')}(bytes.length) : NULL;`,
+                                {
+                                    head: 'for (size_t index = 0; index < bytes.length; index++)',
+                                    body: ['packed[index] = (unsigned char)bytes.elements[index];'],
+                                },
+                            );
+                        body.push(
+                            'FILE *file = fopen(path, "wb");',
+                            {
+                                head: 'if (!file)',
+                                body: [
+                                    savedError,
+                                    ...packedCleanup,
+                                    ...ownedVector,
+                                    ...ioErrno('arg0'),
+                                ],
+                            },
+                            cText`size_t written = bytes.length ? fwrite(${op === 'writeFile' ? 'packed' : 'bytes.elements'}, 1, bytes.length, file) : 0;`,
+                            'int savedError = written != bytes.length ? (errno ? errno : EIO) : 0;',
+                            'if (fclose(file) != 0 && !savedError) savedError = errno ? errno : EIO;',
+                            ...packedCleanup,
+                            ...ownedVector,
+                            { head: 'if (savedError)', body: ioErrno('arg0') },
+                            cc`${use('string_drop')}(arg0);`,
+                            cc`return ${returning(abi, zero(abi.result))};`,
+                        );
+                    }
+                }
+                helpers.push({ name, signature, body });
+                return;
+            }
             if (abi.error && op === 'panic') {
                 body.push(...failure('Panic', 'arg0'));
                 helpers.push({ name, signature, body });
@@ -3885,7 +4121,8 @@ export function lowerC(
                                 adapters.push({ finish: lens.finish });
                             } else if (
                                 w?.kind === 'native' &&
-                                w.definition === 'native/writeBytes'
+                                w.definition === 'native/writeBytes' &&
+                                !abi.error
                             ) {
                                 const lens = lenses.get(i.args[1]!)!,
                                     vector = endpoint(outputLayouts.get(i.args[1]!)!, 'read');
@@ -4404,6 +4641,7 @@ export function lowerC(
         const header = [
             '#include <stddef.h>',
             '#include <stdbool.h>',
+            '#include <errno.h>',
             '#include <stdint.h>',
             '/* Live Laminar heap cells; zero once every result has been released. */',
             'size_t laminar_live_allocations(void);',
