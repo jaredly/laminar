@@ -514,9 +514,12 @@ export function inferRepresentations(
                     s.knownPlaces.delete(i.slot.place);
                     if (i.out.type.tag !== 'flow') return fail('Acquire produced data');
                     let base = s.lenses.get(i.slot.place);
-                    if (base)
-                        for (const index of positions(i.slot.path))
-                            base = reps.project(base, index);
+                    // Only a tuple's lens has parts of its own. Into what a wrapper holds,
+                    // the place is reached through the whole value, as one thin lens.
+                    for (const index of positions(i.slot.path)) {
+                        if (!base) break;
+                        base = reps.projects(base) ? reps.project(base, index) : undefined;
+                    }
                     out = {
                         kind: 'lens',
                         shape: base

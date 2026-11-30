@@ -5,6 +5,21 @@ export type Data<L> = L | Data<L>[];
 export type Cell<L> = { data: Data<L> };
 export type View<L> = { cell: Cell<L>; path: number[] } | View<L>[];
 
+/**
+ * A one-case union splits into what it holds, so that a path can reach into a wrapper. Where
+ * that is boxed, a second part is the box itself, under a layout made up for it: the whole
+ * value is written back into the same box, so addresses into it stay good.
+ */
+const BOX = 'box:';
+export const boxLayout = (union: string): string => BOX + union;
+export const boxedUnion = (id: string): string | undefined =>
+    id.startsWith(BOX) ? id.slice(BOX.length) : undefined;
+/** The box among the parts of a split wrapper, if `data` is one with a box. */
+export const boxPart = <L extends { layout: string }>(data: Data<L>[]): L | undefined => {
+    const last = data[data.length - 1];
+    return last && !Array.isArray(last) && boxedUnion(last.layout) !== undefined ? last : undefined;
+};
+
 export class Storage<L extends object> {
     readonly cells = new Set<Cell<L>>();
     constructor(readonly split: (data: L) => Data<L>[]) {}

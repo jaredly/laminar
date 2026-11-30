@@ -1,5 +1,0 @@
-type error [nominal-field]: `.x` does not reach into P, a type of its own, yet; match it, as in `let P.{...} = value`
-  --> codes/nominal-field.lm:3:13
-    |
-  3 | fn get(p) { p.x }
-    |             ^^^

@@ -7,6 +7,8 @@ import {
     type BindingRecord,
     type RawState,
     type Step,
+    OPENED,
+    UNWRAP,
 } from './elaborated.ts';
 import { captureUses } from './captures.ts';
 import { explainMismatch, type Reason, type Spot } from './mismatch.ts';
@@ -637,10 +639,84 @@ export class Inferencer {
                 after: this.state(b.root),
             });
     }
+    /** Whether `t` is a `:=` type over a record, whole or partly moved out of. */
+    private isWrappedRecord(t: Ty): t is Ty & { tag: 'con' } {
+        return t.tag === 'con' && (t.name === OPENED || !!this.nominalRecord(t.name));
+    }
+    /** The record that `t` holds, and the type it is when nothing is moved out of it. */
+    private unwrap(t: Ty, loc: number): { whole: Ty; held: Ty } {
+        if (!this.isWrappedRecord(t))
+            return this.error('alias-shape', loc, 'Aliased value no longer has its original shape');
+        return t.name === OPENED
+            ? { whole: this.solver.prune(t.args[0]!), held: t.args[1]! }
+            : { whole: t, held: this.backingOf(t) };
+    }
+    /** What the \`:=\` type \`t\` wraps, with its arguments filled in. */
+    private backingOf(t: Ty & { tag: 'con' }): Ty {
+        const definition = this.nominalRecord(t.name)!;
+        return mapType(definition.backing, (v) =>
+            v.tag === 'meta' && definition.quantified.includes(v.id)
+                ? t.args[definition.quantified.indexOf(v.id)]
+                : undefined,
+        );
+    }
+    /**
+     * `type` with every wrapper that has nothing `empty` under it closed again. What it holds
+     * must then be what its type says, so a field cannot change type for good.
+     */
+    private closeWrappers(type: Ty, empty: Step[][], loc: number, at: Step[] = []): Ty {
+        const p = this.solver.prune(type);
+        if (!this.hasOpened(p)) return type;
+        if (p.tag === 'con' && p.name === OPENED) {
+            const { whole, held } = this.unwrap(p, loc);
+            const under = [...at, UNWRAP];
+            const inner = this.closeWrappers(held, empty, loc, under);
+            if (empty.some((path) => under.every((step, i) => path[i] === step)))
+                return con(OPENED, whole, inner);
+            this.solver.unify(this.backingOf(whole as Ty & { tag: 'con' }), inner, loc);
+            return whole;
+        }
+        if (p.tag === 'tuple')
+            return tuple(...p.items.map((v, i) => this.closeWrappers(v, empty, loc, [...at, i])));
+        if (p.tag === 'record')
+            return record(
+                p.fields.map((f) => ({
+                    name: f.name,
+                    type: this.closeWrappers(f.type, empty, loc, [...at, f.name]),
+                })),
+                p.rest,
+            );
+        return type;
+    }
+    /** Whether some part of `t`, a value's own storage, is partly moved out of a wrapper. */
+    private hasOpened(t: Ty): boolean {
+        const p = this.solver.prune(t);
+        if (p.tag === 'tuple') return p.items.some((v) => this.hasOpened(v));
+        if (p.tag === 'record') return p.fields.some((f) => this.hasOpened(f.type));
+        return p.tag === 'con' && p.name === OPENED;
+    }
+    /**
+     * What a field of a wrapper must be filled with, which the place no longer says once the
+     * field is moved out.
+     */
+    private declaredPart(targets: Binding[], lens: Lens): Ty | undefined {
+        const [target] = targets;
+        if (lens.type !== 'field' || !target?.path.includes(UNWRAP)) return undefined;
+        const from = target.path.lastIndexOf(UNWRAP);
+        const wrapper = this.partAt(target.root.type, target.path.slice(0, from));
+        const found = wrapper && this.solver.prune(wrapper);
+        if (!found || !this.isWrappedRecord(found)) return undefined;
+        const whole = this.unwrap(found, NOWHERE).whole as Ty & { tag: 'con' };
+        return this.partAt(this.backingOf(whole), target.path.slice(from + 1));
+    }
     private replaceAt(type: Ty, path: Step[], value: Ty, loc: number): Ty {
         const [step, ...rest] = path;
         if (step === undefined) return value;
         const p = this.solver.prune(type);
+        if (step === UNWRAP) {
+            const { whole, held } = this.unwrap(p, loc);
+            return con(OPENED, whole, this.replaceAt(held, rest, value, loc));
+        }
         if (typeof step === 'string') {
             if (p.tag !== 'record' || !p.fields.some((f) => f.name === step))
                 return this.error('alias-shape', loc, 'Aliased record shape changed');
@@ -890,6 +966,10 @@ export class Inferencer {
         let t = type;
         for (const step of path) {
             const p = this.solver.prune(t);
+            if (step === UNWRAP) {
+                t = this.unwrap(p, loc).held;
+                continue;
+            }
             if (typeof step === 'string' ? p.tag !== 'record' : p.tag !== 'tuple')
                 this.error('alias-shape', loc, 'Aliased value no longer has its original shape');
             t =
@@ -900,7 +980,7 @@ export class Inferencer {
         }
         return t;
     }
-    private put(b: Binding, value: Ty, loc: number, record = true): void {
+    private put(b: Binding, value: Ty, loc: number, record = true, vacating = false): void {
         const before = this.state(b.root);
         this.accessible(b, loc);
         if (b.scheme)
@@ -910,6 +990,9 @@ export class Inferencer {
         const revisionPath = JSON.stringify(b.path);
         b.root.revisions.set(revisionPath, (b.root.revisions.get(revisionPath) ?? 0) + 1);
         b.root.empty = b.root.empty.filter((path) => !this.overlaps(path, b.path));
+        // While moving out, `vacate` has yet to say what is empty.
+        if (!vacating && b.path.includes(UNWRAP))
+            b.root.type = this.closeWrappers(b.root.type, b.root.empty, loc);
         if (record) this.transition('write', b, before);
     }
     private consume(b: Binding, loc: number): Ty {
@@ -927,7 +1010,7 @@ export class Inferencer {
     }
     private vacate(b: Binding, type: Ty, loc: number): void {
         const before = this.state(b.root);
-        this.put(b, tuple(), loc, false);
+        this.put(b, tuple(), loc, false, true);
         b.root.empty.push(b.path);
         (b.root.vacated ??= new Map()).set(JSON.stringify(b.path), type);
         if (this.solver.at)
@@ -1039,13 +1122,14 @@ export class Inferencer {
         // An empty ancestor subsumes all of its descendants.
         for (const path of [...empty].sort((a, b) => b.length - a.length))
             if (!empty.some((p) => p.length < path.length && this.overlaps(p, path)))
-                this.put({ root, path }, tuple(), 0, false);
+                this.put({ root, path }, tuple(), 0, false, true);
         return root.type;
     }
     private unwound(point: Handler<Root>['points'][number], handler: Handler<Root>) {
         const result = unwind(point, handler, {
             at: (type, path) => this.at(type, path, point.loc),
-            replace: (type, path, value) => this.replaceAt(type, path, value, point.loc),
+            replace: (type, path, value, empty) =>
+                this.closeWrappers(this.replaceAt(type, path, value, point.loc), empty, point.loc),
             erase: (type, empty) => this.erase(type, empty),
         });
         this.hazards.push(...result.hazards);
@@ -2966,7 +3050,11 @@ export class Inferencer {
                 const view = this.lens(n.lens, env);
                 this.requireReplaceable(view, n.loc, 'assign to it');
                 const states = view.targets.map((b) => this.revision(b));
-                const value = this.linear(n.value, env, view.read);
+                const value = this.linear(
+                    n.value,
+                    env,
+                    this.declaredPart(view.targets, n.lens) ?? view.read,
+                );
                 this.requireOwned(
                     n.value,
                     n.value.loc,
@@ -2993,6 +3081,21 @@ export class Inferencer {
                 );
                 if (target && !target.path.length)
                     target.root.callsOnce = this.callsOnce.get(n.value);
+                if (this.hasOpened(previous)) {
+                    if (n.lens.type !== 'id' && n.lens.type !== 'field')
+                        this.error(
+                            'partial-assign',
+                            n.loc,
+                            'Part of what this assigns over was moved out; assign to it by its own name',
+                        );
+                    this.dropped(
+                        previous,
+                        n.loc,
+                        'This assignment drops what is left of the old value, so it cannot be linear',
+                    );
+                    this.builder.discards.push(this.builder.node(n));
+                    return tuple();
+                }
                 return previous;
             }
             case 'let':
@@ -3506,6 +3609,10 @@ export class Inferencer {
         for (const step of path) {
             if (!at) return undefined;
             const t: Ty = this.solver.prune(at);
+            if (step === UNWRAP) {
+                at = this.isWrappedRecord(t) ? this.unwrap(t, NOWHERE).held : undefined;
+                continue;
+            }
             at =
                 typeof step === 'number'
                     ? t.tag === 'tuple'
@@ -3543,9 +3650,17 @@ export class Inferencer {
      * operation to remove or replace each of those.
      */
     private takeSpread(n: Linear, env: Env): SpreadValue {
-        const b =
+        let b =
             n.type === 'field' ? this.fieldPlace(n, env) : this.lookup(env, (n as Id).text, n.loc);
         this.accessible(b, n.loc);
+        // A \`:=\` type spreads the record it wraps, which is all that moves: the place keeps the
+        // wrapper, with nothing in it.
+        if (this.isWrappedRecord(this.solver.shape(this.get(b, n.loc)))) {
+            if (!b.path.length && b.replaceable)
+                this.requireFlag(b.replaceable, n.loc, 'move it out');
+            b = { ...b, id: undefined, path: [...b.path, UNWRAP] };
+            this.declare(b, '$spread', n, 'projection');
+        }
         const within = (path: Step[]) =>
             path.length > b.path.length && b.path.every((step, i) => path[i] === step);
         if (b.root.empty.some((path) => !within(path) && this.overlaps(path, b.path)))
@@ -3568,7 +3683,8 @@ export class Inferencer {
         this.vacate(b, current, n.loc);
         return {
             current,
-            original,
+            // Nothing is missing from it, so no wrapper in it is open.
+            original: this.closeWrappers(original, [], n.loc),
             holes: new Set(holes.map((path) => path[b.path.length] as string)),
         };
     }
@@ -3592,7 +3708,9 @@ export class Inferencer {
                 if (item.value)
                     operands.set(item, this.hold(item.value, this.linear(item.value, env)));
             } else if (!this.isPlace(item.value, env)) {
-                const type = this.hold(item.value, this.linear(item.value, env));
+                let type = this.hold(item.value, this.linear(item.value, env));
+                const made = this.solver.shape(type);
+                if (this.isWrappedRecord(made)) type = this.unwrap(made, item.loc).held;
                 values.set(item, { current: type, original: type, holes: new Set() });
             }
         }
@@ -4125,10 +4243,33 @@ export class Inferencer {
                 n.loc,
                 'Reusable definitions cannot be field-accessed',
             );
-        this.requireField(this.get(base, n.loc), n.name, n.loc);
-        const place: Binding = { ...base, id: undefined, path: [...base.path, n.name] };
+        const steps = this.fieldSteps(this.get(base, n.loc), n.name, n.loc);
+        const place: Binding = { ...base, id: undefined, path: [...base.path, ...steps] };
         this.declare(place, n.name, n, 'projection');
         return place;
+    }
+    /**
+     * The steps from `type` to its field `name`. On a type known to be a `:=` type over a
+     * record, that is through what it wraps; an unknown is taken to be a structural record.
+     */
+    private fieldSteps(type: Ty, name: string, loc: number): Step[] {
+        const t = this.solver.shape(type);
+        if (!this.isWrappedRecord(t)) {
+            this.requireField(t, name, loc);
+            return [name];
+        }
+        const { whole, held } = this.unwrap(t, loc);
+        const row = this.solver.prune(held);
+        if (row.tag === 'record' && !row.fields.some((f) => f.name === name)) {
+            const listed = row.fields.map((f) => f.name);
+            this.error(
+                'unknown-field',
+                loc,
+                `${(whole as Ty & { tag: 'con' }).name} has no field ${name} (it has ${listed.join(', ')})${this.meant(name, listed)}`,
+            );
+        }
+        this.requireField(held, name, loc);
+        return [UNWRAP, name];
     }
     /** Refine `type`, a record or an unknown, until it shows a field `name`. */
     private requireField(type: Ty, name: string, loc: number): void {
@@ -4140,12 +4281,6 @@ export class Inferencer {
                 loc,
             );
         if (t.tag === 'meta') return add(t);
-        if (t.tag === 'con' && this.nominalRecord(t.name))
-            this.error(
-                'nominal-field',
-                loc,
-                `\`.${name}\` does not reach into ${t.name}, a type of its own, yet; match it, as in \`let ${t.name}.{...} = value\``,
-            );
         if (t.tag !== 'record')
             return this.error(
                 'unknown-record',
@@ -5081,7 +5216,7 @@ export class Inferencer {
                     for (const path of empty.filter(
                         (p) => !empty.some((q) => q.length < p.length && this.overlaps(p, q)),
                     ))
-                        this.put({ root, path }, tuple(), n.loc, false);
+                        this.put({ root, path }, tuple(), n.loc, false, true);
                     return root.type;
                 };
                 const type = erase(states[0][i].type);
@@ -5258,7 +5393,7 @@ export class Inferencer {
                             if (
                                 !empty.some((p) => p.length < path.length && this.overlaps(p, path))
                             )
-                                this.put({ root, path }, tuple(), loc);
+                                this.put({ root, path }, tuple(), loc, true, true);
                         }
                         return root.type;
                     };

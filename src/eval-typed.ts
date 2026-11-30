@@ -1,5 +1,5 @@
 import { displayChar, displayValue } from './frontend/display.ts';
-import type { SemanticType, Step } from './frontend/elaborated.ts';
+import { UNWRAP, type SemanticType, type Step } from './frontend/elaborated.ts';
 import { freezeTree } from './frontend/elaborated.ts';
 import { decodeLiteral, nestedBlocks, subpatterns, type CharValue } from './typed-ir/typed-ir.ts';
 import { BackendDiagnostic } from './backend/target.ts';
@@ -166,6 +166,16 @@ const describe = (v: Data): string => {
 };
 const position = (v: Data[], step: Step): number =>
     typeof step === 'string' ? (fieldNames.get(v)?.indexOf(step) ?? -1) : step;
+/** A \`:=\` value over a record, which \`UNWRAP\`, or its position 0, steps into. */
+const wraps = (v: Data, step: Step) =>
+    (step === UNWRAP || step === 0) &&
+    !!v &&
+    typeof v === 'object' &&
+    !Array.isArray(v) &&
+    v.kind === 'variant' &&
+    v.items.length === 1
+        ? v
+        : undefined;
 
 export type { HostRequest } from './eval-tasks.ts';
 
@@ -257,6 +267,8 @@ export function* startTypedProgram(
     };
     const getPath = (v: Data, path: Step[]): Data => {
         if (!path.length) return v;
+        const wrapper = wraps(v, path[0]!);
+        if (wrapper) return getPath(wrapper.items[0]!, path.slice(1));
         const at = Array.isArray(v) ? position(v, path[0]!) : -1;
         if (!Array.isArray(v) || at < 0 || at >= v.length)
             return error('Projection into missing tuple storage');
@@ -264,6 +276,9 @@ export function* startTypedProgram(
     };
     const setPath = (v: Data, path: Step[], replacement: Data): Data => {
         if (!path.length) return replacement;
+        const wrapper = wraps(v, path[0]!);
+        if (wrapper)
+            return { ...wrapper, items: [setPath(wrapper.items[0]!, path.slice(1), replacement)] };
         const at = Array.isArray(v) ? position(v, path[0]!) : -1;
         if (!Array.isArray(v) || at < 0 || at >= v.length)
             return error('Update of missing tuple storage');

@@ -1,4 +1,5 @@
 import { isNumericType } from '../scalars.ts';
+import { OPENED } from './elaborated.ts';
 import {
     type Capture,
     requirements,
@@ -1546,6 +1547,7 @@ export function printType(
                 return `[${parts.join(', ')}]`;
             }
             case 'con':
+                if (t.name === OPENED) return show(t.args[0]!);
                 return t.name + (t.args.length ? `(${t.args.map((a) => show(a)).join(', ')})` : '');
             case 'tuple':
                 return `(${t.items.map((a) => show(a)).join(', ')})`;

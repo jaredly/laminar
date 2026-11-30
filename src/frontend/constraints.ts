@@ -1,5 +1,5 @@
 import { isNumericType, isOrderedType, isScalarType } from '../scalars.ts';
-import type { SemanticType } from './elaborated.ts';
+import { OPENED, type SemanticType } from './elaborated.ts';
 import type { Ty } from './types.ts';
 
 /** A parameter index is stable across solver renaming and serialized IR. */
@@ -71,6 +71,14 @@ export function requirements<V>(
             children = [type.row];
             break;
         case 'con': {
+            if (type.name === OPENED) {
+                const [whole, held] = type.args as [Shape<V> & { tag: 'con' }, Shape<V>];
+                if (!ownership) children = [whole];
+                else if (held.tag === 'tuple' && !held.items.length) children = [];
+                else if (linear(whole.name)) return undefined;
+                else children = [held];
+                break;
+            }
             if (predicate === 'Display')
                 return isScalarType(type.name) ? [] : undefined;
             if (ownership) {

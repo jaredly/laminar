@@ -456,3 +456,389 @@ fn finish(s) {
         expected: [1, 2, 3],
     },
 ];
+
+const point = (x: number, y: number) => variant('Point', [x, y]);
+const line = (a: number, b: number, c: number, d: number) =>
+    variant('Line', [point(a, b), point(c, d)]);
+/** Stored by value: neither backing type mentions a nominal type but `Line`'s. */
+const points = `type Point := {x: Float, y: Float}
+type Line := {from: Point, to: Point}
+`;
+const aLine = 'Line.{from: {x: 1.0, y: 2.0}, to: {x: 3.0, y: 4.0}}';
+/** Boxed, recursive through `Option`, and holding what is on the heap. */
+const chain = `type Node := {name: String, tags: Vector(String), next: Option(Node)}
+`;
+const aChain = `Node.{name: "a\${1}", tags: [:"x\${2}":], next: Some(Node.{name: "b\${3}", tags: [:"y\${4}":], next: None})}`;
+/** A \`Node\`'s fields are stored in name order. */
+const node = (name: string, next: unknown, tags: string[]) => variant('Node', [name, next, tags]);
+const some = (v: unknown) => variant('Some', v);
+const none = variant('None');
+const tail = node('b3', none, ['y4']);
+
+/** `.x` on a `:=` type over a record: a path into what the wrapper holds. */
+export const recordFieldSamples = [
+    {
+        name: 'fields are read through nested wrappers',
+        source: `${points}f :: (Line) => Float
+fn f(l) { l.from.x + l.to.y }
+f(${aLine})`,
+        expected: 5,
+    },
+    {
+        name: 'a nested field is assigned',
+        source: `${points}{
+    let l = ${aLine}
+    l.from.x := 10.0
+    l
+}`,
+        expected: line(10, 2, 3, 4),
+    },
+    {
+        name: 'a lens on a field, and on a whole wrapper that is a field',
+        source: `${points}fn bump(~v) { v := v + 1.0 }
+zero :: (~Point) => ()
+fn zero(~p) {
+    p.x := 0.0
+    ()
+}
+{
+    let l = ${aLine}
+    bump(~l.to.x)
+    zero(~l.from)
+    l
+}`,
+        expected: line(0, 2, 4, 4),
+    },
+    {
+        name: "a lens parameter writes its caller's fields",
+        source: `${points}step :: (~Line) => ()
+fn step(~l) { l.from.x := l.from.x + dup(~l.to.y) }
+{
+    let l = ${aLine}
+    step(~l)
+    l
+}`,
+        expected: line(5, 2, 3, 4),
+    },
+    {
+        name: 'a returned lens on a field keeps writes made on both sides of it',
+        source: `${points}ex :: (~Line) => ~Float
+fn ex(~l) ~{
+ l.from.y := 8.0
+ l.from.x}
+{
+    let l = ${aLine}
+    l.to.x := 7.0
+    ex(~l) := 9.0
+    l
+}`,
+        expected: line(9, 8, 7, 4),
+    },
+    {
+        name: 'a tuple of field lenses',
+        source: `type P := {a: String, b: String}
+{
+    let p = P.{a: "a\${1}", b: "b\${2}"}
+    (p.a, p.b) := (p.b, p.a)
+    p
+}`,
+        expected: variant('P', ['b2', 'a1']),
+    },
+    {
+        name: 'spreading gives a structural record, which can be wrapped again',
+        source: `${points}make :: () => Point
+fn make() { Point.{x: 1.0, y: 2.0} }
+{
+    let p = make()
+    let q = Point.{...p, x = 5.0}
+    ({...q, y = 6.0}, Point.{...make(), y = 7.0}, {...make(), -x, z: 1.0})
+}`,
+        expected: [[5, 6], point(1, 7), [2, 1]],
+    },
+    {
+        name: 'a recursive record, walked through its fields',
+        source: `${chain}count :: (Node) => Int
+fn count(n) {
+    match n.next {
+        None -> 1
+        Some(m) -> 1 + count(m)
+    }
+}
+count(${aChain})`,
+        expected: 2,
+    },
+    {
+        name: 'a field is moved out and refilled in a boxed record',
+        source: `${chain}{
+    let n = ${aChain}
+    let rest = n.next
+    n.next := Some(Node.{name: "head\${9}", tags: [::], next: rest})
+    let tags = n.tags
+    let name = n.name
+    n.tags := [:name:]
+    n.name := "z\${5}"
+    (n, tags)
+}`,
+        expected: [node('z5', some(node('head9', some(tail), [])), ['a1']), ['x2']],
+    },
+    {
+        name: 'what is left of a record is dropped',
+        source: `type Inner := {a: String, b: String}
+type Outer := {i: Inner, c: Vector(String), more: List(Outer)}
+{
+    let o = Outer.{i: {a: "a\${1}", b: "b\${2}"}, c: [:"c\${3}":], more: []}
+    let a = o.i.a
+    let c = o.c
+    (a, c)
+}`,
+        expected: ['a1', ['c3']],
+    },
+    {
+        name: 'assigning over a record partly moved out of',
+        source: `type P := {a: String, b: String}
+type Q := {p: P, c: String}
+{
+    let q = Q.{p: {a: "a\${1}", b: "b\${2}"}, c: "c\${3}"}
+    let a = q.p.a
+    q.p := P.{a: a, b: "x\${4}"}
+    let c = q.c
+    let other = q.p.a
+    q := Q.{p: P.{a: c, b: other}, c: "k\${6}"}
+    let r = {q: q, n: "n\${7}"}
+    let k = r.q.c
+    r := {q: Q.{p: P.{a: k, b: "y\${8}"}, c: "j"}, n: "m"}
+    r
+}`,
+        // \`{n, q}\`, with \`Q\` as \`{c, p}\`.
+        expected: ['m', variant('Q', ['j', variant('P', ['k6', 'y8'])])],
+    },
+    {
+        name: 'assigning over a record a spread consumed',
+        source: `${chain}{
+    let n = ${aChain}
+    let r = {...n, name = "r\${7}"}
+    n := Node.{...r, name = "again\${8}"}
+    n
+}`,
+        expected: node('again8', some(tail), ['x2']),
+    },
+    {
+        name: 'a spread replaces a field already moved out',
+        source: `${chain}{
+    let n = ${aChain}
+    let name = n.name
+    Node.{...n, name = "\${name}?"}
+}`,
+        expected: node('a1?', some(tail), ['x2']),
+    },
+    {
+        name: 'branches that move different fields',
+        source: `type P := {a: String, b: String}
+f :: (Bool) => String
+fn f(c) {
+    let p = P.{a: "a\${1}", b: "b\${2}"}
+    match c {
+        true -> p.a
+        false -> p.b
+    }
+}
+g :: (Bool) => P
+fn g(c) {
+    let p = P.{a: "a\${1}", b: "b\${2}"}
+    let x = if c then p.a else "other\${3}"
+    p := P.{a: x, b: "z\${4}"}
+    p
+}
+(f(true), f(false), (g(true), g(false)))`,
+        expected: ['a1', 'b2', [variant('P', ['a1', 'z4']), variant('P', ['other3', 'z4'])]],
+    },
+    {
+        name: 'a throw while a field is moved out, caught and refilled',
+        source: `${chain}boom :: (String) ={[Bad(String)]}> String
+fn boom(s) { throw Bad(s) }
+go :: () => Node
+fn go() {
+    let n = ${aChain}
+    try {
+        let name = n.name
+        n.name := boom(name)
+    } catch {
+        Bad(s) -> n.name := "caught \${s}"
+    }
+    n
+}
+go()`,
+        expected: node('caught a1', some(tail), ['x2']),
+    },
+    {
+        name: 'a throw that drops a record partly moved out of',
+        source: `${chain}fn boom() { if true then throw Bad("boom\${1}") else "x" }
+go :: () => String
+fn go() {
+    try {
+        let n = ${aChain}
+        let tags = n.tags
+        n.name := boom()
+        n.tags := tags
+        n.name
+    } catch {
+        Bad(s) -> s
+    }
+}
+go()`,
+        expected: 'boom1',
+    },
+    {
+        name: 'fields rewritten through a recursive lens parameter',
+        source: `${chain}deepen :: (~Node, Int) => ()
+fn deepen(~n, i) {
+    if dup(~i) < 1 then () else {
+        let name = n.name
+        n.name := "\${name}+"
+        deepen(~n, i - 1)
+    }
+}
+{
+    let n = ${aChain}
+    deepen(~n, 3)
+    n
+}`,
+        expected: node('a1+++', some(tail), ['x2']),
+    },
+    {
+        name: 'a borrowed match and a vector item under a field',
+        source: `type Bag := {items: Vector(String), counts: List(Int)}
+fn bump(~xs) {
+    match ~xs {
+        [] -> ()
+        [h, ...rest] -> {
+            h := h + 1
+            bump(~rest)
+        }
+    }
+}
+{
+    let b = Bag.{items: [:"a\${1}", "b\${2}":], counts: [1, 2]}
+    b.items[1] := "c\${3}"
+    bump(~b.counts)
+    b
+}`,
+        // \`{counts, items}\`
+        expected: variant('Bag', [
+            [2, 3],
+            ['a1', 'c3'],
+        ]),
+    },
+    {
+        name: 'a borrowed match of a union of records reaches their fields',
+        source: `type P := {s: String, n: Int}
+type Shape := [Dot(P), Pair(P, P)]
+fn rename(~s) {
+    match ~s {
+        Shape.Dot(p) -> p.s := "\${p.s}!"
+        Shape.Pair(a, b) -> {
+            let old = a.s
+            a.s := b.s
+            b.s := old
+        }
+    }
+}
+{
+    let a = Shape.Dot(P.{s: "a\${1}", n: 1})
+    let b = Shape.Pair(P.{s: "b\${1}", n: 1}, P.{s: "c\${1}", n: 2})
+    rename(~a)
+    rename(~b)
+    (a, b)
+}`,
+        expected: [
+            variant('Dot', variant('P', [1, 'a1!'])),
+            variant('Pair', variant('P', [1, 'c1']), variant('P', [2, 'b1'])),
+        ],
+    },
+    {
+        name: 'a parameterized record at two instances, holding structural unions',
+        source: `type Box(a) := {v: a, w: [Some(a), Nope]}
+type S = Box([Fast(String)])
+type V = Box(Vector(String))
+turn :: (~S) => ()
+fn turn(~b) {
+    let v = b.v
+    let w = b.w
+    b.v := v
+    b.w := w
+}
+turnV :: (~V) => ()
+fn turnV(~b) {
+    let v = b.v
+    let w = b.w
+    b.v := v
+    b.w := w
+}
+{
+    let b = Box.{v: Fast("x\${1}"), w: Nope}
+    turn(~b)
+    let c = Box.{v: [:"z\${2}":], w: Some([::])}
+    turnV(~c)
+    (b, c)
+}`,
+        expected: [
+            variant('Box', [variant('Fast', 'x1'), variant('Nope')]),
+            variant('Box', [['z2'], variant('Some', [])]),
+        ],
+    },
+    {
+        name: 'a field holding a function is moved out and refilled',
+        source: `type H := {act: (Int) => Int, name: String}
+add :: (Int) => Int
+fn add(x) { x + 5 }
+times :: (Int) => Int
+fn times(x) { x * 5 }
+{
+    let h = H.{act: add, name: "h\${1}"}
+    let name = h.name
+    let f = h.act
+    h.act := times
+    let g = h.act
+    (f(1), g(2), name)
+}`,
+        expected: [6, 10, 'h1'],
+    },
+    {
+        // The spread value is a shared read, so its box is not the spread's to empty.
+        name: 'a plain record is spread while it is still in use',
+        source: `// laminar: dual
+${chain}go :: (Node) => String
+fn go(n) {
+    let m = Node.{...n, name: "copy \${n.name}"}
+    "\${m.name} \${n.name}"
+}
+run :: (Int) => String
+fn run(i) { go(${aChain}) }
+run(1)`.replace('name: "copy', 'name = "copy'),
+        expected: 'copy a1 a1',
+    },
+    {
+        name: 'linear fields are moved out, refilled and spread',
+        source: `// laminar: dual
+type linear Conn := Int
+close :: (mut Conn) => mut String
+fn close(mut c) {
+    match c {
+        mut Conn.(fd) -> "shut \${fd}"
+    }
+}
+type linear Session := {conn: Conn, name: String}
+type linear Pool := {first: Session, rest: Vector(String)}
+go :: (Int) => mut String
+fn go(i) {
+    let mut p = Pool.{first: Session.{conn: Conn.(i + 0), name: "n\${i}"}, rest: [:"r\${i}":]}
+    let mut old = p.first.conn
+    p.first.conn := Conn.(i + 10)
+    let mut Pool.{first, rest} = p
+    let mut {conn, name} = {...first, name = "renamed\${i}"}
+    "\${close(old)} \${close(conn)} \${name}"
+}
+go(3)`,
+        expected: 'shut 3 shut 13 renamed3',
+    },
+];

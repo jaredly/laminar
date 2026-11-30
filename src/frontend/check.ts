@@ -21,9 +21,14 @@ import { builtinTypes, preludeConstructors, preludeTypes } from './builtins.ts';
 import { TypeDiagnostic, NOWHERE, type Scheme } from './types.ts';
 import { desugarRecords } from './desugar-records.ts';
 import { verifyElaboration } from '../backend/verify-elaboration.ts';
-import type { Elaboration, SemanticType, Step } from './elaborated.ts';
+import { OPENED, UNWRAP, type Elaboration, type SemanticType, type Step } from './elaborated.ts';
 import { importScheme, lowerTypedProgram, lowerTypedUnit } from '../typed-ir/lower-typed.ts';
-import type { IRScheme, IRUnit, TypedProgram } from '../typed-ir/typed-ir.ts';
+import {
+    nominalCase,
+    type IRScheme,
+    type IRUnit,
+    type TypedProgram,
+} from '../typed-ir/typed-ir.ts';
 import { verifyTypedProgram } from '../typed-ir/verify-ir.ts';
 import { pureMode, type Policy } from './mode.ts';
 import { isLinear } from './linear.ts';
@@ -101,6 +106,7 @@ export class Checker {
     private dropRequirements(elaboration: Elaboration): Set<string> {
         const loc = (node: string) => elaboration.nodes.find((n) => n.id === node)?.loc ?? NOWHERE;
         const lost = new Set<string>();
+        const imports = this.constructorImports();
         for (const scope of elaboration.scopes) {
             const owned = new Set(
                 elaboration.bindings
@@ -154,7 +160,7 @@ export class Checker {
                     const state = arm.find((s) => s.place === after.place)!;
                     for (const path of after.empty) {
                         if (state.empty.some((p) => p.every((v, i) => path[i] === v))) continue;
-                        const type = project(state.type, path);
+                        const type = project(state.type, path, imports);
                         if (!type) continue;
                         variables(type).forEach((id) => lost.add(id));
                         if (isLinear(type, this.declaredLinear))
@@ -503,18 +509,28 @@ function findMut(tree: unknown): number | undefined {
         .find((loc) => loc !== undefined);
 }
 
-function project(type: SemanticType, path: Step[]): SemanticType | undefined {
+function project(
+    type: SemanticType,
+    path: Step[],
+    imports: readonly IRScheme[],
+): SemanticType | undefined {
     if (!path.length) return type;
     const [step] = path;
     const item =
-        typeof step === 'string'
-            ? type.tag === 'record'
-                ? type.fields.find((f) => f.name === step)?.type
-                : undefined
-            : type.tag === 'tuple'
-              ? type.items[step!]
-              : undefined;
-    return item && project(item, path.slice(1));
+        step === UNWRAP
+            ? type.tag !== 'con'
+                ? undefined
+                : type.name === OPENED
+                  ? type.args[1]
+                  : nominalCase(imports, type, type.name)?.[0]
+            : typeof step === 'string'
+              ? type.tag === 'record'
+                  ? type.fields.find((f) => f.name === step)?.type
+                  : undefined
+              : type.tag === 'tuple'
+                ? type.items[step!]
+                : undefined;
+    return item && project(item, path.slice(1), imports);
 }
 
 function variables(type: SemanticType): string[] {

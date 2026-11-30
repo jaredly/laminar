@@ -10,6 +10,8 @@ import {
     type SemanticFlow,
     type SemanticType,
     type Step,
+    OPENED,
+    UNWRAP,
 } from '../frontend/elaborated.ts';
 import type { RecordOp } from '../frontend/ast.ts';
 import type { RowConstraint } from '../frontend/types.ts';
@@ -283,6 +285,38 @@ export function nominalCase(
     return scheme.args.map((a) =>
         mapSemantic((a as SemanticFlow & { tag: 'plain' }).value, (id) => filled.get(id)),
     );
+}
+/**
+ * Whether `step` goes from a `:=` type to the one value it wraps, as `UNWRAP` or, once record
+ * erasure has made it one, position 0. It does where the type has the one case named like it,
+ * and the type is returned as it is whole.
+ */
+export function wrapperStep(
+    imports: readonly IRScheme[],
+    type: SemanticType,
+    step: Step,
+): { whole: SemanticType & { tag: 'con' }; held: SemanticType } | undefined {
+    if ((step !== UNWRAP && step !== 0) || type.tag !== 'con') return undefined;
+    if (type.name === OPENED) {
+        const [whole, held] = type.args;
+        return whole?.tag === 'con' && held ? { whole, held } : undefined;
+    }
+    const cases = constructorsOfType(imports, type.name);
+    if (cases.length !== 1 || cases[0] !== type.name) return undefined;
+    const held = nominalCase(imports, type, type.name);
+    return held?.length === 1 ? { whole: type, held: held[0]! } : undefined;
+}
+/**
+ * The type of a place of type `type`, a wrapper, once what it holds is `held`: its own type
+ * if nothing under it differs, and the opened one otherwise.
+ */
+export function rewrapped(
+    imports: readonly IRScheme[],
+    whole: SemanticType & { tag: 'con' },
+    held: SemanticType,
+): SemanticType {
+    const pristine = nominalCase(imports, whole, whole.name)![0]!;
+    return typeKey(pristine) === typeKey(held) ? whole : irCon(OPENED, whole, held);
 }
 export type TypedProgram = { schemaVersion: 1; imports: IRScheme[]; units: IRUnit[] };
 

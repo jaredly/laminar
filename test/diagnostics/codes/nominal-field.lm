@@ -1,3 +1,0 @@
-type P := {x: Int}
-get :: (P) => Int
-fn get(p) { p.x }

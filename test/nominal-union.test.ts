@@ -22,6 +22,7 @@ import {
     linearWrapperSamples,
     nominalRestSamples,
     nominalUnionSamples,
+    recordFieldSamples,
     wrapperSamples,
 } from './backend/nominal-union-samples.ts';
 
@@ -336,12 +337,6 @@ fn f(v) {
 }`),
         ).toBe('non-exhaustive-match');
     });
-    it('does not reach a field with `.x` yet', () => {
-        const error = failure(`${point}f :: (Point) => Float\nfn f(p) { p.x }`);
-        expect(error.code).toBe('nominal-field');
-        // On a value of unknown type, `.x` still means a structural record.
-        expect(typeOf('fn get(p) { p.x }')).toBe('({x: a, ...b}) => a');
-    });
     it('may be linear over any backing type', () => {
         const conn = 'type linear Conn := Int\n';
         expect(code(`${conn}type Pool := Vector(Conn)`, dualTypeOf)).toBe('linear-field');
@@ -357,6 +352,175 @@ fn f(v) {
     });
     it('is not comparable where what it wraps is not', () => {
         expect(code('type F := () => Int\nF.(fn () 1) == F.(fn () 1)')).toBe('not-comparable');
+    });
+});
+
+describe('fields of a nominal record', () => {
+    const types = `type Point := {x: Float, y: Float}
+type Line := {from: Point, to: Point}
+`;
+    const taking = (body: string, result = 'Float', param = 'Line') =>
+        `${types}f :: (${param}) => ${result}\nfn f(l) {\n    ${body}\n}`;
+    it('reads, assigns and lenses them where the type is known, in both modes', () => {
+        for (const check of [typeOf, dualTypeOf])
+            expect(() => check(taking('l.from.x + l.to.y'))).not.toThrow();
+        expect(typeOf(`${types}fn f() {\n    let p = Point.{x: 1.0, y: 2.0}\n    p.x\n}`)).toBe(
+            '() => Float',
+        );
+        expect(
+            typeOf(`${types}f :: (~Line) => ()
+fn f(~l) {
+    l.from.x := l.to.x
+    l.to.x := 1.0
+}`),
+        ).toBe('(~Line) => ()');
+    });
+    it('still takes a value of unknown type for a structural record', () => {
+        expect(typeOf('fn get(p) { p.x }')).toBe('({x: a, ...b}) => a');
+        const error = failure(`${types}fn get(p) { p.x }\nget(Point.{x: 1.0, y: 2.0})`);
+        expect(error.code).toBe('type-mismatch');
+    });
+    it('names the type where it has no such field', () => {
+        const error = failure(taking('l.fro'));
+        expect(error.code).toBe('unknown-field');
+        expect(error.message).toBe('Line has no field fro (it has from, to). Did you mean from?');
+        expect(code('type U := Int\nf :: (U) => Int\nfn f(u) { u.x }')).toBe('unknown-record');
+    });
+    it('gives a refilled field its declared type, bare tags included', () => {
+        const chain = 'type N := {next: Option(N), name: String}\n';
+        expect(() =>
+            typeOf(`${chain}f :: (~N) => ()
+fn f(~n) {
+    let old = n.next
+    n.next := Some(N.{next: old, name: "x"})
+    ()
+}`),
+        ).not.toThrow();
+    });
+    it('lets no field change type, whole or after it is moved out', () => {
+        const box = 'type Box(a) := {v: a}\nfn f() {\n    let b = Box.{v: 1}\n';
+        expect(code(`${box}    b.v := "s"\n    b\n}`)).toBe('type-mismatch');
+        expect(code(`${box}    let v = b.v\n    b.v := "s"\n    b\n}`)).toBe('type-mismatch');
+        // A new value of the whole may be another instance.
+        expect(typeOf(`${box}    let v = b.v\n    b := Box.{v: "s"}\n    b\n}`)).toBe(
+            '() => Box(String)',
+        );
+    });
+    it('keeps a record whole where it is used whole', () => {
+        const pair = 'type P := {a: String, b: String}\n';
+        expect(
+            code(`${pair}f :: () => P
+fn f() {
+    let p = P.{a: "a", b: "b"}
+    let a = p.a
+    p
+}`),
+        ).toBe('use-after-move');
+        expect(code(`${pair}f :: (~P) => String\nfn f(~p) { p.a }`)).toBe('unrestored-lens');
+        expect(
+            code(`${pair}boom :: () ={[Bad]}> String
+fn boom() { throw Bad }
+f :: (~P) => ()
+fn f(~p) {
+    let a = p.a
+    p.a := boom()
+}`),
+        ).toBe('unrestored-lens-on-throw');
+        expect(
+            code(`${pair}fn f() {
+    let p = P.{a: "a", b: "b"}
+    let r = {...p}
+    p.a
+}`),
+        ).toBe('unknown-record');
+    });
+    it('spreads to a structural record', () => {
+        expect(
+            typeOf(`${types}f :: (Point) => {x: Float, y: Float, z: Int}
+fn f(p) { {...p, z: 1} }`),
+        ).toBe('(Point) => {x: Float, y: Float, z: Int}');
+        expect(typeOf(`${types}fn f() { {...Point.{x: 1.0, y: 2.0}, -y} }`)).toBe(
+            '() => {x: Float}',
+        );
+        expect(code(taking('{...l.from, x = 1.0}', 'Point'))).toBe('type-mismatch');
+        expect(() => typeOf(taking('Point.{...l.from, x = 1.0}', 'Point'))).not.toThrow();
+    });
+    describe('of a linear record', () => {
+        const session = `type linear Conn := Int
+close :: (mut Conn) => ()
+fn close(mut c) {
+    match c {
+        mut Conn.(_) -> ()
+    }
+}
+type linear Session := {conn: Conn, id: Int}
+`;
+        const f = (body: string) =>
+            `${session}f :: (mut Session) => ()\nfn f(mut s) {\n    ${body}\n}`;
+        it('may be moved out and refilled, or spread', () => {
+            expect(() =>
+                dualTypeOf(
+                    f(`let mut old = s.conn
+    close(old)
+    s.conn := Conn.(1)
+    let mut {conn, id: _} = {...s}
+    close(conn)`),
+                ),
+            ).not.toThrow();
+        });
+        it('is still to be consumed after a field is moved out', () => {
+            expect(code(f('let mut c = s.conn\n    close(c)'), dualTypeOf)).toBe(
+                'linear-unconsumed',
+            );
+        });
+        it('may not have a linear field dropped by a spread or an assignment', () => {
+            expect(
+                code(f('let mut r = {...s, -conn}\n    let mut {id: _} = r\n    ()'), dualTypeOf),
+            ).toBe('linear-unconsumed');
+            // What is left of the old value goes with the assignment over it.
+            expect(
+                code(
+                    f(`let mut c = s.conn
+    close(c)
+    let mut x = s.id
+    s := Session.{conn: Conn.(x), id: 0}
+    let mut {conn, id: _} = {...s}
+    close(conn)`),
+                    dualTypeOf,
+                ),
+            ).toBe('linear-unconsumed');
+        });
+        it('must be whole where something may throw', () => {
+            expect(
+                code(
+                    `${session}boom :: (Int) ={[Bad]}> ()
+fn boom(i) { throw Bad }
+f :: (mut Session) ={[Bad]}> ()
+fn f(mut s) {
+    let mut c = s.conn
+    close(c)
+    boom(0)
+    s.conn := Conn.(1)
+    let mut {conn, id: _} = {...s}
+    close(conn)
+}`,
+                    dualTypeOf,
+                ),
+            ).toBe('linear-live-at-throw');
+        });
+    });
+    it('reaches the IR as a step into what the wrapper holds', () => {
+        const program = typedProgram(`${types}f :: (Line) => Float
+fn f(l) { l.to.y }`);
+        const paths: unknown[] = [];
+        const visit = (v: unknown): void => {
+            if (!v || typeof v !== 'object') return;
+            const node = v as { op?: string; slot?: { path: unknown[] } };
+            if (node.op === 'move' && node.slot?.path.length) paths.push(node.slot.path);
+            Object.values(v).forEach(visit);
+        };
+        visit(program.units);
+        expect(paths).toContainEqual(['*', 'to', '*', 'y']);
     });
 });
 
@@ -630,6 +794,146 @@ int main(void) {
     );
 });
 
+describe('records partly moved out of', () => {
+    // Each way something is left behind in, or taken out of, a boxed record.
+    const source = `// laminar: dual
+type Node := {name: String, tags: Vector(String), next: Option(Node)}
+build :: (Int) => mut Node
+fn build(i) {
+    if i < 1 then {
+        Node.{name: "leaf \${i}", tags: [::], next: None}
+    } else {
+        Node.{name: "node \${i}", tags: [:"tag \${i}":], next: Some(build(i - 1))}
+    }
+}
+boom :: (Int) ={[Deep(String)]}> mut String
+fn boom(i) { if i > 0 then throw Deep("at \${i}") else dup("fine") }
+partly :: (Int) => mut String
+fn partly(i) {
+    let mut n = build(i + 0)
+    let mut name = n.name
+    name
+}
+refilled :: (Int) => mut Node
+fn refilled(i) {
+    let mut n = build(i + 0)
+    let mut old = n.name
+    let mut next = n.next
+    n.name := "new \${old}"
+    n.next := Some(Node.{name: "added \${i}", tags: [::], next: next})
+    n
+}
+overwritten :: (Int) => mut Node
+fn overwritten(i) {
+    let mut n = build(i + 0)
+    let mut old = n.name
+    n := Node.{name: "over \${old}", tags: [::], next: None}
+    n
+}
+spread :: (Int) => mut Node
+fn spread(i) {
+    let mut n = build(i + 0)
+    let mut old = n.name
+    Node.{...n, name = "spread \${old}"}
+}
+copied :: (Node) => Node
+fn copied(n) { Node.{...n, name = "copy \${n.name}"} }
+shared :: (Int) => mut Node
+fn shared(i) {
+    let n = build(i + 0)
+    let c = copied(n)
+    let other = copied(n)
+    Node.{name: "\${c.name} \${other.name} \${n.name}", tags: [::], next: None}
+}
+branch :: (Int) => mut String
+fn branch(i) {
+    let mut n = build(i + 0)
+    if i > 1 then n.name else "other \${i}"
+}
+dropped :: (Int) => mut String
+fn dropped(i) {
+    try {
+        let mut n = build(i + 0)
+        let mut tags = n.tags
+        let mut name = boom(i + 0)
+        n.name := name
+        n.tags := tags
+        dup("kept")
+    } catch {
+        Deep(m) -> "caught \${m}"
+    }
+}
+rename :: (~Node) ={[Deep(String)]}> ()
+fn rename(~n) {
+    let mut old = n.name
+    n.name := "renamed \${old}"
+    let mut x = boom(1)
+    ()
+}
+lent :: (Int) => mut Node
+fn lent(i) {
+    let mut n = build(i + 0)
+    try { rename(~n) } catch { Deep(_) -> () }
+    n
+}`;
+    const names = [
+        'partly',
+        'refilled',
+        'overwritten',
+        'spread',
+        'shared',
+        'branch',
+        'dropped',
+        'lent',
+    ];
+    (process.env.LAMINAR_EXEC ? it : it.skip)(
+        'leave no live allocations',
+        () => {
+            const { code, header } = compileLibrary(source, {
+                target: wasm32Emscripten('test'),
+                exports: names.map((name) => ({ name })),
+            });
+            const directory = mkdtempSync(join(tmpdir(), 'laminar-field-host-'));
+            writeFileSync(join(directory, 'laminar.c'), code);
+            writeFileSync(join(directory, 'laminar.h'), header);
+            const strings = ['partly', 'branch', 'dropped'];
+            writeFileSync(
+                join(directory, 'host.c'),
+                `#include <stdio.h>
+#include "laminar.h"
+int main(void) {
+    for (long i = 0; i < 4; i++) {
+${names
+    .map((name) =>
+        strings.includes(name)
+            ? `        laminar_string_free(laminar_${name}(i));`
+            : `        laminar_drop_Node(laminar_${name}(i));`,
+    )
+    .join('\n')}
+        printf("%zu ", (size_t)laminar_live_allocations());
+    }
+    return 0;
+}
+`,
+            );
+            const env = { ...process.env };
+            delete env.CPATH;
+            delete env.C_INCLUDE_PATH;
+            const flags = ['-std=c11', '-Wall', '-Wextra', '-Werror', '-pedantic'];
+            const built = spawnSync(
+                'clang',
+                [...flags, '-fsanitize=address,undefined', 'host.c', 'laminar.c', '-o', 'host'],
+                { cwd: directory, encoding: 'utf8', env },
+            );
+            expect(built.stderr).toBe('');
+            const run = spawnSync(join(directory, 'host'), { encoding: 'utf8' });
+            expect([run.status, run.stderr, run.stdout]).toEqual([0, '', '0 0 0 0 ']);
+            rmSync(directory, { recursive: true });
+        },
+        60_000,
+    );
+});
+
 for (const backend of selectedBackends())
     describe.skipIf(!backendAvailable(backend))(`nominal unions on ${backend}`, () => {
         for (const sample of [
@@ -637,6 +941,7 @@ for (const backend of selectedBackends())
             ...wrapperSamples,
             ...linearWrapperSamples,
             ...nominalRestSamples,
+            ...recordFieldSamples,
         ])
             it.skipIf(!((sample as { backends?: string[] }).backends?.includes(backend) ?? true))(
                 sample.name,

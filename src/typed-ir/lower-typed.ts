@@ -29,6 +29,9 @@ import {
     type ValueId,
     nestedBlocks,
     constructorsOfType,
+    nominalCase,
+    mapSemantic,
+    irUnit,
 } from './typed-ir.ts';
 import { insertUnwind, pruneDeadCode } from '../ir-unwind.ts';
 
@@ -363,6 +366,53 @@ export function lowerTypedUnit(e: Elaboration, imports: readonly IRScheme[]): IR
         ).id;
         return emit(b, n, { op: 'scope', body: nested });
     };
+    /** How the program uses the one constructor of the wrapper `t`. */
+    const wrapperInstance = (t: SemanticType & { tag: 'con' }): Instance => {
+        const definition = `constructor/${t.name}/${t.name}`;
+        const scheme =
+            imports.find((i) => i.definition === definition) ?? fail('Missing wrapper', e.source);
+        const made = scheme.type as SemanticType & { tag: 'fn' };
+        const result = (made.result as { value: SemanticType & { tag: 'con' } }).value;
+        const filled = new Map(
+            result.args.flatMap((a, i) =>
+                a.tag === 'variable' ? [[a.id, t.args[i]!] as const] : [],
+            ),
+        );
+        return {
+            definition,
+            arguments: scheme.quantified.map((parameter) => ({
+                parameter,
+                type: filled.get(parameter)!,
+            })),
+            type: mapSemantic(made, (id) => filled.get(id)),
+        };
+    };
+    /**
+     * An assignment over a value partly moved out of a wrapper: the new value first, then
+     * what is left is dropped where it is, and the value goes into the empty place.
+     */
+    const overwrite = (n: Linear & { type: 'assign' }, b: IRBlock): IRValue => {
+        const value = linear(n.value, b),
+            place = ref(binding(n.lens)),
+            nothing = irPlain(irUnit());
+        const dropping = block(n);
+        dropping.result = emit(dropping, n, { op: 'constant', value: null }, nothing).id;
+        dropping.cleanup.push({ kind: 'drop-place', slot: place });
+        const done = emit(b, n, { op: 'scope', body: dropping }, nothing);
+        b.instructions.push({
+            op: 'bind',
+            origin: id(n),
+            value: done.id,
+            pattern: { kind: 'drop', type: irUnit() },
+        });
+        const lens = type(n.lens);
+        if (lens.tag !== 'flow') return fail('Assignment target is not a lens', n);
+        const target = emit(b, n.lens, { op: 'acquire', slot: ref(binding(n.lens)) }, {
+            ...lens,
+            read: irUnit(),
+        });
+        return emit(b, n, { op: 'swap', lens: target.id, value: value.id }, nothing);
+    };
     const linear = (n: Linear, b: IRBlock): IRValue => {
         switch (n.type) {
             case 'number':
@@ -438,16 +488,60 @@ export function lowerTypedUnit(e: Elaboration, imports: readonly IRScheme[]): IR
             case 'update': {
                 const place = (v: Linear) =>
                     v.type === 'field' || (v.type === 'id' && !binding(v).definition);
+                /** A spread of a \`:=\` value that is in no place yet, which needs one. */
+                const unwraps = (item: (typeof n.items)[number]) =>
+                    item.kind === 'spread' &&
+                    !place(item.value) &&
+                    plainType(item.value).tag === 'con';
+                const nested = n.items.some(unwraps) ? block(n) : undefined;
+                const into = nested ?? b;
+                const holders = new Map<number, { place: string; type: SemanticType }>();
                 // Operands first, in source order; spread places are taken by the instruction.
-                const values = n.items.map((item) =>
-                    item.value && !(item.kind === 'spread' && place(item.value))
-                        ? linear(item.value, b)
-                        : undefined,
-                );
-                return emit(b, n, {
+                const values = n.items.map((item, i) => {
+                    if (!item.value || (item.kind === 'spread' && place(item.value)))
+                        return undefined;
+                    const value = linear(item.value, into);
+                    if (unwraps(item)) {
+                        // Taken apart by a pattern, as a match would: the value may be a
+                        // shared one, whose box others still hold.
+                        const t = plainType(item.value) as SemanticType & { tag: 'con' };
+                        const holder = {
+                            place: `${e.id}/unwrap${next++}`,
+                            type: nominalCase(imports, t, t.name)![0]!,
+                        };
+                        holders.set(i, holder);
+                        into.instructions.push({
+                            op: 'bind',
+                            origin: id(n),
+                            value: value.id,
+                            pattern: {
+                                kind: 'constructor',
+                                type: t,
+                                name: t.name,
+                                instance: wrapperInstance(t),
+                                items: [
+                                    {
+                                        kind: 'bind',
+                                        type: holder.type,
+                                        slot: { place: holder.place, path: [] },
+                                    },
+                                ],
+                            },
+                        });
+                    }
+                    return value;
+                });
+                const made = emit(into, n, {
                     op: 'record',
                     parts: n.items.map((item, i): RecordPart => {
                         const value = values[i];
+                        const holder = holders.get(i);
+                        if (holder)
+                            return {
+                                kind: 'spread',
+                                source: { slot: { place: holder.place, path: [] } },
+                                type: holder.type,
+                            };
                         if (item.kind === 'field')
                             return {
                                 kind: 'field',
@@ -464,6 +558,17 @@ export function lowerTypedUnit(e: Elaboration, imports: readonly IRScheme[]): IR
                         };
                     }),
                 });
+                if (!nested) return made;
+                nested.result = made.id;
+                nested.cleanup.push(
+                    ...[...holders.values()].map(
+                        (holder): Cleanup => ({
+                            kind: 'drop-place',
+                            slot: { place: holder.place, path: [] },
+                        }),
+                    ),
+                );
+                return emit(b, n, { op: 'scope', body: nested });
             }
             case 'throw': {
                 const value = linear(n.value, b);
@@ -504,6 +609,7 @@ export function lowerTypedUnit(e: Elaboration, imports: readonly IRScheme[]): IR
             case 'apply':
                 return call(n, b);
             case 'assign': {
+                if (e.discards.includes(id(n))) return overwrite(n, b);
                 const target = lens(n.lens, b),
                     value = linear(n.value, b);
                 return emit(b, n, { op: 'swap', lens: target.id, value: value.id });

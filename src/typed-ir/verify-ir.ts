@@ -31,6 +31,8 @@ import {
     type Cleanup,
     type IRScheme,
     type UnwindStep,
+    wrapperStep,
+    rewrapped,
 } from './typed-ir.ts';
 import { diverges } from '../ir-unwind.ts';
 import { erasedCases } from '../frontend/erase-unions.ts';
@@ -205,6 +207,8 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
         t: SemanticType,
         step: Step,
     ): { type: SemanticType; at: number } | undefined => {
+        const wrapper = wrapperStep(program.imports, t, step);
+        if (wrapper) return { type: wrapper.held, at: 0 };
         if (typeof step === 'string') {
             if (t.tag !== 'record') return undefined;
             const at = t.fields.findIndex((f) => f.name === step);
@@ -803,6 +807,8 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
                 const next = component(t, path[0]!) ?? fail('Cannot update this projection');
                 positions.push(next.at);
                 const inner = update(next.type, path.slice(1));
+                const wrapper = wrapperStep(program.imports, t, path[0]!);
+                if (wrapper) return rewrapped(program.imports, wrapper.whole, inner);
                 return t.tag === 'record'
                     ? {
                           ...t,
