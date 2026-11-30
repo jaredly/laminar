@@ -1,3 +1,5 @@
-// Expected checker rejection: no source bitwise import.
-fn rotateWord(x) { bitOr(shiftRight(x, 1), shiftLeft(x, 31)) }
+// laminar: dual
+// Unsigned words and their bit operations check.
+rotateWord :: (U32) => U32
+fn rotateWord(x) { bitOr(bitShiftRight(x, 1), bitShiftLeft(x, 31)) }
 rotateWord(1)

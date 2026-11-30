@@ -1,5 +1,5 @@
-import { isEncodedChar, isEncodedInt } from './typed-ir.ts';
-import { maxInt, minInt } from '../scalars.ts';
+import { isEncodedChar, isEncodedInt, isEncodedWord } from './typed-ir.ts';
+import { isWordType, maxInt, maxWord, minInt } from '../scalars.ts';
 import {
     comparableUnions,
     requirements,
@@ -136,10 +136,25 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
         typeof v.char === 'string' &&
         [...v.char].length === 1 &&
         v.char.isWellFormed();
-    const numberLiteral = (v: unknown): boolean => intLiteral(v) || floatLiteral(v);
+    const wordLiteral = (v: unknown): boolean =>
+        isEncodedWord(v) &&
+        isWordType(v.type) &&
+        typeof v.word === 'string' &&
+        /^(0|[1-9][0-9]*)$/.test(v.word) &&
+        BigInt(v.word) <= maxWord(v.type);
+    const numberLiteral = (v: unknown): boolean =>
+        intLiteral(v) || floatLiteral(v) || wordLiteral(v);
     /** The type of a literal that is not a string. */
     const literalType = (v: unknown): string =>
-        typeof v === 'boolean' ? 'Bool' : charLiteral(v) ? 'Char' : intLiteral(v) ? 'Int' : 'Float';
+        typeof v === 'boolean'
+            ? 'Bool'
+            : isEncodedWord(v)
+              ? v.type
+              : charLiteral(v)
+                ? 'Char'
+                : intLiteral(v)
+                  ? 'Int'
+                  : 'Float';
     /** Whether every error of the row `inner` is one of the row `outer`. */
     const throwsWithin = (
         inner: SemanticType | undefined,
@@ -429,7 +444,16 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
         }
         for (const b of scheme.bounds ?? [])
             if (
-                !['Display', 'Comparable', 'Copyable', 'Droppable', 'Numeric', 'Ordered'].includes(
+                ![
+                    'Display',
+                    'Comparable',
+                    'Copyable',
+                    'Droppable',
+                    'Numeric',
+                    'Ordered',
+                    'Integer',
+                    'Word',
+                ].includes(
                     b.predicate,
                 ) ||
                 !Number.isInteger(b.parameter) ||

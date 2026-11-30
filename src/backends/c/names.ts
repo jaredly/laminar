@@ -37,4 +37,13 @@ export class CNames extends NameAllocator {
     }
 }
 
-export const cScalars = { char: 'uint32_t', i64: 'int64_t', f64: 'double', bool: 'bool', string: 'String' };
+export const cScalars = {
+    char: 'uint32_t',
+    i64: 'int64_t',
+    f64: 'double',
+    u8: 'uint8_t',
+    u32: 'uint32_t',
+    u64: 'uint64_t',
+    bool: 'bool',
+    string: 'String',
+};

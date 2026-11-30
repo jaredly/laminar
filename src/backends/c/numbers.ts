@@ -4,6 +4,8 @@
  * reaches is emitted.
  */
 import type { RuntimeFunction } from './strings.ts';
+import { wordBits, wordStorages } from '../../backend/words.ts';
+import type { WordStorage } from '../../scalars.ts';
 
 /** The function spelling each wrapping operator, keyed as the shared passes name it. */
 export const intOperators: Record<string, string> = {
@@ -39,7 +41,83 @@ const converting = (name: string, rounded: string): RuntimeFunction => ({
     body: [`return int_of_float(${rounded});`],
 });
 
+/** The helpers of one word type. Arithmetic is done unsigned, at least 32 bits wide. */
+const wordRuntime = (kind: WordStorage): RuntimeFunction[] => {
+    const width = wordBits[kind],
+        type = `uint${width}_t`,
+        wide = width === 64 ? 'uint64_t' : 'uint32_t';
+    const define = (
+        op: string,
+        parameters: string,
+        body: RuntimeFunction['body'],
+    ): RuntimeFunction => ({
+        name: `${kind}_${op}`,
+        uses: [],
+        signature: `${type} ${kind}_${op}(${parameters})`,
+        body,
+    });
+    const two = `${type} a, ${type} b`,
+        counted = `${type} a, int64_t count`;
+    const binary = (op: string, spelled: string) =>
+        define(op, two, [`return (${type})((${wide})a ${spelled} (${wide})b);`]);
+    const unary = (op: string, spelled: string) =>
+        define(op, `${type} a`, [`return (${type})(${spelled});`]);
+    const trapping = (op: string, spelled: string) =>
+        define(op, two, [
+            { head: 'if (b == 0)', body: ['fflush(stdout);', 'abort();'] },
+            `return (${type})(a ${spelled} b);`,
+        ]);
+    const shifting = (op: string, spelled: string) =>
+        define(op, counted, [
+            { head: 'if (count < 0)', body: ['fflush(stdout);', 'abort();'] },
+            `return count < ${width} ? (${type})((${wide})a ${spelled} count) : (${type})0;`,
+        ]);
+    // The width divides 2^64, so the low bits of a negative count are its floored modulus.
+    const rotating = (op: string, there: string, back: string) =>
+        define(op, counted, [
+            `unsigned n = (unsigned)((uint64_t)count & ${width - 1}u);`,
+            `return n == 0 ? a : (${type})(((${wide})a ${there} n) | ((${wide})a ${back} (${width}u - n)));`,
+        ]);
+    return [
+        binary('add', '+'),
+        binary('sub', '-'),
+        binary('mul', '*'),
+        trapping('div', '/'),
+        trapping('rem', '%'),
+        unary('neg', `(${wide})0 - (${wide})a`),
+        binary('and', '&'),
+        binary('or', '|'),
+        binary('xor', '^'),
+        unary('not', `~(${wide})a`),
+        shifting('shl', '<<'),
+        shifting('shr', '>>'),
+        rotating('rotl', '<<', '>>'),
+        rotating('rotr', '>>', '<<'),
+        // Comparisons are calls too, so that comparing with 0 does not warn.
+        ...Object.entries({ lt: '<', gt: '>', le: '<=', ge: '>=' }).map(
+            ([op, spelled]): RuntimeFunction => ({
+                name: `${kind}_${op}`,
+                uses: [],
+                signature: `_Bool ${kind}_${op}(${two})`,
+                body: [`return a ${spelled} b;`],
+            }),
+        ),
+    ];
+};
+export const wordRuntimeNames: readonly string[] = [
+    ...wordStorages.flatMap((kind) => wordRuntime(kind).map((f) => f.name)),
+    'print_uint',
+    'builder_uint',
+];
+
 export const intRuntime: readonly RuntimeFunction[] = [
+    ...wordStorages.flatMap(wordRuntime),
+    {
+        name: 'print_uint',
+        uses: [],
+        signature: 'void print_uint(uint64_t value)',
+        body: ['printf("%llu", (unsigned long long)value);'],
+    },
     wrapping('int_add', '+'),
     wrapping('int_sub', '-'),
     wrapping('int_mul', '*'),

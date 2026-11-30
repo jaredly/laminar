@@ -1,3 +1,4 @@
+import { isWordType } from '../scalars.ts';
 import type { Linear, Lens, Pat } from '../frontend/ast.ts';
 import type {
     Elaboration,
@@ -244,7 +245,9 @@ export function lowerTypedUnit(e: Elaboration, imports: readonly IRScheme[]): IR
     const numberValue = (n: { value: number; int?: string }, t: SemanticType): EncodedLiteral =>
         n.int !== undefined && t.tag === 'con' && t.name === 'Int'
             ? encodeInt(BigInt(n.int))
-            : encodeNumber(n.value);
+            : n.int !== undefined && t.tag === 'con' && isWordType(t.name)
+              ? { word: String(BigInt(n.int)), type: t.name }
+              : encodeNumber(n.value);
     const pattern = (p: Pat): IRPattern => {
         if (p.type === 'lens') return pattern(p.inner);
         const t = plainType(p);

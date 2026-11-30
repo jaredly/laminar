@@ -1,0 +1,5 @@
+type error [not-word]: Bit operations need a U8, a U32 or a U64
+  --> codes/not-word.lm:5:1
+    |
+  5 | f(1)
+    | ^

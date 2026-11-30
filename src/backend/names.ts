@@ -1,3 +1,4 @@
+import { isWordStorage } from '../scalars.ts';
 import { nestedBlocks } from '../typed-ir/typed-ir.ts';
 import { presentationName } from '../concrete-ir/layout-definitions.ts';
 import type { ConcreteCode, ConcreteProgram } from '../concrete-ir/concrete-ir.ts';
@@ -129,7 +130,11 @@ export function functionNames(
               ? 'number'
               : l.kind === 'i64'
                 ? 'int'
-                : l.kind === 'char' || l.kind === 'bool' || l.kind === 'string' || l.kind === 'unit'
+                : l.kind === 'char' ||
+                    isWordStorage(l.kind) ||
+                    l.kind === 'bool' ||
+                    l.kind === 'string' ||
+                    l.kind === 'unit'
                   ? l.kind
                   : l.kind === 'record'
                     ? 'tuple'

@@ -34,6 +34,7 @@ import { pureMode, type Policy } from './mode.ts';
 import { isLinear } from './linear.ts';
 import { desugarPlain } from './desugar-plain.ts';
 import { normalizeNeeds } from './normalize-needs.ts';
+import { normalizeAssignments } from './normalize-assignments.ts';
 
 export type CheckedExpression = Inference & { readonly ast: Linear };
 
@@ -296,7 +297,7 @@ export class Checker {
             ast.type === 'fn' && ast.name
                 ? `${this.unitId}/definition/${encodeURIComponent(ast.name)}`
                 : `${this.unitId}/expression/${this.nextExpression++}`;
-        ast = normalizeNeeds(ast);
+        ast = normalizeAssignments(normalizeNeeds(ast), this.policy.plainBindings);
         let plainBinders = new Set<number>();
         if (this.policy.plainBindings) ({ ast, plainBinders } = desugarPlain(ast));
         else {

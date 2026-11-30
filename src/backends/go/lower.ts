@@ -1,5 +1,9 @@
 import { isScalarStorage } from '../../scalars.ts';
 import { goChar, goSyntax } from './syntax.ts';
+import { goWordHelper } from './words.ts';
+import { goScalars } from './types.ts';
+import { wordConversions, wordOperations } from '../../backend/words.ts';
+import { isIntegerStorage, isWordStorage, scalarTypes, type WordStorage } from '../../scalars.ts';
 import { constructorArity } from '../../concrete-ir/layout-definitions.ts';
 import type { SemanticFlow } from '../../frontend/elaborated.ts';
 import { Declaration, typeDependencies } from '../../backend/reachable.ts';
@@ -22,6 +26,7 @@ import {
     decodeLiteral,
     isEncodedChar,
     isEncodedInt,
+    isEncodedWord,
     type IRPattern,
     type SlotRef,
     type UnwindStep,
@@ -148,6 +153,7 @@ export function lowerGo(program: ConcreteProgram): GoFile {
         if (boxedUnion(id) !== undefined) return 'nil';
         const l = layout(id);
         if (l.kind === 'i64') return 'int64(0)';
+        if (isWordStorage(l.kind)) return `${goScalars[l.kind]}(0)`;
         if (l.kind === 'char') return 'rune(0)';
         if (l.kind === 'f64') return '0.0';
         if (l.kind === 'bool') return 'false';
@@ -615,6 +621,48 @@ ${joinCode(
         helpers.push(make(name));
         return name;
     };
+    /** `slice(start, end)`: part of a vector, capped so that growing it moves it. */
+    const vectorSlice = (id: string): string =>
+        vectorHelper('slice', id, (name) => ({
+            signature: goText`func ${name}(value ${type(id)}, start int64, end int64) ${type(id)}`,
+            body: [
+                {
+                    head: 'if start < 0 || end < start || end > int64(len(value))',
+                    body: ['panic("slice bounds out of range")'],
+                },
+                'return value[start:end:end]',
+            ],
+        }));
+    /** Traps unless a slice focus ends holding the view it began with. */
+    const vectorUnsliced = (id: string): string =>
+        vectorHelper('unsliced', id, (name) => ({
+            signature: goText`func ${name}(view ${type(id)}, original ${type(id)})`,
+            body: [
+                {
+                    head: 'if len(view) != len(original) || cap(view) != len(view) || (len(view) > 0 && &view[0] != &original[0])',
+                    body: ['panic("a slice view was replaced or resized")'],
+                },
+            ],
+        }));
+    /** `swapElements(i, j, ~v)`: moves two elements, writing through the shared array. */
+    const swapElements = (id: string): string =>
+        vectorHelper('swap', id, (name) => ({
+            signature: goText`func ${name}(value ${type(id)}, i int64, j int64)`,
+            body: ['value[i], value[j] = value[j], value[i]'],
+        }));
+    /** `writeBytes(path, ~bytes)` only reads the vector. */
+    const writeBytes = (id: string): string => {
+        hostImports.add('os');
+        return vectorHelper('write_bytes', id, (name) => ({
+            signature: goText`func ${name}(path string, value ${type(id)})`,
+            body: [
+                {
+                    head: 'if err := os.WriteFile(path, value, 0o644); err != nil',
+                    body: ['panic(err)'],
+                },
+            ],
+        }));
+    };
     /**
      * Whether values of a layout can reach heap data that is written in place: a
      * vector buffer or a boxed union payload. Every live value owns its allocations.
@@ -816,6 +864,32 @@ ${joinCode(
         };
         // Go wraps `+`, `-` and `*` itself. Dividing can panic, and a constant zero divisor
         // would not compile, so it is a call.
+        const hostHelper = (name: string, made: () => GoFunction): string => {
+            if (!hostHelpers.has(name)) {
+                hostHelpers.set(name, name);
+                helpers.push(made());
+            }
+            return name;
+        };
+        const converted = wordConversions[op];
+        if (converted) {
+            // A call, as for `toFloat` below: converting a constant out of range will not compile.
+            const to = goScalars[converted],
+                from = goScalars[operands as 'i64' | WordStorage];
+            const name = hostHelper(`laminar_${to}_of_${from}`, () => ({
+                signature: `func laminar_${to}_of_${from}(x ${from}) ${to}`,
+                body: [`return ${to}(x)`],
+            }));
+            return go`${name}(${args[0]})`;
+        }
+        if (isWordStorage(operands)) {
+            const suffix = wordOperations[op];
+            if (suffix) {
+                const name = `laminar_${operands}_${suffix}`;
+                hostHelper(name, () => goWordHelper(operands, suffix, name));
+                return go`${name}(${joinCode(args, ', ')})`;
+            }
+        }
         if (operands === 'i64' && (op === '/' || op === '%')) {
             const name = op === '/' ? 'laminarDiv' : 'laminarRem';
             if (!hostHelpers.has(name)) {
@@ -1134,6 +1208,17 @@ ${joinCode(
             ]);
             return go`hostClose(${args[0]})`;
         }
+        if (op === 'readBytes') {
+            hostImports.add('os');
+            return helper('hostReadBytes', {
+                signature: goText`func hostReadBytes(path string) ${type(result)}`,
+                body: [
+                    'data, err := os.ReadFile(path)',
+                    { head: 'if err != nil', body: ['panic(err)'] },
+                    'return data',
+                ],
+            });
+        }
         if (op === 'writeFile') {
             hostImports.add('os');
             if (!hostHelpers.has('hostWriteFile')) {
@@ -1293,7 +1378,19 @@ ${joinCode(
             abi.arguments,
         );
         if (simple !== undefined) result = simple;
-        else if (op === 'size') {
+        else if (op === 'swapElements') {
+            const vector = endpoint(abi.arguments[2]!, 'read');
+            body.push(
+                go`${swapElements(vector)}(${read(storage.get(incoming('arg2', abi.arguments[2]!)), vector)}, arg0, arg1)`,
+            );
+            result = zero(abi.result);
+        } else if (op === 'writeBytes') {
+            const vector = endpoint(abi.arguments[1]!, 'read');
+            body.push(
+                go`${writeBytes(vector)}(arg0, ${read(storage.get(incoming('arg1', abi.arguments[1]!)), vector)})`,
+            );
+            result = zero(abi.result);
+        } else if (op === 'size') {
             const vector = endpoint(abi.arguments[0]!, 'read');
             result = go`int64(len(${read(storage.get(incoming('arg0', abi.arguments[0]!)), vector)}))`;
         } else if (op === 'dup')
@@ -2415,6 +2512,7 @@ ${joinCode(
             if (v === null) return zero(id);
             if (typeof v === 'boolean') return v ? 'true' : 'false';
             if (isEncodedInt(v)) return goSyntax.scalar(BigInt(v.int));
+            if (isEncodedWord(v)) return `${goScalars[scalarTypes[v.type].storage]}(${v.word})`;
             if (isEncodedChar(v)) return goChar(v.char);
             if (typeof v === 'number') {
                 const s = String(v);
@@ -2848,8 +2946,8 @@ ${joinCode(
                     case 'constant':
                         expr = literal(i.value, id);
                         constants.add(String(expr));
-                        // The shared passes fold numbers and Bools; a Char is only text.
-                        if (i.value !== null && !isEncodedChar(i.value))
+                        // The shared passes fold Ints, Floats and Bools; others are text.
+                        if (i.value !== null && !isEncodedChar(i.value) && !isEncodedWord(i.value))
                             expr = locals.scalar(
                                 String(expr),
                                 typeof i.value === 'boolean'
@@ -3193,7 +3291,7 @@ ${joinCode(
                             // Dividing an Int can panic.
                             !(
                                 ['/', '%'].includes(requireImport(w.definition, 'go').name) &&
-                                layout(nativeParameters(w)[0]!).kind === 'i64'
+                                isIntegerStorage(layout(nativeParameters(w)[0]!).kind)
                             )
                         ) {
                             values.set(
@@ -3274,6 +3372,64 @@ ${joinCode(
                             );
                             values.set(i.out.id, name);
                             lens.finish(body);
+                            continue;
+                        } else if (
+                            w?.kind === 'native' &&
+                            w.definition === 'native/swapElements'
+                        ) {
+                            const lens = lenses.get(i.args[2]!)!,
+                                vector = endpoint(outputLayouts.get(i.args[2]!)!, 'read');
+                            body.push(
+                                go`${swapElements(vector)}(${read(storage.get(lens.view), vector)}, ${value(i.args[0]!)}, ${value(i.args[1]!)})`,
+                            );
+                            values.set(i.out.id, zero(id));
+                            lens.finish(body);
+                            continue;
+                        } else if (w?.kind === 'native' && w.definition === 'native/writeBytes') {
+                            const lens = lenses.get(i.args[1]!)!,
+                                vector = endpoint(outputLayouts.get(i.args[1]!)!, 'read');
+                            body.push(
+                                go`${writeBytes(vector)}(${value(i.args[0]!)}, ${read(storage.get(lens.view), vector)})`,
+                            );
+                            values.set(i.out.id, zero(id));
+                            lens.finish(body);
+                            continue;
+                        } else if (w?.kind === 'native' && w.definition === 'native/slice') {
+                            // The view is a slice of its own over the parent's array, so
+                            // writes through it need no write-back.
+                            const parent = lenses.get(i.args[2]!)!,
+                                vector = endpoint(outputLayouts.get(i.args[2]!)!, 'read');
+                            const original = fresh(),
+                                header = fresh(),
+                                at = fresh();
+                            body.push(
+                                locals.declaration(
+                                    original,
+                                    type(vector),
+                                    go`${vectorSlice(vector)}(${read(storage.get(parent.view), vector)}, ${value(i.args[0]!)}, ${value(i.args[1]!)})`,
+                                ),
+                                locals.declaration(header, type(vector), original),
+                                locals.declaration(
+                                    at,
+                                    goText`*${type(vector)}`,
+                                    locals.address(header),
+                                ),
+                            );
+                            const view = storage.own({
+                                expression: go`*${at}`,
+                                layout: vector,
+                                address: at,
+                            });
+                            lenses.set(i.out.id, {
+                                view,
+                                finish: (body) => {
+                                    const d = storage.get(view);
+                                    if (Array.isArray(d) || !same(d.address, at))
+                                        body.push(go`*${at} = ${read(d, vector)}`);
+                                    body.push(go`${vectorUnsliced(vector)}(*${at}, ${original})`);
+                                    parent.finish(body);
+                                },
+                            });
                             continue;
                         } else if (w?.kind === 'native' && w.definition === 'native/[]') {
                             // The element lives in the slice's backing array, so writing
@@ -4054,7 +4210,9 @@ ${joinCode(
     let printLoops = 0;
     const print = (expr: Expr, id: string, body: Statement[]) => {
         const l = layout(id);
-        if (l.kind === 'i64') {
+        if (isWordStorage(l.kind)) {
+            body.push(go`fmt.Print(${expr})`);
+        } else if (l.kind === 'i64') {
             body.push(go`printInt(${expr})`);
         } else if (l.kind === 'char') {
             body.push(go`printString(string(${expr}))`);

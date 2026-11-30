@@ -1,4 +1,5 @@
 import { BackendDiagnostic, type TargetConfig } from './backend/target.ts';
+import type { NumberPredicate } from './frontend/constraints.ts';
 import {
     Solver,
     SHARED,
@@ -31,7 +32,7 @@ export type RuntimeImport = {
     result: ImportConvention;
     capability?: HostCapability;
     /** What the signature's first type variable must be. */
-    bound?: 'Numeric' | 'Ordered';
+    bound?: NumberPredicate;
     /** Backends with an implementation. Every claim is exercised by tests. */
     backends: readonly ImportBackend[];
     semantics: string;
@@ -41,6 +42,7 @@ const int = con('Int'),
     float = con('Float'),
     char = con('Char'),
     bool = con('Bool'),
+    byte = con('U8'),
     string = con('String');
 const all = ['reference', 'c', 'go'] as const;
 /** An operator on two values of one numeric or ordered type; the result is that type, or `result`. */
@@ -70,6 +72,40 @@ const scalar = (name: string, from: Ty, to: Ty, semantics: string): RuntimeImpor
     result: 'owned',
     backends: all,
     semantics,
+});
+
+/** A bit operation on two words of one type. */
+const bits = (name: string, semantics: string): RuntimeImport => ({
+    ...operator(name, 'Numeric', semantics),
+    bound: 'Word',
+});
+
+/** A shift or rotation of a word by an `Int` number of bits. */
+const shifting = (name: string, semantics: string): RuntimeImport => ({
+    name,
+    signature: (s) => {
+        const a = s.fresh();
+        return fn([reads(a), reads(int)], plain(a));
+    },
+    arguments: ['owned', 'owned'],
+    result: 'owned',
+    bound: 'Word',
+    backends: all,
+    semantics,
+});
+
+/** A conversion between whole-number types, which keeps the low bits of the result's width. */
+const resizing = (name: string, to: Ty): RuntimeImport => ({
+    name,
+    signature: (s) => {
+        const a = s.fresh();
+        return fn([reads(a)], plain(to));
+    },
+    arguments: ['owned'],
+    result: 'owned',
+    bound: 'Integer',
+    backends: all,
+    semantics: `The ${(to as { name: string }).name} equal to a whole number modulo 2 to the power of its width. A word is zero-extended and an Int sign-extended; never traps`,
 });
 
 /** `==` and `!=` compare any two values of one type that holds no callable. */
@@ -111,6 +147,41 @@ export const runtimeImports: readonly RuntimeImport[] = [
         backends: all,
         semantics: 'Source `-x`: negation. An Int wraps; a Float changes sign, zero included',
     },
+    bits('bitAnd', 'Bitwise AND of two words'),
+    bits('bitOr', 'Bitwise OR of two words'),
+    bits('bitXor', 'Bitwise exclusive OR of two words'),
+    {
+        name: 'bitNot',
+        signature: (s) => {
+            const a = s.fresh();
+            return fn([reads(a)], plain(a));
+        },
+        arguments: ['owned'],
+        result: 'owned',
+        bound: 'Word',
+        backends: all,
+        semantics: 'Bitwise complement of a word, within its width',
+    },
+    shifting(
+        'bitShiftLeft',
+        'Shifts a word left, discarding high bits. A count of its width or more gives 0; a negative count traps',
+    ),
+    shifting(
+        'bitShiftRight',
+        'Shifts a word right, filling with zeros. A count of its width or more gives 0; a negative count traps',
+    ),
+    shifting(
+        'bitRotateLeft',
+        'Rotates a word left by the count modulo its width; a negative count rotates right',
+    ),
+    shifting(
+        'bitRotateRight',
+        'Rotates a word right by the count modulo its width; a negative count rotates left',
+    ),
+    resizing('toU8', con('U8')),
+    resizing('toU32', con('U32')),
+    resizing('toU64', con('U64')),
+    resizing('toInt', int),
     equality(
         '==',
         'Structural equality; numbers compare as IEEE-754 doubles (NaN is unequal to itself)',
@@ -236,6 +307,30 @@ export const runtimeImports: readonly RuntimeImport[] = [
             'Source `v[i]`: focuses element i of the vector focus; traps unless i is an integer in [0, length)',
     },
     {
+        name: 'swapElements',
+        signature: (s) => {
+            const v = con('Vector', s.fresh());
+            return fn([reads(int), reads(int), flow(v, v)], plain(tuple()));
+        },
+        arguments: ['owned', 'owned', 'lens'],
+        result: 'owned',
+        backends: all,
+        semantics:
+            'Exchanges elements i and j of the vector focus by moving them, so nothing is copied; traps unless both are in [0, length). Equal indexes leave the vector as it was',
+    },
+    {
+        name: 'slice',
+        signature: (s) => {
+            const v = con('Vector', s.fresh());
+            return fn([reads(int), reads(int), flow(v, v)], flow(v, v));
+        },
+        arguments: ['owned', 'owned', 'lens'],
+        result: 'lens',
+        backends: all,
+        semantics:
+            'Focuses elements [start, end) of the vector focus as a vector over the same storage, without copying; traps unless 0 <= start <= end <= size. Elements can be read and written. Replacing or resizing the view itself traps no later than the end of its focus',
+    },
+    {
         name: '[::]',
         signature: (s) => fn([], plain(con('Vector', s.fresh()))),
         arguments: [],
@@ -300,6 +395,29 @@ export const runtimeImports: readonly RuntimeImport[] = [
         backends: all,
         semantics:
             'Consumes a path and a vector of byte values and writes the bytes to that file, replacing it. Every element must be an integer in [0, 255] and the file must be writable, else trap',
+    },
+    {
+        name: 'readBytes',
+        signature: () => fn([reads(string)], plain(con('Vector', byte))),
+        arguments: ['owned'],
+        result: 'owned',
+        capability: 'files',
+        backends: all,
+        semantics:
+            'Consumes a path and gives the bytes of that file, packed. Nothing is decoded. Traps unless the file can be read',
+    },
+    {
+        name: 'writeBytes',
+        signature: () => {
+            const v = con('Vector', byte);
+            return fn([reads(string), flow(v, v)], plain(tuple()));
+        },
+        arguments: ['owned', 'lens'],
+        result: 'owned',
+        capability: 'files',
+        backends: all,
+        semantics:
+            'Consumes a path and writes the bytes of the focused vector or view to that file, replacing it; the vector is restored unchanged. Traps unless the file is writable',
     },
     {
         name: 'spawn',

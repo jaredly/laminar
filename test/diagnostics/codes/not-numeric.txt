@@ -1,4 +1,4 @@
-type error [not-numeric]: Arithmetic needs an Int or a Float
+type error [not-numeric]: Arithmetic needs an Int, a Float, a U8, a U32 or a U64
   --> codes/not-numeric.lm:2:5
     |
   2 |     -"a"

@@ -54,7 +54,7 @@ compile-time target with stdout but no stdin; it is not executed.
 Everything the checker accepts compiles and matches the reference, except the
 backend restrictions listed below. That includes:
 
-- `Int`, `Float`, `Char`, `Bool`, `String`, unit and tuples, with ordinary and type-changing
+- `Int`, `Float`, `Char`, `Bool`, `String`, [unsigned words](#unsigned-words), unit and tuples, with ordinary and type-changing
   updates (`x := ...`), persistent aliases, computed aliases, scattered tuple
   lenses, and `aslens` restoration patterns.
 - Top-level definitions, generic definitions (specialized per use), recursion,
@@ -72,8 +72,167 @@ backend restrictions listed below. That includes:
 - Every registered runtime import (`src/runtime-imports.ts`): arithmetic and
   comparisons, the conversions `toFloat`, `round`, `floor`, `ceil`, `trunc`,
   `charCode` and `charFromCode`, `heapsize`, `fst`, `dup`, `charList`, `print`,
-  `getInput`, `array` and `size`, plus the vector syntax imports `[]`, `[::]` and
+  `getInput`, `array`, `size`, `swapElements`, `slice`, `readBytes` and `writeBytes`, plus the vector syntax imports `[]`, `[::]` and
   `[:push:]`.
+
+## Assigning from the vector being assigned to
+
+An index lens borrows its vector, so an assigned value cannot normally use the same vector.
+It can when it only reads it, through `dup(~place)` or `size(~place)`:
+
+```lm
+buf[i] := dup(~buf[j])
+v[size(~v) - 1] := dup(~v[0]) + dup(~v[1])
+```
+
+Such an assignment means the same as reading first:
+
+```lm
+{ let index = i
+  let value = dup(~buf[j])
+  buf[index] := value }
+```
+
+The destination's indexes run first, left to right and once each, then the value. Only then
+is the destination focused, so an out-of-range destination traps after the value has run,
+and a value that traps leaves the vector as it was. `i` and `j` may be equal. No element is
+held while the value runs. An assignment whose value does not read the destination's vector
+is unchanged: its destination is checked before its value runs.
+
+Any other use of the destination's root in the value, such as passing `~buf` to a function,
+borrowing a part of it with another lens or assigning to it, is still `alias-conflict`, and
+needs a `let` of its own. The same holds for a program that binds `dup` or `size` itself.
+
+## Self tail calls
+
+Neither compiled target relies on the target compiler or its stack for a function that ends
+by calling itself: C and Go both lower such a call to a loop. Every argument of the next
+call is evaluated before any parameter changes. This holds at any optimization level, so a
+recursive function can stand in for a loop of any length.
+
+The call must be the last thing the function does, which is judged on the lowered function,
+with all of its cleanup in place. It stays an ordinary call, using stack on each step, when:
+
+- its result is used, as in `n + sum(n - 1)`;
+- **something is dropped after it**, such as a string or buffer that the function still
+  owns and does not pass on. Nothing yet moves that cleanup ahead of the call. Pass the value
+  on, replace it before the call, or end its scope first. Go has no drops, so such a function
+  may loop there and not in C;
+- a lens must be ended after it, as when it is given `~slice(...)`, `~v[i]` or another lens
+  that has something to restore;
+- in C, it is given a lens on a local, which points into the frame that a loop would
+  reuse. Go's local outlives its pass, so there the call loops;
+- its error is caught, or changed on the way out, rather than passed straight on;
+- it is a closure that captured something, or it calls itself through a function value.
+
+Only calls of a function to itself are looped, not mutual recursion. The reference evaluator
+has no stack limit of this kind, but stops at a step limit.
+
+## Moving elements without copying
+
+Copying stays explicit: `dup` is the only operation here that copies a buffer. Two others
+move owned values, including values that could not be copied.
+
+- **Replace:** an assignment is an expression whose value is what it replaced, which the
+  caller then owns. `let mut old = v[i] := new` moves `new` in and the element out, and works
+  on any place. It needs no import; where a function is wanted, it is one line:
+
+  ```lm
+  fn replace(~place, mut value) { place := value }
+  ```
+
+  There is no way to move an element out and leave nothing: a vector's elements are always
+  full, so moving one out takes something to put in, such as an empty vector or a spare
+  case of a union.
+
+- **Swap:** `swapElements(i, j, ~v)` exchanges two elements of one vector, or of a view.
+  It traps unless both indexes are in range, and equal indexes change nothing. It cannot be
+  written as a function of two element lenses, which would borrow `v` twice. Two separate
+  places need no import: with `fn replace` above, hold one while the other moves into it.
+
+  ```lm
+  fn exchange(~a, ~b) {
+      let mut held = replace(~a, [::])   // any value of the type
+      a := replace(~b, held)
+      ()
+  }
+  ```
+
+## Unsigned words
+
+`U8`, `U32` and `U64` are unsigned integers of 8, 32 and 64 bits. There are no implicit
+conversions between them, `Int` or `Float`. They are `Numeric` and `Ordered`.
+
+| Operation | Behaviour |
+| --- | --- |
+| `+ - *`, `-x` | wrap modulo 2 to the width |
+| `/`, `%` | unsigned; trap on a zero divisor |
+| `< > <= >=`, `== !=` | unsigned comparison |
+| `bitAnd(a, b)`, `bitOr(a, b)`, `bitXor(a, b)`, `bitNot(a)` | within the width |
+| `bitShiftLeft(a, n)`, `bitShiftRight(a, n)` | `n` is an `Int`; `bitShiftRight` fills with zeros; `n >= width` gives 0; `n < 0` traps |
+| `bitRotateLeft(a, n)`, `bitRotateRight(a, n)` | `n` is an `Int`, taken modulo the width; a negative `n` rotates the other way |
+| `toU8(x)`, `toU32(x)`, `toU64(x)`, `toInt(x)` | `x` is an `Int` or a word; the result equals it modulo 2 to the result's width |
+
+Conversions never trap. Widening a word zero-extends it, widening an `Int` into a `U64`
+keeps its bits, so `toU64(-1)` is the largest `U64`, and `toInt` of that is `-1`. To turn a
+word into a `Float`, go through `Int`: `toFloat(toInt(x))`, which reads a `U64` of 2^63 or
+more as negative. There is no conversion from a `Float` to a word except through `Int`.
+
+A number literal without a point can be a word, as it can be an `Int` or a `Float`. It must
+be in the type's range, so `-1` is not a `U32`; write `toU32(-1)` or `0xffffffff`.
+Literals keep their digits exactly through checking and compilation, over the whole `U64`
+range. Hexadecimal literals (`0xff`) are integer literals of any integer type. As for
+`Int`, a literal that nothing decides is an `Int`, so `fn low(x) { bitAnd(x, 0xff) }` needs
+a signature such as `(U32) => U32`. A definition with no literals stays generic:
+`fn mix(a, b) { bitXor(a, b) }` works at each word type.
+
+A `Vector(U8)` is packed, one byte per element, in C (`uint8_t *`) and Go (`[]uint8`).
+Host exports pass words as `uint8_t`, `uint32_t` and `uint64_t`. The Zig backend rejects
+them.
+
+## Byte buffers and views
+
+A `Vector(U8)` is a packed byte buffer. Binary files are read and written without any
+decoding:
+
+| Import | Behaviour |
+| --- | --- |
+| `readBytes(path)` | the bytes of the file, as a new `Vector(U8)`; traps if it cannot be read |
+| `writeBytes(path, ~bytes)` | replaces the file; only reads `bytes`, which may be a view |
+| `slice(start, end, ~v)` | a lens on elements `[start, end)` of `v`, for any element type |
+
+`writeFile` still takes a `Vector(Int)` of byte values.
+
+A view is a `Vector` over its owner's storage, so everything that reads or writes a
+vector's elements works on one: `size(~s)`, `s[i]`, a function taking `~s`, and another
+`slice`. Nothing is copied; `dup(~s)` is the explicit copy.
+
+- **Bounds:** `0 <= start <= end <= size(~v)`, else it traps. An empty view is allowed,
+  including at the end and of an empty vector.
+- **Lifetime:** a view is a lens, so the ordinary lens rules apply. It cannot be stored,
+  captured by a closure, moved out, or returned unless its owner is a `~` parameter.
+- **Invalidation:** the owner is exclusively borrowed while a view lives, so it cannot be
+  replaced by a longer vector, or read or written another way. This also means that two
+  views of one vector cannot be live together, even if they do not overlap: to move bytes
+  between two parts of a buffer, view one range that holds both.
+- **Mutation:** elements may be read and written. The view itself may not be replaced:
+  `s := array(n, x)`, where `s` is a view, type-checks like any vector assignment, since
+  the type does not say that `s` is a view, and traps at run time, whatever `n` is.
+
+Each view allocates a small header in C. Its elements are never copied.
+
+Wider loads and stores are ordinary functions over bytes, as in `test/byte-buffers.test.ts`:
+
+```lm
+load32LE :: (Int, ~Vector(U8)) => U32
+fn load32LE(at, ~b) {
+    let b0 = toU32(dup(~b[at]))
+    let b1 = bitShiftLeft(toU32(dup(~b[at + 1])), 8)
+    let b2 = bitShiftLeft(toU32(dup(~b[at + 2])), 16)
+    let b3 = bitShiftLeft(toU32(dup(~b[at + 3])), 24)
+    bitOr(bitOr(b0, b1), bitOr(b2, b3))
+}
+```
 
 ## Backend restrictions
 
@@ -130,7 +289,7 @@ a checker gap to investigate separately from C backend restrictions.
 
 `emit --export` and `compileLibrary` produce a C library and header. `Int`
 (`int64_t`), `Float` (`double`), `Char` (`uint32_t`, which the host must keep a
-Unicode scalar value) and `Bool` pass by value, strings as length-delimited buffers, and other values as
+Unicode scalar value), `U8`, `U32`, `U64` and `Bool` pass by value, strings as length-delimited buffers, and other values as
 opaque owned handles with explicit disposal. See
 [the C backend](c-backend.md#phase-7-host-exports) for the ABI.
 

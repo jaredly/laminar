@@ -678,7 +678,11 @@ export function verifyRepresentations(
                             if (option.kind === 'native') {
                                 if (targets[n] !== option.definition)
                                     fail('Wrong native call target');
-                                if (v.kind === 'lens' && option.definition === 'native/[]') {
+                                if (
+                                    v.kind === 'lens' &&
+                                    (option.definition === 'native/[]' ||
+                                        option.definition === 'native/slice')
+                                ) {
                                     if (i.out.type.tag !== 'flow')
                                         return fail('Native lens result type mismatch');
                                     return {

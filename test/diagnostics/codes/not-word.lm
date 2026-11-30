@@ -1,0 +1,5 @@
+fn f(x) {
+    bitNot(x)
+}
+
+f(1)

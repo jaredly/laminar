@@ -127,22 +127,22 @@ func step(spot Tuple_Int_Int, dir Union_Down_Left_Right_Up) Tuple_Int_Int {
 }
 
 func placeFood(body List_Tuple_Int_Int) Tuple_Int_Int {
-	v3 := width()
-	v6 := hostRandom(v3)
-	v10 := height()
-	v13 := hostRandom(v10)
-	v29 := contains(body, Tuple_Int_Int{item0: v6, item1: v13})
-	var v32 int64
-	var v33 int64
-	if v29 {
-		v40 := placeFood(body)
-		v32 = v40.item0
-		v33 = v40.item1
-	} else {
-		v32 = v6
-		v33 = v13
+	for {
+		v3 := width()
+		v6 := hostRandom(v3)
+		v10 := height()
+		v13 := hostRandom(v10)
+		v29 := contains(body, Tuple_Int_Int{item0: v6, item1: v13})
+		var v32 int64
+		var v33 int64
+		if v29 {
+			continue
+		} else {
+			v32 = v6
+			v33 = v13
+		}
+		return Tuple_Int_Int{item0: v32, item1: v33}
 	}
-	return Tuple_Int_Int{item0: v32, item1: v33}
 }
 
 func rowText(x int64, y int64, body List_Tuple_Int_Int, food Tuple_Int_Int) string {

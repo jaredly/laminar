@@ -17,6 +17,7 @@ import {
     decodeLiteral,
     isEncodedChar,
     isEncodedInt,
+    isEncodedWord,
     type IRPattern,
     type SlotRef,
     positions,
@@ -30,7 +31,10 @@ import { derefText, isExpr, memberText, same, type Expr } from '../../backend/im
 import { isLocal, isScope, mapScope, visit } from '../../backend/imperative/statements.ts';
 import { appendFunction, cBytes, stringRuntime, stringType } from './strings.ts';
 import { intOperators, intRuntime } from './numbers.ts';
-import { cChar, cScalar } from './syntax.ts';
+import { wordConversions, wordOperations } from '../../backend/words.ts';
+import { isIntegerStorage, isWordStorage } from '../../scalars.ts';
+import { cChar, cScalar, cWord } from './syntax.ts';
+import { loopSelfTailCalls } from './tail-calls.ts';
 import { isScalarStorage } from '../../scalars.ts';
 import {
     importName,
@@ -432,7 +436,15 @@ export function lowerC(
     const declareType = (name: string, text: string) =>
         declarations.push(new Declaration(name, text, declarationTypes.get(name)));
     /** How a host passes each scalar the C ABI takes by value. */
-    const byValue = { i64: 'int64_t', char: 'uint32_t', f64: 'double', bool: '_Bool' } as const;
+    const byValue = {
+        i64: 'int64_t',
+        char: 'uint32_t',
+        f64: 'double',
+        u8: 'uint8_t',
+        u32: 'uint32_t',
+        u64: 'uint64_t',
+        bool: '_Bool',
+    } as const;
     const retained = () => ({
         types: reachableNames(declarationTypes, typeRoots),
         functions: reachableNames(refs.graph(), refs.roots),
@@ -660,6 +672,91 @@ export function lowerC(
         });
         return name;
     };
+    /**
+     * A `slice` focus is a vector whose capacity says its elements belong to another, so
+     * freeing one traps: that happens only when the view is replaced. The checker refuses
+     * every way to move a view out. Programs without `slice` have no such vector.
+     */
+    const slices = usesImport('slice');
+    /** `slice(start, end)`: a view of part of a vector's buffer. */
+    const vectorSlice = (id: string): string =>
+        vectorHelper(
+            'slice',
+            id,
+            type(id),
+            cText`${type(id)} value, int64_t start, int64_t end`,
+            (body) =>
+                body.push(
+                    {
+                        head: 'if (start < 0 || end < start || (uint64_t)end > value.length)',
+                        body: ['abort();'],
+                    },
+                    cc`${type(id)} view = {0};`,
+                    {
+                        head: 'if (value.elements)',
+                        body: ['view.elements = value.elements + start;'],
+                    },
+                    'view.length = (size_t)(end - start);',
+                    'view.capacity = SIZE_MAX;',
+                    'return view;',
+                ),
+        );
+    /** Traps unless a slice focus ends holding the view it began with. */
+    const vectorUnsliced = (id: string): string =>
+        vectorHelper(
+            'unsliced',
+            id,
+            'void',
+            cText`${type(id)} view, ${type(id)} original`,
+            (body) =>
+                body.push({
+                    head: 'if (view.elements != original.elements || view.length != original.length || view.capacity != original.capacity)',
+                    body: ['abort();'],
+                }),
+        );
+    /** `swapElements(i, j, ~v)`: moves two elements, writing through the shared buffer. */
+    const swapElements = (id: string, result: string): string =>
+        vectorHelper(
+            'swap',
+            id,
+            type(result),
+            cText`${type(id)} value, int64_t i, int64_t j`,
+            (body) =>
+                body.push(
+                    {
+                        head: 'if (i < 0 || (uint64_t)i >= value.length || j < 0 || (uint64_t)j >= value.length)',
+                        body: ['abort();'],
+                    },
+                    cc`${type(element(id))} held = value.elements[(size_t)i];`,
+                    'value.elements[(size_t)i] = value.elements[(size_t)j];',
+                    'value.elements[(size_t)j] = held;',
+                    cc`return ${zero(result)};`,
+                ),
+        );
+    /** `writeBytes(path, ~bytes)`: consumes the path and only reads the vector. */
+    const writeBytes = (path: string, bytes: string, result: string): string =>
+        vectorHelper(
+            'write_bytes',
+            bytes,
+            type(result),
+            cText`${type(path)} path, ${type(bytes)} value`,
+            (body) =>
+                body.push(
+                    'char name[4096];',
+                    { head: 'if (!path || path->length >= sizeof name)', body: ['abort();'] },
+                    'memcpy(name, path->bytes, path->length);',
+                    'name[path->length] = 0;',
+                    'FILE *file = fopen(name, "wb");',
+                    { head: 'if (!file)', body: ['abort();'] },
+                    'size_t written = value.length ? fwrite(value.elements, 1, value.length, file) : 0;',
+                    {
+                        head: 'if (fclose(file) != 0 || written != value.length)',
+                        body: ['abort();'],
+                    },
+                    cc`${use('string_drop')}(path);`,
+                    cc`return ${zero(result)};`,
+                ),
+        );
     /** `[:push:]` consumes the vector and appends, doubling the buffer when it is full. */
     const vectorPush = (id: string): string =>
         vectorHelper(
@@ -890,7 +987,11 @@ export function lowerC(
     };
     /** The layouts C compares with `==` and passes to a host by value. */
     const isDirect = (kind: string) =>
-        kind === 'i64' || kind === 'f64' || kind === 'bool' || kind === 'char';
+        kind === 'i64' ||
+        kind === 'f64' ||
+        kind === 'bool' ||
+        kind === 'char' ||
+        isWordStorage(kind);
     /** Structural equality of two values of one layout, as a C boolean. */
     const equalValues = (left: Expr, right: Expr, id: string): Expr => {
         const l = layout(id);
@@ -995,6 +1096,8 @@ export function lowerC(
         } else if (l.kind === 'vector') {
             const id = data.layout;
             const name = vectorHelper('drop', id, 'void', cText`${type(id)} value`, (body) => {
+                if (slices)
+                    body.push({ head: 'if (value.capacity == SIZE_MAX)', body: ['abort();'] });
                 const each: Statement[] = [];
                 drop({ expression: 'value.elements[i]', layout: element(id) }, each);
                 if (each.length)
@@ -1096,6 +1199,13 @@ export function lowerC(
             use(intOperators[spelled]!);
             return binary(spelled, left, right);
         };
+        const converted = wordConversions[op];
+        if (converted) return cc`(${cScalars[converted]})(${args[0]})`;
+        if (isWordStorage(operands)) {
+            const comparison = { '<': 'lt', '>': 'gt', '<=': 'le', '>=': 'ge' }[op];
+            const suffix = comparison ?? wordOperations[op];
+            if (suffix) return cc`${use(`${operands}_${suffix}`)}(${joinCode(args, ', ')})`;
+        }
         if (operands === 'i64') {
             if (op === '+' || op === '-' || op === '*')
                 return wrapping(`int${op}`, args[0]!, args[1]!);
@@ -1213,6 +1323,60 @@ export function lowerC(
                         cc`return ${zero(result)};`,
                     ),
                 type(parameters[0]!),
+            )}(${args[0]})`;
+        if (op === 'readBytes')
+            return cc`${vectorHelper(
+                'read_bytes',
+                result,
+                type(result),
+                type(parameters[0]!) + ' path',
+                (body) => {
+                    body.push(
+                        'char name[4096];',
+                        {
+                            head: 'if (!path || path->length >= sizeof name)',
+                            body: ['abort();'],
+                        },
+                        'memcpy(name, path->bytes, path->length);',
+                        'name[path->length] = 0;',
+                        'FILE *file = fopen(name, "rb");',
+                        { head: 'if (!file)', body: ['abort();'] },
+                        'unsigned char *read = NULL;',
+                        'size_t length = 0, space = 0;',
+                        {
+                            head: 'for (;;)',
+                            body: [
+                                {
+                                    head: 'if (length == space)',
+                                    body: [
+                                        'space = space ? space * 2 : 4096;',
+                                        'read = realloc(read, space);',
+                                        { head: 'if (!read)', body: ['abort();'] },
+                                    ],
+                                },
+                                'size_t got = fread(read + length, 1, space - length, file);',
+                                { head: 'if (got == 0)', body: ['break;'] },
+                                'length += got;',
+                            ],
+                        },
+                        {
+                            head: 'if (ferror(file) || fclose(file) != 0)',
+                            body: ['abort();'],
+                        },
+                        cc`${type(result)} value = {0};`,
+                        {
+                            head: 'if (length)',
+                            body: [
+                                'value.length = value.capacity = length;',
+                                cc`value.elements = ${use('allocate_context')}(length);`,
+                                'memcpy(value.elements, read, length);',
+                            ],
+                        },
+                        'free(read);',
+                        cc`${use('string_drop')}(path);`,
+                        'return value;',
+                    );
+                },
             )}(${args[0]})`;
         if (op === 'writeFile') {
             const bytes = parameters[1]!;
@@ -1406,7 +1570,13 @@ export function lowerC(
                 abi.arguments,
             );
             if (simple !== undefined) result = simple;
-            else if (op === 'size') {
+            else if (op === 'swapElements') {
+                const vector = endpoint(abi.arguments[2]!, 'read');
+                result = cc`${swapElements(vector, abi.result)}(${read(storage.get(incoming('arg2', abi.arguments[2]!)), vector)}, arg0, arg1)`;
+            } else if (op === 'writeBytes') {
+                const vector = endpoint(abi.arguments[1]!, 'read');
+                result = cc`${writeBytes(abi.arguments[0]!, vector, abi.result)}(arg0, ${read(storage.get(incoming('arg1', abi.arguments[1]!)), vector)})`;
+            } else if (op === 'size') {
                 const vector = endpoint(abi.arguments[0]!, 'read');
                 result = cc`(int64_t)${dot(read(storage.get(incoming('arg0', abi.arguments[0]!)), vector), 'length')}`;
             } else if (op === 'dup')
@@ -2513,7 +2683,9 @@ export function lowerC(
                     ? zero(id)
                     : typeof v === 'boolean'
                       ? String(v)
-                      : isEncodedInt(v)
+                      : isEncodedWord(v)
+                        ? cWord(v.word, v.type)
+                        : isEncodedInt(v)
                         ? cScalar(BigInt(v.int))
                         : isEncodedChar(v)
                           ? cChar(v.char)
@@ -2924,8 +3096,12 @@ export function lowerC(
                         }
                         case 'constant':
                             expr = literal(i.value, id);
-                            // The shared passes fold numbers and Bools; a Char is only text.
-                            if (i.value !== null && !isEncodedChar(i.value))
+                            // The shared passes fold Ints, Floats and Bools; others are text.
+                            if (
+                                i.value !== null &&
+                                !isEncodedChar(i.value) &&
+                                !isEncodedWord(i.value)
+                            )
                                 expr = locals.scalar(
                                     String(expr),
                                     typeof i.value === 'boolean'
@@ -3635,6 +3811,64 @@ export function lowerC(
                                     vector = endpoint(outputLayouts.get(i.args[0]!)!, 'read');
                                 expr = cc`(int64_t)${dot(read(storage.get(lens.view), vector), 'length')}`;
                                 adapters.push({ finish: lens.finish });
+                            } else if (
+                                w?.kind === 'native' &&
+                                w.definition === 'native/writeBytes'
+                            ) {
+                                const lens = lenses.get(i.args[1]!)!,
+                                    vector = endpoint(outputLayouts.get(i.args[1]!)!, 'read');
+                                expr = cc`${writeBytes(abi.arguments[0]!, vector, id)}(${value(i.args[0]!)}, ${read(storage.get(lens.view), vector)})`;
+                                effect = true;
+                                adapters.push({ finish: lens.finish });
+                            } else if (
+                                w?.kind === 'native' &&
+                                w.definition === 'native/swapElements'
+                            ) {
+                                const lens = lenses.get(i.args[2]!)!,
+                                    vector = endpoint(outputLayouts.get(i.args[2]!)!, 'read');
+                                expr = cc`${swapElements(vector, id)}(${read(storage.get(lens.view), vector)}, ${value(i.args[0]!)}, ${value(i.args[1]!)})`;
+                                effect = true;
+                                adapters.push({ finish: lens.finish });
+                            } else if (w?.kind === 'native' && w.definition === 'native/slice') {
+                                // The view is a vector header of its own over the parent's
+                                // buffer, so writes through it need no write-back.
+                                const parent = lenses.get(i.args[2]!)!,
+                                    vector = endpoint(outputLayouts.get(i.args[2]!)!, 'read');
+                                // The header is boxed, as a returned view outlives this frame.
+                                const original = fresh(),
+                                    at = fresh();
+                                cell(
+                                    original,
+                                    type(vector),
+                                    cc`${vectorSlice(vector)}(${read(storage.get(parent.view), vector)}, ${value(i.args[0]!)}, ${value(i.args[1]!)})`,
+                                    body,
+                                );
+                                cell(
+                                    at,
+                                    `${type(vector)} *`,
+                                    cc`${use('allocate_context')}(sizeof *${at})`,
+                                    body,
+                                );
+                                body.push(cc`*${at} = ${original};`);
+                                const view = storage.own({
+                                    expression: cc`(*${at})`,
+                                    layout: vector,
+                                    address: at,
+                                });
+                                lenses.set(i.out.id, {
+                                    view,
+                                    finish: (body) => {
+                                        const d = storage.get(view);
+                                        if (Array.isArray(d) || !same(d.address, at))
+                                            body.push(cc`*${at} = ${read(d, vector)};`);
+                                        body.push(
+                                            cc`${vectorUnsliced(vector)}(*${at}, ${original});`,
+                                            cc`${use('release_context')}(${at});`,
+                                        );
+                                        parent.finish(body);
+                                    },
+                                });
+                                continue;
                             } else if (w?.kind === 'native' && w.definition === 'native/[]') {
                                 // The element lives in the heap buffer, so writing through its
                                 // address updates the vector without changing the vector struct.
@@ -3722,7 +3956,10 @@ export function lowerC(
                                         (((infixImports.includes(op) &&
                                             (!['==', '!='].includes(op) || isDirect(kind!))) ||
                                             op === '%') &&
-                                            !(kind === 'i64' && (op === '/' || op === '%'))) ||
+                                            !(
+                                                isIntegerStorage(kind) &&
+                                                (op === '/' || op === '%')
+                                            )) ||
                                         op === '~-' ||
                                         op === 'toFloat' ||
                                         op === 'charCode' ||
@@ -3923,7 +4160,18 @@ export function lowerC(
             return {
                 name: codes.get(c.id)!,
                 signature: signature(c),
-                body: suppressUnused(locals, placed, parameterNames),
+                body: loopSelfTailCalls(
+                    {
+                        name: codes.get(c.id)!,
+                        parameters: c.parameters.map((p, i) => ({
+                            name: naming.get(c.id)!.parameterNames[i]!,
+                            type: type(p.layout),
+                        })),
+                        // Spelled here, since asking `zero` for it would keep the type.
+                        unit: `(${names.get(unit.id)}){0}`,
+                    },
+                    suppressUnused(locals, placed, parameterNames),
+                ),
             };
         }),
     );
@@ -3976,6 +4224,7 @@ export function lowerC(
     const print = (expr: Expr, id: string, body: Statement[]) => {
         const l = layout(id);
         if (l.kind === 'i64') body.push(`${use('print_int')}(${expr});`);
+        else if (isWordStorage(l.kind)) body.push(`${use('print_uint')}(${expr});`);
         else if (l.kind === 'char') body.push(`${use('print_char')}(${expr});`);
         else if (l.kind === 'f64') body.push(`${use('print_number')}(${expr});`);
         else if (l.kind === 'bool') body.push(`fputs(${expr} ? "true" : "false", stdout);`);

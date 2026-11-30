@@ -4,6 +4,7 @@ import type { Syntax } from '../../backend/imperative/locals.ts';
 import type { Statement } from '../../backend/imperative/statements.ts';
 import { cScalars } from './names.ts';
 import { intOperators } from './numbers.ts';
+import type { WordType } from '../../scalars.ts';
 
 export type { Statement } from '../../backend/imperative/statements.ts';
 export type TranslationUnit = {
@@ -24,6 +25,14 @@ export const cChar = (value: string): string => {
         ? `'${value}'`
         : `0x${code.toString(16).toUpperCase()}`;
 };
+
+/** An unsigned word constant, which says its own width. */
+export const cWord = (value: string, type: WordType): string =>
+    type === 'U8'
+        ? `((uint8_t)${value}u)`
+        : type === 'U32'
+          ? `UINT32_C(${value})`
+          : `UINT64_C(${value})`;
 
 /** An `Int` constant. `INT64_MIN` has no literal, and a large one needs its type said. */
 const cInt = (v: bigint): string =>

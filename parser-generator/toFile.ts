@@ -71,7 +71,7 @@ export const toSyntax = (grammar: Grammar) => {
 
 export const dslHead = (pat: Pat, ruleTypes: Record<string, string>) => {
     const bindings: Record<string, string> = {};
-    collectBindings(pat, bindings, { id: 'Id', any: 'Node', op: 'Op', ...ruleTypes });
+    collectBindings(pat, bindings, { id: 'Id', chars: 'Id', any: 'Node', op: 'Op', ...ruleTypes });
     if (!Object.keys(bindings).length) return '({node}:{node:Node})';
     return `({${Object.keys(bindings).join(',')},node}: {${Object.entries(bindings)
         .map(([name, value]) => `${name}: ${value}`)

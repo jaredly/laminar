@@ -56,20 +56,28 @@ int64_t int_rem(int64_t a, int64_t b);
 int64_t int_of_float(double value);
 int64_t float_round(double value);
 Unit putLE(void *environment, int64_t at, int64_t n, int64_t count, Lens_Vector_Int bytes) {
-    (void)environment;
-    Unit v5 = {0};
-    if (count == 0) {
-        v5 = (Unit){0};
+    for (;;) {
+        (void)environment;
+        Unit v5 = {0};
+        if (count == 0) {
+            v5 = (Unit){0};
+        }
+        else {
+            int64_t *v12 = vector_at_Vector_Int(*bytes.read, at);
+            int64_t v17 = int_rem(n, 256);
+            *v12 = v17;
+            int64_t v35 = int_rem(n, 256);
+            int64_t v38 = int_div(int_sub(n, v35), 256);
+            int64_t next_at = int_add(at, 1);
+            int64_t next_n = v38;
+            int64_t next_count = int_sub(count, 1);
+            at = next_at;
+            n = next_n;
+            count = next_count;
+            continue;
+        }
+        return v5;
     }
-    else {
-        int64_t *v12 = vector_at_Vector_Int(*bytes.read, at);
-        int64_t v17 = int_rem(n, 256);
-        *v12 = v17;
-        int64_t v35 = int_rem(n, 256);
-        int64_t v38 = int_div(int_sub(n, v35), 256);
-        v5 = putLE(NULL, int_add(at, 1), v38, int_sub(count, 1), bytes);
-    }
-    return v5;
 }
 Unit render(void *environment) {
     (void)environment;
@@ -120,23 +128,31 @@ Unit header(void *environment, Lens_Vector_Int bytes) {
     return putLE(NULL, 42, 2835, 4, bytes);
 }
 int64_t escape(void *environment, double cr, double ci, double zr, double zi, int64_t n) {
-    (void)environment;
-    int64_t v4 = limit(NULL);
-    bool v6 = false;
-    if (n >= v4) {
-        v6 = true;
+    for (;;) {
+        (void)environment;
+        int64_t v4 = limit(NULL);
+        bool v6 = false;
+        if (n >= v4) {
+            v6 = true;
+        }
+        else {
+            v6 = zr * zr + zi * zi > 4;
+        }
+        int64_t v25 = 0;
+        if (v6) {
+            v25 = n;
+        }
+        else {
+            double next_zr = zr * zr - zi * zi + cr;
+            double next_zi = 2 * zr * zi + ci;
+            int64_t next_n = int_add(n, 1);
+            zr = next_zr;
+            zi = next_zi;
+            n = next_n;
+            continue;
+        }
+        return v25;
     }
-    else {
-        v6 = zr * zr + zi * zi > 4;
-    }
-    int64_t v25 = 0;
-    if (v6) {
-        v25 = n;
-    }
-    else {
-        v25 = escape(NULL, cr, ci, zr * zr - zi * zi + cr, 2 * zr * zi + ci, int_add(n, 1));
-    }
-    return v25;
 }
 Tuple_Int_Int_Int shade(void *environment, int64_t n) {
     (void)environment;
@@ -157,17 +173,20 @@ Tuple_Int_Int_Int shade(void *environment, int64_t n) {
     return v6;
 }
 Unit paintRows(void *environment, int64_t y, Lens_Vector_Int bytes) {
-    (void)environment;
-    int64_t v4 = height(NULL);
-    Unit v6 = {0};
-    if (y >= v4) {
-        v6 = (Unit){0};
+    for (;;) {
+        (void)environment;
+        int64_t v4 = height(NULL);
+        Unit v6 = {0};
+        if (y >= v4) {
+            v6 = (Unit){0};
+        }
+        else {
+            paintRow(NULL, 0, y, bytes);
+            y = int_add(y, 1);
+            continue;
+        }
+        return v6;
     }
-    else {
-        paintRow(NULL, 0, y, bytes);
-        v6 = paintRows(NULL, int_add(y, 1), bytes);
-    }
-    return v6;
 }
 int64_t rowBytes(void *environment) {
     (void)environment;
@@ -216,17 +235,20 @@ int64_t limit(void *environment) {
     return 60;
 }
 Unit paintRow(void *environment, int64_t x, int64_t y, Lens_Vector_Int bytes) {
-    (void)environment;
-    int64_t v4 = width(NULL);
-    Unit v6 = {0};
-    if (x >= v4) {
-        v6 = (Unit){0};
+    for (;;) {
+        (void)environment;
+        int64_t v4 = width(NULL);
+        Unit v6 = {0};
+        if (x >= v4) {
+            v6 = (Unit){0};
+        }
+        else {
+            paint(NULL, x, y, bytes);
+            x = int_add(x, 1);
+            continue;
+        }
+        return v6;
     }
-    else {
-        paint(NULL, x, y, bytes);
-        v6 = paintRow(NULL, int_add(x, 1), y, bytes);
-    }
-    return v6;
 }
 int64_t pixelBytes(void *environment) {
     (void)environment;

@@ -82,10 +82,11 @@ export function captureSyntax(syntax: SyntaxDescription, nodes: Node[], budget =
         const cached = cache.get(node)?.get(name);
         if (cached) return cached;
         if (active.get(node)?.has(name)) return blank(node);
-        if (['id', 'op', 'any', '*'].includes(name)) {
+        if (['id', 'chars', 'op', 'any', '*'].includes(name)) {
             const good =
                 name === 'any' ||
                 name === '*' ||
+                (name === 'chars' && node.type === 'id') ||
                 (name === 'id' && node.type === 'id' && !syntax.reserved.includes(node.text)) ||
                 (name === 'op' && node.type === 'op');
             const result = blank(node, good);

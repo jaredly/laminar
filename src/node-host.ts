@@ -1,5 +1,5 @@
 import createPrompt from 'prompt-sync';
-import { readSync, writeFileSync } from 'node:fs';
+import { readFileSync, readSync, writeFileSync } from 'node:fs';
 import type { ReferenceOptions } from './eval-typed.ts';
 
 /** One byte of stdin as a string, "" at end of input. Blocks: the timeout is ignored. */
@@ -23,6 +23,7 @@ export function nodeHost(): ReferenceOptions {
         stdin: () => createPrompt()('') ?? '',
         key: readKey,
         writeFileSync,
+        readFileSync: (name) => readFileSync(name),
         seed: seed === undefined ? undefined : Number(seed),
     };
 }

@@ -1,12 +1,33 @@
-import { isNumericType, isOrderedType, isScalarType } from '../scalars.ts';
+import {
+    isIntegerType,
+    isNumericType,
+    isOrderedType,
+    isScalarType,
+    isWordType,
+} from '../scalars.ts';
 import { OPENED, type SemanticType } from './elaborated.ts';
 import type { Ty } from './types.ts';
 
 /** A parameter index is stable across solver renaming and serialized IR. */
-export type Predicate = 'Comparable' | 'Copyable' | 'Droppable' | 'Display' | 'Numeric' | 'Ordered';
-/** The predicates only scalar types satisfy. A type nothing else decides is then `Int`. */
-export const isNumberPredicate = (predicate: Predicate): boolean =>
-    predicate === 'Numeric' || predicate === 'Ordered';
+export type Predicate =
+    | 'Comparable'
+    | 'Copyable'
+    | 'Droppable'
+    | 'Display'
+    | NumberPredicate;
+export type NumberPredicate = 'Numeric' | 'Ordered' | 'Integer' | 'Word';
+const numberPredicates: Record<NumberPredicate, (name: string) => boolean> = {
+    Numeric: isNumericType,
+    Ordered: isOrderedType,
+    Integer: isIntegerType,
+    Word: isWordType,
+};
+/**
+ * The predicates only scalar types satisfy. A type nothing else decides is then `Int`, or
+ * `U32` if it must be a word.
+ */
+export const isNumberPredicate = (predicate: Predicate): predicate is NumberPredicate =>
+    Object.hasOwn(numberPredicates, predicate);
 /**
  * Why a closure is restricted. `linear`: it captured a linear value or an owned lens, so it must
  * be called, and cannot be copied. `state`: it captured a `mut` value it may change, so it cannot
@@ -37,7 +58,7 @@ export function requirements<V>(
 ): V[] | undefined {
     if (isNumberPredicate(predicate)) {
         if (type.tag === 'meta' || type.tag === 'rigid' || type.tag === 'variable') return [type.id];
-        const satisfies = predicate === 'Numeric' ? isNumericType : isOrderedType;
+        const satisfies = numberPredicates[predicate];
         return type.tag === 'con' && satisfies(type.name) ? [] : undefined;
     }
     const ownership = predicate === 'Copyable' || predicate === 'Droppable';
@@ -172,11 +193,13 @@ export function linearUnions(
 }
 
 export const predicateErrors: Record<Predicate, [string, string]> = {
-    Numeric: ['not-numeric', 'Arithmetic needs an Int or a Float'],
-    Ordered: ['not-ordered', '`<`, `>`, `<=` and `>=` need an Int, a Float or a Char'],
+    Numeric: ['not-numeric', 'Arithmetic needs an Int, a Float, a U8, a U32 or a U64'],
+    Ordered: ['not-ordered', '`<`, `>`, `<=` and `>=` need a number or a Char'],
+    Integer: ['not-integer', 'This conversion needs an Int, a U8, a U32 or a U64'],
+    Word: ['not-word', 'Bit operations need a U8, a U32 or a U64'],
     Display: [
         'not-displayable',
-        'Interpolation requires Display (String, Char, Int, Float, Bool, or a tuple of displayable values)',
+        'Interpolation requires Display (String, Char, a number, Bool, or a tuple of displayable values)',
     ],
     Comparable: [
         'not-comparable',

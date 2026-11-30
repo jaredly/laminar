@@ -28,26 +28,29 @@ void print_int(int64_t value);
 void print_List_Int(List_Int value);
 Unit drop_List_Int(List_Int value);
 Unit bump(void *environment, Lens_List_Int xs) {
-    (void)environment;
-    List_Int v4 = *xs.read;
-    Unit v3 = {0};
-    switch (v4.tag) {
-        case List_Int_nil:
-        {
-            v3 = (Unit){0};
-            break;
+    for (;;) {
+        (void)environment;
+        List_Int v4 = *xs.read;
+        Unit v3 = {0};
+        switch (v4.tag) {
+            case List_Int_nil:
+            {
+                v3 = (Unit){0};
+                break;
+            }
+            case List_Int_cons:
+            {
+                Tuple_Int_List_Int *v6 = v4.as.v1;
+                int64_t head = ((*v6)).item0;
+                (*v6).item0 = int_add(head, 1);
+                Lens_List_Int v16 = (Lens_List_Int){.read=&(*v6).item1};
+                xs = v16;
+                continue;
+                break;
+            }
         }
-        case List_Int_cons:
-        {
-            Tuple_Int_List_Int *v6 = v4.as.v1;
-            int64_t head = ((*v6)).item0;
-            (*v6).item0 = int_add(head, 1);
-            Lens_List_Int v16 = (Lens_List_Int){.read=&(*v6).item1};
-            v3 = bump(NULL, v16);
-            break;
-        }
+        return v3;
     }
-    return v3;
 }
 List_Int entry(void *environment) {
     (void)environment;

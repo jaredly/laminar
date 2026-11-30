@@ -1,4 +1,4 @@
-import { isScalarType, maxInt, minInt } from '../scalars.ts';
+import { isScalarType, isWordType, maxInt, maxWord, minInt } from '../scalars.ts';
 import { comparableUnions, type Capture } from './constraints.ts';
 import {
     ElaborationBuilder,
@@ -221,6 +221,9 @@ const builtinTypeArity: Record<string, number> = {
     Int: 0,
     Float: 0,
     Char: 0,
+    U8: 0,
+    U32: 0,
+    U64: 0,
     Bool: 0,
     String: 0,
     World: 0,
@@ -2185,7 +2188,7 @@ export class Inferencer {
         this.solver.markLiteral(type, n);
         this.solver.require('Numeric', type, n.loc, [
             'type-mismatch',
-            'A number literal must be an Int or a Float',
+            'A number literal must be a number type',
         ]);
         this.integerLiterals.push({ digits: n.int, type, loc: n.loc });
         return type;
@@ -2221,6 +2224,14 @@ export class Inferencer {
                 const value = BigInt(digits);
                 if (value < minInt || value > maxInt)
                     this.error('literal-range', loc, `${digits} does not fit in an Int`);
+            } else if (name && isWordType(name)) {
+                const value = BigInt(digits);
+                if (value < 0n || value > maxWord(name))
+                    this.error(
+                        'literal-range',
+                        loc,
+                        `${digits} does not fit in a ${name}, which holds 0 to ${maxWord(name)}`,
+                    );
             } else if (name === 'Float') {
                 if (BigInt(Number(digits)) !== BigInt(digits))
                     this.error(
@@ -2232,7 +2243,7 @@ export class Inferencer {
                 this.error(
                     'type-mismatch',
                     loc,
-                    `The literal ${digits} is an Int or a Float, so its type cannot be a type parameter`,
+                    `The literal ${digits} is one particular number type, so its type cannot be a type parameter`,
                 );
             else
                 this.error(
@@ -4408,7 +4419,10 @@ export class Inferencer {
             this.requireOwned(
                 n.value,
                 n.value.loc,
-                'A plain (shared) value cannot initialize a `mut` binding; `dup(x)` it first',
+                // `normalizeAssignments` binds an assigned value ahead of its assignment.
+                p.type === 'id' && p.text.startsWith('%')
+                    ? 'A plain (shared) value cannot be assigned into `mut` storage; `dup(x)` it first'
+                    : 'A plain (shared) value cannot initialize a `mut` binding; `dup(x)` it first',
             );
         const scope = this.inScope();
         this.pattern(p, type, sub);

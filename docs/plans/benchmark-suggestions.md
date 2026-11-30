@@ -30,6 +30,9 @@ No compiler correctness defect was confirmed by this delivery.
 
 ### 1. Unsigned words and bit operations
 
+**Implemented** ([semantics](../compiler.md#unsigned-words), `test/word-types.test.ts`). The matched
+hash benchmarks in the acceptance evidence are not written yet.
+
 Start with unsigned 8-, 32- and 64-bit types; `U8`, `U32` and `U64` are provisional
 names. Provide AND, OR, XOR, complement, shifts, rotates, unsigned comparisons and
 explicit conversions. The source spelling can be decided independently of the
@@ -53,6 +56,11 @@ Acceptance evidence:
 
 ### 2. Packed byte buffers, binary I/O and borrowed views
 
+**Implemented** ([semantics](../compiler.md#byte-buffers-and-views), `test/byte-buffers.test.ts`):
+`Vector(U8)` is packed, with `readBytes`, `writeBytes` and `slice` views. Replacing a view itself is
+caught at run time, not by the checker. Not yet done: byte-key maps, the next compression
+milestone, and the representation-matched and practical benchmark comparisons.
+
 Provide packed byte storage, binary reads/writes and slices that borrow existing
 storage. Prefer expressing byte buffers through the vector system if its layout
 can support them. Endian loads and stores can initially be library functions.
@@ -70,6 +78,10 @@ trips containing zero and high bytes; empty/end-boundary slices; rejection of
 invalidated views; and separate representation-matched and practical comparisons.
 
 ### 3. Read-before-write indexed assignment
+
+**Implemented** ([semantics](../compiler.md#assigning-from-the-vector-being-assigned-to),
+`test/indexed-assignment.test.ts`), for values that read the destination's vector only through
+`dup(~place)` and `size(~place)`. The benchmark sources keep their explicit temporaries.
 
 Allow an ordinary same-vector assignment such as:
 
@@ -108,6 +120,11 @@ sequencing agree across reference/C/Go.
 
 ### 5. Small container operations before more ownership syntax
 
+**Implemented** ([semantics](../compiler.md#moving-elements-without-copying),
+`test/container-operations.test.ts`). `swapElements` is a new import. Replacement needed
+nothing new, since an assignment already returns the value it replaces. It is not named `swap`
+or `replace`, which a program's own functions could then not use.
+
 Add or establish reusable `swap` and `replace` operations, including returning the
 previous owned value from replacement. Use these to test moving elements out of
 containers without deep duplication before introducing new ownership syntax.
@@ -140,6 +157,11 @@ sequencing tests and a small deterministic peak-live-resource regression using
 shared instrumentation. RSS remains supporting evidence, not an allocation counter.
 
 ### 2. Explicit lowering of eligible self-tail calls to loops
+
+**Implemented** for C and Go ([semantics](../compiler.md#self-tail-calls),
+`test/tail-calls.test.ts`), ahead of suggestion 1. Cleanup is not moved, so a call that still
+has a drop after it, in C, is not eligible. The pass is shared between the targets and works
+on each lowered function.
 
 After cleanup placement, identify self-tail calls with no remaining restoration or
 other required continuation and lower them to loops. Evaluate next arguments
