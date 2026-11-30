@@ -6,7 +6,15 @@ import type {
     RepresentationAnalysis,
     ValueRepresentation,
 } from '../representations/infer-representations.ts';
-import type { IRBlock, Instruction, IRPattern, Cleanup, SlotRef, UnwindStep } from '../typed-ir/typed-ir.ts';
+import type {
+    IRBlock,
+    Instruction,
+    IRPattern,
+    Cleanup,
+    SlotRef,
+    UnwindStep,
+    FocusArm,
+} from '../typed-ir/typed-ir.ts';
 
 export type ConcreteField = { name: string } & (
     | { kind: 'value'; layout: string }
@@ -78,6 +86,7 @@ export type ConcreteInstruction =
                   | 'borrow'
                   | 'scope'
                   | 'case'
+                  | 'case-focus'
                   | 'call'
                   | 'global'
                   | 'closure'
@@ -138,6 +147,22 @@ export type ConcreteInstruction =
           lensJoin?: { kind: 'selected'; arms: string[]; result: string };
       } & ConcreteOutput)
     | ({
+          op: 'case-focus';
+          origin: string;
+          /** The owner's lens. */
+          value: string;
+          cases: (Omit<FocusArm, 'body'> & {
+              body: ConcreteBlock;
+              /**
+               * `in-place`: every field keeps its layout, so the view may be the owner's own
+               * storage. `rebuild`: the fields are copied out, and ending the focus builds
+               * the owner's new value and writes it once.
+               */
+              form: 'in-place' | 'rebuild';
+          })[];
+          lensJoin?: { kind: 'selected'; arms: string[]; result: string };
+      } & ConcreteOutput)
+    | ({
           op: 'invoke';
           origin: string;
           callee: string;
@@ -167,6 +192,7 @@ export function concreteBlocks(i: ConcreteInstruction): ConcreteBlock[] {
         case 'aslens':
             return [i.cleanup];
         case 'case':
+        case 'case-focus':
             return i.cases.map((c) => c.body);
         case 'try':
             return [i.body, i.handler];

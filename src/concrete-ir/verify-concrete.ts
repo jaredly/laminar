@@ -25,6 +25,7 @@ import type {
     ConcreteCode,
     CallableLayout,
     ConcreteWrapper,
+    ConcreteInstruction,
 } from './concrete-ir.ts';
 
 /** Verify detached concrete records, their ABI references, and their correspondence to verified IR. */
@@ -446,11 +447,7 @@ export function verifyConcreteProgram(p: ConcreteProgram): void {
                 from.id === to.id
             )
                 fail('Invalid lens result normalization');
-            const rawABI = aid(
-                contract.arguments.map(storage),
-                storage(raw),
-                errorLayout(c.type),
-            );
+            const rawABI = aid(contract.arguments.map(storage), storage(raw), errorLayout(c.type));
             const rawContract = { ...contract, result: raw };
             const rawKey = JSON.stringify([
                 'wrapper',
@@ -708,8 +705,9 @@ export function verifyConcreteProgram(p: ConcreteProgram): void {
                     );
                     walk(i.body, o.body, new Map(), undefined);
                     walk(i.handler, o.handler, new Map(), undefined);
-                } else if (i.op === 'case') {
-                    if (o.op !== 'case') return fail('Case operation changed');
+                } else if (i.op === 'case' || i.op === 'case-focus') {
+                    if (o.op !== i.op) return fail('Case operation changed');
+                    const arms = (o as Extract<ConcreteInstruction, { op: 'case' }>).cases;
                     if (
                         o.origin !== i.origin ||
                         o.value !== i.value ||
@@ -740,14 +738,23 @@ export function verifyConcreteProgram(p: ConcreteProgram): void {
                     // Callable values share their type's record: joins are moves.
                     if ('callableJoin' in o) fail('Obsolete callable join adapter');
                     i.cases.forEach((c, j) => {
-                        eq(o.cases[j]!.setup, c.setup, 'Case setup normalization changed');
-                        eq(
-                            o.cases[j]!.restored,
-                            c.restored,
-                            'Case restoration normalization changed',
-                        );
-                        eq(o.cases[j]!.pattern, c.pattern, 'Case pattern changed');
-                        const retains = o.cases[j]!.retains;
+                        eq(arms[j]!.setup, c.setup, 'Case setup normalization changed');
+                        eq(arms[j]!.restored, c.restored, 'Case restoration normalization changed');
+                        eq(arms[j]!.pattern, c.pattern, 'Case pattern changed');
+                        if (i.op === 'case-focus') {
+                            const focus = i.cases[j]!;
+                            const made = (o as Extract<ConcreteInstruction, { op: 'case-focus' }>)
+                                .cases[j]!;
+                            eq(
+                                [made.written, made.place, made.loan],
+                                [focus.written, focus.place, focus.loan],
+                                'Focus contract changed',
+                            );
+                            if (made.form !== 'rebuild') fail('Invalid focus form');
+                            walk(c.body, made.body, open, reconstructing);
+                            return;
+                        }
+                        const retains = arms[j]!.retains;
                         let inner = open;
                         if (retains !== undefined && shared.has(i.value))
                             fail('A shared box cannot be retained for reuse');
@@ -767,7 +774,7 @@ export function verifyConcreteProgram(p: ConcreteProgram): void {
                             retained.set(retains, { layout, name });
                             inner = new Map(open).set(retains, { layout, name });
                         }
-                        walk(c.body, o.cases[j]!.body, inner, reconstructing);
+                        walk(c.body, arms[j]!.body, inner, reconstructing);
                     });
                 } else if (i.op === 'global' || i.op === 'closure') {
                     if (i.out.type.tag !== 'plain') return fail('Callable produced a lens');
@@ -869,7 +876,7 @@ export function verifyConcreteProgram(p: ConcreteProgram): void {
                             callee: i.callee,
                             args: i.args,
                             ...(i.share ? { share: true } : {}),
-                                ...(i.detached ? { detached: true } : {}),
+                            ...(i.detached ? { detached: true } : {}),
                             ...(i.unwind ? { unwind: i.unwind } : {}),
                             abi: entry.abi,
                             field: entry.field,
@@ -929,7 +936,11 @@ export function verifyConcreteProgram(p: ConcreteProgram): void {
             {
                 unit: v.unit,
                 function: v.function,
-                abi: aid(v.arguments.map(storage), storage(v.result), errorLayout(typeKey(fn.type))),
+                abi: aid(
+                    v.arguments.map(storage),
+                    storage(v.result),
+                    errorLayout(typeKey(fn.type)),
+                ),
                 environment: callable.environment,
                 captures: fn.captures.map((x, i) => ({
                     place: x.place,

@@ -9,6 +9,13 @@ import { executeTypedProgram } from '../src/eval-typed.ts';
 import { verifyTypedProgram } from '../src/typed-ir/verify-ir.ts';
 import { referenceRun } from './backend/reference-run.ts';
 import { nestedBlocks, type IRBlock, type Instruction } from '../src/typed-ir/typed-ir.ts';
+import { compileConcreteProgram } from '../src/concrete-ir/lower-concrete.ts';
+import { concreteBlocks } from '../src/concrete-ir/concrete-ir.ts';
+import { verifyConcreteProgram } from '../src/concrete-ir/verify-concrete.ts';
+import { printConcreteProgram } from '../src/concrete-ir/print-concrete.ts';
+import { wasm32Emscripten } from '../src/backend/target.ts';
+import { emitC } from '../src/backends/c/emit.ts';
+import { emitGo } from '../src/backends/go/emit.ts';
 
 const focused = (source: string) => typedProgram(source, { focus: true });
 
@@ -156,5 +163,44 @@ describe('verification', () => {
             name: 'Row',
             items: [5, 2],
         });
+    });
+});
+
+describe('concrete form', () => {
+    const concrete = (source: string) => {
+        const p = focused(source);
+        return compileConcreteProgram(p, wasm32Emscripten('test'), [
+            { unit: p.units.at(-1)!.id, arguments: [] },
+        ]);
+    };
+    const program = () =>
+        JSON.parse(JSON.stringify(concrete(`${bump}{let x = [1]\n bump(~x)\n x}`)));
+    const focus = (p: any): any => {
+        const walk = (b: any): any[] =>
+            b.instructions.flatMap((i: any) => [i, ...concreteBlocks(i).flatMap(walk)]);
+        return p.code.flatMap((c: any) => walk(c.body)).find((i: any) => i.op === 'case-focus');
+    };
+
+    it('verifies, prints and emits every borrowed sample', () => {
+        for (const source of [
+            ...borrowedPatternSamples.map((s) => s.source),
+            ...borrowedNominalSamples.map((s) => s[1] as string),
+        ]) {
+            const lowered = concrete(source);
+            verifyConcreteProgram(JSON.parse(JSON.stringify(lowered)));
+            printConcreteProgram(lowered);
+            emitC(lowered);
+            emitGo(lowered);
+        }
+    });
+    it('verifier rejects a changed focus contract', () => {
+        const p = program();
+        focus(p).cases[1].place += '-other';
+        expect(() => verifyConcreteProgram(p)).toThrow('Focus contract changed');
+    });
+    it('verifier rejects an unknown form', () => {
+        const p = program();
+        focus(p).cases[1].form = 'borrowed';
+        expect(() => verifyConcreteProgram(p)).toThrow('Invalid focus form');
     });
 });

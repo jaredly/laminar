@@ -431,6 +431,23 @@ export function lowerConcreteProgram(
     ): ConcreteBlock => {
         const values = new Map(record.values.map((v) => [v.value, v.representation]));
         const calls = new Map(record.calls.map((c) => [c.value, c]));
+        /** How a lens-valued branch joins the lenses of its arms. */
+        const selected = (
+            i: Extract<IRBlock['instructions'][number], { op: 'case' | 'case-focus' }>,
+        ) =>
+            i.out.type.tag === 'flow'
+                ? {
+                      lensJoin: {
+                          kind: 'selected' as const,
+                          arms: i.cases.map(
+                              (c) =>
+                                  (values.get(c.body.result)! as { kind: 'lens'; shape: string })
+                                      .shape,
+                          ),
+                          result: (values.get(i.out.id)! as { kind: 'lens'; shape: string }).shape,
+                      },
+                  }
+                : {};
         const lower = (b: IRBlock): ConcreteBlock => ({
             origin: b.origin,
             result: b.result,
@@ -456,30 +473,26 @@ export function lowerConcreteProgram(
                         caught: { id: i.caught.id, layout: layout(values.get(i.caught.id)!) },
                         handler: lower(i.handler),
                     };
+                if (i.op === 'case-focus')
+                    return {
+                        ...i,
+                        out,
+                        cases: i.cases.map((c) => ({
+                            ...c,
+                            body: lower(c.body),
+                            form: 'rebuild' as const,
+                        })),
+                        ...selected(i),
+                    };
                 if (i.op === 'case')
                     return {
                         ...i,
                         out,
-                        cases: i.cases.map((c) => ({ ...c, body: lower(c.body) })),
-                        ...(i.out.type.tag === 'flow'
-                            ? {
-                                  lensJoin: {
-                                      kind: 'selected' as const,
-                                      arms: i.cases.map(
-                                          (c) =>
-                                              (
-                                                  values.get(c.body.result)! as {
-                                                      kind: 'lens';
-                                                      shape: string;
-                                                  }
-                                              ).shape,
-                                      ),
-                                      result: (
-                                          values.get(i.out.id)! as { kind: 'lens'; shape: string }
-                                      ).shape,
-                                  },
-                              }
-                            : {}),
+                        cases: i.cases.map((c) => ({
+                            ...c,
+                            body: lower(c.body),
+                        })),
+                        ...selected(i),
                     };
                 if (i.op === 'global' || i.op === 'closure') {
                     if (i.out.type.tag !== 'plain') return fail('Callable produced a lens');
@@ -544,7 +557,7 @@ export function lowerConcreteProgram(
                         callee: i.callee,
                         args: i.args,
                         ...(i.share ? { share: true as const } : {}),
-                            ...(i.detached ? { detached: true as const } : {}),
+                        ...(i.detached ? { detached: true as const } : {}),
                         ...(i.unwind ? { unwind: structuredClone(i.unwind) } : {}),
                         abi: entry.abi,
                         field: entry.field,
@@ -565,7 +578,11 @@ export function lowerConcreteProgram(
             id: codeName(v.id),
             unit: u.id,
             function: fn.id,
-            abi: table.abi(v.arguments.map(layout), layout(v.result), errorLayout(typeKey(fn.type))),
+            abi: table.abi(
+                v.arguments.map(layout),
+                layout(v.result),
+                errorLayout(typeKey(fn.type)),
+            ),
             environment: c.environment,
             captures: fn.captures.map((c, i) => ({
                 place: c.place,
@@ -709,6 +726,8 @@ function markBoxReuse(bodies: ConcreteBlock[], layouts: Map<string, ConcreteLayo
                     }
                     visit(arm.body, inner, reconstructing, valueLayouts);
                 });
+            } else if (i.op === 'case-focus') {
+                for (const arm of i.cases) visit(arm.body, open, reconstructing, valueLayouts);
             } else if (i.op === 'construct' && reconstructing) {
                 const arm = open.get(reconstructing);
                 const root = block.instructions.find(
