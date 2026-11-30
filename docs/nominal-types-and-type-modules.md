@@ -1,35 +1,41 @@
 # Design exploration: nominal types, associated items and type modules
 
-Status: exploration (2026-11-28). Nothing here is built, and only a few things are decided. It follows
-[the module system investigation](module-system-options.md) and takes up its design 4, "type
-modules in the style of Roc".
+Status: nominal types built; associated items and type modules remain a design exploration
+(updated 2026-11-30). The [union plan](plans/one-kind-of-union-plan.md) was completed on
+2026-11-29, with nominal record field access added afterwards. It implements the nominal types
+below, without `impl`, constants, opaque types, modules or method calls. Mutual recursion is also
+still to come. The current language rules are in [type inference](type-inference.md#nominal-types).
 
-Already decided:
+This design follows [the module system investigation](module-system-options.md) and takes up its
+design 4, "type modules in the style of Roc".
 
-- Mutual recursion, for types and for values, is allowed within a module.
-- Import cycles are not allowed.
-- A nominal type is declared with `type Name := ...`. `type Name = ...` stays an alias.
-- Its members go in a separate top-level `impl Name { ... }` item, not in a `.{ }` block attached
-  to the type.
-- An opaque type is spelled `type opaque Name := ...`.
-- An `impl` is in the same scope as its type, before or after it. There is one per type for now,
-  and none for an alias, a builtin or an imported type.
-- Members of an `impl` see each other by plain name.
-- An `impl` may declare types, which may have their own `impl`.
-- Recursion goes through nominal types only. There are no recursive structural types.
-- A bare tag or record is nominal where the expected type is already known, or where another arm of
-  the same match is qualified. With neither, a bare `Some` or `None` is an `Option`
-  ([the prelude default](plans/one-kind-of-union-plan.md#the-prelude-default-for-some-and-none)).
+Implemented:
+
+- `type Name := ...` declares a nominal type over any closed backing type. `type Name = ...`
+  stays an alias. The old `type Name { ... }` declaration has been removed.
+- Recursion goes through nominal types only, with unchanged type parameters. Self-recursion is
+  supported; mutual recursion is not yet supported. Structural types and aliases stay finite.
+- Qualified construction and patterns, contextual bare tags and records, the `Option` prelude
+  default, wrapper lenses and nominal record fields are built.
+- A match on a union-backed type must cover every case. A `...rest` arm binds a structural union
+  of the remaining cases; a plain catch-all keeps the nominal type.
+- `List` and `Option` are nominal. Tags belong to their type, rather than a global constructor table.
+
+Decided for the remaining design, but not implemented:
+
+- Mutual recursion, for types and for values, is allowed within a module. Import cycles are not.
+- Members go in a separate `impl Name { ... }` item, in the same scope as the type, before or
+  after it. There is one per type for now, and none for an alias, a builtin or an imported type.
+- Members of an `impl` see each other by plain name. An `impl` may declare types with their own
+  `impl` blocks.
 - An `impl` member may not take the name of a module top-level definition. It may take a builtin's.
-- The [union plan's decisions](plans/one-kind-of-union-plan.md#decisions), among them: a match on a
-  union-backed type must cover every case, and `Option` is nominal.
-- The union plan comes first. Mutual recursion follows it.
+- An opaque type is spelled `type opaque Name := ...`.
+- Mutual recursion follows the completed union plan, before `impl` blocks.
 
-Everything else here, including the [remaining decisions](#decisions-to-make), is still open.
-
-Statements marked **ran** were checked against the working tree (commit `3797e47` plus
-uncommitted changes). Laminar examples of new features are **proposed syntax**. None of them has
-been parsed or checked.
+The [remaining decisions](#decisions-to-make) are still open. Examples using `impl`, `opaque`,
+imports, constants, method calls or mutual recursion are **proposed syntax**, not implemented
+examples. Statements marked **ran** record checks from the original 2026-11-28 exploration
+(commit `3797e47` plus uncommitted changes); they are historical evidence, not fresh checks.
 
 ## Contents
 
@@ -50,9 +56,9 @@ been parsed or checked.
 - **It fits better than I said before.** I earlier sized this design as large and a weaker fit,
   because Laminar's data is mostly structural. Roc's data is too: records and tags stay structural,
   and nominal types sit on top.
-- **Nominal types generalize what Laminar has.** A declared union is a nominal type whose backing
-  type is a union. The proposal lets the backing be any type.
-- **It replaces the hardest part of [one kind of union](plans/one-kind-of-union-plan.md).** Recursion
+- **Nominal types are built.** They wrap any closed backing type, including structural unions,
+  records and scalars. They replace declared unions.
+- **The completed [union plan](plans/one-kind-of-union-plan.md) avoids recursive structural types.** Recursion
   goes through nominal types only, as in Roc. So Laminar needs no recursive structural types, which
   removes that plan's main risk: unification that may not terminate.
 - **`impl` blocks and type modules are mostly name resolution.** They need little from the type
@@ -67,7 +73,7 @@ been parsed or checked.
 ## How Roc does it
 
 Roc is being rewritten and its documentation may change. This section describes the language
-reference as of today. See [confidence](#sources-and-confidence).
+reference as read on 2026-11-28. See [confidence](#sources-and-confidence).
 
 ### Three kinds of type declaration
 
@@ -133,47 +139,38 @@ trait systems get from orphan rules, here with no rules to learn.
 
 ### What exists today
 
-Laminar has two of Roc's three kinds already, in part:
+Laminar has aliases and transparent nominal types:
 
-| Today | Roc equivalent |
+| Today | Meaning |
 | --- | --- |
-| `type Name = T`, expanded where used | alias |
-| `type Name { A(T)\n B }` | `:=` with a tag union backing |
-| nothing | `:=` with any other backing |
-| nothing | `::` |
+| `type Name = T` | Alias, expanded where used. |
+| `type Name := T` | A new type with backing type `T`. |
+| `type linear Name := T` | A nominal type with linear ownership. |
+| `type opaque Name := T` | Decided syntax, not implemented. |
 
-Also today:
-
-- A declared constructor fixes its type. `Circle(1)` alone means `Shape`.
-- Constructor names are global to the program.
-- A capitalized name that nothing declares is a structural tag.
-- A one-constructor declared union gives a replaceable constructor lens, and a borrowed match on it
-  may change the payload's type.
+Tags are scoped to their nominal type. `Shape.Circle(1)` identifies `Shape`; bare `Circle(1)`
+needs an expected type or remains structural. Two nominal types and a structural union may share
+the same tag. The old declaration syntax and global constructor table are gone.
 
 ### Syntax
 
 `:=` declares a nominal type, with any type on the right. `=` stays an alias, so **no existing alias
-changes meaning**. Modifiers follow `type`, as `type linear` does now:
+changes meaning**. Implemented forms include:
 
 ```
 type Bytes = Vector(Int)                       // alias, unchanged
 type UserId := Int                             // nominal
-type opaque Token := String                    // opaque nominal
-type linear opaque Conn := {fd: Int}           // linear and opaque
+type linear Conn := {fd: Int}                  // linear nominal
 type Color := [Red, Green, Custom(Int, Int)]   // replaces `type Color { ... }`
 type Tree(a) := [Leaf, Node(Tree(a), a, Tree(a))]
 type Point := {x: Float, y: Float}
 ```
 
-`type Color := [Red, Green]` already lexes (**ran**). Only the grammar rejects it. Long unions need
-`[...]` to span lines, which the union plan notes is unchecked.
+Long `[...]` backing types can span lines. Type names start with a capital letter.
 
-The leading `type` matters. Without it, `Color := [Red, Green]` parses today as assignment to the
-constructor lens `Color` (**ran**).
-
-Roc spells an opaque type `Token :: Str`. Laminar uses `type opaque Token := String` instead: in
-Laminar `::` introduces a signature, and a word is easier to tell apart from `:=` than a second
-operator.
+Opaque types remain future work. The decided forms are `type opaque Token := String` and
+`type linear opaque Conn := {fd: Int}`. Roc spells an opaque type `Token :: Str`; Laminar uses
+`opaque` because `::` already introduces a signature.
 
 Aliases remain useful where any value of the same shape should be accepted. Two places need them:
 named error sets, used as `={ParseError}>`, and named dependency records, merged as
@@ -181,30 +178,23 @@ named error sets, used as `={ParseError}>`, and named dependency records, merged
 
 ### Building and matching
 
-| Backing | Build | Match | Today |
-| --- | --- | --- | --- |
-| tag union | `Color.Red` | `Color.Red ->` | The expression lexes and parses as a field of the tag `Color`. The pattern fails with `Expected an operator` (**ran**). |
-| record | `Point.{x: 1.0, y: 2.0}` | `Point.{x, y}` | Lexes. The grammar rejects it (**ran**). |
-| anything else | `UserId.(7)` | `UserId.(n)` | Lexes. The grammar rejects it with `bad suffix` (**ran**). |
+| Backing | Build | Match |
+| --- | --- | --- |
+| tag union | `Color.Red` | `Color.Red ->` |
+| record | `Point.{x: 1.0, y: 2.0}` | `Point.{x, y}` |
+| anything else | `UserId.(7)` | `UserId.(n)` |
 
-None of these has a meaning today, so they can be added without changing existing programs. A
-capitalized head followed by `.` always names a type or a type module.
+These forms are implemented. A nominal value has its own type, distinct from the backing type;
+construction and matching instantiate that backing type. Wrappers lower as one-case unions, so
+`UserId.(7)` prints as `UserId(7)`. Union-backed types retain their declared case order.
 
 ### When is a bare form nominal?
 
-This is the first real design choice. Today `Circle(1)` determines `Shape`. Under Roc's rule a bare
-`Circle(1)` is a structural tag unless something already says `Shape`.
-
-| Option | Rule | For | Against |
-| --- | --- | --- | --- |
-| A. Always qualify | `Shape.Circle(1)` | Simple. Types never depend on the order of inference. | Verbose, above all in matches. |
-| B. Known expected type | Bare is nominal where the checker **already** knows it expects `Shape`: from a signature, a constructor's payload, a parameter of a known function, or the type of a match's value. | Covers most uses. No new kind of constraint. | "Already" depends on the order the checker walks in. Moving an expression can break a program. |
-| C. Flexible literals | A structural literal stays able to become any nominal type with a matching backing, until something fixes it. | Closest to Roc. | A new constraint in the solver. A generic function that returns a literal needs a qualified type, "this union or any nominal type over it". |
-| D. Unique tag | If exactly one visible nominal type has the tag, a bare tag means it. | Closest to today. | Declaring a type changes what structural tags elsewhere mean. This is today's `constructor-declared-after-use` problem. |
-
-**Decided: B**, with one addition: within a match, **any** arm with a qualified pattern gives the
-type of the matched value, and the other arms may then be bare. So tree functions still need no
-signature:
+The implemented rule uses an expected type that is **already known**: from a signature, a
+constructor's backing type, a parameter of an already checked function, or the value being matched.
+Within a match, **any** arm with a qualified pattern supplies the nominal type at that position,
+so other arms may be bare. Nested positions are judged separately, and different qualified types
+at one position are an error. A tree function therefore needs no signature:
 
 ```
 fn total(t) {
@@ -215,62 +205,66 @@ fn total(t) {
 }
 ```
 
-The checker would have to look at all of a match's patterns before checking any arm. B needs
-signatures to be applied **before** a body is checked. Today only parts of a signature are, and the
-[union plan](plans/one-kind-of-union-plan.md#signatures-reach-the-body) already schedules the rest.
+The checker looks at all patterns before checking the arms. Signatures now seed parameter and
+result types **before** a body is checked; the finished body is still checked against the signature.
 
-One exception keeps `Option` convenient: with no context, a bare `Some` or `None` is an `Option`.
-This is not option D. The list is fixed by the built-in prelude, so declaring a type changes
-nothing elsewhere. The
-[union plan](plans/one-kind-of-union-plan.md#the-prelude-default-for-some-and-none) has the rules.
+Elsewhere, checking order matters: `[Color.Red, Green]` is a list of `Color`, while
+`[Green, Color.Red]` is a type error. Only a tag or record literal written at that place can become
+nominal. A variable that already holds a structural value does not convert, and the mismatch
+suggests the qualified form. Bare scalars never wrap implicitly.
 
-When a bare tag has already become structural and then meets a nominal type, the error should say
-so and suggest `Shape.Circle`.
+One exception keeps `Option` convenient: without context, bare `Some` and `None` mean `Option`,
+in expressions and patterns. An expected nominal or structural type, or a qualified match arm,
+comes first. Thrown values stay structural, including `throw None`. The defaults are fixed by the
+prelude; declaring a type does not change other bare tags. See the
+[prelude rule](plans/one-kind-of-union-plan.md#the-prelude-default-for-some-and-none).
 
 ### Nominal records
 
-Field access is where nominal records need care. On a value of unknown type, `r.x` makes `r` a
-structural record, and passing a nominal value there fails:
+Nominal record fields are implemented. If the type is **known to be a nominal record** at the
+access, `p.x` reads its field, `p.x := 2.0` assigns it, and `~p.x` lenses it. Nested field paths
+can pass through both nominal and structural records. Otherwise `p.x` infers a structural record:
 
 ```
-type P {
-    P({x: Int})
-}
-fn get(p) { p.x }
-get(P({x: 1}))        // Cannot unify {x: a, ...b} with P
+type Point := {x: Float, y: Float}
+fn get(p) { p.x }              // infers a structural record parameter
+get(Point.{x: 1.0, y: 2.0})    // type error
 ```
 
-(**ran**, with today's nearest equivalent). The rule would be:
+Give `get` a signature accepting `Point` to make the field access nominal.
 
-- If the type is **known to be a nominal record** at the access, `p.x` reads its field. Reading,
-  assigning with `p.x := 2.0` and lensing all work as on a structural record.
-- Otherwise `p.x` infers a structural record, as now.
+A field keeps its declared type with the type's arguments filled in. It may be moved out and
+refilled, but its type cannot change through a field assignment. While a field is empty the value
+cannot be used whole. A borrowed field must be refilled before its lens ends or anything throws
+that would leave it empty. Assigning over the whole value drops what remains first; it may also
+change the nominal type's arguments.
 
-So `fn get(p) { p.x }` needs a signature to accept a `Point`. Roc's records have the same split
-between structural and nominal, though I did not confirm how it infers this case.
+Spreading or updating a nominal record unwraps it: `{...p, x = 2.0}` gives a structural record.
+`Point.{...p, x = 2.0}` wraps it again. Field access still requires a place, such as a variable or
+field path. Method chains such as `a.f().g()` need a different path.
 
-An update such as `{...p, x = 2.0}` should give a structural record. Writing
-`Point.{...p, x = 2.0}` wraps it again, with the shape checked.
-
-Today a field can be taken only from a variable or from another field (`field-target`, read from
-`fieldPlace` in [`infer.ts`](../src/infer.ts)). That stays true for fields. Method calls need a
-different path, since `a.f().g()` is the point of them.
+See [fields](type-inference.md#fields) for the ownership rules and representation details. This
+support landed after the union plan's seven phases.
 
 ### Lenses
 
 - A nominal type over anything but a multi-case union wraps exactly one thing. A lens through the
-  wrapper, `UserId.(~n)`, is replaceable, and a borrowed match may change the payload's type, as
-  with a one-constructor union today.
+  wrapper, `UserId.(~n)`, is replaceable. A borrowed match may change the payload's type where
+  that changes the nominal type's arguments.
 - A nominal type over a union has no lens rules of its own kind. Matching unwraps it, so the
   structural rules apply, except where they exist only because the cases are not all known. A
   nominal type's cases are known. The
   [union plan](plans/one-kind-of-union-plan.md#what-a-nominal-type-inherits-from-its-backing-type) lists
-  each behavior and how it differs from today's declared unions.
+  each behavior and how it differs from the former declared unions.
 - Nominal record fields are places, so `~p.x` works.
 
-This covers what the union plan's `newtype` was for.
+These rules are implemented. Matches, `let` bindings and lens patterns must cover every case;
+`...rest` on a union-backed value gives a structural remainder, and a plain catch-all keeps the
+nominal type. This covers what the earlier union plan's `newtype` was for.
 
 ### Opaque
+
+Opaque types are not implemented. The following is the remaining design.
 
 Outside the module that declares it, an opaque type must hide:
 
@@ -308,7 +302,8 @@ that will. The checker already enforces the rest.
 
 ### Properties: equality, copying and dropping
 
-Laminar derives `Comparable`, `Copyable` and `Droppable` from a type's structure.
+Laminar derives `Comparable`, `Copyable` and `Droppable` from a type's backing type. The
+transparent column below is implemented; the opaque column is proposed.
 
 | | Transparent nominal | Opaque |
 | --- | --- | --- |
@@ -317,8 +312,8 @@ Laminar derives `Comparable`, `Copyable` and `Droppable` from a type's structure
 | `Comparable` (`==`) | derived | **only if it asks** |
 | `Display` | no, as now for unions | no |
 
-This departs from Roc, where even a transparent nominal type must ask for `is_eq`. Laminar derives
-equality for declared unions today, so deriving it keeps existing programs working. For an opaque
+This departs from Roc, where even a transparent nominal type must ask for `is_eq`. Laminar derived
+equality for declared unions, and nominal types retain that behavior. For an opaque
 type, structural equality can expose or mislead: two sets with the same members may be stored
 differently. A possible spelling for asking is a line `derive eq` in the `impl` block.
 
@@ -327,20 +322,19 @@ equality away from every user. That is accepted today too.
 
 ### Parameters and recursion
 
-- Parameters work as they do for declared unions: `type Pair(a, b) := (a, b)`.
-- Nominal types may be recursive and mutually recursive. Aliases may not form a cycle unless it
-  passes through a nominal type.
+- Parameters are implemented: `type Pair(a, b) := (a, b)`.
+- Nominal types may refer to themselves. Mutual recursion is decided but not implemented.
+  Structural types and aliases stay finite.
 - As in Roc, a recursive reference must pass the type parameters unchanged. Laminar specializes
   the whole program and rejects changing-specialization recursion, so a type that grows its
   arguments could not be compiled anyway.
-- An open row in a backing type stays rejected, as `open-union-in-union` and
-  `open-record-in-union` are now.
+- Backing types are resolved at the declaration and must be closed: open union, record and throws
+  rows are rejected. A type parameter may stand for a whole row. A bare `=>` needs nothing.
 
 ### Errors and dependencies stay structural
 
-Throws rows are union rows, and today a declared union cannot be thrown (`throw-not-union`, from the
-union plan's notes). Leave it so. A thrown value is a structural tag, though its payload may be
-nominal. A named set of errors stays an alias: `type ParseError = [Empty, NotADigit(String)]`.
+Throws rows are union rows, and nominal values cannot be thrown. A thrown value is a structural
+tag, though its payload may be nominal. A named set of errors stays an alias: `type ParseError = [Empty, NotADigit(String)]`.
 
 Dependency names have the clash described in the
 [earlier investigation](module-system-options.md#what-makes-this-harder). Type modules offer a
@@ -348,6 +342,8 @@ natural home for declared names, such as a `need` member in `impl Log`. That des
 and is not covered here.
 
 ## `impl` blocks and associated items
+
+This section is proposed; `impl` blocks and associated items are not implemented.
 
 ### The shape
 
@@ -522,7 +518,7 @@ join :: (List(a)) => String where [a.to_str : (a) => String]
 - A constraint states a whole Laminar function type, including who owns each parameter, what it
   throws and what it needs. That is the information the checker lacks in option B, so an
   **explicit** clause is much easier than an inferred one.
-- It requires signatures to be applied before bodies.
+- It uses the signature seeding already implemented by the union plan.
 - It fits specialization: each instance finds `T.to_str` for its concrete `a` and calls it
   directly. It adds no run-time dictionaries. Specialization, the typed IR and its verifier would
   all need to know about the constraint.
@@ -672,26 +668,25 @@ Users then write `Ast.Expr`, or import with `exposing`.
 
 ## Mutual recursion
 
+See the [implementation plan](plans/mutual-recursion-plan.md) for the phased work, group inference
+rules and acceptance tests. The discussion below is the original design outline.
+
 ### What the programmer sees
 
 Within a module, every type and every top-level or associated definition can see all the others,
-in any order. Top-level **expressions** in a program still run in order. Today both of these fail
-(**ran**):
+in any order. This is proposed; definitions currently follow source order. Top-level
+**expressions** in a program will still run in order. These examples need mutual recursion:
 
 ```
 fn even(n) { if n == 0 then true else odd(n - 1) }     // Unbound name odd
 fn odd(n) { if n == 0 then false else even(n - 1) }
 
-type A {
-    AEnd
-    MkA(B)                                             // Unknown type B
-}
-type B {
-    MkB(A)
-}
+type A := [AEnd, MkA(B)]                            // Unknown type B
+type B := [MkB(A)]
 ```
 
-Declaring everything first also removes `constructor-declared-after-use` within a module.
+The global constructor table and `constructor-declared-after-use` were already removed by the
+union plan. Mutual recursion still needs type and value names to be available before their bodies.
 
 ### Types
 
@@ -700,14 +695,14 @@ then check the bodies.
 
 | Concern | State today (from the code) |
 | --- | --- |
-| Equality | `comparableUnions` already iterates to a fixed point over all declared unions. |
+| Equality | Derived properties already use a fixed point over nominal backing types. |
 | Linearity | Declared, not inferred. All flags must be collected before the `linear-field` check. |
-| Boxing | A payload that mentions any nominal type is boxed, so every cycle through a union payload is. A nominal record or tuple must go through the same rule, for example as a one-case union. |
+| Boxing | Nominal records and other wrappers already lower as one-case unions, using the same boxing rules as union-backed types. |
 | Alias cycles | Expansion must terminate, so reject a cycle that does not pass through a nominal type. |
 | Parameters | Check the unchanged-arguments rule across the whole group. |
 
-A type with no finite value, such as `type Loop { L(Loop) }`, is accepted today (**ran**). Mutual
-recursion makes such mistakes easier to write across two declarations. Rejecting them is a separate
+The original exploration accepted a type with no finite value (**ran**); its current spelling is
+`type Loop := [L(Loop)]`. Mutual recursion makes such mistakes easier to write across two declarations. Rejecting them is a separate
 choice, and not required.
 
 ### Values
@@ -729,7 +724,7 @@ trusted before bodies, and should be a later refinement.
 ### What the checker does for self-recursion
 
 This is the main risk. Several facts are handled for **the** definition being checked
-([`infer.ts`](../src/infer.ts), [`check.ts`](../src/check.ts)). Each must become a fact about a
+([`infer.ts`](../src/frontend/infer.ts), [`check.ts`](../src/frontend/check.ts)). Each must become a fact about a
 group. The list comes from reading the code and may be incomplete.
 
 | Today | For a group |
@@ -792,9 +787,8 @@ reason to build method calls after mutual recursion.
 
 ### One kind of union
 
-The [union plan](plans/one-kind-of-union-plan.md) has been revised to match this design. Its main idea
-stays: there is **one kind of union, the structural one**. A declared union becomes a nominal type
-that **wraps** a structural union. There is no separate nominal union construct, and `:=` works the
+The [union plan](plans/one-kind-of-union-plan.md) is built. There is now **one kind of union, the
+structural one**. Former declared unions are nominal types that **wrap** structural unions. There is no separate nominal union construct, and `:=` works the
 same way over a record or a scalar.
 
 What changed is recursion:
@@ -803,14 +797,16 @@ What changed is recursion:
 | --- | --- | --- |
 | Recursive data | recursive structural types and aliases | nominal types only |
 | Solver | relaxed occurs check, cycle-safe traversals, unification of cyclic types | none of these |
-| Typed IR | a table of recursive types with canonical IDs | nominal types lower as declared unions do now |
+| Typed IR | a table of recursive types with canonical IDs | nominal types use the former declared-union representation |
 | New nominal construct | `newtype`, one constructor | `:=` over any backing type |
 | An accidental self-reference | may infer a recursive type and fail later | stays `infinite-type` |
 | `fn total(t)` on a tree, no signature | works with bare tags | works with one qualified pattern |
 | Recursive data without a declaration | possible | not possible |
 
-The plan also lists the places where wrapping a structural union behaves differently from today's
-declared unions. The main one is that a `match` must cover every case.
+The plan records the differences from former declared unions, including exhaustive matches and
+structural `...rest` remainders. Its migration gate passed: only `unions.lm` needed qualified names
+among the examples that declared types (three names), and no example needed a new match arm or
+signature. See the [migration record](plans/one-kind-of-union-plan.md#migration-record).
 
 ### The module system investigation
 
@@ -831,36 +827,28 @@ every **group** without the last item checks.
 
 ## Phases
 
-Each is useful by itself. Sizes are relative guesses.
+Phases 1 and 2 are complete. The rest remain an outline; sizes are relative guesses.
 
-| # | Phase | Size | Needs |
-| --- | --- | --- | --- |
-| 1 | **Signatures reach the body.** | medium | nothing |
-| 2 | **Nominal types**: any backing type, qualified construction and patterns, the expected-type rule, nominal records. Move declared unions onto them. | large | 1 |
-| 3 | **Mutual recursion**: types, then values. | medium | nothing, ordered after 2 by choice |
-| 4 | **`impl` blocks and constants**, with qualified calls only. | medium | 2, 3 |
-| 5 | **Type modules**: loading, scopes, unique identity, file names in diagnostics. | medium to large | 4 |
-| 6 | **Opaque types.** | medium | 5 |
-| 7 | **Builtins as type modules.** | medium, plus migration | 5 |
-| 8 | **Method calls** on receivers of known type, not through lenses. | medium | 4 |
-| 9 | **Explicit `where` clauses.** | large | 8 |
+| # | Phase | Status | Size | Needs |
+| --- | --- | --- | --- | --- |
+| 1 | **Signatures reach the body.** | built | medium | nothing |
+| 2 | **Nominal types**: any closed backing type, qualified construction and patterns, contextual bare forms, nominal records. Declared unions removed. | built | large | 1 |
+| 3 | **Mutual recursion**: types, then values. | proposed | medium | nothing, ordered after 2 by choice |
+| 4 | **`impl` blocks and constants**, with qualified calls only. | proposed | medium | 2, 3 |
+| 5 | **Type modules**: loading, scopes, unique identity, file names in diagnostics. | proposed | medium to large | 4 |
+| 6 | **Opaque types.** | proposed | medium | 5 |
+| 7 | **Builtins as type modules.** | proposed | medium, plus migration | 5 |
+| 8 | **Method calls** on receivers of known type, not through lenses. | proposed | medium | 4 |
+| 9 | **Explicit `where` clauses.** | proposed | large | 8 |
 
-Phases 1 and 2 are the [union plan](plans/one-kind-of-union-plan.md#phases), which breaks them into seven
-steps and has a checkpoint after its third. The other phases have only the outline here.
+Phases 1 and 2 were delivered by the [union plan](plans/one-kind-of-union-plan.md#phases),
+including its seven steps and the nominal record field support added afterwards. The union plan's
+phase 3 bare-rule gate passed before migration. The other phases have only the outline here.
 
-**Why nominal types come before mutual recursion:**
-
-- Mutually recursive types built first would likely need support in declared unions, which the
-  union plan then removes. Afterwards only aliases and nominal types need it.
-- The bare-tag rule has the largest effect on how programs read, and the union plan's checkpoint
-  tests it before more is built on it.
-- Nothing blocks it. It only needs a type to refer to itself, as declared unions do now.
-
-Mutual recursion must come before `impl` blocks, whose members refer to each other in any order. If
-mutually recursive **functions** are needed sooner, that half does not depend on nominal types. It
-should still not be built at the same time as the union plan, since both change core parts of
-inference and the typed IR verifier. The union plan should collect type names before checking
-backing types, so that mutual recursion is easy to add.
+Mutual recursion is next. Building nominal types first avoided implementing mutual recursion for
+the old declared-union representation, and let the migration gate test the bare-tag rule before
+more was built on it. Mutual recursion must come before `impl` blocks, whose members refer to each
+other in any order. Its checker and verifier changes can now build on the completed nominal types.
 
 Opaque types come right after modules because they mean nothing before them. After phase 6 there is
 a complete module system without any method syntax.
@@ -873,10 +861,10 @@ cycle, and pairs that return lenses and closures, on every backend.
 
 | # | Question | Recommendation |
 | --- | --- | --- |
-| 1 | Recursion through nominal types only, replacing recursive structural types? | **Decided:** yes. The union plan is revised. |
+| 1 | Recursion through nominal types only, replacing recursive structural types? | **Built:** yes, through the union plan. |
 | 2 | How is an opaque type spelled? | **Decided:** `type opaque N := T`. |
-| 3 | When is a bare tag or record nominal? | **Decided:** when the expected type is already known, or another arm is qualified. |
-| 4 | Equality on nominal types? | Derived if transparent. On request if opaque. |
+| 3 | When is a bare tag or record nominal? | **Built:** when the expected type is already known, or another arm is qualified. |
+| 4 | Equality on nominal types? | **Built:** derived if transparent. **Proposed:** on request if opaque. |
 | 5 | Where is the opaque boundary? | The module. |
 | 6 | Associated constants? | Literal data, copied at each use, also at top level. |
 | 7 | A member shadowing a module definition? | **Decided:** an error. Shadowing a builtin is allowed. |
@@ -888,8 +876,8 @@ cycle, and pairs that return lenses and closures, on every backend.
 | 13 | Plain member names inside an `impl`? | **Decided:** yes, unlike Rust. |
 | 14 | The empty-type idiom for namespaces, or a keyword? | Start with the idiom. |
 
-Decision 3 is the one that most affects how programs read. Converting `examples/` on paper would
-show how often a qualified name is needed.
+Decision 3 was tested by the union plan's [gate](plans/one-kind-of-union-plan.md#gate-after-phase-3)
+and migration. The remaining choices concern the unimplemented phases.
 
 ## Sources and confidence
 
@@ -911,7 +899,13 @@ and the
   private types in public signatures; and how `==` on an opaque type behaves from outside.
 - Whether the documentation matches the nightly compiler was not checked.
 
-**Laminar.** Parsing and checking claims marked **ran** were run with `readLines`,
-`grammar.parse` and `checkSource`. Claims about the verifier, specialization, evaluator, backends,
-boxing, predicates and self-recursion come from reading the code. Nothing was built or prototyped,
-and sizes are estimates.
+**Laminar.** The implemented nominal rules above follow the completed
+[union plan](plans/one-kind-of-union-plan.md), its gate and migration record, and the current
+[type inference documentation](type-inference.md#nominal-types), including
+[nominal record fields](type-inference.md#fields). This documentation update did not rerun the
+compiler tests.
+
+Historical parsing and checking claims marked **ran** used `readLines`, `grammar.parse` and
+`checkSource` in the original exploration. The remaining mutual-recursion, `impl`, method and
+module analysis is design work, not implementation evidence; its backend assessments and sizes
+still need verification when those phases are built.

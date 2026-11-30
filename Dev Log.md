@@ -1,4 +1,24 @@
 
+Plans in motion
+
+- [-] no traps thx
+- [ ] modules and impl
+    - [ ] mutual recursion
+    - [ ] impl
+    - [ ] other stuff prolly
+- [ ] ... a stdlib, string, list, vector, map, set
+- [ ] doing the value-passing IR for inspection / understanding
+- [ ] make the web editor show you the compiled code for various things
+- [ ] typescript target
+- [ ] UI declarative explorations
+- [ ] benchmark tuning; the tail recursion thing needs work
+- [ ] c green threads
+- [ ] wasm target
+- [ ] glsl target
+
+
+---
+
 Modules ideas
 -> I like imports being explicit, listed in the file
     -> module scoping? abc::def from rust, there's something nice about distinguishing from attribute access
