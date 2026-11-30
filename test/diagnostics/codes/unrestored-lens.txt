@@ -1,0 +1,7 @@
+type error [unrestored-lens]: Lens must contain a value at the end of its lifetime
+  --> codes/unrestored-lens.lm:1:1
+    |
+  1 | fn (~x) x
+    | ^^^^^^^^^
+    |         - it is moved here
+  = help: assign a value back with `:=` before the lens ends

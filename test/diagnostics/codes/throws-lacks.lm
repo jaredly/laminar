@@ -1,0 +1,9 @@
+// laminar: dual
+fn f(n) {
+    try {
+        if n > 5 then throw B else ()
+        if n > 0 then f(n - 1) else throw A
+    } catch {
+        A -> 0
+    }
+}

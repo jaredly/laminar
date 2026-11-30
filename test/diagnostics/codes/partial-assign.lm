@@ -1,0 +1,8 @@
+type P := {a: String, b: String}
+{
+    let p = P.{a: "1", b: "2"}
+    let count = 0
+    let a = p.a
+    (p, count) := (P.{a: a, b: "3"}, 1)
+    p
+}

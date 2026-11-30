@@ -100,6 +100,7 @@ export function normalizeBorrowed(source: Linear): Linear {
                         : p.type === 'record'
                           ? {
                                 type: 'record',
+                                rebuilds: owned,
                                 fields: p.fields.map((f, i) => ({
                                     name: f.name,
                                     value: children[i].restore,

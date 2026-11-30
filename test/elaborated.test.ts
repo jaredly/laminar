@@ -1,3 +1,4 @@
+import { isTypeDecl } from '../src/frontend/ast.ts';
 import { expect, it } from 'bun:test';
 import { readLines } from '../parser-generator/lexer.ts';
 import { grammar } from '../src/frontend/laminar-parser.ts';
@@ -22,7 +23,7 @@ function parse(source: string): FileItem[] {
     });
 }
 function elaborate(source: string, unit = 'test'): { checker: Checker; results: Elaboration[] } {
-    const checker = new Checker(undefined, undefined, unit),
+    const checker = new Checker(undefined, unit),
         results: Elaboration[] = [];
     let declaration: Decl | undefined;
     for (const item of parse(source)) {
@@ -30,7 +31,7 @@ function elaborate(source: string, unit = 'test'): { checker: Checker; results: 
             declaration = item;
             continue;
         }
-        if (item.type === 'type-alias' || item.type === 'union') {
+        if (isTypeDecl(item)) {
             checker.addType(item);
             continue;
         }
@@ -105,7 +106,8 @@ it('aligns annotated contracts with body types without leaking skolem variables'
     for (const signature of ['(a) => a', '(Int) => Int']) {
         const e = elaborate(`id :: ${signature}\nfn id(x) x`).results[0];
         expect(e.signature.bodyType).toEqual(e.signature.type);
-        expect(e.signature.bodyVariables).toHaveLength(1);
+        // The signature reaches the body first, so a type it states is no variable there.
+        expect(e.signature.bodyVariables).toHaveLength(signature.includes('Int') ? 0 : 1);
         expect(e.signature.unresolved).toEqual([]);
         expect(JSON.stringify(e)).not.toContain('"rigid":true');
         const parameter = named(e, 'x')[0];
@@ -249,7 +251,7 @@ for (const sample of backendCorpus.filter((s) => (s as { legacy?: boolean }).leg
                 declaration = ast;
                 continue;
             }
-            if (ast.type === 'type-alias' || ast.type === 'union') {
+            if (isTypeDecl(ast)) {
                 checker.addType(ast);
                 continue;
             }

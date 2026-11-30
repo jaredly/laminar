@@ -1,0 +1,5 @@
+type error [branch-state]: Branches leave incompatible binding types: one branch leaves it `Bool` and another `Int`
+  --> codes/branch-state.lm:3:13
+    |
+  3 |  {let f = ~{match true {true -> x; false -> y}}
+    |             ^^^^^

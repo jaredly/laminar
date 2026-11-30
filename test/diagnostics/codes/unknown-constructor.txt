@@ -1,0 +1,5 @@
+type error [unknown-constructor]: Unknown constructor cnos. Did you mean cons?
+  --> codes/unknown-constructor.lm:3:9
+    |
+  3 |         cnos(a, b) -> a
+    |         ^^^^^^^^^^

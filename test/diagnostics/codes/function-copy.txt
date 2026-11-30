@@ -1,0 +1,5 @@
+type error [function-copy]: In pure mode a function value is used once, so it cannot be copied, and neither can a value that holds one
+  --> codes/function-copy.lm:10:10
+     |
+  10 |  let a = array(2, inc)
+     |          ^^^^^

@@ -4,13 +4,21 @@ import { legacyReference } from './backend/legacy-reference.ts';
 import { executeTypedProgram } from '../src/eval-typed.ts';
 import { verifyTypedProgram } from '../src/typed-ir/verify-ir.ts';
 
-import { borrowedNominalSamples as samples } from './backend/nominal-pattern-samples.ts';
+import { borrowedNominalSamples as samples, rowType } from './backend/nominal-pattern-samples.ts';
+/** A variant as the legacy evaluator spells it. */
+function legacyShape(value: unknown): unknown {
+    if (Array.isArray(value)) return value.map(legacyShape);
+    const variant = value as { kind?: string; name?: string; items?: unknown[] };
+    return variant?.kind === 'variant'
+        ? { type: variant.name, args: variant.items!.map(legacyShape) }
+        : value;
+}
 for (const [name, source, expected] of samples)
     it(name, () => {
         const artifact = JSON.parse(JSON.stringify(typedProgram(source)));
         verifyTypedProgram(artifact);
         expect<unknown>(executeTypedProgram(artifact)).toEqual(expected);
-        expect(legacyReference(source)).toEqual(expected);
+        expect<unknown>(legacyReference(source)).toEqual(legacyShape(expected));
     });
 
 import { TypeDiagnostic } from '../src/frontend/types.ts';
@@ -19,23 +27,26 @@ import { wasm32Emscripten } from '../src/backend/target.ts';
 
 for (const [source, code] of [
     [
-        '{let xs = [1, 2]\n {let [h, ...rest] = ~xs\n {let f = ~{match true {true -> h; false -> h}}\n h := 3}}\n xs}',
+        '{let xs = Row.Row(1, [2])\n {let Row(h, rest) = ~xs\n {let f = ~{match true {true -> h; false -> h}}\n h := 3}}\n xs}',
         'use-while-borrowed',
     ],
     [
-        '{let xs = [1, 2]\n {let [h, ...rest] = ~xs\n {let f = ~{match true {true -> h; false -> h}}\n f}}\n xs}',
+        '{let xs = Row.Row(1, [2])\n {let Row(h, rest) = ~xs\n {let f = ~{match true {true -> h; false -> h}}\n f}}\n xs}',
         'unrestored-lens',
     ],
-    ['{let xs = [1, 2]\n {let [h, ...rest] = ~xs\n xs := []}\n xs}', 'use-while-borrowed'],
-    ['{let xs = [1, 2]\n {let [h, ...rest] = ~xs\n h}\n xs}', 'unrestored-lens'],
-    ['{let xs = [1, 2]\n match ~xs {[h, ...rest] -> h; [] -> 0}\n xs}', 'unrestored-lens'],
-    ['{let xs = [1, 2]\n {let [h, ...rest] = ~xs\n h := true}\n xs}', 'type-mismatch'],
-    ['{let xs = [1, 2]\n {let [h, ...rest] = ~xs\n (h, h)}\n xs}', 'use-after-move'],
+    ['{let xs = Row.Row(1, [2])\n {let Row(h, rest) = ~xs\n xs := []}\n xs}', 'use-while-borrowed'],
+    ['{let xs = Row.Row(1, [2])\n {let Row(h, rest) = ~xs\n h}\n xs}', 'unrestored-lens'],
+    ['{let xs = Row.Row(1, [2])\n match ~xs {Row.Row(h, rest) -> h}\n xs}', 'unrestored-lens'],
     [
-        '{let xs = [1, 2]\n {let [h, ...rest] = ~xs\n let f = fn () {h := 4}\n ()}\n xs}',
+        '{let xs = [1, 2]\n match ~xs {[h, ...rest] -> {h := true\n ()}; [] -> ()}\n xs}',
+        'type-mismatch',
+    ],
+    ['{let xs = Row.Row(1, [2])\n {let Row(h, rest) = ~xs\n (h, h)}\n xs}', 'use-after-move'],
+    [
+        '{let xs = Row.Row(1, [2])\n {let Row(h, rest) = ~xs\n let f = fn () {h := 4}\n ()}\n xs}',
         'borrowed-capture',
     ],
-    ['{let xs = [1, 2]\n {let [h, ...rest] = ~xs\n ()}\n h}', 'unbound-name'],
+    ['{let xs = Row.Row(1, [2])\n {let Row(h, rest) = ~xs\n ()}\n h}', 'unbound-name'],
     [
         '{let xs = [1, 2]\n match ~xs {[h, ...rest] -> {h := true\n rest := []\n ()}; other -> ()}\n xs}',
         'branch-state',
@@ -43,7 +54,7 @@ for (const [source, code] of [
 ] as const)
     it(`borrowed patterns reject ${code}: ${source}`, () => {
         try {
-            typedProgram(source);
+            typedProgram(rowType + source);
             throw Error('Expected rejection');
         } catch (e) {
             expect(e).toBeInstanceOf(TypeDiagnostic);
@@ -53,12 +64,13 @@ for (const [source, code] of [
                     'use-while-borrowed':
                         'Binding is exclusively borrowed until its aliases leave scope',
                     'unrestored-lens': 'Lens must contain a value at the end of its lifetime',
-                    'type-mismatch': 'Cannot unify Bool with Int',
+                    'type-mismatch':
+                        'the rest of the list must be `List(Bool)`, but it is `List(Int)`. They differ in what the `List` holds, where `Bool` is expected and `Int` is found',
                     'use-after-move': 'Value has already been consumed',
                     'borrowed-capture': 'Closure cannot borrow outer binding h',
                     'unbound-name': 'Unbound name h',
                     'branch-state':
-                        'Branches leave incompatible binding types: Cannot unify Bool with Int',
+                        'Branches leave incompatible binding types: one branch leaves it `List(Bool)` and another `List(Int)`. They differ in what the `List` holds, where `Bool` is expected and `Int` is found',
                 }[code],
             );
         }
@@ -117,9 +129,7 @@ for (const mutation of ['contract', 'tag', 'fields', 'target', 'cleanup', 'permi
         else if (mutation === 'cleanup') m.cleanup.instructions = [];
         else if (mutation === 'permissions') m.holds = [];
         else if (mutation === 'tag' || mutation === 'fields') {
-            const c = m.cleanup.instructions.find(
-                (i) => i.op === 'construct' && i.name === 'cons',
-            )!;
+            const c = m.cleanup.instructions.find((i) => i.op === 'construct' && i.name === 'Row')!;
             if (c.op !== 'construct') throw Error('Missing cons');
             if (mutation === 'tag') c.name = 'nil';
             else c.items.reverse();
@@ -162,9 +172,10 @@ it('rejects changing which matched field initializes the temporary', () => {
 });
 
 it('traps an unmatched borrowed pattern before running its body', () => {
+    // A literal covers no more than itself, so the match checks and can still miss.
     for (const source of [
-        '{let xs = []\n {let [h, ...rest] = ~xs\n h := 3}\n xs}',
-        '{let xs = []\n match ~xs {[h, ...rest] -> {h := 3}}}',
+        rowType + '{let r = Row.Row(1, 2)\n {let Row(9, b) = ~r\n b := 3}\n r}',
+        rowType + '{let r = Row.Row(1, 2)\n match ~r {Row.Row(9, b) -> {b := 3\n ()}}}',
     ]) {
         const p = JSON.parse(JSON.stringify(typedProgram(source)));
         expect(() => executeTypedProgram(p)).toThrow('No case arm matched');
@@ -211,13 +222,17 @@ it('lowers borrowed string literal patterns through explicit reconstruction', ()
 import { Checker } from '../src/frontend/check.ts';
 import { readLines } from '../parser-generator/lexer.ts';
 import { grammar } from '../src/frontend/laminar-parser.ts';
-import type { Linear } from '../src/frontend/ast.ts';
+import type { Linear, TypeDecl } from '../src/frontend/ast.ts';
 import { verifyElaboration } from '../src/backend/verify-elaboration.ts';
 it('retains and independently checks selected reconstruction elaboration', () => {
-    const parsed = grammar.parse<Linear>('Linear', readLines(samples[0][1]).nodes[0]);
-    if (parsed.type === 'failure') throw Error('Invalid source');
+    const [type, body] = readLines(samples[0][1]).nodes;
+    const declaration = grammar.parse<TypeDecl>('TypeDecl', type!);
+    const parsed = grammar.parse<Linear>('Linear', body!);
+    if (parsed.type === 'failure' || declaration.type === 'failure') throw Error('Invalid source');
     const original = JSON.stringify(parsed.value);
-    const e = JSON.parse(JSON.stringify(new Checker().check(parsed.value).elaboration));
+    const checker = new Checker();
+    checker.addType(declaration.value);
+    const e = JSON.parse(JSON.stringify(checker.check(parsed.value).elaboration));
     expect(JSON.stringify(parsed.value)).toBe(original);
     verifyElaboration(e);
     const m = e.temporaryLenses.find((m: any) => m.reconstruction);
@@ -250,25 +265,28 @@ it('rejects changing a concrete reconstruction contract', () => {
 });
 
 for (const source of [
-    'fn update(~[h, ...rest]) {h := h + 1}\n {let xs = [1, 2]\n update(~xs)\n xs}',
-    'fn first(~[h, ...rest]) ~h\n {let xs = [1, 2]\n first(~xs) := 2\n xs}',
+    'fn update(~Row.Row(h, rest)) {h := h + 1}\n {let xs = Row.Row(1, 2)\n update(~xs)\n xs}',
+    'fn first(~Row.Row(h, rest)) ~h\n {let xs = Row.Row(1, 2)\n first(~xs) := 2\n xs}',
 ])
     it('reconstructs constructor-pattern lens parameters', () => {
-        const p = JSON.parse(JSON.stringify(typedProgram(source)));
-        expect<unknown>(executeTypedProgram(p)).toEqual([2, 2]);
-        expect(legacyReference(source)).toEqual([2, 2]);
+        const p = JSON.parse(JSON.stringify(typedProgram(rowType + source)));
+        const expected = { kind: 'variant', name: 'Row', items: [2, 2] };
+        expect<unknown>(executeTypedProgram(p)).toEqual(expected);
+        expect<unknown>(legacyReference(rowType + source)).toEqual(legacyShape(expected));
     });
 
 it('preserves selected reconstruction identities inside constructor-pattern parameters', () => {
     const source =
-        'fn update(~[h, ...rest]) {match ~rest {[a, ...tail] -> {a := 3\n ()}; [] -> ()}}\n {let xs = [1, 2]\n update(~xs)\n xs}';
+        rowType +
+        'fn update(~Row.Row(h, rest)) {match ~rest {[a, ...tail] -> {a := 3\n ()}; [] -> ()}}\n {let xs = Row.Row(1, [2])\n update(~xs)\n xs}';
     const p = JSON.parse(JSON.stringify(typedProgram(source)));
-    expect<unknown>(executeTypedProgram(p)).toEqual([1, 3]);
-    expect(legacyReference(source)).toEqual([1, 3]);
+    const expected = { kind: 'variant', name: 'Row', items: [1, [3]] };
+    expect<unknown>(executeTypedProgram(p)).toEqual(expected);
+    expect<unknown>(legacyReference(source)).toEqual(legacyShape(expected));
 });
 
 for (const source of [
-    'fn raw() ~{let xs = [1, 2]\n {let [h, ...rest] = ~xs\n h}}',
+    rowType + 'fn raw() ~{let xs = Row.Row(1, [2])\n {let Row(h, rest) = ~xs\n h}}',
     'fn raw() ~{let pair = (1, 2)\n match ~pair {(a, b) -> a}}',
 ])
     it('keeps raw local sublens escapes rejected', () => {

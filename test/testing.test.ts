@@ -37,7 +37,9 @@ test "still runs" { () }`;
             failure: { location: { line: 3, column: 5 } },
         });
         expect(formatReports(reports, 'f.lm')).toBe(
-            'FAIL a\n  f.lm:3:5: panic: here\n  output:\n    before\n0 passed, 1 failed\n',
+            'FAIL a\n  f.lm:3:5: panic: here\n' +
+                '    |\n  3 |     panic("here")\n    |     ^^^^^\n' +
+                '  output:\n    before\n0 passed, 1 failed\n',
         );
     });
 
@@ -92,7 +94,7 @@ test "waits" {
     });
 
     it('still type checks a test that is left out', () => {
-        expect(() => checkSource('test "a" { 1 + "b" }')).toThrow('Cannot unify');
+        expect(() => checkSource('test "a" { 1 + "b" }')).toThrow('must be `Int`, but it is `String`');
     });
 
     it('does not reserve the word', () => {
@@ -118,14 +120,14 @@ test "b" {
 
     it('may be called while a lens is empty and a linear value is live', () => {
         const source = `// laminar: dual
-type linear Conn { Conn(Int) }
-fn close(mut c) { match c { Conn(_) -> () } }
+type linear Conn := Int
+fn close(mut c) { match c { Conn.(_) -> () } }
 fn replace(~x, f) {
     panic("first")
     x := f(x)
 }
 test "a" {
-    let mut c = Conn(1)
+    let mut c = Conn.(1)
     panic("with a connection")
     close(c)
 }`;
@@ -244,7 +246,7 @@ describe('rejects', () => {
     f :: () => Float
 }`,
         ],
-        ['a message', 'rejects "type-mismatch" "Int with String" { { 1 + "a" } }'],
+        ['a message', 'rejects "type-mismatch" "must be `Int`, but it is `String`" { { 1 + "a" } }'],
         ['a name that is taken', 'rejects "duplicate-definition" {\n    fn bad() { 1 }\n}'],
     ])('passes with %s', (_, block) => {
         const [report] = runTests(bad + block);
@@ -269,19 +271,20 @@ describe('rejects', () => {
         const reports = runTests('rejects "type-mismatch" {\n    fn f() { nope }\n}');
         expect(formatReports(reports, 'f.lm')).toBe(
             'FAIL rejects type-mismatch (line 1)\n' +
-                '  f.lm:2:5: wrong-code: Expected type-mismatch, but the checker said\n' +
+                '  f.lm:2:14: wrong-code: Expected type-mismatch, but the checker said\n' +
                 '  unbound-name: Unbound name nope\n' +
+                '    |\n  2 |     fn f() { nope }\n    |              ^^^^\n' +
                 '0 passed, 1 failed\n',
         );
     });
 
     it('keeps what its items declare to itself', () => {
         const source = `rejects "unbound-name" {
-    type Shape { Square(Float) }
+    type Shape := [Square(Float)]
     fn hidden() { 1 }
     { nope }
 }
-type Shape { Square(String) }
+type Shape := [Square(String)]
 fn hidden() { "mine" }
 test "a" { assertEqual(hidden(), "mine") }`;
         expect(outcomes(source)).toEqual(['rejects unbound-name (line 1): ok', 'a: ok']);
@@ -294,7 +297,7 @@ test "a" { assertEqual(hidden(), "mine") }`;
 
     it('has the mode of its file', () => {
         const block =
-            'rejects "linear-unconsumed" {\n    type linear C { C(Float) }\n    fn f() {\n        let mut c = C(1)\n        ()\n    }\n}';
+            'rejects "linear-unconsumed" {\n    type linear C := Float\n    fn f() {\n        let mut c = C.(1)\n        ()\n    }\n}';
         expect(runTests(block, { mode: 'dual' })[0]!.failure).toBeUndefined();
     });
 

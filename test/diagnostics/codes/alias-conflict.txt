@@ -1,0 +1,5 @@
+type error [alias-conflict]: Overlapping lens targets
+  --> codes/alias-conflict.lm:1:10
+    |
+  1 | fn (~v) {v[~v] := 1}
+    |          ^^^^^^^^^^

@@ -104,28 +104,26 @@ fn page(path, requests) {
 // ---- serving ----
 
 // a connection cannot be copied: dup(~conn) is a type error
-type linear Conn {
-    Conn(Int)
-}
+type linear Conn := Int
 
 // these borrow the connection. A lens argument comes last.
 fn recvFrom(~conn) {
     match ~conn {
-        Conn(fd) -> recv(dup(~fd))
+        Conn.(fd) -> recv(dup(~fd))
     }
 }
 
 fn sendTo(text, ~conn) {
     match ~conn {
-        Conn(fd) -> send(dup(~fd), text)
+        Conn.(fd) -> send(dup(~fd), text)
     }
 }
 
 // the producer owns the cleanup. It borrows no lens, so the lens it returns is owned
 fn connection(listener) ~{
-    lens conn <- Conn(accept(listener))
+    lens conn <- Conn.(accept(listener))
     match conn {
-        Conn(fd) -> closeHandle(fd)
+        Conn.(fd) -> closeHandle(fd)
     }
 }
 

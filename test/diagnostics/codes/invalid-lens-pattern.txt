@@ -1,0 +1,5 @@
+type error [invalid-lens-pattern]: Lens pattern is only valid as the final function parameter
+  --> codes/invalid-lens-pattern.lm:1:7
+    |
+  1 | fn f((~a, b)) {
+    |       ^^

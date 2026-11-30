@@ -1,0 +1,61 @@
+import { readLinesTolerant, scanSource } from '../parser-generator/lexer.ts';
+import { captureSyntax } from '../parser-generator/highlight.ts';
+import type { HighlightRole } from '../parser-generator/highlight-metadata.ts';
+import { syntax } from './frontend/laminar-syntax.ts';
+
+export type { HighlightRole } from '../parser-generator/highlight-metadata.ts';
+export type HighlightSpan = {
+    start: number;
+    end: number;
+    role: HighlightRole;
+    basis: 'lexical' | 'grammar';
+};
+export type HighlightReport = { spans: HighlightSpan[]; grammarComplete: boolean };
+
+/** Color every editor buffer independently of parsing, actions, checking, and execution. */
+export function highlightSource(
+    source: string,
+    options: { grammarBudget?: number } = {},
+): HighlightReport {
+    const tokens = scanSource(source);
+    const read = readLinesTolerant(source);
+    const result = captureSyntax(syntax, read.nodes, options.grammarBudget);
+    const captures = result.captures.filter(
+        (c) => c.start >= 0 && c.end <= source.length && c.end > c.start,
+    );
+    // Narrow captures win. Stable sorting preserves grammar order on equal spans.
+    captures.sort((a, b) => a.start - b.start || a.end - b.end);
+    let next = 0;
+    let active: typeof captures = [];
+    const spans: HighlightSpan[] = [];
+    for (const token of tokens) {
+        if (token.kind === 'whitespace' || token.kind === 'unknown') continue;
+        let role: HighlightRole = token.kind,
+            basis: HighlightSpan['basis'] = 'lexical';
+        if (token.kind === 'identifier') {
+            while (next < captures.length && captures[next].start <= token.start)
+                active.push(captures[next++]);
+            active = active.filter((c) => c.end >= token.end);
+            const supported = active;
+            const smallest = supported.reduce<(typeof captures)[number] | undefined>(
+                (best, c) => (!best || c.end - c.start < best.end - best.start ? c : best),
+                undefined,
+            );
+            // Equal candidates that disagree have no strong interpretation; stay generic.
+            const ambiguous =
+                smallest &&
+                supported.some(
+                    (c) =>
+                        c.start === smallest.start &&
+                        c.end === smallest.end &&
+                        c.role !== smallest.role,
+                );
+            if (smallest && !ambiguous) {
+                role = smallest.role;
+                basis = 'grammar';
+            }
+        }
+        spans.push({ start: token.start, end: token.end, role, basis });
+    }
+    return { spans, grammarComplete: result.complete && read.complete };
+}

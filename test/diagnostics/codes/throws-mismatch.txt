@@ -1,0 +1,5 @@
+type error [throws-mismatch]: These functions throw different errors: [] and [Big, ...a]
+  --> codes/throws-mismatch.lm:4:1
+    |
+  4 | later(fn () { throw Big })
+    | ^^^^^^^^^^^^^^^^^^^^^^^^^^

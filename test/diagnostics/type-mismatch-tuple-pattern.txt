@@ -1,0 +1,5 @@
+type error [type-mismatch]: this pattern matches `(a, b)`, but the value matched is `Int`
+  --> type-mismatch-tuple-pattern.lm:2:9
+    |
+  2 |     let (a, b) = 1
+    |         ^^^^^^ `(a, b)`

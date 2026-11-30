@@ -3,7 +3,7 @@ import type { Elaboration, SemanticFlow, SemanticType, BindingRecord } from '../
 import { freezeTree, semanticRecord,
     semanticUnion, semanticNeeds, needsProperty, throwsProperty } from '../frontend/elaborated.ts';
 import { Solver, type Ty, type Scheme } from '../frontend/types.ts';
-import { builtinTypes, constructorTypes } from '../frontend/builtins.ts';
+import { builtinTypes, preludeConstructors } from '../frontend/builtins.ts';
 import { BackendDiagnostic } from '../backend/target.ts';
 import { verifyElaboration } from '../backend/verify-elaboration.ts';
 import { verifyTypedProgram } from './verify-ir.ts';
@@ -28,6 +28,10 @@ import {
     typeKey,
     type ValueId,
     nestedBlocks,
+    constructorsOfType,
+    nominalCase,
+    mapSemantic,
+    irUnit,
 } from './typed-ir.ts';
 import { insertUnwind, pruneDeadCode } from '../ir-unwind.ts';
 
@@ -109,7 +113,7 @@ export function importScheme(definition: string, scheme: Scheme): IRScheme {
 export function defaultIRImports(): IRScheme[] {
     return [
         ...[...builtinTypes()].map(([n, s]) => importScheme(`native/${n}`, s)),
-        ...[...constructorTypes()].map(([n, s]) => importScheme(`constructor/${n}`, s)),
+        ...[...preludeConstructors()].map(([n, s]) => importScheme(`constructor/${n}`, s)),
     ];
 }
 
@@ -119,12 +123,13 @@ const takesAll = (p: Pat): boolean =>
     p.type === 'id' ||
     p.type === 'drop' ||
     (p.type === 'tuple' && p.items.every(takesAll)) ||
-    (p.type === 'record' && p.fields.every((f) => takesAll(f.pat)));
+    (p.type === 'record' && p.fields.every((f) => takesAll(f.pat))) ||
+    (p.type === 'constructor' && !!p.wrapper && p.args.every(takesAll));
 const caseNames = (type: SemanticType): string[] =>
     type.tag === 'union' && type.row.tag === 'record' ? type.row.fields.map((f) => f.name) : [];
 
 /** Source typing has finished. This pass only consumes retained, verified elaboration. */
-export function lowerTypedUnit(e: Elaboration): IRUnit {
+export function lowerTypedUnit(e: Elaboration, imports: readonly IRScheme[]): IRUnit {
     verifyElaboration(e);
     let next = 0;
     const functions: IRFunction[] = [];
@@ -226,10 +231,13 @@ export function lowerTypedUnit(e: Elaboration): IRUnit {
             case 'others': {
                 const inner = pattern(p.inner);
                 const kept = new Set(caseNames(inner.type));
+                // The cases of a `:=` type are those its constructors make.
+                const all =
+                    t.tag === 'con' ? constructorsOfType(imports, t.name) : caseNames(t);
                 return {
                     kind: 'others',
                     type: t,
-                    excluded: caseNames(t).filter((name) => !kept.has(name)),
+                    excluded: all.filter((name) => !kept.has(name)),
                     inner,
                 };
             }
@@ -247,13 +255,25 @@ export function lowerTypedUnit(e: Elaboration): IRUnit {
                 return { kind: 'literal', type: t, value: p.text };
             case 'tuple':
                 return { kind: 'tuple', type: t, items: p.items.map(pattern) };
-            case 'record':
-                return {
+            case 'record': {
+                const wrapper = declared(p) ? instance(p) : undefined;
+                const fields: IRPattern = {
                     kind: 'record',
-                    type: t,
+                    type: wrapper ? wrappedType(wrapper, p) : t,
                     fields: p.fields.map((f) => ({ name: f.name, pattern: pattern(f.pat) })),
                     ...(p.rest ? { rest: pattern(p.rest) } : {}),
                 };
+                // A record pattern that matches a `:=` type over a record unwraps it too.
+                return wrapper
+                    ? {
+                          kind: 'constructor',
+                          type: t,
+                          name: wrappedName(wrapper),
+                          items: [fields],
+                          instance: wrapper,
+                      }
+                    : fields;
+            }
             case 'constructor':
                 return declared(p)
                     ? {
@@ -266,6 +286,13 @@ export function lowerTypedUnit(e: Elaboration): IRUnit {
                     : { kind: 'variant', type: t, name: p.name, items: p.args.map(pattern) };
         }
     };
+    /** What the wrapper that \`i\` builds or matches holds. */
+    const wrappedType = (i: Instance, node: object): SemanticType => {
+        const argument = i.type.tag === 'fn' ? i.type.args[0] : undefined;
+        return argument?.tag === 'plain' ? argument.value : fail('Expected a wrapper', node);
+    };
+    const wrappedName = (i: Instance): string =>
+        i.definition.slice(i.definition.lastIndexOf('/') + 1);
     const slots = (p: IRPattern): SlotRef[] =>
         p.kind === 'bind'
             ? [p.slot]
@@ -339,6 +366,53 @@ export function lowerTypedUnit(e: Elaboration): IRUnit {
         ).id;
         return emit(b, n, { op: 'scope', body: nested });
     };
+    /** How the program uses the one constructor of the wrapper `t`. */
+    const wrapperInstance = (t: SemanticType & { tag: 'con' }): Instance => {
+        const definition = `constructor/${t.name}/${t.name}`;
+        const scheme =
+            imports.find((i) => i.definition === definition) ?? fail('Missing wrapper', e.source);
+        const made = scheme.type as SemanticType & { tag: 'fn' };
+        const result = (made.result as { value: SemanticType & { tag: 'con' } }).value;
+        const filled = new Map(
+            result.args.flatMap((a, i) =>
+                a.tag === 'variable' ? [[a.id, t.args[i]!] as const] : [],
+            ),
+        );
+        return {
+            definition,
+            arguments: scheme.quantified.map((parameter) => ({
+                parameter,
+                type: filled.get(parameter)!,
+            })),
+            type: mapSemantic(made, (id) => filled.get(id)),
+        };
+    };
+    /**
+     * An assignment over a value partly moved out of a wrapper: the new value first, then
+     * what is left is dropped where it is, and the value goes into the empty place.
+     */
+    const overwrite = (n: Linear & { type: 'assign' }, b: IRBlock): IRValue => {
+        const value = linear(n.value, b),
+            place = ref(binding(n.lens)),
+            nothing = irPlain(irUnit());
+        const dropping = block(n);
+        dropping.result = emit(dropping, n, { op: 'constant', value: null }, nothing).id;
+        dropping.cleanup.push({ kind: 'drop-place', slot: place });
+        const done = emit(b, n, { op: 'scope', body: dropping }, nothing);
+        b.instructions.push({
+            op: 'bind',
+            origin: id(n),
+            value: done.id,
+            pattern: { kind: 'drop', type: irUnit() },
+        });
+        const lens = type(n.lens);
+        if (lens.tag !== 'flow') return fail('Assignment target is not a lens', n);
+        const target = emit(b, n.lens, { op: 'acquire', slot: ref(binding(n.lens)) }, {
+            ...lens,
+            read: irUnit(),
+        });
+        return emit(b, n, { op: 'swap', lens: target.id, value: value.id }, nothing);
+    };
     const linear = (n: Linear, b: IRBlock): IRValue => {
         switch (n.type) {
             case 'number':
@@ -391,24 +465,83 @@ export function lowerTypedUnit(e: Elaboration): IRUnit {
             case 'record': {
                 // Evaluate in source order, then lay the values out in name order.
                 const values = new Map(n.fields.map((f) => [f.name, linear(f.value, b).id]));
-                return emit(b, n, {
-                    op: 'tuple',
-                    items: [...values.keys()].sort().map((name) => values.get(name)!),
-                });
+                const wrapper = declared(n) ? instance(n) : undefined;
+                const made = emit(
+                    b,
+                    n,
+                    {
+                        op: 'tuple',
+                        items: [...values.keys()].sort().map((name) => values.get(name)!),
+                    },
+                    wrapper ? { tag: 'plain', value: wrappedType(wrapper, n) } : type(n),
+                );
+                // A record written where a `:=` type over one is expected is wrapped in it.
+                return wrapper
+                    ? emit(b, n, {
+                          op: 'construct',
+                          name: wrappedName(wrapper),
+                          items: [made.id],
+                          instance: wrapper,
+                      })
+                    : made;
             }
             case 'update': {
                 const place = (v: Linear) =>
                     v.type === 'field' || (v.type === 'id' && !binding(v).definition);
+                /** A spread of a \`:=\` value that is in no place yet, which needs one. */
+                const unwraps = (item: (typeof n.items)[number]) =>
+                    item.kind === 'spread' &&
+                    !place(item.value) &&
+                    plainType(item.value).tag === 'con';
+                const nested = n.items.some(unwraps) ? block(n) : undefined;
+                const into = nested ?? b;
+                const holders = new Map<number, { place: string; type: SemanticType }>();
                 // Operands first, in source order; spread places are taken by the instruction.
-                const values = n.items.map((item) =>
-                    item.value && !(item.kind === 'spread' && place(item.value))
-                        ? linear(item.value, b)
-                        : undefined,
-                );
-                return emit(b, n, {
+                const values = n.items.map((item, i) => {
+                    if (!item.value || (item.kind === 'spread' && place(item.value)))
+                        return undefined;
+                    const value = linear(item.value, into);
+                    if (unwraps(item)) {
+                        // Taken apart by a pattern, as a match would: the value may be a
+                        // shared one, whose box others still hold.
+                        const t = plainType(item.value) as SemanticType & { tag: 'con' };
+                        const holder = {
+                            place: `${e.id}/unwrap${next++}`,
+                            type: nominalCase(imports, t, t.name)![0]!,
+                        };
+                        holders.set(i, holder);
+                        into.instructions.push({
+                            op: 'bind',
+                            origin: id(n),
+                            value: value.id,
+                            pattern: {
+                                kind: 'constructor',
+                                type: t,
+                                name: t.name,
+                                instance: wrapperInstance(t),
+                                items: [
+                                    {
+                                        kind: 'bind',
+                                        type: holder.type,
+                                        slot: { place: holder.place, path: [] },
+                                    },
+                                ],
+                            },
+                        });
+                    }
+                    return value;
+                });
+                const made = emit(into, n, {
                     op: 'record',
                     parts: n.items.map((item, i): RecordPart => {
                         const value = values[i];
+                        const holder = holders.get(i);
+                        if (holder)
+                            return {
+                                kind: 'spread',
+                                source: { slot: { place: holder.place, path: [] } },
+                                type: holder.type,
+                            };
                         if (item.kind === 'field')
                             return {
                                 kind: 'field',
@@ -425,6 +558,17 @@ export function lowerTypedUnit(e: Elaboration): IRUnit {
                         };
                     }),
                 });
+                if (!nested) return made;
+                nested.result = made.id;
+                nested.cleanup.push(
+                    ...[...holders.values()].map(
+                        (holder): Cleanup => ({
+                            kind: 'drop-place',
+                            slot: { place: holder.place, path: [] },
+                        }),
+                    ),
+                );
+                return emit(b, n, { op: 'scope', body: nested });
             }
             case 'throw': {
                 const value = linear(n.value, b);
@@ -465,6 +609,7 @@ export function lowerTypedUnit(e: Elaboration): IRUnit {
             case 'apply':
                 return call(n, b);
             case 'assign': {
+                if (e.discards.includes(id(n))) return overwrite(n, b);
                 const target = lens(n.lens, b),
                     value = linear(n.value, b);
                 return emit(b, n, { op: 'swap', lens: target.id, value: value.id });
@@ -936,7 +1081,7 @@ export function lowerTypedProgram(
     const program: TypedProgram = {
         schemaVersion: 1,
         imports: structuredClone(imports),
-        units: elaborations.map(lowerTypedUnit),
+        units: elaborations.map((e) => lowerTypedUnit(e, imports)),
     };
     verifyTypedProgram(program);
     return freezeTree(program);

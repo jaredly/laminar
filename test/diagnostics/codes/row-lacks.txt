@@ -1,0 +1,5 @@
+type error [row-lacks]: Record already has a field name, which this use requires it to lack
+  --> codes/row-lacks.lm:2:1
+    |
+  2 | withName({name: 42})
+    | ^^^^^^^^^^^^^^^^^^^^

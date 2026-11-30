@@ -1,0 +1,5 @@
+type error [invalid-rest]: A `...rest` arm must be the last one
+  --> codes/invalid-rest.lm:3:9
+    |
+  3 |         ...r -> 1
+    |         ^^^

@@ -1,0 +1,5 @@
+type error [unsupported-backing]: `Never` cannot wrap the union with no cases yet
+  --> codes/unsupported-backing.lm:1:15
+    |
+  1 | type Never := []
+    |               ^

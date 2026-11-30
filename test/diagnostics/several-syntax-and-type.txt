@@ -1,0 +1,11 @@
+parse error [syntax]: expected `=` after the pattern of this `let`
+  --> several-syntax-and-type.lm:2:11
+    |
+  2 |     let y 2
+    |           ^ expected `=`
+
+parse error [syntax]: expected `,` or an operator before this
+  --> several-syntax-and-type.lm:10:4
+     |
+  10 | fn (x) -> x
+     |    ^^^ nothing joins this to what is before it

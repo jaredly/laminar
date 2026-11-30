@@ -1,0 +1,9 @@
+type Shape := [Square(Sise)]
+
+fn area(s) {
+    match s {
+        Square(n) -> n
+    }
+}
+
+fn other() { 1 + "a" }

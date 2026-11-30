@@ -9,7 +9,7 @@ import { deriveNominalLayoutDefinitions, layoutSchemaKey } from '../src/concrete
 import { irCon } from '../src/typed-ir/typed-ir.ts';
 
 const target = wasm32Emscripten('test');
-const tree = 'type tree(a) {\n    Leaf\n    Node(tree(a), a, tree(a))\n}\n';
+const tree = 'type Tree(a) := [Leaf, Node(Tree(a), a, Tree(a))]\n';
 const compile = (source: string) => {
     const p = typedProgram(source);
     return compileConcreteProgram(p, target, [{ unit: p.units.at(-1)!.id, arguments: [] }]);
@@ -41,7 +41,7 @@ it('derives complete ordered union schemas from constructor imports', () => {
             ],
         ],
         [
-            'tree',
+            'Tree',
             ['p0'],
             [
                 ['Leaf', false],
@@ -62,7 +62,7 @@ it('keys layouts only on the schemas they reach', () => {
     expect(layoutSchemaKey(defs, irCon('Float'))).toBe('');
     const list = layoutSchemaKey(defs, irCon('List', irCon('Float')));
     expect(list).toContain('List');
-    expect(list).not.toContain('tree');
+    expect(list).not.toContain('Tree');
     // Scalar layouts are identical with or without unrelated unions.
     const plain = compile('1').layouts.map((l) => l.id);
     const withUnion = compile(`${tree}{let t = Leaf\n 1}`).layouts.map((l) => l.id);

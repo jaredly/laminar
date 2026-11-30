@@ -1,0 +1,10 @@
+fn parses(x) {
+    let y 2
+    y
+}
+
+fn user() { parses(1) }
+
+fn independent() { nope }
+
+fn (x) -> x

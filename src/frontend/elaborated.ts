@@ -104,8 +104,21 @@ export type SemanticFlow =
           replaceable?: false;
           owned?: true;
       };
-/** One projection of a place: a tuple item by position, or a record field by name. */
+/**
+ * One projection of a place: a tuple item by position, a record field by name, or `UNWRAP`.
+ * Record erasure makes every step a position; what a wrapper holds is its position 0.
+ */
 export type Step = number | string;
+/**
+ * The step from a `:=` type over a record to the record it holds. No field has this name.
+ */
+export const UNWRAP = '*';
+/**
+ * The type of a `:=` type over a record while something under it is moved out: a name no
+ * declaration can have, applied to the type itself and to the record as it is now. Once every
+ * part is refilled the place has its own type again. No value of it is ever stored.
+ */
+export const OPENED = '%open';
 export type PlaceState = {
     place: PlaceId;
     type: SemanticType;
@@ -164,6 +177,11 @@ export type Elaboration = {
      * moved straight into a call has no binding, so no entry.
      */
     lensMoves: { node: NodeId; binding: BindingId; write?: SemanticType }[];
+    /**
+     * Assignments over a value partly moved out of a wrapper. What is left of it has no
+     * layout of its own, so it is dropped where it is before the new value goes in.
+     */
+    discards: NodeId[];
     transitions: {
         node: NodeId;
         kind: 'move' | 'write' | 'borrow-open' | 'borrow-close';
@@ -254,6 +272,7 @@ export class ElaborationBuilder {
     }[] = [];
     readonly captures: { node: NodeId; from: BindingId; to: BindingId; type: Ty }[] = [];
     readonly lensMoves: { node: NodeId; binding: BindingId; write?: Ty }[] = [];
+    readonly discards: NodeId[] = [];
     readonly transitions: {
         node: NodeId;
         kind: Elaboration['transitions'][number]['kind'];
@@ -469,6 +488,7 @@ export class ElaborationBuilder {
                 ).map((a) => ({ ...a, type: type(a.type) })),
             })),
             captures: this.captures.map((c) => ({ ...c, type: type(c.type) })),
+            discards: this.discards,
             lensMoves: this.lensMoves.map((m) => ({
                 node: m.node,
                 binding: m.binding,

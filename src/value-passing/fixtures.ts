@@ -1,3 +1,4 @@
+import { isTypeDecl } from '../frontend/ast.ts';
 import { readFileSync, openSync, writeFileSync, readSync, closeSync, existsSync } from 'fs';
 import { compact, defaultConfig, locLines, readFile, readLines, stringify } from '../../parser-generator/lexer.ts';
 import { grammar } from '../frontend/laminar-parser.ts';
@@ -118,7 +119,7 @@ const runSnapshot = (raw: string) => {
             decl = { v: node, node: lnode };
             continue;
         }
-        if (node.type === 'type-alias' || node.type === 'union') {
+        if (isTypeDecl(node)) {
             // Untyped evaluation: constructors are dynamic, so type declarations are inert.
             continue;
         }

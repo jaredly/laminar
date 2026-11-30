@@ -1,6 +1,13 @@
 import type { Bound } from './constraints.ts';
 import { freezeTree } from './elaborated.ts';
-import type { Decl, File, Linear, TestItem, TypeDecl } from './ast.ts';
+import {
+    isTypeDecl,
+    type Decl,
+    type File,
+    type Linear,
+    type TestItem,
+    type TypeDecl,
+} from './ast.ts';
 import { linearToExpr, type Scope } from '../decompose.ts';
 import type { Expr } from '../expr.ts';
 import {
@@ -10,13 +17,18 @@ import {
     type TypeDefinitions,
     type TypeEnvironment,
 } from './infer.ts';
-import { builtinTypes, constructorTypes } from './builtins.ts';
-import { TypeDiagnostic, type Scheme } from './types.ts';
+import { builtinTypes, preludeConstructors, preludeTypes } from './builtins.ts';
+import { TypeDiagnostic, NOWHERE, type Scheme } from './types.ts';
 import { desugarRecords } from './desugar-records.ts';
 import { verifyElaboration } from '../backend/verify-elaboration.ts';
-import type { Elaboration, SemanticType, Step } from './elaborated.ts';
+import { OPENED, UNWRAP, type Elaboration, type SemanticType, type Step } from './elaborated.ts';
 import { importScheme, lowerTypedProgram, lowerTypedUnit } from '../typed-ir/lower-typed.ts';
-import type { IRScheme, IRUnit, TypedProgram } from '../typed-ir/typed-ir.ts';
+import {
+    nominalCase,
+    type IRScheme,
+    type IRUnit,
+    type TypedProgram,
+} from '../typed-ir/typed-ir.ts';
 import { verifyTypedProgram } from '../typed-ir/verify-ir.ts';
 import { pureMode, type Policy } from './mode.ts';
 import { isLinear } from './linear.ts';
@@ -28,10 +40,12 @@ export type CheckedExpression = Inference & { readonly ast: Linear };
 /** Owns persistent definition schemes. A failed check never publishes a definition. */
 export class Checker {
     private environment: Map<string, Scheme>;
-    private constructors: Map<string, Scheme>;
-    private types = new Map<string, TypeDefinition>();
-    /** Constructors that checked items used without declaring. */
-    private structural = new Set<string>();
+    /** Where each definition and type in the source was written. */
+    private definedAt = new Map<string, number>();
+    private declaredAt: ReadonlyMap<string, { loc: number; end?: number }> = new Map();
+    /** What each type's declaration derives to build and match it, by type and tag. */
+    private constructors = preludeConstructors();
+    private types = new Map<string, TypeDefinition>(preludeTypes());
     private definitionIds = new Map<string, string>();
     private nextExpression = 0;
     private checked = new WeakMap<
@@ -47,7 +61,6 @@ export class Checker {
     >();
     constructor(
         environment: TypeEnvironment | undefined = undefined,
-        constructors: TypeEnvironment = constructorTypes(),
         private unitId = 'unit',
         /** Where the pure and dual languages differ; the checker consults it in later phases. */
         readonly policy: Policy = pureMode,
@@ -55,17 +68,12 @@ export class Checker {
         this.environment = structuredClone(
             new Map(environment ?? builtinTypes(policy.linearTypes)),
         );
-        this.constructors = structuredClone(new Map(constructors));
         for (const name of this.environment.keys()) this.definitionIds.set(name, `native/${name}`);
     }
     get definitions(): TypeEnvironment {
         return structuredClone(this.environment);
     }
 
-    /** Constructor schemes, including those introduced by declared unions. */
-    get constructorDefinitions(): TypeEnvironment {
-        return structuredClone(this.constructors);
-    }
     private constructorImports(): IRScheme[] {
         return [...this.constructors].map(([name, scheme]) => {
             const entry = importScheme(`constructor/${name}`, scheme);
@@ -91,13 +99,14 @@ export class Checker {
     }
     private declaredLinear = (name: string): boolean => {
         const definition = this.types.get(name);
-        return definition?.kind === 'union' && !!definition.linear;
+        return !!definition && definition.kind !== 'alias' && !!definition.linear;
     };
 
     /** Variables whose values can be discarded along an exit path. */
     private dropRequirements(elaboration: Elaboration): Set<string> {
-        const loc = (node: string) => elaboration.nodes.find((n) => n.id === node)?.loc ?? 0;
+        const loc = (node: string) => elaboration.nodes.find((n) => n.id === node)?.loc ?? NOWHERE;
         const lost = new Set<string>();
+        const imports = this.constructorImports();
         for (const scope of elaboration.scopes) {
             const owned = new Set(
                 elaboration.bindings
@@ -125,7 +134,7 @@ export class Checker {
             if (isLinear(node.type.value, this.declaredLinear))
                 throw new TypeDiagnostic(
                     'linear-unconsumed',
-                    node.loc ?? 0,
+                    node.loc ?? NOWHERE,
                     '`_` drops a linear value; bind it and consume it',
                 );
             variables(node.type.value).forEach((id) => lost.add(id));
@@ -151,7 +160,7 @@ export class Checker {
                     const state = arm.find((s) => s.place === after.place)!;
                     for (const path of after.empty) {
                         if (state.empty.some((p) => p.every((v, i) => path[i] === v))) continue;
-                        const type = project(state.type, path);
+                        const type = project(state.type, path, imports);
                         if (!type) continue;
                         variables(type).forEach((id) => lost.add(id));
                         if (isLinear(type, this.declaredLinear))
@@ -212,14 +221,17 @@ export class Checker {
             throw new TypeDiagnostic(
                 'linear-alias',
                 node.loc,
-                'A linear type must be a union: an alias is transparent, so it cannot keep its own linearity',
+                'A linear type must be a type of its own, declared with `:=`: an alias is transparent, so it cannot keep its own linearity',
             );
         const inferencer = new Inferencer(
             this.environment,
             this.constructors,
             undefined,
             this.types,
-            { linearTypes: this.policy.linearTypes, structural: this.structural },
+            {
+                linearTypes: this.policy.linearTypes,
+                declarations: this.declaredAt,
+            },
         );
         const { definition, constructors } = inferencer.typeDeclaration(node);
         if (this.policy.linearTypes && !node.linear)
@@ -235,17 +247,19 @@ export class Checker {
                         node.loc,
                         `Type ${node.name.text} holds a linear value, so it must be declared \`type linear ${node.name.text}\``,
                     );
-        for (const name of inferencer.structuralNames) this.structural.add(name);
+        this.declaredAt = inferencer.declarations;
         this.types.set(node.name.text, definition);
         for (const [name, scheme] of constructors) this.constructors.set(name, scheme);
     }
 
     /** A copy that sees every definition so far. Nothing checked by it is published here. */
     fork(unitId: string): Checker {
-        const copy = new Checker(this.environment, this.constructors, unitId, this.policy);
+        const copy = new Checker(this.environment, unitId, this.policy);
+        copy.constructors = structuredClone(this.constructors);
         copy.types = structuredClone(this.types);
-        copy.structural = new Set(this.structural);
         copy.definitionIds = new Map(this.definitionIds);
+        copy.declaredAt = new Map(this.declaredAt);
+        copy.definedAt = new Map(this.definedAt);
         return copy;
     }
 
@@ -267,12 +281,17 @@ export class Checker {
     }
 
     check(ast: Linear, declaration?: Decl): CheckedExpression {
-        if (ast.type === 'fn' && ast.name && this.environment.has(ast.name))
-            throw new TypeDiagnostic(
+        if (ast.type === 'fn' && ast.name && this.environment.has(ast.name)) {
+            const error = new TypeDiagnostic(
                 'duplicate-definition',
                 ast.loc,
                 `Definition ${ast.name} already exists`,
             );
+            const first = this.definedAt.get(ast.name);
+            if (first !== undefined)
+                error.related.push({ loc: first, label: 'it is first defined here' });
+            throw error;
+        }
         const id =
             ast.type === 'fn' && ast.name
                 ? `${this.unitId}/definition/${encodeURIComponent(ast.name)}`
@@ -318,7 +337,6 @@ export class Checker {
                   },
               })
             : inference.elaboration;
-        for (const name of inferencer.structuralNames) this.structural.add(name);
         const result = { ...inference, scheme, elaboration, ast: elaboration.source };
         this.checked.set(result, {
             ast: inference.elaboration.source,
@@ -357,7 +375,7 @@ export class Checker {
     lowerTyped(expression: CheckedExpression): IRUnit {
         const stored = this.checked.get(expression);
         if (!stored) throw new Error('Expression was not checked by this checker');
-        const unit = lowerTypedUnit(stored.elaboration);
+        const unit = lowerTypedUnit(stored.elaboration, stored.imports);
         verifyTypedProgram({ schemaVersion: 1, imports: stored.imports, units: [unit] });
         return unit;
     }
@@ -371,6 +389,7 @@ export class Checker {
                 stored.ast.loc,
                 `Definition ${stored.ast.name} already exists`,
             );
+        this.definedAt.set(stored.ast.name, stored.ast.loc);
         this.environment.set(stored.ast.name, structuredClone(stored.scheme));
         this.definitionIds.set(stored.ast.name, stored.definitionId);
     }
@@ -391,14 +410,13 @@ export class Checker {
 export function checkFile(
     file: File,
     environment: TypeEnvironment = builtinTypes(),
-    constructors: TypeEnvironment = constructorTypes(),
     unitId = 'unit',
 ): {
     expressions: CheckedExpression[];
     ir: Expr[];
     definitions: TypeEnvironment;
 } {
-    const { checker, expressions } = checkItems(file, environment, constructors, unitId);
+    const { checker, expressions } = checkItems(file, environment, unitId);
     return {
         expressions,
         // Lowered on demand: the legacy decomposition cannot express every checked program.
@@ -413,10 +431,9 @@ export function checkFile(
 export function checkTypedFile(
     file: File,
     environment: TypeEnvironment = builtinTypes(),
-    constructors: TypeEnvironment = constructorTypes(),
     unitId = 'unit',
 ): { program: TypedProgram; definitions: TypeEnvironment } {
-    const { checker, expressions } = checkItems(file, environment, constructors, unitId);
+    const { checker, expressions } = checkItems(file, environment, unitId);
     return {
         program: lowerTypedProgram(
             expressions.map((e) => e.elaboration),
@@ -429,10 +446,9 @@ export function checkTypedFile(
 function checkItems(
     file: File,
     environment: TypeEnvironment,
-    constructors: TypeEnvironment,
     unitId: string,
 ): { checker: Checker; expressions: CheckedExpression[] } {
-    const checker = new Checker(environment, constructors, unitId);
+    const checker = new Checker(environment, unitId);
     const expressions: CheckedExpression[] = [];
     let declaration: Decl | undefined;
     for (const item of file) {
@@ -446,7 +462,7 @@ function checkItems(
             declaration = item;
             continue;
         }
-        if (item.type === 'type-alias' || item.type === 'union') {
+        if (isTypeDecl(item)) {
             if (declaration)
                 throw new TypeDiagnostic(
                     'orphan-declaration',
@@ -487,24 +503,34 @@ function findMut(tree: unknown): number | undefined {
     if (!tree || typeof tree !== 'object') return undefined;
     if (Array.isArray(tree)) return tree.map(findMut).find((loc) => loc !== undefined);
     const node = tree as { mut?: boolean; loc?: number; pat?: { loc?: number } };
-    if (node.mut === true) return node.loc ?? node.pat?.loc ?? 0;
+    if (node.mut === true) return node.loc ?? node.pat?.loc ?? NOWHERE;
     return Object.values(node)
         .map(findMut)
         .find((loc) => loc !== undefined);
 }
 
-function project(type: SemanticType, path: Step[]): SemanticType | undefined {
+function project(
+    type: SemanticType,
+    path: Step[],
+    imports: readonly IRScheme[],
+): SemanticType | undefined {
     if (!path.length) return type;
     const [step] = path;
     const item =
-        typeof step === 'string'
-            ? type.tag === 'record'
-                ? type.fields.find((f) => f.name === step)?.type
-                : undefined
-            : type.tag === 'tuple'
-              ? type.items[step!]
-              : undefined;
-    return item && project(item, path.slice(1));
+        step === UNWRAP
+            ? type.tag !== 'con'
+                ? undefined
+                : type.name === OPENED
+                  ? type.args[1]
+                  : nominalCase(imports, type, type.name)?.[0]
+            : typeof step === 'string'
+              ? type.tag === 'record'
+                  ? type.fields.find((f) => f.name === step)?.type
+                  : undefined
+              : type.tag === 'tuple'
+                ? type.items[step!]
+                : undefined;
+    return item && project(item, path.slice(1), imports);
 }
 
 function variables(type: SemanticType): string[] {

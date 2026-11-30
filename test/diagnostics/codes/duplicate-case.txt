@@ -1,0 +1,6 @@
+type error [duplicate-case]: Duplicate union case A
+  --> codes/duplicate-case.lm:1:14
+    |
+  1 | type S = [A, A]
+    |              ^
+    |           - it is first here

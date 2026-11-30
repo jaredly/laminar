@@ -24,6 +24,12 @@ every backend is tested against. Errors print as
 The programmatic API is `src/compiler.ts`: `checkSource`, `compileSource`,
 `buildCompiled` and `compileLibrary`.
 
+One run reports the errors of each independent top-level item, up to 20. An item that uses
+something that failed to check is left out, unless a signature says enough about what it uses.
+Each error is shown with the source it is about. `--error-format short` prints only the
+`file:line:column: stage error [code]: message` line, for tools. Color is used when stderr is a
+terminal and `NO_COLOR` is unset.
+
 ## Targets and their assumptions
 
 | Target | Emits | Built with | Runtime profile |

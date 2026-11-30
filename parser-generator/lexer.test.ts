@@ -2,7 +2,7 @@ import { it, expect } from 'bun:test';
 import { compact, grammarConfig, read, readFile, readLine, stringify } from './lexer.ts';
 
 it('should do a basic', () => {
-    expect(read('hello')).toEqual({ type: 'id', text: 'hello', loc: 0 });
+    expect(read('hello')).toEqual({ type: 'id', text: 'hello', loc: 0, end: 5 });
 });
 
 it('shouldnt swallow multiple things', () => {
@@ -15,10 +15,12 @@ it('should do a wrapper', () => {
     expect(read('{hello}')).toMatchInlineSnapshot(`
       {
         "child": {
+          "end": 6,
           "loc": 1,
           "text": "hello",
           "type": "id",
         },
+        "end": 7,
         "kind": "{",
         "loc": 0,
         "type": "wrapper",
@@ -169,25 +171,30 @@ it('should do a wrapper with single list kind', () => {
         "child": {
           "children": [
             {
+              "end": 4,
               "loc": 1,
               "text": "one",
               "type": "id",
             },
             {
+              "end": 9,
               "loc": 6,
               "text": "two",
               "type": "id",
             },
             {
+              "end": 16,
               "loc": 11,
               "text": "trhee",
               "type": "id",
             },
           ],
+          "end": 16,
           "kind": ",",
           "loc": 1,
           "type": "list",
         },
+        "end": 17,
         "kind": "{",
         "loc": 0,
         "type": "wrapper",
@@ -203,21 +210,25 @@ it('should do a wrapper with multi list kind', () => {
             {
               "children": [
                 {
+                  "end": 2,
                   "loc": 1,
                   "text": "1",
                   "type": "id",
                 },
                 {
+                  "end": 4,
                   "loc": 3,
                   "text": "2",
                   "type": "id",
                 },
                 {
+                  "end": 6,
                   "loc": 5,
                   "text": "3",
                   "type": "id",
                 },
               ],
+              "end": 6,
               "kind": ",",
               "loc": 1,
               "type": "list",
@@ -225,30 +236,36 @@ it('should do a wrapper with multi list kind', () => {
             {
               "children": [
                 {
+                  "end": 8,
                   "loc": 7,
                   "text": "4",
                   "type": "id",
                 },
                 {
+                  "end": 10,
                   "loc": 9,
                   "text": "5",
                   "type": "id",
                 },
                 {
+                  "end": 12,
                   "loc": 11,
                   "text": "6",
                   "type": "id",
                 },
               ],
+              "end": 12,
               "kind": ",",
               "loc": 7,
               "type": "list",
             },
           ],
+          "end": 12,
           "kind": ";",
           "loc": 1,
           "type": "list",
         },
+        "end": 13,
         "kind": "{",
         "loc": 0,
         "type": "wrapper",
@@ -267,31 +284,37 @@ it('three levels deep', () => {
                   {
                     "children": [
                       {
+                        "end": 3,
                         "loc": 2,
                         "text": "1",
                         "type": "id",
                       },
                       {
+                        "end": 5,
                         "loc": 4,
                         "text": "+",
                         "type": "op",
                       },
                       {
+                        "end": 7,
                         "loc": 6,
                         "text": "2",
                         "type": "id",
                       },
                     ],
+                    "end": 7,
                     "kind": " ",
                     "loc": 2,
                     "type": "list",
                   },
                   {
+                    "end": 10,
                     "loc": 9,
                     "text": "3",
                     "type": "id",
                   },
                 ],
+                "end": 10,
                 "kind": ",",
                 "loc": 2,
                 "type": "list",
@@ -303,64 +326,77 @@ it('three levels deep', () => {
                       {
                         "children": [
                           {
+                            "end": 13,
                             "loc": 12,
                             "text": "a",
                             "type": "id",
                           },
                           {
+                            "end": 14,
                             "loc": 13,
                             "text": ".",
                             "type": "op",
                           },
                           {
+                            "end": 15,
                             "loc": 14,
                             "text": "b",
                             "type": "id",
                           },
                         ],
+                        "end": 15,
                         "kind": "",
                         "loc": 12,
                         "type": "list",
                       },
                       {
+                        "end": 17,
                         "loc": 16,
                         "text": "-",
                         "type": "op",
                       },
                       {
+                        "end": 19,
                         "loc": 18,
                         "text": "c",
                         "type": "id",
                       },
                     ],
+                    "end": 19,
                     "kind": " ",
                     "loc": 12,
                     "type": "list",
                   },
                   {
+                    "end": 22,
                     "loc": 21,
                     "text": "d",
                     "type": "id",
                   },
                 ],
+                "end": 22,
                 "kind": ",",
                 "loc": 12,
                 "type": "list",
               },
               {
+                "end": 25,
                 "loc": 24,
                 "text": "e",
                 "type": "id",
               },
             ],
+            "end": 25,
             "kind": ";",
             "loc": 2,
             "type": "list",
           },
+          "end": 26,
           "kind": "(",
           "loc": 1,
           "type": "wrapper",
         },
+        "end": 27,
         "kind": "{",
         "loc": 0,
         "type": "wrapper",

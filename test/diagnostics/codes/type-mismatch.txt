@@ -1,0 +1,5 @@
+type error [type-mismatch]: what `not` applies to must be `Bool`, but it is `Int`
+  --> codes/type-mismatch.lm:1:6
+    |
+  1 | {not 1}
+    |      ^ `Int`

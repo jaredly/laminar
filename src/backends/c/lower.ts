@@ -1,8 +1,9 @@
 import { constructorArity, spellNominal } from '../../concrete-ir/layout-definitions.ts';
 import { Declaration, References, reachableNames, typeDependencies } from '../../backend/reachable.ts';
-import type { ConcreteProgram, ConcreteBlock } from '../../concrete-ir/concrete-ir.ts';
+import type { ConcreteProgram, ConcreteBlock, ConcreteLayout } from '../../concrete-ir/concrete-ir.ts';
 import type { SemanticFlow } from '../../frontend/elaborated.ts';
 import { Storage, type Cell, type Data, type Leaf, type View } from './storage.ts';
+import { boxLayout, boxedUnion, boxPart } from '../../backend/storage.ts';
 import { decodeLiteral, isEncodedChar, isEncodedInt, type IRPattern, type SlotRef, positions, type UnwindStep } from '../../typed-ir/typed-ir.ts';
 import { verifyConcreteProgram } from '../../concrete-ir/verify-concrete.ts';
 import { BackendDiagnostic } from '../../backend/target.ts';
@@ -100,12 +101,23 @@ export function lowerC(
     // mentions them (see References). Types stay conservative roots, as before.
     const refs = new References();
     const use = <T extends string>(name: T): T => refs.use(name);
-    const type = (id: string) => {
+    const type = (id: string): string => {
+        const union = boxedUnion(id);
+        if (union !== undefined) return `${type(variant(union, 0).layout)} *`;
         const name = names.get(id)!;
         if (trackTypeUses) typeRoots.add(name);
         return name;
     };
-    const layout = (id: string) => layouts.get(id)!;
+    const layout = (id: string): ConcreteLayout =>
+        boxedUnion(id) !== undefined
+            ? // A pointer, which nothing looks inside of: see `boxLayout`.
+              { id, key: id, kind: 'bool', fields: [] }
+            : layouts.get(id)!;
+    /** The one case of a union with a single case, which a wrapper is. */
+    const onlyCase = (id: string) =>
+        layout(id).kind === 'union' && layout(id).fields.length === 1
+            ? variant(id, 0)
+            : undefined;
     // Unit captures carry no information or ownership. Keep the concrete ABI and
     // verifier contract intact; reconstruct these values at the C boundary.
     const erasedEnvironment = (captures: readonly { layout: string }[]) =>
@@ -139,8 +151,10 @@ export function lowerC(
             ? f.layout
             : unsupported('Malformed vector layout');
     };
-    const storage = new Storage((s) =>
-        layout(s.layout).fields.map((f, i) => {
+    const storage = new Storage((s) => {
+        const wrapped = onlyCase(s.layout);
+        if (wrapped) return splitWrapper(s, wrapped);
+        return layout(s.layout).fields.map((f, i) => {
             if (f.kind !== 'value' || !f.name.startsWith('item'))
                 return unsupported('Non-data projection');
             return {
@@ -154,11 +168,81 @@ export function lowerC(
                       }
                     : {}),
             };
-        }),
-    );
+        });
+    });
+    /** What a wrapper holds, as storage, then the box it is in if it is boxed. */
+    const splitWrapper = (s: Leaf, held: ReturnType<typeof variant>): Data[] => {
+        if (s.scattered) {
+            // Its parts are what the lens points at, read and written where they are.
+            const { lens, layout: lensLayout } = s.scattered;
+            const pointers = sumParts(lensLayout)!.pointers.sort((a, b) => a.index - b.index);
+            const leaf = (q: (typeof pointers)[number]): Data => ({
+                expression: star(dot(lens, q.name)),
+                layout: q.layout,
+                address: dot(lens, q.name),
+                heap: true,
+            });
+            if (pointers.length)
+                return [pointers[0]!.name.includes('_') ? pointers.map(leaf) : leaf(pointers[0]!)];
+        }
+        const slot = variantField(s.expression, 0);
+        if (held.boxed)
+            return [
+                {
+                    expression: star(slot),
+                    layout: held.layout,
+                    address: slot,
+                    heap: true,
+                },
+                { expression: slot, layout: boxLayout(s.layout) },
+            ];
+        const place = s.address ? variantField(star(s.address), 0) : undefined;
+        return [
+            {
+                expression: slot,
+                layout: held.layout,
+                ...(place
+                    ? {
+                          address: cc`&${place}`,
+                          lvalue: place,
+                          ...(s.heap ? { heap: true } : {}),
+                      }
+                    : {}),
+            },
+        ];
+    };
+    /** A split wrapper as a value again, in the box it came in if it has one. */
+    const rewrap = (data: Data[], id: string): Expr => {
+        const held = onlyCase(id)!;
+        const contents = read(data[0]!, held.layout);
+        const box = boxPart(data);
+        if (!box) return cc`(${type(id)}){.tag=${tagValue(id, 0)}, .as.v0=${contents}}`;
+        // A helper, so that what is held is all read before any of it is overwritten.
+        const key = cText`rewrap:${id}`;
+        let name = unionHelpers.get(key);
+        if (!name) {
+            const helper = (name = cText`rewrap_${type(id)}`);
+            unionHelpers.set(key, helper);
+            use(helper);
+            refs.within(helper, () => {
+                const signature = cText`${type(id)} ${helper}(${type(boxLayout(id))}box, ${type(held.layout)} value)`;
+                declarations.push(new Declaration(helper, signature + ';'));
+                helpers.push({
+                    name: helper,
+                    signature,
+                    body: [
+                        '*box = value;',
+                        cText`return (${type(id)}){.tag=${tagValue(id, 0)}, .as.v0=box};`,
+                    ],
+                });
+            });
+        } else use(name);
+        return cc`${name}(${box.expression}, ${contents})`;
+    };
     const read = (data: Data, id: string): Expr => {
         if (layout(id).kind === 'unit') return zero(id);
         if (!Array.isArray(data) && data.layout === id) return data.expression;
+        if (Array.isArray(data) && onlyCase(id)) return rewrap(data, id);
         const parts = storage.parts(data),
             fields = layout(id).fields;
         if (!fields.length || parts.length !== fields.length)
@@ -851,7 +935,20 @@ export function lowerC(
         )}(${left}, ${right})`;
     };
     const drop = (data: Data, body: Statement[]): void => {
-        if (Array.isArray(data)) return data.forEach((d) => drop(d, body));
+        if (Array.isArray(data)) {
+            const box = boxPart(data);
+            if (!box) return data.forEach((d) => drop(d, body));
+            // As for a whole union: a box that others still hold is only released.
+            const inner: Statement[] = [];
+            data.slice(0, -1).forEach((d) => drop(d, inner));
+            if (inner.length)
+                body.push({
+                    head: cc`if (${use('unique_context')}(${box.expression}))`,
+                    body: inner,
+                });
+            body.push(cc`${use('release_context')}(${box.expression});`);
+            return;
+        }
         const l = layout(data.layout);
         if (l.kind === 'union') {
             const id = data.layout;

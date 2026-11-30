@@ -133,7 +133,7 @@ total([Num(1), Zero, Num(2)])`,
     },
     {
         name: 'a declared union instantiated at a structural one',
-        source: 'type box(a) {\n    Box(a)\n}\nfn open(b) {\n    match b {\n        Box(v) -> match v {\n            L(n) -> n\n            R(n) -> n + 1\n        }\n    }\n}\n(open(Box(L(1))), open(Box(R(1))), Box(L(2)))',
+        source: 'type Wrapped(a) := [Box(a)]\nfn open(b) {\n    match b {\n        Box(v) -> match v {\n            L(n) -> n\n            R(n) -> n + 1\n        }\n    }\n}\n(open(Box(L(1))), open(Box(R(1))), Box(L(2)))',
         expected: [1, 2, variant('Box', variant('L', 2))],
     },
     {
@@ -171,21 +171,19 @@ fn both(x) {
     {
         // Recursion has to pass through a declared union.
         name: 'a declared union recursing through a structural one',
-        source: `type Tree {
-    Tree([Leaf(Int), Node(Tree, Tree)])
-}
+        source: `type Tree := [Tree([Leaf(Int), Node(Tree, Tree)])]
 fn sum(t) {
     match t {
-        Tree(v) -> match v {
+        Tree.Tree(v) -> match v {
             Leaf(n) -> n
             Node(l, r) -> sum(l) + sum(r)
         }
     }
 }
 fn leaf(n) {
-    Tree(Leaf(n))
+    Tree.Tree(Leaf(n))
 }
-(sum(Tree(Node(leaf(1), Tree(Node(leaf(2), leaf(3)))))), leaf(4))`,
+(sum(Tree.Tree(Node(leaf(1), Tree(Node(leaf(2), leaf(3)))))), leaf(4))`,
         expected: [6, variant('Tree', variant('Leaf', 4))],
     },
     {
@@ -370,9 +368,7 @@ f(A)`,
     },
     {
         name: 'a rest of one case from a recursive payload',
-        source: `type Box(a) {
-    Box(a)
-}
+        source: `type Box(a) := [Box(a)]
 fn amount(x) {
     match x {
         Items(l) -> match l {

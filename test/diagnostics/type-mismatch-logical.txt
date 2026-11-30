@@ -1,0 +1,5 @@
+type error [type-mismatch]: the right side of `&&` must be `Bool`, but it is `Int`
+  --> type-mismatch-logical.lm:2:15
+    |
+  2 |     a == 1 && 2
+    |               ^ `Int`

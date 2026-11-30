@@ -91,7 +91,7 @@ export function unwind<S extends Storage>(
     handler: Handler<S>,
     shape: {
         at: (type: Ty, path: Step[]) => Ty;
-        replace: (type: Ty, path: Step[], value: Ty) => Ty;
+        replace: (type: Ty, path: Step[], value: Ty, empty: Step[][]) => Ty;
         /** A type with its emptied parts erased. */
         erase: (type: Ty, empty: Step[][]) => Ty;
     },
@@ -121,7 +121,7 @@ export function unwind<S extends Storage>(
             const state = states.get(restored.root);
             if (!state || !state.empty.some((p) => startsWith(p, restored.path))) continue;
             state.empty = state.empty.filter((p) => !startsWith(p, restored.path));
-            state.type = shape.replace(state.type, restored.path, restored.type);
+            state.type = shape.replace(state.type, restored.path, restored.type, state.empty);
         }
     }
     for (const place of point.places) {

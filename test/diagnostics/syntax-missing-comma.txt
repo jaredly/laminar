@@ -1,0 +1,5 @@
+parse error [syntax]: expected `,` or an operator before this
+  --> syntax-missing-comma.lm:1:8
+    |
+  1 | fn f(a b) { a }
+    |        ^ nothing joins this to what is before it

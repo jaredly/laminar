@@ -12,12 +12,8 @@ import { detectTarget } from '../src/backend/host.ts';
 import { executeTypedProgram } from '../src/eval-typed.ts';
 
 const prelude = `// laminar: dual
-type Box(a) {
-    Box(a)
-}
-type Job {
-    Job(() => Vector(Int))
-}
+type Box(a) := [Box(a)]
+type Job := () => Vector(Int)
 `;
 const code = (source: string) => {
     try {
@@ -91,7 +87,7 @@ describe('stateful closures cannot be shared', () => {
         expect(code(go(body, top))).toBe('shared-closure');
     });
     it('does not fit a written function type, which means a reusable one', () => {
-        expect(code(go(`${counter}let mut j = Job(m)\n 0`))).toBe('stateful-closure-mismatch');
+        expect(code(go(`${counter}let mut j = Job.(m)\n 0`))).toBe('stateful-closure-mismatch');
     });
     it('stays one-use through a channel', () => {
         const body = `${counter}let ch = chanNew()\n chanSend(ch, m)\n let p = chanRecv(ch)\n 0`;
@@ -109,15 +105,9 @@ describe('stateful closures cannot be shared', () => {
     });
 });
 
-const pureTop = `type Box(a) {
-    Box(a)
-}
-type Job {
-    Job((Int) => Int)
-}
-type Wrap {
-    Wrap(Job)
-}
+const pureTop = `type Box(a) := [Box(a)]
+type Job := (Int) => Int
+type Wrap := Job
 fn mk() {
  let v = [:0:]
  fn () { v }
@@ -135,8 +125,8 @@ describe('pure mode: a function value is used once', () => {
         ['a record field', '{\n let t = {f: inc}\n let g = dup(~t.f)\n 0\n}'],
         ['a vector element', '{\n let t = [:inc:]\n let g = dup(~t[0])\n 0\n}'],
         ['a generic union holding one', '{\n let t = Box(inc)\n let g = dup(~t)\n 0\n}'],
-        ['a union with a function field', '{\n let t = Job(inc)\n let g = dup(~t)\n 0\n}'],
-        ['a union around that union', '{\n let t = Wrap(Job(inc))\n let g = dup(~t)\n 0\n}'],
+        ['a union with a function field', '{\n let t = Job.(inc)\n let g = dup(~t)\n 0\n}'],
+        ['a union around that union', '{\n let t = Wrap.(Job.(inc))\n let g = dup(~t)\n 0\n}'],
         [
             'a value copied by a generic function',
             'fn two(x) { (dup(~x), x) }\nfn outer(y) { two(y) }\n{\n outer(mk())\n 0\n}',
@@ -189,7 +179,7 @@ describe('pure mode: the only functions a dependency holds are top-level ones', 
             'inject r = {f: inc, n: 4}\n let f = #r.f\n (f(1), #r.n)',
             [2, 4],
         ],
-        ['a union holding a definition', 'inject j = Job(inc)\n match #j { Job(f) -> f(1) }', 2],
+        ['a union holding a definition', 'inject j = Job.(inc)\n match #j { Job.(f) -> f(1) }', 2],
         ['data from a call', 'inject n = inc(1)\n (#n, #n)', [2, 2]],
     ])('accepts %s', (_, statements, result) => {
         const checked = checkSource(body(statements));
@@ -200,7 +190,7 @@ describe('pure mode: the only functions a dependency holds are top-level ones', 
 describe('`array` copies its value', () => {
     it('so a linear one is refused', () => {
         const source =
-            '// laminar: dual\ntype linear H {\n    H(Int)\n}\nfn go() {\n let mut a = array(2, H(7))\n a\n}\ngo()';
+            '// laminar: dual\ntype linear H := Int\nfn go() {\n let mut a = array(2, H.(7))\n a\n}\ngo()';
         expect(code(source)).toBe('dup-linear');
     });
 });

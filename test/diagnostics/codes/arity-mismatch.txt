@@ -1,0 +1,5 @@
+type error [arity-mismatch]: `round` takes 1 argument, but this call gives it 2
+  --> codes/arity-mismatch.lm:1:1
+    |
+  1 | round(1, 2)
+    | ^^^^^^^^^^^

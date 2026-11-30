@@ -1,0 +1,4 @@
+fn held(n) ~{
+    lens x <- n
+    throw A
+}

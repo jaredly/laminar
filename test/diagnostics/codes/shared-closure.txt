@@ -1,0 +1,5 @@
+type error [shared-closure]: A closure that captured a `mut` value may change it, so it is called once and cannot be shared or copied. Keep it `mut`, and pass it to a `mut` parameter that calls it exactly once on every path
+  --> codes/shared-closure.lm:4:6
+    |
+  4 |  let g = fn () {
+    |      ^

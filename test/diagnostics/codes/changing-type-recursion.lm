@@ -1,0 +1,1 @@
+type Pair(a, b) := [Leaf, Node(Pair(b, a))]

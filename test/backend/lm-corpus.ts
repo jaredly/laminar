@@ -1,3 +1,4 @@
+import { isTypeDecl } from '../../src/frontend/ast.ts';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import * as g from '../../parser-generator/grammar-lexer.ts';
@@ -104,7 +105,7 @@ export function corpusCases(file: string): {
             declaration = text;
             continue;
         }
-        if (item.type === 'fn' || item.type === 'type-alias' || item.type === 'union') {
+        if (item.type === 'fn' || isTypeDecl(item)) {
             const definition = declaration ? `${declaration}\n${text}` : text;
             declaration = undefined;
             const code = rejection([...prelude, definition].join('\n'));

@@ -1,0 +1,7 @@
+type error [use-after-move]: Value has already been consumed
+  --> codes/use-after-move.lm:1:10
+    |
+  1 | fn (x) x(x)
+    |          ^
+    |        - it is moved here
+  = help: a value is used once: where it is first used, pass a copy with `dup(~name)` to keep it

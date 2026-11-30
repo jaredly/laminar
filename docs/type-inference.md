@@ -26,7 +26,7 @@ const compiled = checkFile(file);
 ## Implemented
 
 - First-order unification with occurs checks, rank-1 top-level schemes, fresh instantiation, and stable type printing.
-- Literals, tuples, homogeneous lists, registered constructors, pattern destructuring, functions, higher-order calls, monomorphic recursion, ordinary cases, and branch state joins.
+- Literals, tuples, homogeneous lists, nominal types and their constructors, pattern destructuring, functions, higher-order calls, monomorphic recursion, ordinary cases, and branch state joins.
 - Declared signatures checked with rigid variables. A narrower declaration controls the exported scheme. Argument/return annotation syntax is supported, and `~A` means `A/A`.
 - Distinct value/lens modes and n-ary arity checks. Functions and calls take any number of lens arguments, in any position. Two arguments of one call may not borrow overlapping storage; elements of one vector count as overlapping.
 - Type-changing swaps, variable aliases, tuple aliases, tuple lenses, lens-returning functions, and computed lens assignments. Swaps return the previous value's type. Inference follows decomposition's lens setup order.
@@ -105,7 +105,7 @@ fields.
   splice a parameter: `type Named(r) = {name: String, ...r}`. Labels a row must lack are not
   written. Those the types do not show print as `where a lacks tmp`, and a declared signature
   keeps whatever the body needs.
-- Union constructors cannot hold open records yet.
+- The type a `:=` type wraps cannot hold an open record yet.
 
 Backends never see rows. Specialization substitutes them, then stores each record as the tuple of
 its fields in name order, so one definition can get a different layout at each use. Natively an
@@ -114,10 +114,10 @@ complete patterns. See [the plan](done/row-polymorphic-records-plan.md).
 
 ## Structural unions
 
-A capitalized constructor that no `type` declares needs no declaration. It is a case of a
+There is one kind of union. A capitalized tag needs no declaration: it is a case of a
 structural union, written `[Circle(Int), Empty, ...r]`: the cases it lists, and those of the
-row `r`. Without `...r` it lists them all. Declared unions are unchanged and stay nominal, and
-their constructors cannot appear in a structural one.
+row `r`. Without `...r` it lists them all. A [nominal type](#nominal-types) may wrap such a
+union, and shares its rules.
 
 - `Circle(1)` has type `[Circle(Int), ...a]`. Branches that build different constructors join.
 - A name has no global arity or type. Within one union it has one of each.
@@ -154,9 +154,8 @@ fn areaOr(shape, other) {
 
 - Only top-level definitions are polymorphic, and there is no subtyping: two unions match once
   their rows are solved, or not at all.
-- A structural union cannot be recursive. Recurse through a declared type, whose constructors may
-  hold a closed structural union. They cannot hold an open one; a type parameter can stand for a
-  whole union.
+- A structural union cannot be recursive, and neither can an alias. Recurse through a
+  [nominal type](#nominal-types).
 - `type Shape(r) = [Circle(Int), ...r]` splices the union `r`. Labels a row must lack are not
   written; those the type does not show print as `where a lacks Circle`.
 - A union is linear, droppable, copyable or comparable according to every case. In dual mode,
@@ -170,6 +169,122 @@ After specialization each set of labels and arities becomes an ordinary tagged u
 label order, so one definition can get a different layout at each use. A `...rest` arm rebuilds
 its value in the smaller union, since the tags differ. See
 [the plan](done/polymorphic-unions-plan.md).
+
+## Nominal types
+
+`type Name(params) := Type` declares a type of its own that wraps a backing type. `type Name =
+Type` is an alias, and means the type it names.
+
+```
+type Color := [Red, Green]                     // wraps a union
+type Tree := [Leaf, Node(Tree, Int, Tree)]     // recursive, through its own name
+type Point := {x: Float, y: Float}             // wraps a record
+type UserId := Int                             // wraps a scalar
+type linear Conn := Int                        // linear
+```
+
+- The backing type is resolved at the declaration and must be closed. A bare `=>` in it needs
+  nothing. A function in it may throw a listed row or a type parameter, not both
+  (`open-throws-in-union`).
+- A type may mention itself, with its own parameters unchanged and in order. Types cannot yet
+  recurse through each other.
+- A name starts with a capital letter.
+- A type that holds a linear value must be declared `type linear`, whatever it wraps. An alias
+  cannot be linear.
+- It is comparable, copyable and droppable as what it wraps is. It cannot be thrown.
+
+| Wraps | Build | Match |
+| --- | --- | --- |
+| a union | `Color.Red` | `Color.Red` |
+| a record | `Point.{x: 1.0, y: 2.0}` | `Point.{x, y}` |
+| anything else | `UserId.(7)` | `UserId.(n)` |
+
+Tags belong to their type, so two types may share one, with each other and with a structural
+union.
+
+### Bare tags and records
+
+A tag or record literal written without its type's name belongs to a nominal type where that
+type is **already known** there: from a signature, from what another type wraps, from a
+parameter of a checked function, or, in a pattern, from the value being matched. It also does
+where another arm of the same `match` names the type, at the same position:
+
+```
+fn total(t) {                      // (Tree) => Int, with no signature
+    match t {
+        Tree.Leaf -> 0
+        Node(l, n, r) -> total(l) + n + total(r)
+    }
+}
+```
+
+"Already known" follows the order the checker walks the program: `[Color.Red, Blue]` is a list
+of `Color`, and `[Blue, Color.Red]` is a type error. Only what is written at that place is
+converted: a variable that already holds a structural value does not become nominal, and the
+error says which name to write. A bare scalar never converts. An update such as `{...r, x = 1}`
+gives a structural record.
+
+Otherwise a bare tag is structural, except for `Some` and `None`. With nothing else to say what
+they are, they are an `Option`'s, so a function that builds or matches them needs no signature.
+A match whose only hint is a `None` arm is a match on an `Option`. An expected type, or an arm
+that names another type, comes first, and what `throw` throws stays structural.
+
+`List(a)` and `Option(a)` are built in, as `type List(a) := [nil, cons(a, List(a))]` and
+`type Option(a) := [Some(a), None]` would declare them. `[]`, `[x, y]` and `[x, ...rest]`
+always mean `List`.
+
+### Matching and lenses
+
+Matching unwraps the type, so the structural rules apply, using every case of the declaration:
+
+- A match, a `let` or a lens pattern must cover every case. As with structural unions this is
+  about tags: `[a, b]` leaves out the lists of other lengths, which a catch-all has to take.
+- A `...rest` arm binds a structural union of the cases left. A plain catch-all keeps the type.
+- A lens through a constructor can replace the whole value where there is one case, which
+  includes every type that wraps something other than a union.
+- A borrowed match may change what a case holds where that changes the type's arguments.
+- A function stored in a case is converted to the kind the declaration states.
+
+Every arm of a lens-returning match must give a lens, and a call to `panic` is not one. Where a
+case has nothing to focus, return an `Option` that holds the lens, which the caller matches:
+
+```
+fn first(~xs) ~{
+    match ~xs {
+        [h, ...rest] -> Some(h)     // writing to it changes the list
+        [] -> None
+    }
+}
+```
+
+### Fields
+
+On a type **known** to be a nominal record, `p.x` reads, assigns (`p.x := 2.0`) and lenses
+(`~p.x`) a field, as on a structural one. Paths go through nested records, nominal or not:
+`l.from.x`. "Known" follows the checker's order, as above. On a value of unknown type, `p.x`
+means a structural record, so `fn get(p) { p.x }` takes no `Point` without a signature.
+
+A field's type is what the declaration says, with the type's arguments filled in. It can be
+moved out and refilled, but not change type. Assigning the whole value can change the type's
+arguments, as for any value.
+
+While a field is moved out the value cannot be used whole, as with a structural record: a
+borrowed one must be refilled before its lens ends, and before anything throws that would
+leave it empty. Assigning over the whole value drops what is left of it first. That is
+allowed only where the target is a variable or a field path, not part of a tuple of places
+(`partial-assign`).
+
+Spreading or updating one takes the record out of it and gives a **structural** record:
+`{...p, x = 2.0}` is not a `Point`, and `Point.{...p, x = 2.0}` wraps it again.
+
+A linear field can only be in a type declared `type linear`. Moving it out does not consume the
+value, which must still be refilled and then matched or spread.
+
+In the typed IR a path says where it passes through a wrapper, with a step of its own before
+the field's name. Record erasure makes that step the position 0. While something under a
+wrapper is empty, the IR and the checker give the place a type that says what the record holds
+now. Nothing of that type is ever stored. C and Go split the one-case union into what it
+holds, keeping its box where it has one, and write the whole value back into the same box.
 
 ## Ownership in function types
 
@@ -254,8 +369,8 @@ fn main() {
 - Signatures: `=>` is inferred, `={}>` needs nothing, `={Http, Clock}>` merges record aliases,
   `={log: (String) => (), ...e}>` lists fields and a row, and `={e}>` is exactly a row. On a
   definition, a closed list limits the body, and callers may hold more. Calling a value with a
-  closed list passes just those entries. In a union declaration `=>` means no needs, and a union
-  parameter can stand for a row: `type Job(e) { Job(() ={e}> ()) }`.
+  closed list passes just those entries. In a `:=` declaration `=>` means no needs, and a
+  parameter of the type can stand for a row: `type Job(e) := () ={e}> ()`.
 - Recursion is not polymorphic, so a function that recurses under an `inject` needs a declared
   closed list.
 - Compiled code passes what a function needs as a hidden first parameter, a record. Functions that
@@ -304,9 +419,9 @@ try {
   `={}>` and `={[]}>` throw nothing, and `={HttpError}>` throws at most those. If the braces hold
   any union, that is all the arrow throws, and a variable there covers only needs, as in
   `={e, []}>`. With no union, a lone `={e}>` stands for both what is needed and what is thrown. On
-  a definition, a listed row is a limit on the body. In a union declaration and in a dependency's
+  a definition, a listed row is a limit on the body. In a `:=` declaration and in a dependency's
   type, `=>` throws nothing.
-- In a union declaration, a function may throw a listed row (`={[A]}>`) or a parameter of the union
+- In a `:=` declaration, a function may throw a listed row (`={[A]}>`) or a parameter of the type
   (`={[...x]}>`), but not both (`open-throws-in-union`).
 - A call of a definition from inside itself has the one type the definition does. So a `catch`
   around it can leave a case it names among the definition's errors although nothing throws it, or

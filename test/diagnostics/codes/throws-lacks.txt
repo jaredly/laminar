@@ -1,0 +1,5 @@
+type error [throws-lacks]: B cannot be thrown here: these errors include whatever else another function throws, which then may not include B. `f` calls itself inside a `try`, which can mix what it catches into what it throws; a signature that lists what `f` throws fixes that (`={[]}>` for nothing)
+  --> codes/throws-lacks.lm:3:5
+    |
+  3 |     try {
+    |     ^^^^^

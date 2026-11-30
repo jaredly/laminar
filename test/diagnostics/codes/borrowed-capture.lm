@@ -1,0 +1,4 @@
+{let x = 1
+ let f = fn () ~{lens v <- 2
+ x := v}
+ ()}

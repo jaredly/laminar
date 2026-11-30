@@ -1,4 +1,4 @@
-// Unions that need no declaration (docs/type-inference.md).
+// Unions that need no declaration (docs/type-inference.md), and one that is declared.
 
 // A match with no catch-all must handle every case its argument may be.
 fn area(shape) {
@@ -35,22 +35,19 @@ fn double(~shape) {
     }
 }
 
-// Recursive data goes through a declared type, which may hold a union written out.
-type Tree {
-    Tree([Leaf(Int), Node(Tree, Tree)])
-}
+// Recursive data goes through a type of its own, declared with `:=`, whose cases are built
+// and matched with its name wherever nothing else says what they are.
+type Tree := [Leaf(Int), Node(Tree, Tree)]
 
 fn total(tree) {
     match tree {
-        Tree(t) -> match t {
-            Leaf(n) -> n
-            Node(l, r) -> total(l) + total(r)
-        }
+        Tree.Leaf(n) -> n
+        Node(l, r) -> total(l) + total(r)
     }
 }
 
 fn leaf(n) {
-    Tree(Leaf(n))
+    Tree.Leaf(n)
 }
 
 {
@@ -58,6 +55,6 @@ fn leaf(n) {
     let circle = rectOr(grow(Circle(1)), area)
     let side = Square(3)
     double(~side)
-    let tree = Tree(Node(leaf(1), Tree(Node(leaf(2), leaf(3)))))
+    let tree = Tree.Node(leaf(1), Node(leaf(2), leaf(3)))
     (rect, circle, side, total(tree))
 }

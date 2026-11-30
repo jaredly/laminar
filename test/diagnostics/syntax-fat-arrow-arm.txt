@@ -1,0 +1,5 @@
+parse error [syntax]: a `match` arm uses `->`
+  --> syntax-fat-arrow-arm.lm:3:11
+    |
+  3 |         A => 1
+    |           ^^ write `->`

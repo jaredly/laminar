@@ -3,12 +3,15 @@
 exports[`negative checker results classifies the snapshot corpus 1`] = `
 [
   {
-    "accepted": 39,
+    "accepted": 36,
     "file": "src/systematic.test.lm",
     "rejectedCases": [
       "src/systematic.test.lm:375 unbound-name",
       "src/systematic.test.lm:401 unbound-name",
+      "src/systematic.test.lm:529 non-exhaustive-match",
       "src/systematic.test.lm:572 use-while-borrowed",
+      "src/systematic.test.lm:629 non-exhaustive-match",
+      "src/systematic.test.lm:660 non-exhaustive-match",
       "src/systematic.test.lm:672 unbound-name",
       "src/systematic.test.lm:687 unbound-name",
       "src/systematic.test.lm:756 unbound-name",
@@ -19,10 +22,11 @@ exports[`negative checker results classifies the snapshot corpus 1`] = `
     ],
   },
   {
-    "accepted": 28,
+    "accepted": 27,
     "file": "test/flow.test.lm",
     "rejectedCases": [
       "test/flow.test.lm:157 unbound-name",
+      "test/flow.test.lm:518 unbound-name",
       "test/flow.test.lm:644 unbound-name",
       "test/flow.test.lm:654 unbound-name",
       "test/flow.test.lm:710 unbound-name",
@@ -35,6 +39,7 @@ exports[`negative checker results classifies the snapshot corpus 1`] = `
     "rejectedDefinitions": [
       "test/flow.test.lm:26 duplicate-definition",
       "test/flow.test.lm:137 unbound-name",
+      "test/flow.test.lm:497 non-exhaustive-match",
       "test/flow.test.lm:565 unbound-name",
       "test/flow.test.lm:629 unbound-name",
       "test/flow.test.lm:691 unbound-name",

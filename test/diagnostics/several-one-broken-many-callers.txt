@@ -1,0 +1,5 @@
+type error [unbound-name]: Unbound name missing
+  --> several-one-broken-many-callers.lm:2:9
+    |
+  2 |     x + missing
+    |         ^^^^^^^

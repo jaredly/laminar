@@ -1,0 +1,6 @@
+fn f(count) {
+    let a = 1
+    cout + a
+}
+
+f(1)

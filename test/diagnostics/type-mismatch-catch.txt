@@ -1,0 +1,7 @@
+type error [type-mismatch]: this arm of the `catch` must be `Int`, but it is `String`
+  --> type-mismatch-catch.lm:5:17
+    |
+  4 |     try risky(0) catch {
+    |         -------- the `try` gives `Int`
+  5 |         Zero -> "zero"
+    |                 ^ `String`

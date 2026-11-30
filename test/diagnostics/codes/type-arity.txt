@@ -1,0 +1,5 @@
+type error [type-arity]: Type pair expects 2 arguments, found 1
+  --> codes/type-arity.lm:2:7
+    |
+  2 | f :: (pair(Float)) => Float
+    |       ^^^^^^^^^^^

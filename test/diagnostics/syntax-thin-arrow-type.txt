@@ -1,0 +1,5 @@
+parse error [syntax]: function types use `=>`
+  --> syntax-thin-arrow-type.lm:1:12
+    |
+  1 | f :: (Int) -> String
+    |            ^^ write `=>`

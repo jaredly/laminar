@@ -1,0 +1,6 @@
+parse error [syntax]: Laminar has no `const`
+  --> syntax-const.lm:1:1
+    |
+  1 | const x = 1;
+    | ^^^^^
+  = help: write `let name = value`

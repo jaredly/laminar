@@ -1,0 +1,6 @@
+fn main() {
+    let p = {name: "a", age: 1}
+    p.nmae
+}
+
+main()

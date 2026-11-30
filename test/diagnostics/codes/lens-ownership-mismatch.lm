@@ -1,0 +1,4 @@
+through :: (~Int) => mut ~Int
+fn through(~x) ~{lens v <- dup(~x)
+ x := v}
+0

@@ -1,0 +1,7 @@
+type error [type-mismatch]: this arm of the `match` must be `Int`, but it is `String`
+  --> type-mismatch-match-arms.lm:4:14
+    |
+  3 |         A -> 1
+    |              - the first arm is `Int`
+  4 |         B -> "two"
+    |              ^ `String`

@@ -1,0 +1,5 @@
+type error [type-mismatch]: argument 1 of `f` must be `{person: {age: Int, ...a}, ...b}`, but it is `{person: {age: String, name: String}}`. They differ in field `person.age`, where `Int` is expected and `String` is found
+  --> type-mismatch-deep.lm:3:3
+    |
+  3 | f({person: {name: "a", age: "old"}})
+    |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

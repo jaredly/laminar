@@ -1,6 +1,10 @@
 # Plan: one kind of union
 
-Status: proposed, revised 2026-11-28. Nothing here is built. It follows
+Status: built on 2026-11-29, in one commit for each phase, with
+[field access on nominal records](#wrappers-over-other-types) added afterwards. The current
+behavior is described
+in [type inference](../type-inference.md#nominal-types); the text below is the plan as it was,
+with what was found while building it. It follows
 [structural unions](../done/polymorphic-unions-plan.md) and
 [checked exceptions](../done/exceptions-plan.md). It implements the nominal types of the
 [nominal types design](../nominal-types-and-type-modules.md). The [decisions](#decisions) are all made.
@@ -231,7 +235,23 @@ what they hold. `A(1)` alone still traps on `A(2)`.
 - An update such as `{...p, x = 2.0}` gives a structural record. Wrap it again to get a `Point`.
 
 The last two points are about records and are not needed to replace declared unions. They can land
-with phase 4 or after.
+with phase 4 or after. **Built after phase 7.** Field paths gained one new step, from a wrapper
+to what it holds ([fields](../type-inference.md#fields)). What that needed, beyond the step:
+
+- While something under a wrapper is empty, the place needs a type with a hole in it, which its
+  nominal type cannot say. The checker and the typed IR verifier give it a type of its own until
+  every part is refilled.
+- That type has no layout. So an assignment over a value partly moved out drops what is left
+  where it is, before the new value goes in.
+- A boxed payload keeps its box while it is apart, and the whole value is written back into it,
+  so that an address into the box, such as a returned lens, stays good.
+- A spread of a nominal value that is in no place yet takes it apart with a constructor pattern,
+  which already knows that the value may be shared.
+
+Two other representations were considered. Rewriting each access as a borrowed match cannot hold
+a field moved out from one statement to the next. Storing a record wrapper as its record, with no
+tag, cannot work for a recursive type: the box around the payload is what keeps its layout
+finite, since a structural union inside it is stored by value.
 
 ### Structural unions
 
@@ -342,7 +362,7 @@ they keep today's rules, and the new rules apply only to `:=` types.
    `Option` starts to use when it migrates in phase 6.
    **Gate:** rewrite the examples on a branch. Count the qualified names needed and read the new
    error messages. If the result is not acceptable, revisit the bare rule before migrating
-   everything.
+   everything. [Passed](#gate-after-phase-3).
 4. **Wrappers over other types:** `.(x)` and `.{...}`, replaceable lenses, borrowed retyping,
    channels of jobs, owned lenses on a linear wrapper, and nominal record fields.
 5. **`...rest` on union-backed types,** with its layout conversion.
@@ -351,6 +371,42 @@ they keep today's rules, and the new rules apply only to `:=` types.
 7. **Remove declared unions:** the `type Name { A B }` grammar, `constructorTypes`, the global
    constructor table, `duplicate-constructor` and `constructor-declared-after-use`, and any IR
    paths left unused. Update the docs.
+
+### Gate after phase 3
+
+Run on copies of the examples with every declared union rewritten with `:=`.
+
+- Of the examples that declare types, only `unions.lm` needed qualified names: **3**, one pattern
+  and two constructions. Its signature-free functions over a tree are what needs them.
+- The other six (`snake`, `tic-tac-toe`, `guess-my-number` and the servers) needed **none**,
+  because their signatures already say what is expected.
+- The three likely mistakes (a function with no signature that matches only bare tags, a bare arm
+  ahead of a qualified one, and a structural variable passed where a nominal type is expected) each
+  give an error that names the qualified form.
+- Type names written in lowercase had to be capitalized: `direction.Up` would read as a field.
+
+### Migration record
+
+- **Examples:** no match needed a new arm and no definition needed a signature. Eight files
+  changed: their declarations, the servers' `Conn.(...)`, and three qualified names in
+  `unions.lm`. All ten that can run print what they printed before, and the checked-in C and Go
+  still compile.
+- **Tests:** no signature was added; where context was missing, a name was qualified. Most
+  declared unions needed no other change. The matches that needed new arms or a new type:
+  - every `let [h, ...rest] = ~xs` and `lens [h, ...t] <- x` in the borrowed and temporary-lens
+    samples, which now use a one-case type;
+  - the tests of a runtime trap on a missing constructor, which now miss by a literal;
+  - four definitions in the two older `.lm` corpora, which are recorded as rejected.
+- **What can no longer be written:** a `let`, a lens pattern or a lens-returning `match` that
+  takes only some cases of a `List`. The first two can be a `match` with a `panic` arm. A
+  lens-returning match cannot, since a `panic` arm is not a lens: it can return an `Option`
+  that holds the lens instead, which the caller matches.
+- **A bare constructor with no context is now a structural tag,** so a linear value built that
+  way is not linear. Several linear tests silently checked until their constructors were
+  qualified.
+- **Found on the way:** the Go backend loses a write through a lens returned from a one-case
+  union stored by value. It did so with `type Row(a, b) { Row(a, b) }` before this work too.
+- Constructor patterns in lens parameters, `fn f(~Row.Row(h, t))`, did not parse; they do now.
 
 ## Acceptance tests
 

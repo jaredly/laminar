@@ -68,7 +68,7 @@ export const stringSamples = [
     { name: 'option of string', source: 'Some("x")', expected: { kind: 'variant', name: 'Some', items: ['x'] } },
     {
         name: 'user union payload',
-        source: 'type named {\n    Name(String)\n}\nmatch Name("al") {Name(n) -> "${n}?"}',
+        source: 'type Named := [Name(String)]\nmatch Name("al") {Name(n) -> "${n}?"}',
         expected: 'al?',
     },
     {

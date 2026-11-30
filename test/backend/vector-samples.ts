@@ -61,7 +61,7 @@ export const vectorSamples = [
     },
     {
         name: 'dup copies buffers inside variants',
-        source: '{let o = Some([:1:])\n let p = dup(~o)\n let q = match ~p { Some(v) -> v[0] := 2 }\n (o, p)}',
+        source: '{let o = Some([:1:])\n let p = dup(~o)\n let q = match ~p { Some(v) -> v[0] := 2\n None -> 0 }\n (o, p)}',
         expected: [
             { kind: 'variant', name: 'Some', items: [[1]] },
             { kind: 'variant', name: 'Some', items: [[2]] },
@@ -87,7 +87,7 @@ export const vectorSamples = [
     },
     {
         name: 'dup copies tree nodes',
-        source: 'type Tree { Leaf(Float)\n Node(Tree, Tree) }\nfn inc(~t) {\n match ~t {\n Leaf(n) -> { n := n + 1 }\n Node(l, r) -> {\n inc(~l)\n }\n }\n}\n{let a = Node(Node(Leaf(1), Leaf(2)), Leaf(3))\n let b = dup(~a)\n inc(~b)\n (a, b)}',
+        source: 'type Tree := [Leaf(Float), Node(Tree, Tree)]\nfn inc(~t) {\n match ~t {\n Tree.Leaf(n) -> { n := n + 1 }\n Node(l, r) -> {\n inc(~l)\n }\n }\n}\n{let a = Tree.Node(Node(Leaf(1), Leaf(2)), Leaf(3))\n let b = dup(~a)\n inc(~b)\n (a, b)}',
         expected: [
             {
                 kind: 'variant',

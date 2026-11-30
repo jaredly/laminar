@@ -1,0 +1,5 @@
+parse error [syntax]: `...` must be the last part of a union type
+  --> syntax-union-rest-not-last.lm:1:10
+    |
+  1 | type S = [...r, A]
+    |          ^^^^^^^^^

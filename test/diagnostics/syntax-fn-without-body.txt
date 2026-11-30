@@ -1,0 +1,6 @@
+parse error [syntax]: this `fn` is incomplete: it needs parameters and a body
+  --> syntax-fn-without-body.lm:1:1
+    |
+  1 | fn f(x)
+    | ^^^^^^^
+  = help: write `fn name(a, b) { ... }`

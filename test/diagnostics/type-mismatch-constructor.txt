@@ -1,0 +1,5 @@
+type error [type-mismatch]: argument 1 of `Square` must be `Int`, but it is `String`
+  --> type-mismatch-constructor.lm:3:14
+    |
+  3 | Shape.Square("big")
+    |              ^^^^^ `String`

@@ -14,7 +14,12 @@ export type Pat = (
     | { type: 'number'; value: number; int?: string; loc: Loc }
     | { type: 'drop'; loc: Loc }
     | { type: 'tuple'; items: Pat[]; loc: Loc }
-    | { type: 'constructor'; name: string; args: Pat[]; loc: Loc }
+    /**
+     * `of` names the type of a qualified constructor, as in `Color.Red`. `wrapper` marks
+     * `UserId.(x)` and `Point.{...}`, which build or take apart a type that wraps something
+     * other than a union; `name` is then the type's, and `args` is what it wraps.
+     */
+    | { type: 'constructor'; name: string; of?: Id; wrapper?: true; args: Pat[]; loc: Loc }
     /**
      * A record with at least these fields; field order is never significant. `rest` binds the
      * others; without it an owned pattern drops them. `exact` is set by `normalizeBorrowed`,
@@ -47,11 +52,18 @@ export type Type =
      * `~A` is `A/A`; `=A` is `A/=A`. `replaceable: false` marks a lens whose whole value
      * cannot be replaced (a constructor of borrowed fields); absent means replaceable.
      */
-    | { type: 'lens'; left: Type; right?: Type; replaceable?: boolean; owned?: boolean }
+    | {
+          type: 'lens';
+          left: Type;
+          right?: Type;
+          replaceable?: boolean;
+          owned?: boolean;
+          loc?: Loc;
+      }
     | { type: 'constr'; name: Id; args?: Type[]; loc: Loc }
     /** `mut T`, a parameter of a function type that its callee takes ownership of. */
     | { type: 'mut'; value: Type; loc: Loc }
-    | { type: 'tuple'; items: Type[] }
+    | { type: 'tuple'; items: Type[]; loc?: Loc }
     /** `rest` names the row of other fields; `_` is an anonymous one. */
     | { type: 'record'; fields: { name: string; type: Type; loc: Loc }[]; rest?: Id; loc: Loc }
     /** `[A(T), B, ...rest]`: a structural union, closed without a `rest`. */
@@ -60,7 +72,14 @@ export type Type =
      * `needs` absent means inferred; empty means the function needs nothing. `kind` absent
      * means reusable; `once` is a closure with state, and `linear` one that must be called.
      */
-    | { type: 'fn'; args: Type[]; needs?: NeedsItem[]; body: Type; kind?: FunctionKind };
+    | {
+          type: 'fn';
+          args: Type[];
+          needs?: NeedsItem[];
+          body: Type;
+          kind?: FunctionKind;
+          loc?: Loc;
+      };
 export type FunctionKind = 'once' | 'linear';
 /** One part of `={...}>`: a field, `...row`, or a record alias or row variable by name. */
 export type NeedsItem = TypeField | { include: Type; loc: Loc };
@@ -68,8 +87,10 @@ export type Needs = NeedsItem[];
 
 export type TypeDecl =
     | { type: 'type-alias'; name: Id; alias: Type; loc: Loc; args?: Id[]; linear?: boolean }
-    | { type: 'union'; name: Id; args?: Id[]; items: TypeConstr[]; loc: Loc; linear?: boolean };
-export type TypeConstr = { name: Id; loc: Loc; args?: Type[] };
+    /** `type Name := Backing`: a new type that wraps its backing type. */
+    | { type: 'nominal'; name: Id; backing: Type; loc: Loc; args?: Id[]; linear?: boolean };
+export const isTypeDecl = <T extends { type: string }>(item: T): item is T & TypeDecl =>
+    item.type === 'type-alias' || item.type === 'nominal';
 
 export type File = TopItem[];
 /** An item of a program. */
@@ -121,7 +142,7 @@ export type Lens =
      * A constructor of lenses. Not a lens to a stored value: over a multi-constructor
      * type it is not replaceable as a whole (see docs/done/scattered-constructor-lenses.md).
      */
-    | { type: 'constructor'; name: string; args: Lens[]; loc: Loc }
+    | { type: 'constructor'; name: string; of?: Id; wrapper?: true; args: Lens[]; loc: Loc }
     | { type: 'case'; value: Term; cases: { pat: Pat; body: Lens; mut?: boolean }[]; loc: Loc };
 
 export type Term = Linear | { type: 'lens'; lens: Lens };
@@ -131,17 +152,21 @@ export type LinearCase = { pat: Pat; body: Linear; mut?: boolean };
 export type CatchArms = LinearCase[];
 export type LensCase = { pat: Pat; body: Lens; mut?: boolean };
 
-export type LinearOps =
+export type LinearOps = { loc: Loc; end?: Loc } & (
     | { type: 'index'; index: Term }
     | { type: 'apply'; args: Term[] }
+    // `Name.{...}`
+    | { type: 'braced'; value: Linear }
     // `r.x` lexes as `r`, `.`, `x`; handleSuffixes pairs a dot with the name after it.
     | { type: 'dot' }
-    | { type: 'name'; text: string };
+    | { type: 'name'; text: string }
+);
 
-export type LensOp =
+export type LensOp = { loc: Loc; end?: Loc } & (
     | { type: 'index'; index: Term }
     | { type: 'dot' }
-    | { type: 'name'; text: string };
+    | { type: 'name'; text: string }
+);
 
 export type Op = { type: 'op'; text: string; loc: Loc };
 /** `mut` (dual mode) makes the parameter exclusive and lensable; otherwise it is plain. */
@@ -211,7 +236,13 @@ export type Linear =
       }
     | { type: 'tuple'; items: Linear[]; loc: Loc }
     | { type: 'vector'; items: Linear[]; loc: Loc }
-    | { type: 'record'; fields: { name: string; value: Linear; loc: Loc }[]; loc: Loc }
+    /** `rebuilds` is set by `normalizeBorrowed`, as on a constructor. */
+    | {
+          type: 'record';
+          fields: { name: string; value: Linear; loc: Loc }[];
+          rebuilds?: Pat;
+          loc: Loc;
+      }
     /** `#name`: the entry `name` of what the enclosing function needs. */
     | { type: 'need'; name: string; loc: Loc }
     /** `inject name = value`: `body` runs with that entry added or replaced. */
@@ -222,7 +253,15 @@ export type Linear =
      * `rebuilds` is set by `normalizeBorrowed`, which puts a borrowed match's value back
      * together: the pattern whose constructor this one restores.
      */
-    | { type: 'constructor'; name: string; args: Linear[]; rebuilds?: Pat; loc: Loc }
+    | {
+          type: 'constructor';
+          name: string;
+          of?: Id;
+          wrapper?: true;
+          args: Linear[];
+          rebuilds?: Pat;
+          loc: Loc;
+      }
     | { type: 'case'; value: Term; cases: { pat: Pat; body: Linear; mut?: boolean }[]; loc: Loc }
     /** `throw e`: leaves with the structural union `e`, caught by a `try` or by a caller. */
     | { type: 'throw'; value: Linear; loc: Loc }
@@ -469,8 +508,9 @@ export type RecordField = RecordExtend;
 export type SoleRecordItem = RecordItem;
 
 /** A token of `if c then a else b`: the keywords, operators and operands in source order. */
-export type IfPart =
+export type IfPart = { loc: Loc; end?: Loc } & (
     | { kind: 'then' | 'else' | 'not' | 'if' | 'throw' }
     | { kind: 'op'; op: Op }
     /** `braced` is written as a `{...}`, which an `if` without `then` takes as a block. */
-    | { kind: 'value'; value: Linear; braced?: boolean };
+    | { kind: 'value'; value: Linear; braced?: boolean }
+);

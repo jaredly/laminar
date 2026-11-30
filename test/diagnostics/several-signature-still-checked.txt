@@ -1,0 +1,11 @@
+type error [unbound-name]: Unbound name missing
+  --> several-signature-still-checked.lm:3:9
+    |
+  3 |     x + missing
+    |         ^^^^^^^
+
+type error [type-mismatch]: argument 1 of `broken` must be `Int`, but it is `String`
+  --> several-signature-still-checked.lm:6:22
+    |
+  6 | fn caller() { broken("a") }
+    |                      ^^^ `String`

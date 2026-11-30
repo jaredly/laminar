@@ -1,0 +1,5 @@
+type error [wrapper-form]: Id wraps one value, so it is written `Id.(x)`, or `Id.{...}` for a record
+  --> codes/wrapper-form.lm:2:10
+    |
+  2 | fn f() { Id.Id(1) }
+    |          ^^^^^^^^

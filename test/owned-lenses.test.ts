@@ -1,3 +1,4 @@
+import { isTypeDecl } from '../src/frontend/ast.ts';
 import { expect, it } from 'bun:test';
 import { readLines } from '../parser-generator/lexer.ts';
 import { grammar } from '../src/frontend/laminar-parser.ts';
@@ -12,7 +13,7 @@ import { net as printing } from './backend/owned-lens-samples.ts';
 
 /** The checker alone, so a rejection is the checker's. */
 const code = (source: string) => {
-    const checker = new Checker(undefined, undefined, undefined, dualMode);
+    const checker = new Checker(undefined, undefined, dualMode);
     let declaration: Decl | undefined;
     try {
         for (const node of readLines(source).nodes) {
@@ -20,7 +21,7 @@ const code = (source: string) => {
             if (parsed.type === 'failure') return 'syntax';
             const item = parsed.value;
             if (item.type === 'decl') declaration = item;
-            else if (item.type === 'type-alias' || item.type === 'union') checker.addType(item);
+            else if (isTypeDecl(item)) checker.addType(item);
             else {
                 const checked = checker.check(item, declaration);
                 if (item.type === 'fn' && item.name) checker.publish(checked);
@@ -46,15 +47,13 @@ fn handle(text, mut ~conn) {
 }
 `;
 /** The same shape over a linear type. */
-const conn = `type linear Conn {
-    Conn(Int)
-}
-fn finish(mut c) {match c {mut Conn(fd) -> closeHandle(fd)}}
+const conn = `type linear Conn := Int
+fn finish(mut c) {match c {mut Conn.(fd) -> closeHandle(fd)}}
 fn connection(listener) ~{
-    lens c <- Conn(accept(listener))
+    lens c <- Conn.(accept(listener))
     finish(c)
 }
-fn peek(~c) {match ~c {Conn(fd) -> recv(dup(~fd))}}
+fn peek(~c) {match ~c {Conn.(fd) -> recv(dup(~fd))}}
 fn end(mut ~c) {peek(~c)}
 `;
 const program = (body: string, prelude = net) => code(`${prelude}{${body}}`);
@@ -138,17 +137,17 @@ it('checks what the new holder leaves for the producer', () => {
 it('makes a closure that holds a linear value or an owned lens linear', () => {
     // dropped uncalled
     expect(program('let conn = ~connection(1)\n let mut f = fn () { handle("a", ~conn) }\n 0')).toBe('linear-unconsumed');
-    expect(program('let mut c = Conn(1)\n let mut f = fn () { finish(c) }\n 0', conn)).toBe('linear-unconsumed');
-    expect(program('let mut c = Conn(1)\n let _ = fn () { finish(c) }\n 0', conn)).toBe('linear-unconsumed');
-    expect(program('let mut c = Conn(1)\n let mut f = fn () { finish(c) }\n if true then f() else ()', conn)).toBe('linear-unconsumed');
+    expect(program('let mut c = Conn.(1)\n let mut f = fn () { finish(c) }\n 0', conn)).toBe('linear-unconsumed');
+    expect(program('let mut c = Conn.(1)\n let _ = fn () { finish(c) }\n 0', conn)).toBe('linear-unconsumed');
+    expect(program('let mut c = Conn.(1)\n let mut f = fn () { finish(c) }\n if true then f() else ()', conn)).toBe('linear-unconsumed');
     // called once
-    expect(program('let mut c = Conn(1)\n let mut f = fn () { finish(c) }\n f()', conn)).toBe('ok');
-    expect(program('let mut c = Conn(1)\n let mut f = fn () { finish(c) }\n f()\n f()', conn)).toBe('use-after-move');
+    expect(program('let mut c = Conn.(1)\n let mut f = fn () { finish(c) }\n f()', conn)).toBe('ok');
+    expect(program('let mut c = Conn.(1)\n let mut f = fn () { finish(c) }\n f()\n f()', conn)).toBe('use-after-move');
     // not copied
-    expect(program('let mut c = Conn(1)\n let f = fn () { finish(c) }\n f()', conn)).toBe('linear-plain');
-    expect(program('let mut c = Conn(1)\n let mut f = fn () { finish(c) }\n let mut g = dup(~f)\n f()\n g()', conn)).toBe('dup-linear');
+    expect(program('let mut c = Conn.(1)\n let f = fn () { finish(c) }\n f()', conn)).toBe('linear-plain');
+    expect(program('let mut c = Conn.(1)\n let mut f = fn () { finish(c) }\n let mut g = dup(~f)\n f()\n g()', conn)).toBe('dup-linear');
     // a closure that holds it through another closure is linear too
-    expect(program('let mut c = Conn(1)\n let mut f = fn () { finish(c) }\n let mut g = fn () { f() }\n 0', conn)).toBe('linear-unconsumed');
+    expect(program('let mut c = Conn.(1)\n let mut f = fn () { finish(c) }\n let mut g = fn () { f() }\n 0', conn)).toBe('linear-unconsumed');
 });
 
 it('owned closures are still callable once and droppable', () => {
@@ -158,7 +157,7 @@ it('owned closures are still callable once and droppable', () => {
 
 it('passes a linear closure only to a function that consumes it', () => {
     const run = (definition: string) =>
-        program('let mut c = Conn(1)\n run(fn () { finish(c) })\n 0', `${conn}${definition}\n`);
+        program('let mut c = Conn.(1)\n run(fn () { finish(c) })\n 0', `${conn}${definition}\n`);
     expect(run('fn run(mut task) { task() }')).toBe('ok');
     expect(run('fn run(mut task) { spawn(task) }')).toBe('ok');
     expect(run('fn run(mut task) { if true then task() else task() }')).toBe('ok');
@@ -177,13 +176,13 @@ it('passes a linear closure only to a function that consumes it', () => {
 it('carries exactly-once callback evidence through function values', () => {
     const source = (bind: string) =>
         `// laminar: dual
-type linear Token { Token(Int) }
-fn finish(mut t) { match t { mut Token(n) -> n } }
+type linear Token := Int
+fn finish(mut t) { match t { mut Token.(n) -> n } }
 fn run(mut f) { f() }
 fn maybe(mut f) { if true then f() else 0 }
 {
     ${bind}
-    let mut t = Token(42)
+    let mut t = Token.(42)
     runner(fn () { finish(t) })
 }`;
     for (const bind of [
@@ -212,7 +211,7 @@ fn maybe(mut f) { if true then f() else 0 }
 fn clobber(~f) { f := maybe }
 {
     ${bind}
-    let mut c = Conn(1)
+    let mut c = Conn.(1)
     runner(fn () { finish(c) })
 }`);
     expect(use('let mut runner = run\n let copy = dup(~runner)\n let runner = copy')).toBe('ok');
@@ -234,7 +233,7 @@ it('requires every lens cleanup arm to call the callback', () => {
     ()
 }
 {
-    let mut c = Conn(1)
+    let mut c = Conn.(1)
     pick(fn () { let n = finish(c)\n () }, false)
 }`);
     expect(pick('f()')).toBe('ok');
@@ -244,7 +243,7 @@ it('requires every lens cleanup arm to call the callback', () => {
 it('requires every lens branch arm to consume the same linear values', () => {
     const pick = (first: string, second: string) =>
         program(
-            `let mut c = Conn(1)
+            `let mut c = Conn.(1)
     let flag = false
     {let g = ~{match flag {
         true -> {${first}}
@@ -269,19 +268,19 @@ it('requires every lens branch arm to consume the same linear values', () => {
 it('does not count a value one lens arm lends and puts back as consumed by the others', () => {
     const pick = (first: string, second: string, after = 'finish(c)') =>
         program(
-            `let mut c = Conn(1)
+            `let mut c = Conn.(1)
     let flag = false
     {let g = ~{match flag {
         true -> {${first}}
         false -> {${second}}
     }}
-    let mut old = (g := Conn(3))
+    let mut old = (g := Conn.(3))
     finish(old)}
     ${after}`,
             conn,
         );
     const lends = 'lens x <- c\n { c := x\n () }';
-    const idle = 'lens x <- Conn(2)\n { let n = finish(x)\n () }';
+    const idle = 'lens x <- Conn.(2)\n { let n = finish(x)\n () }';
     expect(pick(lends, lends)).toBe('ok');
     for (const [first, second] of [
         [lends, idle],
@@ -303,7 +302,7 @@ it('does not let a generic value be dropped by one lens branch arm', () => {
 }
 fn keep(mut v) { v }
 `;
-    expect(program('let mut c = Conn(1)\n lose(c, false)\n 0', generic)).toBe('linear-unconsumed');
+    expect(program('let mut c = Conn.(1)\n lose(c, false)\n 0', generic)).toBe('linear-unconsumed');
 });
 
 it('keeps callback evidence on schemes imported by another checker', () => {
@@ -312,16 +311,16 @@ it('keeps callback evidence on schemes imported by another checker', () => {
         if (parsed.type === 'failure') throw Error('Syntax');
         return parsed.value as Linear;
     };
-    const first = new Checker(undefined, undefined, 'first', dualMode);
+    const first = new Checker(undefined, 'first', dualMode);
     for (const source of ['fn run(mut f) { f() }', 'fn maybe(mut f) { if true then f() else 0 }'])
         first.publish(first.check(parse(source)));
-    const second = new Checker(first.definitions, first.constructorDefinitions, 'second', dualMode);
-    second.addType(parse('type linear Fd { Fd(Int) }') as unknown as TypeDecl);
+    const second = new Checker(first.definitions, 'second', dualMode);
+    second.addType(parse('type linear Fd := Int') as unknown as TypeDecl);
     const call = (name: string) =>
         parse(`{
     let runner = ${name}
-    let mut fd = Fd(1)
-    runner(fn () { match fd { mut Fd(n) -> n } })
+    let mut fd = Fd.(1)
+    runner(fn () { match fd { mut Fd.(n) -> n } })
 }`);
     second.lowerTyped(second.check(call('run')));
     expect(() => second.check(call('maybe'))).toThrow('must be called exactly once');
@@ -329,18 +328,18 @@ it('keeps callback evidence on schemes imported by another checker', () => {
 
 it('keeps a returned closure linear across definitions', () => {
     const make = `${conn}fn make(mut c) { fn () { finish(c) } }\n`;
-    expect(program('let mut f = make(Conn(1))\n 0', make)).toBe('linear-unconsumed');
-    expect(program('let mut f = make(Conn(1))\n f()', make)).toBe('ok');
+    expect(program('let mut f = make(Conn.(1))\n 0', make)).toBe('linear-unconsumed');
+    expect(program('let mut f = make(Conn.(1))\n f()', make)).toBe('ok');
 });
 
 it('does not let a generic function lose a linear value', () => {
-    const body = 'let mut c = Conn(1)\n lose(fn () { finish(c) })\n 0';
+    const body = 'let mut c = Conn.(1)\n lose(fn () { finish(c) })\n 0';
     expect(program(body, `${conn}fn lose(mut x) { 0 }\n`)).toBe('linear-unconsumed');
-    expect(program('let mut c = Conn(1)\n lose(c)\n 0', `${conn}fn lose(mut x) { let mut f = fn () { x }\n 0 }\n`)).toBe('linear-unconsumed');
+    expect(program('let mut c = Conn.(1)\n lose(c)\n 0', `${conn}fn lose(mut x) { let mut f = fn () { x }\n 0 }\n`)).toBe('linear-unconsumed');
 });
 
 it('does not let a linear closure pose as an ordinary one', () => {
-    expect(program('let mut c = Conn(1)\n let mut f = match true {\n true -> fn () { finish(c) }\n false -> fn () { () }\n }\n f()', conn)).toBe('linear-closure-mismatch');
+    expect(program('let mut c = Conn.(1)\n let mut f = match true {\n true -> fn () { finish(c) }\n false -> fn () { () }\n }\n f()', conn)).toBe('linear-closure-mismatch');
 });
 
 it('borrows through a parameter unless a declaration says it takes ownership', () => {
@@ -386,10 +385,10 @@ it('moves owned lenses through recursion and nested producers', () => {
 
 it('closes the older leaks that a linear closure would have gone through', () => {
     const base = `${conn}fn ignore(mut x) { 0 }\n`;
-    expect(program('let _ = Conn(1)\n 0', base)).toBe('linear-unconsumed');
-    expect(program('let mut c = Conn(1)\n if true then finish(c) else ()', base)).toBe('linear-unconsumed');
-    expect(program('let mut c = Conn(1)\n pass(c)', `${base}fn pass(mut x) { ignore(x) }\n`)).toBe('linear-unconsumed');
-    expect(program('let mut c = Conn(1)\n lose(c)', `${base}fn lose(mut x) { match x { _ -> 0 } }\n`)).toBe('linear-unconsumed');
+    expect(program('let _ = Conn.(1)\n 0', base)).toBe('linear-unconsumed');
+    expect(program('let mut c = Conn.(1)\n if true then finish(c) else ()', base)).toBe('linear-unconsumed');
+    expect(program('let mut c = Conn.(1)\n pass(c)', `${base}fn pass(mut x) { ignore(x) }\n`)).toBe('linear-unconsumed');
+    expect(program('let mut c = Conn.(1)\n lose(c)', `${base}fn lose(mut x) { match x { _ -> 0 } }\n`)).toBe('linear-unconsumed');
 });
 
 it('runs a move on the reference evaluator', () => {

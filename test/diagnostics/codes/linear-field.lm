@@ -1,0 +1,4 @@
+// laminar: dual
+type linear Fd := Float
+type Box := Fd
+1

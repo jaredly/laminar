@@ -1,0 +1,6 @@
+fn f(x) {
+    let a = 1
+    if x then 2
+}
+
+f(true)

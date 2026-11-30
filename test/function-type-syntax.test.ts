@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'bun:test';
+import { syntaxDiagnostic } from '../src/frontend/syntax-errors.ts';
 import { readLines } from '../parser-generator/lexer.ts';
 import { grammar } from '../src/frontend/laminar-parser.ts';
 import type { FileItem, Type } from '../src/frontend/ast.ts';
@@ -30,7 +31,7 @@ const show = (t: Type): string => {
 const parsed = (written: string): string[] =>
     [`x :: ${written}`, `type X = ${written}`].map((source) => {
         const result = grammar.parse<FileItem>('FileItem', readLines(source).nodes[0]!);
-        if (result.type === 'failure') return 'no parse';
+        if (result.type === 'failure') return syntaxDiagnostic(readLines(source).nodes[0]!).message;
         const item = result.value;
         return show(item.type === 'decl' ? item.ann : (item as { alias: Type }).alias);
     });
@@ -56,6 +57,14 @@ describe('written function types', () => {
         ['(a) => mut a/b', 'fn[a][owned-lens[a, b]]'],
         ['(a) => a/=b', 'fn[a][borrowed-lens[a, b, fixed]]'],
         ['(a) => mut a/=b', 'fn[a][owned-lens[a, b, fixed]]'],
+        // Lenses of applied types, which lex flat.
+        ['(~Box(a)) => ~Box(Box(a))', 'fn[borrowed-lens[Box[a]]][borrowed-lens[Box[Box[a]]]]'],
+        ['(=Box(a)) => mut ~P(a, b)', 'fn[borrowed-lens[Box[a], fixed]][owned-lens[P[a, b]]]'],
+        ['(a) => Box(a)/b', 'fn[a][borrowed-lens[Box[a], b]]'],
+        ['(a) => a/Box(b)', 'fn[a][borrowed-lens[a, Box[b]]]'],
+        ['(a) => mut Box(a)/=Box(b)', 'fn[a][owned-lens[Box[a], Box[b], fixed]]'],
+        ['(a) => Box(a)/=b', 'fn[a][borrowed-lens[Box[a], b, fixed]]'],
+        ['(a) => a/=Box(b)', 'fn[a][borrowed-lens[a, Box[b], fixed]]'],
         // Needs.
         ['(a) ={}> mut b', 'fn[a]={0}[mut[b]]'],
         ['(a) ={e}> mut ~b', 'fn[a]={1}[owned-lens[b]]'],
@@ -86,11 +95,14 @@ describe('written function types', () => {
     });
 
     it.each(['linear Float', 'once linear () => a'])('rejects %s', (written) => {
-        expect(() => parsed(written)).toThrow('before a function type');
+        for (const message of parsed(written)) expect(message).toContain('before a function type');
     });
 
     it('takes a kind to mean the parameter is `mut`', () => {
-        const result = grammar.parse<FileItem>('FileItem', readLines('fn ap(f: once () => a) { f() }').nodes[0]!);
+        const result = grammar.parse<FileItem>(
+            'FileItem',
+            readLines('fn ap(f: once () => a) { f() }').nodes[0]!,
+        );
         const item = (result as { value: FileItem }).value;
         expect(item.type === 'fn' && item.args[0]!.mut).toBe(true);
     });

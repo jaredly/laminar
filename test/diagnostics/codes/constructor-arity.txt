@@ -1,0 +1,5 @@
+type error [constructor-arity]: Constructor A is given 1 argument in one place and 0 in another: `[A(Int), ...a]` and `[A, ...b]`
+  --> codes/constructor-arity.lm:1:1
+    |
+  1 | [A(1), A]
+    | ^^^^^^^^^

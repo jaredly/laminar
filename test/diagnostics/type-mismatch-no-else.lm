@@ -1,0 +1,5 @@
+fn f(x) {
+    if x { 1 }
+}
+
+f(true)

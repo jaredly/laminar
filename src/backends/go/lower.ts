@@ -4,7 +4,8 @@ import { constructorArity } from '../../concrete-ir/layout-definitions.ts';
 import type { SemanticFlow } from '../../frontend/elaborated.ts';
 import { Declaration, typeDependencies } from '../../backend/reachable.ts';
 import { unionTagNames } from '../../backend/type-names.ts';
-import type { ConcreteProgram, ConcreteBlock } from '../../concrete-ir/concrete-ir.ts';
+import type { ConcreteProgram, ConcreteBlock, ConcreteLayout } from '../../concrete-ir/concrete-ir.ts';
+import { boxLayout, boxedUnion, boxPart } from '../../backend/storage.ts';
 import {
     Storage,
     expression as code,
@@ -106,7 +107,10 @@ export function lowerGo(program: ConcreteProgram): GoFile {
     const tags = unionTagNames(program, names, packageNames);
     const tagValue = (id: string, n: number) => tags.get(id)![n]!;
 
-    const type = (id: string) => names.get(id)!;
+    const type = (id: string): string => {
+        const union = boxedUnion(id);
+        return union === undefined ? names.get(id)! : `*${type(variant(union, 0).layout)}`;
+    };
     const codeById = new Map(program.code.map((c) => [c.id, c]));
     const usesEnvironment = (id: string) => !!codeById.get(id)!.captures.length;
     const callCode = (id: string, environment: () => Expr, args: Expr[]) =>
@@ -119,7 +123,16 @@ export function lowerGo(program: ConcreteProgram): GoFile {
               ? wrapperUsesEnvironment(w.source)
               : false;
     };
-    const layout = (id: string) => layouts.get(id)!;
+    const layout = (id: string): ConcreteLayout =>
+        boxedUnion(id) !== undefined
+            ? // A pointer, which nothing looks inside of: see `boxLayout`.
+              { id, key: id, kind: 'bool', fields: [] }
+            : layouts.get(id)!;
+    /** The one case of a union with a single case, which a wrapper is. */
+    const onlyCase = (id: string) =>
+        layout(id).kind === 'union' && layout(id).fields.length === 1
+            ? variant(id, 0)
+            : undefined;
     const unit = program.layouts.find((l) => l.kind === 'unit')!;
     /** Element layout of a vector layout. */
     const element = (id: string): string => {
@@ -130,6 +143,7 @@ export function lowerGo(program: ConcreteProgram): GoFile {
     };
 
     const zero = (id: string): Expr => {
+        if (boxedUnion(id) !== undefined) return 'nil';
         const l = layout(id);
         if (l.kind === 'i64') return 'int64(0)';
         if (l.kind === 'char') return 'rune(0)';
@@ -139,8 +153,10 @@ export function lowerGo(program: ConcreteProgram): GoFile {
         return go`${type(id)}{}`;
     };
 
-    const storage = new Storage((s) =>
-        layout(s.layout).fields.map((f, i) => {
+    const storage = new Storage((s) => {
+        const wrapped = onlyCase(s.layout);
+        if (wrapped) return splitWrapper(s, wrapped);
+        return layout(s.layout).fields.map((f, i) => {
             if (f.kind !== 'value' || !f.name.startsWith('item')) {
                 return unsupported('Non-data projection');
             }
@@ -155,12 +171,77 @@ export function lowerGo(program: ConcreteProgram): GoFile {
                       }
                     : {}),
             };
-        }),
-    );
+        });
+    });
+    /** What a wrapper holds, as storage, then the box it is in if it is boxed. */
+    const splitWrapper = (s: Leaf, held: ReturnType<typeof variant>): Data[] => {
+        if (s.scattered) {
+            // Its parts are what the lens points at, read and written where they are.
+            const { lens, layout: lensLayout } = s.scattered;
+            const pointers = sumParts(lensLayout)!.pointers.sort((a, b) => a.index - b.index);
+            const leaf = (q: (typeof pointers)[number]): Data => ({
+                expression: () => star(dot(lens, q.name)),
+                key: goText`${lens}.${q.name}`,
+                layout: q.layout,
+                address: dot(lens, q.name),
+                heap: true,
+            });
+            if (pointers.length)
+                return [pointers[0]!.name.includes('_') ? pointers.map(leaf) : leaf(pointers[0]!)];
+        }
+        const slot = () => dot(code(s.expression), 'v0');
+        const key = goText`${s.key ?? s.expression}.v0`;
+        if (held.boxed)
+            return [
+                {
+                    expression: () => star(slot()),
+                    key: goText`*${key}`,
+                    layout: held.layout,
+                    address: slot(),
+                    heap: true,
+                },
+                { expression: slot, key, layout: boxLayout(s.layout) },
+            ];
+        return [
+            {
+                expression: slot,
+                key,
+                layout: held.layout,
+                ...(s.address
+                    ? {
+                          address: go`&(*${s.address}).${field('v0')}`,
+                          ...(s.heap ? { heap: true } : {}),
+                      }
+                    : {}),
+            },
+        ];
+    };
+    /** A split wrapper as a value again, in the box it came in if it has one. */
+    const rewraps = new Map<string, string>();
+    const rewrap = (data: Data[], id: string): Expr => {
+        const held = onlyCase(id)!;
+        const contents = read(data[0]!, held.layout);
+        const box = boxPart(data);
+        if (!box) return go`${type(id)}{tag: ${tagValue(id, 0)}, v0: ${contents}}`;
+        // A helper, so that what is held is all read before any of it is overwritten.
+        let name = rewraps.get(id);
+        if (!name) {
+            rewraps.set(id, (name = packageNames.unique(goText`rewrap_${type(id)}`)));
+            helpers.push({
+                signature: goText`func ${name}(box ${type(boxLayout(id))}, value ${type(held.layout)}) ${type(id)}`,
+                body: [
+                    '*box = value',
+                    goText`return ${type(id)}{tag: ${tagValue(id, 0)}, v0: box}`,
+                ],
+            });
+        }
+        return go`${name}(${code(box.expression)}, ${contents})`;
+    };
 
     const read = (data: Data, id: string): Expr => {
         if (layout(id).kind === 'unit') return zero(id);
         if (!Array.isArray(data) && data.layout === id) return code(data.expression);
+        if (Array.isArray(data) && onlyCase(id)) return rewrap(data, id);
         const parts = storage.parts(data);
         const fields = layout(id).fields;
         if (!fields.length || parts.length !== fields.length) {
@@ -1448,10 +1529,20 @@ ${joinCode(
 
         const snapshot = (data: Data, id: string, body: Statement[], name = fresh()): Data => {
             if (layout(id).kind === 'unit') return { expression: zero(id), layout: id };
-            if (Array.isArray(data))
+            if (Array.isArray(data)) {
+                const wrapped = onlyCase(id);
                 return data.map((d, n) =>
-                    snapshot(d, (layout(id).fields[n] as { layout: string }).layout, body),
+                    snapshot(
+                        d,
+                        wrapped
+                            ? n
+                                ? boxLayout(id)
+                                : wrapped.layout
+                            : (layout(id).fields[n] as { layout: string }).layout,
+                        body,
+                    ),
                 );
+            }
             const result = defer(
                 id,
                 () => read(data, id),
@@ -1562,6 +1653,21 @@ ${joinCode(
                         p.items.forEach((item, k) => bind(item, storage.parts(contents)[k]!, body));
                     return;
                 }
+                // A wrapper moved while split is already apart: its payload, then any box.
+                if (Array.isArray(data) && p.items.length === 1) {
+                    const box = boxPart(data);
+                    if (retains !== undefined && box) {
+                        const kept = fresh();
+                        body.push(
+                            locals.declaration(kept, type(box.layout), code(box.expression), {
+                                pure: true,
+                            }),
+                        );
+                        retainedBoxes.set(retains, kept);
+                    }
+                    bind(p.items[0]!, data[0]!, body);
+                    return;
+                }
                 // Borrowed matches moved their owner out first; reconstruction is explicit IR.
                 if (Array.isArray(data)) return unsupported('Constructor pattern over a tuple');
                 const n = tagOf(data.layout, p.name),
@@ -1632,7 +1738,8 @@ ${joinCode(
                 destinations: () => {
                     const writes: WriteDestination[] = [];
                     const value = (pointer: Expr, id: string, data: Data) => {
-                        if (Array.isArray(data))
+                        // A split wrapper goes back whole, into its box.
+                        if (Array.isArray(data) && !onlyCase(id))
                             layout(id).fields.forEach((f, n) =>
                                 value(
                                     go`&(*${pointer}).${field(f.name)}`,
@@ -3368,7 +3475,9 @@ ${joinCode(
                                             (d) => JSON.stringify(d) === JSON.stringify(data[0]),
                                         ) &&
                                         (arms.length > 1 ||
-                                            JSON.stringify(data[0]) === JSON.stringify(previous))
+                                            JSON.stringify(data[0]) === JSON.stringify(previous) ||
+                                            // Live storage that outlives the frame needs no copy out of the arm.
+                                            (!Array.isArray(data[0]) && data[0]!.heap))
                                     )
                                         return data[0]!;
                                     const first = data[0]!;
@@ -3606,7 +3715,11 @@ ${joinCode(
                                 () => code(expr),
                                 body,
                                 name,
-                                i.op === 'string' || i.op === 'tuple',
+                                i.op === 'string' ||
+                                    i.op === 'tuple' ||
+                                    // Naming a wrapper's box does nothing, and reaching into
+                                    // it may leave the wrapper itself unread.
+                                    (i.op === 'construct' && !!onlyCase(id)),
                                 !hinted,
                             ).expression,
                 );

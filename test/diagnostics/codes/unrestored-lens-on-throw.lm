@@ -1,0 +1,4 @@
+mapInPlace :: (~a, (a) ={e}> a) ={e}> ()
+fn mapInPlace(~x, f) {
+ x := f(x)
+ () }

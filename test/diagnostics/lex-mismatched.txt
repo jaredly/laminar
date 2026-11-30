@@ -1,0 +1,6 @@
+parse error [lex]: `]` cannot close what `(` opened
+  --> lex-mismatched.lm:1:13
+    |
+  1 | fn f(x) { (x] }
+    |             ^ expected `)`
+    |           - opened here

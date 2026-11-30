@@ -1,0 +1,2 @@
+fn less(x, y) { x < y }
+{less(true, false)}

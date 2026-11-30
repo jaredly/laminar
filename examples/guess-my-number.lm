@@ -1,9 +1,6 @@
 // laminar: dual
 // how to guess my number
-type direction {
-    Higher
-    Lower
-}
+type Direction := [Higher, Lower]
 
 fn nextGuess(direction, ~(min, max, lastGuess)) {
     // halfway, rounding up

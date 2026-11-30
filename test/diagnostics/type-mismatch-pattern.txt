@@ -1,0 +1,5 @@
+type error [type-mismatch]: this pattern matches `String`, but the value matched is `Int`
+  --> type-mismatch-pattern.lm:4:9
+    |
+  4 |         "one" -> 1
+    |         ^^^^^ `String`

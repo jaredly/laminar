@@ -1,0 +1,11 @@
+type HttpError = [NotFound(Int), Unauthorized(String)]
+fn someFn(input) {
+    if input < 12 then throw NotFound(23) else ()
+    15
+}
+try {
+    someFn(5)
+} catch {
+    NotFound(value) -> 10
+    Unauthorized(value) -> 14
+}

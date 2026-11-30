@@ -1,0 +1,4 @@
+// laminar: dual
+{let mut m = (1, 2)
+ let mut c = dup(m)
+ c}

@@ -36,7 +36,7 @@ export function scatterVariants(
             : { name: f.name, tuple: false, fields: [payload] };
     });
 }
-/** A definition is `constructor/<name>`, or `constructor/<union>/<name>` for an erased union. */
+/** A definition is `constructor/<type>/<tag>`, since two types may share a tag. */
 const constructorName = (definition: string): string =>
     definition.slice(definition.lastIndexOf('/') + 1);
 /** How a nominal type is spelled in names meant to be read. */
@@ -69,9 +69,7 @@ export function constructorArity(
     label: string,
 ): number | undefined {
     const union = JSON.parse(JSON.parse(key)[3])[1] as string;
-    const found =
-        imports.find((s) => s.definition === `constructor/${union}/${label}`) ??
-        imports.find((s) => s.definition === `constructor/${label}`);
+    const found = imports.find((s) => s.definition === `constructor/${union}/${label}`);
     return found?.type.tag === 'fn' ? found.type.args.length : undefined;
 }
 /** Field name of a scattered lens's pointer to field `i` of variant `k`. */

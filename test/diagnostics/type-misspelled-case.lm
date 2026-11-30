@@ -1,0 +1,8 @@
+fn area(s) {
+    match s {
+        Circle(r) -> r
+        Square(w) -> w
+    }
+}
+
+area(Sqare(1))

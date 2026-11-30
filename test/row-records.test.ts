@@ -1,3 +1,4 @@
+import { isTypeDecl } from '../src/frontend/ast.ts';
 import { describe, expect, it } from 'bun:test';
 import { spawnSync } from 'node:child_process';
 import { rmSync } from 'node:fs';
@@ -21,12 +22,12 @@ const items = (source: string): FileItem[] =>
     });
 /** The scheme of the last definition or expression. */
 const scheme = (source: string, mode: Mode = 'pure') => {
-    const checker = new Checker(undefined, undefined, undefined, policyFor(mode));
+    const checker = new Checker(undefined, undefined, policyFor(mode));
     let declaration: Decl | undefined,
         last = '';
     for (const item of items(source)) {
         if (item.type === 'decl') declaration = item;
-        else if (item.type === 'union' || item.type === 'type-alias') checker.addType(item);
+        else if (isTypeDecl(item)) checker.addType(item);
         else {
             const checked = checker.check(item, declaration);
             declaration = undefined;
@@ -104,7 +105,7 @@ describe('row records: rejections', () => {
         ['fn f(a, b) { {...a, ...b} }', 'unknown-spread'],
         ['fn f(m) { {...{x: 1}, ...m, ...{x: 2}} }', 'duplicate-field'],
         ['fn f(~{x, ...r}) { 1 }', 'unsupported-lens-rest'],
-        ['type U(r) { U({a: Int, ...r}) }', 'open-record-in-union'],
+        ['type U(r) := [U({a: Int, ...r})]', 'open-record-in-union'],
         // A moved field must be removed or replaced, and `=` keeps the type it had.
         ['fn f(m) { {...m, copy: m.name} }', 'use-after-move'],
         ['fn g(x) { 1 }\nfn f(m) { {...m, x: g(m)} }', 'use-after-move'],
@@ -113,7 +114,7 @@ describe('row records: rejections', () => {
             'type-mismatch',
         ],
         [
-            'type B {\n B({a: Int, b: Int})\n}\nfn f(v) {\n match ~v {\n B({a}) -> 1\n }\n }',
+            'type B := {a: Int, b: Int}\nfn f(v) {\n match ~v {\n B.({a}) -> 1\n }\n }',
             'type-mismatch',
         ],
     ])('%s', (source, expected) => {
@@ -150,8 +151,8 @@ describe('row records: signatures', () => {
     });
 });
 
-const closeH = 'type linear H {\n H(Int)\n}\nfn close(H(n)) { n }\n';
-const holder = 'fn go() { f({h: H(1), a: 2}) }';
+const closeH = 'type linear H := Int\nfn close(H.(n)) { n }\n';
+const holder = 'fn go() { f({h: H.(1), a: 2}) }';
 
 describe('row records: functions hidden in a row', () => {
     const worker = (body: string, job = 'fn () { 2 }', top = '') => `// laminar: dual
@@ -180,9 +181,9 @@ ${top}fn worker(ch) {
     });
     it('must still be called when the sender needs that', () => {
         const owning = 'fn () { close(h) }';
-        const spends = 'type linear H {\n H(Int)\n}\nfn close(mut h) { match h { mut H(n) -> n } }\n';
+        const spends = 'type linear H := Int\nfn close(mut h) { match h { mut H.(n) -> n } }\n';
         const send = (body: string) =>
-            worker(body, owning, spends).replace('spawn(', 'let mut h = H(2)\n    spawn(');
+            worker(body, owning, spends).replace('spawn(', 'let mut h = H.(2)\n    spawn(');
         expect(result(send('let mut {tag, job} = chanRecv(ch)\n    job() + tag'))).toBe(3);
         for (const body of dropping) expect(result(send(body))).toBe('linear-unconsumed');
     });
@@ -206,7 +207,7 @@ describe('row records: linear fields in dual mode', () => {
     it('leaves the other fields of a lens pattern in place', () => {
         const source = `${closeH}fn f(~{a}) { a := a + 1 }
 fn go() {
-    let mut r = {h: H(1), a: 2}
+    let mut r = {h: H.(1), a: 2}
     f(~r)
     close(r.h)
 }`;
@@ -289,7 +290,7 @@ const programs: [name: string, source: string, result: unknown][] = [
     ],
     [
         'borrowed constructor pattern with fields out of order',
-        'type Box {\n Box({a: Int, b: Int})\n}\n{\n let v = Box({b: 2, a: 1})\n match ~v {\n Box({b, a}) -> {\n b := b + 10\n 0\n }\n }\n v\n}',
+        'type Box := {a: Int, b: Int}\n{\n let v = Box.({b: 2, a: 1})\n match ~v {\n Box.({b, a}) -> {\n b := b + 10\n 0\n }\n }\n v\n}',
         { kind: 'variant', name: 'Box', items: [[1, 12]] },
     ],
     [

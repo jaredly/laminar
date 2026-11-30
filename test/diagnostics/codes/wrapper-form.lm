@@ -1,0 +1,2 @@
+type Id := Int
+fn f() { Id.Id(1) }

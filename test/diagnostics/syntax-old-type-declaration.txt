@@ -1,0 +1,6 @@
+parse error [syntax]: a type is declared with `:=` and what it wraps
+  --> syntax-old-type-declaration.lm:1:8
+    |
+  1 | type T {
+    |        ^
+  = help: write `type Name := [A, B(Int)]`, or `type Name := Int`

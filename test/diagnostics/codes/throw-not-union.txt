@@ -1,0 +1,6 @@
+type error [throw-not-union]: Only a structural union can be thrown, and this is Int
+  --> codes/throw-not-union.lm:1:10
+    |
+  1 | fn f() { throw 1 }
+    |          ^^^^^^^
+  = help: throw a named case, such as `throw NotFound`

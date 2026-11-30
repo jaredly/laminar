@@ -1,0 +1,16 @@
+fn broken(x) {
+    x + missing
+}
+
+fn caller1() { broken(1) }
+fn caller2() { broken(2) }
+fn caller3() { broken(3) }
+fn caller4() { broken(4) }
+fn caller5() { broken(5) }
+fn caller6() { broken(6) }
+fn caller7() { broken(7) }
+fn caller8() { broken(8) }
+fn caller9() { broken(9) }
+fn caller10() { broken(10) }
+
+caller1() + caller10()

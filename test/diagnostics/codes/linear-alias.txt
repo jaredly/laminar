@@ -1,0 +1,5 @@
+type error [linear-alias]: A linear type must be a type of its own, declared with `:=`: an alias is transparent, so it cannot keep its own linearity
+  --> codes/linear-alias.lm:2:1
+    |
+  2 | type linear Fd = Float
+    | ^^^^^^^^^^^^^^

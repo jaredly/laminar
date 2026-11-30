@@ -1,4 +1,6 @@
+import { isTypeDecl } from '../src/frontend/ast.ts';
 import { describe, expect, it } from 'bun:test';
+import { syntaxDiagnostic } from '../src/frontend/syntax-errors.ts';
 import { readLines } from '../parser-generator/lexer.ts';
 import { grammar } from '../src/frontend/laminar-parser.ts';
 import type { Decl, FileItem } from '../src/frontend/ast.ts';
@@ -18,7 +20,7 @@ const checkAll = (source: string, checker = new Checker()) => {
         declaration: Decl | undefined;
     for (const item of parseFile(source)) {
         if (item.type === 'decl') declaration = item;
-        else if (item.type === 'type-alias' || item.type === 'union') checker.addType(item);
+        else if (isTypeDecl(item)) checker.addType(item);
         else {
             const checked = checker.check(item, declaration);
             declaration = undefined;
@@ -30,7 +32,7 @@ const checkAll = (source: string, checker = new Checker()) => {
 };
 const typeOf = (source: string) => checkAll(source);
 const dualTypeOf = (source: string) =>
-    checkAll(source, new Checker(undefined, undefined, undefined, dualMode));
+    checkAll(source, new Checker(undefined, undefined, dualMode));
 const run = (source: string) => executeTypedProgram(checkTypedFile(parseFile(source)).program);
 const failure = (source: string, check: (source: string) => unknown = typeOf) => {
     try {
@@ -75,14 +77,13 @@ describe('unions: construction', () => {
             'unknown-constructor',
         );
     });
-    it('does not declare a name that was used without a declaration', () => {
-        expect(code('fn f() {\n    Foo\n}\ntype T {\n    Foo\n}')).toBe(
-            'constructor-declared-after-use',
-        );
+    it('lets a type declare a tag that was already used without one', () => {
+        expect(() => typeOf('fn f() {\n    Foo\n}\ntype T := [Foo]\nT.Foo')).not.toThrow();
     });
     it('keeps declared constructors nominal', () => {
-        expect(typeOf('type T {\n    A\n    B\n}\nA')).toBe('T');
-        expect(code('type T {\n    A\n}\n[A, Other]')).toBe('type-mismatch');
+        expect(typeOf('type T := [A, B]\nT.A')).toBe('T');
+        expect(typeOf('type T := [A, B]\nA')).toBe('[A, ...a]');
+        expect(code('type T := [A]\n[T.A, Other]')).toBe('unknown-constructor');
     });
 });
 
@@ -231,7 +232,10 @@ name(User({name: "x", age: 1}))`),
 describe('unions: signatures', () => {
     const parsed = (source: string) => {
         const result = grammar.parse<FileItem>('FileItem', readLines(source).nodes[0]!);
-        if (result.type === 'failure') throw new Error(`Parse failed: ${source}`);
+        if (result.type === 'failure')
+            throw new Error(
+                `Parse failed: ${syntaxDiagnostic(readLines(source).nodes[0]!).message}`,
+            );
         return result.value;
     };
     const signature = (written: string, body: string) => typeOf(`f :: ${written}\n${body}`);
@@ -263,9 +267,7 @@ describe('unions: signatures', () => {
             '({x: [A, ...a]}) => Int',
         ])
             expect(signature(written, constant)).toBe(written);
-        expect(signature('([A((Int, Bool))]) => Int', constant)).toBe(
-            '([A((Int, Bool))]) => Int',
-        );
+        expect(signature('([A((Int, Bool))]) => Int', constant)).toBe('([A((Int, Bool))]) => Int');
     });
     it('keeps what a declared row must lack', () => {
         expect(signature('([...a]) => [...a]', identity)).toBe('([...a]) => [...a]');
@@ -282,7 +284,7 @@ describe('unions: signatures', () => {
             `f :: ([A, ...r]) => Int\nfn f(x) {\n    match x {\n        A -> 1\n    }\n}`,
         );
         expect(error.code).toBe('type-mismatch');
-        expect(error.message).toContain('Cannot unify [A] with [A, ...');
+        expect(error.message).toContain('must be `[A, ...!a]`, but it is `[A]`');
         expect(
             signature(
                 '([A, ...r]) => Int',
@@ -299,8 +301,37 @@ describe('unions: signatures', () => {
         const error = failure(
             `f :: ([A, B]) => Int\nfn f(x) {\n    match x {\n        A -> 1\n    }\n}`,
         );
-        expect(error.code).toBe('type-mismatch');
-        expect(error.message).toContain('[A] has no case B');
+        expect(error.code).toBe('non-exhaustive-match');
+        expect(error.message).toContain('does not handle B of [A, B]');
+    });
+    describe('a signature reaches the body', () => {
+        const run1 = 'Run(once () => Int)';
+        const kinds = (arms: string) => `f :: (Bool) => mut [${run1}, Skip]
+fn f(c) {
+    match c {
+${arms}
+    }
+}`;
+        const plainArm = '        true -> Run(fn () 1)';
+        const onceArm = `        false -> {
+            let mut v = [:2:]
+            Run(fn () {
+                let mut w = v
+                2
+            })
+        }`;
+        it('joins two kinds of function in one structural case, in either order', () => {
+            for (const arms of [`${plainArm}\n${onceArm}`, `${onceArm}\n${plainArm}`])
+                expect(dualTypeOf(kinds(arms))).toBe(`(Bool) => mut [${run1}, Skip]`);
+        });
+        it('still refuses to join them without one', () => {
+            expect(
+                code(kinds(`${plainArm}\n${onceArm}`).replace(/^f ::.*\n/, ''), dualTypeOf),
+            ).toBe('stateful-closure-mismatch');
+        });
+        it('shows a field of a parameter it states', () => {
+            expect(code('f :: ({a: Int}) => Int\nfn f(x) {\n    x.b\n}')).toBe('unknown-field');
+        });
     });
     it('narrows an exported type to the signature', () => {
         expect(typeOf('f :: () => [A, B]\nfn f() {\n    A\n}\nf()')).toBe('[A, B]');
@@ -325,16 +356,16 @@ describe('unions: signatures', () => {
         );
     });
     it('lets a declared union hold a closed one, or take one as a parameter', () => {
-        expect(typeOf('type T {\n    Wrap([A, B(Int)])\n}\nWrap(A)')).toBe('T');
-        expect(code('type T {\n    Wrap([A, B(Int)])\n}\nWrap(C)')).toBe('type-mismatch');
-        expect(typeOf('type Box(a) {\n    Box(a)\n}\nBox(A)')).toBe('Box([A, ...a])');
-        expect(code('type T {\n    Wrap([A, ..._])\n}')).toBe('unknown-type');
-        expect(code('type T(r) {\n    Wrap([A, ...r])\n}')).toBe('open-union-in-union');
+        expect(typeOf('type T := [Wrap([A, B(Int)])]\nT.Wrap(A)')).toBe('T');
+        expect(code('type T := [Wrap([A, B(Int)])]\nT.Wrap(C)')).toBe('type-mismatch');
+        expect(typeOf('type Box(a) := [Box(a)]\nBox.Box(A)')).toBe('Box([A, ...a])');
+        expect(code('type T := [Wrap([A, ..._])]')).toBe('unknown-type');
+        expect(code('type T(r) := [Wrap([A, ...r])]')).toBe('open-union-in-union');
     });
-    it('keeps declared constructors out of structural types', () => {
-        expect(code('type T {\n    A\n}\ntype S = [A, B]')).toBe('declared-constructor-in-union');
-        expect(code('type S = [A, B]\ntype T {\n    A\n}')).toBe('constructor-declared-after-use');
-        expect(code('type T {\n    A([B])\n    B\n}')).toBe('constructor-declared-after-use');
+    it('shares tags between a type of its own and structural ones', () => {
+        expect(() => typeOf('type T := [A]\ntype S = [A, B]\nT.A')).not.toThrow();
+        expect(() => typeOf('type S = [A, B]\ntype T := [A]\nT.A')).not.toThrow();
+        expect(() => typeOf('type T := [A([B]), B]\nT.B')).not.toThrow();
         expect(code('type S = [A, A]')).toBe('duplicate-case');
     });
 });
@@ -539,11 +570,6 @@ f(A)`),
         expect(code('fn f(x) {\n    match x {\n        ...r -> 1\n        A -> 2\n    }\n}')).toBe(
             'invalid-rest',
         );
-        expect(
-            code(
-                'type T {\n    P\n    Q\n}\nfn f(x) {\n    match x {\n        P -> 1\n        ...r -> 2\n    }\n}',
-            ),
-        ).toBe('invalid-rest');
         expect(code('fn f(x) {\n    match x {\n        1 -> 1\n        ...r -> 2\n    }\n}')).toBe(
             'invalid-rest',
         );
@@ -561,9 +587,9 @@ describe('unions: diagnostics', () => {
         None -> 0
     }
 }`);
-        expect(error.code).toBe('type-mismatch');
-        expect(error.message).toContain('Soem is not declared');
-        expect(error.message).toContain('Did you mean Some rather than Soem?');
+        expect(error.code).toBe('unknown-constructor');
+        expect(error.message).toContain('Option has no case Soem; it has Some, None');
+        expect(error.message).toContain('Did you mean Some?');
     });
     it('suggests the case a union has', () => {
         const error = failure(`${area}\narea(Sqare(1))`);
@@ -580,6 +606,6 @@ describe('unions: diagnostics', () => {
     }
 }`);
         expect(error.code).toBe('infinite-type');
-        expect(error.message).toContain('declare it with `type`');
+        expect(error.message).toContain('with `type Name := [...]`');
     });
 });

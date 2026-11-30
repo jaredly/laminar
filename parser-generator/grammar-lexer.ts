@@ -122,6 +122,21 @@ export const b = (name: string, rule: string | RegExp): Pat => ({
     rule: typeof rule === 'string' ? id(rule) : { type: 'regex', rx: rule },
 });
 
+/**
+ * Thrown by an action when what it matched means nothing. The matcher takes that as the
+ * alternative failing, so another may still match; if none does, this is what was wrong.
+ */
+export class ActionFault extends Error {
+    constructor(
+        message: string,
+        /** The part at fault, when it is less than everything that was matched. */
+        readonly at?: { loc: number; end?: number },
+    ) {
+        super(message);
+        this.name = 'ActionFault';
+    }
+}
+
 export class ParseError extends Error {
     node: Node;
     constructor(node: Node, msg: string) {
@@ -133,12 +148,25 @@ export class ParseError extends Error {
 export type Failure = {
     reason: string;
     rule?: { name: string; option: number; node: Node };
-    path: FailurePath;
     loc: number;
+    end?: number;
+    /** An action said what was wrong, in words meant for the author of the source. */
+    fault?: boolean;
     children?: Failure[];
 };
 
-export type FailurePath = (string | number)[];
+/** Run an action, noting on what it builds with a position where the matched source ends. */
+const act = (action: Function, bindings: Record<string, unknown>, node: Node): any => {
+    const value = action(bindings);
+    if (typeof value?.loc === 'number' && value.end === undefined) value.end = node.end;
+    return value;
+};
+
+const faulted = (error: unknown, node: Node): Failure => {
+    if (!(error instanceof ActionFault)) throw error;
+    const at = error.at ?? node;
+    return { reason: error.message, loc: at.loc, end: at.end, fault: true };
+};
 
 export type ParseResult<T> =
     | {
@@ -164,6 +192,28 @@ export type PatResult =
 export type GrammarConfig = {
     reserved?: string[];
 };
+
+/** What the rules made of each part of a tree they were tried on, for explaining a failure. */
+export type Trace = {
+    /** The parts some rule matched. */
+    matched: Set<Node>;
+    /** The parts with the shape that a pattern inside a rule wanted. */
+    shaped: Set<Node>;
+    /** The parts an action refused what it was given from. */
+    rejected: Set<Node>;
+    /** The rules that refused each part. */
+    refused: Map<Node, Set<string>>;
+    /** What actions found wrong, wherever they were tried. */
+    faults: Failure[];
+};
+
+export type MatchLimits = { maxSteps?: number; maxDepth?: number };
+export class MatchLimit extends Error {
+    constructor() {
+        super('syntax matching stopped at its work limit');
+        this.name = 'MatchLimit';
+    }
+}
 
 export class Grammar {
     rules: Record<string, Option[]> = {};
@@ -199,38 +249,77 @@ export class Grammar {
     addFn(name: string, pats: Pat[]) {
         this.fns[name] = pats;
     }
-    parsePat(pat: Pat, node: Node, parentPath: FailurePath): PatResult {
-        return parsePat(pat, node, parentPath, { rules: this.rules, config: this.config });
+    parsePat(pat: Pat, node: Node): PatResult {
+        return parsePat(pat, node, this.context());
     }
-    parse<T>(rule: string, node: Node, path: FailurePath = []): ParseResult<T> {
-        return parse<T>(rule, node, { rules: this.rules, config: this.config }, path);
+    parse<T>(rule: string, node: Node, limits?: MatchLimits): ParseResult<T> {
+        return parse<T>(rule, node, this.context(limits));
+    }
+    /** Parse again, noting what the rules made of each part. */
+    trace(rule: string, node: Node, limits?: MatchLimits): Trace {
+        const trace: Trace = {
+            matched: new Set(),
+            shaped: new Set(),
+            rejected: new Set(),
+            refused: new Map(),
+            faults: [],
+        };
+        parse(rule, node, { ...this.context(limits), trace });
+        return trace;
+    }
+    private context(limits?: MatchLimits): Context {
+        return {
+            rules: this.rules,
+            config: this.config,
+            remaining: limits?.maxSteps,
+            maxDepth: limits?.maxDepth,
+        };
     }
 }
 
 type Rules = Record<string, Option[]>;
 
-export const parsePat = (
-    pat: Pat,
-    node: Node,
-    parentPath: FailurePath,
-    ctx: { config: GrammarConfig; rules: Rules },
-): PatResult => {
-    if (parentPath.length > 1000) {
-        console.log(parentPath);
-        throw new Error('too deep');
-    }
-    // const path = path; // ignore
-    let path = [
-        ...parentPath,
-        pat.type === 'list' || pat.type === 'wrapper' ? pat.kind.text : pat.type,
-        node.loc,
-    ];
-    // console.log(
-    //     pat.type === 'list' || pat.type === 'wrapper' ? pat.kind.text : pat.type,
-    //     brief(node),
-    //     node.loc,
-    //     path,
-    // );
+/** What one `parse` of one tree knows. */
+type Context = {
+    remaining?: number;
+    maxDepth?: number;
+    rules: Rules;
+    config: GrammarConfig;
+    /**
+     * The rules already known not to match a node. Alternatives of a rule often start alike, so
+     * without this a mistake deep in a tree is looked for again by every alternative above it,
+     * which takes time exponential in the depth. Only failures are kept: each success runs its
+     * action afresh.
+     */
+    failures?: WeakMap<Node, Map<string, ParseResult<never>>>;
+    /** The nodes made up while matching, so that each part of the tree is made up once. */
+    views?: WeakMap<object, Map<string, Node>>;
+    trace?: Trace;
+};
+
+/** The node made up from `source` that `key` names, which `make` builds the first time. */
+const view = (ctx: Context, source: object, key: string, make: () => Node): Node => {
+    ctx.views ??= new WeakMap();
+    let known = ctx.views.get(source);
+    if (!known) ctx.views.set(source, (known = new Map()));
+    let found = known.get(key);
+    if (!found) known.set(key, (found = make()));
+    return found;
+};
+
+export const parsePat = (pat: Pat, node: Node, ctx: Context, depth = 0): PatResult => {
+    const result = matchPat(pat, node, ctx, depth);
+    if (result.type === 'success' && pat.type === 'list') ctx.trace?.shaped.add(node);
+    return result;
+};
+
+const matchPat = (pat: Pat, node: Node, ctx: Context, depth: number): PatResult => {
+    if (
+        (ctx.remaining !== undefined && --ctx.remaining < 0) ||
+        (ctx.maxDepth !== undefined && depth > ctx.maxDepth)
+    )
+        throw new MatchLimit();
+    if (depth > 1000) throw new Error('The grammar recursed too deeply');
     switch (pat.type) {
         case 'regexp': {
             if (node.type === 'id' || node.type === 'op') {
@@ -242,7 +331,6 @@ export const parsePat = (
                         failure: {
                             reason: `regexp mismatch, found ${JSON.stringify(node.text)}, expected ${pat.regexp}`,
                             loc: node.loc,
-                            path,
                         },
                     };
                 }
@@ -252,7 +340,6 @@ export const parsePat = (
                     failure: {
                         reason: 'not an id/op: ' + brief(node),
                         loc: node.loc,
-                        path,
                     },
                 };
             }
@@ -267,7 +354,6 @@ export const parsePat = (
                         failure: {
                             reason: `literal mismatch, found ${JSON.stringify(node.text)}, expected ${JSON.stringify(pat.text.text)}`,
                             loc: node.loc,
-                            path,
                         },
                     };
                 }
@@ -277,7 +363,6 @@ export const parsePat = (
                     failure: {
                         reason: 'not an id/op: ' + brief(node),
                         loc: node.loc,
-                        path,
                     },
                 };
             }
@@ -292,7 +377,6 @@ export const parsePat = (
                             failure: {
                                 loc: node.loc,
                                 reason: `regex failed to match ${pat.rule.rx} vs ${node.text}`,
-                                path,
                             },
                         };
                     }
@@ -302,7 +386,6 @@ export const parsePat = (
                     failure: {
                         reason: `not an id, found a ${brief(node)}`,
                         loc: node.loc,
-                        path,
                     },
                 };
             }
@@ -314,7 +397,6 @@ export const parsePat = (
                             type: 'failure',
                             failure: {
                                 loc: node.loc,
-                                path,
                                 reason: node.text + ' is a reserved word',
                             },
                         };
@@ -329,7 +411,6 @@ export const parsePat = (
                     failure: {
                         reason: `not an id, found a ${brief(node)}`,
                         loc: node.loc,
-                        path,
                     },
                 };
             } else if (name === 'op') {
@@ -344,13 +425,12 @@ export const parsePat = (
                     failure: {
                         reason: `not an op, found a ${brief(node)}`,
                         loc: node.loc,
-                        path,
                     },
                 };
             } else if (name === '*') {
                 return { type: 'success', value: node };
             } else {
-                const inner = parse(name, node, ctx, path);
+                const inner = parse(name, node, ctx, depth + 1);
                 if (inner.type === 'failure') {
                     return inner;
                 }
@@ -367,7 +447,6 @@ export const parsePat = (
                     failure: {
                         reason: 'not a wrapper, found a ' + brief(node),
                         loc: node.loc,
-                        path,
                     },
                 };
             }
@@ -377,31 +456,27 @@ export const parsePat = (
                     failure: {
                         reason: `expected ${JSON.stringify(pat.kind.text)} wrapper, found ${JSON.stringify(node.kind)}`,
                         loc: node.loc,
-                        path,
                     },
                 };
             }
             if (!node.child) {
                 if (!pat.child) return { type: 'success' };
                 if (pat.child.type === 'list') {
-                    return parsePat(
-                        pat.child,
-                        {
-                            type: 'list',
-                            kind: pat.child.kind.text as ListKind,
-                            children: [],
-                            loc: node.loc,
-                        },
-                        path,
-                        ctx,
-                    );
+                    const kind = pat.child.kind.text as ListKind;
+                    const empty = view(ctx, node, 'empty ' + kind, () => ({
+                        type: 'list',
+                        kind,
+                        children: [],
+                        loc: node.loc,
+                        end: node.end,
+                    }));
+                    return parsePat(pat.child, empty, ctx, depth + 1);
                 }
                 return {
                     type: 'failure',
                     failure: {
                         reason: `wrapper has no contents`,
                         loc: node.loc,
-                        path,
                     },
                 };
             }
@@ -412,7 +487,6 @@ export const parsePat = (
                         reason: `wrapper has contents, expected empty`,
 
                         loc: node.loc,
-                        path,
                     },
                 };
             }
@@ -429,21 +503,19 @@ export const parsePat = (
                     patLevel !== -1 &&
                     (childLevel == null || childLevel === -1 || childLevel > patLevel)
                 ) {
-                    return parsePat(
-                        pat.child,
-                        {
-                            type: 'list',
-                            children: [node.child],
-                            kind: pat.child.kind.text as '',
-                            loc: node.child.loc,
-                        },
-                        path,
-                        // [...path, 'pseudo-' + pat.child.kind.text],
-                        ctx,
-                    );
+                    const kind = pat.child.kind.text as ListKind,
+                        only = node.child;
+                    const alone = view(ctx, only, 'alone ' + kind, () => ({
+                        type: 'list',
+                        children: [only],
+                        kind,
+                        loc: only.loc,
+                        end: only.end,
+                    }));
+                    return parsePat(pat.child, alone, ctx, depth + 1);
                 }
             }
-            return parsePat(pat.child, node.child, path, ctx);
+            return parsePat(pat.child, node.child, ctx, depth + 1);
         }
         case 'list': {
             if (node.type !== 'list') {
@@ -452,7 +524,6 @@ export const parsePat = (
                     failure: {
                         reason: 'not a list, found a ' + brief(node),
                         loc: node.loc,
-                        path,
                     },
                 };
             }
@@ -462,7 +533,6 @@ export const parsePat = (
                     failure: {
                         reason: `expected ${JSON.stringify(pat.kind.text)} list, found ${JSON.stringify(node.kind)}`,
                         loc: node.loc,
-                        path,
                     },
                 };
             }
@@ -477,7 +547,6 @@ export const parsePat = (
                         failure: {
                             reason: `not enough items ${node.kind}. ${node.children.length} total items; ${minCount} required pattern items`,
                             loc: node.loc,
-                            path,
                         },
                     };
                 }
@@ -487,7 +556,6 @@ export const parsePat = (
                     failure: {
                         reason: `wrong number of items while processing ${node.kind}. ${node.children.length} total items; ${pat.items.length} pattern items. ${pat.items.map((i) => i.type)}`,
                         loc: node.loc,
-                        path,
                     },
                 };
             }
@@ -503,12 +571,8 @@ export const parsePat = (
                         failure: {
                             reason: `ran out of items while processing ${node.kind}. ${node.children.length} total items; ${pat.items.length} pattern items. ${pat.items.map((i) => i.type)}`,
                             loc: node.loc,
-                            path,
                         },
                     };
-                }
-                if (i < node.children.length) {
-                    path = [...path, ':list-item:' + n + ':' + item.type, node.children[i].loc];
                 }
                 switch (item.type) {
                     case 'rest': {
@@ -525,7 +589,6 @@ export const parsePat = (
                                         failures.push({
                                             loc: node.children[i].loc,
                                             reason: `option not a list`,
-                                            path,
                                         });
                                         continue;
                                     }
@@ -538,7 +601,12 @@ export const parsePat = (
                                             failed = true;
                                             break;
                                         }
-                                        const result = parsePat(child, node.children[i], path, ctx);
+                                        const result = parsePat(
+                                            child,
+                                            node.children[i],
+                                            ctx,
+                                            depth + 1,
+                                        );
                                         if (result.type === 'failure') {
                                             failed = true;
                                             failures.push(result.failure);
@@ -551,18 +619,27 @@ export const parsePat = (
                                         i = io; // reset i
                                         continue;
                                     }
-                                    got.push(
-                                        option.res
-                                            ? option.res({
-                                                  ...inner,
-                                                  node: {
-                                                      ...node,
-                                                      children: node.children.slice(io, i),
-                                                      loc: node.children[io].loc,
-                                                  },
-                                              })
-                                            : inner,
-                                    );
+                                    if (!option.res) {
+                                        got.push(inner);
+                                        break;
+                                    }
+                                    const matched: Node = {
+                                        ...node,
+                                        children: node.children.slice(io, i),
+                                        loc: node.children[io].loc,
+                                        end: node.children[i - 1].end,
+                                    };
+                                    try {
+                                        got.push(
+                                            act(option.res, { ...inner, node: matched }, matched),
+                                        );
+                                    } catch (error) {
+                                        const failure = faulted(error, matched);
+                                        ctx.trace?.faults.push(failure);
+                                        failures.push(failure);
+                                        i = io;
+                                        continue;
+                                    }
                                     break;
                                 }
                                 if (advanced === i) {
@@ -570,7 +647,6 @@ export const parsePat = (
                                         type: 'failure',
                                         failure: {
                                             loc: node.loc,
-                                            path,
                                             reason: `No option consumed children in **${item.rule.text}`,
                                             children: failures.map((f, option) => ({
                                                 ...f,
@@ -592,16 +668,13 @@ export const parsePat = (
                             return { type: 'success', bindings };
                         }
 
-                        const parsed = parse(
-                            item.rule.text,
-                            {
-                                ...node,
-                                loc: node.children[i].loc,
-                                children: node.children.slice(i),
-                            },
-                            ctx,
-                            path,
-                        );
+                        const from = i;
+                        const tail = view(ctx, node.children, `${node.kind} ${from}`, () => ({
+                            ...node,
+                            loc: node.children[from].loc,
+                            children: node.children.slice(from),
+                        }));
+                        const parsed = parse(item.rule.text, tail, ctx, depth + 1);
                         if (parsed.type === 'failure') return parsed;
                         bindings[item.name.text] = parsed.value;
                         return { type: 'success', bindings };
@@ -609,7 +682,7 @@ export const parsePat = (
                     case 'many': {
                         const got: any[] = [];
                         for (; i < node.children.length; i++) {
-                            const parsed = parse(item.rule.text, node.children[i], ctx, path);
+                            const parsed = parse(item.rule.text, node.children[i], ctx, depth + 1);
                             if (parsed.type === 'failure') {
                                 // Nothing left to consume the rest of this list
                                 if (n === pat.items.length - 1) {
@@ -637,11 +710,10 @@ export const parsePat = (
                                         failure: {
                                             reason: `ran out of items`,
                                             loc: node.loc,
-                                            path,
                                         },
                                     };
                                 }
-                                const result = parsePat(child, node.children[i], path, ctx);
+                                const result = parsePat(child, node.children[i], ctx, depth + 1);
                                 if (result.type === 'failure') return result;
                                 Object.assign(inner, result.bindings);
                                 i++;
@@ -652,7 +724,7 @@ export const parsePat = (
                         return { type: 'success', bindings };
                     }
                     default: {
-                        const parsed = parsePat(item, node.children[i], path, ctx);
+                        const parsed = parsePat(item, node.children[i], ctx, depth + 1);
                         if (parsed.type === 'failure') {
                             return {
                                 ...parsed,
@@ -674,7 +746,6 @@ export const parsePat = (
                     failure: {
                         reason: `Didn't parse all children ${i}`,
                         loc: node.children[i].loc,
-                        path,
                     },
                 };
             }
@@ -691,19 +762,13 @@ export const parsePat = (
                 failure: {
                     reason: `Cant have a ${pat.type} outside of a list`,
                     loc: node.loc,
-                    path,
                 },
             };
         // throw new Error(`Invalid rule; cant have ${pat.type} outside of a list literal`);
     }
 };
 
-export const parse = <T>(
-    rule: string,
-    node: Node,
-    ctx: { rules: Rules; config: GrammarConfig },
-    path: FailurePath = [],
-): ParseResult<T> => {
+export const parse = <T>(rule: string, node: Node, ctx: Context, depth = 0): ParseResult<T> => {
     if (rule === 'id') {
         if (node.type === 'id') {
             return { type: 'success', value: node as T };
@@ -713,7 +778,6 @@ export const parse = <T>(
                 failure: {
                     reason: 'not an id, found ' + node.type,
                     loc: node.loc,
-                    path,
                 },
             };
         }
@@ -725,31 +789,45 @@ export const parse = <T>(
         console.log(ctx.rules);
         throw new ParseError(node, 'Unknown rule: ' + rule);
     }
+    // A single token is cheap to try again.
+    const keeps = node.type === 'list' || node.type === 'wrapper';
+    const known = keeps ? ctx.failures?.get(node)?.get(rule) : undefined;
+    if (known) return known;
     const failures = [];
-    let i = 0;
     for (const { pat, res } of ctx.rules[rule]) {
-        const result = parsePat(pat, node, [...path, rule + ':' + i++, node.loc], ctx);
+        const result = parsePat(pat, node, ctx, depth + 1);
         if (result.type === 'success') {
-            return {
-                type: 'success',
-                value: res
-                    ? res(
-                          Object.keys(result.bindings ?? {}).length
-                              ? { ...result.bindings, node }
-                              : { node },
-                      )
-                    : result.value,
-            };
+            if (!res) {
+                ctx.trace?.matched.add(node);
+                return { type: 'success', value: result.value };
+            }
+            const bindings = Object.keys(result.bindings ?? {}).length
+                ? { ...result.bindings, node }
+                : { node };
+            try {
+                const value = act(res, bindings, node);
+                ctx.trace?.matched.add(node);
+                return { type: 'success', value };
+            } catch (error) {
+                const failure = faulted(error, node);
+                ctx.trace?.faults.push(failure);
+                ctx.trace?.rejected.add(node);
+                failures.push({ type: 'failure' as const, failure });
+                continue;
+            }
         }
         failures.push(result);
     }
-    // console.log("failed on ", rule, node.type);
-    return {
+    if (ctx.trace) {
+        let rules = ctx.trace.refused.get(node);
+        if (!rules) ctx.trace.refused.set(node, (rules = new Set()));
+        rules.add(rule);
+    }
+    const failed: ParseResult<never> = {
         type: 'failure',
         failure: {
             reason: `no option of rule ${rule} matched.`,
             loc: node.loc,
-            path,
             // rule: { name: rule, option: 0, node },
             children: failures.map((f, option): Failure => ({
                 ...f.failure,
@@ -757,6 +835,13 @@ export const parse = <T>(
             })),
         },
     };
+    if (keeps) {
+        ctx.failures ??= new WeakMap();
+        let at = ctx.failures.get(node);
+        if (!at) ctx.failures.set(node, (at = new Map()));
+        at.set(rule, failed);
+    }
+    return failed;
 };
 const isSpread = (s: Pat) => s.type === 'rest' || s.type === 'many' || s.type === 'many-items';
 

@@ -40,7 +40,8 @@ it('Go writes the retained box in place instead of allocating a new one', () => 
 
 it('a lens-valued match retains its box and rebuilds in place', () => {
     const concrete = compile(
-        'fn first(~xs) ~{match ~xs {[h, ...t] -> h}}\n{let x = [1, 2]\n first(~x) := 5\n x}',
+        // A lens that is returned has no other arm to give, so its type has one case.
+        'type Row(a) := [Row(a, List(a))]\nfn first(~xs) ~{match ~xs {Row.Row(h, t) -> h}}\n{let x = Row.Row(1, [2])\n first(~x) := 5\n x}',
     );
     verifyConcreteProgram(JSON.parse(JSON.stringify(concrete)));
     const text = printConcreteProgram(concrete);

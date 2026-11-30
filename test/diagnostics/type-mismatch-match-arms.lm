@@ -1,0 +1,8 @@
+fn f(x) {
+    match x {
+        A -> 1
+        B -> "two"
+    }
+}
+
+f(A)

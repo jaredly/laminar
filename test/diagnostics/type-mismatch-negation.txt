@@ -1,0 +1,5 @@
+type error [not-numeric]: Arithmetic needs an Int or a Float
+  --> type-mismatch-negation.lm:2:5
+    |
+  2 |     -"a"
+    |     ^

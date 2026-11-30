@@ -1,0 +1,5 @@
+type error [reserved-word]: `catch` is a keyword, so it cannot be a name
+  --> codes/reserved-word.lm:1:1
+    |
+  1 | fn catch() { 1 }
+    | ^^^^^^^^

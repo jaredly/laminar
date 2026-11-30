@@ -1,0 +1,5 @@
+fn f(x) {
+    match x {
+        cnos(a, b) -> a
+    }
+}

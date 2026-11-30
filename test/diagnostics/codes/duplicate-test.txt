@@ -1,0 +1,7 @@
+type error [duplicate-test]: There is already a test named "a"
+  --> codes/duplicate-test.lm:2:1
+    |
+  1 | test "a" { () }
+    | ---- the first one is here
+  2 | test "a" { () }
+    | ^^^^^^^^

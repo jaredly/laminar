@@ -17,6 +17,8 @@ import {
     irCon,
     irUnit,
     mapSemantic,
+    constructorsOfType,
+    nominalCase,
     subpatterns,
     nestedBlocks,
     type Instruction,
@@ -29,6 +31,8 @@ import {
     type Cleanup,
     type IRScheme,
     type UnwindStep,
+    wrapperStep,
+    rewrapped,
 } from './typed-ir.ts';
 import { diverges } from '../ir-unwind.ts';
 import { erasedCases } from '../frontend/erase-unions.ts';
@@ -203,6 +207,8 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
         t: SemanticType,
         step: Step,
     ): { type: SemanticType; at: number } | undefined => {
+        const wrapper = wrapperStep(program.imports, t, step);
+        if (wrapper) return { type: wrapper.held, at: 0 };
         if (typeof step === 'string') {
             if (t.tag !== 'record') return undefined;
             const at = t.fields.findIndex((f) => f.name === step);
@@ -214,7 +220,6 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
     };
     /** Whether `i` is the constructor `name`: a declared one, or one of an erased union. */
     const constructs = (i: Instance, name: string): boolean => {
-        if (i.definition === `constructor/${name}`) return true;
         const result = i.type.tag === 'fn' && i.type.result.tag === 'plain' && i.type.result.value;
         return (
             !!result &&
@@ -228,16 +233,32 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
         p.kind === 'drop' ||
         (p.kind === 'tuple' && p.items.every(irrefutable)) ||
         (p.kind === 'record' && subpatterns(p).every(irrefutable));
+    /** The cases of a nominal type over a union, as the row of a structural one. */
+    const unwrapped = (type: SemanticType & { tag: 'con' }): SemanticType => {
+        const tags = constructorsOfType(program.imports, type.name);
+        if (!tags.length) return fail('`...rest` needs a union');
+        return semanticRecord(
+            tags.map((name) => ({
+                name,
+                type: { tag: 'tuple', items: nominalCase(program.imports, type, name)! },
+            })),
+        );
+    };
     /** A `...rest` arm leaves out only cases that the arms before it always take. */
     const narrows = (p: IRPattern & { kind: 'others' }, earlier: IRPattern[]): void => {
-        if (p.type.tag !== 'union') return fail('`...rest` needs a structural union');
-        const row = p.type.row;
+        const nominal = p.type.tag === 'con';
+        if (p.type.tag !== 'union' && p.type.tag !== 'con')
+            return fail('`...rest` needs a union');
+        const row = p.type.tag === 'con' ? unwrapped(p.type) : p.type.row;
         const fields = row.tag === 'record' ? row.fields : [];
         for (const name of p.excluded)
             if (
                 !fields.some((f) => f.name === name) ||
                 !earlier.some(
-                    (a) => a.kind === 'variant' && a.name === name && a.items.every(irrefutable),
+                    (a) =>
+                        a.kind === (nominal ? 'constructor' : 'variant') &&
+                        a.name === name &&
+                        a.items.every(irrefutable),
                 )
             )
                 fail(`\`...rest\` leaves out ${name}, which no earlier arm always takes`);
@@ -786,6 +807,8 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
                 const next = component(t, path[0]!) ?? fail('Cannot update this projection');
                 positions.push(next.at);
                 const inner = update(next.type, path.slice(1));
+                const wrapper = wrapperStep(program.imports, t, path[0]!);
+                if (wrapper) return rewrapped(program.imports, wrapper.whole, inner);
                 return t.tag === 'record'
                     ? {
                           ...t,
@@ -1011,7 +1034,7 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
                         )
                     )
                         fail('Computed lens owner changed before restoration');
-                    c.effects.forEach((e) => apply(s, e.cap, e.type));
+                    [...c.effects].reverse().forEach((e) => apply(s, e.cap, e.type));
                     return;
                 case 'scope':
                     apply(s, c.inner, type);
@@ -1657,7 +1680,9 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
                         });
                         fits(f.result, i.out.type);
                         // Restorations apply like nested scopes, the last argument first.
-                        effects.reverse();
+                        // A lens result keeps argument order, which its targets are listed in.
+                        const restore = (state: State): void =>
+                            [...effects].reverse().forEach((e) => apply(state, e.cap, e.type));
                         const throws = !!f.throws && !i.detached;
                         if (throws !== !!i.unwind)
                             fail('Exactly a call that may throw says how to unwind', i.origin);
@@ -1666,11 +1691,10 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
                         if (throws) {
                             // The callee leaves its lens arguments as a return would.
                             const left = clone(s);
-                            effects.forEach((e) => apply(left, e.cap, e.type));
+                            restore(left);
                             leave(left, i.unwind!, f.throws, i.origin);
                         }
-                        if (f.result.tag === 'plain')
-                            effects.forEach((e) => apply(s, e.cap, e.type));
+                        if (f.result.tag === 'plain') restore(s);
                         else
                             result.cap = {
                                 kind: 'call',

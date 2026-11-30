@@ -1,0 +1,6 @@
+type error [infinite-type]: Type contains itself
+  --> codes/infinite-type.lm:1:1
+    |
+  1 | fn loop(x) loop([x])
+    | ^^^^^^^
+  = help: recursive data needs a type of its own, declared with `type Name := ...`

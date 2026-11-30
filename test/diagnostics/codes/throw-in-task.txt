@@ -1,0 +1,5 @@
+type error [throw-in-task]: A spawned task cannot throw, and this one can throw A; catch the errors inside it
+  --> codes/throw-in-task.lm:2:11
+    |
+  2 | fn go() { spawn(fn () { throw A }) }
+    |           ^^^^^

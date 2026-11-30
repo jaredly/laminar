@@ -3,10 +3,14 @@ import { itemValues, names, type Linear, type Lens, type Pat, type Term } from '
 /** Preserve value/lens positions through nested calls; a lens callee is still a value use. */
 export function captureUses(body: Term, bound: Set<string>) {
     const values = new Set<string>(),
-        lenses = new Set<string>();
+        lenses = new Set<string>(),
+        /** The node that uses each captured name first. */
+        firstUses = new Map<string, Linear | Lens>();
     const bind = (scope: Set<string>, pat: Pat) => new Set([...scope, ...names(pat)]);
-    const use = (name: string, scope: Set<string>, lens: boolean) => {
-        if (!scope.has(name)) (lens ? lenses : values).add(name);
+    const use = (name: string, scope: Set<string>, lens: boolean, node: Linear | Lens) => {
+        if (scope.has(name)) return;
+        (lens ? lenses : values).add(name);
+        if (!firstUses.has(name)) firstUses.set(name, node);
     };
     const letScope = (n: (Linear | Lens) & { type: 'let' }, scope: Set<string>) => {
         term(n.value, scope);
@@ -22,7 +26,7 @@ export function captureUses(body: Term, bound: Set<string>) {
         switch (n.type) {
             case 'id':
             case 'op':
-                use(n.text, scope, false);
+                use(n.text, scope, false, n);
                 return;
             case 'number':
             case 'char':
@@ -87,7 +91,7 @@ export function captureUses(body: Term, bound: Set<string>) {
     const lens = (n: Lens, scope: Set<string>): void => {
         switch (n.type) {
             case 'id':
-                use(n.text, scope, true);
+                use(n.text, scope, true, n);
                 return;
             case 'tuple':
                 n.items.forEach((v) => lens(v, scope));
@@ -117,5 +121,5 @@ export function captureUses(body: Term, bound: Set<string>) {
         }
     };
     term(body, bound);
-    return { values, lenses };
+    return { values, lenses, firstUses };
 }

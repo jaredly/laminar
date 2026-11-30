@@ -1,7 +1,26 @@
 // The platform-neutral front end: this module and its imports must run in a browser.
-import { readLines } from '../parser-generator/lexer.ts';
-import { grammar } from './frontend/laminar-parser.ts';
-import type { Decl, RejectsItem, TopItem } from './frontend/ast.ts';
+import { parseSource } from './parse.ts';
+export { parseSource } from './parse.ts';
+export type { ParseReport, ParsedItem, Recovery } from './parse.ts';
+import {
+    excerpt,
+    locate,
+    renderDiagnostic,
+    shortForm,
+    spanAt,
+    type CompileStage,
+    type Diagnostic,
+    type SourceLocation,
+} from './diagnostics.ts';
+import { Failed, signatureOnly } from './frontend/recovery.ts';
+import { helpFor } from './frontend/help.ts';
+import {
+    isTypeDecl,
+    type Decl,
+    type Linear,
+    type RejectsItem,
+    type TopItem,
+} from './frontend/ast.ts';
 import { Checker } from './frontend/check.ts';
 import { lowerTypedProgram } from './typed-ir/lower-typed.ts';
 import type { Elaboration } from './frontend/elaborated.ts';
@@ -10,33 +29,110 @@ import { BackendDiagnostic } from './backend/target.ts';
 import { TypeDiagnostic } from './frontend/types.ts';
 import { declaredMode, modes, policyFor, type Mode, type Policy } from './frontend/mode.ts';
 
-export type CompileStage = 'usage' | 'parse' | 'type' | 'backend' | 'build';
-export type SourceLocation = { line: number; column: number };
+export type { CompileStage, Diagnostic, SourceLocation } from './diagnostics.ts';
+
+/** The most errors one run reports. */
+const mostErrors = 20;
 
 /** Every compiler failure, with its stage, stable code and (when known) source position. */
 export class CompileError extends Error {
+    /** Everything that is wrong, in the order of the source. The first is this error. */
+    readonly diagnostics: readonly Diagnostic[];
+    /** The source they are about, when there is one to show. */
+    readonly source?: string;
+    /** How many more were found than are kept. */
+    readonly omitted: number;
     constructor(
         readonly stage: CompileStage,
         readonly code: string,
         message: string,
         readonly location?: SourceLocation,
+        detail: { diagnostics?: readonly Diagnostic[]; source?: string; omitted?: number } = {},
     ) {
         super(message);
         this.name = 'CompileError';
+        this.diagnostics = detail.diagnostics ?? [{ stage, code, message, related: [], help: [] }];
+        this.source = detail.source;
+        this.omitted = detail.omitted ?? 0;
     }
-    /** `file:line:column: stage error [code]: message`, as compilers conventionally report. */
+    /** The error for `diagnostics`, which are about `source` and in its order. */
+    static of(source: string, found: readonly Diagnostic[]): CompileError {
+        const diagnostics = found.slice(0, mostErrors);
+        if (found[mostErrors]?.code === 'diagnostic-limit') diagnostics.push(found[mostErrors]!);
+        const first = diagnostics[0]!;
+        return new CompileError(
+            first.stage,
+            first.code,
+            first.message,
+            first.primary && locate(source, first.primary.span.start),
+            { diagnostics, source, omitted: found.length - diagnostics.length },
+        );
+    }
+    /**
+     * `file:line:column: stage error [code]: message`, as compilers conventionally report,
+     * with a line for each error.
+     */
     format(file = '<source>'): string {
-        const where = this.location
-            ? `${file}:${this.location.line}:${this.location.column}`
-            : file;
-        return `${where}: ${this.stage} error [${this.code}]: ${this.message}`;
+        if (this.diagnostics.length < 2 || this.source === undefined)
+            return shortForm(this, file, this.location);
+        const lines = this.diagnostics.map((d) =>
+            shortForm(d, file, d.primary && locate(this.source!, d.primary.span.start)),
+        );
+        return [...lines, ...this.more()].join('\n');
+    }
+    private more(): string[] {
+        const { omitted } = this;
+        return omitted ? [`...and ${omitted} more error${omitted === 1 ? '' : 's'}`] : [];
+    }
+    /** The message with the source it is about, for a person to read. */
+    render(file = '<source>', options: { color?: boolean } = {}): string {
+        if (this.source === undefined) return this.format(file);
+        const shown = this.diagnostics.map((d) =>
+            renderDiagnostic(d, this.source!, { file, ...options }),
+        );
+        return [...shown, ...this.more()].join('\n\n');
     }
 }
 
-/** 1-based line and column of a source offset. */
-function locate(source: string, offset: number): SourceLocation {
-    const before = source.slice(0, Math.max(0, offset)).split('\n');
-    return { line: before.length, column: before.at(-1)!.length + 1 };
+/** A fault in the compiler, met while checking the item at `loc`. */
+function internalDiagnostic(source: string, loc: number, error: unknown): Diagnostic {
+    const { message, stack } = error as Error;
+    const environment = (globalThis as { process?: { env?: Record<string, string> } }).process?.env;
+    const span = spanAt(source, loc);
+    return {
+        stage: 'type',
+        code: 'internal',
+        message: `the compiler failed while checking this item. This is a bug in the compiler: ${message}`,
+        ...(span ? { primary: { span } } : {}),
+        related: [],
+        help: [
+            environment?.LAMINAR_DEBUG && stack
+                ? stack
+                : 'set `LAMINAR_DEBUG=1` to see where the compiler failed',
+        ],
+    };
+}
+
+/** What the checker found wrong, as it is reported. */
+export function typeDiagnostic(source: string, error: TypeDiagnostic): Diagnostic {
+    const span = spanAt(source, error.loc, error.end);
+    // An item is better pointed at by what it is called than by its keyword alone.
+    const named = /(fn|type|test)(\s+linear)?\s+("[^"\n]*"|\w+)/y;
+    named.lastIndex = span?.start ?? source.length;
+    const item = span && /^(fn|type|test)$/.test(source.slice(span.start, span.end));
+    const found = item ? named.exec(source) : null;
+    if (span && found) span.end = span.start + found[0].length;
+    return {
+        stage: 'type',
+        code: error.code,
+        message: error.message,
+        ...(span ? { primary: { span, ...(error.label ? { label: error.label } : {}) } } : {}),
+        related: error.related.flatMap(({ loc, end, label }) => {
+            const at = spanAt(source, loc, end);
+            return at ? [{ span: at, label }] : [];
+        }),
+        help: error.help.length ? error.help : helpFor(error.code),
+    };
 }
 
 /**
@@ -75,6 +171,8 @@ export type TestFailure = {
     message: string;
     /** Where it failed, when that is known. */
     location?: SourceLocation;
+    /** The lines of source it is about, marked. */
+    excerpt?: string[];
 };
 /** A `rejects` block, which is settled by checking it. */
 export type CheckedRejection = {
@@ -120,10 +218,20 @@ export function checkTests(
 function settleRejection(source: string, block: RejectsItem, checker: Checker): CheckedRejection {
     const location = locate(source, block.loc),
         name = `rejects ${block.code} (line ${location.line})`;
-    const fail = (code: string, message: string, at = location): CheckedRejection => ({
+    const fail = (
+        code: string,
+        message: string,
+        at = location,
+        marked?: Diagnostic,
+    ): CheckedRejection => ({
         name,
         location,
-        failure: { code, message, location: at },
+        failure: {
+            code,
+            message,
+            location: at,
+            ...(marked ? { excerpt: excerpt(source, marked) } : {}),
+        },
     });
     // A signature is one item with the function after it.
     let last = block.items.length - 1;
@@ -131,10 +239,7 @@ function settleRejection(source: string, block: RejectsItem, checker: Checker): 
     let declaration: Decl | undefined;
     for (const [index, item] of block.items.entries()) {
         try {
-            if (
-                declaration &&
-                (item.type === 'decl' || item.type === 'type-alias' || item.type === 'union')
-            )
+            if (declaration && (item.type === 'decl' || isTypeDecl(item)))
                 throw orphaned(declaration);
             if (item.type === 'decl') {
                 declaration = item;
@@ -147,25 +252,29 @@ function settleRejection(source: string, block: RejectsItem, checker: Checker): 
             // Anything else is a fault in the compiler, which no block expects.
             if (!(error instanceof TypeDiagnostic))
                 return fail('internal', (error as Error).message);
-            const at = locate(source, error.loc),
+            const at = error.loc < 0 ? location : locate(source, error.loc),
+                diagnostic = typeDiagnostic(source, error),
                 found = `${error.code}: ${error.message}`;
             if (index < last)
                 return fail(
                     'early-rejection',
                     `Only the last item may be refused, but an earlier one was\n${found}`,
                     at,
+                    diagnostic,
                 );
             if (error.code !== block.code)
                 return fail(
                     'wrong-code',
                     `Expected ${block.code}, but the checker said\n${found}`,
                     at,
+                    diagnostic,
                 );
             if (block.message !== undefined && !error.message.includes(block.message))
                 return fail(
                     'wrong-message',
                     `Expected a message with "${block.message}", but the checker said\n${found}`,
                     at,
+                    diagnostic,
                 );
             return { name, location };
         }
@@ -182,7 +291,7 @@ function checkItem(
     item: Exclude<TopItem, { type: 'decl' | 'test' | 'rejects' }>,
     declaration: Decl | undefined,
 ): Elaboration | undefined {
-    if (item.type === 'type-alias' || item.type === 'union') {
+    if (isTypeDecl(item)) {
         checker.addType(item);
         return undefined;
     }
@@ -193,13 +302,10 @@ function checkItem(
 
 function analyze(source: string, options: { mode?: Mode }) {
     const policy = resolvePolicy(source, options.mode);
-    let nodes;
-    try {
-        nodes = readLines(source).nodes;
-    } catch (error) {
-        throw new CompileError('parse', 'lex', (error as Error).message);
-    }
-    const checker = new Checker(undefined, undefined, undefined, policy),
+    const report = parseSource(source);
+    if (report.diagnostics.length || !report.complete)
+        throw CompileError.of(source, report.diagnostics);
+    const checker = new Checker(undefined, undefined, policy),
         elaborations: Elaboration[] = [],
         definitions: Elaboration[] = [];
     const tests: (
@@ -209,17 +315,29 @@ function analyze(source: string, options: { mode?: Mode }) {
           })
         | { rejects: RejectsItem; checker: Checker }
     )[] = [];
-    const names = new Set<string>();
+    const names = new Map<string, number>();
+    // A mistake in one item is no reason to say nothing about the others.
+    const problems: Diagnostic[] = [],
+        failed = new Failed();
+    /** Go on without what `item` defines, though not without its signature if that holds. */
+    const abandon = (item: TopItem, signature: Decl | undefined) => {
+        if (
+            item.type === 'fn' &&
+            item.name !== undefined &&
+            signature?.name.text === item.name &&
+            !failed.usedBy({ ...item, body: unitBody(item.loc) }, signature)
+        )
+            try {
+                checkItem(checker, signatureOnly(item) as typeof item, signature);
+                return;
+            } catch (error) {
+                if (!(error instanceof TypeDiagnostic)) throw error;
+            }
+        failed.add(item);
+    };
     let declaration: Decl | undefined;
-    for (const node of nodes) {
-        const parsed = grammar.parse<TopItem>('TopItem', node);
-        if (parsed.type === 'failure')
-            throw new CompileError(
-                'parse',
-                'syntax',
-                'Unrecognized top-level item',
-                locate(source, node.loc),
-            );
+    for (const parsed of report.items) {
+        if (parsed.kind !== 'valid') throw new Error('invalid item passed the parse gate');
         const item = parsed.value;
         if (item.type === 'decl') {
             declaration = item;
@@ -227,6 +345,14 @@ function analyze(source: string, options: { mode?: Mode }) {
         }
         if (item.type === 'rejects') {
             tests.push({ rejects: item, checker: checker.fork(`unit/rejects/${item.loc}`) });
+            continue;
+        }
+        // A type leaves a signature waiting for its function.
+        const isType = isTypeDecl(item);
+        const signature = isType ? undefined : declaration;
+        if (failed.usedBy(item, signature)) {
+            abandon(item, signature);
+            if (!isType) declaration = undefined;
             continue;
         }
         try {
@@ -237,13 +363,17 @@ function analyze(source: string, options: { mode?: Mode }) {
                         declaration.loc,
                         'Declaration has no implementation',
                     );
-                if (names.has(item.name))
-                    throw new TypeDiagnostic(
+                const first = names.get(item.name);
+                if (first !== undefined) {
+                    const error = new TypeDiagnostic(
                         'duplicate-test',
                         item.loc,
                         `There is already a test named "${item.name}"`,
                     );
-                names.add(item.name);
+                    error.related.push({ loc: first, label: 'the first one is here' });
+                    throw error;
+                }
+                names.set(item.name, item.loc);
                 const { checked, imports } = checker.checkTest(item);
                 tests.push({
                     name: item.name,
@@ -254,29 +384,31 @@ function analyze(source: string, options: { mode?: Mode }) {
                 continue;
             }
             const elaboration = checkItem(checker, item, declaration);
-            // A type leaves a signature waiting for its function.
             if (!elaboration) continue;
             elaborations.push(elaboration);
             if (item.type === 'fn' && item.name) definitions.push(elaboration);
         } catch (error) {
-            if (error instanceof TypeDiagnostic)
-                throw new CompileError(
-                    'type',
-                    error.code,
-                    error.message,
-                    locate(source, error.loc),
-                );
-            throw new CompileError(
-                'type',
-                'internal',
-                (error as Error).message,
-                locate(source, node.loc),
+            problems.push(
+                error instanceof TypeDiagnostic
+                    ? typeDiagnostic(source, error)
+                    : internalDiagnostic(source, item.loc, error),
             );
+            abandon(item, signature);
         }
-        declaration = undefined;
+        if (!isType) declaration = undefined;
+    }
+    if (problems.length) {
+        // Some are found only after a later item has been read.
+        const at = (d: Diagnostic) => d.primary?.span.start ?? 0;
+        throw CompileError.of(
+            source,
+            problems.sort((a, b) => at(a) - at(b)),
+        );
     }
     return { elaborations, tests, imports: checker.imports };
 }
+
+const unitBody = (loc: number): Linear => ({ type: 'tuple', items: [], loc });
 
 /** Map a backend diagnostic to its source position through the typed IR origin table. */
 export function backendError(error: unknown, source: string, program?: TypedProgram): CompileError {
@@ -286,10 +418,15 @@ export function backendError(error: unknown, source: string, program?: TypedProg
     const loc = error.node
         ? program?.units.flatMap((u) => u.origins).find((o) => o.id === error.node)?.loc
         : undefined;
-    return new CompileError(
-        'backend',
-        error.code,
-        error.message,
-        loc === undefined ? undefined : locate(source, loc),
-    );
+    const span = loc === undefined ? undefined : spanAt(source, loc);
+    return CompileError.of(source, [
+        {
+            stage: 'backend',
+            code: error.code,
+            message: error.message,
+            ...(span ? { primary: { span } } : {}),
+            related: [],
+            help: [],
+        },
+    ]);
 }

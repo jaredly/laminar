@@ -1,4 +1,5 @@
 import { isNumericType } from '../scalars.ts';
+import { OPENED } from './elaborated.ts';
 import {
     type Capture,
     requirements,
@@ -194,6 +195,18 @@ export class TypeDiagnostic extends Error {
     positioned?: true | boolean;
     /** The message already says why a callback had to throw nothing. */
     explained?: boolean;
+    /** Where the source at `loc` that is at fault ends, if more than a word is. */
+    end?: number;
+    /** What to say under that source. */
+    label?: string;
+    /** Two types that were meant to be the same and are not. */
+    mismatch?: Mismatch;
+    /** The message already says why the two types had to match. */
+    reasoned?: boolean;
+    /** Other places that explain the mistake. */
+    related: { loc: number; end?: number; label: string }[] = [];
+    /** What to do about it. */
+    help: string[] = [];
     constructor(
         public code: string,
         public loc: number,
@@ -202,6 +215,41 @@ export class TypeDiagnostic extends Error {
         super(message);
         this.name = 'TypeDiagnostic';
     }
+}
+
+/** A step from a type into a part of it. */
+export type PathStep =
+    | { kind: 'field'; name: string }
+    | { kind: 'case'; name: string }
+    | { kind: 'item'; index: number }
+    | { kind: 'parameter'; index: number }
+    | { kind: 'result' }
+    | { kind: 'dependency'; name: string }
+    | { kind: 'argument'; of: string; index: number };
+
+export type Mismatch = {
+    /** The two types given to the outermost `unify`, in its order. */
+    whole: [Ty, Ty];
+    /** The parts of them that differ, in the same order. */
+    leaf: [Ty, Ty];
+    /** The way from the whole types to those parts. */
+    path: PathStep[];
+    /** What else there is to say, naming types as the rest of the message does. */
+    note?: (print: (t: Ty) => string) => string;
+};
+
+/** The position of an error that has none: nothing in the source is to blame for it. */
+export const NOWHERE = -1;
+
+/**
+ * Note on an error where its source ends, when `node` is what it is about. The checker calls
+ * this as an error leaves each node, so the innermost one that starts there says.
+ */
+export function endingAt(error: unknown, node: object): unknown {
+    const { loc, end } = node as { loc?: number; end?: number };
+    if (error instanceof TypeDiagnostic && error.end === undefined && error.loc === loc)
+        error.end = end;
+    return error;
 }
 
 export function mapType(t: Ty, replace: (t: Ty) => Ty | undefined): Ty {
@@ -245,6 +293,67 @@ export function mapFlow(t: FlowTy, f: (t: Ty) => Ty): FlowTy {
 
 export class Solver {
     private next = 0;
+    /** What is being checked now, which is where a variable bound now gets its type from. */
+    at?: { loc: number; end?: number };
+    private origins = new Map<number, { loc: number; end?: number }>();
+    /** The way from the types first given to `unify` to those it is comparing now. */
+    private trail: PathStep[] = [];
+    private unifying?: [Ty, Ty];
+    private step(step: PathStep, unify: () => void): void {
+        this.trail.push(step);
+        try {
+            unify();
+        } finally {
+            this.trail.pop();
+        }
+    }
+    /** Where the type `t` stands for came from, following it from variable to variable. */
+    originOf(t: Ty): { loc: number; end?: number } | undefined {
+        let found: { loc: number; end?: number } | undefined;
+        const seen = new Set<number>();
+        while (t.tag === 'meta' && !seen.has(t.id)) {
+            seen.add(t.id);
+            found = this.origins.get(t.id) ?? found;
+            const next = this.substitutions.get(t.id);
+            if (!next) break;
+            t = next;
+        }
+        return found;
+    }
+    /** An error that two types differ, which the caller may go on to explain. */
+    private differ(
+        a: Ty,
+        b: Ty,
+        loc: number,
+        note?: Mismatch['note'],
+        code = 'type-mismatch',
+        message?: string,
+    ): TypeDiagnostic {
+        const [left, right] = this.printTogether([a, b]);
+        const error = new TypeDiagnostic(
+            code,
+            loc,
+            message ??
+                // A note may start by closing the sentence it is added to.
+                `type mismatch between \`${left}\` and \`${right}\`${note ? `: ${note((t) => this.printed(t)).replace(/^\. /, '')}` : ''}`,
+        );
+        error.mismatch = {
+            whole: this.unifying ?? [a, b],
+            leaf: [a, b],
+            path: [...this.trail],
+            note,
+        };
+        return error;
+    }
+    /** Prints types so that a variable has one name in all that one of these prints. */
+    printer(): (t: Ty) => string {
+        const names = new Map<number, string>();
+        return (t) => this.printed(t, names);
+    }
+    /** Types printed so that a variable has one name in all of them. */
+    printTogether(types: Ty[]): string[] {
+        return types.map(this.printer());
+    }
     private obligations: {
         predicate: Predicate;
         type: Ty;
@@ -335,8 +444,10 @@ export class Solver {
     }
     /** The types of literals written without a point: each can only become `Int` or `Float`. */
     private literalMetas = new Set<number>();
-    markLiteral(t: Ty): void {
-        if (t.tag === 'meta') this.literalMetas.add(t.id);
+    markLiteral(t: Ty, origin?: { loc: number; end?: number }): void {
+        if (t.tag !== 'meta') return;
+        this.literalMetas.add(t.id);
+        if (origin) this.origins.set(t.id, origin);
     }
     private isLiteral(t: Ty): boolean {
         return t.tag === 'meta' && this.literalMetas.has(t.id);
@@ -366,6 +477,21 @@ export class Solver {
     private entryMetas = new Set<number>();
     /** The declared constructors, which a misspelled one may have meant: see `misspelled`. */
     declaredConstructors: readonly string[] = [];
+    /** Each `:=` type, whose cases a structural tag may have been meant as. */
+    nominalTypes: ReadonlyMap<string, { cases: readonly string[]; wraps: boolean }> = new Map();
+    /** What to say where a structural union meets a `:=` type that has one of its tags. */
+    private unwrapped(a: Ty, b: Ty): string | undefined {
+        const [named, other] = a.tag === 'con' ? [a, b] : [b, a];
+        if (named.tag !== 'con' || other.tag !== 'union') return undefined;
+        const nominal = this.nominalTypes.get(named.name),
+            row = this.prune(other.row);
+        if (!nominal || row.tag !== 'record') return undefined;
+        const tag = row.fields.find((f) => nominal.cases.includes(f.name))?.name;
+        if (tag === undefined) return undefined;
+        return nominal.wraps
+            ? `\`${tag}(...)\` is a structural tag, not a \`${named.name}\`; to build one write \`${named.name}.(...)\``
+            : `a structural union is not a \`${named.name}\`; where \`${tag}\` is written, write \`${named.name}.${tag}\``;
+    }
     /** Pure mode: a function value is used once, so nothing that holds one can be copied. */
     singleUseFunctions = false;
     /** Dual mode: a function stored as a dependency reads its plain arguments. */
@@ -500,7 +626,10 @@ export class Solver {
             const n = used.get(e.name) ?? 0;
             used.set(e.name, n + 1);
             const match = right.entries.filter((o) => o.name === e.name)[n];
-            if (match) this.unify(e.type, match.type, loc);
+            if (match)
+                this.step({ kind: 'dependency', name: e.name }, () =>
+                    this.unify(e.type, match.type, loc),
+                );
         }
         if (this.prune(left) !== left || this.prune(right) !== right)
             return this.unifyNeeds(left, right, loc);
@@ -616,10 +745,7 @@ export class Solver {
         for (const open of [...this.openKinds]) {
             let allowed = open.abandoned ? 1 : 2;
             for (const { predicate, type } of this.obligations)
-                if (
-                    (predicate === 'Copyable' || predicate === 'Droppable') &&
-                    holds(type, open)
-                )
+                if ((predicate === 'Copyable' || predicate === 'Droppable') && holds(type, open))
                     allowed = Math.min(allowed, predicate === 'Copyable' ? 0 : 1);
             // A sender that needs more than the uses allow is reported where the uses are.
             this.stateKind(open, kinds[Math.max(allowed, open.floor)]);
@@ -674,7 +800,7 @@ export class Solver {
         throw new TypeDiagnostic(
             'type-mismatch',
             loc,
-            `Expected ${kind === 'union' ? 'a union' : 'a record'}, found ${this.printed(found)}`,
+            `expected ${kind === 'union' ? 'a union' : 'a record'}, but found \`${this.printed(found)}\``,
         );
     }
     /** Require that `row` is a row, or a row variable, without the label `label`. */
@@ -695,11 +821,7 @@ export class Solver {
         } else this.expectedRow(kind, t, loc);
     }
     /** Record that a variable stands for the fields of a record, or the cases of a union. */
-    markRow(
-        t: Ty & { tag: 'meta' | 'rigid' },
-        kind: RowKind = 'record',
-        loc = 0,
-    ): Set<string> {
+    markRow(t: Ty & { tag: 'meta' | 'rigid' }, kind: RowKind = 'record', loc = 0): Set<string> {
         let set = this.lacks.get(t.id);
         if (!set) {
             this.lacks.set(t.id, (set = new Set()));
@@ -761,7 +883,11 @@ export class Solver {
                     throw new TypeDiagnostic(
                         'constructor-arity',
                         loc,
-                        `Constructor ${f.name} takes ${one.items.length} argument${one.items.length === 1 ? '' : 's'} in ${this.printed(a)} and ${other.items.length} in ${this.printed(b)}`,
+                        `Constructor ${f.name} is given ${one.items.length} argument${one.items.length === 1 ? '' : 's'} in one place and ${other.items.length} in another: ${this.printTogether(
+                            [a, b],
+                        )
+                            .map((t) => `\`${t}\``)
+                            .join(' and ')}`,
                     );
             }
             for (const [closed, open, shown] of [
@@ -772,30 +898,37 @@ export class Solver {
                 const extra = open.fields.filter(
                     (f) => !closed.fields.some((g) => g.name === f.name),
                 );
-                if (extra.length)
-                    throw new TypeDiagnostic(
-                        'type-mismatch',
-                        loc,
-                        `Cannot unify ${this.printed(a)} with ${this.printed(b)}: ${this.printed(shown)} has no case ${extra.map((f) => f.name).join(', ')}${this.misspelled(
-                            extra.map((f) => f.name),
+                if (extra.length) {
+                    const missing = extra.map((f) => f.name),
+                        hint = this.misspelled(
+                            missing,
                             closed.fields.map((f) => f.name),
-                        )}`,
+                        );
+                    throw this.differ(
+                        a,
+                        b,
+                        loc,
+                        (print) => `\`${print(shown)}\` has no case ${missing.join(', ')}${hint}`,
                     );
+                }
             }
         }
         // What a case holds comes first, so a mismatch there is reported as itself.
         if (left.tag === 'record' && right.tag === 'record')
             for (const f of left.fields) {
                 const match = right.fields.find((g) => g.name === f.name);
-                if (match) this.unify(f.type, match.type, loc);
+                if (!match) continue;
+                const one = this.prune(f.type),
+                    other = this.prune(match.type);
+                if (one.tag !== 'tuple' || other.tag !== 'tuple') this.unify(one, other, loc);
+                else this.step({ kind: 'case', name: f.name }, () => this.unify(one, other, loc));
             }
-        const shown = [this.printed(a), this.printed(b)];
         try {
             this.unify(left, right, loc);
         } catch (e) {
             // What is left is a mismatch between the rows, which print as unions.
             if (e instanceof TypeDiagnostic && e.code === 'type-mismatch')
-                throw new TypeDiagnostic(e.code, loc, `Cannot unify ${shown[0]} with ${shown[1]}`);
+                throw this.differ(a, b, loc);
             throw e;
         }
     }
@@ -805,12 +938,8 @@ export class Solver {
                 a.tag === 'record' ? a.rest : a,
                 b.tag === 'record' ? b.rest : b,
             );
-            const shown = (t: Ty) => this.printed(kind === 'union' ? union(t) : t);
-            throw new TypeDiagnostic(
-                'type-mismatch',
-                loc,
-                `Cannot unify ${shown(a)} with ${shown(b)}`,
-            );
+            const shown = (t: Ty) => (kind === 'union' ? union(t) : t);
+            throw this.differ(shown(a), shown(b), loc);
         };
         const left = this.prune(a),
             right = this.prune(b);
@@ -819,7 +948,8 @@ export class Solver {
         const other = new Map(right.fields.map((f) => [f.name, f.type]));
         for (const f of left.fields) {
             const match = other.get(f.name);
-            if (match) this.unify(f.type, match, loc);
+            if (match)
+                this.step({ kind: 'field', name: f.name }, () => this.unify(f.type, match, loc));
         }
         if (this.prune(left) !== left || this.prune(right) !== right)
             return this.unifyRecords(left, right, loc);
@@ -1060,14 +1190,19 @@ export class Solver {
             throw e;
         }
     }
-    private printed(t: Ty): string {
-        // A mode nothing has decided yet prints as what it would become.
+    private printed(t: Ty, names?: Map<number, string>): string {
+        // A mode nothing has decided yet prints as what it would become, and so does a
+        // literal.
         const settled = mapType(this.resolve(t), (v) =>
-            v.tag === 'meta' && this.modeMetas.has(v.id)
-                ? (this.modeDefaults.get(v.id) ?? OWNED)
-                : undefined,
+            v.tag !== 'meta'
+                ? undefined
+                : this.modeMetas.has(v.id)
+                  ? (this.modeDefaults.get(v.id) ?? OWNED)
+                  : this.literalMetas.has(v.id)
+                    ? con('Int')
+                    : undefined,
         );
-        return printType(settled, undefined, !this.singleUseFunctions);
+        return printType(settled, undefined, !this.singleUseFunctions, names);
     }
     private unifyThrows(a: Ty, b: Ty, loc: number): void {
         const shown = [a, b].map((t) => this.printed(union(this.prune(t))));
@@ -1151,6 +1286,15 @@ export class Solver {
         throw new TypeDiagnostic('mode-mismatch', loc, 'Expected matching value/lens modes');
     }
     unify(a: Ty, b: Ty, loc: number): void {
+        if (this.unifying) return this.unifyInner(a, b, loc);
+        this.unifying = [a, b];
+        try {
+            this.unifyInner(a, b, loc);
+        } finally {
+            this.unifying = undefined;
+        }
+    }
+    private unifyInner(a: Ty, b: Ty, loc: number): void {
         a = this.prune(a);
         b = this.prune(b);
         if (
@@ -1175,7 +1319,7 @@ export class Solver {
                     'infinite-type',
                     loc,
                     this.holdsUnion(value) || this.rowKind(variable.id) === 'union'
-                        ? 'Type contains itself. A structural union cannot be recursive; declare it with `type`'
+                        ? 'Type contains itself. A structural union cannot be recursive; declare it as a type of its own, with `type Name := [...]`'
                         : 'Type contains itself',
                 );
             // A row variable only ever becomes fields of a record, and keeps what it lacks.
@@ -1187,6 +1331,8 @@ export class Solver {
                 required.forEach((label) => this.requireLacks(value, label, loc, kind));
             }
             this.substitutions.set(variable.id, value);
+            if (this.at && value.tag !== 'meta' && !this.origins.has(variable.id))
+                this.origins.set(variable.id, this.at);
             if (this.literalMetas.has(variable.id)) this.markLiteral(value);
             const fallback = this.modeDefaults.get(variable.id);
             if (fallback && value.tag === 'meta' && !this.modeDefaults.has(value.id))
@@ -1206,11 +1352,16 @@ export class Solver {
                 this.channels(a);
                 this.channels(b);
             }
-            a.args.forEach((v, i) => this.unify(v, b.args[i], loc));
+            const of = a.name;
+            a.args.forEach((v, index) =>
+                this.step({ kind: 'argument', of, index }, () => this.unify(v, b.args[index], loc)),
+            );
             return;
         }
         if (a.tag === 'tuple' && b.tag === 'tuple' && a.items.length === b.items.length) {
-            a.items.forEach((v, i) => this.unify(v, b.items[i], loc));
+            a.items.forEach((v, index) =>
+                this.step({ kind: 'item', index }, () => this.unify(v, b.items[index], loc)),
+            );
             return;
         }
         if (a.tag === 'record' && b.tag === 'record') return this.unifyRecords(a, b, loc);
@@ -1237,23 +1388,24 @@ export class Solver {
                           'One of these functions captured a `mut` value, so it is called only once, and the other can be called again. They cannot be mixed yet',
                       );
             const [first, second] = [a, b];
-            a.args.forEach((v, i) =>
-                this.unifyPosition(first, second, `parameter ${i + 1}`, loc, () =>
-                    this.unifyFlow(v, second.args[i]!, loc),
+            a.args.forEach((v, index) =>
+                this.unifyPosition(first, second, `parameter ${index + 1}`, loc, () =>
+                    this.step({ kind: 'parameter', index }, () =>
+                        this.unifyFlow(v, second.args[index]!, loc),
+                    ),
                 ),
             );
             this.unifyPosition(first, second, 'the result', loc, () =>
-                this.unifyFlow(first.result, second.result, loc),
+                this.step({ kind: 'result' }, () =>
+                    this.unifyFlow(first.result, second.result, loc),
+                ),
             );
             this.unify(a.needs ?? NO_NEEDS, b.needs ?? NO_NEEDS, loc);
             this.unifyThrows(a.throws ?? NO_THROWS, b.throws ?? NO_THROWS, loc);
             return;
         }
-        throw new TypeDiagnostic(
-            'type-mismatch',
-            loc,
-            `Cannot unify ${this.printed(a)} with ${this.printed(b)}${this.undeclared(a, b)}`,
-        );
+        const hint = this.unwrapped(a, b) ?? this.undeclared(a, b);
+        throw this.differ(a, b, loc, hint ? () => hint : undefined);
     }
 }
 
@@ -1270,8 +1422,13 @@ export function printScheme(scheme: Scheme, marks = false): string {
     return printType(scheme.body, scheme, marks);
 }
 
-export function printType(t: Ty, scheme?: Scheme, marks = false): string {
-    const names = new Map<number, string>();
+export function printType(
+    t: Ty,
+    scheme?: Scheme,
+    marks = false,
+    /** The names given to variables so far, which types printed together share. */
+    names = new Map<number, string>(),
+): string {
     /** Row parameters print as the records they stand for; labels a record shows are implied. */
     const rows = new Map(
         (scheme?.rows ?? []).map((r) => [scheme!.quantified[r.parameter]!, new Set(r.lacks)]),
@@ -1390,6 +1547,7 @@ export function printType(t: Ty, scheme?: Scheme, marks = false): string {
                 return `[${parts.join(', ')}]`;
             }
             case 'con':
+                if (t.name === OPENED) return show(t.args[0]!);
                 return t.name + (t.args.length ? `(${t.args.map((a) => show(a)).join(', ')})` : '');
             case 'tuple':
                 return `(${t.items.map((a) => show(a)).join(', ')})`;
@@ -1423,9 +1581,7 @@ export function printType(t: Ty, scheme?: Scheme, marks = false): string {
         const read = side(t.read),
             write = side(t.write);
         const lens =
-            read === write
-                ? `${fixed ? '=' : '~'}${read}`
-                : `${read}${fixed ? '/=' : '/'}${write}`;
+            read === write ? `${fixed ? '=' : '~'}${read}` : `${read}${fixed ? '/=' : '/'}${write}`;
         return (owned ? 'mut ' : '') + lens;
     };
     const body = show(t);

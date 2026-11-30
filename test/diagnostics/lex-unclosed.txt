@@ -1,0 +1,8 @@
+parse error [lex]: expected `}` to close `{`
+  --> lex-unclosed.lm:8:1
+    |
+  1 | fn f(x) {
+    |         - opened here
+  ...
+  8 |
+    | ^

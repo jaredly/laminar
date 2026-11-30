@@ -97,6 +97,11 @@ export class RepresentationTable {
         });
     }
 
+    /** Whether a lens of this shape is a tuple's, whose items \`project\` gives. */
+    projects(id: LensRepId): boolean {
+        return this.layouts.get(this.get(id).read).type.tag === 'tuple';
+    }
+
     /** A projection of a scattered tuple preserves its child's shape. */
     project(id: LensRepId, index: number): LensRepId {
         const shape = this.get(id);

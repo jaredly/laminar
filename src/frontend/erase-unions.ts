@@ -9,6 +9,8 @@
  */
 import type { SemanticType } from './elaborated.ts';
 import { BackendDiagnostic } from '../backend/target.ts';
+import { lowerImportNeeds } from '../specialize/lower-needs.ts';
+import { mapSemantic, typeKey } from '../typed-ir/typed-ir.ts';
 import type {
     Cleanup,
     Instance,
@@ -103,11 +105,18 @@ function rowParameters(imports: readonly IRScheme[]): Map<string, Set<string>> {
 
 export class UnionEraser {
     private readonly shapes = new Map<string, Shape>();
+    /** The constructors of the nominal types, as the program declares them. */
+    private readonly nominal: ReadonlyMap<string, IRScheme>;
     private readonly rows: Map<string, Set<string>>;
     private next = 0;
 
     constructor(imports: readonly IRScheme[]) {
         this.rows = rowParameters(imports);
+        this.nominal = new Map(
+            imports.flatMap((i) =>
+                i.definition.startsWith('constructor/') ? [[i.definition, i] as const] : [],
+            ),
+        );
     }
 
     /** The argument for a row parameter, which may already be erased or still be open. */
@@ -176,6 +185,32 @@ export class UnionEraser {
             .sort((a, b) => (a.name < b.name ? -1 : 1))
             .flatMap(constructorsOf);
     }
+    /** How the program uses the case `label` of the nominal type `type`. */
+    private nominalInstance(
+        type: SemanticType & { tag: 'con' },
+        label: string,
+        origin: string,
+    ): Instance {
+        const definition = `constructor/${type.name}/${label}`;
+        const declared =
+            this.nominal.get(definition) ?? fail(`${type.name} has no case ${label}`, origin);
+        const scheme = this.types(lowerImportNeeds([structuredClone(declared)])[0]!);
+        const generic = scheme.type as SemanticType & { tag: 'fn' };
+        const result = (generic.result as { value: SemanticType & { tag: 'con' } }).value;
+        const filled = new Map(
+            result.args.flatMap((a, i) =>
+                a.tag === 'variable' ? [[a.id, type.args[i]!] as const] : [],
+            ),
+        );
+        return {
+            definition,
+            arguments: scheme.quantified.map((parameter) => ({
+                parameter,
+                type: filled.get(parameter)!,
+            })),
+            type: mapSemantic(generic, (id) => filled.get(id)),
+        };
+    }
     /** `type` is an erased union; this is how the program uses its case `label`. */
     private instance(type: SemanticType, label: string, origin: string): Instance {
         const shape =
@@ -208,8 +243,9 @@ export class UnionEraser {
     }
 
     /**
-     * A `...rest` arm over a union with fewer cases than the value it takes. Their tags
-     * differ, so the value is bound as it is and rebuilt, case by case, in the smaller union.
+     * A `...rest` arm over a union with fewer cases than the value it takes, which may be
+     * of a nominal type. Their layouts differ, so the value is bound as it is and rebuilt,
+     * case by case, in the structural union.
      */
     private narrowed(
         whole: SemanticType,
@@ -243,7 +279,10 @@ export class UnionEraser {
             out: converted,
             cases: this.casesOf(inner.type, origin).map((label) => {
                 // A case holds the same types in both unions.
-                const taken = this.instance(whole, label, origin),
+                const taken =
+                        whole.tag === 'con' && !this.shapes.has(whole.name)
+                            ? this.nominalInstance(whole, label, origin)
+                            : this.instance(whole, label, origin),
                     made = this.instance(inner.type, label, origin);
                 const items = (made.type as SemanticType & { tag: 'fn' }).args.map((a) => ({
                     type: (a as { value: SemanticType }).value,
@@ -345,7 +384,9 @@ export class UnionEraser {
                 if (p.kind !== 'others')
                     return [{ ...arm, pattern: pattern(p, i.origin), body }];
                 const inner = pattern(p.inner, i.origin);
-                if (!p.excluded.length) return [{ ...arm, pattern: inner, body }];
+                // A structural union that loses no case is laid out as it was.
+                const same = typeKey(p.type) === typeKey(inner.type);
+                if (same) return [{ ...arm, pattern: inner, body }];
                 // Nothing is left over, so no value reaches the arm.
                 if (inner.type.tag === 'tuple') return [];
                 return [{ ...arm, ...this.narrowed(p.type, inner, body, unit, i.origin) }];

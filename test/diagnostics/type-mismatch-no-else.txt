@@ -1,0 +1,5 @@
+type error [type-mismatch]: an `if` without `else` gives `()`, but its block gives `Int`
+  --> type-mismatch-no-else.lm:2:12
+    |
+  2 |     if x { 1 }
+    |            ^ `Int`

@@ -1,0 +1,5 @@
+parse error [lex]: this string is never closed
+  --> lex-string.lm:1:10
+    |
+  1 | fn f() { "hi }
+    |          ^ needs a closing `"`

@@ -1,0 +1,5 @@
+type T := [A]
+
+type T := [B]
+
+1

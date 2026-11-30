@@ -1,0 +1,6 @@
+type error [dual-only]: `mut` needs dual mode
+  --> codes/dual-only.lm:1:1
+    |
+  1 | {let mut n = 1
+    | ^
+  = help: start the file with `// laminar: dual`, or compile it with `--mode dual`

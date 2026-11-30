@@ -1,0 +1,8 @@
+type error [duplicate-type]: Type T already exists
+  --> codes/duplicate-type.lm:3:6
+    |
+  1 | type T := [A]
+    |      - it is declared here
+  2 |
+  3 | type T := [B]
+    |      ^

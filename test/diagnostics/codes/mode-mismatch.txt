@@ -1,0 +1,5 @@
+type error [mode-mismatch]: ((a, b)/(c, b)) => a/c and ((a, b)/(c, b)) => d differ in who owns the result: it is `mut` in one and shared in the other, and neither fits where the other is expected
+  --> codes/mode-mismatch.lm:1:9
+    |
+  1 | fn (~x) fst(~x)
+    |         ^^^^^^^

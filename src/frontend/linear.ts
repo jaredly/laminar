@@ -3,6 +3,8 @@
  * `type linear`, or when it contains a linear type as a type argument, tuple item, record field or constructor argument.
  * A closure is linear when it captured a linear value or an owned lens (docs/owned-lenses.md).
  */
+import { OPENED } from './elaborated.ts';
+
 type Shape = {
     tag: string;
     name?: string;
@@ -22,6 +24,13 @@ export function isLinear(type: Shape, isDeclaredLinear: (name: string) => boolea
         case 'con':
             // A channel is a handle, shared between tasks, whatever it carries.
             if (type.name === 'Chan') return false;
+            // Partly moved out of: nothing to consume once all it held is gone, and until
+            // then as linear as it was declared, or as what is left.
+            if (type.name === OPENED) {
+                const [whole, held] = type.args as [Shape, Shape];
+                if (held.tag === 'tuple' && !held.items!.length) return false;
+                return isDeclaredLinear(whole.name!) || isLinear(held, isDeclaredLinear);
+            }
             return isDeclaredLinear(type.name!) || any(type.args);
         case 'tuple':
             return any(type.items);

@@ -1,0 +1,7 @@
+type error [type-mismatch]: the result of this function must be `String`, but it is `Int`
+  --> type-mismatch-annotation.lm:2:5
+    |
+  1 | fn f(x): String {
+    |          ------ it is annotated here
+  2 |     x + 1
+    |     ^^^^^ `Int`

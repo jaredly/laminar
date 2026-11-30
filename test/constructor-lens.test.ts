@@ -1,3 +1,4 @@
+import { isTypeDecl } from '../src/frontend/ast.ts';
 import { describe, expect, it } from 'bun:test';
 import { readLines } from '../parser-generator/lexer.ts';
 import { grammar } from '../src/frontend/laminar-parser.ts';
@@ -18,7 +19,7 @@ const typeOf = (source: string): string => {
         if (parsed.type === 'failure') throw new Error(`Parse failed: ${source}`);
         const item = parsed.value;
         if (item.type === 'decl') declaration = item;
-        else if (item.type === 'type-alias' || item.type === 'union') checker.addType(item);
+        else if (isTypeDecl(item)) checker.addType(item);
         else {
             const checked = checker.check(item, declaration);
             declaration = undefined;
@@ -75,9 +76,9 @@ describe('constructor lens types', () => {
         );
     });
     it('leaves a single-constructor type replaceable', () => {
-        const box = 'type Box(a) {\n    Box(a)\n}\nfn bx(~a) ~{Box(a)}\n';
+        const box = 'type Box(a) := [Box(a)]\nfn bx(~a) ~{Box.Box(a)}\n';
         expect(typeOf(box)).toBe('(a/b) => Box(a)/Box(b)');
-        expect(typeOf(`${box}{\n    let x = 1\n    bx(~x) := Box(5)\n    x\n}`)).toBe('Int');
+        expect(typeOf(`${box}{\n    let x = 1\n    bx(~x) := Box.Box(5)\n    x\n}`)).toBe('Int');
     });
     it('leaves ordinary lens functions unchanged', () => {
         expect(typeOf('fn id(~x) ~x')).toBe('(a/b) => a/b');

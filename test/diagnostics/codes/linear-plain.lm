@@ -1,0 +1,4 @@
+// laminar: dual
+type linear Fd := Float
+{let f = Fd.(1)
+ f}

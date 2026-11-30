@@ -1,0 +1,7 @@
+fn a() { zzz }
+
+fn b() { 1 + true }
+
+fn c() { "x" + 1 }
+
+1

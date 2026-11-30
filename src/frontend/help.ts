@@ -1,0 +1,20 @@
+// What to do about an error, for the codes where one fix is usually the right one. A site
+// that can be more particular gives its own help.
+
+const help: Record<string, string> = {
+    'declaration-name': 'put the function it names right after the signature',
+    'orphan-declaration': 'put the function it names right after the signature',
+    'dual-only': 'start the file with `// laminar: dual`, or compile it with `--mode dual`',
+    'field-target': 'bind the value with `let` first, then take the field of that name',
+    'immutable-definition': 'a definition cannot change: copy it into a `let mut` binding',
+    'infinite-type': 'recursive data needs a type of its own, declared with `type Name := ...`',
+    'throw-not-union': 'throw a named case, such as `throw NotFound`',
+    'uncaught-error': 'handle it with `try ... catch`',
+    'undeclared-throw': 'list it in the `={...}>` of the signature, or catch it first',
+    'use-after-move':
+        'a value is used once: where it is first used, pass a copy with `dup(~name)` to keep it',
+    'unrestored-lens': 'assign a value back with `:=` before the lens ends',
+    'linear-unconsumed': 'use it up on every path, by matching on it or passing it on',
+};
+
+export const helpFor = (code: string): string[] => (Object.hasOwn(help, code) ? [help[code]!] : []);

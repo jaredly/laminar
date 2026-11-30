@@ -1,0 +1,5 @@
+type error [unbound-name]: Unbound name cout. Did you mean count?
+  --> type-unbound-name.lm:3:5
+    |
+  3 |     cout + a
+    |     ^^^^

@@ -1,0 +1,5 @@
+type error [needs-mismatch]: These functions need different dependencies: {} and {a, ...}
+  --> codes/needs-mismatch.lm:3:11
+    |
+  3 | fn go() { Job.(a) }
+    |           ^^^^^^^
