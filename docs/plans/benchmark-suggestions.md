@@ -120,6 +120,11 @@ sequencing agree across reference/C/Go.
 
 ### 5. Small container operations before more ownership syntax
 
+**Implemented** ([semantics](../compiler.md#moving-elements-without-copying),
+`test/container-operations.test.ts`). `swapElements` is a new import. Replacement needed
+nothing new, since an assignment already returns the value it replaces. It is not named `swap`
+or `replace`, which a program's own functions could then not use.
+
 Add or establish reusable `swap` and `replace` operations, including returning the
 previous owned value from replacement. Use these to test moving elements out of
 containers without deep duplication before introducing new ownership syntax.

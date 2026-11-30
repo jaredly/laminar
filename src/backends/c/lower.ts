@@ -713,6 +713,25 @@ export function lowerC(
                     body: ['abort();'],
                 }),
         );
+    /** `swapElements(i, j, ~v)`: moves two elements, writing through the shared buffer. */
+    const swapElements = (id: string, result: string): string =>
+        vectorHelper(
+            'swap',
+            id,
+            type(result),
+            cText`${type(id)} value, int64_t i, int64_t j`,
+            (body) =>
+                body.push(
+                    {
+                        head: 'if (i < 0 || (uint64_t)i >= value.length || j < 0 || (uint64_t)j >= value.length)',
+                        body: ['abort();'],
+                    },
+                    cc`${type(element(id))} held = value.elements[(size_t)i];`,
+                    'value.elements[(size_t)i] = value.elements[(size_t)j];',
+                    'value.elements[(size_t)j] = held;',
+                    cc`return ${zero(result)};`,
+                ),
+        );
     /** `writeBytes(path, ~bytes)`: consumes the path and only reads the vector. */
     const writeBytes = (path: string, bytes: string, result: string): string =>
         vectorHelper(
@@ -1550,7 +1569,10 @@ export function lowerC(
                 abi.arguments,
             );
             if (simple !== undefined) result = simple;
-            else if (op === 'writeBytes') {
+            else if (op === 'swapElements') {
+                const vector = endpoint(abi.arguments[2]!, 'read');
+                result = cc`${swapElements(vector, abi.result)}(${read(storage.get(incoming('arg2', abi.arguments[2]!)), vector)}, arg0, arg1)`;
+            } else if (op === 'writeBytes') {
                 const vector = endpoint(abi.arguments[1]!, 'read');
                 result = cc`${writeBytes(abi.arguments[0]!, vector, abi.result)}(arg0, ${read(storage.get(incoming('arg1', abi.arguments[1]!)), vector)})`;
             } else if (op === 'size') {
@@ -3795,6 +3817,15 @@ export function lowerC(
                                 const lens = lenses.get(i.args[1]!)!,
                                     vector = endpoint(outputLayouts.get(i.args[1]!)!, 'read');
                                 expr = cc`${writeBytes(abi.arguments[0]!, vector, id)}(${value(i.args[0]!)}, ${read(storage.get(lens.view), vector)})`;
+                                effect = true;
+                                adapters.push({ finish: lens.finish });
+                            } else if (
+                                w?.kind === 'native' &&
+                                w.definition === 'native/swapElements'
+                            ) {
+                                const lens = lenses.get(i.args[2]!)!,
+                                    vector = endpoint(outputLayouts.get(i.args[2]!)!, 'read');
+                                expr = cc`${swapElements(vector, id)}(${read(storage.get(lens.view), vector)}, ${value(i.args[0]!)}, ${value(i.args[1]!)})`;
                                 effect = true;
                                 adapters.push({ finish: lens.finish });
                             } else if (w?.kind === 'native' && w.definition === 'native/slice') {

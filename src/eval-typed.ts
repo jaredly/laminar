@@ -995,6 +995,18 @@ export function* startTypedProgram(
                     },
                 );
             }
+            case 'swapElements': {
+                const i = Number(int(0)),
+                    j = Number(int(1)),
+                    parent = lens(args[2]);
+                const whole = vector(parent.peek()),
+                    items = [...whole.items];
+                if (i < 0 || j < 0 || i >= items.length || j >= items.length)
+                    return error('Vector index out of bounds');
+                [items[i], items[j]] = [items[j]!, items[i]!];
+                parent.replace({ ...whole, items });
+                return null;
+            }
             case 'slice': {
                 const start = Number(int(0)),
                     end = Number(int(1)),

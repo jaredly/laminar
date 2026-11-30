@@ -72,7 +72,7 @@ backend restrictions listed below. That includes:
 - Every registered runtime import (`src/runtime-imports.ts`): arithmetic and
   comparisons, the conversions `toFloat`, `round`, `floor`, `ceil`, `trunc`,
   `charCode` and `charFromCode`, `heapsize`, `fst`, `dup`, `charList`, `print`,
-  `getInput`, `array`, `size`, `slice`, `readBytes` and `writeBytes`, plus the vector syntax imports `[]`, `[::]` and
+  `getInput`, `array`, `size`, `swapElements`, `slice`, `readBytes` and `writeBytes`, plus the vector syntax imports `[]`, `[::]` and
   `[:push:]`.
 
 ## Assigning from the vector being assigned to
@@ -102,6 +102,36 @@ is unchanged: its destination is checked before its value runs.
 Any other use of the destination's root in the value, such as passing `~buf` to a function,
 borrowing a part of it with another lens or assigning to it, is still `alias-conflict`, and
 needs a `let` of its own. The same holds for a program that binds `dup` or `size` itself.
+
+## Moving elements without copying
+
+Copying stays explicit: `dup` is the only operation here that copies a buffer. Two others
+move owned values, including values that could not be copied.
+
+- **Replace:** an assignment is an expression whose value is what it replaced, which the
+  caller then owns. `let mut old = v[i] := new` moves `new` in and the element out, and works
+  on any place. It needs no import; where a function is wanted, it is one line:
+
+  ```lm
+  fn replace(~place, mut value) { place := value }
+  ```
+
+  There is no way to move an element out and leave nothing: a vector's elements are always
+  full, so moving one out takes something to put in, such as an empty vector or a spare
+  case of a union.
+
+- **Swap:** `swapElements(i, j, ~v)` exchanges two elements of one vector, or of a view.
+  It traps unless both indexes are in range, and equal indexes change nothing. It cannot be
+  written as a function of two element lenses, which would borrow `v` twice. Two separate
+  places need no import: with `fn replace` above, hold one while the other moves into it.
+
+  ```lm
+  fn exchange(~a, ~b) {
+      let mut held = replace(~a, [::])   // any value of the type
+      a := replace(~b, held)
+      ()
+  }
+  ```
 
 ## Unsigned words
 

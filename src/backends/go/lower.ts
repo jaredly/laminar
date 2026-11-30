@@ -644,6 +644,12 @@ ${joinCode(
                 },
             ],
         }));
+    /** `swapElements(i, j, ~v)`: moves two elements, writing through the shared array. */
+    const swapElements = (id: string): string =>
+        vectorHelper('swap', id, (name) => ({
+            signature: goText`func ${name}(value ${type(id)}, i int64, j int64)`,
+            body: ['value[i], value[j] = value[j], value[i]'],
+        }));
     /** `writeBytes(path, ~bytes)` only reads the vector. */
     const writeBytes = (id: string): string => {
         hostImports.add('os');
@@ -1372,7 +1378,13 @@ ${joinCode(
             abi.arguments,
         );
         if (simple !== undefined) result = simple;
-        else if (op === 'writeBytes') {
+        else if (op === 'swapElements') {
+            const vector = endpoint(abi.arguments[2]!, 'read');
+            body.push(
+                go`${swapElements(vector)}(${read(storage.get(incoming('arg2', abi.arguments[2]!)), vector)}, arg0, arg1)`,
+            );
+            result = zero(abi.result);
+        } else if (op === 'writeBytes') {
             const vector = endpoint(abi.arguments[1]!, 'read');
             body.push(
                 go`${writeBytes(vector)}(arg0, ${read(storage.get(incoming('arg1', abi.arguments[1]!)), vector)})`,
@@ -3359,6 +3371,18 @@ ${joinCode(
                                 name,
                             );
                             values.set(i.out.id, name);
+                            lens.finish(body);
+                            continue;
+                        } else if (
+                            w?.kind === 'native' &&
+                            w.definition === 'native/swapElements'
+                        ) {
+                            const lens = lenses.get(i.args[2]!)!,
+                                vector = endpoint(outputLayouts.get(i.args[2]!)!, 'read');
+                            body.push(
+                                go`${swapElements(vector)}(${read(storage.get(lens.view), vector)}, ${value(i.args[0]!)}, ${value(i.args[1]!)})`,
+                            );
+                            values.set(i.out.id, zero(id));
                             lens.finish(body);
                             continue;
                         } else if (w?.kind === 'native' && w.definition === 'native/writeBytes') {

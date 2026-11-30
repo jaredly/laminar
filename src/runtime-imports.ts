@@ -307,6 +307,18 @@ export const runtimeImports: readonly RuntimeImport[] = [
             'Source `v[i]`: focuses element i of the vector focus; traps unless i is an integer in [0, length)',
     },
     {
+        name: 'swapElements',
+        signature: (s) => {
+            const v = con('Vector', s.fresh());
+            return fn([reads(int), reads(int), flow(v, v)], plain(tuple()));
+        },
+        arguments: ['owned', 'owned', 'lens'],
+        result: 'owned',
+        backends: all,
+        semantics:
+            'Exchanges elements i and j of the vector focus by moving them, so nothing is copied; traps unless both are in [0, length). Equal indexes leave the vector as it was',
+    },
+    {
         name: 'slice',
         signature: (s) => {
             const v = con('Vector', s.fresh());
