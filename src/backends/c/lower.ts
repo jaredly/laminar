@@ -1798,26 +1798,63 @@ export function lowerC(
             const nothing = (): Data => ({ expression: zero(unit.id), layout: unit.id });
             const fieldLayout = (id: string, n: number): string =>
                 (layout(id).fields[n] as { layout: string }).layout;
-            /** Open the value `data`, of layout `from`, along a focus pattern. */
-            const open = (p: IRPattern, data: Data, from: string, body: Statement[]): Opened => {
-                if (p.kind === 'drop') return { view: copied(data, body), close: (view) => view };
+            /**
+             * Leave `after` where `before` was opened in place. What has an address is written
+             * through it, and the answer is `before` itself unless some part has none.
+             */
+            const settle = (before: Data, after: Data, body: Statement[]): Data => {
+                if (before === after) return before;
+                if (Array.isArray(before)) {
+                    const parts = storage.parts(after);
+                    const settled = before.map((d, n) => settle(d, parts[n]!, body));
+                    return settled.every((d, n) => d === before[n]) ? before : settled;
+                }
+                if (!before.address) return after;
+                writeBack(before, after, before.layout, body);
+                return before;
+            };
+            /**
+             * Open the value `data`, of layout `from`, along a focus pattern. In place, the
+             * view is `data`'s own storage, and closing answers `data` itself unless some
+             * changed part has no address, so an untouched owner is never written. Otherwise
+             * the view is a copy, and closing builds the new value. `matched` is a copy of
+             * `data` the match already made, good for finding its box.
+             */
+            const open = (
+                p: IRPattern,
+                data: Data,
+                from: string,
+                body: Statement[],
+                inPlace: boolean,
+                matched?: Expr,
+            ): Opened => {
+                const held = (): Data => (inPlace ? data : copied(data, body));
+                if (p.kind === 'drop') {
+                    return {
+                        view: held(),
+                        close: (view, _, output) => (inPlace ? settle(data, view, output) : view),
+                    };
+                }
                 // What matched a literal is not part of the view, and goes back as it was.
                 if (p.kind === 'literal' || (p.kind === 'tuple' && !p.items.length)) {
-                    const held = copied(data, body);
-                    return { view: nothing(), close: () => held };
+                    const kept = held();
+                    return { view: nothing(), close: () => kept };
                 }
                 if (p.kind === 'tuple') {
                     const parts = storage.parts(data);
                     const items = p.items.map((q, n) =>
-                        open(q, parts[n]!, fieldLayout(from, n), body),
+                        open(q, parts[n]!, fieldLayout(from, n), body, inPlace),
                     );
                     return {
                         view: items.map((o) => o.view),
-                        close: (view, to, body) => {
+                        close: (view, to, output) => {
                             const views = storage.parts(view);
-                            return items.map((o, n) =>
-                                o.close(views[n]!, fieldLayout(to, n), body),
+                            const closed = items.map((o, n) =>
+                                o.close(views[n]!, fieldLayout(to, n), output),
                             );
+                            return inPlace && closed.every((c, n) => c === parts[n])
+                                ? data
+                                : closed;
                         },
                     };
                 }
@@ -1826,21 +1863,35 @@ export function lowerC(
                     v = variant(from, n);
                 if (!Array.isArray(data) && data.scattered) return openScattered(p, data, from, n);
                 const whole =
-                    !Array.isArray(data) && data.layout === from
+                    matched ??
+                    (!Array.isArray(data) && data.layout === from
                         ? data.expression
-                        : declare(from, read(data, from), body);
-                let contents: Data = { expression: payload(whole, from, n), layout: v.layout };
+                        : declare(from, read(data, from), body));
+                let contents: Leaf = { expression: payload(whole, from, n), layout: v.layout };
                 let box: string | undefined;
                 if (v.boxed) {
                     box = cell(fresh(), `${type(v.layout)} *`, variantField(whole, n), body);
-                    contents = { expression: cc`(*${box})`, layout: v.layout };
-                }
-                if (p.items.length)
                     contents = {
-                        expression: declare(v.layout, (contents as Leaf).expression, body),
+                        expression: cc`(*${box})`,
+                        layout: v.layout,
+                        ...(inPlace ? { address: box, heap: true } : {}),
+                    };
+                } else if (inPlace && !Array.isArray(data) && data.address) {
+                    const place = variantField(star(data.address), n);
+                    contents = {
+                        expression: place,
+                        layout: v.layout,
+                        address: cc`&${place}`,
+                        lvalue: place,
+                        ...(data.heap ? { heap: true } : {}),
+                    };
+                }
+                if (p.items.length && !inPlace)
+                    contents = {
+                        expression: declare(v.layout, contents.expression, body),
                         layout: v.layout,
                     };
-                const parts =
+                const parts: Data[] =
                     p.items.length === 1
                         ? [contents]
                         : p.items.length
@@ -1852,6 +1903,7 @@ export function lowerC(
                         parts[k]!,
                         p.items.length === 1 ? v.layout : fieldLayout(v.layout, k),
                         body,
+                        inPlace,
                     ),
                 );
                 return {
@@ -1861,38 +1913,37 @@ export function lowerC(
                             : items.length
                               ? items.map((o) => o.view)
                               : nothing(),
-                    close: (view, to, body) => {
+                    close: (view, to, output) => {
                         const m = tagOf(to, p.name),
                             w = variant(to, m);
-                        let made: Expr;
-                        if (!items.length) made = zero(w.layout);
-                        else if (items.length === 1)
-                            made = read(items[0]!.close(view, w.layout, body), w.layout);
-                        else {
-                            const views = storage.parts(view);
-                            made = read(
-                                items.map((o, k) =>
-                                    o.close(views[k]!, fieldLayout(w.layout, k), body),
-                                ),
-                                w.layout,
-                            );
-                        }
+                        const views = items.length > 1 ? storage.parts(view) : [view];
+                        const closed = items.map((o, k) =>
+                            o.close(
+                                views[k]!,
+                                items.length === 1 ? w.layout : fieldLayout(w.layout, k),
+                                output,
+                            ),
+                        );
+                        if (inPlace && closed.every((c, k) => c === parts[k])) return data;
+                        let made: Expr = !closed.length
+                            ? zero(w.layout)
+                            : read(closed.length === 1 ? closed[0]! : closed, w.layout);
                         if (w.boxed) {
                             const into = cell(
                                 fresh(),
                                 `${type(w.layout)} *`,
                                 cc`${use('allocate_context')}(sizeof *${box!})`,
-                                body,
+                                output,
                             );
-                            body.push(cc`*${into} = ${made};`);
+                            output.push(cc`*${into} = ${made};`);
                             made = into;
                         }
                         const result = declare(
                             to,
                             cc`(${type(to)}){.tag=${tagValue(to, m)}, .as.v${m}=${made}}`,
-                            body,
+                            output,
                         );
-                        if (box !== undefined) body.push(cc`${use('release_context')}(${box});`);
+                        if (box !== undefined) output.push(cc`${use('release_context')}(${box});`);
                         return { expression: result, layout: to };
                     },
                 };
@@ -1954,7 +2005,12 @@ export function lowerC(
              */
             const enterFocus = (
                 i: { value: string },
-                arm: { pattern: IRPattern; place: string; loan: string },
+                arm: {
+                    pattern: IRPattern;
+                    place: string;
+                    loan: string;
+                    form: 'in-place' | 'rebuild';
+                },
                 subject: Expr,
                 body: Statement[],
             ): void => {
@@ -1962,17 +2018,23 @@ export function lowerC(
                     lensLayout = outputLayouts.get(i.value)!;
                 const from = endpoint(lensLayout, 'read'),
                     to = endpoint(lensLayout, 'replacement');
-                const held = storage.get(owner.view);
-                // The match already has the owner's value; its parts open from that copy.
+                const held = storage.get(owner.view),
+                    inPlace = arm.form === 'in-place';
+                // The match already has the owner's header; a rebuild opens all of that copy.
+                const matched = !Array.isArray(held) && !held.scattered ? subject : undefined;
                 const opened = open(
                     arm.pattern,
-                    !Array.isArray(held) && !held.scattered
-                        ? { expression: subject, layout: from }
+                    !inPlace && matched !== undefined
+                        ? { expression: matched, layout: from }
                         : held,
                     from,
                     body,
+                    inPlace,
+                    matched,
                 );
                 const view = storage.own(opened.view);
+                // A write into an in-place view reaches the owner's storage where it happens.
+                if (inPlace && !Array.isArray(view)) inPlaceCells.add(view.cell);
                 places.set(arm.place, view);
                 loans.set(arm.loan, {
                     view,

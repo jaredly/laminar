@@ -750,7 +750,14 @@ export function verifyConcreteProgram(p: ConcreteProgram): void {
                                 [focus.written, focus.place, focus.loan],
                                 'Focus contract changed',
                             );
-                            if (made.form !== 'rebuild') fail('Invalid focus form');
+                            // The owner's own storage can only be the view if nothing in it
+                            // changes layout. Copying is always sound.
+                            if (
+                                made.form !== 'rebuild' &&
+                                (made.form !== 'in-place' ||
+                                    typeKey(focus.pattern.type) !== typeKey(focus.written.type))
+                            )
+                                fail('Invalid focus form');
                             walk(c.body, made.body, open, reconstructing);
                             return;
                         }

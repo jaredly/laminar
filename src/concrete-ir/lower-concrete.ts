@@ -480,7 +480,11 @@ export function lowerConcreteProgram(
                         cases: i.cases.map((c) => ({
                             ...c,
                             body: lower(c.body),
-                            form: 'rebuild' as const,
+                            // With every field keeping its type, the owner keeps its layout.
+                            form:
+                                typeKey(c.pattern.type) === typeKey(c.written.type)
+                                    ? ('in-place' as const)
+                                    : ('rebuild' as const),
                         })),
                         ...selected(i),
                     };

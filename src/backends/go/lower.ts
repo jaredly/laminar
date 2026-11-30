@@ -1425,7 +1425,12 @@ ${joinCode(
          */
         const enterFocus = (
             value: string,
-            arm: { pattern: IRPattern; place: string; loan: string },
+            arm: {
+                pattern: IRPattern;
+                place: string;
+                loan: string;
+                form: 'in-place' | 'rebuild';
+            },
             subject: Data,
             body: Statement[],
         ): void => {
@@ -1433,15 +1438,24 @@ ${joinCode(
                 lensLayout = outputLayouts.get(value)!;
             const from = endpoint(lensLayout, 'read'),
                 to = endpoint(lensLayout, 'replacement');
-            const held = storage.get(owner.view);
-            // The match already has the owner's value; its parts open from that copy.
+            const held = storage.get(owner.view),
+                inPlace = arm.form === 'in-place';
+            // The match already has the owner's header; a rebuild opens all of that copy.
+            const matched =
+                !Array.isArray(held) && !held.scattered && !Array.isArray(subject)
+                    ? subject
+                    : undefined;
             const opened = open(
                 arm.pattern,
-                !Array.isArray(held) && !held.scattered ? subject : held,
+                !inPlace && matched ? matched : held,
                 from,
                 body,
+                inPlace,
+                matched,
             );
             const view = storage.own(opened.view);
+            // A write into an in-place view reaches the owner's storage where it happens.
+            if (inPlace && !Array.isArray(view)) inPlaceCells.add(view.cell);
             places.set(arm.place, view);
             loans.set(arm.loan, {
                 view,
@@ -1613,22 +1627,61 @@ ${joinCode(
         const nothing = (): Data => ({ expression: zero(unit.id), layout: unit.id });
         const fieldLayout = (id: string, n: number): string =>
             (layout(id).fields[n] as { layout: string }).layout;
-        /** Open the value `data`, of layout `from`, along a focus pattern. */
-        const open = (p: IRPattern, data: Data, from: string, body: Statement[]): Opened => {
-            if (p.kind === 'drop') return { view: copied(data, body), close: (view) => view };
+        /**
+         * Leave `after` where `before` was opened in place. What has an address is written
+         * through it, and the answer is `before` itself unless some part has none.
+         */
+        const settle = (before: Data, after: Data, body: Statement[]): Data => {
+            if (before === after) return before;
+            if (Array.isArray(before)) {
+                const parts = storage.parts(after);
+                const settled = before.map((d, n) => settle(d, parts[n]!, body));
+                return settled.every((d, n) => d === before[n]) ? before : settled;
+            }
+            if (!before.address) return after;
+            writeBack(before, after, before.layout, body);
+            return before;
+        };
+        /**
+         * Open the value `data`, of layout `from`, along a focus pattern. In place, the view
+         * is `data`'s own storage, and closing answers `data` itself unless some changed part
+         * has no address, so an untouched owner is never written. Otherwise the view is a
+         * copy, and closing builds the new value. `matched` is a copy of `data` the match
+         * already made, good for finding its box.
+         */
+        const open = (
+            p: IRPattern,
+            data: Data,
+            from: string,
+            body: Statement[],
+            inPlace: boolean,
+            matched?: Leaf,
+        ): Opened => {
+            const held = (): Data => (inPlace ? data : copied(data, body));
+            if (p.kind === 'drop') {
+                return {
+                    view: held(),
+                    close: (view, _, output) => (inPlace ? settle(data, view, output) : view),
+                };
+            }
             // What matched a literal is not part of the view, and goes back as it was.
             if (p.kind === 'literal' || (p.kind === 'tuple' && !p.items.length)) {
-                const held = copied(data, body);
-                return { view: nothing(), close: () => held };
+                const kept = held();
+                return { view: nothing(), close: () => kept };
             }
             if (p.kind === 'tuple') {
                 const parts = storage.parts(data);
-                const items = p.items.map((q, n) => open(q, parts[n]!, fieldLayout(from, n), body));
+                const items = p.items.map((q, n) =>
+                    open(q, parts[n]!, fieldLayout(from, n), body, inPlace),
+                );
                 return {
                     view: items.map((o) => o.view),
-                    close: (view, to, body) => {
+                    close: (view, to, output) => {
                         const views = storage.parts(view);
-                        return items.map((o, n) => o.close(views[n]!, fieldLayout(to, n), body));
+                        const closed = items.map((o, n) =>
+                            o.close(views[n]!, fieldLayout(to, n), output),
+                        );
+                        return inPlace && closed.every((c, n) => c === parts[n]) ? data : closed;
                     },
                 };
             }
@@ -1636,20 +1689,51 @@ ${joinCode(
             const n = tagOf(from, p.name),
                 v = variant(from, n);
             if (!Array.isArray(data) && data.scattered) return openScattered(p, data, from, n);
-            const whole =
-                !Array.isArray(data) && data.layout === from ? data : snapshot(data, from, body);
-            const wholeValue = () => read(whole, from);
+            const whole: Leaf =
+                matched ??
+                (!Array.isArray(data) && data.layout === from
+                    ? data
+                    : (snapshot(data, from, body) as Leaf));
             let contents: Data;
-            if (!Array.isArray(whole) && whole.constructed) {
+            if (whole.constructed) {
                 contents =
                     whole.constructed.name === p.name
                         ? whole.constructed.payload
                         : { expression: zero(v.layout), layout: v.layout };
-            } else
-                contents = p.items.length
-                    ? defer(v.layout, () => payload(wholeValue(), from, n), body)
-                    : { expression: zero(v.layout), layout: v.layout };
-            const parts =
+            } else if (v.boxed && inPlace && p.items.length) {
+                // The fields stay in the box and are read and written through it.
+                const box = fresh();
+                body.push(
+                    locals.declaration(
+                        box,
+                        goText`*${type(v.layout)}`,
+                        dot(read(whole, from), `v${n}`),
+                        { pure: true },
+                    ),
+                );
+                contents = {
+                    expression: go`(*${box})`,
+                    layout: v.layout,
+                    address: box,
+                    heap: true,
+                };
+            } else if (!v.boxed && inPlace && !Array.isArray(data) && data.address) {
+                const place = dot(star(data.address), `v${n}`);
+                contents = {
+                    expression: place,
+                    layout: v.layout,
+                    address: go`&${place}`,
+                    ...(data.heap ? { heap: true } : {}),
+                };
+            } else {
+                const value = () => payload(read(whole, from), from, n);
+                contents = !p.items.length
+                    ? { expression: zero(v.layout), layout: v.layout }
+                    : inPlace
+                      ? { expression: value(), layout: v.layout }
+                      : defer(v.layout, value, body);
+            }
+            const parts: Data[] =
                 p.items.length === 1 ? [contents] : p.items.length ? storage.parts(contents) : [];
             const items = p.items.map((q, k) =>
                 open(
@@ -1657,6 +1741,7 @@ ${joinCode(
                     parts[k]!,
                     p.items.length === 1 ? v.layout : fieldLayout(v.layout, k),
                     body,
+                    inPlace,
                 ),
             );
             return {
@@ -1666,7 +1751,7 @@ ${joinCode(
                         : items.length
                           ? items.map((o) => o.view)
                           : nothing(),
-                close: (view, to, body) => {
+                close: (view, to, output) => {
                     const m = tagOf(to, p.name),
                         w = variant(to, m);
                     const views = items.length > 1 ? storage.parts(view) : [view];
@@ -1674,9 +1759,10 @@ ${joinCode(
                         o.close(
                             views[k]!,
                             items.length === 1 ? w.layout : fieldLayout(w.layout, k),
-                            body,
+                            output,
                         ),
                     );
+                    if (inPlace && closed.every((c, k) => c === parts[k])) return data;
                     const made = snapshot(
                         !closed.length
                             ? { expression: zero(w.layout), layout: w.layout }
@@ -1684,7 +1770,7 @@ ${joinCode(
                               ? closed[0]!
                               : closed,
                         w.layout,
-                        body,
+                        output,
                     );
                     return defer(
                         to,
@@ -1704,7 +1790,7 @@ ${joinCode(
                             }
                             return go`${type(to)}{tag: ${tagValue(to, m)}, v${m}: ${contents}}`;
                         },
-                        body,
+                        output,
                     );
                 },
             };

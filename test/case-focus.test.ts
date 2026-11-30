@@ -204,3 +204,78 @@ describe('concrete form', () => {
         expect(() => verifyConcreteProgram(p)).toThrow('Invalid focus form');
     });
 });
+
+describe('generated code', () => {
+    const compile = (source: string) => {
+        const p = focused(source);
+        return compileConcreteProgram(p, wasm32Emscripten('test'), [
+            { unit: p.units.at(-1)!.id, arguments: [] },
+        ]);
+    };
+    /** The body of the function whose definition starts with `signature`. */
+    const fn = (code: string, signature: string): string => {
+        const start = code.indexOf(signature);
+        expect(start).toBeGreaterThan(-1);
+        return code.slice(code.indexOf('{\n', start), code.indexOf('\n}\n', start));
+    };
+
+    it('updates a list where it is, in C and Go', () => {
+        const concrete = compile(`${bump}{let x = [1, 2]\n bump(~x)\n x}`);
+        expect(printConcreteProgram(concrete)).toMatch(/in-place/);
+        const c = fn(emitC(concrete), 'Unit bump(void *environment, Lens_List_Int xs) {');
+        const go = fn(emitGo(concrete), 'func bump(');
+        // No payload copy, no backing for the tail, no rebuild and no write to the owner.
+        for (const body of [c, go]) {
+            expect(body).not.toContain('Backing');
+            expect(body).not.toContain('allocate_context');
+            expect(body).not.toContain('new(');
+            expect(body).not.toContain('List_Int_nil}');
+            expect(body).not.toMatch(/\*xs\.read = /);
+        }
+        expect(c).toMatch(/\(\*v\d+\)\.item0 = int_add\(h, 1\);/);
+        expect(c).toMatch(/\.read=&\(\*v\d+\)\.item1/);
+        expect(go).toMatch(/\(\*v\d+\)\.item0 = h \+ int64\(1\)/);
+        expect(go).toMatch(/read: &\(\*v\d+\)\.item1/);
+        // The write happens where the source writes it, before the recursive call.
+        expect(c.indexOf('.item0 = int_add(h, 1)')).toBeLessThan(c.indexOf('bump(NULL'));
+        expect(go.indexOf('.item0 = h + int64(1)')).toBeLessThan(go.indexOf('continue'));
+    });
+
+    it('returns a lens into a list with no restoration to run', () => {
+        const concrete = compile(
+            'fn find(needle, ~lst) ~{\n match ~lst {\n [one, ...rest] -> {\n match (dup(~one) == dup(~needle)) {\n true -> Some(one)\n false -> find(needle, ~rest)\n }\n }\n [] -> None\n }\n}\n{let x = [1, 2, 3]\n match ~find(2, ~x) {Some(n) -> {n := 5\n ()}\n None -> ()}\n x}',
+        );
+        const c = fn(
+            emitC(concrete),
+            'find(void *environment, int64_t needle, Lens_List_Int lst) {',
+        );
+        const go = fn(emitGo(concrete), 'func find(');
+        for (const body of [c, go]) {
+            expect(body).not.toContain('restore');
+            expect(body).not.toContain('Backing');
+        }
+        expect(c).toMatch(/\.v0=&\(\*v\d+\)\.item0/);
+        expect(go).toMatch(/v0: &\(\*v\d+\)\.item0/);
+    });
+
+    it('rebuilds only when a field changes type', () => {
+        const concrete = compile(
+            '{let pair = (1, 2)\n match ~pair {(h, rest) -> {h := true}}\n pair}',
+        );
+        expect(printConcreteProgram(concrete)).toMatch(/rebuild/);
+    });
+
+    it('verifier rejects an in-place focus that changes a layout', () => {
+        const concrete = JSON.parse(
+            JSON.stringify(
+                compile('{let pair = (1, 2)\n match ~pair {(h, rest) -> {h := true}}\n pair}'),
+            ),
+        );
+        const walk = (b: any): any[] =>
+            b.instructions.flatMap((i: any) => [i, ...concreteBlocks(i).flatMap(walk)]);
+        concrete.code
+            .flatMap((c: any) => walk(c.body))
+            .find((i: any) => i.op === 'case-focus').cases[0].form = 'in-place';
+        expect(() => verifyConcreteProgram(concrete)).toThrow('Invalid focus form');
+    });
+});
