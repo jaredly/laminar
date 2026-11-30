@@ -102,3 +102,8 @@ to reach the target. Pilot outputs are validated and retained separately; pilots
 are not timing samples. Tiny cases may reach the batch limit below the target.
 Reports include signed percent difference from the matching handwritten baseline
 and descriptive 95% bootstrap intervals. Positive percent difference means slower.
+
+The [extended measurement report](extended-results.md) contains the full fixture
+table with median milliseconds, signed percentage differences and uncertainty
+markers. [Portable samples](extended-samples.jsonl) retain all 31 measured samples
+per implementation/fixture; the report links the raw artifact directory.
