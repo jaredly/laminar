@@ -1,0 +1,63 @@
+// Stable bottom-up mergesort
+// records are (key, original position).
+fn min(a, b) { if a < b then a else b }
+fn fill(i, ~values, ~items) {
+    if i == size(~values) then () else {
+        items[i] := (dup(~values[i]), dup(i))
+        fill(i + 1, ~values, ~items)
+    }
+}
+fn key(~item) { let (k, _) = ~item
+ dup(~k) }
+fn merge(i, j, mid, end, k, ~a, ~scratch) {
+    if k == end then () else {
+        let left = if i >= mid then false else if j >= end then true else key(~a[i]) <= key(~a[j])
+        if left then {
+            scratch[k] := dup(~a[i])
+            merge(i + 1, j, mid, end, k + 1, ~a, ~scratch)
+        } else {
+            scratch[k] := dup(~a[j])
+            merge(i, j + 1, mid, end, k + 1, ~a, ~scratch)
+        }
+    }
+}
+fn copyRange(i, end, ~scratch, ~a) {
+    if i >= end then () else {
+        a[i] := dup(~scratch[i])
+        copyRange(i + 1, end, ~scratch, ~a)
+    }
+}
+fn runs(start, width, n, ~a, ~scratch) {
+    if start >= n then () else {
+        let end = min(start + width * 2, n)
+        merge(start, min(start + width, n), min(start + width, n), end, start, ~a, ~scratch)
+        copyRange(start, end, ~scratch, ~a)
+        runs(start + width * 2, width, n, ~a, ~scratch)
+    }
+}
+fn passes(width, n, ~a, ~scratch) {
+    if width >= n then () else {
+        runs(0, width, n, ~a, ~scratch)
+        passes(width * 2, n, ~a, ~scratch)
+    }
+}
+fn recordDigest(i, ~a, acc) {
+    if i == size(~a) then acc else {
+        let (k, pos) = dup(~a[i])
+        recordDigest(i + 1, ~a, (acc * 131 + k * 17 + pos) % 1000000007)
+    }
+}
+fn batch(b, ~values, acc) {
+    let n = size(~values)
+    let mut a = array(n, (0, 0))
+    let mut scratch = array(n, (0, 0))
+    fill(0, ~values, ~a)
+    passes(1, n, ~a, ~scratch)
+    let d = (acc + recordDigest(0, ~a, 0)) % 1000000007
+    if b == 1 then (a, d) else batch(b - 1, ~values, d)
+}
+{ let n = readInt()
+ let b = readInt()
+ let mut values = array(n, 0)
+  readValues(0, ~values)
+  batch(b, ~values, 0) }

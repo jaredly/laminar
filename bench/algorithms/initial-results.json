@@ -1,0 +1,204 @@
+{
+  "environment.json": {
+    "revision": "e75474fa3ce1bd8c8175e32a2ce8f76746106517",
+    "dirty": "M bench/algorithms/FRICTION.md\n M bench/algorithms/README.md\n?? bench/algorithms/.gitignore\n?? bench/algorithms/build.ts\n?? bench/algorithms/c/\n?? bench/algorithms/fixtures.ts\n?? bench/algorithms/go/\n?? bench/algorithms/laminar/\n?? bench/algorithms/manifest.ts\n?? bench/algorithms/run.ts",
+    "platform": "darwin",
+    "arch": "arm64",
+    "os": "25.6.0",
+    "cpu": "Apple M5 Pro",
+    "logicalCpus": 18,
+    "memory": 51539607552,
+    "versions": {
+      "bun": "1.4.2\n",
+      "clang": "Apple clang version 21.0.0 (clang-2100.0.123.102)\nTarget: arm64-apple-darwin25.6.0\nThread model: posix\nInstalledDir: /Applications/Xcode-26.4.0.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin\n",
+      "go": "go version go1.26.3 darwin/arm64\n"
+    },
+    "powerMode": "unavailable",
+    "goRuntime": {
+      "GOGC": "default",
+      "GOMAXPROCS": "default",
+      "GOMEMLIMIT": "default"
+    },
+    "manifest": {
+      "schema": 1,
+      "group": "matched",
+      "implementations": [
+        "laminar-c",
+        "laminar-go",
+        "c",
+        "go"
+      ],
+      "workloads": [
+        "mergesort",
+        "ring-queue"
+      ],
+      "sizes": [
+        0,
+        1,
+        31,
+        256
+      ],
+      "seed": 1729,
+      "batches": 10,
+      "samples": 5,
+      "warmups": 1,
+      "timeoutMs": 120000,
+      "timingBoundary": "process startup through input parsing, repeated construction/kernel/digest/cleanup, final full JSON output and exit",
+      "semantics": {
+        "mergesort": "Stable bottom-up merge, int64 key/position records, one reusable scratch per batch, copy back each run. Nonnegative exact integers <= 1000.",
+        "ring-queue": "int64 slots; capacity 2 doubling, copy live slots on growth. Nonnegative enqueue; -1 dequeue; output -2 on enqueue, -1 on empty pop. Full per-operation output."
+      },
+      "differences": [
+        "Laminar vector bounds checks and ownership cleanup",
+        "Go normal GC and bounds checks",
+        "C baseline explicit allocation failure exit; runner bounds fixtures",
+        "line parser versus buffered decimal scanning; parsing included",
+        "Laminar dual source mode, explicit scalar copies; no lens specialization"
+      ],
+      "build": {
+        "c": "-std=c11 -Wall -Wextra -Werror -pedantic -O2 -lm",
+        "go": "go build; default GC/runtime; inherited warm toolchain cache"
+      }
+    }
+  },
+  "builds.json": [
+    {
+      "id": "mergesort-laminar-c",
+      "workload": "mergesort",
+      "implementation": "laminar-c",
+      "directory": "/tmp/algorithms-phase2-timing/mergesort-laminar-c",
+      "sourceToExecutableMs": 872.365459,
+      "command": "/tmp/algorithms-phase2-timing/mergesort-laminar-c/program",
+      "args": [],
+      "phases": {
+        "frontendMs": 72.156916,
+        "lowerAndEmitMs": 579.284,
+        "downstreamMs": 117.246625
+      },
+      "workerMs": 841.871041,
+      "status": "ok",
+      "binaryBytes": 35880
+    },
+    {
+      "id": "mergesort-laminar-go",
+      "workload": "mergesort",
+      "implementation": "laminar-go",
+      "directory": "/tmp/algorithms-phase2-timing/mergesort-laminar-go",
+      "sourceToExecutableMs": 806.211042,
+      "command": "/tmp/algorithms-phase2-timing/mergesort-laminar-go/program",
+      "args": [],
+      "phases": {
+        "frontendMs": 76.748791,
+        "lowerAndEmitMs": 549.3022500000001,
+        "downstreamMs": 138.13850000000002
+      },
+      "workerMs": 772.571459,
+      "status": "ok",
+      "binaryBytes": 2510674
+    },
+    {
+      "id": "mergesort-c",
+      "workload": "mergesort",
+      "implementation": "c",
+      "directory": "/tmp/algorithms-phase2-timing/mergesort-c",
+      "sourceToExecutableMs": 106.63150000000019,
+      "command": "/tmp/algorithms-phase2-timing/mergesort-c/program",
+      "args": [],
+      "phases": {},
+      "workerMs": 79.213833,
+      "status": "ok",
+      "binaryBytes": 33608
+    },
+    {
+      "id": "mergesort-go",
+      "workload": "mergesort",
+      "implementation": "go",
+      "directory": "/tmp/algorithms-phase2-timing/mergesort-go",
+      "sourceToExecutableMs": 164.62425000000007,
+      "command": "/tmp/algorithms-phase2-timing/mergesort-go/program",
+      "args": [],
+      "phases": {},
+      "workerMs": 140.414375,
+      "status": "ok",
+      "binaryBytes": 2971586
+    },
+    {
+      "id": "ring-queue-laminar-c",
+      "workload": "ring-queue",
+      "implementation": "laminar-c",
+      "directory": "/tmp/algorithms-phase2-timing/ring-queue-laminar-c",
+      "sourceToExecutableMs": 729.0786250000001,
+      "command": "/tmp/algorithms-phase2-timing/ring-queue-laminar-c/program",
+      "args": [],
+      "phases": {
+        "frontendMs": 61.478999999999985,
+        "lowerAndEmitMs": 462.782583,
+        "downstreamMs": 111.40662500000008
+      },
+      "workerMs": 698.867084,
+      "status": "ok",
+      "binaryBytes": 35720
+    },
+    {
+      "id": "ring-queue-laminar-go",
+      "workload": "ring-queue",
+      "implementation": "laminar-go",
+      "directory": "/tmp/algorithms-phase2-timing/ring-queue-laminar-go",
+      "sourceToExecutableMs": 657.4578750000001,
+      "command": "/tmp/algorithms-phase2-timing/ring-queue-laminar-go/program",
+      "args": [],
+      "phases": {
+        "frontendMs": 59.973208,
+        "lowerAndEmitMs": 414.125125,
+        "downstreamMs": 144.24625000000003
+      },
+      "workerMs": 628.3485840000001,
+      "status": "ok",
+      "binaryBytes": 2510658
+    },
+    {
+      "id": "ring-queue-c",
+      "workload": "ring-queue",
+      "implementation": "c",
+      "directory": "/tmp/algorithms-phase2-timing/ring-queue-c",
+      "sourceToExecutableMs": 101.92633299999989,
+      "command": "/tmp/algorithms-phase2-timing/ring-queue-c/program",
+      "args": [],
+      "phases": {},
+      "workerMs": 76.934042,
+      "status": "ok",
+      "binaryBytes": 33624
+    },
+    {
+      "id": "ring-queue-go",
+      "workload": "ring-queue",
+      "implementation": "go",
+      "directory": "/tmp/algorithms-phase2-timing/ring-queue-go",
+      "sourceToExecutableMs": 156.8629579999997,
+      "command": "/tmp/algorithms-phase2-timing/ring-queue-go/program",
+      "args": [],
+      "phases": {},
+      "workerMs": 132.332708,
+      "status": "ok",
+      "binaryBytes": 2971522
+    }
+  ],
+  "summary.json": {
+    "status": "ok",
+    "profile": "timing",
+    "buildCount": 8,
+    "resultCount": 128,
+    "unavailable": [
+      "kernel-only time",
+      "allocation volume",
+      "peak live bytes",
+      "retains/releases",
+      "copied bytes",
+      "Go GC statistics",
+      "peak process RSS",
+      "compile peak memory",
+      "individual lowering/emission subphases"
+    ],
+    "out": "/tmp/algorithms-phase2-timing"
+  }
+}

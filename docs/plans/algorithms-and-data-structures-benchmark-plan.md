@@ -3,7 +3,8 @@
 Status: in progress in `bench/algorithms/`.
 
 - Phase 1: initial capability audit and saved probes complete. Per-family checks continue before expansion.
-- Phases 2–5: pending.
+- Phase 2: complete four-way bottom-up stable mergesort / growing ring-queue slice; full-result model checks and retained build/execution artifacts.
+- Phases 3–5: pending.
 
 See [capability audit](../../../bench/algorithms/FRICTION.md).
 

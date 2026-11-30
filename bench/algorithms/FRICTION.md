@@ -1,6 +1,6 @@
 # Capability audit and backlog
 
-Baseline: the worktree's parent revision (recorded by each run); pure source mode,
+Baseline: the worktree's parent revision (recorded by each run); dual source mode for workloads (pure integer probe),
 no lens specialization; downstream C uses explicit `-O2`. `compileSource` does not
 accept an emitter `optimize` switch. Do not infer emitter settings from build flags.
 
@@ -22,3 +22,10 @@ Priority: F2 word semantics and cross-backend known-answer tests; F3 packed byte
 binary input and views; F6 portable monotonic timing; F7 shared counters. These are
 separate compiler/library changes requiring their own regression tests. This suite
 must not silently implement those changes as algorithm tuning.
+
+Queue borrowing example: `{ let (buf, _, count) = ~q; if full then grow(~q) }`
+(where statements are newline separated) gets `use-while-borrowed`: the aliases
+keep q exclusively borrowed. Workaround: `full(~q)` returns a Bool and releases
+its aliases before `grow(~q)`. This helper is a language-rule workaround, not
+evidence of copying. In dual mode, shared scalar results also need explicit
+`dup(...)` on assignment into owned vector slots.
