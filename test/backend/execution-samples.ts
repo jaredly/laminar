@@ -37,6 +37,50 @@ export type ExecutionSample = {
     file?: { path: string; bytes: number[] };
 };
 export const samples: ExecutionSample[] = [
+    {
+        name: 'focus: literal field of a constructor lens',
+        source: 'fn pick(~a) ~{Some(a)}\n{\n    let x = 1\n    let r = match ~pick(~x) {\n        Some(1) -> 10\n        Some(y) -> {\n            y := 5\n            20\n        }\n        None -> 30\n    }\n    (r, x)\n}\n',
+        expected: [10, 1],
+    },
+    {
+        name: 'focus: tuple inside a constructor lens',
+        source: 'fn pick(~a) ~{Some(a)}\n{\n    let x = (1, 2)\n    match ~pick(~x) {\n        Some((a, b)) -> {\n            a := a + 40\n            b := b + 1\n        }\n        None -> ()\n    }\n    x\n}\n',
+        expected: [41, 3],
+    },
+    {
+        name: 'focus: nested constructor under a constructor lens',
+        source: 'fn pick(~a) ~{Some(a)}\n{\n    let x = Some(1)\n    let r = match ~pick(~x) {\n        Some(Some(y)) -> {\n            y := 7\n            1\n        }\n        Some(None) -> 2\n        None -> 3\n    }\n    (r, x)\n}\n',
+        expected: [1, { kind: 'variant', name: 'Some', items: [7] }],
+    },
+    {
+        name: 'focus: nested list pattern under a constructor lens',
+        source: 'type Row(a) := [Row(a, a)]\nfn pick(~a) ~{Some(a)}\n{\n    let x = Row.Row([1, 2], [3])\n    let r = match ~pick(~x) {\n        Some(Row.Row([h, ...t], other)) -> {\n            h := h + 100\n            other := [9]\n            1\n        }\n        Some(Row.Row([], other)) -> 2\n        None -> 3\n    }\n    (r, x)\n}\n',
+        expected: [1, { kind: 'variant', name: 'Row', items: [[101, 2], [9]] }],
+    },
+    {
+        name: 'focus: literal test over a two-field constructor lens',
+        source: 'type Two(a) := [Both(a, a), One(a)]\nfn view(~a, ~b) ~{Two.Both(a, b)}\n{\n    let x = 1\n    let y = 2\n    match ~view(~x, ~y) {\n        Two.Both(7, b) -> {\n            b := 0\n            ()\n        }\n        Two.Both(1, b) -> {\n            b := b + 20\n            ()\n        }\n        _ -> ()\n    }\n    (x, y)\n}\n',
+        expected: [1, 22],
+    },
+    {
+        name: 'focus: nested borrows of a list',
+        source: 'fn second(~xs) {\n    match ~xs {\n        [a, ...rest] -> {\n            match ~rest {\n                [b, ...more] -> {\n                    b := b + a * 10\n                    a := 0\n                }\n                [] -> {\n                    a := 99\n                    ()\n                }\n            }\n        }\n        [] -> ()\n    }\n}\n{\n    let x = [1, 2, 3]\n    let y = [7]\n    second(~x)\n    second(~y)\n    (x, y)\n}\n',
+        expected: [[0, 12, 3], [99]],
+    },
+    {
+        name: 'focus: record fields in a boxed case',
+        source: 'type Box(a) := [Full({items: List(a), name: String}), Empty]\nfn push(~b, v) {\n    match ~b {\n        Box.Full({name, items}) -> {\n            let old = items\n            items := [v, ...old]\n        }\n        Box.Empty -> ()\n    }\n}\n{\n    let b = Box.Full({name: "n", items: [1]})\n    push(~b, 2)\n    push(~b, 3)\n    b\n}\n',
+        expected: { kind: 'variant', name: 'Full', items: [[[3, 2, 1], 'n']] },
+    },
+    {
+        name: 'focus: literals beside a field that changes type',
+        source: 'type Row(a, b) := [Row(a, b, String)]\n{\n    let r = Row.Row(1, 2, "tag")\n    let a = {\n        match ~r {\n            Row.Row(1, b, "tag") -> {\n                b := b + 5\n                1\n            }\n            Row.Row(x, y, z) -> 2\n        }\n    }\n    let s = Row.Row(3, 4, "x")\n    match ~s {\n        Row.Row(3, b, tag) -> { b := true }\n    }\n    (a, r, s)\n}\n',
+        expected: [
+            1,
+            { kind: 'variant', name: 'Row', items: [1, 7, 'tag'] },
+            { kind: 'variant', name: 'Row', items: [3, true, 'x'] },
+        ],
+    },
     ...enabledMigrationSamples,
     ...demandSamples,
     ...deferredStorageSamples,

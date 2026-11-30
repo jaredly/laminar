@@ -41,8 +41,8 @@ export const patternSlots = (p: IRPattern): SlotRef[] =>
         : p.kind === 'others'
           ? patternSlots(p.inner)
           : p.kind === 'tuple' || p.kind === 'constructor' || p.kind === 'variant'
-          ? p.items.flatMap(patternSlots)
-          : [];
+            ? p.items.flatMap(patternSlots)
+            : [];
 export const sourceBinding = (bindings: readonly BindingRecord[], slot: SlotRef) =>
     bindings.find(
         (b) =>
@@ -93,7 +93,7 @@ export function functionNames(
                 ? [i.function]
                 : i?.op === 'scope'
                   ? closures(i.body.result)
-                  : i?.op === 'case'
+                  : i?.op === 'case' || i?.op === 'case-focus'
                     ? i.cases.flatMap((a) => closures(a.body.result))
                     : i?.op === 'try'
                       ? [...closures(i.body.result), ...closures(i.handler.result)]
@@ -130,12 +130,12 @@ export function functionNames(
               : l.kind === 'i64'
                 ? 'int'
                 : l.kind === 'char' || l.kind === 'bool' || l.kind === 'string' || l.kind === 'unit'
-                ? l.kind
-                : l.kind === 'record'
-                  ? 'tuple'
-                  : l.kind === 'vector'
-                    ? 'vector'
-                    : 'union';
+                  ? l.kind
+                  : l.kind === 'record'
+                    ? 'tuple'
+                    : l.kind === 'vector'
+                      ? 'vector'
+                      : 'union';
     };
     const fn = (c: ConcreteCode) =>
         program.semantic.program.units

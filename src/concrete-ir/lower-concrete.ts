@@ -431,6 +431,23 @@ export function lowerConcreteProgram(
     ): ConcreteBlock => {
         const values = new Map(record.values.map((v) => [v.value, v.representation]));
         const calls = new Map(record.calls.map((c) => [c.value, c]));
+        /** How a lens-valued branch joins the lenses of its arms. */
+        const selected = (
+            i: Extract<IRBlock['instructions'][number], { op: 'case' | 'case-focus' }>,
+        ) =>
+            i.out.type.tag === 'flow'
+                ? {
+                      lensJoin: {
+                          kind: 'selected' as const,
+                          arms: i.cases.map(
+                              (c) =>
+                                  (values.get(c.body.result)! as { kind: 'lens'; shape: string })
+                                      .shape,
+                          ),
+                          result: (values.get(i.out.id)! as { kind: 'lens'; shape: string }).shape,
+                      },
+                  }
+                : {};
         const lower = (b: IRBlock): ConcreteBlock => ({
             origin: b.origin,
             result: b.result,
@@ -456,30 +473,30 @@ export function lowerConcreteProgram(
                         caught: { id: i.caught.id, layout: layout(values.get(i.caught.id)!) },
                         handler: lower(i.handler),
                     };
+                if (i.op === 'case-focus')
+                    return {
+                        ...i,
+                        out,
+                        cases: i.cases.map((c) => ({
+                            ...c,
+                            body: lower(c.body),
+                            // With every field keeping its type, the owner keeps its layout.
+                            form:
+                                typeKey(c.pattern.type) === typeKey(c.written.type)
+                                    ? ('in-place' as const)
+                                    : ('rebuild' as const),
+                        })),
+                        ...selected(i),
+                    };
                 if (i.op === 'case')
                     return {
                         ...i,
                         out,
-                        cases: i.cases.map((c) => ({ ...c, body: lower(c.body) })),
-                        ...(i.out.type.tag === 'flow'
-                            ? {
-                                  lensJoin: {
-                                      kind: 'selected' as const,
-                                      arms: i.cases.map(
-                                          (c) =>
-                                              (
-                                                  values.get(c.body.result)! as {
-                                                      kind: 'lens';
-                                                      shape: string;
-                                                  }
-                                              ).shape,
-                                      ),
-                                      result: (
-                                          values.get(i.out.id)! as { kind: 'lens'; shape: string }
-                                      ).shape,
-                                  },
-                              }
-                            : {}),
+                        cases: i.cases.map((c) => ({
+                            ...c,
+                            body: lower(c.body),
+                        })),
+                        ...selected(i),
                     };
                 if (i.op === 'global' || i.op === 'closure') {
                     if (i.out.type.tag !== 'plain') return fail('Callable produced a lens');
@@ -544,7 +561,7 @@ export function lowerConcreteProgram(
                         callee: i.callee,
                         args: i.args,
                         ...(i.share ? { share: true as const } : {}),
-                            ...(i.detached ? { detached: true as const } : {}),
+                        ...(i.detached ? { detached: true as const } : {}),
                         ...(i.unwind ? { unwind: structuredClone(i.unwind) } : {}),
                         abi: entry.abi,
                         field: entry.field,
@@ -565,7 +582,11 @@ export function lowerConcreteProgram(
             id: codeName(v.id),
             unit: u.id,
             function: fn.id,
-            abi: table.abi(v.arguments.map(layout), layout(v.result), errorLayout(typeKey(fn.type))),
+            abi: table.abi(
+                v.arguments.map(layout),
+                layout(v.result),
+                errorLayout(typeKey(fn.type)),
+            ),
             environment: c.environment,
             captures: fn.captures.map((c, i) => ({
                 place: c.place,
@@ -599,10 +620,6 @@ export function lowerConcreteProgram(
     });
     groups.forEach(callable);
     const finished = table.finish();
-    markBoxReuse(
-        code.map((c) => c.body),
-        new Map(finished.layouts.map((l) => [l.id, l])),
-    );
     const output: ConcreteProgram = {
         schemaVersion: 1,
         target: semantic.target,
@@ -651,94 +668,4 @@ export function compileConcreteProgram(
         ),
     });
     return lowerConcreteProgram(semantic, analysis);
-}
-
-/**
- * Pair each borrowed match that destructures a boxed constructor with the
- * reconstruction that rebuilds it, so the box is rewritten in place. Reuse needs
- * the same constructor and the same union layout (hence payload layout), and a
- * plain-valued case, whose temporary lenses are all restored inside the arm.
- * Everything else keeps freeing and allocating. When the temporary lens over the
- * payload is same-layout and binds every field, it is also marked `inPlace`.
- */
-function markBoxReuse(bodies: ConcreteBlock[], layouts: Map<string, ConcreteLayout>): void {
-    type Arm = { layout: string; name: string };
-    const boxed = (layout: string, name: string): boolean =>
-        layouts.get(layout)?.fields.some((f) => f.name === name && f.kind === 'pointer') ?? false;
-    const retained = new Map<string, { arm: { retains?: string }; layout: string; name: string }>();
-    const candidates: { aslens: { inPlace?: string }; id: string }[] = [];
-    const visit = (
-        block: ConcreteBlock,
-        open: Map<string, Arm>,
-        reconstructing: string | undefined,
-        valueLayouts: Map<string, string>,
-    ): void => {
-        for (const i of block.instructions) {
-            if (i.op === 'bind' || i.op === 'borrow') continue;
-            valueLayouts.set(i.out.id, i.out.layout);
-            if (i.op === 'scope') visit(i.body, open, reconstructing, valueLayouts);
-            else if (i.op === 'try') {
-                valueLayouts.set(i.caught.id, i.caught.layout);
-                // A box retained outside must be reused on every way out, which a throw
-                // inside would skip.
-                visit(i.body, new Map(), undefined, valueLayouts);
-                visit(i.handler, new Map(), undefined, valueLayouts);
-            } else if (i.op === 'aslens') {
-                visit(i.cleanup, open, i.reconstruction?.reconstructionId, valueLayouts);
-                const r = i.reconstruction;
-                if (
-                    r?.reconstructionId &&
-                    r.kind === 'constructor' &&
-                    r.items.every((item) => item.kind === 'bind') &&
-                    !layouts.get(i.out.layout)?.fields.some((f) => f.name === 'replacement')
-                )
-                    candidates.push({ aslens: i, id: r.reconstructionId });
-            } else if (i.op === 'case') {
-                i.cases.forEach((arm) => {
-                    const inner = new Map(open);
-                    const layout = valueLayouts.get(i.value);
-                    const p = arm.pattern;
-                    if (
-                        layout &&
-                        p.kind === 'constructor' &&
-                        p.reconstructionId &&
-                        boxed(layout, p.name)
-                    ) {
-                        inner.set(p.reconstructionId, { layout, name: p.name });
-                        retained.set(p.reconstructionId, { arm, layout, name: p.name });
-                    }
-                    visit(arm.body, inner, reconstructing, valueLayouts);
-                });
-            } else if (i.op === 'construct' && reconstructing) {
-                const arm = open.get(reconstructing);
-                const root = block.instructions.find(
-                    (s): s is Extract<ConcreteInstruction, { op: 'swap' }> => s.op === 'swap',
-                );
-                if (
-                    arm &&
-                    root?.value === i.out.id &&
-                    arm.name === i.name &&
-                    arm.layout === i.out.layout &&
-                    !i.reuses
-                )
-                    i.reuses = reconstructing;
-            }
-        }
-    };
-    bodies.forEach((b) => visit(b, new Map(), undefined, new Map()));
-    // A retained box must be reused exactly where the arm said; otherwise release it normally.
-    const reused = new Set<string>();
-    const collect = (block: ConcreteBlock): void => {
-        for (const i of block.instructions) {
-            if (i.op === 'bind' || i.op === 'borrow') continue;
-            if (i.op === 'construct' && i.reuses) reused.add(i.reuses);
-            concreteBlocks(i).forEach(collect);
-        }
-    };
-    bodies.forEach(collect);
-    for (const [id, { arm }] of retained) if (reused.has(id)) arm.retains = id;
-    // With the box retained and every field keeping its layout, the temporary's
-    // storage can be the box payload itself.
-    for (const { aslens, id } of candidates)
-        if (reused.has(id) && retained.get(id)?.arm.retains === id) aslens.inPlace = id;
 }

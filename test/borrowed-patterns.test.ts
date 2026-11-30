@@ -94,83 +94,6 @@ for (const [name, source, expected] of samples)
         expect<unknown>(executeTypedProgram(detached)).toEqual(expected);
     });
 
-function reconstructed(p: ReturnType<typeof typedProgram>) {
-    const visit = (
-        b: import('../src/typed-ir/typed-ir.ts').IRBlock,
-    ): Extract<import('../src/typed-ir/typed-ir.ts').Instruction, { op: 'aslens' }> | undefined => {
-        for (const i of b.instructions) {
-            if (i.op === 'aslens' && i.reconstruction) return i;
-            if (i.op === 'scope') {
-                const v = visit(i.body);
-                if (v) return v;
-            }
-            if (i.op === 'case')
-                for (const arm of i.cases) {
-                    const v = visit(arm.body);
-                    if (v) return v;
-                }
-        }
-    };
-    for (const u of p.units) {
-        const v = visit(u.entry);
-        if (v) return v;
-        for (const f of u.functions) {
-            const v = visit(f.body);
-            if (v) return v;
-        }
-    }
-    throw Error('Missing reconstruction');
-}
-for (const mutation of ['contract', 'tag', 'fields', 'target', 'cleanup', 'permissions'] as const)
-    it(`rejects corrupted reconstruction ${mutation}`, () => {
-        const p = JSON.parse(JSON.stringify(typedProgram(samples[0][1])));
-        const m = reconstructed(p);
-        if (mutation === 'contract') delete m.reconstruction;
-        else if (mutation === 'cleanup') m.cleanup.instructions = [];
-        else if (mutation === 'permissions') m.holds = [];
-        else if (mutation === 'tag' || mutation === 'fields') {
-            const c = m.cleanup.instructions.find((i) => i.op === 'construct' && i.name === 'Row')!;
-            if (c.op !== 'construct') throw Error('Missing cons');
-            if (mutation === 'tag') c.name = 'nil';
-            else c.items.reverse();
-        } else {
-            const c = m.cleanup.instructions.find((i) => i.op === 'acquire')!;
-            if (c.op !== 'acquire') throw Error('Missing restoration target');
-            c.slot = { ...c.slot, place: 'different-owner' };
-        }
-        const expected = {
-            contract: 'Missing selected-pattern reconstruction',
-            tag: 'Reconstruction constructor or shape changed',
-            fields: 'Reconstruction field changed',
-            target: 'Reconstruction restores a different owner',
-            cleanup: 'Cleanup must move the entire temporary backing first',
-            permissions: 'Temporary cleanup dependency protection mismatch',
-        }[mutation];
-        let steps = 0;
-        expect(() => executeTypedProgram(p, { onStep: () => steps++ })).toThrow(expected);
-        expect(steps).toBe(0);
-    });
-
-it('rejects changing which matched field initializes the temporary', () => {
-    const p = structuredClone(typedProgram(samples[0][1]));
-    const temporary = reconstructed(p);
-    const corrupt = (b: import('../src/typed-ir/typed-ir.ts').IRBlock): boolean => {
-        for (const i of b.instructions) {
-            if (i.op === 'tuple' && i.out.id === temporary.initial) {
-                i.items.reverse();
-                return true;
-            }
-            if (i.op === 'scope' && corrupt(i.body)) return true;
-            if (i.op === 'case' && i.cases.some((arm) => corrupt(arm.body))) return true;
-        }
-        return false;
-    };
-    expect(p.units.some((u) => corrupt(u.entry) || u.functions.some((f) => corrupt(f.body)))).toBe(
-        true,
-    );
-    expect(() => verifyTypedProgram(p)).toThrow('Reconstruction field mapping changed');
-});
-
 it('traps an unmatched borrowed pattern before running its body', () => {
     // A literal covers no more than itself, so the match checks and can still miss.
     for (const source of [
@@ -198,7 +121,7 @@ for (const sample of borrowedPatternSamples)
         ]);
         verifyConcreteProgram(JSON.parse(JSON.stringify(concrete)));
     });
-it('lowers borrowed constructor reconstruction over derived nominal storage', () => {
+it('lowers a borrowed match over derived nominal storage', () => {
     const p = typedProgram(samples[0][1]);
     const concrete = compileConcreteProgram(p, wasm32Emscripten('test'), [
         { unit: p.units.at(-1)!.id, arguments: [] },
@@ -210,7 +133,7 @@ it('lowers borrowed constructor reconstruction over derived nominal storage', ()
     ]);
     verifyConcreteProgram(JSON.parse(JSON.stringify(concrete)));
 });
-it('lowers borrowed string literal patterns through explicit reconstruction', () => {
+it('lowers borrowed string literal patterns', () => {
     const p = typedProgram('{let s = "a"\n match ~s {"a" -> (); _ -> ()}\n s}');
     const concrete = compileConcreteProgram(p, wasm32Emscripten('test'), [
         { unit: p.units.at(-1)!.id, arguments: [] },
@@ -240,35 +163,11 @@ it('retains and independently checks selected reconstruction elaboration', () =>
     delete m.reconstruction;
     expect(() => verifyElaboration(e)).toThrow('Missing constructor reconstruction metadata');
 });
-it('rejects changing a concrete reconstruction contract', () => {
-    const p = typedProgram(borrowedPatternSamples[0].source);
-    const c = JSON.parse(
-        JSON.stringify(
-            compileConcreteProgram(p, wasm32Emscripten('test'), [
-                { unit: p.units.at(-1)!.id, arguments: [] },
-            ]),
-        ),
-    );
-    const visit = (b: any): boolean => {
-        for (const i of b.instructions) {
-            if (i.op === 'aslens' && i.reconstruction) {
-                delete i.reconstruction;
-                return true;
-            }
-            if (i.op === 'scope' && visit(i.body)) return true;
-            if (i.op === 'case' && i.cases.some((arm: any) => visit(arm.body))) return true;
-        }
-        return false;
-    };
-    expect(c.code.some((code: any) => visit(code.body))).toBe(true);
-    expect(() => verifyConcreteProgram(c)).toThrow('Temporary lens contract changed');
-});
-
 for (const source of [
     'fn update(~Row.Row(h, rest)) {h := h + 1}\n {let xs = Row.Row(1, 2)\n update(~xs)\n xs}',
     'fn first(~Row.Row(h, rest)) ~h\n {let xs = Row.Row(1, 2)\n first(~xs) := 2\n xs}',
 ])
-    it('reconstructs constructor-pattern lens parameters', () => {
+    it('focuses constructor-pattern lens parameters', () => {
         const p = JSON.parse(JSON.stringify(typedProgram(rowType + source)));
         const expected = { kind: 'variant', name: 'Row', items: [2, 2] };
         expect<unknown>(executeTypedProgram(p)).toEqual(expected);
@@ -309,14 +208,14 @@ it('independently rejects a reconstructed field escaping an owned parameter', ()
     expect(() => verifyTypedProgram(p)).toThrow('Lens return escapes owned local storage');
 });
 
-it('independently rejects a lost permit on a selected reconstructed field', () => {
+it('independently rejects a lost permit on a focused field', () => {
     const source = samples.find(([name]) => name === 'branch over reconstructed field true')![1];
     const p = JSON.parse(JSON.stringify(typedProgram(source)));
     let changed = false;
     const visit = (b: import('../src/typed-ir/typed-ir.ts').IRBlock): void => {
         for (const i of b.instructions) {
             if (i.op === 'scope') visit(i.body);
-            if (i.op === 'case') {
+            if (i.op === 'case' || i.op === 'case-focus') {
                 if (i.out.type.tag === 'flow') {
                     for (const arm of i.cases) {
                         const acquire = arm.body.instructions.find((v) => v.op === 'acquire');

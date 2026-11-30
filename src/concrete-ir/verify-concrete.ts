@@ -25,6 +25,7 @@ import type {
     ConcreteCode,
     CallableLayout,
     ConcreteWrapper,
+    ConcreteInstruction,
 } from './concrete-ir.ts';
 
 /** Verify detached concrete records, their ABI references, and their correspondence to verified IR. */
@@ -446,11 +447,7 @@ export function verifyConcreteProgram(p: ConcreteProgram): void {
                 from.id === to.id
             )
                 fail('Invalid lens result normalization');
-            const rawABI = aid(
-                contract.arguments.map(storage),
-                storage(raw),
-                errorLayout(c.type),
-            );
+            const rawABI = aid(contract.arguments.map(storage), storage(raw), errorLayout(c.type));
             const rawContract = { ...contract, result: raw };
             const rawKey = JSON.stringify([
                 'wrapper',
@@ -601,10 +598,6 @@ export function verifyConcreteProgram(p: ConcreteProgram): void {
     ): void => {
         const reps = new Map(r.values.map((v) => [v.value, v.representation])),
             calls = new Map(r.calls.map((c) => [c.value, c]));
-        // Box reuse: arms that retain a box, and the reconstructions that reuse it.
-        const retained = new Map<string, { layout: string; name: string }>();
-        const reused = new Set<string>();
-        const inPlace = new Set<string>();
         // Storage class: a value is shared when its type says so (a plain read, or an aggregate of one).
         const shared = new Set<string>();
         const collect = (b: IRBlock): void => {
@@ -615,17 +608,7 @@ export function verifyConcreteProgram(p: ConcreteProgram): void {
             }
         };
         collect(original);
-        const body_ = (b: ConcreteBlock) =>
-            b.instructions.filter(
-                (s): s is Extract<ConcreteBlock['instructions'][number], { op: 'swap' }> =>
-                    s.op === 'swap',
-            );
-        const walk = (
-            src: IRBlock,
-            dst: ConcreteBlock,
-            open: ReadonlyMap<string, { layout: string; name: string }> = new Map(),
-            reconstructing?: string,
-        ): void => {
+        const walk = (src: IRBlock, dst: ConcreteBlock): void => {
             eq(
                 {
                     origin: dst.origin,
@@ -652,7 +635,7 @@ export function verifyConcreteProgram(p: ConcreteProgram): void {
                     return;
                 }
                 if (!('out' in o)) return fail('Missing concrete output');
-                // Shared memory is read-only: nothing writes it, reuses it, or aliases it from owned storage.
+                // Shared memory is read-only: nothing writes it or aliases it from owned storage.
                 if (i.op === 'call' && i.share && !shared.has(i.out.id))
                     fail('A shared read must produce a shared value');
                 if (i.op === 'swap' && shared.has(i.value))
@@ -671,28 +654,16 @@ export function verifyConcreteProgram(p: ConcreteProgram): void {
                 if (i.op === 'aslens') {
                     if (o.op !== 'aslens') return fail('Temporary lens operation changed');
                     eq(
-                        { ...o, out: undefined, cleanup: undefined, inPlace: undefined },
+                        { ...o, out: undefined, cleanup: undefined },
                         { ...i, out: undefined, cleanup: undefined },
                         'Temporary lens contract changed',
                     );
-                    if (o.inPlace !== undefined) {
-                        const r = i.reconstruction;
-                        if (
-                            o.inPlace !== r?.reconstructionId ||
-                            !open.has(o.inPlace) ||
-                            r.kind !== 'constructor' ||
-                            !r.items.every((item) => item.kind === 'bind') ||
-                            ls.get(o.out.layout)?.fields.some((f) => f.name === 'replacement')
-                        )
-                            fail('Invalid in-place temporary');
-                        inPlace.add(o.inPlace);
-                    }
-                    walk(i.cleanup, o.cleanup, open, i.reconstruction?.reconstructionId);
+                    walk(i.cleanup, o.cleanup);
                 } else if (i.op === 'scope') {
                     if (o.op !== 'scope') return fail('Scope operation changed');
                     eq(o.origin, i.origin, 'Scope origin changed');
                     if ('retainedStorage' in o) fail('Unexpected retained storage contract');
-                    walk(i.body, o.body, open, reconstructing);
+                    walk(i.body, o.body);
                 } else if (i.op === 'try') {
                     if (o.op !== 'try') return fail('`try` operation changed');
                     eq(
@@ -706,10 +677,11 @@ export function verifyConcreteProgram(p: ConcreteProgram): void {
                         },
                         '`try` contract changed',
                     );
-                    walk(i.body, o.body, new Map(), undefined);
-                    walk(i.handler, o.handler, new Map(), undefined);
-                } else if (i.op === 'case') {
-                    if (o.op !== 'case') return fail('Case operation changed');
+                    walk(i.body, o.body);
+                    walk(i.handler, o.handler);
+                } else if (i.op === 'case' || i.op === 'case-focus') {
+                    if (o.op !== i.op) return fail('Case operation changed');
+                    const arms = (o as Extract<ConcreteInstruction, { op: 'case' }>).cases;
                     if (
                         o.origin !== i.origin ||
                         o.value !== i.value ||
@@ -740,34 +712,30 @@ export function verifyConcreteProgram(p: ConcreteProgram): void {
                     // Callable values share their type's record: joins are moves.
                     if ('callableJoin' in o) fail('Obsolete callable join adapter');
                     i.cases.forEach((c, j) => {
-                        eq(o.cases[j]!.setup, c.setup, 'Case setup normalization changed');
-                        eq(
-                            o.cases[j]!.restored,
-                            c.restored,
-                            'Case restoration normalization changed',
-                        );
-                        eq(o.cases[j]!.pattern, c.pattern, 'Case pattern changed');
-                        const retains = o.cases[j]!.retains;
-                        let inner = open;
-                        if (retains !== undefined && shared.has(i.value))
-                            fail('A shared box cannot be retained for reuse');
-                        if (retains !== undefined) {
-                            const layout = storage(reps.get(i.value)!),
-                                pattern = c.pattern;
-                            const name = pattern.kind === 'constructor' ? pattern.name : '';
+                        eq(arms[j]!.setup, c.setup, 'Case setup normalization changed');
+                        eq(arms[j]!.restored, c.restored, 'Case restoration normalization changed');
+                        eq(arms[j]!.pattern, c.pattern, 'Case pattern changed');
+                        if (i.op === 'case-focus') {
+                            const focus = i.cases[j]!;
+                            const made = (o as Extract<ConcreteInstruction, { op: 'case-focus' }>)
+                                .cases[j]!;
+                            eq(
+                                [made.written, made.place, made.loan],
+                                [focus.written, focus.place, focus.loan],
+                                'Focus contract changed',
+                            );
+                            // The owner's own storage can only be the view if nothing in it
+                            // changes layout. Copying is always sound.
                             if (
-                                pattern.kind !== 'constructor' ||
-                                pattern.reconstructionId !== retains ||
-                                retained.has(retains) ||
-                                !ls
-                                    .get(layout)
-                                    ?.fields.some((f) => f.name === name && f.kind === 'pointer')
+                                made.form !== 'rebuild' &&
+                                (made.form !== 'in-place' ||
+                                    typeKey(focus.pattern.type) !== typeKey(focus.written.type))
                             )
-                                fail('Invalid retained box');
-                            retained.set(retains, { layout, name });
-                            inner = new Map(open).set(retains, { layout, name });
+                                fail('Invalid focus form');
+                            walk(c.body, made.body);
+                            return;
                         }
-                        walk(c.body, o.cases[j]!.body, inner, reconstructing);
+                        walk(c.body, arms[j]!.body);
                     });
                 } else if (i.op === 'global' || i.op === 'closure') {
                     if (i.out.type.tag !== 'plain') return fail('Callable produced a lens');
@@ -869,40 +837,17 @@ export function verifyConcreteProgram(p: ConcreteProgram): void {
                             callee: i.callee,
                             args: i.args,
                             ...(i.share ? { share: true } : {}),
-                                ...(i.detached ? { detached: true } : {}),
+                            ...(i.detached ? { detached: true } : {}),
                             ...(i.unwind ? { unwind: i.unwind } : {}),
                             abi: entry.abi,
                             field: entry.field,
                         },
                         'Concrete invocation target/ABI changed',
                     );
-                } else if (i.op === 'construct') {
-                    if (o.op !== 'construct') return fail('Construction changed');
-                    const { reuses, ...rest } = o;
-                    eq(rest, { ...i, out: o.out }, 'Concrete operation changed');
-                    if (reuses !== undefined) {
-                        const arm = open.get(reuses);
-                        const swap = body_(dst).find((s) => s.op === 'swap');
-                        if (
-                            reuses !== reconstructing ||
-                            !arm ||
-                            reused.has(reuses) ||
-                            arm.name !== i.name ||
-                            arm.layout !== o.out.layout ||
-                            !swap ||
-                            swap.value !== i.out.id
-                        )
-                            fail('Invalid box reuse');
-                        reused.add(reuses);
-                    }
                 } else eq(o, { ...i, out: o.out }, 'Concrete operation changed');
             });
         };
         walk(original, body);
-        if (retained.size !== reused.size || [...retained.keys()].some((id) => !reused.has(id)))
-            fail('Retained box is not reused exactly once');
-        if ([...inPlace].some((id) => !reused.has(id)))
-            fail('In-place temporary without box reuse');
     };
     const expectedCode = new Set<string>();
     for (const v of p.analysis.variants) {
@@ -929,7 +874,11 @@ export function verifyConcreteProgram(p: ConcreteProgram): void {
             {
                 unit: v.unit,
                 function: v.function,
-                abi: aid(v.arguments.map(storage), storage(v.result), errorLayout(typeKey(fn.type))),
+                abi: aid(
+                    v.arguments.map(storage),
+                    storage(v.result),
+                    errorLayout(typeKey(fn.type)),
+                ),
                 environment: callable.environment,
                 captures: fn.captures.map((x, i) => ({
                     place: x.place,

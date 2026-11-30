@@ -532,17 +532,14 @@ live and are preserved. Whole-owner replacement is allowed after the field scope
 and whole-value identifier patterns may themselves expose a whole-value alias.
 
 Source normalization expands these forms into private owned matching and scoped
-`aslens` restoration before inference. The checked source snapshot is the canonical
-core expansion; the caller's AST is untouched. Elaboration and typed IR retain
-selected-pattern and reconstruction-owner correspondence. Independent verification
-checks tag/field preservation, restoration target, permissions, and storage lifetime.
-Non-exhaustive patterns trap before the body. The checked legacy and detached typed
-paths execute list patterns; C/Wasm additionally execute the supported scalar/tuple
-borrowed-match subset. List/variant physical layout restrictions remain separate.
+`aslens` restoration before inference. The checked source snapshot is that
+expansion; the caller's AST is untouched. Elaboration retains selected-pattern and
+reconstruction-owner correspondence, and typed lowering turns the expansion into
+`case-focus` ([specification](plans/focus-spec.md)), which the typed IR verifier
+checks independently. Non-exhaustive patterns trap before the body.
 
-Compiler-generated reconstruction preserves the original owner's escape provenance.
-Returning a field of an owned local list or tuple remains rejected. The detached
-verifier enforces the same rule independently through reconstruction-owner capabilities.
+Returning a field of an owned local list or tuple remains rejected, both by the
+checker and by the typed IR verifier.
 
 ## Inferred constraints
 

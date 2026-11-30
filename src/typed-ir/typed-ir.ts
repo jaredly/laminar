@@ -63,11 +63,7 @@ export function decodeNumber(value: EncodedNumber): number {
 export type SlotRef = { place: string; path: Step[]; permit?: string };
 /** A path in specialized IR, where records are gone and every step is a position. */
 export const positions = (path: Step[]): number[] => path as number[];
-export type IRPattern = {
-    type: SemanticType;
-    reconstructionOwner?: SlotRef;
-    reconstructionId?: string;
-} & (
+export type IRPattern = { type: SemanticType } & (
     | { kind: 'bind'; slot: SlotRef }
     | { kind: 'drop' }
     | { kind: 'literal'; value: EncodedLiteral | boolean | string }
@@ -170,7 +166,6 @@ export type Instruction =
           op: 'aslens';
           initial: ValueId;
           backing: string;
-          reconstruction?: IRPattern;
           holds: SlotRef[];
           cleanup: IRBlock;
       })
@@ -212,8 +207,51 @@ export type Instruction =
           value: ValueId;
           cases: { pattern: IRPattern; body: IRBlock; setup?: Cleanup[]; restored?: Cleanup[] }[];
       })
+    /**
+     * A borrowed match (docs/plans/focus-spec.md): `value` is the owner's lens, which is
+     * never emptied. The arm that matches borrows a view of its fields until its body
+     * releases the arm's loan, which writes the view back into the owner.
+     */
+    | (Output & { op: 'case-focus'; value: ValueId; cases: FocusArm[] })
     | { op: 'bind'; origin: string; value: ValueId; pattern: IRPattern }
     | { op: 'borrow'; origin: string; loan: string; lens: ValueId };
+export type FocusArm = {
+    /** Matched against what the owner holds. It binds nothing. */
+    pattern: IRPattern;
+    /** The same tree at the types the arm leaves behind. */
+    written: IRPattern;
+    /** Where the view is while the arm runs. */
+    place: string;
+    /** The loan on the view, which the body releases. */
+    loan: string;
+    body: IRBlock;
+    setup?: Cleanup[];
+    restored?: Cleanup[];
+};
+/** The parts of a pattern that a focus view covers one by one. */
+const viewParts = (
+    p: IRPattern & { kind: 'tuple' | 'constructor' | 'variant' | 'record' },
+): IRPattern[] => (p.kind === 'record' ? p.fields.map((f) => f.pattern) : p.items);
+/**
+ * The type of what a focus arm borrows: the tree the pattern names, with each constructor
+ * of one field standing for that field.
+ */
+export function focusViewType(p: IRPattern): SemanticType {
+    switch (p.kind) {
+        case 'drop':
+        case 'bind':
+        case 'others':
+            return p.type;
+        case 'literal':
+            return { tag: 'tuple', items: [] };
+        default: {
+            const parts = viewParts(p);
+            return (p.kind === 'constructor' || p.kind === 'variant') && parts.length === 1
+                ? focusViewType(parts[0]!)
+                : { tag: 'tuple', items: parts.map(focusViewType) };
+        }
+    }
+}
 /** The blocks an instruction holds. */
 export function nestedBlocks(i: Instruction): IRBlock[] {
     switch (i.op) {
@@ -223,6 +261,7 @@ export function nestedBlocks(i: Instruction): IRBlock[] {
         case 'aslens':
             return [i.cleanup];
         case 'case':
+        case 'case-focus':
             return i.cases.map((c) => c.body);
         case 'try':
             return [i.body, i.handler];

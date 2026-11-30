@@ -6,7 +6,15 @@ import type {
     RepresentationAnalysis,
     ValueRepresentation,
 } from '../representations/infer-representations.ts';
-import type { IRBlock, Instruction, IRPattern, Cleanup, SlotRef, UnwindStep } from '../typed-ir/typed-ir.ts';
+import type {
+    IRBlock,
+    Instruction,
+    IRPattern,
+    Cleanup,
+    SlotRef,
+    UnwindStep,
+    FocusArm,
+} from '../typed-ir/typed-ir.ts';
 
 export type ConcreteField = { name: string } & (
     | { kind: 'value'; layout: string }
@@ -78,33 +86,17 @@ export type ConcreteInstruction =
                   | 'borrow'
                   | 'scope'
                   | 'case'
+                  | 'case-focus'
                   | 'call'
                   | 'global'
                   | 'closure'
                   | 'aslens'
-                  | 'construct'
                   | 'try';
           }
       > &
           ConcreteOutput)
-    | (Extract<Instruction, { op: 'construct' }> &
-          ConcreteOutput & {
-              /**
-               * Reuse of the box a borrowed match retained (`retains` with the same id):
-               * write the payload into it instead of allocating.
-               */
-              reuses?: string;
-          })
     | (Omit<Extract<Instruction, { op: 'aslens' }>, 'cleanup' | 'out'> &
-          ConcreteOutput & {
-              cleanup: ConcreteBlock;
-              /**
-               * The temporary is the retained box's payload itself (reconstruction id,
-               * paired with `retains`/`reuses`): its field lenses point into the box,
-               * so nothing is copied out or rebuilt. Only when every field keeps its layout.
-               */
-              inPlace?: string;
-          })
+          ConcreteOutput & { cleanup: ConcreteBlock })
     | ({
           op: 'scope';
           origin: string;
@@ -127,14 +119,23 @@ export type ConcreteInstruction =
               body: ConcreteBlock;
               setup?: Cleanup[];
               restored?: Cleanup[];
-              /**
-               * The arm's root constructor pattern keeps its payload box instead of
-               * releasing it; exactly one `construct` reuses it (see `reuses`).
-               * A lens-valued case may retain too: the box is the owner's own, so a lens
-               * returned from the arm may point into it after the arm ends.
-               */
-              retains?: string;
           }[];
+          lensJoin?: { kind: 'selected'; arms: string[]; result: string };
+      } & ConcreteOutput)
+    | ({
+          op: 'case-focus';
+          origin: string;
+          /** The owner's lens. */
+          value: string;
+          cases: (Omit<FocusArm, 'body'> & {
+              body: ConcreteBlock;
+              /**
+               * `in-place`: every field keeps its layout, so the view may be the owner's own
+               * storage. `rebuild`: the fields are copied out, and ending the focus builds
+               * the owner's new value and writes it once.
+               */
+              form: 'in-place' | 'rebuild';
+          })[];
           lensJoin?: { kind: 'selected'; arms: string[]; result: string };
       } & ConcreteOutput)
     | ({
@@ -167,6 +168,7 @@ export function concreteBlocks(i: ConcreteInstruction): ConcreteBlock[] {
         case 'aslens':
             return [i.cleanup];
         case 'case':
+        case 'case-focus':
             return i.cases.map((c) => c.body);
         case 'try':
             return [i.body, i.handler];

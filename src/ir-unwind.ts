@@ -27,6 +27,7 @@ export function diverges(i: Instruction): boolean {
         case 'inject':
             return !!i.body.diverges;
         case 'case':
+        case 'case-focus':
             return i.cases.every((c) => c.body.diverges);
         case 'try':
             return !!i.body.diverges && !!i.handler.diverges;
@@ -39,7 +40,7 @@ export function pruneDeadCode(block: IRBlock): void {
     for (let at = 0; at < block.instructions.length; at++) {
         const i = block.instructions[at]!;
         nestedBlocks(i).forEach(pruneDeadCode);
-        if (i.op === 'case')
+        if (i.op === 'case' || i.op === 'case-focus')
             for (const arm of i.cases)
                 if (arm.body.diverges) {
                     delete arm.setup;
@@ -74,6 +75,8 @@ export function alsoDropping(block: IRBlock, drops: readonly Cleanup[], from = 0
             case 'inject':
                 return { ...i, body: extend(i.body, 0) };
             case 'case':
+                return { ...i, cases: i.cases.map((c) => ({ ...c, body: extend(c.body, 0) })) };
+            case 'case-focus':
                 return { ...i, cases: i.cases.map((c) => ({ ...c, body: extend(c.body, 0) })) };
             // What its body throws stops at its handler, which may throw further.
             case 'try':
@@ -112,6 +115,7 @@ function operands(i: Instruction): ValueId[] {
         case 'widen':
         case 'bind':
         case 'case':
+        case 'case-focus':
         case 'throw':
             return [i.value];
         case 'aslens':
@@ -236,8 +240,7 @@ export function insertUnwind(
         for (const i of block.instructions) {
             if (i.op === 'bind') {
                 consume(`v:${i.value}`);
-                for (const place of new Set(places(i.pattern)))
-                    mine.push({ kind: 'place', place });
+                for (const place of new Set(places(i.pattern))) mine.push({ kind: 'place', place });
                 continue;
             }
             if (i.op === 'borrow') {
@@ -264,6 +267,13 @@ export function insertUnwind(
                     ),
                 );
                 // What only a path that throws gave away, the others still hold.
+                const reaching = gone.filter((_, n) => !i.cases[n]!.body.diverges);
+                (reaching.length ? reaching : gone).forEach((keys) => keys.forEach(consume));
+            } else if (i.op === 'case-focus') {
+                // Each arm holds the loan on its view until it releases it.
+                const gone = i.cases.map((c) =>
+                    nested(c.body, handler, [{ kind: 'loan', loan: c.loan }]),
+                );
                 const reaching = gone.filter((_, n) => !i.cases[n]!.body.diverges);
                 (reaching.length ? reaching : gone).forEach((keys) => keys.forEach(consume));
             } else if (i.op === 'try') {
@@ -297,9 +307,7 @@ export function insertUnwind(
                 mine.splice(0, mine.length, ...kept);
                 const reaching = [
                     ...(i.body.diverges ? [] : [left]),
-                    ...(i.handler.diverges
-                        ? []
-                        : [new Set([...handled, ...held.map(keyOf)])]),
+                    ...(i.handler.diverges ? [] : [new Set([...handled, ...held.map(keyOf)])]),
                 ];
                 (reaching.length ? reaching : [left, handled]).forEach((keys) =>
                     keys.forEach(consume),
@@ -327,8 +335,7 @@ export function insertUnwind(
         f.parameters.forEach((p, n) => {
             const argument = f.type.args[n]!;
             if (!p.lensPlace)
-                for (const place of new Set(places(p.pattern)))
-                    owed.push({ kind: 'place', place });
+                for (const place of new Set(places(p.pattern))) owed.push({ kind: 'place', place });
             else if (argument.tag === 'flow' && argument.owned)
                 owed.push({ kind: 'held', place: p.lensPlace });
         });

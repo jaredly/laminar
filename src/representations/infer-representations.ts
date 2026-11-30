@@ -13,7 +13,7 @@ import {
     type Backing,
 } from './representations.ts';
 import type { SpecializedProgram } from '../specialize/specialize.ts';
-import { type IRUnit, type IRBlock, positions } from '../typed-ir/typed-ir.ts';
+import { type IRUnit, type IRBlock, positions, focusViewType } from '../typed-ir/typed-ir.ts';
 import { errorTypes } from '../frontend/error-types.ts';
 import { typeKey } from '../typed-ir/typed-ir.ts';
 import { verifyTypedProgram } from '../typed-ir/verify-ir.ts';
@@ -639,11 +639,19 @@ export function inferRepresentations(
                     if (member) s.known.set(i.out.id, member);
                     break;
                 }
-                case 'case': {
+                case 'case':
+                case 'case-focus': {
                     s.knownPlaces.clear();
-                    const branches = i.cases.map((arm) =>
-                        block(unit, arm.body, clone(s), record, chain),
-                    );
+                    const branches = i.cases.map((arm) => {
+                        const state = clone(s);
+                        // A view lends what the owner holds, so it is one thin focus.
+                        if ('place' in arm)
+                            state.lenses.set(
+                                arm.place,
+                                reps.thin(focusViewType(arm.pattern), focusViewType(arm.written)),
+                            );
+                        return block(unit, arm.body, state, record, chain);
+                    });
                     const reaching = branches.filter((_, n) => !i.cases[n]!.body.diverges);
                     out =
                         i.out.type.tag === 'flow'

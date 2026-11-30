@@ -220,7 +220,10 @@ export function* startTypedProgram(
     // Validate the entire compilation unit before executing any effects.
     verifyTypedProgram(program);
     const definitions = new Map<string, FunctionValue>();
-    const valueTypes = new Map<IRUnit, Map<string, import('./frontend/elaborated.ts').SemanticFlow>>();
+    const valueTypes = new Map<
+        IRUnit,
+        Map<string, import('./frontend/elaborated.ts').SemanticFlow>
+    >();
     for (const unit of program.units) {
         const types = new Map<string, import('./frontend/elaborated.ts').SemanticFlow>();
         const index = (b: IRBlock): void =>
@@ -544,6 +547,54 @@ export function* startTypedProgram(
             }
         }
     };
+    /** What a focus arm borrows of a value its pattern matched; see `focusViewType`. */
+    const viewOf = (p: IRPattern, v: Data): Data => {
+        switch (p.kind) {
+            case 'bind':
+            case 'drop':
+            case 'others':
+                return v;
+            case 'literal':
+                return null;
+            case 'record': {
+                const parts = patternParts(p, v);
+                const items = p.fields.map((f, n) => viewOf(f.pattern, parts[n]!));
+                return items.length ? items : null;
+            }
+            default: {
+                if (!p.items.length) return null;
+                const parts = patternParts(p, v);
+                const items = p.items.map((q, n) => viewOf(q, parts[n]!));
+                return p.kind !== 'tuple' && items.length === 1 ? items[0]! : items;
+            }
+        }
+    };
+    /** The value a focus puts back: `viewOf` run backwards, through the written pattern. */
+    const rebuild = (p: IRPattern, v: Data): Data => {
+        const part = (n: number): Data => (v as Data[])[n]!;
+        switch (p.kind) {
+            case 'bind':
+            case 'drop':
+            case 'others':
+                return v;
+            case 'literal':
+                return p.value && typeof p.value === 'object' ? decodeLiteral(p.value) : p.value;
+            case 'record':
+                return named(
+                    p.fields.map((f, n) => rebuild(f.pattern, part(n))),
+                    p.fields.map((f) => f.name),
+                );
+            case 'tuple':
+                return p.items.length ? p.items.map((q, n) => rebuild(q, part(n))) : null;
+            default:
+                return construct(
+                    p.name,
+                    p.items.length === 1
+                        ? [rebuild(p.items[0]!, v)]
+                        : p.items.map((q, n) => rebuild(q, part(n))),
+                );
+        }
+    };
     /** Only ending a lens runs program code; everything else a cleanup does is immediate. */
     const ends = (action: Cleanup) => action.kind === 'release' || action.kind === 'end';
     /** Run `actions`, through the scheduler when one of them ends a lens. */
@@ -848,8 +899,7 @@ export function* startTypedProgram(
             case 'array': {
                 const length = Number(int(0)),
                     init = owned(data(args[1]));
-                if (length < 0)
-                    return error('array length must be a non-negative integer');
+                if (length < 0) return error('array length must be a non-negative integer');
                 const items = Array.from({ length }, () => copy(init));
                 dispose(init);
                 return { kind: 'vector', items };
@@ -866,8 +916,7 @@ export function* startTypedProgram(
                 const at = Number(int(0)),
                     parent = lens(args[1]);
                 const items = () => vector(parent.peek()).items;
-                if (at < 0 || at >= items().length)
-                    return error('Vector index out of bounds');
+                if (at < 0 || at >= items().length) return error('Vector index out of bounds');
                 // As with fst, argument completion belongs to the call boundary.
                 return view(
                     () => items()[at]!,
@@ -884,7 +933,9 @@ export function* startTypedProgram(
             case 'charList': {
                 const s = data(args[0]);
                 return typeof s === 'string'
-                    ? list([...s].map((c): CharValue => ({ kind: 'char', code: c.codePointAt(0)! })))
+                    ? list(
+                          [...s].map((c): CharValue => ({ kind: 'char', code: c.codePointAt(0)! })),
+                      )
                     : error('charList requires a string');
             }
             // Reference frames are ordinary JS storage; no heap allocation primitive is supported here.
@@ -1246,9 +1297,13 @@ export function* startTypedProgram(
                     result = inner;
                     break;
                 }
-                case 'case': {
-                    const value = owned(data(take(f, i.value))),
-                        arm = i.cases.find((c) => matches(c.pattern, value));
+                case 'case':
+                case 'case-focus': {
+                    const owner = i.op === 'case-focus' ? lens(take(f, i.value)) : undefined;
+                    const value = owned(owner ? owner.peek() : data(take(f, i.value)));
+                    const arms: { pattern: IRPattern; body: IRBlock }[] = i.cases;
+                    const at = arms.findIndex((c) => matches(c.pattern, value)),
+                        arm = i.cases[at];
                     if (!arm)
                         throw new BackendDiagnostic(
                             'unmatched-case',
@@ -1256,7 +1311,18 @@ export function* startTypedProgram(
                             i.origin,
                         );
                     const before = new Set(f.places.keys());
-                    bind(f, arm.pattern, value);
+                    if (i.op === 'case') bind(f, arm.pattern, value);
+                    else {
+                        const { place, loan, pattern, written } = i.cases[at]!;
+                        const held = cell(viewOf(pattern, value));
+                        const focus = scoped(held, function* () {
+                            // What the owner held went into the view, so nothing is disposed.
+                            owner!.replace(rebuild(written, owned(held.peek())));
+                            yield* enter(owner!.finish());
+                        });
+                        f.places.set(place, focus);
+                        f.loans.set(loan, focus);
+                    }
                     const inner = yield* enter(executeBlock(u, arm.body, f));
                     if (isRaised(inner)) {
                         for (const key of f.places.keys())

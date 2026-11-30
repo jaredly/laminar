@@ -55,31 +55,51 @@ ${body}
 }`;
 
 it('returns a constructor lens as a tag and field pointers', () => {
-    const code = compile(pick('    match ~pick(~x) {\n        Some(y) -> ()\n        None -> ()\n    }'));
+    const code = compile(
+        pick('    match ~pick(~x) {\n        Some(y) -> ()\n        None -> ()\n    }'),
+    );
     expect(code).toMatch(/struct Fields_Option_Int \{ uint32_t tag; int64_t \*v0;/);
     // The callee returns the tag and the address of the field: no temporary, no callback.
     const callee = body(code, 'pick');
     expect(callee).toMatch(/return \(Fields_Option_Int\)\{\.tag=Option_Int_Some, \.v0=a\.read\};/);
     expect(callee).not.toMatch(/allocate_context|restore/);
-    // The caller writes through the pointer in the arm; only a lens that carries its own
-    // callback has it called afterwards.
+    // The caller matches the lens where it is: a field its arm leaves alone is not written,
+    // and only a lens that carries its own callback has it called afterwards.
     const entry = body(code, 'entry');
-    expect(entry).toMatch(/\*\w+\.v0 = \w+;[\s\S]*if \(\w+\.restore\)/);
+    expect(entry).toMatch(/if \(\w+\.restore\)/);
+    expect(entry).not.toMatch(/\*\w+\.v0 = /);
     expect(entry).not.toMatch(/\.as\.v0;\s*\}\s*\}/);
+});
+it('writes through the pointer of a constructor lens in the arm that matched', () => {
+    const code = compile(
+        pick(
+            '    match ~pick(~x) {\n        Some(y) -> {\n            y := 5\n            ()\n        }\n        None -> ()\n    }',
+        ),
+    );
+    expect(body(code, 'entry')).toMatch(/\*\w+\.v0 = [\s\S]*if \(\w+\.restore\)/);
 });
 it('compiles the recursive search to pointers into the list', () => {
     const code = compile(update('[1, 2, 3]', 2, 20));
     const find = body(code, 'find');
     expect(find).toMatch(/\.tag=Option_Int_Some, \.v0=&\(\*v\d+\)\.item0/);
     expect(find).toMatch(/= find\(NULL, needle, v\d+\);/);
-    const cons = find.slice(find.indexOf('case List_Float_cons'), find.indexOf('case List_Float_nil'));
+    const cons = find.slice(
+        find.indexOf('case List_Float_cons'),
+        find.indexOf('case List_Float_nil'),
+    );
     expect(cons).not.toMatch(/allocate_context|restore|Backing/);
 });
 
 execute('runs a constructor lens natively', async () => {
-    await expectRun('native', pick('    match ~pick(~x) {\n        Some(y) -> {\n            y := 5\n            ()\n        }\n        None -> ()\n    }'), {
-        expected: 5,
-    });
+    await expectRun(
+        'native',
+        pick(
+            '    match ~pick(~x) {\n        Some(y) -> {\n            y := 5\n            ()\n        }\n        None -> ()\n    }',
+        ),
+        {
+            expected: 5,
+        },
+    );
 });
 execute('updates the found element in place', async () => {
     await expectRun('native', update('[1, 2, 3]', 2, 20), { expected: [1, 20, 3] });
@@ -102,7 +122,9 @@ executeGo('runs the recursive search in Go', async () => {
 executeGo('runs a constructor lens in Go', async () => {
     await expectRun(
         'go',
-        pick('    match ~pick(~x) {\n        Some(y) -> {\n            y := 5\n            ()\n        }\n        None -> ()\n    }'),
+        pick(
+            '    match ~pick(~x) {\n        Some(y) -> {\n            y := 5\n            ()\n        }\n        None -> ()\n    }',
+        ),
         { expected: 5 },
     );
 });
@@ -137,7 +159,9 @@ fn node(~(v, t)) ~{Tree.Node(v, t)}
 }`;
 it('scatters a multi-field constructor into one pointer per field', () => {
     const code = compile(choice);
-    expect(body(code, 'both')).toMatch(/\.tag=Choice_\w+_Both, \.v0_0=a_b\.item0\.read, \.v0_1=a_b\.item1\.read/);
+    expect(body(code, 'both')).toMatch(
+        /\.tag=Choice_\w+_Both, \.v0_0=a_b\.item0\.read, \.v0_1=a_b\.item1\.read/,
+    );
 });
 it('reports a constructor lens over a boxed variant as unsupported', () => {
     expect(() => compile(tree)).toThrow('Constructor lens over a boxed variant');
@@ -149,7 +173,9 @@ executeGo('runs a multi-field scattered lens in Go', async () => {
     await expectRun('go', choice, { expected: [12, 7] });
 });
 
-const matched = pick('    match ~pick(~x) {\n        Some(y) -> {\n            y := 5\n            ()\n        }\n        None -> ()\n    }');
+const matched = pick(
+    '    match ~pick(~x) {\n        Some(y) -> {\n            y := 5\n            ()\n        }\n        None -> ()\n    }',
+);
 it('matches a scattered lens on its own tag without rebuilding the union (C)', () => {
     const entry = body(compile(matched), 'entry');
     expect(entry).toMatch(/switch \((\w+)\.tag\)/);

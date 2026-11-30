@@ -23,14 +23,14 @@ const literal = (value: EncodedLiteral | string | boolean | null): Node =>
         : value === null
           ? tuple([])
           : l.i(
-              typeof value === 'object'
-                  ? 'int' in value
-                      ? value.int
-                      : 'char' in value
-                        ? displayChar(value.char)
-                        : value.number
-                  : String(value),
-          );
+                typeof value === 'object'
+                    ? 'int' in value
+                        ? value.int
+                        : 'char' in value
+                          ? displayChar(value.char)
+                          : value.number
+                    : String(value),
+            );
 
 /** Lexer-node view of emitted IR. Diagnostic generic snapshots and cache keys are intentionally omitted. */
 export function lconcrete(program: ConcreteProgram, options: ConcretePrintOptions = {}): Node {
@@ -335,7 +335,6 @@ export function lconcrete(program: ConcreteProgram, options: ConcretePrintOption
                     break;
                 case 'construct':
                     expression = call(i.name, i.items.map(value));
-                    if (i.reuses) expression = words(expression, 'reuses', i.reuses);
                     break;
                 case 'move':
                     expression = words('move', slot(i.slot));
@@ -379,7 +378,6 @@ export function lconcrete(program: ConcreteProgram, options: ConcretePrintOption
                 case 'aslens':
                     expression = words(
                         'aslens',
-                        ...(i.inPlace ? ['in-place'] : []),
                         value(i.initial),
                         'backing',
                         slot({ place: i.backing, path: [] }),
@@ -415,7 +413,6 @@ export function lconcrete(program: ConcreteProgram, options: ConcretePrintOption
                             i.cases.map((c) =>
                                 words(
                                     pattern(c.pattern),
-                                    ...(c.retains ? ['retains', c.retains] : []),
                                     '->',
                                     ...(c.setup?.length
                                         ? [words('setup', braces(c.setup.map(cleanup)))]
@@ -430,6 +427,32 @@ export function lconcrete(program: ConcreteProgram, options: ConcretePrintOption
                     );
                     break;
                 }
+                case 'case-focus':
+                    expression = words(
+                        'focus',
+                        value(i.value),
+                        ...(i.lensJoin ? ['selected'] : []),
+                        braces(
+                            i.cases.map((c) =>
+                                words(
+                                    pattern(c.pattern),
+                                    'as',
+                                    slot({ place: c.place, path: [] }),
+                                    ref(c.loan, 'loan'),
+                                    c.form,
+                                    '->',
+                                    ...(c.setup?.length
+                                        ? [words('setup', braces(c.setup.map(cleanup)))]
+                                        : []),
+                                    block(c.body),
+                                    ...(c.restored?.length
+                                        ? [words('restored', braces(c.restored.map(cleanup)))]
+                                        : []),
+                                ),
+                            ),
+                        ),
+                    );
+                    break;
                 case 'give':
                     throw new Error('Moved lenses have no concrete form yet');
                 case 'lens-construct':

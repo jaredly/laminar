@@ -54,16 +54,14 @@ func sum(xs List_Int) int64 {
 
 func bump(xs Lens_List_Int) Unit {
 	for {
-		v2 := *xs.read
-		switch v2.tag {
+		v4 := *xs.read
+		switch v4.tag {
 		case List_Int_nil:
-			v13 := List_Int{tag: List_Int_nil, v0: Unit{}}
-			*xs.read = v13
 		case List_Int_cons:
-			v16 := v2.v1
-			head := ((*v16)).item0
-			(*v16).item0 = head + int64(1)
-			xs = Lens_List_Int{read: &(*v16).item1}
+			v8 := v4.v1
+			head := ((*v8)).item0
+			(*v8).item0 = head + int64(1)
+			xs = Lens_List_Int{read: &(*v8).item1}
 			continue
 		}
 		return Unit{}

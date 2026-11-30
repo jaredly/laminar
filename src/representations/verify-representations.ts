@@ -4,7 +4,14 @@ import { mapSemantic, type Instance, type IRFunction, positions } from '../typed
 import { createHash } from 'node:crypto';
 import type { SemanticType, SemanticFlow } from '../frontend/elaborated.ts';
 import { BackendDiagnostic, targetKey } from '../backend/target.ts';
-import { typeKey, irPlain, type IRBlock, type IRUnit, type IRPattern } from '../typed-ir/typed-ir.ts';
+import {
+    typeKey,
+    irPlain,
+    focusViewType,
+    type IRBlock,
+    type IRUnit,
+    type IRPattern,
+} from '../typed-ir/typed-ir.ts';
 import { verifyTypedProgram } from '../typed-ir/verify-ir.ts';
 import { memberKey } from './representation-key.ts';
 import { escapes } from '../specialize/callable-escape.ts';
@@ -143,12 +150,7 @@ export function verifyRepresentations(
             t.items.forEach(storageType);
             return;
         }
-        if (
-            t.tag === 'con' &&
-            Array.isArray(t.args) &&
-            t.args.length === 0 &&
-            isScalarType(t.name)
-        )
+        if (t.tag === 'con' && Array.isArray(t.args) && t.args.length === 0 && isScalarType(t.name))
             return;
         // A channel is a handle: what it carries has no storage in it.
         if (t.tag === 'con' && t.name === 'Chan' && t.args.length === 1) return;
@@ -374,6 +376,11 @@ export function verifyRepresentations(
     }
     const lens = (v: ValueRepresentation): LensRep =>
         v.kind === 'lens' ? shape(v.shape) : fail('Expected lens annotation');
+    /** The shape of one lens from `read` to `write`, which inference must have published. */
+    const thinShape = (read: SemanticType, write: SemanticType): LensRep =>
+        shapes.get(
+            JSON.stringify(['thin', JSON.stringify(['backing', layoutId(read), layoutId(write)])]),
+        ) ?? fail('Missing focus view shape');
     function projectedShape(s: LensRep, path: number[]): LensRep {
         // A projected thin location remains thin, even though its endpoints change.
         for (const index of path)
@@ -552,11 +559,20 @@ export function verifyRepresentations(
                         if (member) s.known.set(i.out.id, member);
                         break;
                     }
-                    case 'case': {
+                    case 'case':
+                    case 'case-focus': {
                         s.knownPlaces.clear();
                         const results = i.cases.map((arm) => {
-                            bind(arm.pattern, get(s, i.value), s);
-                            return block(arm.body, clone(s));
+                            if (!('place' in arm)) {
+                                bind(arm.pattern, get(s, i.value), s);
+                                return block(arm.body, clone(s));
+                            }
+                            const state = clone(s);
+                            state.lenses.set(
+                                arm.place,
+                                thinShape(focusViewType(arm.pattern), focusViewType(arm.written)),
+                            );
+                            return block(arm.body, state);
                         });
                         if (i.out.type.tag === 'flow') {
                             if (lens(v).kind !== resultKind(i.out.type))

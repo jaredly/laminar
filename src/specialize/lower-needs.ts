@@ -462,6 +462,11 @@ export function lowerNeeds(program: TypedProgram, imports: readonly IRScheme[]):
                         ...i,
                         cases: i.cases.map((c) => ({ ...c, body: block(c.body, ambient) })),
                     });
+                else if (i.op === 'case-focus')
+                    out.push({
+                        ...i,
+                        cases: i.cases.map((c) => ({ ...c, body: block(c.body, ambient) })),
+                    });
                 else out.push(i);
             }
             return { ...b, instructions: out, result: name(b.result) };

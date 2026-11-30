@@ -129,17 +129,14 @@ func glyph(steps int64) string {
 }
 
 func recvFrom(conn Lens_Conn) string {
-	v2 := *conn.read
-	var v4 string
-	switch v2.tag {
+	v4 := *conn.read
+	var v5 string
+	switch v4.tag {
 	case Conn_Conn:
-		v5 := v2.v0
-		v15 := hostRecv(v5)
-		v19 := Conn{tag: Conn_Conn, v0: v5}
-		v4 = v15
-		*conn.read = v19
+		fd := (*conn.read).v0
+		v5 = hostRecv(fd)
 	}
-	return v4
+	return v5
 }
 
 func closure(environment any) Unit {
@@ -149,13 +146,11 @@ func closure(environment any) Unit {
 }
 
 func sendTo(text string, conn Lens_Conn) Unit {
-	v2 := *conn.read
-	switch v2.tag {
+	v4 := *conn.read
+	switch v4.tag {
 	case Conn_Conn:
-		v5 := v2.v0
-		hostSend(v5, text)
-		v23 := Conn{tag: Conn_Conn, v0: v5}
-		*conn.read = v23
+		fd := (*conn.read).v0
+		hostSend(fd, text)
 	}
 	return Unit{}
 }
@@ -280,8 +275,7 @@ func worker(listener int64, requests int64) Unit {
 
 func connection(listener int64) Lens_Conn {
 	v6 := hostAccept(listener)
-	v8 := Conn{tag: Conn_Conn, v0: v6}
-	v10 := v8
+	v10 := Conn{tag: Conn_Conn, v0: v6}
 	v11 := Lens_Conn{read: &v10}
 	v11.restore = func(_ any, replacement Conn) Unit {
 		conn := replacement
