@@ -423,14 +423,16 @@ export class Solver {
      * of a closure nothing calls, is `Int`: no caller is left to choose it.
      */
     private defaultNumbers(scheme: Scheme, bodyVariables: Map<number, Ty>): void {
-        for (const { predicate, type, loc } of this.obligations) {
-            if (!isNumberPredicate(predicate)) continue;
-            const resolved = mapType(this.resolve(type), (t) =>
-                t.tag === 'meta' ? bodyVariables.get(t.id) : undefined,
-            );
-            if (resolved.tag === 'meta' && !scheme.quantified.includes(resolved.id))
-                this.unify(resolved, con('Int'), loc);
-        }
+        // Words first: `Int` would not satisfy a variable that must be one.
+        for (const words of [true, false])
+            for (const { predicate, type, loc } of this.obligations) {
+                if (!isNumberPredicate(predicate) || (predicate === 'Word') !== words) continue;
+                const resolved = mapType(this.resolve(type), (t) =>
+                    t.tag === 'meta' ? bodyVariables.get(t.id) : undefined,
+                );
+                if (resolved.tag === 'meta' && !scheme.quantified.includes(resolved.id))
+                    this.unify(resolved, con(words ? 'U32' : 'Int'), loc);
+            }
     }
     /** Whether `t` is a variable that can only turn out to be a number or the like. */
     isNumberVariable(t: Ty): boolean {

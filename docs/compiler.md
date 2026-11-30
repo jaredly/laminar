@@ -54,7 +54,7 @@ compile-time target with stdout but no stdin; it is not executed.
 Everything the checker accepts compiles and matches the reference, except the
 backend restrictions listed below. That includes:
 
-- `Int`, `Float`, `Char`, `Bool`, `String`, unit and tuples, with ordinary and type-changing
+- `Int`, `Float`, `Char`, `Bool`, `String`, [unsigned words](#unsigned-words), unit and tuples, with ordinary and type-changing
   updates (`x := ...`), persistent aliases, computed aliases, scattered tuple
   lenses, and `aslens` restoration patterns.
 - Top-level definitions, generic definitions (specialized per use), recursion,
@@ -74,6 +74,38 @@ backend restrictions listed below. That includes:
   `charCode` and `charFromCode`, `heapsize`, `fst`, `dup`, `charList`, `print`,
   `getInput`, `array` and `size`, plus the vector syntax imports `[]`, `[::]` and
   `[:push:]`.
+
+## Unsigned words
+
+`U8`, `U32` and `U64` are unsigned integers of 8, 32 and 64 bits. There are no implicit
+conversions between them, `Int` or `Float`. They are `Numeric` and `Ordered`.
+
+| Operation | Behaviour |
+| --- | --- |
+| `+ - *`, `-x` | wrap modulo 2 to the width |
+| `/`, `%` | unsigned; trap on a zero divisor |
+| `< > <= >=`, `== !=` | unsigned comparison |
+| `bitAnd(a, b)`, `bitOr(a, b)`, `bitXor(a, b)`, `bitNot(a)` | within the width |
+| `bitShiftLeft(a, n)`, `bitShiftRight(a, n)` | `n` is an `Int`; `bitShiftRight` fills with zeros; `n >= width` gives 0; `n < 0` traps |
+| `bitRotateLeft(a, n)`, `bitRotateRight(a, n)` | `n` is an `Int`, taken modulo the width; a negative `n` rotates the other way |
+| `toU8(x)`, `toU32(x)`, `toU64(x)`, `toInt(x)` | `x` is an `Int` or a word; the result equals it modulo 2 to the result's width |
+
+Conversions never trap. Widening a word zero-extends it, widening an `Int` into a `U64`
+keeps its bits, so `toU64(-1)` is the largest `U64`, and `toInt` of that is `-1`. To turn a
+word into a `Float`, go through `Int`: `toFloat(toInt(x))`, which reads a `U64` of 2^63 or
+more as negative. There is no conversion from a `Float` to a word except through `Int`.
+
+A number literal without a point can be a word, as it can be an `Int` or a `Float`. It must
+be in the type's range, so `-1` is not a `U32`; write `toU32(-1)` or `0xffffffff`.
+Literals keep their digits exactly through checking and compilation, over the whole `U64`
+range. Hexadecimal literals (`0xff`) are integer literals of any integer type. As for
+`Int`, a literal that nothing decides is an `Int`, so `fn low(x) { bitAnd(x, 0xff) }` needs
+a signature such as `(U32) => U32`. A definition with no literals stays generic:
+`fn mix(a, b) { bitXor(a, b) }` works at each word type.
+
+A `Vector(U8)` is packed, one byte per element, in C (`uint8_t *`) and Go (`[]uint8`).
+Host exports pass words as `uint8_t`, `uint32_t` and `uint64_t`. The Zig backend rejects
+them.
 
 ## Backend restrictions
 
@@ -130,7 +162,7 @@ a checker gap to investigate separately from C backend restrictions.
 
 `emit --export` and `compileLibrary` produce a C library and header. `Int`
 (`int64_t`), `Float` (`double`), `Char` (`uint32_t`, which the host must keep a
-Unicode scalar value) and `Bool` pass by value, strings as length-delimited buffers, and other values as
+Unicode scalar value), `U8`, `U32`, `U64` and `Bool` pass by value, strings as length-delimited buffers, and other values as
 opaque owned handles with explicit disposal. See
 [the C backend](c-backend.md#phase-7-host-exports) for the ABI.
 

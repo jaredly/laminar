@@ -1,4 +1,4 @@
-type error [not-displayable]: Interpolation requires Display (String, Char, Int, Float, Bool, or a tuple of displayable values)
+type error [not-displayable]: Interpolation requires Display (String, Char, a number, Bool, or a tuple of displayable values)
   --> codes/not-displayable.lm:1:4
     |
   1 | "${A}"

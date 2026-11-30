@@ -60,6 +60,7 @@ Pat {
     re"^'" -> ({type: "char", value: decodeChar((node as Id).text), loc: node.loc})
     ["" one:re"^[0-9]+$" "." two:re"^[0-9]+$"] -> ({type: "number", value: +(one.text + '.' + two.text), loc: node.loc})
     re"^[0-9]+$" -> ({type: "number", value: +(node as Id).text, int: (node as Id).text, loc: node.loc})
+    re"^0x[0-9a-fA-F]+$" -> ({type: "number", value: Number((node as Id).text), int: String(BigInt((node as Id).text)), loc: node.loc})
     name:re"^[A-Z]" -> ({type: "constructor", name: name.text, args: [], loc: node.loc})
     ["" of:re"^[A-Z]" "." name:re"^[A-Z]"] -> ({type: "constructor", name: name.text, of: {type: "id", text: of.text, loc: of.loc} as Id, args: [], loc: node.loc})
     ["" of:re"^[A-Z]" "." name:re"^[A-Z]" ["(," ...args:Pat]] -> ({type: "constructor", name: name.text, of: {type: "id", text: of.text, loc: of.loc} as Id, args, loc: node.loc})
@@ -295,6 +296,7 @@ import {partition, ifExpr, infixOf, negate, decodeChar, fault, endOf} from "./la
 Linear {
     ["" one:re"^[0-9]+$" "." two:re"^[0-9]+$"] -> ({type: "number", value: +(one.text + '.' + two.text), loc: node.loc})
     re"^[0-9]+$" -> ({type: "number", value: +(node as Id).text, int: (node as Id).text, loc: node.loc})
+    re"^0x[0-9a-fA-F]+$" -> ({type: "number", value: Number((node as Id).text), int: String(BigInt((node as Id).text)), loc: node.loc})
     re"true|false" -> ({type: "bool", value: (node as Id).text === "true", loc: node.loc})
     re"^'" -> ({type: "char", value: decodeChar((node as Id).text), loc: node.loc})
     text:re"^[A-Z]" -> ({type: "constructor", name: text.text, args: [], loc: text.loc})

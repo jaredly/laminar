@@ -1,4 +1,5 @@
 import { BackendDiagnostic, type TargetConfig } from './backend/target.ts';
+import type { NumberPredicate } from './frontend/constraints.ts';
 import {
     Solver,
     SHARED,
@@ -31,7 +32,7 @@ export type RuntimeImport = {
     result: ImportConvention;
     capability?: HostCapability;
     /** What the signature's first type variable must be. */
-    bound?: 'Numeric' | 'Ordered';
+    bound?: NumberPredicate;
     /** Backends with an implementation. Every claim is exercised by tests. */
     backends: readonly ImportBackend[];
     semantics: string;
@@ -70,6 +71,40 @@ const scalar = (name: string, from: Ty, to: Ty, semantics: string): RuntimeImpor
     result: 'owned',
     backends: all,
     semantics,
+});
+
+/** A bit operation on two words of one type. */
+const bits = (name: string, semantics: string): RuntimeImport => ({
+    ...operator(name, 'Numeric', semantics),
+    bound: 'Word',
+});
+
+/** A shift or rotation of a word by an `Int` number of bits. */
+const shifting = (name: string, semantics: string): RuntimeImport => ({
+    name,
+    signature: (s) => {
+        const a = s.fresh();
+        return fn([reads(a), reads(int)], plain(a));
+    },
+    arguments: ['owned', 'owned'],
+    result: 'owned',
+    bound: 'Word',
+    backends: all,
+    semantics,
+});
+
+/** A conversion between whole-number types, which keeps the low bits of the result's width. */
+const resizing = (name: string, to: Ty): RuntimeImport => ({
+    name,
+    signature: (s) => {
+        const a = s.fresh();
+        return fn([reads(a)], plain(to));
+    },
+    arguments: ['owned'],
+    result: 'owned',
+    bound: 'Integer',
+    backends: all,
+    semantics: `The ${(to as { name: string }).name} equal to a whole number modulo 2 to the power of its width. A word is zero-extended and an Int sign-extended; never traps`,
 });
 
 /** `==` and `!=` compare any two values of one type that holds no callable. */
@@ -111,6 +146,41 @@ export const runtimeImports: readonly RuntimeImport[] = [
         backends: all,
         semantics: 'Source `-x`: negation. An Int wraps; a Float changes sign, zero included',
     },
+    bits('bitAnd', 'Bitwise AND of two words'),
+    bits('bitOr', 'Bitwise OR of two words'),
+    bits('bitXor', 'Bitwise exclusive OR of two words'),
+    {
+        name: 'bitNot',
+        signature: (s) => {
+            const a = s.fresh();
+            return fn([reads(a)], plain(a));
+        },
+        arguments: ['owned'],
+        result: 'owned',
+        bound: 'Word',
+        backends: all,
+        semantics: 'Bitwise complement of a word, within its width',
+    },
+    shifting(
+        'bitShiftLeft',
+        'Shifts a word left, discarding high bits. A count of its width or more gives 0; a negative count traps',
+    ),
+    shifting(
+        'bitShiftRight',
+        'Shifts a word right, filling with zeros. A count of its width or more gives 0; a negative count traps',
+    ),
+    shifting(
+        'bitRotateLeft',
+        'Rotates a word left by the count modulo its width; a negative count rotates right',
+    ),
+    shifting(
+        'bitRotateRight',
+        'Rotates a word right by the count modulo its width; a negative count rotates left',
+    ),
+    resizing('toU8', con('U8')),
+    resizing('toU32', con('U32')),
+    resizing('toU64', con('U64')),
+    resizing('toInt', int),
     equality(
         '==',
         'Structural equality; numbers compare as IEEE-754 doubles (NaN is unequal to itself)',

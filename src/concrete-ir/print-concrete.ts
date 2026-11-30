@@ -24,8 +24,10 @@ const literal = (value: EncodedLiteral | string | boolean | null): Node =>
           ? tuple([])
           : l.i(
                 typeof value === 'object'
-                    ? 'int' in value
-                        ? value.int
+                    ? 'word' in value
+                        ? value.word
+                        : 'int' in value
+                          ? value.int
                         : 'char' in value
                           ? displayChar(value.char)
                           : value.number

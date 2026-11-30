@@ -1,7 +1,14 @@
 import { displayChar, displayValue } from './frontend/display.ts';
 import { UNWRAP, type SemanticType, type Step } from './frontend/elaborated.ts';
 import { freezeTree } from './frontend/elaborated.ts';
-import { decodeLiteral, nestedBlocks, subpatterns, type CharValue } from './typed-ir/typed-ir.ts';
+import {
+    decodeLiteral,
+    nestedBlocks,
+    subpatterns,
+    type CharValue,
+    type WordValue,
+} from './typed-ir/typed-ir.ts';
+import { scalarTypes, type WordType } from './scalars.ts';
 import { BackendDiagnostic } from './backend/target.ts';
 import type {
     TypedProgram,
@@ -55,6 +62,7 @@ export type ReferenceValue =
     | NativeValue;
 type Data =
     | CharValue
+    | WordValue
     /** A `Float`, or a channel handle. */
     | number
     /** An `Int`, kept within 64 bits. */
@@ -159,6 +167,7 @@ const describe = (v: Data): string => {
         if (v.kind === 'vector') return `[:${all(v.items)}:]`;
         if (v.kind === 'variant') return v.items.length ? `${v.name}(${all(v.items)})` : v.name;
         if (v.kind === 'char') return displayChar(String.fromCodePoint(v.code));
+        if (v.kind === 'word') return String(v.value);
     }
     if (typeof v === 'number' && Number.isInteger(v))
         return Object.is(v, -0) ? '-0.0' : /e/.test(String(v)) ? String(v) : `${v}.0`;
@@ -646,7 +655,7 @@ export function* startTypedProgram(
         if (v && typeof v === 'object') {
             if (v.kind === 'variant' || v.kind === 'vector')
                 return { ...v, items: v.items.map(copy) };
-            if (v.kind === 'char') return v;
+            if (v.kind === 'char' || v.kind === 'word') return v;
             // An import holds nothing.
             if (v.kind === 'native') return v;
             // A closure is consumed by its call, so each copy owns its own captures. A reusable
@@ -679,6 +688,7 @@ export function* startTypedProgram(
                     a.items.every((x, i) => equal(x, b.items[i]!))
                 );
             if (a.kind === 'char' && b.kind === 'char') return a.code === b.code;
+            if (a.kind === 'word' && b.kind === 'word') return a.value === b.value;
             if (a.kind === 'vector' && b.kind === 'vector')
                 return (
                     a.items.length === b.items.length &&
@@ -750,14 +760,37 @@ export function* startTypedProgram(
             const v = data(args[n]);
             return typeof v === 'number' ? v : error('Expected a Float');
         };
+        const asWord = (v: Data): WordValue | undefined =>
+            v && typeof v === 'object' && !Array.isArray(v) && v.kind === 'word' ? v : undefined;
+        const word = (n: number): WordValue => asWord(data(args[n])) ?? error('Expected a word');
+        /** A word of the first operand's type, keeping only the bits that fit. */
+        const wrapped = (value: bigint, type: WordType = word(0).type): WordValue => ({
+            kind: 'word',
+            type,
+            value: BigInt.asUintN(scalarTypes[type].bits, value),
+        });
+        /** An `Int` or a word, as the whole number it stands for. */
+        const integral = (n: number): bigint => asWord(data(args[n]))?.value ?? int(n);
+        const shift = (apply: (a: bigint, n: bigint, width: bigint) => bigint): Data => {
+            const { type, value } = word(0),
+                count = int(1);
+            return wrapped(apply(value, count, BigInt(scalarTypes[type].bits)));
+        };
+        const amount = (n: bigint): bigint => (n < 0n ? error('Negative shift count') : n);
+        const rotate = (value: bigint, count: bigint, width: bigint): bigint => {
+            const n = ((count % width) + width) % width;
+            return (value << n) | (value >> (width - n));
+        };
         /** An operator takes two numbers of one kind, which only the values may say. */
         const arithmetic = (
             ints: (a: bigint, b: bigint) => bigint,
             floats: (a: number, b: number) => number,
         ): Data =>
-            typeof data(args[0]) === 'bigint'
-                ? BigInt.asIntN(64, ints(int(0), int(1)))
-                : floats(float(0), float(1));
+            asWord(data(args[0]))
+                ? wrapped(ints(word(0).value, word(1).value))
+                : typeof data(args[0]) === 'bigint'
+                  ? BigInt.asIntN(64, ints(int(0), int(1)))
+                  : floats(float(0), float(1));
         const char = (n: number): number => {
             const v = data(args[n]);
             return v && typeof v === 'object' && !Array.isArray(v) && v.kind === 'char'
@@ -766,6 +799,7 @@ export function* startTypedProgram(
         };
         const compare = (holds: (a: number | bigint, b: number | bigint) => boolean): boolean => {
             const first = data(args[0]);
+            if (asWord(first)) return holds(word(0).value, word(1).value);
             return typeof first === 'bigint'
                 ? holds(int(0), int(1))
                 : typeof first === 'number'
@@ -802,7 +836,32 @@ export function* startTypedProgram(
                     (a, b) => a % divisor(b),
                     (a, b) => a % b,
                 );
+            case 'bitAnd':
+                return wrapped(word(0).value & word(1).value);
+            case 'bitOr':
+                return wrapped(word(0).value | word(1).value);
+            case 'bitXor':
+                return wrapped(word(0).value ^ word(1).value);
+            case 'bitNot':
+                return wrapped(~word(0).value);
+            case 'bitShiftLeft':
+                return shift((a, n, width) => (amount(n) < width ? a << n : 0n));
+            case 'bitShiftRight':
+                return shift((a, n, width) => (amount(n) < width ? a >> n : 0n));
+            case 'bitRotateLeft':
+                return shift(rotate);
+            case 'bitRotateRight':
+                return shift((a, n, width) => rotate(a, -n, width));
+            case 'toU8':
+                return wrapped(integral(0), 'U8');
+            case 'toU32':
+                return wrapped(integral(0), 'U32');
+            case 'toU64':
+                return wrapped(integral(0), 'U64');
+            case 'toInt':
+                return BigInt.asIntN(64, integral(0));
             case '~-':
+                if (asWord(data(args[0]))) return wrapped(-word(0).value);
                 return typeof data(args[0]) === 'bigint' ? BigInt.asIntN(64, -int(0)) : -float(0);
             case '==':
                 return equal(data(args[0]), data(args[1]));
@@ -1403,6 +1462,8 @@ function report(v: Data): ReferenceValue {
         if (v.kind === 'variant') return { ...v, items: v.items.map(report) as Data[] };
         // Reported as compiled programs print one: a string.
         if (v.kind === 'char') return String.fromCodePoint(v.code);
+        // And a word as they print one: a number.
+        if (v.kind === 'word') return report(v.value);
     }
     if (typeof v === 'bigint') {
         const small = Number(v);

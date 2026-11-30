@@ -1,4 +1,5 @@
 import type { Bound } from '../frontend/constraints.ts';
+import type { WordType } from '../scalars.ts';
 import {
     semanticRecord,
     semanticUnion,
@@ -22,18 +23,26 @@ export type EncodedNumber = number | { number: 'NaN' | 'Infinity' | '-Infinity' 
 export type EncodedInt = { int: string };
 /** A `Char`, which is not a `String` one character long. */
 export type EncodedChar = { char: string };
-/** A `Float`, `Int` or `Char` literal or pattern. */
-export type EncodedLiteral = EncodedNumber | EncodedInt | EncodedChar;
+/** A `U8`, `U32` or `U64`, as digits. */
+export type EncodedWord = { word: string; type: WordType };
+export const isEncodedWord = (value: unknown): value is EncodedWord =>
+    !!value && typeof value === 'object' && 'word' in value;
+/** A number or `Char` literal or pattern. */
+export type EncodedLiteral = EncodedNumber | EncodedInt | EncodedChar | EncodedWord;
 export const isEncodedChar = (value: unknown): value is EncodedChar =>
     !!value && typeof value === 'object' && 'char' in value;
 /** A `Char` as the reference evaluator holds one: a Unicode scalar value. */
 export type CharValue = { kind: 'char'; code: number };
+/** An unsigned word as the reference evaluator holds one, so it is not taken for an `Int`. */
+export type WordValue = { kind: 'word'; type: WordType; value: bigint };
 export const encodeInt = (value: bigint): EncodedInt => ({ int: String(value) });
 export const isEncodedInt = (value: unknown): value is EncodedInt =>
     !!value && typeof value === 'object' && 'int' in value;
 /** An `Int` is a `bigint` and a `Float` a `number`. */
-export const decodeLiteral = (value: EncodedLiteral): number | bigint | CharValue =>
-    isEncodedChar(value)
+export const decodeLiteral = (value: EncodedLiteral): number | bigint | CharValue | WordValue =>
+    isEncodedWord(value)
+        ? { kind: 'word', type: value.type, value: BigInt(value.word) }
+        : isEncodedChar(value)
         ? { kind: 'char', code: value.char.codePointAt(0)! }
         : isEncodedInt(value)
           ? BigInt(value.int)

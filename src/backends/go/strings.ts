@@ -99,6 +99,10 @@ export function goPart(kind: string, expression: string): string {
     switch (kind) {
         case 'string':
             return expression;
+        case 'u8':
+        case 'u32':
+        case 'u64':
+            return `strconv.FormatUint(uint64(${expression}), 10)`;
         case 'i64':
             return `strconv.FormatInt(${expression}, 10)`;
         case 'char':
@@ -110,7 +114,7 @@ export function goPart(kind: string, expression: string): string {
         default:
             throw new BackendDiagnostic(
                 'unsupported-go',
-                'String interpolation supports String, Char, Int, Float and Bool parts',
+                'String interpolation supports String, Char, number and Bool parts',
             );
     }
 }

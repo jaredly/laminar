@@ -4,8 +4,18 @@ import { GoNames } from './names.ts';
 
 export { fingerprint } from '../../backend/type-names.ts';
 
+export const goScalars = {
+        char: 'rune',
+        i64: 'int64',
+        f64: 'float64',
+        u8: 'uint8',
+        u32: 'uint32',
+        u64: 'uint64',
+        bool: 'bool',
+        string: 'string',
+};
+
 export function goTypes(program: ConcreteProgram, reserved: Iterable<string>) {
     const allocator = new GoNames(reserved);
-    const scalars = { char: 'rune', i64: 'int64', f64: 'float64', bool: 'bool', string: 'string' };
-    return { ...layoutNames(program, allocator, scalars), allocator };
+    return { ...layoutNames(program, allocator, goScalars), allocator };
 }

@@ -125,9 +125,9 @@ describe('algorithm fixtures on typed-IR reference', () => {
                 checkSource(readFileSync(join(root, 'probes/integers.lm'), 'utf8')),
             ),
         ).toEqual([[2147483648, 4294836225], -1]);
-        expect(() => checkSource(readFileSync(join(root, 'probes/bitwise.lm'), 'utf8'))).toThrow(
-            'Unbound name bitOr',
-        );
+        expect(
+            executeTypedProgram(checkSource(readFileSync(join(root, 'probes/bitwise.lm'), 'utf8'))),
+        ).toBe(2147483648);
     });
     test('distribution and ratio arithmetic', () => {
         expect(distribution([3, 1, 2])?.medianMs).toBe(2);

@@ -1,5 +1,5 @@
 import { isEncodedInt } from '../../typed-ir/typed-ir.ts';
-import { isScalarStorage } from '../../scalars.ts';
+import { isScalarStorage, isWordStorage } from '../../scalars.ts';
 import type {
     ConcreteProgram,
     ConcreteBlock,
@@ -79,6 +79,8 @@ export function lowerZig(program: ConcreteProgram): ZigFile {
         const l = layout(id);
         let result: string;
         if (l.kind === 'char') result = unsupported('Char is not compiled to Zig yet');
+        else if (isWordStorage(l.kind))
+            result = unsupported('Unsigned words are not compiled to Zig yet');
         else if (l.kind === 'i64') result = 'i64';
         else if (l.kind === 'f64') result = 'f64';
         else if (l.kind === 'bool') result = 'bool';

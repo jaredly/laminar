@@ -30,6 +30,9 @@ No compiler correctness defect was confirmed by this delivery.
 
 ### 1. Unsigned words and bit operations
 
+**Implemented** ([semantics](../compiler.md#unsigned-words), `test/word-types.test.ts`). The matched
+hash benchmarks in the acceptance evidence are not written yet.
+
 Start with unsigned 8-, 32- and 64-bit types; `U8`, `U32` and `U64` are provisional
 names. Provide AND, OR, XOR, complement, shifts, rotates, unsigned comparisons and
 explicit conversions. The source spelling can be decided independently of the

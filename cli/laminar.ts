@@ -167,7 +167,13 @@ async function main(argv: string[]): Promise<number> {
                 ...nodeHost(),
                 stdin: readLine,
             });
-            process.stdout.write(JSON.stringify(result) + '\n');
+            // A large Int or U64 is a bigint, printed in full as compiled programs print it.
+            const printed = JSON.stringify(result, (_, v) =>
+                typeof v === 'bigint'
+                    ? (JSON as unknown as { rawJSON(text: string): unknown }).rawJSON(String(v))
+                    : v,
+            );
+            process.stdout.write(printed + '\n');
             return 0;
         }
         const target = detectTarget(args.target as TargetName);

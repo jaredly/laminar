@@ -173,6 +173,16 @@ export function stringRuntime(): {
             body: ['char bytes[4];', 'builder_bytes(b, bytes, utf8_encode(c, bytes));'],
         },
         {
+            name: 'builder_uint',
+            uses: ['builder_bytes'],
+            signature: 'void builder_uint(string_builder *b, uint64_t x)',
+            body: [
+                'char text[24];',
+                'int written = snprintf(text, sizeof text, "%llu", (unsigned long long)x);',
+                'builder_bytes(b, text, (size_t)written);',
+            ],
+        },
+        {
             name: 'builder_int',
             uses: ['builder_bytes'],
             signature: 'void builder_int(string_builder *b, int64_t x)',
@@ -306,6 +316,10 @@ export function appendFunction(kind: string): string {
     switch (kind) {
         case 'string':
             return 'builder_string';
+        case 'u8':
+        case 'u32':
+        case 'u64':
+            return 'builder_uint';
         case 'i64':
             return 'builder_int';
         case 'char':
@@ -317,7 +331,7 @@ export function appendFunction(kind: string): string {
         default:
             throw new BackendDiagnostic(
                 'unsupported-c',
-                'String interpolation supports String, Char, Int, Float and Bool parts',
+                'String interpolation supports String, Char, number and Bool parts',
             );
     }
 }

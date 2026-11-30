@@ -17,6 +17,7 @@ import {
     decodeLiteral,
     isEncodedChar,
     isEncodedInt,
+    isEncodedWord,
     type IRPattern,
     type SlotRef,
     positions,
@@ -30,7 +31,9 @@ import { derefText, isExpr, memberText, same, type Expr } from '../../backend/im
 import { isLocal, isScope, mapScope, visit } from '../../backend/imperative/statements.ts';
 import { appendFunction, cBytes, stringRuntime, stringType } from './strings.ts';
 import { intOperators, intRuntime } from './numbers.ts';
-import { cChar, cScalar } from './syntax.ts';
+import { wordConversions, wordOperations } from '../../backend/words.ts';
+import { isIntegerStorage, isWordStorage } from '../../scalars.ts';
+import { cChar, cScalar, cWord } from './syntax.ts';
 import { isScalarStorage } from '../../scalars.ts';
 import {
     importName,
@@ -432,7 +435,15 @@ export function lowerC(
     const declareType = (name: string, text: string) =>
         declarations.push(new Declaration(name, text, declarationTypes.get(name)));
     /** How a host passes each scalar the C ABI takes by value. */
-    const byValue = { i64: 'int64_t', char: 'uint32_t', f64: 'double', bool: '_Bool' } as const;
+    const byValue = {
+        i64: 'int64_t',
+        char: 'uint32_t',
+        f64: 'double',
+        u8: 'uint8_t',
+        u32: 'uint32_t',
+        u64: 'uint64_t',
+        bool: '_Bool',
+    } as const;
     const retained = () => ({
         types: reachableNames(declarationTypes, typeRoots),
         functions: reachableNames(refs.graph(), refs.roots),
@@ -890,7 +901,11 @@ export function lowerC(
     };
     /** The layouts C compares with `==` and passes to a host by value. */
     const isDirect = (kind: string) =>
-        kind === 'i64' || kind === 'f64' || kind === 'bool' || kind === 'char';
+        kind === 'i64' ||
+        kind === 'f64' ||
+        kind === 'bool' ||
+        kind === 'char' ||
+        isWordStorage(kind);
     /** Structural equality of two values of one layout, as a C boolean. */
     const equalValues = (left: Expr, right: Expr, id: string): Expr => {
         const l = layout(id);
@@ -1096,6 +1111,13 @@ export function lowerC(
             use(intOperators[spelled]!);
             return binary(spelled, left, right);
         };
+        const converted = wordConversions[op];
+        if (converted) return cc`(${cScalars[converted]})(${args[0]})`;
+        if (isWordStorage(operands)) {
+            const comparison = { '<': 'lt', '>': 'gt', '<=': 'le', '>=': 'ge' }[op];
+            const suffix = comparison ?? wordOperations[op];
+            if (suffix) return cc`${use(`${operands}_${suffix}`)}(${joinCode(args, ', ')})`;
+        }
         if (operands === 'i64') {
             if (op === '+' || op === '-' || op === '*')
                 return wrapping(`int${op}`, args[0]!, args[1]!);
@@ -2513,7 +2535,9 @@ export function lowerC(
                     ? zero(id)
                     : typeof v === 'boolean'
                       ? String(v)
-                      : isEncodedInt(v)
+                      : isEncodedWord(v)
+                        ? cWord(v.word, v.type)
+                        : isEncodedInt(v)
                         ? cScalar(BigInt(v.int))
                         : isEncodedChar(v)
                           ? cChar(v.char)
@@ -2924,8 +2948,12 @@ export function lowerC(
                         }
                         case 'constant':
                             expr = literal(i.value, id);
-                            // The shared passes fold numbers and Bools; a Char is only text.
-                            if (i.value !== null && !isEncodedChar(i.value))
+                            // The shared passes fold Ints, Floats and Bools; others are text.
+                            if (
+                                i.value !== null &&
+                                !isEncodedChar(i.value) &&
+                                !isEncodedWord(i.value)
+                            )
                                 expr = locals.scalar(
                                     String(expr),
                                     typeof i.value === 'boolean'
@@ -3722,7 +3750,10 @@ export function lowerC(
                                         (((infixImports.includes(op) &&
                                             (!['==', '!='].includes(op) || isDirect(kind!))) ||
                                             op === '%') &&
-                                            !(kind === 'i64' && (op === '/' || op === '%'))) ||
+                                            !(
+                                                isIntegerStorage(kind) &&
+                                                (op === '/' || op === '%')
+                                            )) ||
                                         op === '~-' ||
                                         op === 'toFloat' ||
                                         op === 'charCode' ||
@@ -3976,6 +4007,7 @@ export function lowerC(
     const print = (expr: Expr, id: string, body: Statement[]) => {
         const l = layout(id);
         if (l.kind === 'i64') body.push(`${use('print_int')}(${expr});`);
+        else if (isWordStorage(l.kind)) body.push(`${use('print_uint')}(${expr});`);
         else if (l.kind === 'char') body.push(`${use('print_char')}(${expr});`);
         else if (l.kind === 'f64') body.push(`${use('print_number')}(${expr});`);
         else if (l.kind === 'bool') body.push(`fputs(${expr} ? "true" : "false", stdout);`);

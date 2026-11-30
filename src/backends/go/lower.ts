@@ -1,5 +1,9 @@
 import { isScalarStorage } from '../../scalars.ts';
 import { goChar, goSyntax } from './syntax.ts';
+import { goWordHelper } from './words.ts';
+import { goScalars } from './types.ts';
+import { wordConversions, wordOperations } from '../../backend/words.ts';
+import { isIntegerStorage, isWordStorage, scalarTypes, type WordStorage } from '../../scalars.ts';
 import { constructorArity } from '../../concrete-ir/layout-definitions.ts';
 import type { SemanticFlow } from '../../frontend/elaborated.ts';
 import { Declaration, typeDependencies } from '../../backend/reachable.ts';
@@ -22,6 +26,7 @@ import {
     decodeLiteral,
     isEncodedChar,
     isEncodedInt,
+    isEncodedWord,
     type IRPattern,
     type SlotRef,
     type UnwindStep,
@@ -148,6 +153,7 @@ export function lowerGo(program: ConcreteProgram): GoFile {
         if (boxedUnion(id) !== undefined) return 'nil';
         const l = layout(id);
         if (l.kind === 'i64') return 'int64(0)';
+        if (isWordStorage(l.kind)) return `${goScalars[l.kind]}(0)`;
         if (l.kind === 'char') return 'rune(0)';
         if (l.kind === 'f64') return '0.0';
         if (l.kind === 'bool') return 'false';
@@ -816,6 +822,32 @@ ${joinCode(
         };
         // Go wraps `+`, `-` and `*` itself. Dividing can panic, and a constant zero divisor
         // would not compile, so it is a call.
+        const hostHelper = (name: string, made: () => GoFunction): string => {
+            if (!hostHelpers.has(name)) {
+                hostHelpers.set(name, name);
+                helpers.push(made());
+            }
+            return name;
+        };
+        const converted = wordConversions[op];
+        if (converted) {
+            // A call, as for `toFloat` below: converting a constant out of range will not compile.
+            const to = goScalars[converted],
+                from = goScalars[operands as 'i64' | WordStorage];
+            const name = hostHelper(`laminar_${to}_of_${from}`, () => ({
+                signature: `func laminar_${to}_of_${from}(x ${from}) ${to}`,
+                body: [`return ${to}(x)`],
+            }));
+            return go`${name}(${args[0]})`;
+        }
+        if (isWordStorage(operands)) {
+            const suffix = wordOperations[op];
+            if (suffix) {
+                const name = `laminar_${operands}_${suffix}`;
+                hostHelper(name, () => goWordHelper(operands, suffix, name));
+                return go`${name}(${joinCode(args, ', ')})`;
+            }
+        }
         if (operands === 'i64' && (op === '/' || op === '%')) {
             const name = op === '/' ? 'laminarDiv' : 'laminarRem';
             if (!hostHelpers.has(name)) {
@@ -2415,6 +2447,7 @@ ${joinCode(
             if (v === null) return zero(id);
             if (typeof v === 'boolean') return v ? 'true' : 'false';
             if (isEncodedInt(v)) return goSyntax.scalar(BigInt(v.int));
+            if (isEncodedWord(v)) return `${goScalars[scalarTypes[v.type].storage]}(${v.word})`;
             if (isEncodedChar(v)) return goChar(v.char);
             if (typeof v === 'number') {
                 const s = String(v);
@@ -2848,8 +2881,8 @@ ${joinCode(
                     case 'constant':
                         expr = literal(i.value, id);
                         constants.add(String(expr));
-                        // The shared passes fold numbers and Bools; a Char is only text.
-                        if (i.value !== null && !isEncodedChar(i.value))
+                        // The shared passes fold Ints, Floats and Bools; others are text.
+                        if (i.value !== null && !isEncodedChar(i.value) && !isEncodedWord(i.value))
                             expr = locals.scalar(
                                 String(expr),
                                 typeof i.value === 'boolean'
@@ -3193,7 +3226,7 @@ ${joinCode(
                             // Dividing an Int can panic.
                             !(
                                 ['/', '%'].includes(requireImport(w.definition, 'go').name) &&
-                                layout(nativeParameters(w)[0]!).kind === 'i64'
+                                isIntegerStorage(layout(nativeParameters(w)[0]!).kind)
                             )
                         ) {
                             values.set(
@@ -4054,7 +4087,9 @@ ${joinCode(
     let printLoops = 0;
     const print = (expr: Expr, id: string, body: Statement[]) => {
         const l = layout(id);
-        if (l.kind === 'i64') {
+        if (isWordStorage(l.kind)) {
+            body.push(go`fmt.Print(${expr})`);
+        } else if (l.kind === 'i64') {
             body.push(go`printInt(${expr})`);
         } else if (l.kind === 'char') {
             body.push(go`printString(string(${expr}))`);
