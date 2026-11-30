@@ -32,7 +32,7 @@ its aliases before `grow(~q)`. This helper is a language-rule workaround, not
 evidence of copying. In dual mode, shared scalar results also need explicit
 `dup(...)` on assignment into owned vector slots.
 
-F8 (awkward language rule): `buf[i] := dup(~buf[j])` is rejected with
+F8 (resolved since this audit by [read-before-write assignment](../../docs/compiler.md#assigning-from-the-vector-being-assigned-to); the sources keep the workaround so the measurements stay comparable). As audited, an awkward language rule: `buf[i] := dup(~buf[j])` is rejected with
 `alias-conflict` because preparing the RHS borrows the same vector whose computed
 index lens is active. Heap exchange uses `let y = dup(~buf[j])` before `buf[i] :=
 dup(y)`. Saved runnable source: laminar/heap.lm. This adds source ceremony; it does

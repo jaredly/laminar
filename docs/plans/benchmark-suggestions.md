@@ -79,6 +79,10 @@ invalidated views; and separate representation-matched and practical comparisons
 
 ### 3. Read-before-write indexed assignment
 
+**Implemented** ([semantics](../compiler.md#assigning-from-the-vector-being-assigned-to),
+`test/indexed-assignment.test.ts`), for values that read the destination's vector only through
+`dup(~place)` and `size(~place)`. The benchmark sources keep their explicit temporaries.
+
 Allow an ordinary same-vector assignment such as:
 
 ```lm

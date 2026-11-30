@@ -75,6 +75,34 @@ backend restrictions listed below. That includes:
   `getInput`, `array`, `size`, `slice`, `readBytes` and `writeBytes`, plus the vector syntax imports `[]`, `[::]` and
   `[:push:]`.
 
+## Assigning from the vector being assigned to
+
+An index lens borrows its vector, so an assigned value cannot normally use the same vector.
+It can when it only reads it, through `dup(~place)` or `size(~place)`:
+
+```lm
+buf[i] := dup(~buf[j])
+v[size(~v) - 1] := dup(~v[0]) + dup(~v[1])
+```
+
+Such an assignment means the same as reading first:
+
+```lm
+{ let index = i
+  let value = dup(~buf[j])
+  buf[index] := value }
+```
+
+The destination's indexes run first, left to right and once each, then the value. Only then
+is the destination focused, so an out-of-range destination traps after the value has run,
+and a value that traps leaves the vector as it was. `i` and `j` may be equal. No element is
+held while the value runs. An assignment whose value does not read the destination's vector
+is unchanged: its destination is checked before its value runs.
+
+Any other use of the destination's root in the value, such as passing `~buf` to a function,
+borrowing a part of it with another lens or assigning to it, is still `alias-conflict`, and
+needs a `let` of its own. The same holds for a program that binds `dup` or `size` itself.
+
 ## Unsigned words
 
 `U8`, `U32` and `U64` are unsigned integers of 8, 32 and 64 bits. There are no implicit

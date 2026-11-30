@@ -4419,7 +4419,10 @@ export class Inferencer {
             this.requireOwned(
                 n.value,
                 n.value.loc,
-                'A plain (shared) value cannot initialize a `mut` binding; `dup(x)` it first',
+                // `normalizeAssignments` binds an assigned value ahead of its assignment.
+                p.type === 'id' && p.text.startsWith('%')
+                    ? 'A plain (shared) value cannot be assigned into `mut` storage; `dup(x)` it first'
+                    : 'A plain (shared) value cannot initialize a `mut` binding; `dup(x)` it first',
             );
         const scope = this.inScope();
         this.pattern(p, type, sub);
