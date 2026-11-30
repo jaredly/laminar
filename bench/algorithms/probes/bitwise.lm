@@ -1,0 +1,3 @@
+// Expected checker rejection: no source bitwise import.
+fn rotateWord(x) { bitOr(shiftRight(x, 1), shiftLeft(x, 31)) }
+rotateWord(1)
