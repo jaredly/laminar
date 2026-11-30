@@ -46,14 +46,25 @@ fn decode(~stream) {
         }
     }
 }
-fn batch(b, ~bytes, acc) {
+fn kernel(~bytes) {
     let mut encoded = dup(encode(~bytes))
     match decode(~encoded) {
         Some(decoded) -> assertEqual(decoded, dup(~bytes))
         None -> panic("stored-block round trip failed")
     }
-    let total = (acc + digest(0, ~encoded, 0)) % 1000000007
-    if b == 1 then (encoded, total) else batch(b - 1, ~bytes, total)
+    let d = digest(0, ~encoded, 0)
+    (encoded, d)
+}
+fn batch(b, ~bytes, acc) {
+    if b == 1 then {
+        let (out, d) = kernel(~bytes)
+        (out, (acc + d) % 1000000007)
+    } else {
+        // Discard each intermediate result before the next batch owns buffers.
+        let d = { let (_, value) = kernel(~bytes)
+                  value }
+        batch(b - 1, ~bytes, (acc + d) % 1000000007)
+    }
 }
 // BENCH_ENTRY
 { let n = readInt()

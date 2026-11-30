@@ -15,8 +15,10 @@ accept an emitter `optimize` switch. Do not infer emitter settings from build fl
 | F7 | Resource measurement | `buildCompiled` exposes native build artifacts; runtime context counts do not measure allocation volume. No shared cost-measurement runner is present at this baseline. | Instrumentation prerequisite: allocation volume/peak bytes, retains/releases and copied bytes remain unavailable, not zero. |
 
 Probe scope: the integer probe checks 32-bit crossings, signed remainder and vector
-updates, not full int64 equivalence. Reference numbers are JS numbers; shared
-fixtures deliberately stay exact. A passing probe is not proof of unsigned support.
+updates, not full int64 equivalence. The typed-IR evaluator keeps Int values as bigint internally and reports exact
+small results as numbers; this runner’s fixture models use JS numbers, so shared
+fixtures deliberately stay exact. Full-width literal/conversion behavior is not
+certified by this probe. A passing probe is not proof of unsigned support.
 
 Priority: F2 word semantics and cross-backend known-answer tests; F3 packed bytes,
 binary input and views; F6 portable monotonic timing; F7 shared counters. These are

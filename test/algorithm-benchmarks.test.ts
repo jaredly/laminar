@@ -1,6 +1,7 @@
 import { describe, test, expect } from 'bun:test';
-import { readFileSync } from 'node:fs';
+import { readFileSync, mkdtempSync, rmSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { checkSource } from '../src/compiler.ts';
 import { executeTypedProgram } from '../src/eval-typed.ts';
@@ -130,3 +131,25 @@ describe('algorithm fixtures on typed-IR reference', () => {
         expect(ratioInterval([1], [2])).toBeNull();
     });
 });
+
+test('missing toolchains fail the experiment rather than becoming successful skips', () => {
+    const out = mkdtempSync(join(tmpdir(), 'algorithm-missing-'));
+    try {
+        const run = spawnSync(process.execPath, [join(root, 'run.ts'), '--quick', '--out', out], {
+            env: { ...process.env, PATH: '/nonexistent' },
+            encoding: 'utf8',
+            timeout: 120000,
+        });
+        expect(run.status).toBe(1);
+        const summary = JSON.parse(readFileSync(join(out, 'summary.json'), 'utf8'));
+        expect(summary.status).toBe('failed');
+        expect(summary.resultCount).toBe(0);
+        const builds = JSON.parse(readFileSync(join(out, 'builds.json'), 'utf8'));
+        expect(builds.length).toBe(manifest.workloads.length * 4);
+        expect(builds.every((b: { status: string }) => b.status === 'missing-toolchain')).toBe(
+            true,
+        );
+    } finally {
+        rmSync(out, { recursive: true, force: true });
+    }
+}, 120000);

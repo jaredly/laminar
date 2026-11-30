@@ -68,6 +68,29 @@ claim of a full zlib replacement or practical compression performance is made.
 
 Secondary variants remain future work: recursive/generic-comparator/list sorting,
 linked queues, boxed/unbalanced trees, byte-key maps, varying map load factors,
-packed-byte practical baselines and standard-library sort/map performance. CRC,
+packed-byte practical baselines, Adler streaming tests and standard-library
+sort/map performance. CRC,
 FNV, SHA and full compression prerequisites are recorded in FRICTION.md. The suite
 makes useful progress without labelling these missing variants as completed.
+
+See [FINDINGS.md](FINDINGS.md) and [final-evidence.json](final-evidence.json) for the
+recorded machine, sample results, limitations and prioritized follow-up work.
+`initial-results.json` predates the batch lifetime correction and is historical;
+it must not support current overhead claims. C executions retain the compiler's
+live-context leak guard; this checks complete cleanup, not allocation volume.
+
+Additional reproducible checks:
+
+```sh
+bun bench/algorithms/interop.ts /tmp/algorithm-interop
+bun bench/algorithms/profile.ts /path/to/Go-build /path/to/batched.input /tmp/algorithm-profile
+bun bench/algorithms/lifetimes.ts /path/to/before-root /path/to/after-root /path/to/sort.input /tmp/algorithm-lifetimes
+```
+
+Profiles are separate Go binaries with runtime/pprof instrumentation and are never
+used as timing samples. Native interoperability includes the 65535-byte boundary,
+truncation, corrupt checksums, invalid bytes and explicit unsupported-profile
+rejection. Valid multi-block zlib streams are outside the declared decoder profile.
+Keep the result directories when comparing revisions; the scripts retain source
+and exact build commands. Reported ns per input item includes startup and all
+listed batch work; it is not kernel latency.

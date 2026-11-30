@@ -47,14 +47,25 @@ fn recordDigest(i, ~a, acc) {
         recordDigest(i + 1, ~a, (acc * 131 + k * 17 + pos) % 1000000007)
     }
 }
-fn batch(b, ~values, acc) {
+fn kernel(~values) {
     let n = size(~values)
     let mut a = array(n, (0, 0))
     let mut scratch = array(n, (0, 0))
     fill(0, ~values, ~a)
     passes(1, n, ~a, ~scratch)
-    let d = (acc + recordDigest(0, ~a, 0)) % 1000000007
-    if b == 1 then (a, d) else batch(b - 1, ~values, d)
+    let d = recordDigest(0, ~a, 0)
+    (a, d)
+}
+fn batch(b, ~values, acc) {
+    if b == 1 then {
+        let (out, d) = kernel(~values)
+        (out, (acc + d) % 1000000007)
+    } else {
+        // Discard each intermediate result before the next batch owns buffers.
+        let d = { let (_, value) = kernel(~values)
+                  value }
+        batch(b - 1, ~values, (acc + d) % 1000000007)
+    }
 }
 { let n = readInt()
  let b = readInt()

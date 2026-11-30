@@ -36,6 +36,7 @@ export const manifest = {
     },
     differences: [
         'Laminar vector bounds checks and ownership cleanup',
+        'Laminar C always-on live-context bookkeeping/leak guard remains intrinsic to the runtime; no optional resource instrumentation in timing binaries',
         'Go normal GC and bounds checks',
         'C baseline explicit allocation failure exit; runner bounds fixtures',
         'line parser versus buffered decimal scanning; parsing included',
