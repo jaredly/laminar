@@ -6,6 +6,11 @@ import { emitC } from '../src/backends/c/emit.ts';
 import { emitGo } from '../src/backends/go/emit.ts';
 import { cBytes } from '../src/backends/c/strings.ts';
 import { goBytes } from '../src/backends/go/strings.ts';
+import { readLines } from '../parser-generator/lexer.ts';
+import { captureSyntax } from '../parser-generator/highlight.ts';
+import { grammar } from '../src/frontend/laminar-parser.ts';
+import { syntax } from '../src/frontend/laminar-syntax.ts';
+import { referenceRun } from './backend/reference-run.ts';
 
 const compile = (source: string, target = wasm32Emscripten('test')) => {
     const p = typedProgram(source);
@@ -42,8 +47,8 @@ it('encodes literal bytes exactly', () => {
 
 it('builds interpolation in source order and consumes string parts', () => {
     const c = emitC(compile('{let s = "x"\n "a${1}b${true}c${s}"}'));
-    const order = ['builder_bytes', 'builder_int', 'builder_bool', 'builder_string'].map(
-        (call) => c.indexOf(`${call}(&`),
+    const order = ['builder_bytes', 'builder_int', 'builder_bool', 'builder_string'].map((call) =>
+        c.indexOf(`${call}(&`),
     );
     expect(order.every((n, i) => n > 0 && (!i || n > order[i - 1]!))).toBe(true);
     expect(emitGo(compile('{let s = "x"\n "a${1}b${true}c${s}"}', goTarget('test')))).toMatch(
@@ -55,4 +60,27 @@ it('compares string literal patterns by content and drops the matched string', (
     const c = emitC(compile('match "ab" {"a" -> 1; _ -> 2}'));
     expect(c).toMatch(/string_equals\(v\d+, "a", 1\)/);
     expect(c).toMatch(/string_drop\(v\d+\);/);
+});
+
+it('reads a reserved word inside a string as its letters', () => {
+    expect(syntax.reserved).toContain('then');
+    for (const word of syntax.reserved) {
+        const run = (source: string) => referenceRun(typedProgram(source), '').result;
+        expect(run(`{"${word}"}`)).toBe(word);
+        expect(run(`{if true then "${word}" else ""}`)).toBe(word);
+        // The head and the tail of an interpolation are string text too.
+        expect(run(`{let x = "-"\n let y = "+"\n "${word}\${x}${word}\${y}${word}"}`)).toBe(
+            `${word}-${word}+${word}`,
+        );
+        expect(run(`{match "${word}" {"${word}" -> 1; _ -> 2}}`)).toBe(1);
+
+        const top = (source: string) => grammar.parse('TopItem', readLines(source).nodes[0]!);
+        for (const source of [
+            `test "${word}" {()}`,
+            `rejects "${word}" {()}`,
+            `rejects "type-mismatch" "${word}" {()}`,
+        ])
+            expect(top(source).type).toBe('success');
+        expect(captureSyntax(syntax, readLines(`test "${word}" {()}`).nodes).complete).toBe(true);
+    }
 });

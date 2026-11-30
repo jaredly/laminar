@@ -413,6 +413,18 @@ const matchPat = (pat: Pat, node: Node, ctx: Context, depth: number): PatResult 
                         loc: node.loc,
                     },
                 };
+            } else if (name === 'chars') {
+                // The text of a string, where a reserved word is only its letters.
+                if (node.type === 'id') {
+                    return { type: 'success', bindings: { [pat.name.text]: node } };
+                }
+                return {
+                    type: 'failure',
+                    failure: {
+                        reason: `not string text, found a ${brief(node)}`,
+                        loc: node.loc,
+                    },
+                };
             } else if (name === 'op') {
                 if (node.type === 'op') {
                     return {

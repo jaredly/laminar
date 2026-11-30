@@ -78,7 +78,7 @@ grammar.add('File', [
 grammar.add('TopItem', [
     // TopItem:1
     option(
-        list(' ', lit('test'), list('"', b('name', 'id')), b('body', 'Linear')),
+        list(' ', lit('test'), list('"', b('name', 'chars')), b('body', 'Linear')),
         ({ name, body, node }: { name: Id; body: Linear; node: Node }): TopItem => ({
             type: 'test',
             name: name.text,
@@ -88,7 +88,7 @@ grammar.add('TopItem', [
     ),
     // TopItem:2
     option(
-        list(' ', lit('rejects'), list('"', b('code', 'id')), b('items', 'RejectedItems')),
+        list(' ', lit('rejects'), list('"', b('code', 'chars')), b('items', 'RejectedItems')),
         ({ code, items, node }: { code: Id; items: RejectedItems; node: Node }): TopItem => ({
             type: 'rejects',
             code: code.text,
@@ -101,8 +101,8 @@ grammar.add('TopItem', [
         list(
             ' ',
             lit('rejects'),
-            list('"', b('code', 'id')),
-            list('"', b('message', 'id')),
+            list('"', b('code', 'chars')),
+            list('"', b('message', 'chars')),
             b('items', 'RejectedItems'),
         ),
         ({
@@ -549,7 +549,7 @@ grammar.add('Pat', [
             pcons([...items, tail], node.loc),
     ),
     // Pat:25
-    option(list('"', b('text', 'id')), ({ text, node }: { text: Id; node: Node }): Pat => ({
+    option(list('"', b('text', 'chars')), ({ text, node }: { text: Id; node: Node }): Pat => ({
         type: 'string',
         text: text.text,
         loc: node.loc,
@@ -1545,7 +1545,7 @@ grammar.add('Linear', [
         }),
     ),
     // Linear:10
-    option(list('"', b('text', 'id')), ({ text, node }: { text: Id; node: Node }): Linear => ({
+    option(list('"', b('text', 'chars')), ({ text, node }: { text: Id; node: Node }): Linear => ({
         type: 'string',
         head: text.text,
         interp: [],
@@ -1631,7 +1631,7 @@ grammar.add('Linear', [
     })),
     // Linear:21
     option(
-        list('"', b('head', 'id'), rest('interp', 'LinearInterp', true)),
+        list('"', b('head', 'chars'), rest('interp', 'LinearInterp', true)),
         ({ head, interp, node }: { head: Id; interp: LinearInterp[]; node: Node }): Linear => ({
             type: 'string',
             head: head.text,
@@ -2505,7 +2505,7 @@ grammar.add('LensCase', [
 grammar.add('LinearInterp', [
     // LinearInterp:1
     option(
-        list('"', b('value', 'Linear'), b('tail', 'id')),
+        list('"', b('value', 'Linear'), b('tail', 'chars')),
         ({ value, tail, node }: { value: Linear; tail: Id; node: Node }): LinearInterp => ({
             value,
             tail: tail.text,

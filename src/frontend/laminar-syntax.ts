@@ -77,13 +77,13 @@ export const syntax: SyntaxDescription = {
     rules: {
         File: [list('\n', many('items', 'TopItem')), b('item', 'TopItem')],
         TopItem: [
-            list(' ', lit('test'), list('"', b('name', 'id')), b('body', 'Linear')),
-            list(' ', lit('rejects'), list('"', b('code', 'id')), b('items', 'RejectedItems')),
+            list(' ', lit('test'), list('"', b('name', 'chars')), b('body', 'Linear')),
+            list(' ', lit('rejects'), list('"', b('code', 'chars')), b('items', 'RejectedItems')),
             list(
                 ' ',
                 lit('rejects'),
-                list('"', b('code', 'id')),
-                list('"', b('message', 'id')),
+                list('"', b('code', 'chars')),
+                list('"', b('message', 'chars')),
                 b('items', 'RejectedItems'),
             ),
             b('item', 'FileItem'),
@@ -186,7 +186,7 @@ export const syntax: SyntaxDescription = {
                 '[',
                 list(',', many('items', 'Pat'), list('', lit('...'), rest('tail', 'Pat', false))),
             ),
-            list('"', b('text', 'id')),
+            list('"', b('text', 'chars')),
             list('"'),
             list('', b('one', 'Pat')),
         ],
@@ -390,7 +390,7 @@ export const syntax: SyntaxDescription = {
             b('text', 'id'),
             list('', lit('!'), b('value', 'id')),
             list('', lit('!'), b('target', 'id'), rest('ops', 'LensOp', true)),
-            list('"', b('text', 'id')),
+            list('"', b('text', 'chars')),
             list('', lit('#'), b('name', 'id'), rest('suffixes', 'LinearOps', true)),
             list('', b('one', 'Linear')),
             list('', b('fn', /^[A-Z]/), wrapper('(', list(',', many('args', 'Linear')))),
@@ -401,7 +401,7 @@ export const syntax: SyntaxDescription = {
             wrapper('{', b('one', 'SoleRecordItem')),
             wrapper('(', list(',', many('items', 'Linear'))),
             wrapper('(', null),
-            list('"', b('head', 'id'), rest('interp', 'LinearInterp', true)),
+            list('"', b('head', 'chars'), rest('interp', 'LinearInterp', true)),
             list(
                 ' ',
                 lit('match'),
@@ -617,6 +617,6 @@ export const syntax: SyntaxDescription = {
             list(' ', b('pat', 'Pat'), lit('->'), rest('body', 'Lens', false)),
             list(' ', lit('mut'), b('pat', 'Pat'), lit('->'), rest('body', 'Lens', false)),
         ],
-        LinearInterp: [list('"', b('value', 'Linear'), b('tail', 'id'))],
+        LinearInterp: [list('"', b('value', 'Linear'), b('tail', 'chars'))],
     },
 };
