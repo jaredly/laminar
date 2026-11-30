@@ -2,7 +2,12 @@ import type { SemanticFlow } from '../frontend/elaborated.ts';
 import { comparableUnions, linearUnions, requirements } from '../frontend/constraints.ts';
 import { createHash } from 'node:crypto';
 import { freezeTree, type SemanticType } from '../frontend/elaborated.ts';
-import { BackendDiagnostic, targetConfig, targetKey, type TargetConfig } from '../backend/target.ts';
+import {
+    BackendDiagnostic,
+    targetConfig,
+    targetKey,
+    type TargetConfig,
+} from '../backend/target.ts';
 import {
     type IRBlock,
     nestedBlocks,
@@ -67,6 +72,17 @@ function rewrite<T>(
         if (Array.isArray(value)) return value.map(visit);
         if (!value || typeof value !== 'object') return value;
         const object = value as Record<string, unknown>;
+        if (object.tag === 'flow') {
+            const mapped = Object.fromEntries(
+                Object.entries(object).map(([k, v]) => [k, visit(v)]),
+            );
+            const permission = mapped.replaceability as SemanticType | undefined;
+            if (permission?.tag === 'con' && ['$fixed', '$replaceable'].includes(permission.name)) {
+                delete mapped.replaceability;
+                if (permission.name === '$fixed') mapped.replaceable = false;
+            }
+            return mapped;
+        }
         // A union goes whole, so that a row left unsolved becomes the union with no cases.
         if (['variable', 'con', 'tuple', 'record', 'union', 'fn'].includes(String(object.tag)))
             return type(value as SemanticType);

@@ -818,6 +818,30 @@ export function* startTypedProgram(
         if (callee.name === 'random' && ((first as bigint) < 1n || (first as bigint) >= 2n ** 32n))
             return raised('InvalidRandomBound', [first]);
         if (callee.name === 'panic') return raised('Panic', [owned(first)]);
+        if (callee.name === 'array' && (first as bigint) < 0n) {
+            dispose(second);
+            return raised('InvalidArrayLength', [first]);
+        }
+        if (callee.name === '[]' || callee.name === 'swapElements') {
+            const parent = lens(args[callee.name === '[]' ? 1 : 2]!);
+            const length = BigInt(vector(parent.peek()).items.length);
+            for (const index of (callee.name === '[]' ? [first] : [first, second]) as Data[])
+                if ((index as bigint) < 0n || (index as bigint) >= length)
+                    return raised('IndexOutOfBounds', [
+                        named([index, length], ['index', 'length']),
+                    ]);
+        }
+        if (callee.name === 'slice') {
+            const length = BigInt(vector(lens(args[2]!).peek()).items.length);
+            if (
+                (first as bigint) < 0n ||
+                (second as bigint) < (first as bigint) ||
+                (second as bigint) > length
+            )
+                return raised('InvalidSlice', [
+                    named([second, length, first], ['end', 'length', 'start']),
+                ]);
+        }
         if (callee.name === 'assert')
             return first ? { value: null } : raised('AssertionFailed', ['The condition is false']);
         if (callee.name === 'assertEqual') {

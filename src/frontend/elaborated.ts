@@ -102,6 +102,8 @@ export type SemanticFlow =
           read: SemanticType;
           write: SemanticType;
           replaceable?: false;
+          /** A quantified lens permission, retained until instantiation chooses fixed/storage. */
+          replaceability?: SemanticType;
           owned?: true;
       };
 /**
@@ -428,6 +430,9 @@ export class ElaborationBuilder {
                       write: type(f.write),
                       ...(solver.replaceability(f) === 'fixed'
                           ? { replaceable: false as const }
+                          : {}),
+                      ...(solver.replaceability(f) === 'unknown'
+                          ? { replaceability: type(solver.prune(f.replaceable)) }
                           : {}),
                       ...(solver.lensOwnership(f.owned) === 'owned'
                           ? { owned: true as const }

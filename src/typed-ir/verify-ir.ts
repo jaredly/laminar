@@ -480,6 +480,13 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
         if (definitions.has(imported.definition)) fail('Duplicate import');
         closedScheme(imported, imported.definition);
         if (imported.definition.startsWith('native/')) {
+            if (
+                imported.definition === 'native/slice' &&
+                (imported.type.tag !== 'fn' ||
+                    imported.type.result.tag !== 'flow' ||
+                    imported.type.result.replaceable !== false)
+            )
+                fail('Native slice must return a fixed lens');
             const required = runtimeImportErrors(imported.definition);
             const row = imported.type.tag === 'fn' ? imported.type.throws : undefined;
             const cases =

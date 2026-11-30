@@ -4031,7 +4031,9 @@ export class Inferencer {
             let type: FlowTy;
             if (a.pat.type === 'lens') {
                 const root = this.freshBinding(read),
-                    write = this.solver.fresh();
+                    write = this.solver.fresh(),
+                    permission = this.solver.fresh();
+                root.replaceable = permission;
                 if (a.ownedLens) root.root.ownedLens = {};
                 // The caller's storage, which a throw has rules of its own for.
                 this.places.set(root.root, {
@@ -4041,7 +4043,7 @@ export class Inferencer {
                 this.pattern(a.pat.inner, read, sub, root, seen);
                 this.closeMatch([a.pat], n.loc);
                 exits.push({ root, read, write });
-                type = flow(read, write, REPLACEABLE, a.ownedLens ? OWNED_LENS : BORROWED_LENS);
+                type = flow(read, write, permission, a.ownedLens ? OWNED_LENS : BORROWED_LENS);
             } else {
                 // A plain parameter's value is not the function's to drop.
                 this.sharedPattern = !!a.shared;

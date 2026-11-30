@@ -1520,6 +1520,13 @@ export function lowerC(
                 const bytes = cBytes(text);
                 return cc`${use('string_new')}(${bytes.literal}, ${bytes.length})`;
             };
+            const recordPayload = (label: string, items: Expr[]): Expr => {
+                const payload = variant(abi.error!, tagOf(abi.error!, label)).layout;
+                return cc`(${type(payload)}){${joinCode(
+                    layout(payload).fields.map((f, n) => cc`.${f.name}=${items[n]}`),
+                    ', ',
+                )}}`;
+            };
             if (abi.error && op === 'panic') {
                 body.push(...failure('Panic', 'arg0'));
                 helpers.push({ name, signature, body });
@@ -1528,6 +1535,36 @@ export function lowerC(
             if (abi.error) {
                 const check = (condition: string, label: string, payload?: Expr) =>
                     body.push({ head: cText`if (${condition})`, body: failure(label, payload) });
+                if (op === 'array') {
+                    const discard: Statement[] = [];
+                    drop({ expression: 'arg1', layout: abi.arguments[1]! }, discard);
+                    body.push({
+                        head: 'if (arg0 < 0)',
+                        body: [...discard, ...failure('InvalidArrayLength', 'arg0')],
+                    });
+                }
+                if (op === '[]' || op === 'swapElements' || op === 'slice') {
+                    const parameter = op === '[]' ? 1 : 2;
+                    const v = endpoint(abi.arguments[parameter]!, 'read');
+                    const source = read(
+                        storage.get(incoming(cText`arg${parameter}`, abi.arguments[parameter]!)),
+                        v,
+                    );
+                    const length = cc`(int64_t)${dot(source, 'length')}`;
+                    if (op === 'slice')
+                        check(
+                            cText`arg0 < 0 || arg1 < arg0 || arg1 > ${length}`,
+                            'InvalidSlice',
+                            recordPayload('InvalidSlice', ['arg1', length, 'arg0']),
+                        );
+                    else
+                        for (const index of op === '[]' ? ['arg0'] : ['arg0', 'arg1'])
+                            check(
+                                cText`${index} < 0 || ${index} >= ${length}`,
+                                'IndexOutOfBounds',
+                                recordPayload('IndexOutOfBounds', [index, length]),
+                            );
+                }
                 if (['/', '%'].includes(op) && isIntegerStorage(layout(abi.arguments[0]!).kind))
                     check('arg1 == 0', 'DivisionByZero');
                 if (['bitShiftLeft', 'bitShiftRight'].includes(op))
@@ -1577,7 +1614,35 @@ export function lowerC(
                 abi.arguments,
             );
             if (simple !== undefined) result = simple;
-            else if (op === 'swapElements') {
+            else if (op === '[]') {
+                const vector = endpoint(abi.arguments[1]!, 'read');
+                const source = read(storage.get(incoming('arg1', abi.arguments[1]!)), vector);
+                body.push(cc`${type(element(vector))} *at = ${vectorAt(vector)}(${source}, arg0);`);
+                result = cc`(${type(abi.result)}){.read=at${layout(abi.result).fields.some((f) => f.name === 'replacement') ? ', .replacement=at' : ''}}`;
+            } else if (op === 'slice') {
+                const vector = endpoint(abi.arguments[2]!, 'read');
+                const source = read(storage.get(incoming('arg2', abi.arguments[2]!)), vector);
+                const restore = cText`restore_${name}`;
+                const restoreSignature = cText`${type(unit.id)} ${restore}(void *opaque, ${type(vector)} replacement)`;
+                declarations.push(new Declaration(restore, restoreSignature + ';'));
+                refs.within(restore, () =>
+                    helpers.push({
+                        name: restore,
+                        signature: restoreSignature,
+                        body: [
+                            '(void)replacement;',
+                            cc`${use('release_context')}(opaque);`,
+                            cc`return ${zero(unit.id)};`,
+                        ],
+                    }),
+                );
+                use(restore);
+                body.push(
+                    cc`${type(vector)} *header = ${use('allocate_context')}(sizeof *header);`,
+                    cc`*header = ${vectorSlice(vector)}(${source}, arg0, arg1);`,
+                );
+                result = cc`(${type(abi.result)}){.read=header, .restore=${restore}, .context=header${layout(abi.result).fields.some((f) => f.name === 'replacement') ? ', .replacement=header' : ''}}`;
+            } else if (op === 'swapElements') {
                 const vector = endpoint(abi.arguments[2]!, 'read');
                 result = cc`${swapElements(vector, abi.result)}(${read(storage.get(incoming('arg2', abi.arguments[2]!)), vector)}, arg0, arg1)`;
             } else if (op === 'writeBytes') {
@@ -3829,14 +3894,19 @@ export function lowerC(
                                 adapters.push({ finish: lens.finish });
                             } else if (
                                 w?.kind === 'native' &&
-                                w.definition === 'native/swapElements'
+                                w.definition === 'native/swapElements' &&
+                                !abi.error
                             ) {
                                 const lens = lenses.get(i.args[2]!)!,
                                     vector = endpoint(outputLayouts.get(i.args[2]!)!, 'read');
                                 expr = cc`${swapElements(vector, id)}(${read(storage.get(lens.view), vector)}, ${value(i.args[0]!)}, ${value(i.args[1]!)})`;
                                 effect = true;
                                 adapters.push({ finish: lens.finish });
-                            } else if (w?.kind === 'native' && w.definition === 'native/slice') {
+                            } else if (
+                                w?.kind === 'native' &&
+                                w.definition === 'native/slice' &&
+                                !abi.error
+                            ) {
                                 // The view is a vector header of its own over the parent's
                                 // buffer, so writes through it need no write-back.
                                 const parent = lenses.get(i.args[2]!)!,
@@ -3876,7 +3946,11 @@ export function lowerC(
                                     },
                                 });
                                 continue;
-                            } else if (w?.kind === 'native' && w.definition === 'native/[]') {
+                            } else if (
+                                w?.kind === 'native' &&
+                                w.definition === 'native/[]' &&
+                                !abi.error
+                            ) {
                                 // The element lives in the heap buffer, so writing through its
                                 // address updates the vector without changing the vector struct.
                                 const parent = lenses.get(i.args[1]!)!,

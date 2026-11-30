@@ -64,9 +64,33 @@
   retain compared values. Uniform rich rendering and source metadata remain an
   explicit diagnostic completion item before phase 8 finishes.
 
+## Phase 4 — vectors and total view cleanup
+
+- Added checked negative array length, index, swap, and slice bounds failures.
+  Bounds are validated before mutation; consumed array initializers are disposed
+  on failure and borrowed parents are restored before caller unwinding.
+- Slice returns a fixed lens. Indexing, size, duplication, swaps, nested slices,
+  and byte writing accept quantified lens permissions. Whole-view assignment,
+  move-out, and passing a view to a replacing function are rejected.
+- Fixed permissions were previously dropped by import lowering, and inferred
+  lens parameters always demanded replaceability. Preserved quantified permissions
+  through elaboration, imports, instantiation, and specialization; operations that
+  need whole storage constrain those parameters to replaceable.
+- Native lens entry wrappers now support checked focus acquisition and slice
+  header lifetime. C frees a returned slice header in a total restoration callback;
+  Go's escaped header is managed by GC. Parent completion still belongs to caller.
+- Verification: 25 vector checks/executions passed, including native sanitizers and
+  optimized builds, swaps that fail without mutation, nested views, and unwinding.
+  120 typed-IR/scalar/contract/native regressions passed (4 gated skips).
+  TypeScript checking passes. Rich assertion diagnostics and legacy corpus
+  migration remain tracked; no green full-suite claim is made yet.
+- Implementation decision: reused fixed lens capabilities instead of introducing
+  a new public view data type. This preserves Vector element APIs while enforcing
+  the required identity/extent restriction through calls.
+
 ## Remaining work
 
-Phases 4–8 remain: native/boundary exception plumbing (including Zig), scalar
+Phases 5–8 remain: native/boundary exception plumbing (including Zig), scalar
 and explicit failures, vectors/total cleanup, host errors, exhaustive patterns,
 resource accounting/user migration, and legacy trap removal. Do not interpret
 phase 1's tests as evidence that current native traps are catchable.

@@ -1354,6 +1354,13 @@ ${joinCode(
             );
             return statements;
         };
+        const recordPayload = (label: string, items: Expr[]): Expr => {
+            const payload = variant(abi.error!, tagOf(abi.error!, label)).layout;
+            return go`${type(payload)}{${joinCode(
+                layout(payload).fields.map((f, n) => go`${field(f.name)}: ${items[n]}`),
+                ', ',
+            )}}`;
+        };
         if (abi.error && op === 'panic') {
             body.push(...failure('Panic', 'arg0'));
             helpers.push({ signature, body });
@@ -1362,6 +1369,29 @@ ${joinCode(
         if (abi.error) {
             const check = (condition: string, label: string, payload?: Expr) =>
                 body.push({ head: goText`if ${condition}`, body: failure(label, payload) });
+            if (op === 'array') check('arg0 < 0', 'InvalidArrayLength', 'arg0');
+            if (op === '[]' || op === 'swapElements' || op === 'slice') {
+                const parameter = op === '[]' ? 1 : 2;
+                const v = endpoint(abi.arguments[parameter]!, 'read');
+                const source = read(
+                    storage.get(incoming(goText`arg${parameter}`, abi.arguments[parameter]!)),
+                    v,
+                );
+                const length = go`int64(len(${source}))`;
+                if (op === 'slice')
+                    check(
+                        goText`arg0 < 0 || arg1 < arg0 || arg1 > ${length}`,
+                        'InvalidSlice',
+                        recordPayload('InvalidSlice', ['arg1', length, 'arg0']),
+                    );
+                else
+                    for (const index of op === '[]' ? ['arg0'] : ['arg0', 'arg1'])
+                        check(
+                            goText`${index} < 0 || ${index} >= ${length}`,
+                            'IndexOutOfBounds',
+                            recordPayload('IndexOutOfBounds', [index, length]),
+                        );
+            }
             if (['/', '%'].includes(op) && isIntegerStorage(layout(abi.arguments[0]!).kind))
                 check('arg1 == 0', 'DivisionByZero');
             if (['bitShiftLeft', 'bitShiftRight'].includes(op))
@@ -1404,7 +1434,17 @@ ${joinCode(
             abi.arguments,
         );
         if (simple !== undefined) result = simple;
-        else if (op === 'swapElements') {
+        else if (op === '[]') {
+            const vector = endpoint(abi.arguments[1]!, 'read');
+            const source = read(storage.get(incoming('arg1', abi.arguments[1]!)), vector);
+            body.push(go`at := &(${source})[arg0]`);
+            result = go`${type(abi.result)}{read: at${layout(abi.result).fields.some((f) => f.name === 'replacement') ? ', replacement: at' : ''}}`;
+        } else if (op === 'slice') {
+            const vector = endpoint(abi.arguments[2]!, 'read');
+            const source = read(storage.get(incoming('arg2', abi.arguments[2]!)), vector);
+            body.push(go`header := ${vectorSlice(vector)}(${source}, arg0, arg1)`);
+            result = go`${type(abi.result)}{read: &header${layout(abi.result).fields.some((f) => f.name === 'replacement') ? ', replacement: &header' : ''}}`;
+        } else if (op === 'swapElements') {
             const vector = endpoint(abi.arguments[2]!, 'read');
             body.push(
                 go`${swapElements(vector)}(${read(storage.get(incoming('arg2', abi.arguments[2]!)), vector)}, arg0, arg1)`,
@@ -3399,7 +3439,11 @@ ${joinCode(
                             values.set(i.out.id, name);
                             lens.finish(body);
                             continue;
-                        } else if (w?.kind === 'native' && w.definition === 'native/swapElements') {
+                        } else if (
+                            w?.kind === 'native' &&
+                            w.definition === 'native/swapElements' &&
+                            !abi.error
+                        ) {
                             const lens = lenses.get(i.args[2]!)!,
                                 vector = endpoint(outputLayouts.get(i.args[2]!)!, 'read');
                             body.push(
@@ -3417,7 +3461,11 @@ ${joinCode(
                             values.set(i.out.id, zero(id));
                             lens.finish(body);
                             continue;
-                        } else if (w?.kind === 'native' && w.definition === 'native/slice') {
+                        } else if (
+                            w?.kind === 'native' &&
+                            w.definition === 'native/slice' &&
+                            !abi.error
+                        ) {
                             // The view is a slice of its own over the parent's array, so
                             // writes through it need no write-back.
                             const parent = lenses.get(i.args[2]!)!,
@@ -3454,7 +3502,11 @@ ${joinCode(
                                 },
                             });
                             continue;
-                        } else if (w?.kind === 'native' && w.definition === 'native/[]') {
+                        } else if (
+                            w?.kind === 'native' &&
+                            w.definition === 'native/[]' &&
+                            !abi.error
+                        ) {
                             // The element lives in the slice's backing array, so writing
                             // through its address updates the vector in place.
                             const parent = lenses.get(i.args[1]!)!,

@@ -3,6 +3,7 @@ import { BackendDiagnostic, type TargetConfig } from './backend/target.ts';
 import type { NumberPredicate } from './frontend/constraints.ts';
 import {
     Solver,
+    FIXED,
     SHARED,
     CHANNEL,
     con,
@@ -288,7 +289,7 @@ const importDefinitions: readonly RuntimeImport[] = [
         name: 'dup',
         signature: (s) => {
             const a = s.fresh();
-            return fn([flow(a, a)], plain(a));
+            return fn([flow(a, a, s.fresh())], plain(a));
         },
         arguments: ['lens'],
         result: 'owned',
@@ -305,13 +306,13 @@ const importDefinitions: readonly RuntimeImport[] = [
         result: 'owned',
         backends: all,
         semantics:
-            'A vector of the given length (a non-negative integer, else trap), each element a deep copy of the consumed value',
+            'A vector of the given length (a non-negative integer, else throws InvalidArrayLength), each element a deep copy of the consumed value',
     },
     {
         name: 'size',
         signature: (s) => {
             const v = con('Vector', s.fresh());
-            return fn([flow(v, v)], plain(int));
+            return fn([flow(v, v, s.fresh())], plain(int));
         },
         arguments: ['lens'],
         result: 'owned',
@@ -323,37 +324,37 @@ const importDefinitions: readonly RuntimeImport[] = [
         signature: (s) => {
             const a = s.fresh(),
                 v = con('Vector', a);
-            return fn([reads(int), flow(v, v)], flow(a, a));
+            return fn([reads(int), flow(v, v, s.fresh())], flow(a, a));
         },
         arguments: ['owned', 'lens'],
         result: 'lens',
         backends: all,
         semantics:
-            'Source `v[i]`: focuses element i of the vector focus; traps unless i is an integer in [0, length)',
+            'Source `v[i]`: focuses element i of the vector focus; throws IndexOutOfBounds unless i is in [0, length)',
     },
     {
         name: 'swapElements',
         signature: (s) => {
             const v = con('Vector', s.fresh());
-            return fn([reads(int), reads(int), flow(v, v)], plain(tuple()));
+            return fn([reads(int), reads(int), flow(v, v, s.fresh())], plain(tuple()));
         },
         arguments: ['owned', 'owned', 'lens'],
         result: 'owned',
         backends: all,
         semantics:
-            'Exchanges elements i and j of the vector focus by moving them, so nothing is copied; traps unless both are in [0, length). Equal indexes leave the vector as it was',
+            'Exchanges elements i and j of the vector focus by moving them, so nothing is copied; throws IndexOutOfBounds unless both are in [0, length). Equal indexes leave the vector as it was',
     },
     {
         name: 'slice',
         signature: (s) => {
             const v = con('Vector', s.fresh());
-            return fn([reads(int), reads(int), flow(v, v)], flow(v, v));
+            return fn([reads(int), reads(int), flow(v, v, s.fresh())], flow(v, v, FIXED));
         },
         arguments: ['owned', 'owned', 'lens'],
         result: 'lens',
         backends: all,
         semantics:
-            'Focuses elements [start, end) of the vector focus as a vector over the same storage, without copying; traps unless 0 <= start <= end <= size. Elements can be read and written. Replacing or resizing the view itself traps no later than the end of its focus',
+            'Focuses elements [start, end) of the vector focus as a vector over the same storage, without copying; throws InvalidSlice unless 0 <= start <= end <= size. Elements can be read and written. The fixed view cannot be replaced or resized',
     },
     {
         name: '[::]',
@@ -433,9 +434,9 @@ const importDefinitions: readonly RuntimeImport[] = [
     },
     {
         name: 'writeBytes',
-        signature: () => {
+        signature: (s) => {
             const v = con('Vector', byte);
-            return fn([reads(string), flow(v, v)], plain(tuple()));
+            return fn([reads(string), flow(v, v, s.fresh())], plain(tuple()));
         },
         arguments: ['owned', 'lens'],
         result: 'owned',
@@ -568,6 +569,10 @@ const importDefinitions: readonly RuntimeImport[] = [
 
 /** Each contract becomes part of the registry signature before inference/generalization. */
 const checkedErrors: Partial<Record<string, RuntimeErrorName[]>> = {
+    array: ['InvalidArrayLength'],
+    '[]': ['IndexOutOfBounds'],
+    swapElements: ['IndexOutOfBounds'],
+    slice: ['InvalidSlice'],
     '/': ['DivisionByZero'],
     '%': ['DivisionByZero'],
     bitShiftLeft: ['NegativeShift'],

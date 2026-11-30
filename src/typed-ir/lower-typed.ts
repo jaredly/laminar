@@ -109,6 +109,12 @@ export function importScheme(definition: string, scheme: Scheme): IRScheme {
                   tag: 'flow',
                   read: type(f.read),
                   write: type(f.write),
+                  ...(new Solver().replaceability(f) === 'fixed'
+                      ? { replaceable: false as const }
+                      : {}),
+                  ...(new Solver().replaceability(f) === 'unknown'
+                      ? { replaceability: type(f.replaceable) }
+                      : {}),
                   ...(new Solver().lensOwnership(f.owned) === 'owned'
                       ? { owned: true as const }
                       : {}),
