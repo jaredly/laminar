@@ -1,402 +1,512 @@
 # Plan: TypeScript Backend for Laminar
 
-Status: **Draft, not started.** Unlike the C, Go, Zig, and planned Wasm
-backends, this backend does **not** consume `ConcreteProgram`. It compiles
-verified, generic typed IR (`TypedProgram`) into generic TypeScript, using one
-uniform runtime representation for every lens and JavaScript closures for every
-function value. Nothing in this plan has been checked against generated code
-yet.
+Status: **Draft, not started.** Revised 2026-11-30 for the current typed IR,
+which since the first draft has gained records and structural unions, sized
+integers, thrown errors, dependency injection, borrowed matches, owned lenses,
+vectors, and tasks. Nothing in this plan has been checked against generated
+code yet.
+
+Unlike C, Go, Zig, and the planned Wasm backend, this one does **not** consume
+`ConcreteProgram`. It compiles verified, generic typed IR (`TypedProgram`) into
+generic TypeScript, with one uniform runtime representation for lenses and
+JavaScript closures for function values.
 
 ---
 
-## 1. Objective and positioning
+## 1. Objective
 
 Emit a standalone, strictly typed ES module from `TypedProgram`. Type-check it
-with `tsc`, run it under Node and Bun, and match `executeTypedProgram` on the
-whole acceptance corpus. Then make the output useful to people outside this
-repo: readable, generic, and importable from npm with ordinary TypeScript
-signatures.
+with `tsc`, run it under Node and Bun, and match `executeTypedProgram` on every
+corpus sample the backend claims. Then make the output useful outside this
+repo: readable, generic, and importable with ordinary TypeScript signatures.
 
 ```text
-Generic Typed IR (typed-ir.ts, lower-typed.ts, verify-ir.ts)
-    ├──> eval-typed.ts   reference interpreter (the specification and test oracle)
-    ├──> TS backend      src/ts/lower.ts → emitTs → tsc --noEmit → node / bun
-    └──> specialize.ts → infer-representations.ts → concrete IR
-            ├──> C   ├──> Go   ├──> Zig   └──> Wasm (planned)
+Generic typed IR (src/typed-ir/)
+    ├──> eval-typed.ts      reference evaluator (specification and test oracle)
+    ├──> TS backend         src/backends/ts/ → tsc → node / bun
+    └──> specialize → representations → concrete IR → C, Go, Zig, Wasm (planned)
 ```
 
-### Why TypeScript
+Why TypeScript:
 
-- **The broadest audience.** TypeScript and JavaScript run in every browser,
-  in Node, Bun, and Deno, and in edge runtimes. Projects can import a compiled
-  module without a native toolchain or a Wasm loader.
-- **The compiler is already TypeScript.** The whole pipeline, from source to
-  runnable module, can run in one process, including in a browser.
-- **`tsc` is an extra type checker.** Generated code must type-check under
-  `strict`, which checks the lowering independently.
+- **Reach.** The output runs in browsers, Node, Bun, Deno, and edge runtimes,
+  with no native toolchain or Wasm loader.
+- **One process.** The compiler is already TypeScript, so source to runnable
+  module needs nothing else, including in a browser. The web playground now
+  runs programs on the evaluator and could run compiled output instead.
+- **A second checker.** Generated code must pass `tsc --strict`, which checks
+  much of the lowering independently.
 
-### Why typed IR, with one uniform representation
+---
 
-The pipeline makes three kinds of decision:
+## 2. Main design choice: lower from typed IR
 
-1. **Semantic and resource decisions:** ownership, moves, loans, restoration
-   order, cleanup, capture at construction. These are explicit in typed IR and
-   don't depend on the target.
-2. **Representation decisions:** thin vs. scattered lenses, separately typed
-   read and write storage, callable slot tables, adapters, joins. C-family
-   targets need these because they have fixed-size values passed by value and
-   no runtime dispatch. They depend on concrete types, so they run after
-   monomorphization.
+The concrete pipeline makes three kinds of decision:
+
+1. **Semantics and resources:** moves, loans, restoration order, cleanup,
+   capture, unwinding. Typed IR states these explicitly.
+2. **Representation:** thin or scattered lenses, read and write storage,
+   callable slot tables, adapters, joins. Targets with fixed-size values and
+   static layouts need these, after specialization.
 3. **Physical layout:** specific to each target.
 
-A target with garbage collection and closures needs only the first kind. The
-evidence is `src/eval-typed.ts`, which already runs generic typed IR with no
-representation analysis. It uses one lens interface:
+A target with garbage collection, closures, and dynamically shaped values needs
+mainly the first. `src/eval-typed.ts` already runs generic typed IR with no
+representation analysis, through one lens interface (`peek`, `replace`,
+`finish`, `project`). So this backend **compiles what the evaluator
+interprets**.
 
-```ts
-type Lens = { peek(): Data; replace(value: Data): Data; finish(): void; project(path: number[]): Lens };
-```
+**Gains:**
 
-with `cell` for owned places, `project` for projections, `tupleLens` for
-scattered lenses, and `scoped` for restoration that runs exactly once. Thin vs.
-scattered is a performance specialization of that interface, not a semantic
-distinction.
+- Generic output: polymorphic definitions stay polymorphic and keep their names.
+- No representation restrictions. Programs the concrete pipeline rejects should
+  run here. Each such claim needs a test.
+- No port of concrete lowering. For scale, the C and Go lowerers are each about
+  4,500 lines.
 
-So this backend **compiles what the evaluator interprets**. The evaluator's
-lens machinery becomes a small runtime library, each IR instruction becomes
-the code the evaluator would run for it, and the evaluator is both the
-specification and the differential oracle.
+**Costs:**
 
-**What this gains:**
+- Lens access goes through indirect calls, and writes through a projection
+  rebuild the immutable values along the path.
+- Some work that specialization does for other targets needs its own answer
+  here: arithmetic in generic code (§4), dependencies (§6), and records with
+  open rows (§5).
+- By default `Int` has a smaller range than on other targets (§4).
+- This backend adds no check on representation decisions.
 
-- Generic output. Laminar's polymorphic functions stay polymorphic in
-  TypeScript, so there's no monomorphization blow-up and the output keeps
-  definition names instead of SHA-derived instance names.
-- No representation restrictions. Programs the concrete pipeline rejects
-  (changing-specialization recursion, unsupported representation joins)
-  should run here, because the evaluator runs them. Each such case needs a
-  test before it's claimed.
-- Much less backend code. There's no port of a 1,200-line concrete lowering.
+**Alternative considered:** lower from specialized IR
+(`src/specialize/`), where records are tuples, unions are constructors, needs
+are parameters, and every scalar type is known. That removes the three runtime
+problems above, but gives up generic signatures and definition names, which are
+the main reason to want TypeScript output. If §4's numeric dictionaries prove
+too slow or awkward, specializing only the definitions that need them is the
+fallback.
 
-**What it gives up:**
-
-- Speed: every lens access goes through indirect calls, and writes through a
-  projected lens rebuild the tuples along the path, just as in the evaluator.
-  Phase 7 addresses this.
-- This backend doesn't exercise concrete IR, so it adds no check on
-  representation decisions. C, Go, and Zig still provide that.
-
-### Not an evaluator fallback
-
-The backend contract forbids passing a test by evaluating instead of running
-generated code. Generated modules import only the runtime library in §3, never
-an evaluator. The runtime library is written separately from `eval-typed.ts`,
-not imported from it, so a bug shared by both can't hide behind the
-differential test (§9 has the trade-off).
+**No evaluator fallback.** The backend contract forbids passing a test by
+evaluating instead of running generated code. Generated modules import only the
+backend's runtime, which is written separately from `eval-typed.ts`. Sharing
+code would let one bug hide on both sides of the differential test.
+`displayValue` and `displayChar` are the likely exception: copy them into the
+runtime and test the two against each other.
 
 ---
 
-## 2. Pipeline position and options
+## 3. Instruction mapping
 
-Input: a `TypedProgram` that has passed `verifyTypedProgram`, as produced by
-`checkTypedFile` or `Checker.lowerTyped`. The backend calls the verifier itself
-before lowering and refuses unverified input.
-
-There is no `TargetConfig`: typed IR has no layouts, ABIs, or target-keyed
-caches. Options are a plain object:
-
-```ts
-type TsOptions = {
-    checks: 'debug' | 'release';     // runtime checks, see §6
-    runtime: 'inline' | 'import';    // inline the runtime, or import it from a package
-    roots?: string[];                // units to export (Phase 6); default: the last expression
-};
-```
-
----
-
-## 3. The runtime library
-
-`src/ts/runtime.ts` is written once, by hand, as ordinary TypeScript, and
-either inlined into each output module or imported from a package
-(`@laminar/runtime` or similar, Phase 6). It contains:
-
-- **`Lens<R, W>`**: `peek(): R`, `replace(value: W): R`, `finish(): void`,
-  `project(path)`. Internally the storage is `unknown`. The type parameters are
-  a typed facade, and each acquisition site creates one with the read and write
-  types from the IR (§5).
-- **`ref(get, set)`**: a lens over storage reached by closures. A JavaScript
-  closure over a `let` variable is a reference to that variable, so a
-  Laminar place can be an ordinary local and acquiring it is
-  `ref(() => p, (v) => { p = v; })`. This is the fact that makes JavaScript a
-  good fit despite having no pointers.
-- **`project(lens, path)`**, **`tupleLens(items)`**, **`scoped(lens, close)`**,
-  with the evaluator's semantics: projection reads and rebuilds immutable
-  tuples, a tuple lens fans `replace` and `finish` out to its items, and
-  `scoped` runs `close` exactly once after the inner lens finishes.
-- **`EMPTY`**, a unique sentinel for moved-out places, and **`LaminarTrap`**,
-  the error type for runtime traps and failed debug checks.
-- **Natives:** `+ - * / == >= <= round dup print getInput charList heapsize`,
-  and `fst` as a lens-returning native. Host effects (`print`, `getInput`)
-  go through an injectable host object, so the browser, Node, and tests can
-  each supply their own.
-- **Debug checks** (§6), compiled out in release mode by a constant flag.
-
-The library should stay small: a few hundred lines. Its size is a direct
-measure of how much semantics lives at runtime rather than in generated code.
-
----
-
-## 4. Mapping typed IR to TypeScript
-
-Whether a value is a lens is static: an `IRValue` whose type has
-`tag: 'flow'` is a lens, and a function type's arguments and result say which
-parameters take lenses. The evaluator checks `isLens` at runtime; generated
-code doesn't need to.
+Whether a value is a lens is static: its `IRValue` type has `tag: 'flow'`. The
+evaluator's `isLens` checks should not appear in generated code.
 
 | Typed IR | Generated TypeScript |
 | :--- | :--- |
-| unit (`IRUnit`) with `definition` | a top-level `function`, generic over `signature.quantified`. Definitions are closed and reusable, like the evaluator's `reusable` functions. |
-| expression unit | a block inside the module's `main()`; earlier expression results are discarded, as in the evaluator |
-| `IRFunction` | a function or arrow function. `lensPlace` parameters have type `Lens<R, W>`; others have their value type. |
-| value (`ValueId`) | a `const`, named from the value ID |
-| place (`SlotRef.place`) | a `let` local. Name it from the binding records where possible. |
-| `constant` | a literal; numbers go through `decodeNumber`; unit is `null` |
-| `string` | a template literal |
-| `tuple` | a readonly array literal |
-| `construct` | a tagged object `{ tag: 'Name', items: [...] }` (§5) |
-| `global` | a reference to the top-level function, or to a runtime native |
-| `move` | read the place (projected by `path`) and, in debug mode, overwrite it with `EMPTY` |
-| `acquire` | `project(ref(() => p, (v) => { p = v; }), path)`, typed as `Lens<R, W>` |
+| definition unit | a top-level generic function. The unit's entry only builds a closed function value, so emit it as a declaration. |
+| expression unit | a block in `main()`; earlier results are discarded |
+| `IRFunction` | a function or arrow; `lensPlace` parameters are `Lens<R, W>` |
+| value / place | a `const` / a `let`, named from binding records |
+| `constant`, `string` | a literal (§4); interpolation calls the runtime's display |
+| `tuple`, `record`, `construct`, `variant` | array, object, and tagged object literals (§5) |
+| `global` | the top-level function or a runtime native |
+| `move` | read the place at `path`; in debug mode, leave `EMPTY` behind |
+| `acquire` | `project(ref(() => p, v => { p = v; }), path)` |
 | `lens-tuple` | `tupleLens([...])` |
-| `swap` | `const old = lens.replace(value); lens.finish();` |
-| `call` | evaluate the arguments, call, then `finish()` each lens argument. If the result is a lens, wrap it in `scoped(result, () => finish lens arguments)` instead. Unit lens contents are materialized as `null` before the call, as in the evaluator. |
-| `closure` | an arrow function. Each capture is first bound to a fresh `const` at construction, because JS closures capture variables, not values, and the contract moves captures at construction. |
-| `scope` | a nested block |
-| `case` | an `if / else if` chain of pattern tests, then `throw new LaminarTrap('unmatched-case')`. Each arm binds its pattern, runs its body, then runs `setup` cleanup; `restored` cleanup runs at once, or through `scoped` when the arm returns a lens. |
-| `bind` | destructure into place locals |
-| `borrow` | keep the lens under its loan name; `release` cleanup finishes it |
-| `manual` | `scoped` over the frontend lens, whose `finish` runs the compiled cleanup block, disposes its result, then finishes the frontend |
-| block `cleanup` | `drop-place` disposes the place; `release` finishes the loan; `restored` checks that the place is full (debug only) |
+| `lens-construct`, `lens-variant` | `constructorLens(tag, [...])` |
+| `swap` | replace, finish the lens, and turn any `EMPTY` in the old value into unit |
+| `call` | materialize unit lens contents, call, then finish borrowed lens arguments **last first**. Owned arguments belong to the callee. A lens result is wrapped in `scoped` to finish them later. With `unwind`, see §7. |
+| `call` with `share` | the argument may be aliased instead of copied; start by copying |
+| `call` with `detached` | a new task (§9) |
+| `give` | take the lens out of its loan or held parameter without finishing it |
+| `closure` | bind each capture to a fresh `const`, then create an arrow. JS closures capture variables, but the IR moves values at construction. |
+| `aslens` | `scoped` over a cell; `finish` runs the compiled cleanup block |
+| `bind`, `borrow` | destructure into places; keep the lens under its loan name |
+| `scope` | a block |
+| `case` | an `if` chain of pattern tests, ending in an `unmatched-case` trap. Arm `setup` runs at once; `restored` runs at once or, for a lens result, through `scoped`. |
+| `case-focus` | never empty the owner: build a view of the matched fields, wrap it in `scoped`, and write it back through the `written` pattern on finish |
+| `throw`, `try` | §7 |
+| `need`, `inject`, `supply`, `widen` | §6 |
+| cleanup `release`, `end` | finish the loan or the held owned lens |
+| cleanup `drop-place`, `restored` | nothing in release mode; debug checks (§10) |
 
-**Disposal has no observable effect under GC.** In the evaluator, `dispose`
-walks a value, marks closures as used, and clears their captures. It does not
-run restoration: closures can't capture borrowed storage, so disposal can't
-reach a lens. In generated code, disposal therefore does nothing in release
-mode. Debug mode keeps a disposal counter and an "already used" flag per
-affine closure, so the existing `onDisposeClosure` tests have an equivalent.
+A JS closure over a `let` is a reference to that variable, which is what makes
+`acquire` simple without pointers. A place that is never acquired needs no
+`ref` and stays a plain local.
 
-**Places that are never acquired** are never read through a lens, so the
-`ref` closure is unnecessary and they stay plain locals. That's a static
-check over the unit, and it's the first optimization (Phase 2), not a later
-one.
+**Disposal** runs no user code in the evaluator, so release mode emits nothing
+for it. Debug mode keeps a used flag on affine closures and a disposal counter
+to stand in for `onDisposeClosure`.
+
+**Self tail calls** must become loops from the first phase that has recursion.
+The evaluator's recursion depth doesn't depend on the JS stack, and C and Go
+already lower these. `src/backend/imperative/tail-calls.ts` works on finished
+statement trees through a per-target dialect, so first try reusing it. Other
+deep recursion will still overflow; report the `RangeError` as a distinct
+runtime failure.
 
 ---
 
-## 5. Types
+## 4. Scalars
+
+| Laminar | Runtime representation |
+| :--- | :--- |
+| `Int` | `number` by default; `bigint` in exact code |
+| `Float` | `number` |
+| `U8`, `U32` | `number` |
+| `U64` | `bigint`, always |
+| `Bool`, `String` | `boolean`, `string` |
+| `Char` | a branded wrapper class, so it differs from a one-character `String` and orders by code point |
+| unit | `null` |
+
+### Default `Int`: a checked `number`
+
+An `Int` must stay within ±(2^53 − 1). **A result outside that range traps**
+with `int-range`; it is never silently rounded. So a program in the default mode
+either agrees with the reference evaluator or stops with that trap, and the
+evaluator remains the test oracle.
+
+- `+`, `-`, and `*` check the result with `Number.isSafeInteger`. The check is
+  sound for `*`: a true product outside the range can't round back into it.
+- `/` is `Math.trunc(a / b)`, which is exact for in-range operands. `/` and `%`
+  trap on a zero divisor.
+- No operation may leave `-0` in an `Int`, so normalize after `*`, `/`, `%`,
+  negation, and rounding.
+- Float-to-`Int` and `U64`-to-`Int` conversions trap outside the range.
+- An `Int` literal or literal pattern outside the range is a compile error that
+  suggests exact integers.
+
+Code that relies on 64-bit wrapping or on large values needs exact integers.
+Code that only needs wrapping unsigned arithmetic, such as many hashes, can use
+`U64` in either mode.
+
+### Exact integers
+
+In exact code, `Int` is a `bigint` with the same semantics as other targets:
+`+`, `-`, `*`, and negation wrap through `BigInt.asIntN(64, …)`. Indices,
+sizes, and other natives that take or return `Int` need a form for each
+representation.
+
+Opt-in comes in two steps.
+
+**Whole program (Phase 1).** `compileTs(program, { ints: 'exact' })` and
+`--ints exact`, plus a file pragma so that a program can declare its own
+requirement. The existing `// laminar:` pragma only selects `pure` or `dual`, so
+`src/frontend/mode.ts` needs a second form. There are no boundaries inside the
+program, so this needs no conversions.
+
+**Per definition or module (Phase 7).** A top-level definition, including its
+nested functions, can be marked exact. Laminar has no modules yet
+(`docs/module-system-options.md`), so module opt-in means marking every
+definition in a file until it does. The syntax is undecided. The mark must
+reach typed IR (for example, `IRUnit.ints`); targets with 64-bit `Int` ignore
+it.
+
+The work here is the **boundary**: a call or definition reference between exact
+and default code has one `Int` representation on each side. The compiler
+inserts adapters chosen from the static type:
+
+| Crossing type | Adapter |
+| :--- | :--- |
+| `Int` | `BigInt(n)` one way; the other way traps with `int-range` if the value doesn't fit |
+| tuple or record | rebuild, adapting each part |
+| lens | a lens that converts on `peek` and `replace` |
+| function | a wrapper that adapts arguments and results, including lens arguments |
+| type parameter | none: parametric code never inspects the value, and its numeric dictionary comes from the instantiation |
+| vector, nominal type, union, or channel containing `Int` | rejected at first with an `int-boundary` diagnostic |
+| `Int` in dependencies or thrown errors | rejected at first |
+
+The rejected cases would need a deep copy, which is wrong for a mutable or
+borrowed value, or a wrapper of their own. Relax them only when a real program
+needs it. Adapting a function or lens must preserve its affine use and
+`finish`.
+
+A value too large for a default `Int` can't cross into default code as an
+`Int`, so every function that handles it must be exact.
+
+If these boundaries prove too restrictive, the alternative is a distinct 64-bit
+signed type (`I64`). The checker would then track the difference through
+containers and generics with explicit conversions, but it is a language change
+for every target.
+
+### Arithmetic in generic code
+
+In `fn add(x, y) { x + y }`, `x + y` could be a default `Int`, an exact `Int`,
+a `Float`, or an unsigned word, and most of these are a `number` at runtime.
+The value can't say which rules apply.
+
+So a generic definition that does arithmetic or bit operations on a type
+variable takes a **numeric dictionary** as an extra parameter, such as
+`num: Num<T>`:
+
+- There is one dictionary each for default `Int`, exact `Int`, `Float`, `U8`,
+  `U32`, and `U64`.
+- It is required when the definition operates on the variable itself, or passes
+  it to a definition that requires one. A bound alone doesn't require it.
+- A `global` reference supplies dictionaries from its instance arguments. A
+  first-class reference becomes a closure over them, and nested functions use
+  their definition's dictionaries.
+- Where the operand type is known, emit the operation inline with no
+  dictionary.
+
+Comparison and equality work from the values themselves. One known difference:
+`assertEqual` failure messages show a whole `Float` as `1.0`, which a plain
+`number` can't distinguish from an `Int`. Pass the static type where it is
+known; tests compare trap codes, not that text, in generic code.
+
+## 5. Data and types
 
 | Semantic type | TypeScript |
 | :--- | :--- |
-| `Number` | `number` |
-| `Bool` | `boolean` |
-| `String` | `string` |
-| unit (empty tuple) | `null` |
-| tuple | `readonly [A, B, ...]` |
+| tuple | `readonly [A, B]` |
+| record | an object type, `{ readonly x: A; readonly y: B }` |
+| nominal type | a generated discriminated union on `tag`, with `items` |
+| structural union | an inline union of the same tagged shape |
+| vector | a mutable runtime class over an array |
+| function | `(a: A, b: Lens<R, W>) => C` |
 | type variable | a generic type parameter |
-| function | `(a: A, b: Lens<R, W>) => C` from the flow types of its arguments and result |
-| nominal type | a generated discriminated union, one member per constructor: `{ readonly tag: 'Cons'; readonly items: readonly [A, List<A>] }` |
 
-**Where TypeScript can't follow.** A Laminar place can change type over its
-lifetime (an `A/B` lens leaves `B` behind), and TypeScript can't type one
-variable as `A` and later as `B`. Rules:
+- **Records are objects,** not the name-sorted arrays the evaluator uses. Paths
+  with string steps become property access, record spreads become object
+  spreads, and removal becomes destructuring. Display, equality, and the result
+  protocol must still treat a record as its fields in name order.
+- **`UNWRAP`** (and step `0` on a one-case `:=` wrapper) resolves statically
+  with `wrapperStep`, instead of the evaluator's runtime `wraps` test.
+- **Lists** (`nil`/`cons`) use ordinary tagged values. The result protocol
+  converts them to arrays.
+- **Vectors must mutate in place.** The evaluator copies the whole vector on
+  push and on each element write; compiled output cannot. Ownership makes
+  mutation safe, provided `dup` and `array` copy deeply and element lenses
+  re-read their parent on every access. `slice` can start as copy-out and
+  copy-back, with the evaluator's trap for a replaced or resized view.
 
-- A place whose type never changes gets its exact type.
-- A place whose type changes is declared `unknown`; each `move` and
-  `acquire` casts to the type the IR gives at that point.
-- The `Lens<R, W>` facade is the only other cast, and it lives in the runtime.
+**Where TypeScript can't follow.** Casts are expected in four places:
 
-Every cast comes from an IR type that the typed-IR verifier has already
-checked, so `tsc` checks everything except those points. Phase 1 adds a test
-that counts casts per sample, so growth in unchecked code is visible.
+1. Places whose type changes over their lifetime are declared `unknown` and
+   cast at each `move` and `acquire`.
+2. The `Lens<R, W>` facade over `unknown` storage, inside the runtime.
+3. Open-record updates, since row "lacks" constraints have no TS equivalent.
+4. Adapters between exact and default code (§4).
 
----
-
-## 6. Debug and release checks
-
-Typed IR is verified before lowering, so a correct backend never trips these.
-They exist to catch backend bugs, and match the evaluator's runtime errors:
-
-| Check | Evaluator | Debug | Release |
-| :--- | :--- | :--- | :--- |
-| Read from an empty place | `owned()` | yes | no |
-| Restoration runs twice | `scoped` | yes | no |
-| Affine closure used twice | `used` flag | yes | no |
-| Tuple lens arity mismatch | `tupleLens` | yes | no |
-| `restored` place is full | `cleanup` | yes | no |
-| Unmatched case | `unmatched-case` | yes | yes (it's semantic) |
-
-Tests run in debug mode. Release mode is what Phase 6 packages.
+`throws`, `needs`, ownership modes, and linearity don't appear in TS types.
+Phase 1 adds a per-sample cast count, so growth in unchecked code is visible.
 
 ---
 
-## 7. Output, strictness, and runner
+## 6. Dependencies
 
-- **Module shape.** One ES module: generated types, the runtime (inline or
-  imported), top-level definitions, and `export function main()`.
-- **Erasable syntax only.** Node runs `.ts` by stripping types, which rejects
-  enums, namespaces, and parameter properties. Generated code and the runtime
-  avoid them, and the type-check uses `erasableSyntaxOnly`, so one file runs
-  under Node, Bun, and Deno, and `tsc` can also emit `.js` and `.d.ts`.
-- **Compiler options.** `strict`, `erasableSyntaxOnly`, `isolatedModules`,
-  `noImplicitReturns`. Leave `noUnusedLocals` / `noUnusedParameters` off.
-  Emit a matching `tsconfig.json`.
-- **Formatting.** `oxfmt` (already a dependency), which also catches syntax
-  errors before `tsc`.
+Specialization turns `needs` into an ordinary first parameter. Generic code
+can't do that reliably: a function type may carry only a needs row variable,
+which one instantiation fills and another leaves empty. Adding the parameter
+only where a type shows `needs` would give those two different calling
+conventions.
 
-**Runner** (`src/ts/build.ts`). Stages:
+Use what the evaluator does: an **ambient context** in the runtime.
 
-1. `ts-format`: `oxfmt`.
-2. `ts-check`: `tsc --noEmit`. The suite checks **all samples in one `tsc`
-   run**, each as its own module in one temporary project, because `tsc`
-   startup costs more than checking one small file.
-3. `ts-runtime`: under Bun, `await import()` the module in-process; also run a
-   subset with `node file.ts` as a subprocess, to cover Node's type stripping.
-4. `ts-result`: compare with `executeTypedProgram` on the same `TypedProgram`.
-   Compare the result value (through `encodeNumber` for special numbers) and
-   the sequence of `print` calls recorded by the test host, so effect order is
-   checked as well as the final value.
+- `need name` copies the visible entry from the current context.
+- `inject` pushes an entry, runs its body, and restores in `finally`.
+- `supply` wraps a function so that it runs under a snapshot of the current
+  context, restored in `finally`.
+- `widen` emits nothing.
+- A spawned task gets a copy of its spawner's context, and the scheduler saves
+  and restores the context when it switches tasks.
 
-On failure the runner keeps the module, the `tsconfig.json`, and a
-`build.json`, as the other runners do.
+This keeps signatures clean. The alternative, a hidden first parameter on every
+function, avoids mutable global state but clutters all output.
 
 ---
 
-## 8. Phased roadmap
+## 7. Errors and traps
 
-Gates name the existing sample sets. Because there are no representation
-restrictions, each phase should also run samples that the concrete backends
-skip or reject. Every sample must type-check and match the evaluator.
-
-### Phase 0: Runtime, syntax, runner, fixture
-`src/ts/runtime.ts`, `src/ts/syntax.ts` (the statement tree from the Go
-backend), `emit.ts`, and `build.ts` with batched `tsc`. A hand-written fixture
-in the shape lowering will produce: a place acquired through `ref`, a
-projected and a tuple lens, a type-changing `Lens<A, B>`, a `scoped`
-restoration, a closure with copied captures, and a discriminated union.
-**Gate:** the fixture type-checks with the pinned `tsc`, runs under both Bun
-and `node`, and each debug check fires when deliberately violated.
-
-### Phase 1: Scalars, tuples, strings, definitions, generics
-Constants, strings, tuples, native arithmetic, top-level generic definitions,
-direct and recursive calls, and the cast-count test. Include a
-changing-specialization recursion sample that `specialize.ts` rejects.
-**Gate:** the phase-1 sample set used by the Zig plan, plus that sample.
-
-### Phase 2: Places, lenses, swaps, loans
-Place locals, `acquire` through `ref`, projection, `lens-tuple`, `swap`,
-`borrow`/`release`, type-changing places, and the never-acquired-place
-optimization. **Gate:** the lens and swap samples (`lexical-alias`,
-`swap-order`, thin and scattered lens tests), `computedAliases`,
-`borrowedPatternSamples`, `aggregateResultSamples`.
-
-### Phase 3: Case, patterns, nominal data
-Pattern tests, constructor patterns, generated union types, `setup` and
-`restored` cleanup, and lens results from arms. **Gate:** `lensBranchSamples`,
-`storageJoinSamples`, `aggregateJoinSamples`, `lensStorageJoinSamples`,
-`nominalSamples`, `borrowedNominalSamples` (the nominal sample files are new
-and still in progress in the working tree).
-
-### Phase 4: Closures, first-class functions, returned lenses
-Closures with copied captures, debug affine flags, first-class definitions,
-natives as values, `fst`, lens-returning calls wrapped in `scoped`, and
-callable joins. **Gate:** `callableStorageSamples`, `callableJoinSamples`,
-`indirectCallSamples`, `capturedCleanupSamples`, `nativeJoinSamples`,
-`lensResultSamples`, `callableFocusSamples`, `callableResultSamples`,
-`abiMigrationSamples`.
-
-### Phase 5: Manual restoration and full corpus
-`manual`, as-lens patterns, and deferred restoration. **Gate:**
-`manualRestorationSamples`, `aslensSamples`, `aslensNominalSamples`,
-`deferredStorageSamples`, `demandSamples`, and the full `backendCorpus`, plus
-the `test/typed-ir.test.ts` corpus cases.
-
-### Phase 6: Export boundary, packaging, CI
-- **Exports.** For each root, an exported function with its Laminar name and
-  an ordinary generic signature. Following the backend contract, lens
-  parameters and results don't cross the boundary at first.
-- **Packaging.** The runtime as its own small package; `tsc` emits `.js`
-  and `.d.ts`; a `laminar build --target ts file.lm` CLI entry.
-- **CI.** A required job; it needs only Bun/Node and the pinned TypeScript, so
-  these tests never skip.
-- `docs/ts-backend.md`: the runtime, the type mapping and its casts, and the
-  export boundary.
-
-**Gate:** a sample npm consumer project imports a compiled module and
-type-checks against its `.d.ts`.
-
-**Possible follow-up:** with a uniform representation, a TypeScript caller
-could pass its own `Lens` (for example, over an object property) into a
-Laminar function. That would let lenses cross the host boundary, which the
-contract currently forbids, so it needs a contract revision first.
-
-### Phase 7: Performance
-Benchmark against the evaluator and the C backend on the corpus, then, in
-order of cost:
-
-1. Local optimizations: inline the get/set for static projection paths;
-   read and write the place directly when a thin lens doesn't escape its
-   function.
-2. **Representation specialization without type specialization.** Key
-   `infer-representations.ts` variants by lens shape alone when the target
-   erases types, and emit thin/scattered fast paths while keeping TypeScript
-   generics. This reintroduces part of the representation layer, so only do it
-   if profiling shows lens indirection matters.
+- `throw` runs its `unwind` steps, then throws `LaminarThrow`, which carries
+  the union value.
+- A `call` with `unwind` wraps **only the invocation** in `try`/`catch`. For a
+  `LaminarThrow`, it finishes the borrowed lens arguments, runs the unwind
+  steps (including `discard` of pending temporaries), and rethrows. Errors from
+  normal-path cleanup must not re-enter the handler.
+- `try` catches only `LaminarThrow` and binds its value to `caught`.
+- A trap is a separate `LaminarTrap` class. It runs no unwinding and no `try`
+  catches it. Avoid `finally` around anything that runs program cleanup, or a
+  trap would run it.
 
 ---
 
-## 9. Relation to the other backends
+## 8. Runtime library and host
 
-- **Different source, same corpus.** This backend shares the acceptance
-  samples and the evaluator oracle with the concrete backends, but not their
-  representation decisions. A sample that passes here and fails in C points at
-  the concrete pipeline; one that fails here and passes in C points at this
-  backend or its runtime.
-- **Independent runtime.** Sharing one lens core between `eval-typed.ts` and
-  the runtime would remove duplication but make the differential test weaker,
-  because a bug in the shared core would affect both sides. Keep them separate.
-  If they're ever merged, the concrete backends remain an independent check.
-- **No fifth C-family port.** This backend shares no lowering code with
-  C/Go/Zig/Wasm, so the porting-drift risk those plans list doesn't apply.
+`src/backends/ts/runtime.ts` is ordinary hand-written TypeScript, inlined into
+each module or imported from a package. It holds the lens constructors (`ref`,
+`project`, `tupleLens`, `constructorLens`, `scoped`), the `Char`
+wrapper, numeric dictionaries, equality, deep copy, display, vectors, the needs
+context, the two error classes, and the natives.
+
+Keep it small: its size measures how much semantics live at runtime.
+
+Host services (`stdout`, `stdin`, key input, files, random seed) come through
+an injected host object. A missing service is a runtime error, as in the
+evaluator. Node and browser hosts are separate modules, so the core runtime
+imports nothing platform-specific.
 
 ---
 
-## 10. Files
+## 9. Concurrency and blocking
+
+The evaluator runs everything as generators under a cooperative scheduler
+(`src/eval-tasks.ts`), so any call can block, including lens cleanup. Plain
+TypeScript functions can't.
+
+**Stage 1: direct style.** Ordinary synchronous functions. Reject a program
+that has a detached call or refers to `chanSend`, `chanRecv`, or `sleep`, with
+an `unsupported-import` diagnostic. A scan of `call` and `global` instructions
+finds every case. `getInput` and `waitKey` work here only with a synchronous
+host.
+
+**Stage 2: suspending mode.** A program that needs tasks, or targets a host
+that can't block (a browser), emits every Laminar function and lens `finish`
+as a generator under a scheduler matching the evaluator's ordering and
+deadlock detection.
+
+| Option | Why not first |
+| :--- | :--- |
+| Generators everywhere | One mode, but every program pays in speed and readability |
+| `async`/`await` | Spreads the same way, and matching the scheduler's order is harder |
+| Color only functions that may block | Higher-order functions need one convention for callable arguments; needs an effect analysis |
+
+Stage 1 should keep calls and `finish` behind a few lowering helpers, so stage
+2 changes emission in one place. Sockets (`listen` and friends) need
+asynchronous host requests the evaluator doesn't provide, so they are out of
+scope.
+
+---
+
+## 10. Checks
+
+| Check | Debug | Release |
+| :--- | :--- | :--- |
+| Read from an empty place | yes | no |
+| Restoration runs twice | yes | no |
+| Affine closure used or disposed twice | yes | no |
+| `restored` place is full | yes | no |
+| Function ends holding an owned lens | yes | no |
+| Unmatched case, arithmetic, conversion and `int-range` traps, bounds, slice integrity, `assert`, `panic` | yes | yes |
+
+Tests use debug mode. The first group catches backend bugs that verified IR
+rules out; the last row is program behaviour.
+
+---
+
+## 11. Output, build, and integration
+
+- **Module:** types, runtime or import, definitions, and `main()`.
+- **Erasable syntax only** (no enums, namespaces, or parameter properties), so
+  Node can run the `.ts` directly and `tsc` can emit `.js` and `.d.ts`.
+- **`tsc` options:** `strict`, `erasableSyntaxOnly`, `isolatedModules`,
+  `noImplicitReturns`. Emit a matching `tsconfig.json`.
+- **Formatting:** `oxfmt`, already a dependency.
+
+`build.ts` runs format, `tsc --noEmit`, execution, and comparison. The tests
+check all samples in **one `tsc` run** to pay its startup once. Execution is by
+`import()` under Bun, with a subset also run under `node`. Compare the result
+through the contract's result protocol, plus output text, written files, and
+trap code. Keep artifacts on failure.
+
+Existing code to change:
+
+| Where | Change |
+| :--- | :--- |
+| `src/runtime-imports.ts` | add `'ts'` to `ImportBackend`; claim it per native as tests cover each |
+| `src/compiler.ts` | add `compileTs(program)`; `compileSource` is built around `TargetConfig` and concrete IR, neither of which applies |
+| `src/frontend/mode.ts`, `src/frontend.ts` | read the exact-integer pragma |
+| `cli/laminar.ts` | accept `--ints exact` and `--target ts` for `emit`, `run`, and later `test`; bypass `detectTarget` |
+| `test/backend/backends.ts` | add a `ts` backend to `BackendName` and `expectRun`, plus trap comparison |
+| `.github/workflows` | add the TS corpus to the execution gate; it must never skip |
+
+---
+
+## 12. Phases
+
+Each phase passes when its samples type-check and match the evaluator. Sample
+names refer to `test/backend/`.
+
+Run samples with default integers, except those that need 64-bit range or
+wrapping. List those explicitly and run them in exact mode. Every claimed sample
+must also pass in whole-program exact mode.
+
+| Phase | Work | Gate |
+| :--- | :--- | :--- |
+| 0 | Runtime core, syntax tree and printer, emitter, runner with batched `tsc`, a hand-written fixture (`ref`, projections, type-changing lens, `scoped`, capture copy, tagged union) | Fixture passes under Bun and `node`; each debug check fires when violated |
+| 1 | Scalars with default and whole-program exact `Int`, numeric dictionaries, strings, tuples, records, definitions, generics, natives, self tail calls | Scalar, record, and generic `corpus` cases; `stringSamples`, `conversionSamples`; numeric and word tests; `int-range` tests at both limits and for `-0`; one generic definition used at every numeric type; a changing-specialization recursion case; a deep tail-recursion case. **Measure both `Int` modes, dictionary cost, and cast counts.** |
+| 2 | Places, lenses, swaps, loans, lens tuples | Lens and swap `corpus` cases, `computedAliases`, `lensResultSamples`, `aggregateResultSamples` |
+| 3 | `case`, `case-focus`, nominal types, unions, constructor lenses | `nominalSamples`, `unionSamples`, `nominalUnionSamples`, `wrapperSamples`, `recordFieldSamples`, `borrowedPatternSamples`, `borrowedNominalSamples`, the branch and join samples |
+| 4 | Closures, first-class functions, owned lenses, `aslens`, `give` | Callable, closure, `capturedCleanupSamples`, `ownedLensSamples`, `aslensSamples`, `deferredStorageSamples` |
+| 5 | Vectors, byte I/O, host natives | `vectorSamples`, `vectorTraps`, `runtimeImportSamples`; an indexed-write loop that scales linearly |
+| 6 | Thrown errors and dependencies | `throwsSamples`, `test/throws-execution.test.ts`, `test/di.test.ts`; then every non-task sample in the corpus |
+| 7 | Per-definition exact integers: syntax, typed IR mark, boundary adapters (§4) | Each adapter in both directions; each rejected boundary; out-of-range traps; a mixed program matching the evaluator |
+| 8 | Exports, packaging, CLI, CI, `docs/ts-backend.md` | A sample npm consumer type-checks against the `.d.ts` and runs |
+| 9 | Suspending mode (§9) | `taskSamples`, channel and deadlock tests; the playground can run compiled output |
+| 10 | Performance, guided by profiles | Recorded comparison with the evaluator, Go, and C on `bench/algorithms`, noting each program's `Int` mode |
+
+The evaluator defaults to a limit of 1,000,000 steps; long-running samples need
+a higher `maxSteps` when used as the oracle.
+
+**Phase 8 export boundary.** Export named definitions with ordinary generic
+signatures. Default `Int` exports as `number` and exact `Int` as `bigint`.
+Check incoming default `Int` arguments with `Number.isSafeInteger`, and wrap
+incoming exact ones. A generic export that needs a numeric dictionary must be
+exported at a chosen type. As in the C backend, start by rejecting exports that
+can throw, have needs, or return a closure that must be called; also keep lens
+parameters and results inside the module. `Char` needs a public constructor or
+conversion. Letting a TypeScript caller pass its own lens would require a
+backend contract revision.
+
+**Phase 10 candidates,** cheapest first: inline static projection paths; access
+a place directly when a lens doesn't escape; skip range checks and `-0`
+normalization where analysis proves them unnecessary; avoid copies for `share`;
+pass fewer dictionaries by specializing hot definitions; specialize by lens
+shape while keeping types generic.
+
+## 13. Files
 
 ```text
-docs/plans/ts-codegen-plan.md       this plan
-docs/ts-backend.md            reference, after Phase 6
-src/ts/runtime.ts             Lens, ref, project, tupleLens, scoped, natives, checks
-src/ts/types.ts               semantic type → TS type, nominal unions
-src/ts/syntax.ts              statement tree, printer, identifier/keyword escaping
-src/ts/lower.ts               TypedProgram → TS module
-src/ts/emit.ts                emitTs
-src/ts/build.ts               oxfmt / batched tsc / import or node / compare
-test/ts/phase0.test.ts        runtime and fixture
-test/ts/execute.test.ts       acceptance corpus against executeTypedProgram
+src/backends/ts/runtime.ts     lenses, scalars, vectors, display, needs, errors, natives
+src/backends/ts/hosts/         Node and browser hosts
+src/backends/ts/types.ts       semantic types → TS types, nominal declarations
+src/backends/ts/syntax.ts      printer, identifier and keyword escaping
+src/backends/ts/lower.ts       TypedProgram → statement tree
+src/backends/ts/emit.ts        emitTs
+src/backends/ts/build.ts       format, tsc, execute, compare
+test/ts/                       runtime, fixture, and corpus tests
+docs/ts-backend.md             reference, written in Phase 8
 ```
+
+`lower.ts` calls `verifyTypedProgram` first and refuses unverified input.
+Split it by instruction family early; the C and Go lowerers show how large a
+single file gets.
 
 ---
 
-## 11. Risks
+## 14. Risks
 
-| Risk | Impact | Mitigation |
-| :--- | :--- | :--- |
-| Lens indirection is slow | Lens-heavy programs much slower than the C backend | Correctness first; never-acquired places stay plain locals from Phase 2; Phase 7 optimizations and shape specialization if profiling justifies them |
-| Type-changing places need casts | Unchecked code hides lowering bugs | Casts only at `move`/`acquire` of type-changing places and in the runtime; cast-count test; types come from verified IR |
-| Generated code and evaluator disagree on cleanup order | Wrong restoration order, silently | Compare recorded `print` effects, not just results; debug checks for double restoration and reads of empty places |
-| Closure captures shared by reference | Captures see later writes | Bind every capture to a fresh `const` at construction; a regression sample that writes to a place after capturing it |
-| Evaluator semantics depend on dynamic checks the compiler drops | Behaviour differs in release mode | Release mode drops only checks that verified IR guarantees; tests always run debug mode |
-| `tsc` is slow per file | Slow test suite | One batched `tsc` run over all samples; execution is in-process |
-| Node type stripping rejects some syntax | Module type-checks but won't run under `node` | `erasableSyntaxOnly`; Phase 0 runs the fixture under `node` |
-| TypeScript version churn | Generated code stops type-checking | Pin the `tsc` version in tests; emit a conservative subset of TS |
-| Deep recursion overflows the JS stack | Traps where native C succeeds | Report `RangeError` as a distinct runtime failure |
+| Risk | Mitigation |
+| :--- | :--- |
+| A program works elsewhere but traps with `int-range` here | The trap and the literal diagnostic name exact integers; document the difference prominently |
+| Two `Int` representations double the untested paths | Run every claimed sample in exact mode too |
+| Per-definition boundaries are too restrictive or subtle | Ship whole-program exact first; add adapters case by case; consider `I64` (§4) |
+| Dictionaries or range checks are too slow | Inline known types; measure in Phase 1; fall back to specializing the definitions that need dictionaries |
+| Lens indirection is slow | Plain locals for never-acquired places; Phase 10 |
+| Casts hide lowering bugs | Limit them to §5's cases; track counts |
+| Cleanup order differs from the evaluator | Samples that print during restoration, on normal and throwing paths |
+| In-place vector mutation exposes aliasing the evaluator's copying hides | Aliasing tests around `dup`, `share`, `array`, slices, and element lenses |
+| Suspending mode needs a second lowering | Keep calls and `finish` behind helpers from the start |
+| Deep non-tail recursion overflows the JS stack | Document it and report it distinctly |
+| TypeScript changes break output | Use the pinned `tsc` and a conservative subset of the language |
+
+---
+
+## 15. Decisions
+
+Settled:
+
+- Lower from typed IR, for generic, readable output (§2).
+- `Int` is a `number` by default, with exact 64-bit integers as an opt-in (§4).
+- A default `Int` result outside ±(2^53 − 1) traps rather than rounding (§4).
+- The first release has no tasks; direct style ships first (§9).
+
+Open:
+
+- **Syntax for the file pragma** (Phase 1) **and per-definition mark**
+  (Phase 7).
