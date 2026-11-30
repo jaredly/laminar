@@ -58,3 +58,16 @@ export function resourceRun(
             'peak process RSS from separate /usr/bin/time invocation; compile includes descendants by platform time semantics',
     };
 }
+
+/** Common batch count for every implementation of a fixture; calibration is untimed evidence. */
+export function nextBatchCount(
+    current: number,
+    fastestMs: number,
+    targetMs: number,
+    maximum: number,
+) {
+    if (fastestMs >= targetMs || current >= maximum) return current;
+    const factor = Math.min(4, targetMs / Math.max(fastestMs, 0.001));
+    return Math.min(maximum, Math.max(current + 1, Math.ceil(current * factor)));
+}
+export const percentDifference = (ratio: number) => (ratio - 1) * 100;

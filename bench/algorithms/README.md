@@ -94,3 +94,11 @@ rejection. Valid multi-block zlib streams are outside the declared decoder profi
 Keep the result directories when comparing revisions; the scripts retain source
 and exact build commands. Reported ns per input item includes startup and all
 listed batch work; it is not kernel latency.
+
+For a longer sampling run, use `--samples 31 --warmups 5 --batches 32
+--target-ms 40 --max-batches 20000`. Calibration chooses a common batch count for
+all four implementations of each fixture, aiming for the fastest pilot process
+to reach the target. Pilot outputs are validated and retained separately; pilots
+are not timing samples. Tiny cases may reach the batch limit below the target.
+Reports include signed percent difference from the matching handwritten baseline
+and descriptive 95% bootstrap intervals. Positive percent difference means slower.

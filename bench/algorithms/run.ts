@@ -3,7 +3,13 @@ import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync, statSync } from 'node:fs';
 import { resolve, join } from 'node:path';
 import { cpus, platform, arch, release, totalmem } from 'node:os';
-import { distribution, ratioInterval, resourceRun } from './measure.ts';
+import {
+    distribution,
+    ratioInterval,
+    resourceRun,
+    nextBatchCount,
+    percentDifference,
+} from './measure.ts';
 import { manifest } from './manifest.ts';
 import { fixtures, expected, input } from './fixtures.ts';
 const args = process.argv.slice(2);
@@ -23,6 +29,10 @@ const positive = (flag: string, fallback: number) => {
 };
 const sampleCount = positive('--samples', quick || sanitize ? 1 : manifest.samples);
 const batchCount = positive('--batches', quick || sanitize ? 1 : manifest.batches);
+const warmupCount = positive('--warmups', quick ? 0 : manifest.warmups);
+const targetMs = positive('--target-ms', 0);
+const maxBatches = positive('--max-batches', 20000);
+if (targetMs && batchCount > maxBatches) throw Error('--batches exceeds --max-batches');
 const sizeIndex = args.indexOf('--sizes');
 const sizes =
     sizeIndex < 0
@@ -59,7 +69,16 @@ write('environment.json', {
     logicalCpus: cpus().length,
     memory: totalmem(),
     versions,
-    settings: { sizes, sampleCount, batchCount, coldGo, sanitize },
+    settings: {
+        sizes,
+        sampleCount,
+        batchCount,
+        warmupCount,
+        targetMs,
+        maxBatches,
+        coldGo,
+        sanitize,
+    },
     powerMode: 'unavailable',
     goEnvironment: Object.fromEntries(
         [
@@ -157,12 +176,71 @@ for (const workload of manifest.workloads)
 write('builds.json', builds);
 const cases = fixtures(sizes, manifest.seed);
 for (const f of cases) {
-    const batches = batchCount;
+    const candidates = builds.filter((b) => b.workload === f.workload && b.status === 'ok');
+    let batches = batchCount;
+    const calibration: any[] = [];
+    const calibrationFailures = new Map<string, string>();
+    if (targetMs && candidates.length)
+        for (;;) {
+            const data = input(f, batches),
+                want = JSON.stringify(expected(f, batches));
+            writeFileSync(join(out, `${f.id}-calibration-${batches}.input`), data);
+            const times: number[] = [];
+            for (const b of candidates)
+                for (let repetition = 0; repetition < 2; repetition++) {
+                    if (calibrationFailures.has(b.id)) continue;
+                    const start = performance.now();
+                    const r = spawnSync(b.command, b.args, {
+                        input: data,
+                        encoding: 'utf8',
+                        timeout: manifest.timeoutMs,
+                        maxBuffer: 32 * 1024 * 1024,
+                    });
+                    const ms = performance.now() - start;
+                    const prefix = join(
+                        out,
+                        `${f.id}-calibration-${batches}-${b.implementation}-${repetition}`,
+                    );
+                    writeFileSync(prefix + '.stdout', r.stdout ?? '');
+                    writeFileSync(prefix + '.stderr', r.stderr ?? '');
+                    let status = 'ok';
+                    if (r.status !== 0)
+                        status =
+                            (r.error as NodeJS.ErrnoException | undefined)?.code === 'ETIMEDOUT'
+                                ? 'timeout'
+                                : 'crash';
+                    else
+                        try {
+                            if (
+                                JSON.stringify(JSON.parse(r.stdout.trim().replace(/^\x1e/, ''))) !==
+                                want
+                            )
+                                status = 'wrong-result';
+                        } catch {
+                            status = 'wrong-result';
+                        }
+                    calibration.push({
+                        implementation: b.implementation,
+                        batches,
+                        repetition,
+                        ms,
+                        status,
+                    });
+                    if (status !== 'ok') {
+                        calibrationFailures.set(b.id, status);
+                        failed = true;
+                    } else times.push(ms);
+                }
+            if (calibrationFailures.size || !times.length) break;
+            const next = nextBatchCount(batches, Math.min(...times), targetMs, maxBatches);
+            if (next === batches) break;
+            batches = next;
+        }
+    if (targetMs) console.log(`calibrated ${f.id}: ${batches} batches`);
     const data = input(f, batches),
         want = JSON.stringify(expected(f, batches));
     writeFileSync(join(out, `${f.id}.input`), data);
     const identity = createHash('sha256').update(data).digest('hex');
-    const candidates = builds.filter((b) => b.workload === f.workload && b.status === 'ok');
     const records = new Map<string, any>(
         candidates.map((b) => [
             b.id,
@@ -171,13 +249,16 @@ for (const f of cases) {
                 implementation: b.implementation,
                 inputSha256: identity,
                 batches,
-                status: 'ok',
+                status: calibrationFailures.get(b.id) ?? 'ok',
+                calibration,
+                targetProcessMs: targetMs || null,
+                batchLimitReached: !!targetMs && batches === maxBatches,
                 samplesMs: [],
-                warmups: quick ? 0 : manifest.warmups,
+                warmups: warmupCount,
             },
         ]),
     );
-    for (let sample = -(quick ? 0 : manifest.warmups); sample < sampleCount; sample++) {
+    for (let sample = -warmupCount; sample < sampleCount; sample++) {
         // Deterministically shuffle each round, avoiding fixed implementation order.
         const order = [...candidates];
         let state = (manifest.seed + sample + f.values.length) >>> 0;
@@ -247,8 +328,25 @@ for (const record of results) {
         record.status === 'ok' && baseline?.status === 'ok'
             ? ratioInterval(record.samplesMs, baseline.samplesMs)
             : null;
+    record.percentDifference = record.ratioToBaseline
+        ? percentDifference(record.ratioToBaseline.ratio)
+        : null;
+    record.percentDifference95 = record.ratioToBaseline
+        ? record.ratioToBaseline.bootstrap95.map(percentDifference)
+        : null;
 }
 write('results.json', results);
+write(
+    'calibration.json',
+    results
+        .filter((r) => r.implementation === 'laminar-c')
+        .map((r) => ({
+            fixture: r.fixture,
+            batches: r.batches,
+            limitReached: r.batchLimitReached,
+            pilots: r.calibration,
+        })),
+);
 const lines = [
     '# Process execution and build costs',
     '',
@@ -256,12 +354,14 @@ const lines = [
         (sanitize ? 'sanitizers, correctness only' : 'uninstrumented') +
         '.',
     '',
-    '| Fixture | Implementation | Status | Median ms | p10–p90 ms | Batches |',
-    '| --- | --- | --- | ---: | --- | ---: |',
+    'Percent difference = 100 × (Laminar median / matching handwritten median − 1). Positive means slower. Intervals are descriptive 95% bootstrap intervals, not guarantees on this uncontrolled host.',
+    '',
+    '| Fixture | Implementation | Status | Median ms | p10–p90 ms | Difference | 95% interval | Batches |',
+    '| --- | --- | --- | ---: | --- | ---: | --- | ---: |',
 ];
 for (const r of results)
     lines.push(
-        `| ${r.fixture} | ${r.implementation} | ${r.status} | ${r.distribution?.medianMs.toFixed(3) ?? '—'} | ${r.distribution ? `${r.distribution.p10Ms.toFixed(3)}–${r.distribution.p90Ms.toFixed(3)}` : '—'} | ${r.batches} |`,
+        `| ${r.fixture} | ${r.implementation} | ${r.status} | ${r.distribution?.medianMs.toFixed(3) ?? '—'} | ${r.distribution ? `${r.distribution.p10Ms.toFixed(3)}–${r.distribution.p90Ms.toFixed(3)}` : '—'} | ${r.implementation.startsWith('laminar') && r.percentDifference !== null ? `${r.percentDifference >= 0 ? '+' : ''}${r.percentDifference.toFixed(1)}%` : '—'} | ${r.implementation.startsWith('laminar') && r.percentDifference95 ? r.percentDifference95.map((p: number) => `${p >= 0 ? '+' : ''}${p.toFixed(1)}%`).join(' to ') : '—'} | ${r.batches} |`,
     );
 lines.push(
     '',

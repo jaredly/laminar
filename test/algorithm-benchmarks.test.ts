@@ -7,7 +7,12 @@ import { checkSource } from '../src/compiler.ts';
 import { executeTypedProgram } from '../src/eval-typed.ts';
 import { fixtures, expected, input } from '../bench/algorithms/fixtures.ts';
 import { manifest } from '../bench/algorithms/manifest.ts';
-import { distribution, ratioInterval } from '../bench/algorithms/measure.ts';
+import {
+    distribution,
+    ratioInterval,
+    nextBatchCount,
+    percentDifference,
+} from '../bench/algorithms/measure.ts';
 const root = join(import.meta.dir, '../bench/algorithms');
 describe('algorithm fixtures on typed-IR reference', () => {
     for (const workload of manifest.workloads)
@@ -153,3 +158,13 @@ test('missing toolchains fail the experiment rather than becoming successful ski
         rmSync(out, { recursive: true, force: true });
     }
 }, 120000);
+
+test('batch calibration keeps a common bounded workload and reports signed time differences', () => {
+    expect(nextBatchCount(100, 10, 40, 20000)).toBe(400);
+    expect(nextBatchCount(100, 50, 40, 20000)).toBe(100);
+    expect(nextBatchCount(100, 0, 40, 20000)).toBe(400);
+    expect(nextBatchCount(100, 1, 40, 200)).toBe(200);
+    expect(nextBatchCount(200, 1, 40, 200)).toBe(200);
+    expect(percentDifference(1.25)).toBe(25);
+    expect(percentDifference(0.75)).toBe(-25);
+});
