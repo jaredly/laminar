@@ -478,6 +478,60 @@ const tail = node('b3', none, ['y4']);
 /** `.x` on a `:=` type over a record: a path into what the wrapper holds. */
 export const recordFieldSamples = [
     {
+        name: 'a borrowed match leaves the other fields of a record usable',
+        source: `// laminar: dual
+{
+    let mut r = {a: Some("a"), b: "b", c: 0}
+    match ~r.a {
+        Some(x) -> {
+            let before = dup(~r.b)
+            r.b := "\${before}!"
+            r.c := r.c + 1
+            x := "\${x}?"
+            ()
+        }
+        None -> ()
+    }
+    let a = match ~r.a {
+        Some(x) -> dup(~x)
+        None -> "none"
+    }
+    "\${a} \${r.b} \${r.c}"
+}`,
+        expected: 'a? b! 1',
+    },
+    {
+        name: 'an alias of a field of a nominal record leaves its siblings usable',
+        source: `// laminar: dual
+type Inner := {c: Option(String), d: String}
+type Outer := {a: Inner, b: String}
+{
+    let mut r = Outer.{a: Inner.{c: Some("c"), d: "d"}, b: "b"}
+    {
+        let c = ~r.a.c
+        r.a.d := "D"
+        r.b := "B"
+        c := Some("C")
+        ()
+    }
+    match ~r.a.c {
+        Some(x) -> {
+            let b = dup(~r.b)
+            r.a.d := "\${r.a.d}\${b}"
+            x := "\${x}!"
+            ()
+        }
+        None -> ()
+    }
+    let c = match ~r.a.c {
+        Some(x) -> dup(~x)
+        None -> "none"
+    }
+    "\${c} \${r.a.d} \${r.b}"
+}`,
+        expected: 'C! DB B',
+    },
+    {
         name: 'fields are read through nested wrappers',
         source: `${points}f :: (Line) => Float
 fn f(l) { l.from.x + l.to.y }

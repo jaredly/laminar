@@ -934,6 +934,48 @@ ${names
     );
 });
 
+describe('borrowing one field of a record', () => {
+    const records = {
+        structural: ['', '{a: {c: "c", d: "d"}, b: "b"}'],
+        nominal: [
+            'type Inner := {c: String, d: String}\ntype Outer := {a: Inner, b: String}\n',
+            'Outer.{a: Inner.{c: "c", d: "d"}, b: "b"}',
+        ],
+    };
+    /** `use`, written while `x` borrows `r.a.c`. */
+    const during = (kind: keyof typeof records, use: string) => `${records[kind][0]}{
+    let mut r = ${records[kind][1]}
+    let x = ~r.a.c
+    ${use}
+    x := "z"
+    ()
+}`;
+    for (const kind of ['structural', 'nominal'] as const) {
+        it(`leaves the fields beside it free in a ${kind} record`, () => {
+            for (const use of ['r.b := "B"', 'r.a.d := "D"', 'let y = dup(~r.b)', 'let y = ~r.a.d'])
+                expect(dualTypeOf(during(kind, use))).toBe('()');
+        });
+        it(`keeps the field, what holds it and what it holds from a ${kind} record`, () => {
+            for (const use of [
+                'r.a.c := "q"',
+                'let y = r.a.c',
+                'let y = ~r.a',
+                'let y = dup(~r.a)',
+                'let y = dup(~r)',
+                'let y = {...r.a}',
+            ]) {
+                const source = during(kind, use),
+                    found = failure(source, dualTypeOf);
+                expect(found.code).toBe('use-while-borrowed');
+                // Reported where the field is used.
+                // Reported in what uses the field, not somewhere without a position.
+                const line = source.slice(found.loc).split('\n')[0]!;
+                expect(line.length > 0 && use.endsWith(line)).toBe(true);
+            }
+        });
+    }
+});
+
 for (const backend of selectedBackends())
     describe.skipIf(!backendAvailable(backend))(`nominal unions on ${backend}`, () => {
         for (const sample of [

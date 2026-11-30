@@ -585,7 +585,8 @@ export class Inferencer {
         kind: BindingRecord['kind'],
         definition?: string,
     ): void {
-        const initialType = this.get(b, NOWHERE);
+        // Naming a place does not use it: whoever uses it checks that it may.
+        const initialType = this.at(b.root.type, b.path, NOWHERE);
         const loc = (node as { loc?: number } | undefined)?.loc;
         if (kind === 'local' && loc !== undefined && this.options.plainBinders?.has(loc))
             this.solver.require('Copyable', initialType, loc, [
@@ -4224,6 +4225,9 @@ export class Inferencer {
     /**
      * Resolve `r.a.b` (a variable followed by field names) to a binding at the field's
      * path. A value of unknown type becomes a record with at least that field.
+     *
+     * This only names the place. A borrow of one field leaves the others free, so the caller
+     * checks access to the path it gets back, not to the variable the path starts from.
      */
     private fieldPlace(n: (Linear | Lens) & { type: 'field' }, env: Env): Binding {
         const target = n.target;
@@ -4243,7 +4247,8 @@ export class Inferencer {
                 n.loc,
                 'Reusable definitions cannot be field-accessed',
             );
-        const steps = this.fieldSteps(this.get(base, n.loc), n.name, n.loc);
+        const type = this.at(base.root.type, base.path, n.loc);
+        const steps = this.fieldSteps(type, n.name, n.loc);
         const place: Binding = { ...base, id: undefined, path: [...base.path, ...steps] };
         this.declare(place, n.name, n, 'projection');
         return place;
