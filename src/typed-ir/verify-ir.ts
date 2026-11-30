@@ -1034,7 +1034,7 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
                         )
                     )
                         fail('Computed lens owner changed before restoration');
-                    c.effects.forEach((e) => apply(s, e.cap, e.type));
+                    [...c.effects].reverse().forEach((e) => apply(s, e.cap, e.type));
                     return;
                 case 'scope':
                     apply(s, c.inner, type);
@@ -1680,7 +1680,9 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
                         });
                         fits(f.result, i.out.type);
                         // Restorations apply like nested scopes, the last argument first.
-                        effects.reverse();
+                        // A lens result keeps argument order, which its targets are listed in.
+                        const restore = (state: State): void =>
+                            [...effects].reverse().forEach((e) => apply(state, e.cap, e.type));
                         const throws = !!f.throws && !i.detached;
                         if (throws !== !!i.unwind)
                             fail('Exactly a call that may throw says how to unwind', i.origin);
@@ -1689,11 +1691,10 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
                         if (throws) {
                             // The callee leaves its lens arguments as a return would.
                             const left = clone(s);
-                            effects.forEach((e) => apply(left, e.cap, e.type));
+                            restore(left);
                             leave(left, i.unwind!, f.throws, i.origin);
                         }
-                        if (f.result.tag === 'plain')
-                            effects.forEach((e) => apply(s, e.cap, e.type));
+                        if (f.result.tag === 'plain') restore(s);
                         else
                             result.cap = {
                                 kind: 'call',
