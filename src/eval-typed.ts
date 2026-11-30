@@ -47,8 +47,11 @@ type FunctionValue = {
     supplied?: ReadonlyMap<string, Data>;
 };
 type NativeValue = { kind: 'native'; name: string };
-/** Elements are always initialized: index lenses keep every element full. */
-type VectorValue = { kind: 'vector'; items: Data[] };
+/**
+ * Elements are always initialized: index lenses keep every element full. `view` marks the
+ * focus of one `slice`, which must be what is there when that focus ends.
+ */
+type VectorValue = { kind: 'vector'; items: Data[]; view?: symbol };
 export type ReferenceValue =
     | number
     /** An `Int` too large for a number to hold exactly; any other is reported as a number. */
@@ -123,8 +126,10 @@ export type ReferenceOptions = {
     key?: (milliseconds: number) => string;
     /** Seed for `random` (read as an unsigned integer); defaults to the clock. */
     seed?: number;
-    /** Host file output for `writeFile`. */
+    /** Host file output for `writeFile` and `writeBytes`. */
     writeFileSync?: (name: string, contents: Uint8Array) => void;
+    /** Host file input for `readBytes`. */
+    readFileSync?: (name: string) => Uint8Array;
 };
 
 const nothing = function* (): Run<void> {};
@@ -249,7 +254,7 @@ export function* startTypedProgram(
     const error = (message: string, origin?: string): never => {
         throw new BackendDiagnostic('reference-runtime', message, origin);
     };
-    const host = <K extends 'stdout' | 'writeFileSync'>(
+    const host = <K extends 'stdout' | 'writeFileSync' | 'readFileSync'>(
         service: K,
     ): NonNullable<ReferenceOptions[K]> =>
         options[service] ?? error(`The host does not provide \`${service}\``);
@@ -653,8 +658,9 @@ export function* startTypedProgram(
     const copy = (v: Data): Data => {
         if (Array.isArray(v)) return mapItems(v, copy);
         if (v && typeof v === 'object') {
-            if (v.kind === 'variant' || v.kind === 'vector')
-                return { ...v, items: v.items.map(copy) };
+            if (v.kind === 'variant') return { ...v, items: v.items.map(copy) };
+            // A copy of a view is a vector of its own.
+            if (v.kind === 'vector') return { kind: 'vector', items: v.items.map(copy) };
             if (v.kind === 'char' || v.kind === 'word') return v;
             // An import holds nothing.
             if (v.kind === 'native') return v;
@@ -982,12 +988,59 @@ export function* startTypedProgram(
                     (value) => {
                         const old = items()[at]!;
                         parent.replace({
-                            kind: 'vector',
+                            ...vector(parent.peek()),
                             items: items().map((v, i) => (i === at ? value : v)),
                         });
                         return old;
                     },
                 );
+            }
+            case 'slice': {
+                const start = Number(int(0)),
+                    end = Number(int(1)),
+                    parent = lens(args[2]);
+                const whole = vector(parent.peek());
+                if (start < 0 || end < start || end > whole.items.length)
+                    return error('Slice bounds out of range');
+                const token = Symbol('slice');
+                // The owner stays borrowed while the view lives, so the view can hold its
+                // elements and put them back at the end, as nothing else can look meanwhile.
+                const focus = cell({
+                    kind: 'vector',
+                    items: whole.items.slice(start, end),
+                    view: token,
+                });
+                return view(
+                    () => focus.peek(),
+                    (value) => focus.replace(value),
+                    function* () {
+                        const last = vector(focus.peek());
+                        if (last.view !== token || last.items.length !== end - start)
+                            return error('A slice view was replaced or resized');
+                        const current = vector(parent.peek());
+                        const items = [...current.items];
+                        items.splice(start, end - start, ...last.items);
+                        parent.replace({ ...current, items });
+                    },
+                );
+            }
+            case 'readBytes': {
+                const bytes = host('readFileSync')(data(args[0]) as string);
+                return {
+                    kind: 'vector',
+                    items: Array.from(bytes, (b): WordValue => ({
+                        kind: 'word',
+                        type: 'U8',
+                        value: BigInt(b),
+                    })),
+                };
+            }
+            case 'writeBytes': {
+                const bytes = vector(lens(args[1]).peek()).items.map((item) =>
+                    Number((item as WordValue).value),
+                );
+                host('writeFileSync')(data(args[0]) as string, Uint8Array.from(bytes));
+                return null;
             }
             case 'charList': {
                 const s = data(args[0]);

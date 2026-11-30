@@ -56,6 +56,11 @@ Acceptance evidence:
 
 ### 2. Packed byte buffers, binary I/O and borrowed views
 
+**Implemented** ([semantics](../compiler.md#byte-buffers-and-views), `test/byte-buffers.test.ts`):
+`Vector(U8)` is packed, with `readBytes`, `writeBytes` and `slice` views. Replacing a view itself is
+caught at run time, not by the checker. Not yet done: byte-key maps, the next compression
+milestone, and the representation-matched and practical benchmark comparisons.
+
 Provide packed byte storage, binary reads/writes and slices that borrow existing
 storage. Prefer expressing byte buffers through the vector system if its layout
 can support them. Endian loads and stores can initially be library functions.

@@ -621,6 +621,42 @@ ${joinCode(
         helpers.push(make(name));
         return name;
     };
+    /** `slice(start, end)`: part of a vector, capped so that growing it moves it. */
+    const vectorSlice = (id: string): string =>
+        vectorHelper('slice', id, (name) => ({
+            signature: goText`func ${name}(value ${type(id)}, start int64, end int64) ${type(id)}`,
+            body: [
+                {
+                    head: 'if start < 0 || end < start || end > int64(len(value))',
+                    body: ['panic("slice bounds out of range")'],
+                },
+                'return value[start:end:end]',
+            ],
+        }));
+    /** Traps unless a slice focus ends holding the view it began with. */
+    const vectorUnsliced = (id: string): string =>
+        vectorHelper('unsliced', id, (name) => ({
+            signature: goText`func ${name}(view ${type(id)}, original ${type(id)})`,
+            body: [
+                {
+                    head: 'if len(view) != len(original) || cap(view) != len(view) || (len(view) > 0 && &view[0] != &original[0])',
+                    body: ['panic("a slice view was replaced or resized")'],
+                },
+            ],
+        }));
+    /** `writeBytes(path, ~bytes)` only reads the vector. */
+    const writeBytes = (id: string): string => {
+        hostImports.add('os');
+        return vectorHelper('write_bytes', id, (name) => ({
+            signature: goText`func ${name}(path string, value ${type(id)})`,
+            body: [
+                {
+                    head: 'if err := os.WriteFile(path, value, 0o644); err != nil',
+                    body: ['panic(err)'],
+                },
+            ],
+        }));
+    };
     /**
      * Whether values of a layout can reach heap data that is written in place: a
      * vector buffer or a boxed union payload. Every live value owns its allocations.
@@ -1166,6 +1202,17 @@ ${joinCode(
             ]);
             return go`hostClose(${args[0]})`;
         }
+        if (op === 'readBytes') {
+            hostImports.add('os');
+            return helper('hostReadBytes', {
+                signature: goText`func hostReadBytes(path string) ${type(result)}`,
+                body: [
+                    'data, err := os.ReadFile(path)',
+                    { head: 'if err != nil', body: ['panic(err)'] },
+                    'return data',
+                ],
+            });
+        }
         if (op === 'writeFile') {
             hostImports.add('os');
             if (!hostHelpers.has('hostWriteFile')) {
@@ -1325,7 +1372,13 @@ ${joinCode(
             abi.arguments,
         );
         if (simple !== undefined) result = simple;
-        else if (op === 'size') {
+        else if (op === 'writeBytes') {
+            const vector = endpoint(abi.arguments[1]!, 'read');
+            body.push(
+                go`${writeBytes(vector)}(arg0, ${read(storage.get(incoming('arg1', abi.arguments[1]!)), vector)})`,
+            );
+            result = zero(abi.result);
+        } else if (op === 'size') {
             const vector = endpoint(abi.arguments[0]!, 'read');
             result = go`int64(len(${read(storage.get(incoming('arg0', abi.arguments[0]!)), vector)}))`;
         } else if (op === 'dup')
@@ -3307,6 +3360,52 @@ ${joinCode(
                             );
                             values.set(i.out.id, name);
                             lens.finish(body);
+                            continue;
+                        } else if (w?.kind === 'native' && w.definition === 'native/writeBytes') {
+                            const lens = lenses.get(i.args[1]!)!,
+                                vector = endpoint(outputLayouts.get(i.args[1]!)!, 'read');
+                            body.push(
+                                go`${writeBytes(vector)}(${value(i.args[0]!)}, ${read(storage.get(lens.view), vector)})`,
+                            );
+                            values.set(i.out.id, zero(id));
+                            lens.finish(body);
+                            continue;
+                        } else if (w?.kind === 'native' && w.definition === 'native/slice') {
+                            // The view is a slice of its own over the parent's array, so
+                            // writes through it need no write-back.
+                            const parent = lenses.get(i.args[2]!)!,
+                                vector = endpoint(outputLayouts.get(i.args[2]!)!, 'read');
+                            const original = fresh(),
+                                header = fresh(),
+                                at = fresh();
+                            body.push(
+                                locals.declaration(
+                                    original,
+                                    type(vector),
+                                    go`${vectorSlice(vector)}(${read(storage.get(parent.view), vector)}, ${value(i.args[0]!)}, ${value(i.args[1]!)})`,
+                                ),
+                                locals.declaration(header, type(vector), original),
+                                locals.declaration(
+                                    at,
+                                    goText`*${type(vector)}`,
+                                    locals.address(header),
+                                ),
+                            );
+                            const view = storage.own({
+                                expression: go`*${at}`,
+                                layout: vector,
+                                address: at,
+                            });
+                            lenses.set(i.out.id, {
+                                view,
+                                finish: (body) => {
+                                    const d = storage.get(view);
+                                    if (Array.isArray(d) || !same(d.address, at))
+                                        body.push(go`*${at} = ${read(d, vector)}`);
+                                    body.push(go`${vectorUnsliced(vector)}(*${at}, ${original})`);
+                                    parent.finish(body);
+                                },
+                            });
                             continue;
                         } else if (w?.kind === 'native' && w.definition === 'native/[]') {
                             // The element lives in the slice's backing array, so writing

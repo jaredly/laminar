@@ -671,6 +671,72 @@ export function lowerC(
         });
         return name;
     };
+    /**
+     * A `slice` focus is a vector whose capacity says its elements belong to another, so
+     * freeing one traps: that happens only when the view is replaced. The checker refuses
+     * every way to move a view out. Programs without `slice` have no such vector.
+     */
+    const slices = usesImport('slice');
+    /** `slice(start, end)`: a view of part of a vector's buffer. */
+    const vectorSlice = (id: string): string =>
+        vectorHelper(
+            'slice',
+            id,
+            type(id),
+            cText`${type(id)} value, int64_t start, int64_t end`,
+            (body) =>
+                body.push(
+                    {
+                        head: 'if (start < 0 || end < start || (uint64_t)end > value.length)',
+                        body: ['abort();'],
+                    },
+                    cc`${type(id)} view = {0};`,
+                    {
+                        head: 'if (value.elements)',
+                        body: ['view.elements = value.elements + start;'],
+                    },
+                    'view.length = (size_t)(end - start);',
+                    'view.capacity = SIZE_MAX;',
+                    'return view;',
+                ),
+        );
+    /** Traps unless a slice focus ends holding the view it began with. */
+    const vectorUnsliced = (id: string): string =>
+        vectorHelper(
+            'unsliced',
+            id,
+            'void',
+            cText`${type(id)} view, ${type(id)} original`,
+            (body) =>
+                body.push({
+                    head: 'if (view.elements != original.elements || view.length != original.length || view.capacity != original.capacity)',
+                    body: ['abort();'],
+                }),
+        );
+    /** `writeBytes(path, ~bytes)`: consumes the path and only reads the vector. */
+    const writeBytes = (path: string, bytes: string, result: string): string =>
+        vectorHelper(
+            'write_bytes',
+            bytes,
+            type(result),
+            cText`${type(path)} path, ${type(bytes)} value`,
+            (body) =>
+                body.push(
+                    'char name[4096];',
+                    { head: 'if (!path || path->length >= sizeof name)', body: ['abort();'] },
+                    'memcpy(name, path->bytes, path->length);',
+                    'name[path->length] = 0;',
+                    'FILE *file = fopen(name, "wb");',
+                    { head: 'if (!file)', body: ['abort();'] },
+                    'size_t written = value.length ? fwrite(value.elements, 1, value.length, file) : 0;',
+                    {
+                        head: 'if (fclose(file) != 0 || written != value.length)',
+                        body: ['abort();'],
+                    },
+                    cc`${use('string_drop')}(path);`,
+                    cc`return ${zero(result)};`,
+                ),
+        );
     /** `[:push:]` consumes the vector and appends, doubling the buffer when it is full. */
     const vectorPush = (id: string): string =>
         vectorHelper(
@@ -1010,6 +1076,8 @@ export function lowerC(
         } else if (l.kind === 'vector') {
             const id = data.layout;
             const name = vectorHelper('drop', id, 'void', cText`${type(id)} value`, (body) => {
+                if (slices)
+                    body.push({ head: 'if (value.capacity == SIZE_MAX)', body: ['abort();'] });
                 const each: Statement[] = [];
                 drop({ expression: 'value.elements[i]', layout: element(id) }, each);
                 if (each.length)
@@ -1236,6 +1304,60 @@ export function lowerC(
                     ),
                 type(parameters[0]!),
             )}(${args[0]})`;
+        if (op === 'readBytes')
+            return cc`${vectorHelper(
+                'read_bytes',
+                result,
+                type(result),
+                type(parameters[0]!) + ' path',
+                (body) => {
+                    body.push(
+                        'char name[4096];',
+                        {
+                            head: 'if (!path || path->length >= sizeof name)',
+                            body: ['abort();'],
+                        },
+                        'memcpy(name, path->bytes, path->length);',
+                        'name[path->length] = 0;',
+                        'FILE *file = fopen(name, "rb");',
+                        { head: 'if (!file)', body: ['abort();'] },
+                        'unsigned char *read = NULL;',
+                        'size_t length = 0, space = 0;',
+                        {
+                            head: 'for (;;)',
+                            body: [
+                                {
+                                    head: 'if (length == space)',
+                                    body: [
+                                        'space = space ? space * 2 : 4096;',
+                                        'read = realloc(read, space);',
+                                        { head: 'if (!read)', body: ['abort();'] },
+                                    ],
+                                },
+                                'size_t got = fread(read + length, 1, space - length, file);',
+                                { head: 'if (got == 0)', body: ['break;'] },
+                                'length += got;',
+                            ],
+                        },
+                        {
+                            head: 'if (ferror(file) || fclose(file) != 0)',
+                            body: ['abort();'],
+                        },
+                        cc`${type(result)} value = {0};`,
+                        {
+                            head: 'if (length)',
+                            body: [
+                                'value.length = value.capacity = length;',
+                                cc`value.elements = ${use('allocate_context')}(length);`,
+                                'memcpy(value.elements, read, length);',
+                            ],
+                        },
+                        'free(read);',
+                        cc`${use('string_drop')}(path);`,
+                        'return value;',
+                    );
+                },
+            )}(${args[0]})`;
         if (op === 'writeFile') {
             const bytes = parameters[1]!;
             return cc`${vectorHelper(
@@ -1428,7 +1550,10 @@ export function lowerC(
                 abi.arguments,
             );
             if (simple !== undefined) result = simple;
-            else if (op === 'size') {
+            else if (op === 'writeBytes') {
+                const vector = endpoint(abi.arguments[1]!, 'read');
+                result = cc`${writeBytes(abi.arguments[0]!, vector, abi.result)}(arg0, ${read(storage.get(incoming('arg1', abi.arguments[1]!)), vector)})`;
+            } else if (op === 'size') {
                 const vector = endpoint(abi.arguments[0]!, 'read');
                 result = cc`(int64_t)${dot(read(storage.get(incoming('arg0', abi.arguments[0]!)), vector), 'length')}`;
             } else if (op === 'dup')
@@ -3663,6 +3788,55 @@ export function lowerC(
                                     vector = endpoint(outputLayouts.get(i.args[0]!)!, 'read');
                                 expr = cc`(int64_t)${dot(read(storage.get(lens.view), vector), 'length')}`;
                                 adapters.push({ finish: lens.finish });
+                            } else if (
+                                w?.kind === 'native' &&
+                                w.definition === 'native/writeBytes'
+                            ) {
+                                const lens = lenses.get(i.args[1]!)!,
+                                    vector = endpoint(outputLayouts.get(i.args[1]!)!, 'read');
+                                expr = cc`${writeBytes(abi.arguments[0]!, vector, id)}(${value(i.args[0]!)}, ${read(storage.get(lens.view), vector)})`;
+                                effect = true;
+                                adapters.push({ finish: lens.finish });
+                            } else if (w?.kind === 'native' && w.definition === 'native/slice') {
+                                // The view is a vector header of its own over the parent's
+                                // buffer, so writes through it need no write-back.
+                                const parent = lenses.get(i.args[2]!)!,
+                                    vector = endpoint(outputLayouts.get(i.args[2]!)!, 'read');
+                                // The header is boxed, as a returned view outlives this frame.
+                                const original = fresh(),
+                                    at = fresh();
+                                cell(
+                                    original,
+                                    type(vector),
+                                    cc`${vectorSlice(vector)}(${read(storage.get(parent.view), vector)}, ${value(i.args[0]!)}, ${value(i.args[1]!)})`,
+                                    body,
+                                );
+                                cell(
+                                    at,
+                                    `${type(vector)} *`,
+                                    cc`${use('allocate_context')}(sizeof *${at})`,
+                                    body,
+                                );
+                                body.push(cc`*${at} = ${original};`);
+                                const view = storage.own({
+                                    expression: cc`(*${at})`,
+                                    layout: vector,
+                                    address: at,
+                                });
+                                lenses.set(i.out.id, {
+                                    view,
+                                    finish: (body) => {
+                                        const d = storage.get(view);
+                                        if (Array.isArray(d) || !same(d.address, at))
+                                            body.push(cc`*${at} = ${read(d, vector)};`);
+                                        body.push(
+                                            cc`${vectorUnsliced(vector)}(*${at}, ${original});`,
+                                            cc`${use('release_context')}(${at});`,
+                                        );
+                                        parent.finish(body);
+                                    },
+                                });
+                                continue;
                             } else if (w?.kind === 'native' && w.definition === 'native/[]') {
                                 // The element lives in the heap buffer, so writing through its
                                 // address updates the vector without changing the vector struct.

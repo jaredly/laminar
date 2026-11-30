@@ -42,6 +42,7 @@ const int = con('Int'),
     float = con('Float'),
     char = con('Char'),
     bool = con('Bool'),
+    byte = con('U8'),
     string = con('String');
 const all = ['reference', 'c', 'go'] as const;
 /** An operator on two values of one numeric or ordered type; the result is that type, or `result`. */
@@ -306,6 +307,18 @@ export const runtimeImports: readonly RuntimeImport[] = [
             'Source `v[i]`: focuses element i of the vector focus; traps unless i is an integer in [0, length)',
     },
     {
+        name: 'slice',
+        signature: (s) => {
+            const v = con('Vector', s.fresh());
+            return fn([reads(int), reads(int), flow(v, v)], flow(v, v));
+        },
+        arguments: ['owned', 'owned', 'lens'],
+        result: 'lens',
+        backends: all,
+        semantics:
+            'Focuses elements [start, end) of the vector focus as a vector over the same storage, without copying; traps unless 0 <= start <= end <= size. Elements can be read and written. Replacing or resizing the view itself traps no later than the end of its focus',
+    },
+    {
         name: '[::]',
         signature: (s) => fn([], plain(con('Vector', s.fresh()))),
         arguments: [],
@@ -370,6 +383,29 @@ export const runtimeImports: readonly RuntimeImport[] = [
         backends: all,
         semantics:
             'Consumes a path and a vector of byte values and writes the bytes to that file, replacing it. Every element must be an integer in [0, 255] and the file must be writable, else trap',
+    },
+    {
+        name: 'readBytes',
+        signature: () => fn([reads(string)], plain(con('Vector', byte))),
+        arguments: ['owned'],
+        result: 'owned',
+        capability: 'files',
+        backends: all,
+        semantics:
+            'Consumes a path and gives the bytes of that file, packed. Nothing is decoded. Traps unless the file can be read',
+    },
+    {
+        name: 'writeBytes',
+        signature: () => {
+            const v = con('Vector', byte);
+            return fn([reads(string), flow(v, v)], plain(tuple()));
+        },
+        arguments: ['owned', 'lens'],
+        result: 'owned',
+        capability: 'files',
+        backends: all,
+        semantics:
+            'Consumes a path and writes the bytes of the focused vector or view to that file, replacing it; the vector is restored unchanged. Traps unless the file is writable',
     },
     {
         name: 'spawn',

@@ -72,7 +72,7 @@ backend restrictions listed below. That includes:
 - Every registered runtime import (`src/runtime-imports.ts`): arithmetic and
   comparisons, the conversions `toFloat`, `round`, `floor`, `ceil`, `trunc`,
   `charCode` and `charFromCode`, `heapsize`, `fst`, `dup`, `charList`, `print`,
-  `getInput`, `array` and `size`, plus the vector syntax imports `[]`, `[::]` and
+  `getInput`, `array`, `size`, `slice`, `readBytes` and `writeBytes`, plus the vector syntax imports `[]`, `[::]` and
   `[:push:]`.
 
 ## Unsigned words
@@ -106,6 +106,50 @@ a signature such as `(U32) => U32`. A definition with no literals stays generic:
 A `Vector(U8)` is packed, one byte per element, in C (`uint8_t *`) and Go (`[]uint8`).
 Host exports pass words as `uint8_t`, `uint32_t` and `uint64_t`. The Zig backend rejects
 them.
+
+## Byte buffers and views
+
+A `Vector(U8)` is a packed byte buffer. Binary files are read and written without any
+decoding:
+
+| Import | Behaviour |
+| --- | --- |
+| `readBytes(path)` | the bytes of the file, as a new `Vector(U8)`; traps if it cannot be read |
+| `writeBytes(path, ~bytes)` | replaces the file; only reads `bytes`, which may be a view |
+| `slice(start, end, ~v)` | a lens on elements `[start, end)` of `v`, for any element type |
+
+`writeFile` still takes a `Vector(Int)` of byte values.
+
+A view is a `Vector` over its owner's storage, so everything that reads or writes a
+vector's elements works on one: `size(~s)`, `s[i]`, a function taking `~s`, and another
+`slice`. Nothing is copied; `dup(~s)` is the explicit copy.
+
+- **Bounds:** `0 <= start <= end <= size(~v)`, else it traps. An empty view is allowed,
+  including at the end and of an empty vector.
+- **Lifetime:** a view is a lens, so the ordinary lens rules apply. It cannot be stored,
+  captured by a closure, moved out, or returned unless its owner is a `~` parameter.
+- **Invalidation:** the owner is exclusively borrowed while a view lives, so it cannot be
+  replaced by a longer vector, or read or written another way. This also means that two
+  views of one vector cannot be live together, even if they do not overlap: to move bytes
+  between two parts of a buffer, view one range that holds both.
+- **Mutation:** elements may be read and written. The view itself may not be replaced:
+  `s := array(n, x)`, where `s` is a view, type-checks like any vector assignment, since
+  the type does not say that `s` is a view, and traps at run time, whatever `n` is.
+
+Each view allocates a small header in C. Its elements are never copied.
+
+Wider loads and stores are ordinary functions over bytes, as in `test/byte-buffers.test.ts`:
+
+```lm
+load32LE :: (Int, ~Vector(U8)) => U32
+fn load32LE(at, ~b) {
+    let b0 = toU32(dup(~b[at]))
+    let b1 = bitShiftLeft(toU32(dup(~b[at + 1])), 8)
+    let b2 = bitShiftLeft(toU32(dup(~b[at + 2])), 16)
+    let b3 = bitShiftLeft(toU32(dup(~b[at + 3])), 24)
+    bitOr(bitOr(b0, b1), bitOr(b2, b3))
+}
+```
 
 ## Backend restrictions
 

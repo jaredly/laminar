@@ -133,6 +133,23 @@ export function lowerConcreteProgram(
                 shape: JSON.stringify(['thin', JSON.stringify(['backing', e, e])]),
             };
         }
+        if (
+            g.descriptor.kind === 'native' &&
+            c.target === 'native/slice' &&
+            c.result.kind === 'lens'
+        ) {
+            const argument = c.arguments[2];
+            if (argument?.kind !== 'lens') return undefined;
+            const shape = shapes.get(argument.shape)!;
+            if (shape.kind !== 'thin') return fail('Invalid native slice argument');
+            return {
+                kind: 'lens',
+                shape: JSON.stringify([
+                    'thin',
+                    JSON.stringify(['backing', shape.read, shape.read]),
+                ]),
+            };
+        }
         if (g.descriptor.kind !== 'native' || c.target !== 'native/fst' || c.result.kind !== 'lens')
             return undefined;
         const argument = c.arguments[0]!;

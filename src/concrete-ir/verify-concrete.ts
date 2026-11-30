@@ -331,6 +331,23 @@ export function verifyConcreteProgram(p: ConcreteProgram): void {
             };
         }
         if (
+            descriptor.kind === 'native' &&
+            descriptor.definition === 'native/slice' &&
+            contract.result.kind === 'lens'
+        ) {
+            const arg = contract.arguments[2];
+            if (arg?.kind !== 'lens') return undefined;
+            const parent = shapes.get(arg.shape)!;
+            if (parent.kind !== 'thin') return fail('Invalid native slice argument');
+            return {
+                kind: 'lens',
+                shape: JSON.stringify([
+                    'thin',
+                    JSON.stringify(['backing', parent.read, parent.read]),
+                ]),
+            };
+        }
+        if (
             descriptor.kind !== 'native' ||
             descriptor.definition !== 'native/fst' ||
             contract.result.kind !== 'lens'
