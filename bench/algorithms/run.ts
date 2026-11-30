@@ -46,7 +46,10 @@ const coldGo = args.includes('--cold-go');
 const root = resolve(import.meta.dir, '../..');
 const command = (cmd: string, args: string[]) =>
     spawnSync(cmd, args, { cwd: root, encoding: 'utf8', timeout: manifest.timeoutMs });
-const git = (...args: string[]) => (command('git', args).stdout ?? '').trim() || 'unavailable';
+const git = (...args: string[]) => {
+    const result = command('git', args);
+    return result.status === 0 ? (result.stdout ?? '').trim() : 'unavailable';
+};
 const write = (path: string, value: unknown) =>
     writeFileSync(join(out, path), JSON.stringify(value, null, 2) + '\n');
 const versions = Object.fromEntries(

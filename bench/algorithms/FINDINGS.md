@@ -1,5 +1,9 @@
 # Initial findings and prioritized improvements
 
+For the longer 31-sample execution run, use the
+[extended measurements](extended-results.md). The initial timing table below is
+historical; the lifetime/resource findings remain independently recorded.
+
 Evidence: [final-evidence.json](final-evidence.json); full generated sources, commands,
 inputs, output, samples and RSS logs remain in the artifact directories recorded
 there. This is one uncontrolled arm64 macOS machine. Timings are informational.
