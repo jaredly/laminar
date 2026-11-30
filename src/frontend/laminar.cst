@@ -121,6 +121,10 @@ UnionPart {
     ["" name:re"^[A-Z]" ["(," ...args:Type]] -> ({name: name.text, args, loc: node.loc})
 }
 
+function applied(name: Id, args: Type[], loc: number): Type {
+    return {type: "constr", name, args, loc}
+}
+
 function tunion(items: UnionPart[], loc: number): Type {
     const last = items[items.length - 1]
     const rest = last && "rest" in last ? last.rest : undefined
@@ -196,6 +200,15 @@ Type {
     ["" left:Type "/" right:Type] -> ({type: "lens", left, right, loc: node.loc})
     ["" left:Type "/=" right:Type] -> ({type: "lens", left, right, replaceable: false, loc: node.loc})
     ["" name:id ["(," ...args:Type]] -> ({type: "constr", name, args, loc: node.loc})
+    // An applied type lexes flat, as its name and its parentheses, so a lens of one needs rules
+    // of its own. The right of a `/` is whatever follows it.
+    ["" "~" name:id ["(," ...args:Type]] -> ({type: "lens", left: applied(name, args, name.loc), loc: node.loc})
+    ["" "=" name:id ["(," ...args:Type]] -> ({type: "lens", left: applied(name, args, name.loc), replaceable: false, loc: node.loc})
+    ["" name:id ["(," ...args:Type] "/" ...right:*Type] -> ({type: "lens", left: applied(name, args, node.loc), right, loc: node.loc})
+    ["" name:id ["(," ...args:Type] "/=" ...right:*Type] -> ({type: "lens", left: applied(name, args, node.loc), right, replaceable: false, loc: node.loc})
+    ["" left:Type "/" ...right:*Type] -> ({type: "lens", left, right, loc: node.loc})
+    ["" left:Type "/=" ...right:*Type] -> ({type: "lens", left, right, replaceable: false, loc: node.loc})
+    ["" one:Type] -> one
     // Parentheses around one type only group it.
     ["(," ...items:Type] -> items.length === 1 ? items[0] : ({type: "tuple", items, loc: node.loc} as Type)
     ["["] -> tunion([], node.loc)

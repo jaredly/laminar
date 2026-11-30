@@ -57,6 +57,14 @@ describe('written function types', () => {
         ['(a) => mut a/b', 'fn[a][owned-lens[a, b]]'],
         ['(a) => a/=b', 'fn[a][borrowed-lens[a, b, fixed]]'],
         ['(a) => mut a/=b', 'fn[a][owned-lens[a, b, fixed]]'],
+        // Lenses of applied types, which lex flat.
+        ['(~Box(a)) => ~Box(Box(a))', 'fn[borrowed-lens[Box[a]]][borrowed-lens[Box[Box[a]]]]'],
+        ['(=Box(a)) => mut ~P(a, b)', 'fn[borrowed-lens[Box[a], fixed]][owned-lens[P[a, b]]]'],
+        ['(a) => Box(a)/b', 'fn[a][borrowed-lens[Box[a], b]]'],
+        ['(a) => a/Box(b)', 'fn[a][borrowed-lens[a, Box[b]]]'],
+        ['(a) => mut Box(a)/=Box(b)', 'fn[a][owned-lens[Box[a], Box[b], fixed]]'],
+        ['(a) => Box(a)/=b', 'fn[a][borrowed-lens[Box[a], b, fixed]]'],
+        ['(a) => a/=Box(b)', 'fn[a][borrowed-lens[a, Box[b], fixed]]'],
         // Needs.
         ['(a) ={}> mut b', 'fn[a]={0}[mut[b]]'],
         ['(a) ={e}> mut ~b', 'fn[a]={1}[owned-lens[b]]'],
