@@ -1,7 +1,8 @@
 # Plan: one kind of union
 
-Status: built on 2026-11-29, in one commit for each phase, except for
-[field access on nominal records](#wrappers-over-other-types). The current behavior is described
+Status: built on 2026-11-29, in one commit for each phase, with
+[field access on nominal records](#wrappers-over-other-types) added afterwards. The current
+behavior is described
 in [type inference](../type-inference.md#nominal-types); the text below is the plan as it was,
 with what was found while building it. It follows
 [structural unions](../done/polymorphic-unions-plan.md) and
@@ -234,10 +235,23 @@ what they hold. `A(1)` alone still traps on `A(2)`.
 - An update such as `{...p, x = 2.0}` gives a structural record. Wrap it again to get a `Point`.
 
 The last two points are about records and are not needed to replace declared unions. They can land
-with phase 4 or after. **Not built yet:** `.x` on a nominal record is refused (`nominal-field`), as
-is spreading one; match it with `Point.{x, y}` instead. The backends walk field paths through
-tuples only, so reaching into a wrapper needs a new kind of path step, with its partial drops, in
-the typed IR, both verifiers and each backend.
+with phase 4 or after. **Built after phase 7.** Field paths gained one new step, from a wrapper
+to what it holds ([fields](../type-inference.md#fields)). What that needed, beyond the step:
+
+- While something under a wrapper is empty, the place needs a type with a hole in it, which its
+  nominal type cannot say. The checker and the typed IR verifier give it a type of its own until
+  every part is refilled.
+- That type has no layout. So an assignment over a value partly moved out drops what is left
+  where it is, before the new value goes in.
+- A boxed payload keeps its box while it is apart, and the whole value is written back into it,
+  so that an address into the box, such as a returned lens, stays good.
+- A spread of a nominal value that is in no place yet takes it apart with a constructor pattern,
+  which already knows that the value may be shared.
+
+Two other representations were considered. Rewriting each access as a borrowed match cannot hold
+a field moved out from one statement to the next. Storing a record wrapper as its record, with no
+tag, cannot work for a recursive type: the box around the payload is what keeps its layout
+finite, since a structural union inside it is stored by value.
 
 ### Structural unions
 

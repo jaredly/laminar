@@ -257,7 +257,34 @@ fn first(~xs) ~{
 }
 ```
 
-Not built yet: `.x` on a nominal record, and spreading one. Match it with `Point.{x, y}`.
+### Fields
+
+On a type **known** to be a nominal record, `p.x` reads, assigns (`p.x := 2.0`) and lenses
+(`~p.x`) a field, as on a structural one. Paths go through nested records, nominal or not:
+`l.from.x`. "Known" follows the checker's order, as above. On a value of unknown type, `p.x`
+means a structural record, so `fn get(p) { p.x }` takes no `Point` without a signature.
+
+A field's type is what the declaration says, with the type's arguments filled in. It can be
+moved out and refilled, but not change type. Assigning the whole value can change the type's
+arguments, as for any value.
+
+While a field is moved out the value cannot be used whole, as with a structural record: a
+borrowed one must be refilled before its lens ends, and before anything throws that would
+leave it empty. Assigning over the whole value drops what is left of it first. That is
+allowed only where the target is a variable or a field path, not part of a tuple of places
+(`partial-assign`).
+
+Spreading or updating one takes the record out of it and gives a **structural** record:
+`{...p, x = 2.0}` is not a `Point`, and `Point.{...p, x = 2.0}` wraps it again.
+
+A linear field can only be in a type declared `type linear`. Moving it out does not consume the
+value, which must still be refilled and then matched or spread.
+
+In the typed IR a path says where it passes through a wrapper, with a step of its own before
+the field's name. Record erasure makes that step the position 0. While something under a
+wrapper is empty, the IR and the checker give the place a type that says what the record holds
+now. Nothing of that type is ever stored. C and Go split the one-case union into what it
+holds, keeping its box where it has one, and write the whole value back into the same box.
 
 ## Ownership in function types
 
