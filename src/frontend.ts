@@ -22,6 +22,7 @@ import {
     type TopItem,
 } from './frontend/ast.ts';
 import { Checker } from './frontend/check.ts';
+import { prepareFile } from './frontend/dependencies.ts';
 import { lowerTypedProgram } from './typed-ir/lower-typed.ts';
 import type { Elaboration } from './frontend/elaborated.ts';
 import type { TypedProgram } from './typed-ir/typed-ir.ts';
@@ -335,34 +336,28 @@ function analyze(source: string, options: { mode?: Mode }) {
             }
         failed.add(item);
     };
-    let declaration: Decl | undefined;
-    for (const parsed of report.items) {
-        if (parsed.kind !== 'valid') throw new Error('invalid item passed the parse gate');
-        const item = parsed.value;
-        if (item.type === 'decl') {
-            declaration = item;
-            continue;
-        }
+    const prepared = prepareFile(
+        report.items.map((parsed) => {
+            if (parsed.kind !== 'valid') throw new Error('invalid item passed the parse gate');
+            return parsed.value;
+        }),
+    );
+    for (const { item, pending } of prepared.items) {
+        if (item.type === 'decl') continue;
         if (item.type === 'rejects') {
             tests.push({ rejects: item, checker: checker.fork(`unit/rejects/${item.loc}`) });
             continue;
         }
         // A type leaves a signature waiting for its function.
         const isType = isTypeDecl(item);
-        const signature = isType ? undefined : declaration;
+        const signature = isType ? undefined : pending;
         if (failed.usedBy(item, signature)) {
             abandon(item, signature);
-            if (!isType) declaration = undefined;
             continue;
         }
         try {
             if (item.type === 'test') {
-                if (declaration)
-                    throw new TypeDiagnostic(
-                        'orphan-declaration',
-                        declaration.loc,
-                        'Declaration has no implementation',
-                    );
+                if (pending) throw orphaned(pending);
                 const first = names.get(item.name);
                 if (first !== undefined) {
                     const error = new TypeDiagnostic(
@@ -383,7 +378,7 @@ function analyze(source: string, options: { mode?: Mode }) {
                 });
                 continue;
             }
-            const elaboration = checkItem(checker, item, declaration);
+            const elaboration = checkItem(checker, item, pending);
             if (!elaboration) continue;
             elaborations.push(elaboration);
             if (item.type === 'fn' && item.name) definitions.push(elaboration);
@@ -395,7 +390,6 @@ function analyze(source: string, options: { mode?: Mode }) {
             );
             abandon(item, signature);
         }
-        if (!isType) declaration = undefined;
     }
     if (problems.length) {
         // Some are found only after a later item has been read.

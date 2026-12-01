@@ -35,6 +35,7 @@ import { isLinear } from './linear.ts';
 import { desugarPlain } from './desugar-plain.ts';
 import { normalizeNeeds } from './normalize-needs.ts';
 import { normalizeAssignments } from './normalize-assignments.ts';
+import { prepareFile } from './dependencies.ts';
 
 export type CheckedExpression = Inference & { readonly ast: Linear };
 
@@ -498,51 +499,28 @@ function checkItems(
 ): { checker: Checker; expressions: CheckedExpression[] } {
     const checker = new Checker(environment, unitId);
     const expressions: CheckedExpression[] = [];
-    let declaration: Decl | undefined;
-    for (const item of file) {
-        if (item.type === 'decl') {
-            if (declaration)
-                throw new TypeDiagnostic(
-                    'orphan-declaration',
-                    declaration.loc,
-                    'Declaration has no implementation',
-                );
-            declaration = item;
-            continue;
-        }
-        if (isTypeDecl(item)) {
-            if (declaration)
-                throw new TypeDiagnostic(
-                    'orphan-declaration',
-                    declaration.loc,
-                    'Declaration has no implementation',
-                );
-            checker.addType(item);
-            continue;
-        }
-        // Only a test run says whether what a `rejects` block holds is refused.
-        if (item.type === 'rejects') continue;
-        if (item.type === 'test') {
-            if (declaration)
-                throw new TypeDiagnostic(
-                    'orphan-declaration',
-                    declaration.loc,
-                    'Declaration has no implementation',
-                );
-            checker.checkTest(item);
-            continue;
-        }
-        const checked = checker.check(item, declaration);
-        expressions.push(checked);
-        if (item.type === 'fn' && item.name) checker.publish(checked);
-        declaration = undefined;
-    }
-    if (declaration)
-        throw new TypeDiagnostic(
+    const orphaned = (declaration: Decl) =>
+        new TypeDiagnostic(
             'orphan-declaration',
             declaration.loc,
             'Declaration has no implementation',
         );
+    const prepared = prepareFile(file);
+    for (const entry of prepared.items) {
+        const item = entry.item as File[number];
+        if (item.type === 'decl' || isTypeDecl(item) || item.type === 'test') {
+            if (entry.pending) throw orphaned(entry.pending);
+            if (isTypeDecl(item)) checker.addType(item);
+            else if (item.type === 'test') checker.checkTest(item);
+            continue;
+        }
+        // Only a test run says whether what a `rejects` block holds is refused.
+        if (item.type === 'rejects') continue;
+        const checked = checker.check(item, entry.pending);
+        expressions.push(checked);
+        if (item.type === 'fn' && item.name) checker.publish(checked);
+    }
+    if (prepared.orphan) throw orphaned(prepared.orphan);
     return { checker, expressions };
 }
 
