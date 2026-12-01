@@ -305,16 +305,16 @@ stdin, other host service or scheduler is implemented here.
 
 `test/ts/phase4-coverage.ts` requires complete named-family enumeration:
 
-| Family                  | Claimed | Deferred |
-| :---------------------- | ------: | -------: |
-| callableResultSamples   |      19 |        0 |
-| callableStorageSamples  |      12 |        0 |
-| callableFocusSamples    |     130 |        0 |
-| sharedClosureSamples    |       5 |        1 |
-| capturedCleanupSamples  |       9 |        0 |
-| ownedLensSamples        |      26 |        1 |
-| aslensSamples           |      20 |        0 |
-| deferredStorageSamples  |     126 |        0 |
+| Family                 | Claimed | Deferred |
+| :--------------------- | ------: | -------: |
+| callableResultSamples  |      19 |        0 |
+| callableStorageSamples |      12 |        0 |
+| callableFocusSamples   |     130 |        0 |
+| sharedClosureSamples   |       5 |        1 |
+| capturedCleanupSamples |       9 |        0 |
+| ownedLensSamples       |      26 |        1 |
+| aslensSamples          |      20 |        0 |
+| deferredStorageSamples |     126 |        0 |
 
 Both deferred Phase 4 names require vectors: `a vector capture shared by three
 calls` and `a lens over a vector is changed by its holder and freed by its
@@ -355,3 +355,86 @@ tested. Non-self recursion retains JavaScript's stack limit.
 - Repository `tsc --noEmit`, oxfmt and `git diff --check` pass. No evaluator
   fallback, ConcreteProgram path, new dependencies, source-checkout edits,
   commit or Phase 5 implementation beyond injected print was added.
+
+## Phase 5 implementation and handoff
+
+Phase 5 lowers vector literals, push, array, size, indexed lenses, swaps and
+slices directly into the independent TS runtime. `Vector<T>` owns mutable array
+storage: indexed writes and push retain storage identity; `dup` recursively
+copies buffers, and `array` copies its initial value per element. Element lenses
+check bounds on acquisition and reread their current parent on every access,
+matching the evaluator rather than retaining a stale buffer snapshot. Slices
+copy their selected range into a view and restore it on finish; replacing or
+resizing that view traps with `slice-integrity` in debug and release.
+
+Debug fullness caches incomplete element indexes, so reading a full vector does
+not scan its whole buffer on each indexed write. Same-identity writes refresh
+containing lenses; this preserves empty-place detection through nested vectors
+as well as tuple/record elements. Regression fixtures cover both an emptied
+nested vector and its subsequent restoration. Runtime display, assertion
+messages, structural equality, result encoding and affine disposal understand
+vectors independently of tuples. The promoted record-spread corpus also revealed
+a prior debug-only lowering gap: verified spreads can consume partially moved
+records when they refill/remove those fields. Only spread moves allow this; the
+completed record receives a debug fullness check.
+
+`TsHost` now supports synchronous stdout, line input, byte-oriented key input,
+seeded random and byte-file reads/writes. Missing services trap; callback failures
+become the evaluator's checked `IoError` union with operation/resource details.
+Domain failures (bounds, lengths, random bounds and invalid bytes) retain checked
+union payloads in both Int modes. Installing a host resets random state.
+`hosts/node.ts` implements raw byte input/output and files for Node/Bun;
+`hosts/browser.ts` accepts synchronous input callbacks and optional virtual files,
+copying bytes at its boundary. Node key input blocks until a byte/EOF and does
+not implement a timeout; browser scheduling and asynchronous input remain Phase 9.
+Core runtime imports no platform-specific modules. The test build runner now
+captures exact stdout chunks and virtual file bytes alongside the result protocol.
+Its virtual files use a null-prototype dictionary with own-property checks and
+JSON-parsed initialization, preserving filenames such as `__proto__`,
+`constructor` and `toString` without treating inherited names as existing files.
+
+### Claims and remaining gaps
+
+The Phase 5 manifest fully claims **29 vector samples, 3 vector failures and
+23 runtime-import samples**. Both deferred Phase 4 names now pass: `a vector
+capture shared by three calls` and `a lens over a vector is changed by its holder
+and freed by its producer`. Phase 4 claims **349/349** names. Earlier manifests
+claim Phase 1 **87/94**, Phase 2 **91/95**, and Phase 3 **225/228**. Their remaining
+7/4/3 deferrals require explicit throw/DI or the channel wrapper, with current
+rejection reasons preserved. No Phase 6 lowering is included.
+
+### Vector scaling measurement
+
+`bun test ./test/ts/measure-vectors.ts` compiles 12 generated indexed-write loops
+in one strict batch and executes 24 Bun/Node combinations, validating final
+values. Each measures a median of seven runs after three warmups for 10k, 20k
+and 40k writes in both Int modes and debug/release. Raw observations are in
+`ts-codegen-vector-measurements.json`. Timings are observations rather than test
+thresholds; growing the buffer does not introduce a whole-buffer copy or scan
+per write. Non-self recursion still retains JavaScript stack limits.
+
+### Validation
+
+- Phase 5: **4 tests, zero failures, 683 assertions**. The vector/native batch
+  strictly checks **284 modules** and executes **568 Bun/Node runs**, covering all
+  named gates plus equality/display diagnostics, byte round-trips, slices and
+  checked failures in both Int/debug modes. Integrity fixtures add **16 modules /
+  32 runs**; throwing-host fixtures add **28 modules / 56 runs**. Separate adapter
+  tests execute the real Node host under both runtimes and check browser file-copy
+  isolation. In total the generated Phase 5 checks cover **328 modules / 656 runs**.
+- Expanded Phase 3: **450 named modules / 900 runs**, plus its existing 16-module /
+  32-run deep-focus batch: **2 tests, 1,852 assertions**, passed after the record
+  spread fix.
+- Phase 4: **698 named modules / 1,396 runs**, plus its existing focused gate:
+  **2 tests, 2,852 assertions**, passed. Phase 0–2 and Phase 5 together passed
+  **20 tests, 2,543 assertions**. Across Phase 0–5 this is **24 tests, zero final
+  failures, 7,247 assertions** in focused batches; Phase 5 was rerun after the
+  record-spread fix.
+- Indexed-write measurement validated all **24 results**; each generated module
+  passed the strict checker. Measured 40k-write medians range from roughly
+  **66–188 ms** across the runtime/Int/debug combinations, versus **17–49 ms**
+  for 10k writes. These noisy observations support linear scaling and are not
+  performance thresholds.
+- Repository `tsc --noEmit`, oxfmt and `git diff --check` pass. No evaluator
+  fallback, ConcreteProgram path, dependencies, commit, or Phase 6 implementation
+  was added.

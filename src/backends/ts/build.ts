@@ -6,8 +6,20 @@ import { spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { BackendDiagnostic } from '../../backend/target.ts';
 
-export type TsSample = { name: string; source: string };
-export type TsRun = { name: string; runtime: 'bun' | 'node'; result: unknown; stdout: string };
+export type TsSample = {
+    name: string;
+    source: string;
+    stdin?: string;
+    seed?: number;
+    files?: Record<string, number[]>;
+};
+export type TsRun = {
+    name: string;
+    runtime: 'bun' | 'node';
+    result: unknown;
+    stdout: string;
+    files: Record<string, number[]>;
+};
 export type TsBuild = { directory: string; runs: TsRun[]; tscInvocations: number; cleanup(): void };
 const require = createRequire(import.meta.url);
 export const tsCompilerOptions = {
@@ -47,9 +59,9 @@ export function buildTs(
         writeFileSync(join(directory, `${sample.name}.ts`), sample.source);
         writeFileSync(
             join(directory, `${sample.name}-runner.ts`),
-            `import { main, resultProtocol, LaminarTrap } from './${sample.name}.ts';\nlet stdout='';\ntry {\n const result = (main as (host?:{stdout:(text:string)=>void})=>unknown)({stdout:(text:string)=>{stdout+=text;}});\n console.log(stdout + '\\u001e' + JSON.stringify({ result: resultProtocol(result) }));\n} catch (error) {\n if (error instanceof RangeError) { console.log(stdout + '\\u001e' + JSON.stringify({ runtimeFailure: 'stack-overflow' })); }
+            `import { main, resultProtocol, LaminarTrap } from './${sample.name}.ts';\nlet stdout='';\nconst input=new TextEncoder().encode(${JSON.stringify(sample.stdin ?? '')});let inputOffset=0;\nconst files:Record<string,number[]>=Object.assign(Object.create(null),JSON.parse(${JSON.stringify(JSON.stringify(sample.files ?? {}))}));\ntry {\n const result = (main as (host?:unknown)=>unknown)({stdout:(text:string)=>{stdout+=text;},seed:${sample.seed ?? 7},stdin:()=>{let end=inputOffset;while(end<input.length && input[end]!==10)end++;const line=new TextDecoder().decode(input.slice(inputOffset,end));inputOffset=Math.min(end+1,input.length);return line;},key:()=>inputOffset<input.length ? String.fromCharCode(input[inputOffset++]!) : '',writeFileSync:(path:string,bytes:Uint8Array)=>{files[path]=Array.from(bytes);},readFileSync:(path:string)=>{if(!Object.hasOwn(files,path))throw new Error('Missing file: '+path);return Uint8Array.from(files[path]!);}});\n console.log(stdout + '\\u001e' + JSON.stringify({ result: resultProtocol(result), files }));\n} catch (error) {\n if (error instanceof RangeError) { console.log(stdout + '\\u001e' + JSON.stringify({ runtimeFailure: 'stack-overflow', files })); }
  else if (!(error instanceof LaminarTrap)) throw error;
- else\n console.log(stdout + '\\u001e' + JSON.stringify({ trap: error.code }));\n}\n`,
+ else\n console.log(stdout + '\\u001e' + JSON.stringify({ trap: error.code, files }));\n}\n`,
         );
     }
     writeFileSync(join(directory, 'package.json'), JSON.stringify({ type: 'module' }));
@@ -90,10 +102,12 @@ export function buildTs(
                     'ts-result-protocol',
                     `No TS result protocol; artifacts: ${directory}`,
                 );
+            const { files: written, ...outcome } = JSON.parse(output.slice(marker + 1));
             runs.push({
                 name: sample.name,
                 runtime,
-                result: JSON.parse(output.slice(marker + 1)),
+                result: outcome,
+                files: written,
                 stdout: output.slice(0, marker),
             });
         }
@@ -111,7 +125,7 @@ export function runtimeSource(): string {
         readFileSync(fileURLToPath(new URL('./runtime.ts', import.meta.url)), 'utf8') +
         '\n' +
         readFileSync(fileURLToPath(new URL('./numeric.ts', import.meta.url)), 'utf8').replace(
-            "import { LaminarTrap, LaminarThrow, Char } from './runtime.ts';\n",
+            "import { LaminarTrap, LaminarThrow, Char, Vector } from './runtime.ts';\n",
             '',
         )
     );

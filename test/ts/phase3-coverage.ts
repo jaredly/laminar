@@ -1,4 +1,4 @@
-/** Claims updated after Phase 4; deferred prerequisites remain explicit. */
+/** Explicit coverage after Phase 5. Deferred cases must still reject compilation. */
 export const phase3Coverage = {
     nominalSamples: {
         claimed: [
@@ -73,11 +73,9 @@ export const phase3Coverage = {
             'a borrowed match changes a recursive payload in place',
             'a payload type changes through a borrowed match',
             'a one-case type replaced through its constructor lens',
+            'a payload that is a closed union, through an alias',
         ],
-        deferred: {
-            'a payload that is a closed union, through an alias':
-                'Runtime import [:push:] has no ts implementation',
-        },
+        deferred: {},
     },
     wrapperSamples: {
         claimed: [
@@ -106,31 +104,22 @@ export const phase3Coverage = {
             'branches that move different fields',
             'a borrowed match of a union of records reaches their fields',
             'a field holding a function is moved out and refilled',
+            'a recursive record, walked through its fields',
+            'a field is moved out and refilled in a boxed record',
+            'what is left of a record is dropped',
+            'assigning over a record a spread consumed',
+            'a spread replaces a field already moved out',
+            'fields rewritten through a recursive lens parameter',
+            'a borrowed match and a vector item under a field',
+            'a parameterized record at two instances, holding structural unions',
+            'a plain record is spread while it is still in use',
+            'linear fields are moved out, refilled and spread',
         ],
         deferred: {
-            'a recursive record, walked through its fields':
-                'Runtime import [:push:] has no ts implementation',
-            'a field is moved out and refilled in a boxed record':
-                'Runtime import [:push:] has no ts implementation',
-            'what is left of a record is dropped':
-                'Runtime import [:push:] has no ts implementation',
-            'assigning over a record a spread consumed':
-                'Runtime import [:push:] has no ts implementation',
-            'a spread replaces a field already moved out':
-                'Runtime import [:push:] has no ts implementation',
             'a throw while a field is moved out, caught and refilled':
                 'Instruction throw not supported in Phase 1',
             'a throw that drops a record partly moved out of':
                 'Instruction throw not supported in Phase 1',
-            'fields rewritten through a recursive lens parameter':
-                'Runtime import [:push:] has no ts implementation',
-            'a borrowed match and a vector item under a field':
-                'Runtime import [:push:] has no ts implementation',
-            'a parameterized record at two instances, holding structural unions':
-                'Type Vector is not yet supported',
-            'a plain record is spread while it is still in use': 'Type Vector is not yet supported',
-            'linear fields are moved out, refilled and spread':
-                'Runtime import [:push:] has no ts implementation',
         },
     },
     nominalRestSamples: {

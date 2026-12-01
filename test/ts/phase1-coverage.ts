@@ -1,4 +1,4 @@
-/** Claims updated after Phase 4; deferred prerequisites remain explicit. */
+/** Explicit coverage after Phase 5. Deferred cases must still reject compilation. */
 export const phase1Coverage = {
     string: {
         claimed: [
@@ -54,17 +54,16 @@ export const phase1Coverage = {
             'an owned result is frozen',
             'a function that accepts any callback goes where only readers are given',
             'pure: a built-in that reads goes where a callback is inferred',
+            'a reader takes a fresh boxed value apart',
+            'a reader hands back what it was given',
+            'a plain closure holding heap data is called again, then passed on',
+            'a function parameter is called again',
         ],
         deferred: {
             'an entry that reads takes ownership': 'Instruction need not supported in Phase 1',
             'an entry freezes an owned result': 'Instruction need not supported in Phase 1',
-            'a reader takes a fresh boxed value apart': 'Type Vector is not yet supported',
-            'a reader hands back what it was given': 'Type Vector is not yet supported',
             'an injected function with dependencies writes its own argument':
-                'Type Vector is not yet supported',
-            'a plain closure holding heap data is called again, then passed on':
-                'Type Vector is not yet supported',
-            'a function parameter is called again': 'Type Vector is not yet supported',
+                'Instruction need not supported in Phase 1',
         },
     },
     corpus: {
@@ -108,13 +107,13 @@ export const phase1Coverage = {
         ],
         deferred: {
             'mutual recursion: cleanup of a throw across the cycle':
-                'Runtime import [:push:] has no ts implementation',
+                'Instruction throw not supported in Phase 1',
             'mutual recursion: a lens restored when a member throws':
-                'Runtime import [:push:] has no ts implementation',
+                'Instruction throw not supported in Phase 1',
             'mutual recursion: a `...rest` arm that takes a recursive type apart, and a throw':
                 'Instruction throw not supported in Phase 1',
             'mutual recursion: errors through a closure and a catch that throws another':
-                'Type Vector is not yet supported',
+                'Instruction throw not supported in Phase 1',
         },
     },
 } as const;

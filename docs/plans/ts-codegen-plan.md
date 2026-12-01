@@ -1,6 +1,6 @@
 # Plan: TypeScript Backend for Laminar
 
-Status: **Phases 0–4 core implemented with explicitly deferred named-family gate cases.** See
+Status: **Phases 0–5 implemented with explicitly deferred throw/DI/task gate cases.** See
 [the progress and handoff log](ts-codegen-progress.md). Revised 2026-11-30 for the current typed IR,
 which since the first draft has gained records and structural unions, sized
 integers, thrown errors, dependency injection, borrowed matches, owned lenses,
@@ -441,19 +441,21 @@ must also pass in whole-program exact mode.
 | 9     | Suspending mode (§9)                                                                                                                                                             | `taskSamples`, channel and deadlock tests; the playground can run compiled output                                                                                                                                                                                                                                                                 |
 | 10    | Performance, guided by profiles                                                                                                                                                  | Recorded comparison with the evaluator, Go, and C on `bench/algorithms`, noting each program's `Int` mode                                                                                                                                                                                                                                         |
 
-**Current gate qualification after Phase 4:** Phase 1 claims 83 names and defers 11;
-Phase 2 claims 91 and defers 4; Phase 3 claims 214 and defers 14. Phase 4 claims
-347 names and defers 2 vector-dependent samples in `test/ts/phase4-coverage.ts`.
-All earlier gaps requiring only capture/aslens/owned-lens support now close, including all
-16 aggregate-result samples and the callable/storage joins. Minimal injected
-stdout/print is included to verify real owned-lens cleanup output; vectors and
-full host I/O remain Phase 5. Remaining prior gaps require vectors, explicit
-throw/DI or the channel wrapper. The literal full named-family wording is not
-yet claimed. All non-task deferred names must close by Phase 6. Manifests require
-complete family coverage, and tests compare generated strict TypeScript under
-Bun/Node in both Int modes with the evaluator, including cleanup output and
-Phase 4 affine-disposal counts. See the progress log for exact validation and
-the existing frontend restriction on owned moves in lens-valued branches.
+**Current gate qualification after Phase 5:** Phase 1 claims 87 names and defers 7;
+Phase 2 claims 91 and defers 4; Phase 3 claims 225 and defers 3. Phase 4 claims
+all 349 names. Phase 5 claims all 29 `vectorSamples`, all 3 `vectorFailures`
+(the plan's `vectorTraps`), and all 23 `runtimeImportSamples`.
+Vectors, synchronous host natives and byte I/O now close every vector-only prior
+gap. Remaining prior gaps require explicit throw/DI (Phase 6) or the channel
+wrapper (Phase 9). The literal full earlier named-family wording is not yet
+claimed. Manifests require complete family enumeration, and tests compare generated
+strict TypeScript under Bun/Node in both Int modes with the evaluator, including
+exact stdout, file bytes and affine-disposal counts. Indexed writes mutate owned
+vector storage and have recorded linear scaling in both Int/debug modes. Node
+and browser host adapters remain separate from the platform-neutral core;
+browser input must be supplied synchronously. See the progress log for exact
+validation and the existing frontend restriction on owned moves in lens-valued
+branches. All non-task deferred names must close by Phase 6.
 
 The evaluator defaults to a limit of 1,000,000 steps; long-running samples need
 a higher `maxSteps` when used as the oracle.

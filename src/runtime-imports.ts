@@ -604,6 +604,20 @@ const checkedErrors: Partial<Record<string, RuntimeErrorName[]>> = {
 export const runtimeImportErrors = (definition: string): readonly RuntimeErrorName[] =>
     checkedErrors[importName(definition)] ?? [];
 const tsImports = new Set([
+    '[::]',
+    '[:push:]',
+    'array',
+    'size',
+    '[]',
+    'swapElements',
+    'slice',
+    'write',
+    'getInput',
+    'waitKey',
+    'random',
+    'readBytes',
+    'writeBytes',
+    'writeFile',
     '+',
     '-',
     '*',

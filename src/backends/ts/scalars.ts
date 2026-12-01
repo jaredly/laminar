@@ -104,6 +104,21 @@ export function scalarLowering(
             e = `rt.project(rt.ref(()=>a0.peek(),v=>{a0.replace(v)}),[${n === 'fst' ? 0 : 1}])`;
         else if (n === 'charList') e = 'stringChars(a0)';
         else if (n === 'print') e = `(rt.print(a0),null)`;
+        else if (n === '[::]') e = 'new Vector([])';
+        else if (n === '[:push:]') e = 'rt.push(a0,a1)';
+        else if (n === 'array') e = 'rt.array(a0,a1)';
+        else if (n === 'size')
+            e = exact ? 'BigInt(rt.read(a0).items.length)' : 'rt.read(a0).items.length';
+        else if (n === '[]') e = `rt.element(a0,a1,${exact})`;
+        else if (n === 'swapElements') e = `rt.swapElements(a0,a1,a2,${exact})`;
+        else if (n === 'slice') e = `rt.slice(a0,a1,a2,${exact})`;
+        else if (n === 'write') e = 'rt.write(a0)';
+        else if (n === 'getInput') e = 'rt.getInput(a0)';
+        else if (n === 'waitKey') e = 'rt.waitKey(a0)';
+        else if (n === 'random') e = cast(`rt.random(a0,${exact})`, exact ? 'bigint' : 'number');
+        else if (n === 'readBytes') e = 'rt.readBytes(a0)';
+        else if (n === 'writeBytes') e = `rt.writeBytes(a0,rt.read(a1),false,${exact})`;
+        else if (n === 'writeFile') e = `rt.writeBytes(a0,a1,true,${exact})`;
         else if (n === 'dup') e = `rt.copy(rt.read(a0))`;
         else return fail(`Native ${n} is not supported in Phase 1`);
         const reference = `((${args.join(',')}): ${flow(t.result)} => ${e})`;

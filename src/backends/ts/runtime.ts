@@ -6,6 +6,33 @@ export class Char {
     }
 }
 
+/** Mutable, owned storage; only dup/array create independent element copies. */
+export class Vector<T> {
+    readonly items: (T | Empty)[];
+    private readonly holes = new Set<number>();
+    constructor(items: T[] = []) {
+        this.items = items;
+        items.forEach((value, index) => {
+            if (!full(value)) this.holes.add(index);
+        });
+    }
+    get complete(): boolean {
+        return this.holes.size === 0;
+    }
+    append(value: T): void {
+        if (!full(value)) this.holes.add(this.items.length);
+        this.items.push(value);
+    }
+    put(index: number, value: T | Empty): T | Empty {
+        const old = this.items[index]!;
+        // Remember completeness at insertion: a nested vector can mutate in place.
+        if (full(value)) this.holes.delete(index);
+        else this.holes.add(index);
+        this.items[index] = value;
+        return old;
+    }
+}
+
 export const EMPTY = Symbol('laminar-empty');
 export type Empty = typeof EMPTY;
 export type Path = readonly (string | number)[];
@@ -60,6 +87,10 @@ const full = (initial: unknown): boolean => {
     while (pending.length) {
         const value = pending.pop();
         if (value === EMPTY) return false;
+        if (value instanceof Vector) {
+            if (!value.complete) return false;
+            continue;
+        }
         if (value !== null && typeof value === 'object') pending.push(...Object.values(value));
     }
     return true;
@@ -83,7 +114,14 @@ const setPath = (value: unknown, path: Path, replacement: unknown): unknown => {
     return result;
 };
 
-export type TsHost = { stdout?: (text: string) => void };
+export type TsHost = {
+    stdout?: (text: string) => void;
+    stdin?: () => string;
+    key?: (milliseconds: number) => string;
+    seed?: number;
+    readFileSync?: (path: string) => Uint8Array;
+    writeFileSync?: (path: string, bytes: Uint8Array) => void;
+};
 export type RuntimeOptions = { debug?: boolean; onDisposeClosure?: () => void };
 
 export function createRuntime(options: RuntimeOptions = {}) {
@@ -106,6 +144,7 @@ export function createRuntime(options: RuntimeOptions = {}) {
                 return state.clone() as T;
             }
         }
+        if (value instanceof Vector) return new Vector(value.items.map(copy)) as T;
         if (value instanceof Char) return value;
         if (Array.isArray(value)) return value.map(copy) as T;
         if (value && typeof value === 'object')
@@ -264,14 +303,21 @@ export function createRuntime(options: RuntimeOptions = {}) {
             Tagged<Tag, Reads<L>>,
             Tagged<Tag, Writes<L>>
         >;
-    const move = <R, W>(lens: Lens<R, W>): R => {
-        const old = checkFull(lens.peek());
+    const move = <R, W>(lens: Lens<R, W>, partialRecord = false): R => {
+        const value = lens.peek();
+        // Verified record spreads may consume a record with fields that they refill/remove.
+        const old = partialRecord
+            ? value === EMPTY
+                ? trap('empty-place')
+                : value
+            : checkFull(value);
         // The sentinel also preserves swap's consumed-RHS semantics in release builds.
         lens.replace(EMPTY);
         return old;
     };
     const logical = (value: unknown): unknown => {
         if (value === EMPTY) return null;
+        if (value instanceof Vector) return value;
         if (value instanceof Char) return value;
         if (Array.isArray(value)) return value.map(logical);
         if (value !== null && typeof value === 'object')
@@ -330,32 +376,180 @@ export function createRuntime(options: RuntimeOptions = {}) {
             },
         };
     };
+    const int = (value: number, exact: boolean): number | bigint => (exact ? BigInt(value) : value);
+    const index = (value: number | bigint, parent: Vector<unknown>, exact: boolean): number => {
+        if (value < 0 || value >= parent.items.length)
+            throw new LaminarThrow({
+                tag: 'IndexOutOfBounds',
+                items: [{ index: value, length: int(parent.items.length, exact) }],
+            });
+        return Number(value);
+    };
+    const element = <T>(at: number | bigint, parent: Lens<Vector<T>>, exact: boolean): Lens<T> => {
+        const current = (): Vector<T> => {
+            const v = parent.peek();
+            if (v === EMPTY) return trap('empty-place');
+            return v;
+        };
+        const k = index(at, current(), exact);
+        // Never retain an array snapshot: sibling writes and parent replacements stay visible.
+        return {
+            peek: () => current().items[k]!,
+            replace(value) {
+                const v = current();
+                const old = v.put(k, value);
+                // Refresh containing vectors even when this vector keeps its identity.
+                parent.replace(v);
+                return old;
+            },
+            finish() {},
+        };
+    };
+    const read = <R, W>(lens: Lens<R, W>): R => checkFull(lens.peek());
+    const slice = <T>(
+        start: number | bigint,
+        end: number | bigint,
+        parent: Lens<Vector<T>>,
+        exact: boolean,
+    ): Lens<Vector<T>> => {
+        const original = read(parent);
+        if (start < 0 || end < start || end > original.items.length)
+            throw new LaminarThrow({
+                tag: 'InvalidSlice',
+                items: [{ start, end, length: int(original.items.length, exact) }],
+            });
+        const first = Number(start),
+            last = Number(end);
+        const view = new Vector(original.items.slice(first, last) as T[]);
+        const focus = cell(view);
+        return scoped(focus, () => {
+            const current = read(focus);
+            if (current !== view || current.items.length !== last - first)
+                trap('slice-integrity', 'A slice view was replaced or resized');
+            const target = read(parent);
+            for (let k = 0; k < current.items.length; k++) target.put(first + k, current.items[k]!);
+            parent.replace(target);
+        });
+    };
+    const hostCall = <T>(operation: string, resource: string, callback: () => T): T => {
+        try {
+            return callback();
+        } catch (error) {
+            if (error instanceof LaminarTrap || error instanceof LaminarThrow) throw error;
+            throw new LaminarThrow({
+                tag: 'IoError',
+                items: [
+                    {
+                        message: error instanceof Error ? error.message : String(error),
+                        operation,
+                        resource,
+                    },
+                ],
+            });
+        }
+    };
+    const service = <K extends keyof TsHost>(key: K): NonNullable<TsHost[K]> => {
+        const value = host[key];
+        if (value === undefined) trap('missing-host', 'Missing ' + key);
+        return value as NonNullable<TsHost[K]>;
+    };
+    const write = (text: string, operation = 'write'): null =>
+        hostCall(operation, 'stdout', () => {
+            service('stdout')(text);
+            return null;
+        });
+    let rng = 0;
     return {
+        element,
+        slice,
+        array: <T>(length: number | bigint, value: T): Vector<T> => {
+            if (length < 0) {
+                dispose(value);
+                throw new LaminarThrow({ tag: 'InvalidArrayLength', items: [length] });
+            }
+            if (length > 0x7fffffff || length > Math.floor(0x7fffffff / 8)) {
+                dispose(value);
+                throw new LaminarThrow({
+                    tag: 'ResourceLimit',
+                    items: ['array exceeds the supported collection size'],
+                });
+            }
+            const result = new Vector(Array.from({ length: Number(length) }, () => copy(value)));
+            dispose(value);
+            return result;
+        },
+        swapElements: <T>(
+            i: number | bigint,
+            j: number | bigint,
+            parent: Lens<Vector<T>>,
+            exact: boolean,
+        ): null => {
+            const v = read(parent),
+                a = index(i, v, exact),
+                b = index(j, v, exact),
+                old = v.items[a]!;
+            v.put(a, v.items[b]!);
+            v.put(b, old);
+            return null;
+        },
+        push: <T>(v: Vector<T>, value: T): Vector<T> => {
+            v.append(value);
+            return v;
+        },
+        write,
+        getInput: (prompt: string): string => {
+            write(prompt, 'getInput');
+            return hostCall('getInput', 'stdin', () => service('stdin')());
+        },
+        waitKey: (milliseconds: number | bigint): string =>
+            hostCall('waitKey', 'stdin', () => service('key')(Number(milliseconds))),
+        random: (bound: number | bigint, exact: boolean): number | bigint => {
+            if (bound < 1 || bound >= 2 ** 32)
+                throw new LaminarThrow({ tag: 'InvalidRandomBound', items: [bound] });
+            if (rng === 0) rng = (host.seed ?? Date.now()) >>> 0 || 2463534242;
+            rng = (rng ^ (rng << 13)) >>> 0;
+            rng = (rng ^ (rng >>> 17)) >>> 0;
+            rng = (rng ^ (rng << 5)) >>> 0;
+            return int(rng % Number(bound), exact);
+        },
+        readBytes: (path: string): Vector<number> =>
+            new Vector(
+                Array.from(hostCall('readBytes', path, () => service('readFileSync')(path))),
+            ),
+        writeBytes: (
+            path: string,
+            v: Vector<number | bigint>,
+            checked: boolean,
+            exact: boolean,
+        ): null => {
+            if (checked) {
+                const bad = v.items.findIndex((x) => x !== EMPTY && (x < 0 || x >= 256));
+                if (bad >= 0) {
+                    const value = v.items[bad];
+                    dispose(v);
+                    throw new LaminarThrow({
+                        tag: 'InvalidByte',
+                        items: [{ index: int(bad, exact), value }],
+                    });
+                }
+            }
+            const bytes = Uint8Array.from(v.items.map(Number));
+            const result = hostCall(checked ? 'writeFile' : 'writeBytes', path, () => {
+                service('writeFileSync')(path, bytes);
+                return null;
+            });
+            if (checked) dispose(v);
+            return result;
+        },
         copy,
         dispose,
         closure,
         setHost: (next: TsHost) => {
             host = next;
+            rng = 0;
         },
         disposalCount: () => disposed,
-        print: (text: string) => {
-            if (!host.stdout) trap('missing-host', 'Missing stdout');
-            try {
-                host.stdout!(text + '\n');
-            } catch (error) {
-                if (error instanceof LaminarTrap) throw error;
-                throw new LaminarThrow({
-                    tag: 'IoError',
-                    items: [
-                        {
-                            message: error instanceof Error ? error.message : String(error),
-                            operation: 'print',
-                            resource: 'stdout',
-                        },
-                    ],
-                });
-            }
-        },
+        print: (text: string) => write(text + '\n', 'print'),
         ref,
         borrow,
         cell,
@@ -377,6 +571,7 @@ export function createRuntime(options: RuntimeOptions = {}) {
 
 /** Test interface, not the public ABI. Records report fields in name order. */
 export function resultProtocol(value: unknown): unknown {
+    if (value instanceof Vector) return value.items.map(resultProtocol);
     if (value instanceof Char) return String.fromCodePoint(value.code);
     if (typeof value === 'number') {
         if (Number.isNaN(value)) return { number: 'NaN' };

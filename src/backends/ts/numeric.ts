@@ -1,4 +1,4 @@
-import { LaminarTrap, LaminarThrow, Char } from './runtime.ts';
+import { LaminarTrap, LaminarThrow, Char, Vector } from './runtime.ts';
 /** Independent scalar semantics used by generated modules. */
 export interface Num<T> {
     binary(op: string, a: T, b: T): T;
@@ -100,6 +100,8 @@ export const wordBits = <T extends number | bigint>(
     return (typeof a === 'bigint' ? value : Number(value)) as T;
 };
 export const scalarEqual = (a: unknown, b: unknown): boolean => {
+    if (a instanceof Vector || b instanceof Vector)
+        return a instanceof Vector && b instanceof Vector && scalarEqual(a.items, b.items);
     if (a === b) return true;
     if (a instanceof Char && b instanceof Char) return a.code === b.code;
     if (!a || !b || typeof a !== 'object' || typeof b !== 'object') return false;
@@ -133,6 +135,7 @@ const quoteScalar = (value: string): string =>
     ) +
     '"';
 const displayData = (a: unknown): unknown => {
+    if (a instanceof Vector) return new Vector(a.items.map(displayData));
     if (a instanceof Char) return String.fromCodePoint(a.code);
     if (Array.isArray(a)) return a.map(displayData);
     if (a && typeof a === 'object') {
@@ -144,6 +147,8 @@ const displayData = (a: unknown): unknown => {
     return a;
 };
 const displayScalarValue = (value: unknown, nested = false): string => {
+    if (value instanceof Vector)
+        return '[:' + value.items.map((v) => displayScalarValue(v, true)).join(', ') + ':]';
     if (value === null) return '()';
     if (Array.isArray(value))
         return '(' + value.map((v) => displayScalarValue(v, true)).join(', ') + ')';
@@ -158,8 +163,11 @@ type DisplayShape = {
     items?: DisplayShape[];
     fields?: { name: string; type: DisplayShape }[];
     row?: DisplayShape;
+    args?: DisplayShape[];
 };
 export const scalarDescribe = (value: unknown, shape?: DisplayShape): string => {
+    if (value instanceof Vector)
+        return '[:' + value.items.map((v) => scalarDescribe(v, shape?.args?.[0])).join(', ') + ':]';
     if (value instanceof Char) {
         const char = String.fromCodePoint(value.code);
         return (

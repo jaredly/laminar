@@ -339,13 +339,13 @@ export function lowerTs(program: TypedProgram, options: TsOptions = {}): TsLower
                         const parts = i.parts
                             .map((p) =>
                                 p.kind === 'spread'
-                                    ? `Object.assign(record,${'value' in p.source ? name(p.source.value) : `rt.move(${slot(p.source.slot, p.type)})`});`
+                                    ? `Object.assign(record,${'value' in p.source ? name(p.source.value) : `rt.move(${slot(p.source.slot, p.type)},true)`});`
                                     : p.op === 'remove'
                                       ? `delete record[${q(p.name)}];`
                                       : `record[${q(p.name)}]=${name(p.value!)};`,
                             )
                             .join('');
-                        e = `(()=>{const record:Record<string,unknown>=Object.create(null);${parts}return ${cast('record', flow(i.out.type), true)};})()`;
+                        e = `(()=>{const record:Record<string,unknown>=Object.create(null);${parts}${options.debug ? 'rt.restored(record);' : ''}return ${cast('record', flow(i.out.type), true)};})()`;
                         break;
                     }
                     case 'global':

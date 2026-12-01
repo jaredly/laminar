@@ -1,4 +1,4 @@
-/** Claims updated after Phase 4; deferred prerequisites remain explicit. */
+/** Explicit coverage after Phase 5. Deferred cases must still reject compilation. */
 export const phase2Coverage = {
     computedAliases: {
         claimed: [
@@ -96,13 +96,13 @@ export const phase2Coverage = {
         ],
         deferred: {
             'mutual recursion: cleanup of a throw across the cycle':
-                'Runtime import [:push:] has no ts implementation',
+                'Instruction throw not supported in Phase 1',
             'mutual recursion: a lens restored when a member throws':
-                'Runtime import [:push:] has no ts implementation',
+                'Instruction throw not supported in Phase 1',
             'mutual recursion: a `...rest` arm that takes a recursive type apart, and a throw':
                 'Instruction throw not supported in Phase 1',
             'mutual recursion: errors through a closure and a catch that throws another':
-                'Type Vector is not yet supported',
+                'Instruction throw not supported in Phase 1',
         },
     },
     string: {

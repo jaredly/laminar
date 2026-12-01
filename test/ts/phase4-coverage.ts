@@ -1,4 +1,4 @@
-/** Phase 4 named claims; later prerequisites remain explicit. */
+/** Explicit coverage after Phase 5. Deferred cases must still reject compilation. */
 export const phase4Coverage = {
     callableResultSamples: {
         claimed: [
@@ -183,11 +183,9 @@ export const phase4Coverage = {
             'a copy that is never called is dropped without freeing the original',
             'copies that are all dropped',
             'a closure that captures a closure, called twice',
+            'a vector capture shared by three calls',
         ],
-        deferred: {
-            'a vector capture shared by three calls':
-                'Runtime import [:push:] has no ts implementation',
-        },
+        deferred: {},
     },
     capturedCleanupSamples: {
         claimed: [
@@ -231,11 +229,9 @@ export const phase4Coverage = {
             'a lens passes through producers built on one another',
             'one branch writes through a lens that the other moves (true)',
             'one branch writes through a lens that the other moves (false)',
+            'a lens over a vector is changed by its holder and freed by its producer',
         ],
-        deferred: {
-            'a lens over a vector is changed by its holder and freed by its producer':
-                'Runtime import [:push:] has no ts implementation',
-        },
+        deferred: {},
     },
     aslensSamples: {
         claimed: [
