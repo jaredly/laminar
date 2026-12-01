@@ -21,6 +21,9 @@ Plans in motion
 - [ ] c green threads
 - [ ] wasm target
 - [ ] glsl target
+- [ ] goose lessons?
+- [ ] erlang backend?
+- [ ] rust backend?
 
 
 
