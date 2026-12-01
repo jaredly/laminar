@@ -7,6 +7,12 @@ Written 2026-11-30. Supersedes the "Remaining phases 7 and 8" section of
 
 ## Status
 
+**Update:** items 1 and 2 are done. Item 3 is partly done, item 4 is investigated
+only, and items 5 and 6 are open apart from the failure wording in the backend
+contract and the plan's phase 7 text. See the last phase 7 entry in the
+[implementation log](checked-runtime-errors-log.md). The list below is as first
+written.
+
 - Phases 1–6 are committed. Phase 7 is partially committed in `97009f4`
   ("Check array resource limits and migrate callers (phase 7, partial)").
 - Committed phase 7 work: `array` length/byte limits raise `ResourceLimit` before

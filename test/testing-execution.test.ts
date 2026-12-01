@@ -74,7 +74,7 @@ test "panic" {
     ()
 }
 test "assert" { assert(false) }
-test "unmatched" {
+rejects "non-exhaustive-match" {
     match 3 {
         1 -> ()
     }

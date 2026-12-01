@@ -49,8 +49,10 @@ fn game() {
     (state, steps)
 }
 
-{
+// The entry reports failures as data; it cannot propagate checked errors.
+try {Completed({
     game()
 }
+)} catch {error -> Failed(error)}
 
 // ir-> block{let _ = setInput(["higher", "higher", "lower", "lower", "match"])}{(game(), logs())}{}

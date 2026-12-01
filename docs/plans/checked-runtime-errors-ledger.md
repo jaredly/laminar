@@ -146,7 +146,7 @@ resource checks require capacity/budget handling. Invariant guards remain bug
 | `src/backends/go/lower.ts:3937` | `{ body: ['panic("unmatched case")'] },` | static lens/pattern prevention (phases 4, 6) | source prevented (6); defensive invariant guard |
 | `src/backends/go/lower.ts:4142` | `body.push('panic("unreachable")');` | invariant/configuration diagnostic; verify source unreachability | pending |
 | `src/backends/c/strings.ts:15` | `throw new BackendDiagnostic(` | invariant/configuration diagnostic; verify source unreachability | pending |
-| `src/backends/c/strings.ts:109` | `{ head: 'if (!grown)', body: ['abort();'] },` | resource capacity/budget (phase 7) | pending |
+| `src/backends/c/strings.ts:109` | `{ head: 'if (!grown)', body: ['abort();'] },` | resource capacity/budget (phase 7) | external execution failure (7): out-of-memory report |
 | `src/backends/c/strings.ts:332` | `throw new BackendDiagnostic(` | invariant/configuration diagnostic; verify source unreachability | pending |
 | `src/backends/c/numbers.ts:30` | `{ head: 'if (b == 0)', body: ['fflush(stdout);', 'abort();'] },` | checked scalar error (phase 3) | checked entry (3); private invariant guards may remain |
 | `src/backends/c/numbers.ts:67` | `{ head: 'if (b == 0)', body: ['fflush(stdout);', 'abort();'] },` | checked scalar error (phase 3) | checked entry (3); private invariant guards may remain |
@@ -155,7 +155,7 @@ resource checks require capacity/budget handling. Invariant guards remain bug
 | `src/backends/c/numbers.ts:160` | `body: ['fflush(stdout);', 'abort();'],` | checked scalar error (phase 3) | checked entry (3); private invariant guards may remain |
 | `src/backends/c/lower.ts:64` | `throw new BackendDiagnostic('unsupported-c', message);` | invariant/configuration diagnostic; verify source unreachability | pending |
 | `src/backends/c/lower.ts:358` | `body: ['abort();'],` | static lens/pattern prevention (phases 4, 6) | source prevented (6); defensive invariant guard |
-| `src/backends/c/lower.ts:643` | `'abort();',` | resource capacity/budget (phase 7) | pending |
+| `src/backends/c/lower.ts:643` | `'abort();',` | error-row conversion fallthrough, not an allocation | invariant guard (7); verifier proof still due (8) |
 | `src/backends/c/lower.ts:692` | `body: ['abort();'],` | checked domain/host error (phases 3–5); separate capacity checks | checked entry (4); validated before mutation |
 | `src/backends/c/lower.ts:714` | `body: ['abort();'],` | static lens/pattern prevention (phases 4, 6) | source prevented by fixed permissions (4); defensive diagnostic |
 | `src/backends/c/lower.ts:728` | `body: ['abort();'],` | checked domain/host error (phases 3–5); separate capacity checks | checked entry (4); validated before mutation |
@@ -165,30 +165,30 @@ resource checks require capacity/budget handling. Invariant guards remain bug
 | `src/backends/c/lower.ts:803` | `body: ['abort();'],` | checked domain/host error (phases 3–5); separate capacity checks | checked entry (4); validated before mutation |
 | `src/backends/c/lower.ts:829` | `body: ['abort();'],` | checked domain/host error (phases 3–5); separate capacity checks | checked entry (4); validated before mutation |
 | `src/backends/c/lower.ts:1100` | `body.push({ head: 'if (value.capacity == SIZE_MAX)', body: ['abort();'] });` | static lens/pattern prevention (phases 4, 6) | source prevented (6); defensive invariant guard |
-| `src/backends/c/lower.ts:1145` | `{ head: 'if (!points)', body: ['abort();'] },` | resource capacity/budget (phase 7) | pending |
+| `src/backends/c/lower.ts:1145` | `{ head: 'if (!points)', body: ['abort();'] },` | resource capacity/budget (phase 7) | external execution failure (7): out-of-memory report |
 | `src/backends/c/lower.ts:1240` | `'abort();',` | checked domain/host error (phases 3–5); separate capacity checks | pending |
 | `src/backends/c/lower.ts:1257` | `'abort();',` | checked domain/host error (phases 3–5); separate capacity checks | pending |
 | `src/backends/c/lower.ts:1278` | `'abort();',` | checked domain/host error (phases 3–5); separate capacity checks | pending |
 | `src/backends/c/lower.ts:1338` | `body: ['abort();'],` | checked domain/host error (phases 3–5); separate capacity checks | checked host entry (5); setup failures remain configuration diagnostics |
 | `src/backends/c/lower.ts:1343` | `{ head: 'if (!file)', body: ['abort();'] },` | checked domain/host error (phases 3–5); separate capacity checks | checked host entry (5); setup failures remain configuration diagnostics |
-| `src/backends/c/lower.ts:1354` | `{ head: 'if (!read)', body: ['abort();'] },` | resource capacity/budget (phase 7) | pending |
+| `src/backends/c/lower.ts:1354` | `{ head: 'if (!read)', body: ['abort();'] },` | resource capacity/budget (phase 7) | deleted (7): unreachable raw host helper; the checked wrapper allocates through the reporter |
 | `src/backends/c/lower.ts:1363` | `head: 'if (ferror(file) &#124;&#124; fclose(file) != 0)',` | invariant/configuration diagnostic; verify source unreachability | checked host entry (5); setup failures remain configuration diagnostics |
 | `src/backends/c/lower.ts:1364` | `body: ['abort();'],` | checked domain/host error (phases 3–5); separate capacity checks | checked host entry (5); setup failures remain configuration diagnostics |
 | `src/backends/c/lower.ts:1393` | `body: ['abort();'],` | invariant/configuration diagnostic; verify source unreachability | pending |
-| `src/backends/c/lower.ts:1399` | `{ head: 'if (!packed)', body: ['abort();'] },` | resource capacity/budget (phase 7) | pending |
+| `src/backends/c/lower.ts:1399` | `{ head: 'if (!packed)', body: ['abort();'] },` | resource capacity/budget (phase 7) | deleted (7): unreachable raw host helper; the checked wrapper allocates through the reporter |
 | `src/backends/c/lower.ts:1406` | `body: ['abort();'],` | checked domain/host error (phases 3–5); separate capacity checks | checked host entry (5); setup failures remain configuration diagnostics |
 | `src/backends/c/lower.ts:1412` | `{ head: 'if (!file)', body: ['abort();'] },` | checked domain/host error (phases 3–5); separate capacity checks | checked host entry (5); setup failures remain configuration diagnostics |
 | `src/backends/c/lower.ts:1416` | `body: ['abort();'],` | checked domain/host error (phases 3–5); separate capacity checks | checked host entry (5); setup failures remain configuration diagnostics |
 | `src/backends/c/lower.ts:1436` | `body: ['abort();'],` | checked domain/host error (phases 3–5); separate capacity checks | pending |
-| `src/backends/c/lower.ts:2327` | `arms: [{ condition: `!${ctx}`, body: ['abort();'] }],` | resource capacity/budget (phase 7) | pending |
-| `src/backends/c/lower.ts:2580` | `arms: [{ condition: cc`!${name}`, body: ['abort();'] }],` | resource capacity/budget (phase 7) | pending |
+| `src/backends/c/lower.ts:2327` | `arms: [{ condition: `!${ctx}`, body: ['abort();'] }],` | resource capacity/budget (phase 7) | deleted (7): redundant, the allocator never returns NULL |
+| `src/backends/c/lower.ts:2580` | `arms: [{ condition: cc`!${name}`, body: ['abort();'] }],` | resource capacity/budget (phase 7) | deleted (7): redundant, the allocator never returns NULL |
 | `src/backends/c/lower.ts:2804` | `cases.push({ body: ['abort();'] });` | static lens/pattern prevention (phases 4, 6) | source prevented (6); defensive invariant guard |
 | `src/backends/c/lower.ts:2816` | `...(wildcard < 0 ? [{ body: ['abort();'] }] : []),` | static lens/pattern prevention (phases 4, 6) | source prevented (6); defensive invariant guard |
 | `src/backends/c/lower.ts:3284` | `body: ['abort();'],` | static lens/pattern prevention (phases 4, 6) | source prevented (6); defensive invariant guard |
 | `src/backends/c/lower.ts:3333` | `body.push('abort();');` | invariant/configuration diagnostic; verify source unreachability | pending |
 | `src/backends/c/lower.ts:3673` | `{ body: ['abort();'] },` | static lens/pattern prevention (phases 4, 6) | source prevented (6); defensive invariant guard |
 | `src/backends/c/lower.ts:4148` | `body.push('abort();');` | invariant/configuration diagnostic; verify source unreachability | pending |
-| `src/backends/c/lower.ts:4194` | `{ head: 'if (!context)', body: ['abort();'] },` | resource capacity/budget (phase 7) | pending |
+| `src/backends/c/lower.ts:4194` | `{ head: 'if (!context)', body: ['abort();'] },` | resource capacity/budget (phase 7) | external execution failure (7): out-of-memory report |
 | `src/backends/c/lower.ts:4214` | `{ head: 'if (!context &#124;&#124; live_contexts == 0)', body: ['abort();'] },` | invariant/configuration diagnostic; verify source unreachability | pending |
 | `src/backends/c/lower.ts:4508` | `main.push({ head: cText`if (${use('live_contexts')} != 0)`, body: ['abort();'] }, 'return 0;');` | invariant/configuration diagnostic; verify source unreachability | pending |
 
@@ -202,8 +202,14 @@ resource checks require capacity/budget handling. Invariant guards remain bug
   and adapter error normalization (2, 5).
 - C/Go stdout and stdin failures and network recv/send/close currently suppressed
   failures: explicit I/O contracts (5); EOF/timeouts/idempotent close stay normal.
-- C capacity growth and byte-count arithmetic, string builder realloc, native
-  handle allocation and result printing: checked arithmetic and budgets (7).
+- C capacity growth and byte-count arithmetic, string builder realloc and native
+  handle allocation (7): implicit allocations. Arithmetic that would wrap
+  `size_t` (the allocation header, vector doubling, string length and builder
+  growth, the `charList` scratch buffer) reports out-of-memory before allocating.
+  Copies repeat the size of a live allocation, so cannot overflow. Result
+  printing does not allocate. No `ResourceLimit` site beyond `array` is needed:
+  it is the only operation where a program can request an unrepresentable size
+  directly.
 - Backend fallback unmatched paths, including borrowed and ordinary matches:
   coverage proof independently checked in IR (6).
 - C leak/release counters, unexpected throws in cleanup, repeated closure use,

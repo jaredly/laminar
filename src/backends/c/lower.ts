@@ -1,4 +1,10 @@
-import { maxCollectionLength, maxCollectionBytes, arrayResourceMessage } from '../../resource-limits.ts';
+import {
+    maxCollectionLength,
+    maxCollectionBytes,
+    arrayResourceMessage,
+    outOfMemoryExitStatus,
+    outOfMemoryPrefix,
+} from '../../resource-limits.ts';
 import { constructorArity, spellNominal } from '../../concrete-ir/layout-definitions.ts';
 import {
     Declaration,
@@ -554,6 +560,10 @@ export function lowerC(
     // The allocation counter is a package symbol: only code that mentions it keeps it.
     declarations.push(
         new Declaration('live_contexts', 'static size_t live_contexts = 0;'),
+        new Declaration(
+            'laminar_out_of_memory',
+            'void laminar_out_of_memory(const char *operation);',
+        ),
         new Declaration('allocate_context', 'void *allocate_context(size_t size);'),
         new Declaration('release_context', 'void release_context(void *context);'),
         new Declaration('retain_context', 'void retain_context(void *context);'),
@@ -697,19 +707,6 @@ export function lowerC(
                     'return view;',
                 ),
         );
-    /** Traps unless a slice focus ends holding the view it began with. */
-    const vectorUnsliced = (id: string): string =>
-        vectorHelper(
-            'unsliced',
-            id,
-            'void',
-            cText`${type(id)} view, ${type(id)} original`,
-            (body) =>
-                body.push({
-                    head: 'if (view.elements != original.elements || view.length != original.length || view.capacity != original.capacity)',
-                    body: ['abort();'],
-                }),
-        );
     /** `swapElements(i, j, ~v)`: moves two elements, writing through the shared buffer. */
     const swapElements = (id: string, result: string): string =>
         vectorHelper(
@@ -729,30 +726,6 @@ export function lowerC(
                     cc`return ${zero(result)};`,
                 ),
         );
-    /** `writeBytes(path, ~bytes)`: consumes the path and only reads the vector. */
-    const writeBytes = (path: string, bytes: string, result: string): string =>
-        vectorHelper(
-            'write_bytes',
-            bytes,
-            type(result),
-            cText`${type(path)} path, ${type(bytes)} value`,
-            (body) =>
-                body.push(
-                    'char name[4096];',
-                    { head: 'if (!path || path->length >= sizeof name)', body: ['abort();'] },
-                    'memcpy(name, path->bytes, path->length);',
-                    'name[path->length] = 0;',
-                    'FILE *file = fopen(name, "wb");',
-                    { head: 'if (!file)', body: ['abort();'] },
-                    'size_t written = value.length ? fwrite(value.elements, 1, value.length, file) : 0;',
-                    {
-                        head: 'if (fclose(file) != 0 || written != value.length)',
-                        body: ['abort();'],
-                    },
-                    cc`${use('string_drop')}(path);`,
-                    cc`return ${zero(result)};`,
-                ),
-        );
     /** `[:push:]` consumes the vector and appends, doubling the buffer when it is full. */
     const vectorPush = (id: string): string =>
         vectorHelper(
@@ -765,6 +738,11 @@ export function lowerC(
                     {
                         head: 'if (value.length == value.capacity)',
                         body: [
+                            // Doubling the byte count must not wrap around.
+                            {
+                                head: 'if (value.capacity > SIZE_MAX / 2 / sizeof item)',
+                                body: [cc`${use('laminar_out_of_memory')}("vector growth");`],
+                            },
                             'size_t capacity = value.capacity ? value.capacity * 2 : 4;',
                             cc`${type(element(id))} *elements = ${use('allocate_context')}(capacity * sizeof *elements);`,
                             {
@@ -1137,8 +1115,11 @@ export function lowerC(
                     cc`${type(result)} out = (${type(result)}){.tag=${tagValue(result, nil)}, .as.v${nil}=${zero(variant(result, nil).layout)}};`,
                     // Decoded forward, then consed from the end.
                     'size_t length = value ? value->length : 0;',
-                    'uint32_t *points = malloc(length ? length * sizeof *points : 1);',
-                    { head: 'if (!points)', body: ['abort();'] },
+                    'uint32_t *points = length <= SIZE_MAX / sizeof *points ? malloc(length ? length * sizeof *points : 1) : NULL;',
+                    {
+                        head: 'if (!points)',
+                        body: [cc`${use('laminar_out_of_memory')}("string to list conversion");`],
+                    },
                     'size_t count = 0;',
                     {
                         head: 'for (size_t i = 0; i < length;)',
@@ -1224,139 +1205,6 @@ export function lowerC(
         if (op === '[::]') return zero(result);
         if (op === '[:push:]') return cc`${vectorPush(result)}(${args[0]}, ${args[1]})`;
         if (op === 'array') return cc`${vectorArray(result)}(${args[0]}, ${args[1]})`;
-        if (op === 'print')
-            return cc`${unionHelper(
-                'host_print',
-                result,
-                type(result),
-                (body) =>
-                    body.push(
-                        {
-                            head: 'if (value)',
-                            body: ['fwrite(value->bytes, 1, value->length, stdout);'],
-                        },
-                        "putchar('\\n');",
-                        cc`${use('string_drop')}(value);`,
-                        cc`return ${zero(result)};`,
-                    ),
-                type(parameters[0]!),
-            )}(${args[0]})`;
-        if (op === 'write')
-            return cc`${unionHelper(
-                'host_write',
-                result,
-                type(result),
-                (body) =>
-                    body.push(
-                        {
-                            head: 'if (value)',
-                            body: ['fwrite(value->bytes, 1, value->length, stdout);'],
-                        },
-                        'fflush(stdout);',
-                        cc`${use('string_drop')}(value);`,
-                        cc`return ${zero(result)};`,
-                    ),
-                type(parameters[0]!),
-            )}(${args[0]})`;
-        if (op === 'readBytes')
-            return cc`${vectorHelper(
-                'read_bytes',
-                result,
-                type(result),
-                type(parameters[0]!) + ' path',
-                (body) => {
-                    body.push(
-                        'char name[4096];',
-                        {
-                            head: 'if (!path || path->length >= sizeof name)',
-                            body: ['abort();'],
-                        },
-                        'memcpy(name, path->bytes, path->length);',
-                        'name[path->length] = 0;',
-                        'FILE *file = fopen(name, "rb");',
-                        { head: 'if (!file)', body: ['abort();'] },
-                        'unsigned char *read = NULL;',
-                        'size_t length = 0, space = 0;',
-                        {
-                            head: 'for (;;)',
-                            body: [
-                                {
-                                    head: 'if (length == space)',
-                                    body: [
-                                        'space = space ? space * 2 : 4096;',
-                                        'read = realloc(read, space);',
-                                        { head: 'if (!read)', body: ['abort();'] },
-                                    ],
-                                },
-                                'size_t got = fread(read + length, 1, space - length, file);',
-                                { head: 'if (got == 0)', body: ['break;'] },
-                                'length += got;',
-                            ],
-                        },
-                        {
-                            head: 'if (ferror(file) || fclose(file) != 0)',
-                            body: ['abort();'],
-                        },
-                        cc`${type(result)} value = {0};`,
-                        {
-                            head: 'if (length)',
-                            body: [
-                                'value.length = value.capacity = length;',
-                                cc`value.elements = ${use('allocate_context')}(length);`,
-                                'memcpy(value.elements, read, length);',
-                            ],
-                        },
-                        'free(read);',
-                        cc`${use('string_drop')}(path);`,
-                        'return value;',
-                    );
-                },
-            )}(${args[0]})`;
-        if (op === 'writeFile') {
-            const bytes = parameters[1]!;
-            return cc`${vectorHelper(
-                'writefile',
-                bytes,
-                type(result),
-                cText`${type(parameters[0]!)} path, ${type(bytes)} value`,
-                (body) => {
-                    body.push(
-                        'char name[4096];',
-                        {
-                            head: 'if (!path || path->length >= sizeof name)',
-                            body: ['abort();'],
-                        },
-                        'memcpy(name, path->bytes, path->length);',
-                        'name[path->length] = 0;',
-                        // Check and pack every byte first, so a bad value leaves the file alone.
-                        'unsigned char *packed = malloc(value.length ? value.length : 1);',
-                        { head: 'if (!packed)', body: ['abort();'] },
-                        {
-                            head: 'for (size_t i = 0; i < value.length; i++)',
-                            body: [
-                                'int64_t byte = value.elements[i];',
-                                {
-                                    head: 'if (byte < 0 || byte >= 256)',
-                                    body: ['abort();'],
-                                },
-                                'packed[i] = (unsigned char)byte;',
-                            ],
-                        },
-                        'FILE *file = fopen(name, "wb");',
-                        { head: 'if (!file)', body: ['abort();'] },
-                        'size_t written = fwrite(packed, 1, value.length, file);',
-                        {
-                            head: 'if (fclose(file) != 0 || written != value.length)',
-                            body: ['abort();'],
-                        },
-                        'free(packed);',
-                        cc`${use('string_drop')}(path);`,
-                    );
-                    drop({ expression: 'value', layout: bytes }, body);
-                    body.push(cc`return ${zero(result)};`);
-                },
-            )}(${args[0]}, ${args[1]})`;
-        }
         if (op === 'random')
             return cc`${unionHelper(
                 'host_random',
@@ -1381,71 +1229,6 @@ export function lowerC(
                         'state ^= state >> 17;',
                         'state ^= state << 5;',
                         'return (int64_t)(state % (uint32_t)value);',
-                    ),
-                type(parameters[0]!),
-            )}(${args[0]})`;
-        if (op === 'waitKey')
-            return cc`${unionHelper(
-                'host_key',
-                result,
-                type(result),
-                (body) =>
-                    body.push(
-                        'fflush(stdout);',
-                        'struct termios saved;',
-                        'int raw = 0;',
-                        {
-                            head: 'if (isatty(0) && tcgetattr(0, &saved) == 0)',
-                            body: [
-                                'struct termios unbuffered = saved;',
-                                'unbuffered.c_lflag &= (tcflag_t)~(ICANON | ECHO);',
-                                'unbuffered.c_cc[VMIN] = 1;',
-                                'unbuffered.c_cc[VTIME] = 0;',
-                                'tcsetattr(0, TCSANOW, &unbuffered);',
-                                'raw = 1;',
-                            ],
-                        },
-                        'int timeout = value < 0 ? 0 : value > 2147483647 ? 2147483647 : (int)value;',
-                        'struct pollfd ready = {0, POLLIN, 0};',
-                        'string_builder key = {0};',
-                        {
-                            head: 'if (poll(&ready, 1, timeout) > 0)',
-                            body: [
-                                'char byte;',
-                                {
-                                    head: 'if (read(0, &byte, 1) == 1)',
-                                    body: [cc`${use('builder_bytes')}(&key, &byte, 1);`],
-                                },
-                            ],
-                        },
-                        { head: 'if (raw)', body: ['tcsetattr(0, TCSANOW, &saved);'] },
-                        cc`return ${use('builder_finish')}(&key);`,
-                    ),
-                type(parameters[0]!),
-            )}(${args[0]})`;
-        if (op === 'getInput')
-            return cc`${unionHelper(
-                'host_input',
-                result,
-                type(result),
-                (body) =>
-                    body.push(
-                        {
-                            head: 'if (value)',
-                            body: ['fwrite(value->bytes, 1, value->length, stdout);'],
-                        },
-                        'fflush(stdout);',
-                        cc`${use('string_drop')}(value);`,
-                        'string_builder line = {0};',
-                        'int c;',
-                        {
-                            head: 'while ((c = getchar()) != EOF && c != 10)',
-                            body: [
-                                'char byte = (char)c;',
-                                cc`${use('builder_bytes')}(&line, &byte, 1);`,
-                            ],
-                        },
-                        cc`return ${use('builder_finish')}(&line);`,
                     ),
                 type(parameters[0]!),
             )}(${args[0]})`;
@@ -1783,7 +1566,10 @@ export function lowerC(
                         // Check division before multiplication, including the allocation
                         // header. This works on both native and wasm32 size_t.
                         head: cText`if ((uint64_t)arg0 > ${maxCollectionLength} || (uint64_t)arg0 > (${maxCollectionBytes} - 2 * sizeof(size_t)) / sizeof arg1)`,
-                        body: [...discard, ...failure('ResourceLimit', string(arrayResourceMessage))],
+                        body: [
+                            ...discard,
+                            ...failure('ResourceLimit', string(arrayResourceMessage)),
+                        ],
                     });
                 }
                 if (op === '[]' || op === 'swapElements' || op === 'slice') {
@@ -1888,9 +1674,6 @@ export function lowerC(
             } else if (op === 'swapElements') {
                 const vector = endpoint(abi.arguments[2]!, 'read');
                 result = cc`${swapElements(vector, abi.result)}(${read(storage.get(incoming('arg2', abi.arguments[2]!)), vector)}, arg0, arg1)`;
-            } else if (op === 'writeBytes') {
-                const vector = endpoint(abi.arguments[1]!, 'read');
-                result = cc`${writeBytes(abi.arguments[0]!, vector, abi.result)}(arg0, ${read(storage.get(incoming('arg1', abi.arguments[1]!)), vector)})`;
             } else if (op === 'size') {
                 const vector = endpoint(abi.arguments[0]!, 'read');
                 result = cc`(int64_t)${dot(read(storage.get(incoming('arg0', abi.arguments[0]!)), vector), 'length')}`;
@@ -2637,10 +2420,7 @@ export function lowerC(
                         ],
                     });
                 });
-                body.push(`${context} *${ctx} = ${use('allocate_context')}(sizeof *${ctx});`, {
-                    kind: 'if',
-                    arms: [{ condition: `!${ctx}`, body: ['abort();'] }],
-                });
+                body.push(`${context} *${ctx} = ${use('allocate_context')}(sizeof *${ctx});`);
                 captured.forEach((v) =>
                     body.push(cc`${ctx}->${locals.literal(v.name)} = ${v.name};`),
                 );
@@ -2889,11 +2669,6 @@ export function lowerC(
                     escapes ? cc`${use('allocate_context')}(sizeof *${name})` : undefined,
                     body,
                 );
-                if (escapes)
-                    body.push({
-                        kind: 'if',
-                        arms: [{ condition: cc`!${name}`, body: ['abort();'] }],
-                    });
                 body.push(...init);
                 const arg = declare(id, expression, body);
                 if (reusable) {
@@ -4126,103 +3901,6 @@ export function lowerC(
                                     vector = endpoint(outputLayouts.get(i.args[0]!)!, 'read');
                                 expr = cc`(int64_t)${dot(read(storage.get(lens.view), vector), 'length')}`;
                                 adapters.push({ finish: lens.finish });
-                            } else if (
-                                w?.kind === 'native' &&
-                                w.definition === 'native/writeBytes' &&
-                                !abi.error
-                            ) {
-                                const lens = lenses.get(i.args[1]!)!,
-                                    vector = endpoint(outputLayouts.get(i.args[1]!)!, 'read');
-                                expr = cc`${writeBytes(abi.arguments[0]!, vector, id)}(${value(i.args[0]!)}, ${read(storage.get(lens.view), vector)})`;
-                                effect = true;
-                                adapters.push({ finish: lens.finish });
-                            } else if (
-                                w?.kind === 'native' &&
-                                w.definition === 'native/swapElements' &&
-                                !abi.error
-                            ) {
-                                const lens = lenses.get(i.args[2]!)!,
-                                    vector = endpoint(outputLayouts.get(i.args[2]!)!, 'read');
-                                expr = cc`${swapElements(vector, id)}(${read(storage.get(lens.view), vector)}, ${value(i.args[0]!)}, ${value(i.args[1]!)})`;
-                                effect = true;
-                                adapters.push({ finish: lens.finish });
-                            } else if (
-                                w?.kind === 'native' &&
-                                w.definition === 'native/slice' &&
-                                !abi.error
-                            ) {
-                                // The view is a vector header of its own over the parent's
-                                // buffer, so writes through it need no write-back.
-                                const parent = lenses.get(i.args[2]!)!,
-                                    vector = endpoint(outputLayouts.get(i.args[2]!)!, 'read');
-                                // The header is boxed, as a returned view outlives this frame.
-                                const original = fresh(),
-                                    at = fresh();
-                                cell(
-                                    original,
-                                    type(vector),
-                                    cc`${vectorSlice(vector)}(${read(storage.get(parent.view), vector)}, ${value(i.args[0]!)}, ${value(i.args[1]!)})`,
-                                    body,
-                                );
-                                cell(
-                                    at,
-                                    `${type(vector)} *`,
-                                    cc`${use('allocate_context')}(sizeof *${at})`,
-                                    body,
-                                );
-                                body.push(cc`*${at} = ${original};`);
-                                const view = storage.own({
-                                    expression: cc`(*${at})`,
-                                    layout: vector,
-                                    address: at,
-                                });
-                                lenses.set(i.out.id, {
-                                    view,
-                                    finish: (body) => {
-                                        const d = storage.get(view);
-                                        if (Array.isArray(d) || !same(d.address, at))
-                                            body.push(cc`*${at} = ${read(d, vector)};`);
-                                        body.push(
-                                            cc`${vectorUnsliced(vector)}(*${at}, ${original});`,
-                                            cc`${use('release_context')}(${at});`,
-                                        );
-                                        parent.finish(body);
-                                    },
-                                });
-                                continue;
-                            } else if (
-                                w?.kind === 'native' &&
-                                w.definition === 'native/[]' &&
-                                !abi.error
-                            ) {
-                                // The element lives in the heap buffer, so writing through its
-                                // address updates the vector without changing the vector struct.
-                                const parent = lenses.get(i.args[1]!)!,
-                                    vector = endpoint(outputLayouts.get(i.args[1]!)!, 'read'),
-                                    item = element(vector);
-                                const at = fresh();
-                                cell(
-                                    at,
-                                    `${type(item)} *`,
-                                    cc`${vectorAt(vector)}(${read(storage.get(parent.view), vector)}, ${value(i.args[0]!)})`,
-                                    body,
-                                );
-                                const view = storage.own({
-                                    expression: cc`(*${at})`,
-                                    layout: item,
-                                    address: at,
-                                });
-                                lenses.set(i.out.id, {
-                                    view,
-                                    finish: (body) => {
-                                        // Restoring the element's own live contents changes nothing.
-                                        const d = storage.get(view);
-                                        if (Array.isArray(d) || !same(d.address, at))
-                                            body.push(cc`*${at} = ${read(d, item)};`);
-                                        parent.finish(body);
-                                    },
-                                });
-                                continue;
                             } else if (w?.kind === 'native' && w.definition === 'native/fst') {
                                 const parent = lenses.get(i.args[0]!)!;
                                 lenses.set(i.out.id, {
@@ -4511,19 +4189,37 @@ export function lowerC(
     const emittedHelpers = helpers.length;
     // Runtime functions declare what they call; the allocator mentions the counter.
     runtime?.functions.forEach((f) => refs.within(f.name, () => f.uses.forEach(use)));
-    refs.within('allocate_context', () => use('live_contexts'));
+    refs.within('allocate_context', () => {
+        use('live_contexts');
+        use('laminar_out_of_memory');
+    });
     refs.within('release_context', () => use('live_contexts'));
     functions.push(
         ...helpers,
         ...(runtime?.functions ?? []),
+        {
+            // Host memory exhaustion is not a language error: say what failed and stop.
+            name: 'laminar_out_of_memory',
+            signature: 'void laminar_out_of_memory(const char *operation)',
+            body: [
+                'fflush(stdout);',
+                `fprintf(stderr, "${outOfMemoryPrefix}%s\\n", operation);`,
+                `exit(${outOfMemoryExitStatus});`,
+            ],
+        },
         {
             // Every allocation carries a reference count ahead of its payload. Owned data has
             // exactly one reference; a shared read adds one and each holder's drop removes one.
             name: 'allocate_context',
             signature: 'void *allocate_context(size_t size)',
             body: [
+                // The header must not wrap the request around to a small allocation.
+                {
+                    head: 'if (size > SIZE_MAX - 2 * sizeof(size_t))',
+                    body: ['laminar_out_of_memory("a heap allocation");'],
+                },
                 'size_t *context = malloc(size + 2 * sizeof *context);',
-                { head: 'if (!context)', body: ['abort();'] },
+                { head: 'if (!context)', body: ['laminar_out_of_memory("a heap allocation");'] },
                 '++live_contexts;',
                 '*context = 1;',
                 'return context + 2;',

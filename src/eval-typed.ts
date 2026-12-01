@@ -1,4 +1,10 @@
-import { maxCollectionLength, maxCollectionBytes, arrayResourceMessage } from './resource-limits.ts';
+import {
+    maxCollectionLength,
+    maxCollectionBytes,
+    arrayResourceMessage,
+    isHostOutOfMemory,
+    outOfMemoryPrefix,
+} from './resource-limits.ts';
 import { displayChar, displayValue } from './frontend/display.ts';
 import { UNWRAP, type SemanticType, type Step } from './frontend/elaborated.ts';
 import { freezeTree } from './frontend/elaborated.ts';
@@ -239,6 +245,19 @@ export function executeTypedProgram(
 export function* startTypedProgram(
     program: TypedProgram,
     options: Omit<ReferenceOptions, 'stdin' | 'key'> = {},
+): Execution {
+    try {
+        return yield* runTypedProgram(program, options);
+    } catch (error) {
+        // Not a language error: no `catch` in the program sees it.
+        if (!isHostOutOfMemory(error)) throw error;
+        throw new BackendDiagnostic('out-of-memory', `${outOfMemoryPrefix}evaluation`);
+    }
+}
+
+function* runTypedProgram(
+    program: TypedProgram,
+    options: Omit<ReferenceOptions, 'stdin' | 'key'>,
 ): Execution {
     let rng = 0;
     program = freezeTree(structuredClone(program));
@@ -846,9 +865,11 @@ export function* startTypedProgram(
         }
         // A reference vector stores host references (one eight-byte logical slot per
         // element). Payload copies and process-wide OOM remain separate accounting.
-        if (callee.name === 'array' &&
+        if (
+            callee.name === 'array' &&
             ((first as bigint) > BigInt(maxCollectionLength) ||
-             (first as bigint) > BigInt(Math.floor(maxCollectionBytes / 8)))) {
+                (first as bigint) > BigInt(Math.floor(maxCollectionBytes / 8)))
+        ) {
             dispose(second);
             return raised('ResourceLimit', [arrayResourceMessage]);
         }
