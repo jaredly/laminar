@@ -1,15 +1,64 @@
 # Plan: TypeScript Backend for Laminar
 
-Status: **Draft, not started.** Revised 2026-11-30 for the current typed IR,
+Status (2026-12-01): **Phases 0–6 complete. Resume at Phase 7.** Phases 7–10
+have not started; task/channel gates remain Phase 9. See
+[the progress and handoff log](ts-codegen-progress.md). Revised 2026-11-30 for the current typed IR,
 which since the first draft has gained records and structural unions, sized
 integers, thrown errors, dependency injection, borrowed matches, owned lenses,
-vectors, and tasks. Nothing in this plan has been checked against generated
-code yet.
+vectors, and tasks. The implemented backend lowers verified generic source
+programs directly, strictly checks generated TypeScript, and executes it under
+Bun and Node. All earlier non-task sample deferrals are closed; the progress
+log and machine-readable manifests record the remaining task/channel cases.
 
 Unlike C, Go, Zig, and the planned Wasm backend, this one does **not** consume
 `ConcreteProgram`. It compiles verified, generic typed IR (`TypedProgram`) into
 generic TypeScript, with one uniform runtime representation for lenses and
 JavaScript closures for function values.
+
+### Handoff checkpoint
+
+Worktree: `/Users/jared/.codex/worktrees/ts-codegen/ts`; branch:
+`codex/ts-codegen`. Implementation commits:
+
+| Commit | Completed work |
+| :--- | :--- |
+| `6194b77` | Phases 0–3: runtime, scalar/generic lowering, lenses, matching and nominal data |
+| `668bd74` | Phase 4: closures, captures and owned lenses |
+| `d1b38ae` | Phase 5: mutable vectors and synchronous hosts |
+| `e594e03` | Phase 6: thrown errors, dependencies and complete synchronous corpus audit |
+
+Final full `bun test` regression: **5,217 passed, 569 existing optional skips,
+zero failures**, 61 snapshots and 45,759 assertions across 151 files
+(629.34 seconds). No claimed TS gate is skipped. Repository `tsc --noEmit`,
+formatting and whitespace checks also passed. The Phase 6 gates cover 2,161
+generated modules and 4,322 Bun/Node executions in 16 strict TypeScript batches.
+Both integer modes pass every claimed synchronous corpus program.
+
+Continue in order, using a **new clean-context subagent for each phase**, and
+make a **separate commit after each completed phase** before starting the next:
+
+1. **Phase 7 — not started:** choose per-definition integer-mark syntax, carry
+   it into typed IR, and implement/test exact/default boundary adapters and
+   rejected boundaries from §4. Whole-file pragmas and compiler options already
+   work; per-definition marks and adapters do not.
+2. **Phase 8 — not started:** public exports, declaration/package consumer,
+   CLI (`--target ts`, `--ints`), required CI gate and `docs/ts-backend.md`.
+3. **Phase 9 — not started:** generator/scheduler mode, tasks/channels/deadlock
+   tests and compiled playground execution. Retire the 18 explicit task/channel
+   inventory deferrals, including the remaining Phase 3 channel wrapper.
+4. **Phase 10 — not started:** profile and compare with evaluator/Go/C, then
+   optimize with each benchmark's integer mode recorded. Existing Phase 1 and
+   Phase 5 measurement files are baselines, not completion of this phase.
+
+Read the latest Phase 6 section of the progress log and the coverage manifests
+before continuing; earlier per-phase deferral statements are historical. Keep
+the runtime independent of the evaluator, preserve trap-versus-throw cleanup
+and iterative self-tail continuations, and retain failure artifacts. Direct
+style currently requires synchronous input callbacks; the Node key host blocks
+without a timeout, and deep non-self recursion retains the JavaScript stack
+limit. Existing frontend restrictions on lens-valued branch moves and source
+lens-block injection are documented in the progress log; verified-IR fixtures
+cover relevant backend continuations. Sockets remain outside this plan.
 
 ---
 
@@ -96,34 +145,34 @@ runtime and test the two against each other.
 Whether a value is a lens is static: its `IRValue` type has `tag: 'flow'`. The
 evaluator's `isLens` checks should not appear in generated code.
 
-| Typed IR | Generated TypeScript |
-| :--- | :--- |
-| definition unit | a top-level generic function. The unit's entry only builds a closed function value, so emit it as a declaration. |
-| expression unit | a block in `main()`; earlier results are discarded |
-| `IRFunction` | a function or arrow; `lensPlace` parameters are `Lens<R, W>` |
-| value / place | a `const` / a `let`, named from binding records |
-| `constant`, `string` | a literal (§4); interpolation calls the runtime's display |
-| `tuple`, `record`, `construct`, `variant` | array, object, and tagged object literals (§5) |
-| `global` | the top-level function or a runtime native |
-| `move` | read the place at `path`; in debug mode, leave `EMPTY` behind |
-| `acquire` | `project(ref(() => p, v => { p = v; }), path)` |
-| `lens-tuple` | `tupleLens([...])` |
-| `lens-construct`, `lens-variant` | `constructorLens(tag, [...])` |
-| `swap` | replace, finish the lens, and turn any `EMPTY` in the old value into unit |
-| `call` | materialize unit lens contents, call, then finish borrowed lens arguments **last first**. Owned arguments belong to the callee. A lens result is wrapped in `scoped` to finish them later. With `unwind`, see §7. |
-| `call` with `share` | the argument may be aliased instead of copied; start by copying |
-| `call` with `detached` | a new task (§9) |
-| `give` | take the lens out of its loan or held parameter without finishing it |
-| `closure` | bind each capture to a fresh `const`, then create an arrow. JS closures capture variables, but the IR moves values at construction. |
-| `aslens` | `scoped` over a cell; `finish` runs the compiled cleanup block |
-| `bind`, `borrow` | destructure into places; keep the lens under its loan name |
-| `scope` | a block |
-| `case` | an `if` chain of pattern tests, ending in an `unmatched-case` trap. Arm `setup` runs at once; `restored` runs at once or, for a lens result, through `scoped`. |
-| `case-focus` | never empty the owner: build a view of the matched fields, wrap it in `scoped`, and write it back through the `written` pattern on finish |
-| `throw`, `try` | §7 |
-| `need`, `inject`, `supply`, `widen` | §6 |
-| cleanup `release`, `end` | finish the loan or the held owned lens |
-| cleanup `drop-place`, `restored` | nothing in release mode; debug checks (§10) |
+| Typed IR                                  | Generated TypeScript                                                                                                                                                                                              |
+| :---------------------------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| definition unit                           | a top-level generic function. The unit's entry only builds a closed function value, so emit it as a declaration.                                                                                                  |
+| expression unit                           | a block in `main()`; earlier results are discarded                                                                                                                                                                |
+| `IRFunction`                              | a function or arrow; `lensPlace` parameters are `Lens<R, W>`                                                                                                                                                      |
+| value / place                             | a `const` / a `let`, named from binding records                                                                                                                                                                   |
+| `constant`, `string`                      | a literal (§4); interpolation calls the runtime's display                                                                                                                                                         |
+| `tuple`, `record`, `construct`, `variant` | array, object, and tagged object literals (§5)                                                                                                                                                                    |
+| `global`                                  | the top-level function or a runtime native                                                                                                                                                                        |
+| `move`                                    | read the place at `path`; in debug mode, leave `EMPTY` behind                                                                                                                                                     |
+| `acquire`                                 | `project(ref(() => p, v => { p = v; }), path)`                                                                                                                                                                    |
+| `lens-tuple`                              | `tupleLens([...])`                                                                                                                                                                                                |
+| `lens-construct`, `lens-variant`          | `constructorLens(tag, [...])`                                                                                                                                                                                     |
+| `swap`                                    | replace, finish the lens, and turn any `EMPTY` in the old value into unit                                                                                                                                         |
+| `call`                                    | materialize unit lens contents, call, then finish borrowed lens arguments **last first**. Owned arguments belong to the callee. A lens result is wrapped in `scoped` to finish them later. With `unwind`, see §7. |
+| `call` with `share`                       | the argument may be aliased instead of copied; start by copying                                                                                                                                                   |
+| `call` with `detached`                    | a new task (§9)                                                                                                                                                                                                   |
+| `give`                                    | take the lens out of its loan or held parameter without finishing it                                                                                                                                              |
+| `closure`                                 | bind each capture to a fresh `const`, then create an arrow. JS closures capture variables, but the IR moves values at construction.                                                                               |
+| `aslens`                                  | `scoped` over a cell; `finish` runs the compiled cleanup block                                                                                                                                                    |
+| `bind`, `borrow`                          | destructure into places; keep the lens under its loan name                                                                                                                                                        |
+| `scope`                                   | a block                                                                                                                                                                                                           |
+| `case`                                    | an `if` chain of pattern tests, ending in an `unmatched-case` trap. Arm `setup` runs at once; `restored` runs at once or, for a lens result, through `scoped`.                                                    |
+| `case-focus`                              | never empty the owner: build a view of the matched fields, wrap it in `scoped`, and write it back through the `written` pattern on finish                                                                         |
+| `throw`, `try`                            | §7                                                                                                                                                                                                                |
+| `need`, `inject`, `supply`, `widen`       | §6                                                                                                                                                                                                                |
+| cleanup `release`, `end`                  | finish the loan or the held owned lens                                                                                                                                                                            |
+| cleanup `drop-place`, `restored`          | nothing in release mode; debug checks (§10)                                                                                                                                                                       |
 
 A JS closure over a `let` is a reference to that variable, which is what makes
 `acquire` simple without pointers. A place that is never acquired needs no
@@ -144,15 +193,15 @@ runtime failure.
 
 ## 4. Scalars
 
-| Laminar | Runtime representation |
-| :--- | :--- |
-| `Int` | `number` by default; `bigint` in exact code |
-| `Float` | `number` |
-| `U8`, `U32` | `number` |
-| `U64` | `bigint`, always |
-| `Bool`, `String` | `boolean`, `string` |
-| `Char` | a branded wrapper class, so it differs from a one-character `String` and orders by code point |
-| unit | `null` |
+| Laminar          | Runtime representation                                                                        |
+| :--------------- | :-------------------------------------------------------------------------------------------- |
+| `Int`            | `number` by default; `bigint` in exact code                                                   |
+| `Float`          | `number`                                                                                      |
+| `U8`, `U32`      | `number`                                                                                      |
+| `U64`            | `bigint`, always                                                                              |
+| `Bool`, `String` | `boolean`, `string`                                                                           |
+| `Char`           | a branded wrapper class, so it differs from a one-character `String` and orders by code point |
+| unit             | `null`                                                                                        |
 
 ### Default `Int`: a checked `number`
 
@@ -164,7 +213,7 @@ evaluator remains the test oracle.
 - `+`, `-`, and `*` check the result with `Number.isSafeInteger`. The check is
   sound for `*`: a true product outside the range can't round back into it.
 - `/` is `Math.trunc(a / b)`, which is exact for in-range operands. `/` and `%`
-  trap on a zero divisor.
+  raise the checked `DivisionByZero` error on a zero divisor.
 - No operation may leave `-0` in an `Int`, so normalize after `*`, `/`, `%`,
   negation, and rounding.
 - Float-to-`Int` and `U64`-to-`Int` conversions trap outside the range.
@@ -201,15 +250,15 @@ The work here is the **boundary**: a call or definition reference between exact
 and default code has one `Int` representation on each side. The compiler
 inserts adapters chosen from the static type:
 
-| Crossing type | Adapter |
-| :--- | :--- |
-| `Int` | `BigInt(n)` one way; the other way traps with `int-range` if the value doesn't fit |
-| tuple or record | rebuild, adapting each part |
-| lens | a lens that converts on `peek` and `replace` |
-| function | a wrapper that adapts arguments and results, including lens arguments |
-| type parameter | none: parametric code never inspects the value, and its numeric dictionary comes from the instantiation |
-| vector, nominal type, union, or channel containing `Int` | rejected at first with an `int-boundary` diagnostic |
-| `Int` in dependencies or thrown errors | rejected at first |
+| Crossing type                                            | Adapter                                                                                                 |
+| :------------------------------------------------------- | :------------------------------------------------------------------------------------------------------ |
+| `Int`                                                    | `BigInt(n)` one way; the other way traps with `int-range` if the value doesn't fit                      |
+| tuple or record                                          | rebuild, adapting each part                                                                             |
+| lens                                                     | a lens that converts on `peek` and `replace`                                                            |
+| function                                                 | a wrapper that adapts arguments and results, including lens arguments                                   |
+| type parameter                                           | none: parametric code never inspects the value, and its numeric dictionary comes from the instantiation |
+| vector, nominal type, union, or channel containing `Int` | rejected at first with an `int-boundary` diagnostic                                                     |
+| `Int` in dependencies or thrown errors                   | rejected at first                                                                                       |
 
 The rejected cases would need a deep copy, which is wrong for a mutable or
 borrowed value, or a wrapper of their own. Relax them only when a real program
@@ -251,15 +300,15 @@ known; tests compare trap codes, not that text, in generic code.
 
 ## 5. Data and types
 
-| Semantic type | TypeScript |
-| :--- | :--- |
-| tuple | `readonly [A, B]` |
-| record | an object type, `{ readonly x: A; readonly y: B }` |
-| nominal type | a generated discriminated union on `tag`, with `items` |
-| structural union | an inline union of the same tagged shape |
-| vector | a mutable runtime class over an array |
-| function | `(a: A, b: Lens<R, W>) => C` |
-| type variable | a generic type parameter |
+| Semantic type    | TypeScript                                             |
+| :--------------- | :----------------------------------------------------- |
+| tuple            | `readonly [A, B]`                                      |
+| record           | an object type, `{ readonly x: A; readonly y: B }`     |
+| nominal type     | a generated discriminated union on `tag`, with `items` |
+| structural union | an inline union of the same tagged shape               |
+| vector           | a mutable runtime class over an array                  |
+| function         | `(a: A, b: Lens<R, W>) => C`                           |
+| type variable    | a generic type parameter                               |
 
 - **Records are objects,** not the name-sorted arrays the evaluator uses. Paths
   with string steps become property access, record spreads become object
@@ -360,10 +409,10 @@ that can't block (a browser), emits every Laminar function and lens `finish`
 as a generator under a scheduler matching the evaluator's ordering and
 deadlock detection.
 
-| Option | Why not first |
-| :--- | :--- |
-| Generators everywhere | One mode, but every program pays in speed and readability |
-| `async`/`await` | Spreads the same way, and matching the scheduler's order is harder |
+| Option                              | Why not first                                                                               |
+| :---------------------------------- | :------------------------------------------------------------------------------------------ |
+| Generators everywhere               | One mode, but every program pays in speed and readability                                   |
+| `async`/`await`                     | Spreads the same way, and matching the scheduler's order is harder                          |
 | Color only functions that may block | Higher-order functions need one convention for callable arguments; needs an effect analysis |
 
 Stage 1 should keep calls and `finish` behind a few lowering helpers, so stage
@@ -375,14 +424,14 @@ scope.
 
 ## 10. Checks
 
-| Check | Debug | Release |
-| :--- | :--- | :--- |
-| Read from an empty place | yes | no |
-| Restoration runs twice | yes | no |
-| Affine closure used or disposed twice | yes | no |
-| `restored` place is full | yes | no |
-| Function ends holding an owned lens | yes | no |
-| Unmatched case, arithmetic, conversion and `int-range` traps, bounds, slice integrity, `assert`, `panic` | yes | yes |
+| Check                                                                                                    | Debug | Release |
+| :------------------------------------------------------------------------------------------------------- | :---- | :------ |
+| Read from an empty place                                                                                 | yes   | no      |
+| Restoration runs twice                                                                                   | yes   | no      |
+| Affine closure used or disposed twice                                                                    | yes   | no      |
+| `restored` place is full                                                                                 | yes   | no      |
+| Function ends holding an owned lens                                                                      | yes   | no      |
+| Unmatched-case, `int-range` and slice-integrity traps; checked arithmetic, conversion, bounds, assert and panic failures | yes   | yes     |
 
 Tests use debug mode. The first group catches backend bugs that verified IR
 rules out; the last row is program behaviour.
@@ -406,18 +455,22 @@ trap code. Keep artifacts on failure.
 
 Existing code to change:
 
-| Where | Change |
-| :--- | :--- |
-| `src/runtime-imports.ts` | add `'ts'` to `ImportBackend`; claim it per native as tests cover each |
-| `src/compiler.ts` | add `compileTs(program)`; `compileSource` is built around `TargetConfig` and concrete IR, neither of which applies |
-| `src/frontend/mode.ts`, `src/frontend.ts` | read the exact-integer pragma |
-| `cli/laminar.ts` | accept `--ints exact` and `--target ts` for `emit`, `run`, and later `test`; bypass `detectTarget` |
-| `test/backend/backends.ts` | add a `ts` backend to `BackendName` and `expectRun`, plus trap comparison |
-| `.github/workflows` | add the TS corpus to the execution gate; it must never skip |
+| Where                                     | Change                                                                                                             |
+| :---------------------------------------- | :----------------------------------------------------------------------------------------------------------------- |
+| `src/runtime-imports.ts`                  | add `'ts'` to `ImportBackend`; claim it per native as tests cover each                                             |
+| `src/compiler.ts`                         | add `compileTs(program)`; `compileSource` is built around `TargetConfig` and concrete IR, neither of which applies |
+| `src/frontend/mode.ts`, `src/frontend.ts` | read the exact-integer pragma                                                                                      |
+| `cli/laminar.ts`                          | accept `--ints exact` and `--target ts` for `emit`, `run`, and later `test`; bypass `detectTarget`                 |
+| `test/backend/backends.ts`                | add a `ts` backend to `BackendName` and `expectRun`, plus trap comparison                                          |
+| `.github/workflows`                       | add the TS corpus to the execution gate; it must never skip                                                        |
 
 ---
 
 ## 12. Phases
+
+**Progress:** Phases **0–6 complete** at `e594e03`; Phases **7–10 unstarted**.
+The handoff checkpoint above records validation and the required continuation
+workflow. The gates below remain the implementation contract.
 
 Each phase passes when its samples type-check and match the evaluator. Sample
 names refer to `test/backend/`.
@@ -426,19 +479,45 @@ Run samples with default integers, except those that need 64-bit range or
 wrapping. List those explicitly and run them in exact mode. Every claimed sample
 must also pass in whole-program exact mode.
 
-| Phase | Work | Gate |
-| :--- | :--- | :--- |
-| 0 | Runtime core, syntax tree and printer, emitter, runner with batched `tsc`, a hand-written fixture (`ref`, projections, type-changing lens, `scoped`, capture copy, tagged union) | Fixture passes under Bun and `node`; each debug check fires when violated |
-| 1 | Scalars with default and whole-program exact `Int`, numeric dictionaries, strings, tuples, records, definitions, generics, natives, self tail calls | Scalar, record, and generic `corpus` cases; `stringSamples`, `conversionSamples`; numeric and word tests; `int-range` tests at both limits and for `-0`; one generic definition used at every numeric type; a changing-specialization recursion case; a deep tail-recursion case. **Measure both `Int` modes, dictionary cost, and cast counts.** |
-| 2 | Places, lenses, swaps, loans, lens tuples | Lens and swap `corpus` cases, `computedAliases`, `lensResultSamples`, `aggregateResultSamples` |
-| 3 | `case`, `case-focus`, nominal types, unions, constructor lenses | `nominalSamples`, `unionSamples`, `nominalUnionSamples`, `wrapperSamples`, `recordFieldSamples`, `borrowedPatternSamples`, `borrowedNominalSamples`, the branch and join samples |
-| 4 | Closures, first-class functions, owned lenses, `aslens`, `give` | Callable, closure, `capturedCleanupSamples`, `ownedLensSamples`, `aslensSamples`, `deferredStorageSamples` |
-| 5 | Vectors, byte I/O, host natives | `vectorSamples`, `vectorTraps`, `runtimeImportSamples`; an indexed-write loop that scales linearly |
-| 6 | Thrown errors and dependencies | `throwsSamples`, `test/throws-execution.test.ts`, `test/di.test.ts`; then every non-task sample in the corpus |
-| 7 | Per-definition exact integers: syntax, typed IR mark, boundary adapters (§4) | Each adapter in both directions; each rejected boundary; out-of-range traps; a mixed program matching the evaluator |
-| 8 | Exports, packaging, CLI, CI, `docs/ts-backend.md` | A sample npm consumer type-checks against the `.d.ts` and runs |
-| 9 | Suspending mode (§9) | `taskSamples`, channel and deadlock tests; the playground can run compiled output |
-| 10 | Performance, guided by profiles | Recorded comparison with the evaluator, Go, and C on `bench/algorithms`, noting each program's `Int` mode |
+| Phase | Work                                                                                                                                                                             | Gate                                                                                                                                                                                                                                                                                                                                              |
+| :---- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 0     | Runtime core, syntax tree and printer, emitter, runner with batched `tsc`, a hand-written fixture (`ref`, projections, type-changing lens, `scoped`, capture copy, tagged union) | Fixture passes under Bun and `node`; each debug check fires when violated                                                                                                                                                                                                                                                                         |
+| 1     | Scalars with default and whole-program exact `Int`, numeric dictionaries, strings, tuples, records, definitions, generics, natives, self tail calls                              | Scalar, record, and generic `corpus` cases; `stringSamples`, `conversionSamples`; numeric and word tests; `int-range` tests at both limits and for `-0`; one generic definition used at every numeric type; a changing-specialization recursion case; a deep tail-recursion case. **Measure both `Int` modes, dictionary cost, and cast counts.** |
+| 2     | Places, lenses, swaps, loans, lens tuples                                                                                                                                        | Lens and swap `corpus` cases, `computedAliases`, `lensResultSamples`, `aggregateResultSamples`                                                                                                                                                                                                                                                    |
+| 3     | `case`, `case-focus`, nominal types, unions, constructor lenses                                                                                                                  | `nominalSamples`, `unionSamples`, `nominalUnionSamples`, `wrapperSamples`, `recordFieldSamples`, `borrowedPatternSamples`, `borrowedNominalSamples`, the branch and join samples                                                                                                                                                                  |
+| 4     | Closures, first-class functions, owned lenses, `aslens`, `give`                                                                                                                  | Callable, closure, `capturedCleanupSamples`, `ownedLensSamples`, `aslensSamples`, `deferredStorageSamples`                                                                                                                                                                                                                                        |
+| 5     | Vectors, byte I/O, host natives                                                                                                                                                  | `vectorSamples`, `vectorTraps`, `runtimeImportSamples`; an indexed-write loop that scales linearly                                                                                                                                                                                                                                                |
+| 6     | Thrown errors and dependencies                                                                                                                                                   | `throwsSamples`, `test/throws-execution.test.ts`, `test/di.test.ts`; then every non-task sample in the corpus                                                                                                                                                                                                                                     |
+| 7     | Per-definition exact integers: syntax, typed IR mark, boundary adapters (§4)                                                                                                     | Each adapter in both directions; each rejected boundary; out-of-range traps; a mixed program matching the evaluator                                                                                                                                                                                                                               |
+| 8     | Exports, packaging, CLI, CI, `docs/ts-backend.md`                                                                                                                                | A sample npm consumer type-checks against the `.d.ts` and runs                                                                                                                                                                                                                                                                                    |
+| 9     | Suspending mode (§9)                                                                                                                                                             | `taskSamples`, channel and deadlock tests; the playground can run compiled output                                                                                                                                                                                                                                                                 |
+| 10    | Performance, guided by profiles                                                                                                                                                  | Recorded comparison with the evaluator, Go, and C on `bench/algorithms`, noting each program's `Int` mode                                                                                                                                                                                                                                         |
+
+**Current gate qualification after Phase 6:** Phase 1 claims all 94 names;
+Phase 2 claims all 95; Phase 3 claims 227/228, with only the channel wrapper
+explicitly deferred to Phase 9. Phase 4 claims all 349; Phase 5 claims all
+29 vector samples, 3 vector failures (the plan's `vectorTraps`) and 23
+runtime-import samples. Every earlier non-task deferral now passes.
+
+The Phase 6 inventory audits all exported sample families in `test/backend`,
+including the full execution corpus, all ABI migration samples, the DI execution
+fixtures and the mutual-recursion entry-first fixture: 44 inventories containing
+1,665 claimed names and 18 explicit task/channel deferrals. The differential gate
+deduplicates identical source texts into 935 programs, strictly checks batches
+of at most 200 generated modules (one tsc invocation per batch), and executes all
+of them under Bun and Node in both Int modes. Results, exact stdout, files,
+affine disposal counts and checked-error union payloads match the evaluator.
+No named corpus program requires an exact-only exclusion. The 63 checker-accepted
+legacy `.lm` corpus bodies also pass; a separate manifest accounts for all 19
+frontend-rejected bodies and 17 rejected definitions.
+
+Task, channel and network services fail early with `unsupported-import`, before
+unsupported channel/socket types can obscure that diagnostic. Direct style is
+synchronous; suspending mode remains Phase 9, and sockets remain out of scope
+as described in §9. Native optional-toolchain skips do not skip any TS gate.
+Per-definition integer boundaries, public exports, packaging and CLI/CI routing
+remain Phases 7–8. See the progress log for final checks and the existing frontend
+restrictions on lens-valued branches and lens-block injection syntax.
 
 The evaluator defaults to a limit of 1,000,000 steps; long-running samples need
 a higher `maxSteps` when used as the oracle.
@@ -481,19 +560,19 @@ single file gets.
 
 ## 14. Risks
 
-| Risk | Mitigation |
-| :--- | :--- |
-| A program works elsewhere but traps with `int-range` here | The trap and the literal diagnostic name exact integers; document the difference prominently |
-| Two `Int` representations double the untested paths | Run every claimed sample in exact mode too |
-| Per-definition boundaries are too restrictive or subtle | Ship whole-program exact first; add adapters case by case; consider `I64` (§4) |
-| Dictionaries or range checks are too slow | Inline known types; measure in Phase 1; fall back to specializing the definitions that need dictionaries |
-| Lens indirection is slow | Plain locals for never-acquired places; Phase 10 |
-| Casts hide lowering bugs | Limit them to §5's cases; track counts |
-| Cleanup order differs from the evaluator | Samples that print during restoration, on normal and throwing paths |
-| In-place vector mutation exposes aliasing the evaluator's copying hides | Aliasing tests around `dup`, `share`, `array`, slices, and element lenses |
-| Suspending mode needs a second lowering | Keep calls and `finish` behind helpers from the start |
-| Deep non-tail recursion overflows the JS stack | Document it and report it distinctly |
-| TypeScript changes break output | Use the pinned `tsc` and a conservative subset of the language |
+| Risk                                                                    | Mitigation                                                                                               |
+| :---------------------------------------------------------------------- | :------------------------------------------------------------------------------------------------------- |
+| A program works elsewhere but traps with `int-range` here               | The trap and the literal diagnostic name exact integers; document the difference prominently             |
+| Two `Int` representations double the untested paths                     | Run every claimed sample in exact mode too                                                               |
+| Per-definition boundaries are too restrictive or subtle                 | Ship whole-program exact first; add adapters case by case; consider `I64` (§4)                           |
+| Dictionaries or range checks are too slow                               | Inline known types; measure in Phase 1; fall back to specializing the definitions that need dictionaries |
+| Lens indirection is slow                                                | Plain locals for never-acquired places; Phase 10                                                         |
+| Casts hide lowering bugs                                                | Limit them to §5's cases; track counts                                                                   |
+| Cleanup order differs from the evaluator                                | Samples that print during restoration, on normal and throwing paths                                      |
+| In-place vector mutation exposes aliasing the evaluator's copying hides | Aliasing tests around `dup`, `share`, `array`, slices, and element lenses                                |
+| Suspending mode needs a second lowering                                 | Keep calls and `finish` behind helpers from the start                                                    |
+| Deep non-tail recursion overflows the JS stack                          | Document it and report it distinctly                                                                     |
+| TypeScript changes break output                                         | Use the pinned `tsc` and a conservative subset of the language                                           |
 
 ---
 
@@ -506,7 +585,8 @@ Settled:
 - A default `Int` result outside ±(2^53 − 1) traps rather than rounding (§4).
 - The first release has no tasks; direct style ships first (§9).
 
+Settled in Phase 1: `// laminar: ints exact` (or `default`) in the file header, alongside an optional language-mode pragma. The checker preserves it as `TypedProgram.ints`; conflicting `compileTs` options are rejected. CLI routing remains Phase 8.
+
 Open:
 
-- **Syntax for the file pragma** (Phase 1) **and per-definition mark**
-  (Phase 7).
+- Syntax for the per-definition integer mark (Phase 7).

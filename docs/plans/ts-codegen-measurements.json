@@ -1,0 +1,820 @@
+{
+  "description": "200,000 tail-loop iterations; 3 warmups, median of 7; generated release code; same loop with statically typed vs generic add. Includes call/loop/storage cost; not an isolated dictionary microbenchmark.",
+  "runtimeBytes": 19633,
+  "versions": {
+    "bun": "1.4.2",
+    "node": "v24.13.1"
+  },
+  "timings": [
+    {
+      "name": "default-static",
+      "runtime": "bun",
+      "medianMs": 13.926834
+    },
+    {
+      "name": "default-static",
+      "runtime": "node",
+      "medianMs": 11.853125000000006
+    },
+    {
+      "name": "default-dictionary",
+      "runtime": "bun",
+      "medianMs": 16.320458000000002
+    },
+    {
+      "name": "default-dictionary",
+      "runtime": "node",
+      "medianMs": 13.012
+    },
+    {
+      "name": "exact-static",
+      "runtime": "bun",
+      "medianMs": 16.559290999999988
+    },
+    {
+      "name": "exact-static",
+      "runtime": "node",
+      "medianMs": 14.026374999999987
+    },
+    {
+      "name": "exact-dictionary",
+      "runtime": "bun",
+      "medianMs": 19.033709
+    },
+    {
+      "name": "exact-dictionary",
+      "runtime": "node",
+      "medianMs": 15.260541000000003
+    }
+  ],
+  "samples": [
+    {
+      "family": "string",
+      "name": "literal",
+      "ints": "default",
+      "casts": 1,
+      "bytes": 21387,
+      "compileMs": 1.9077079999999995
+    },
+    {
+      "family": "string",
+      "name": "literal",
+      "ints": "exact",
+      "casts": 1,
+      "bytes": 21387,
+      "compileMs": 0.5743750000000034
+    },
+    {
+      "family": "string",
+      "name": "empty literal",
+      "ints": "default",
+      "casts": 1,
+      "bytes": 21382,
+      "compileMs": 0.4113749999999996
+    },
+    {
+      "family": "string",
+      "name": "empty literal",
+      "ints": "exact",
+      "casts": 1,
+      "bytes": 21382,
+      "compileMs": 0.3195830000000015
+    },
+    {
+      "family": "string",
+      "name": "escapes",
+      "ints": "default",
+      "casts": 1,
+      "bytes": 21393,
+      "compileMs": 0.42491700000000066
+    },
+    {
+      "family": "string",
+      "name": "escapes",
+      "ints": "exact",
+      "casts": 1,
+      "bytes": 21393,
+      "compileMs": 0.3723329999999976
+    },
+    {
+      "family": "string",
+      "name": "unicode",
+      "ints": "default",
+      "casts": 1,
+      "bytes": 21393,
+      "compileMs": 0.40687499999999943
+    },
+    {
+      "family": "string",
+      "name": "unicode",
+      "ints": "exact",
+      "casts": 1,
+      "bytes": 21393,
+      "compileMs": 0.2840829999999954
+    },
+    {
+      "family": "string",
+      "name": "tuple of strings",
+      "ints": "default",
+      "casts": 1,
+      "bytes": 21801,
+      "compileMs": 0.42200000000000415
+    },
+    {
+      "family": "string",
+      "name": "tuple of strings",
+      "ints": "exact",
+      "casts": 1,
+      "bytes": 21802,
+      "compileMs": 1.615832999999995
+    },
+    {
+      "family": "string",
+      "name": "string interpolation",
+      "ints": "default",
+      "casts": 2,
+      "bytes": 21923,
+      "compileMs": 0.5046669999999978
+    },
+    {
+      "family": "string",
+      "name": "string interpolation",
+      "ints": "exact",
+      "casts": 2,
+      "bytes": 21923,
+      "compileMs": 0.2869579999999985
+    },
+    {
+      "family": "string",
+      "name": "scalar interpolation",
+      "ints": "default",
+      "casts": 1,
+      "bytes": 23661,
+      "compileMs": 0.912791999999996
+    },
+    {
+      "family": "string",
+      "name": "scalar interpolation",
+      "ints": "exact",
+      "casts": 1,
+      "bytes": 23662,
+      "compileMs": 0.3965830000000068
+    },
+    {
+      "family": "string",
+      "name": "number layout",
+      "ints": "default",
+      "casts": 1,
+      "bytes": 25919,
+      "compileMs": 1.0126249999999999
+    },
+    {
+      "family": "string",
+      "name": "number layout",
+      "ints": "exact",
+      "casts": 1,
+      "bytes": 25919,
+      "compileMs": 0.6200410000000005
+    },
+    {
+      "family": "string",
+      "name": "special numbers",
+      "ints": "default",
+      "casts": 1,
+      "bytes": 24712,
+      "compileMs": 0.48879200000000367
+    },
+    {
+      "family": "string",
+      "name": "special numbers",
+      "ints": "exact",
+      "casts": 1,
+      "bytes": 24712,
+      "compileMs": 0.47137499999999477
+    },
+    {
+      "family": "string",
+      "name": "large integral literal",
+      "ints": "default",
+      "casts": 1,
+      "bytes": 21513,
+      "compileMs": 0.34070800000000645
+    },
+    {
+      "family": "string",
+      "name": "large integral literal",
+      "ints": "exact",
+      "casts": 1,
+      "bytes": 21513,
+      "compileMs": 0.27104099999999676
+    },
+    {
+      "family": "string",
+      "name": "interpolation only",
+      "ints": "default",
+      "casts": 2,
+      "bytes": 21920,
+      "compileMs": 0.5090000000000003
+    },
+    {
+      "family": "string",
+      "name": "interpolation only",
+      "ints": "exact",
+      "casts": 2,
+      "bytes": 21920,
+      "compileMs": 0.2980409999999978
+    },
+    {
+      "family": "string",
+      "name": "nested interpolation",
+      "ints": "default",
+      "casts": 3,
+      "bytes": 22465,
+      "compileMs": 0.36170799999999304
+    },
+    {
+      "family": "string",
+      "name": "nested interpolation",
+      "ints": "exact",
+      "casts": 3,
+      "bytes": 22465,
+      "compileMs": 0.30683299999999747
+    },
+    {
+      "family": "string",
+      "name": "literal pattern",
+      "ints": "default",
+      "casts": 1,
+      "bytes": 21749,
+      "compileMs": 0.41195899999999597
+    },
+    {
+      "family": "string",
+      "name": "literal pattern",
+      "ints": "exact",
+      "casts": 1,
+      "bytes": 21751,
+      "compileMs": 0.3129169999999988
+    },
+    {
+      "family": "string",
+      "name": "literal pattern fallthrough",
+      "ints": "default",
+      "casts": 1,
+      "bytes": 21749,
+      "compileMs": 0.3350420000000014
+    },
+    {
+      "family": "string",
+      "name": "literal pattern fallthrough",
+      "ints": "exact",
+      "casts": 1,
+      "bytes": 21751,
+      "compileMs": 0.2717090000000013
+    },
+    {
+      "family": "string",
+      "name": "empty literal pattern",
+      "ints": "default",
+      "casts": 1,
+      "bytes": 21904,
+      "compileMs": 0.4489590000000021
+    },
+    {
+      "family": "string",
+      "name": "empty literal pattern",
+      "ints": "exact",
+      "casts": 1,
+      "bytes": 21907,
+      "compileMs": 0.33737500000000864
+    },
+    {
+      "family": "string",
+      "name": "prefix is not equal",
+      "ints": "default",
+      "casts": 1,
+      "bytes": 21909,
+      "compileMs": 0.37000000000000455
+    },
+    {
+      "family": "string",
+      "name": "prefix is not equal",
+      "ints": "exact",
+      "casts": 1,
+      "bytes": 21912,
+      "compileMs": 1.5517910000000086
+    },
+    {
+      "family": "string",
+      "name": "tuple literal pattern",
+      "ints": "default",
+      "casts": 2,
+      "bytes": 22238,
+      "compileMs": 0.4610829999999879
+    },
+    {
+      "family": "string",
+      "name": "tuple literal pattern",
+      "ints": "exact",
+      "casts": 2,
+      "bytes": 22240,
+      "compileMs": 0.31516599999999073
+    },
+    {
+      "family": "string",
+      "name": "function argument",
+      "ints": "default",
+      "casts": 2,
+      "bytes": 22333,
+      "compileMs": 0.6108340000000112
+    },
+    {
+      "family": "string",
+      "name": "function argument",
+      "ints": "exact",
+      "casts": 2,
+      "bytes": 22333,
+      "compileMs": 0.387833999999998
+    },
+    {
+      "family": "string",
+      "name": "dup",
+      "ints": "default",
+      "casts": 2,
+      "bytes": 22765,
+      "compileMs": 0.5794579999999883
+    },
+    {
+      "family": "string",
+      "name": "dup",
+      "ints": "exact",
+      "casts": 2,
+      "bytes": 22765,
+      "compileMs": 0.45333300000001486
+    },
+    {
+      "family": "string",
+      "name": "dropped string",
+      "ints": "default",
+      "casts": 2,
+      "bytes": 22104,
+      "compileMs": 0.41124999999999545
+    },
+    {
+      "family": "string",
+      "name": "dropped string",
+      "ints": "exact",
+      "casts": 2,
+      "bytes": 22104,
+      "compileMs": 0.2635410000000036
+    },
+    {
+      "family": "string",
+      "name": "user union payload",
+      "ints": "default",
+      "casts": 2,
+      "bytes": 22197,
+      "compileMs": 0.4555000000000007
+    },
+    {
+      "family": "string",
+      "name": "user union payload",
+      "ints": "exact",
+      "casts": 2,
+      "bytes": 22197,
+      "compileMs": 0.29179199999998673
+    },
+    {
+      "family": "conversion",
+      "name": "a definition that reads takes ownership",
+      "ints": "default",
+      "casts": 0,
+      "bytes": 25624,
+      "compileMs": 1.2826670000000036
+    },
+    {
+      "family": "conversion",
+      "name": "a definition that reads takes ownership",
+      "ints": "exact",
+      "casts": 0,
+      "bytes": 25624,
+      "compileMs": 0.8835000000000264
+    },
+    {
+      "family": "conversion",
+      "name": "a lambda that reads takes ownership",
+      "ints": "default",
+      "casts": 0,
+      "bytes": 25036,
+      "compileMs": 1.7141660000000059
+    },
+    {
+      "family": "conversion",
+      "name": "a lambda that reads takes ownership",
+      "ints": "exact",
+      "casts": 0,
+      "bytes": 25036,
+      "compileMs": 1.178040999999979
+    },
+    {
+      "family": "conversion",
+      "name": "one local is used both ways",
+      "ints": "default",
+      "casts": 0,
+      "bytes": 29722,
+      "compileMs": 1.1979589999999973
+    },
+    {
+      "family": "conversion",
+      "name": "one local is used both ways",
+      "ints": "exact",
+      "casts": 0,
+      "bytes": 29722,
+      "compileMs": 2.708958999999993
+    },
+    {
+      "family": "conversion",
+      "name": "one local is used both ways, the other way round",
+      "ints": "default",
+      "casts": 0,
+      "bytes": 29722,
+      "compileMs": 1.125916000000018
+    },
+    {
+      "family": "conversion",
+      "name": "one local is used both ways, the other way round",
+      "ints": "exact",
+      "casts": 0,
+      "bytes": 29722,
+      "compileMs": 1.0081250000000068
+    },
+    {
+      "family": "conversion",
+      "name": "branches join",
+      "ints": "default",
+      "casts": 1,
+      "bytes": 26824,
+      "compileMs": 1.0329999999999586
+    },
+    {
+      "family": "conversion",
+      "name": "branches join",
+      "ints": "exact",
+      "casts": 1,
+      "bytes": 26824,
+      "compileMs": 0.8628330000000233
+    },
+    {
+      "family": "conversion",
+      "name": "a record field",
+      "ints": "default",
+      "casts": 0,
+      "bytes": 28085,
+      "compileMs": 1.117208000000005
+    },
+    {
+      "family": "conversion",
+      "name": "a record field",
+      "ints": "exact",
+      "casts": 0,
+      "bytes": 28085,
+      "compileMs": 0.9037500000000023
+    },
+    {
+      "family": "conversion",
+      "name": "a returned function",
+      "ints": "default",
+      "casts": 0,
+      "bytes": 26341,
+      "compileMs": 1.0145829999999592
+    },
+    {
+      "family": "conversion",
+      "name": "a returned function",
+      "ints": "exact",
+      "casts": 0,
+      "bytes": 26341,
+      "compileMs": 0.8466670000000249
+    },
+    {
+      "family": "conversion",
+      "name": "a constructor argument",
+      "ints": "default",
+      "casts": 0,
+      "bytes": 25266,
+      "compileMs": 1.034208000000035
+    },
+    {
+      "family": "conversion",
+      "name": "a constructor argument",
+      "ints": "exact",
+      "casts": 0,
+      "bytes": 25266,
+      "compileMs": 0.8702499999999986
+    },
+    {
+      "family": "conversion",
+      "name": "an owned result is frozen",
+      "ints": "default",
+      "casts": 0,
+      "bytes": 25644,
+      "compileMs": 0.8148340000000189
+    },
+    {
+      "family": "conversion",
+      "name": "an owned result is frozen",
+      "ints": "exact",
+      "casts": 0,
+      "bytes": 25644,
+      "compileMs": 0.8292500000000018
+    },
+    {
+      "family": "conversion",
+      "name": "a function that accepts any callback goes where only readers are given",
+      "ints": "default",
+      "casts": 0,
+      "bytes": 27898,
+      "compileMs": 1.0670829999999683
+    },
+    {
+      "family": "conversion",
+      "name": "a function that accepts any callback goes where only readers are given",
+      "ints": "exact",
+      "casts": 0,
+      "bytes": 27898,
+      "compileMs": 2.462459000000024
+    },
+    {
+      "family": "conversion",
+      "name": "pure: a built-in that reads goes where a callback is inferred",
+      "ints": "default",
+      "casts": 3,
+      "bytes": 23320,
+      "compileMs": 0.46245900000002393
+    },
+    {
+      "family": "conversion",
+      "name": "pure: a built-in that reads goes where a callback is inferred",
+      "ints": "exact",
+      "casts": 3,
+      "bytes": 23319,
+      "compileMs": 0.35558299999996734
+    },
+    {
+      "family": "corpus",
+      "name": "scalar",
+      "ints": "default",
+      "casts": 2,
+      "bytes": 22160,
+      "compileMs": 0.2977920000000154
+    },
+    {
+      "family": "corpus",
+      "name": "scalar",
+      "ints": "exact",
+      "casts": 2,
+      "bytes": 22168,
+      "compileMs": 0.2741250000000264
+    },
+    {
+      "family": "corpus",
+      "name": "tuple",
+      "ints": "default",
+      "casts": 1,
+      "bytes": 21797,
+      "compileMs": 0.34462500000000773
+    },
+    {
+      "family": "corpus",
+      "name": "tuple",
+      "ints": "exact",
+      "casts": 1,
+      "bytes": 21798,
+      "compileMs": 0.27487500000000864
+    },
+    {
+      "family": "corpus",
+      "name": "record",
+      "ints": "default",
+      "casts": 1,
+      "bytes": 21813,
+      "compileMs": 0.2958340000000135
+    },
+    {
+      "family": "corpus",
+      "name": "record",
+      "ints": "exact",
+      "casts": 1,
+      "bytes": 21814,
+      "compileMs": 0.25533300000000736
+    },
+    {
+      "family": "corpus",
+      "name": "record-destructure",
+      "ints": "default",
+      "casts": 3,
+      "bytes": 22622,
+      "compileMs": 0.3818329999999719
+    },
+    {
+      "family": "corpus",
+      "name": "record-destructure",
+      "ints": "exact",
+      "casts": 3,
+      "bytes": 22624,
+      "compileMs": 0.29066599999998743
+    },
+    {
+      "family": "corpus",
+      "name": "record-function",
+      "ints": "default",
+      "casts": 4,
+      "bytes": 24815,
+      "compileMs": 0.6531250000000455
+    },
+    {
+      "family": "corpus",
+      "name": "record-function",
+      "ints": "exact",
+      "casts": 4,
+      "bytes": 24819,
+      "compileMs": 0.41445800000002464
+    },
+    {
+      "family": "corpus",
+      "name": "record-field-move",
+      "ints": "default",
+      "casts": 1,
+      "bytes": 22634,
+      "compileMs": 0.35829100000000835
+    },
+    {
+      "family": "corpus",
+      "name": "record-field-move",
+      "ints": "exact",
+      "casts": 1,
+      "bytes": 22636,
+      "compileMs": 0.3104579999999828
+    },
+    {
+      "family": "corpus",
+      "name": "generic-calls",
+      "ints": "default",
+      "casts": 2,
+      "bytes": 22756,
+      "compileMs": 0.39229100000000017
+    },
+    {
+      "family": "corpus",
+      "name": "generic-calls",
+      "ints": "exact",
+      "casts": 2,
+      "bytes": 22757,
+      "compileMs": 0.32150000000001455
+    },
+    {
+      "family": "corpus",
+      "name": "annotated-generic",
+      "ints": "default",
+      "casts": 2,
+      "bytes": 22199,
+      "compileMs": 0.285000000000025
+    },
+    {
+      "family": "corpus",
+      "name": "annotated-generic",
+      "ints": "exact",
+      "casts": 2,
+      "bytes": 22200,
+      "compileMs": 0.254792000000009
+    },
+    {
+      "family": "corpus",
+      "name": "narrow-contract",
+      "ints": "default",
+      "casts": 2,
+      "bytes": 22038,
+      "compileMs": 0.359292000000039
+    },
+    {
+      "family": "corpus",
+      "name": "narrow-contract",
+      "ints": "exact",
+      "casts": 2,
+      "bytes": 22039,
+      "compileMs": 0.26737500000001546
+    },
+    {
+      "family": "corpus",
+      "name": "branch",
+      "ints": "default",
+      "casts": 2,
+      "bytes": 22230,
+      "compileMs": 0.3184590000000185
+    },
+    {
+      "family": "corpus",
+      "name": "branch",
+      "ints": "exact",
+      "casts": 2,
+      "bytes": 22232,
+      "compileMs": 0.25262499999996635
+    },
+    {
+      "family": "corpus",
+      "name": "recursion",
+      "ints": "default",
+      "casts": 4,
+      "bytes": 23547,
+      "compileMs": 0.49387500000000273
+    },
+    {
+      "family": "corpus",
+      "name": "recursion",
+      "ints": "exact",
+      "casts": 4,
+      "bytes": 23557,
+      "compileMs": 0.384083999999973
+    },
+    {
+      "family": "corpus",
+      "name": "string",
+      "ints": "default",
+      "casts": 1,
+      "bytes": 21387,
+      "compileMs": 0.32833299999998644
+    },
+    {
+      "family": "corpus",
+      "name": "string",
+      "ints": "exact",
+      "casts": 1,
+      "bytes": 21387,
+      "compileMs": 0.22325000000000728
+    },
+    {
+      "family": "corpus",
+      "name": "mutual recursion: mutual functions",
+      "ints": "default",
+      "casts": 3,
+      "bytes": 27003,
+      "compileMs": 0.7761670000000436
+    },
+    {
+      "family": "corpus",
+      "name": "mutual recursion: mutual functions",
+      "ints": "exact",
+      "casts": 3,
+      "bytes": 27021,
+      "compileMs": 0.5676670000000286
+    },
+    {
+      "family": "corpus",
+      "name": "mutual recursion: a cycle of three",
+      "ints": "default",
+      "casts": 10,
+      "bytes": 31250,
+      "compileMs": 0.8153330000000096
+    },
+    {
+      "family": "corpus",
+      "name": "mutual recursion: a cycle of three",
+      "ints": "exact",
+      "casts": 10,
+      "bytes": 31297,
+      "compileMs": 0.6709169999999745
+    },
+    {
+      "family": "corpus",
+      "name": "mutual recursion: generic functions that swap their arguments",
+      "ints": "default",
+      "casts": 9,
+      "bytes": 29627,
+      "compileMs": 0.7944170000000099
+    },
+    {
+      "family": "corpus",
+      "name": "mutual recursion: generic functions that swap their arguments",
+      "ints": "exact",
+      "casts": 9,
+      "bytes": 29645,
+      "compileMs": 0.6298750000000268
+    },
+    {
+      "family": "corpus",
+      "name": "mutual recursion: a catch of what nothing in the cycle throws",
+      "ints": "default",
+      "casts": 3,
+      "bytes": 25043,
+      "compileMs": 0.5421249999999986
+    },
+    {
+      "family": "corpus",
+      "name": "mutual recursion: a catch of what nothing in the cycle throws",
+      "ints": "exact",
+      "casts": 3,
+      "bytes": 25054,
+      "compileMs": 2.7785839999999666
+    }
+  ]
+}

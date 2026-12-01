@@ -366,7 +366,12 @@ export function rewrapped(
     const pristine = nominalCase(imports, whole, whole.name)![0]!;
     return typeKey(pristine) === typeKey(held) ? whole : irCon(OPENED, whole, held);
 }
-export type TypedProgram = { schemaVersion: 1; imports: IRScheme[]; units: IRUnit[] };
+export type TypedProgram = {
+    schemaVersion: 1;
+    ints?: 'default' | 'exact';
+    imports: IRScheme[];
+    units: IRUnit[];
+};
 
 export const irPlain = (value: SemanticType): SemanticFlow => ({ tag: 'plain', value });
 export const irUnit = (): SemanticType => ({ tag: 'tuple', items: [] });

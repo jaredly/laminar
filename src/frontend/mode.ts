@@ -30,10 +30,28 @@ const pragma = /^\s*\/\/\s*laminar:\s*(\S*)\s*$/;
 export function declaredMode(source: string): Mode | undefined | { invalid: string } {
     for (const line of source.split('\n')) {
         if (!line.trim()) continue;
+        if (/^\s*\/\/\s*laminar:\s*ints\s+/.test(line)) continue;
         const match = pragma.exec(line);
         if (!match) return undefined;
         const value = match[1]!;
         return (modes as readonly string[]).includes(value) ? (value as Mode) : { invalid: value };
+    }
+    return undefined;
+}
+
+/** Whole-file integer representation; may follow the language-mode pragma. */
+export function declaredInts(
+    source: string,
+): 'default' | 'exact' | undefined | { invalid: string } {
+    for (const line of source.split('\n')) {
+        if (!line.trim()) continue;
+        const match = /^\s*\/\/\s*laminar:\s*ints\s+(\S+)\s*$/.exec(line);
+        if (match)
+            return match[1] === 'default' || match[1] === 'exact'
+                ? match[1]
+                : { invalid: match[1]! };
+        if (/^\s*\/\/\s*laminar:/.test(line)) continue;
+        return undefined;
     }
     return undefined;
 }
