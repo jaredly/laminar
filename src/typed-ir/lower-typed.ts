@@ -1177,8 +1177,16 @@ export function lowerTypedUnit(e: Elaboration, imports: readonly IRScheme[]): IR
                             id(arm),
                         );
                 };
+                // The owner of a borrowed match in one arm is not moved, so no other arm drops it.
+                const isHeld = (d: Cleanup) =>
+                    d.kind === 'drop-place' &&
+                    !!join.held?.some(
+                        (h) =>
+                            h.place === d.slot.place &&
+                            h.path.every((v, k) => d.slot.path[k] === v),
+                    );
                 const edges = (i: number) => ({
-                    setup: edgeDrops(join.arms[i]!.output, join.output),
+                    setup: edgeDrops(join.arms[i]!.output, join.output).filter((d) => !isHeld(d)),
                     restored: edgeDrops(join.arms[i]!.restored!, join.restored!),
                 });
                 if (isFocus(n)) {

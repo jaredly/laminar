@@ -97,7 +97,14 @@ const statesNeeds = (type: unknown): boolean =>
     !!type &&
     typeof type === 'object' &&
     ((type as { needs?: unknown }).needs !== undefined || Object.values(type).some(statesNeeds));
-type Borrow = { path: Step[]; parent?: Borrow; id: string; at?: Spot };
+type Borrow = {
+    path: Step[];
+    parent?: Borrow;
+    id: string;
+    at?: Spot;
+    /** The owner of a borrowed match: empty to the checker while it is open, though nothing moves. */
+    focus?: boolean;
+};
 type OnceParameters = readonly number[] | undefined;
 const commonOnceParameters = (a: OnceParameters, b: OnceParameters): OnceParameters =>
     a && b && a.filter((i) => b.includes(i));
@@ -145,6 +152,8 @@ type Binding = {
     path: Step[];
     scheme?: Scheme;
     permit?: Borrow;
+    /** For a target of a lens-valued `case`: the loans its arms left open, which it may pass. */
+    through?: ReadonlySet<Borrow>;
     /**
      * Set on a user-written alias of a non-replaceable lens (`let r = ~find(...)`): the whole
      * value has no storage, so it cannot be assigned, moved out or passed as a stored lens.
@@ -1032,7 +1041,7 @@ export class Inferencer {
                 'This owned lens has moved to another holder, which now ends it',
                 this.labelled(b.root.movedAt, 'it moves here'),
             );
-        const permits = new Set<Borrow>();
+        const permits = new Set<Borrow>(b.through);
         for (let p = b.permit; p; p = p.parent) permits.add(p);
         for (const borrow of b.root.borrows) {
             if (this.overlaps(b.path, borrow.path) && !permits.has(borrow))
@@ -5024,6 +5033,7 @@ export class Inferencer {
                 parent: b.permit,
                 id: this.builder.borrow(),
                 at: n,
+                focus: n.borrowedOwner,
             };
             this.builder.borrows.push({
                 id: borrow.id,
@@ -6028,20 +6038,77 @@ export class Inferencer {
             n.cases.map((arm) => arm.pat),
             n.loc,
         );
-        const setup = join(arms.map((a) => a.state));
+        // An arm's lens ends when the joined one does, so the loans it left open stay open
+        // until then, locking their owners whichever arm is selected.
+        const opened = arms.map((a) =>
+            a.state.map((s, j) => [...s.borrows].filter((b) => !initial[j].borrows.has(b))),
+        );
+        const loans = roots.map((_, j) => new Set(opened.flatMap((o) => o[j])));
+        const covers = (outer: Step[], path: Step[]) =>
+            outer.length <= path.length && outer.every((v, k) => path[k] === v);
+        // What each arm moved out of an outer place, and which places only look empty,
+        // being the owner of a borrowed match.
+        const consumed: Step[][][][] = [],
+            held: Step[][][] = roots.map(() => []);
+        arms.forEach((a, i) => {
+            consumed.push(
+                a.state.map((s, j) =>
+                    s.empty.filter((path) => {
+                        if (initial[j].empty.some((p) => covers(p, path))) return false;
+                        const focused = opened[i]![j]!.some((b) => b.focus && covers(b.path, path));
+                        if (focused) held[j]!.push(path);
+                        return !focused;
+                    }),
+                ),
+            );
+        });
+        const setup = join(arms.map((a) => a.state)).map((s, j) => ({
+            ...s,
+            borrows: new Set([...s.borrows, ...loans[j]!]),
+        }));
         restore(setup);
         record.output = this.states(env);
+        record.held = roots.flatMap((r, j) =>
+            r.place ? held[j]!.map((path) => ({ place: r.place!, path })) : [],
+        );
         this.builder.branches.push(record);
         const external = (b: Binding): Binding[] => {
             // Existing computed focuses are outer storage with their own permits.
             // Only branch-local backing needs tracing to its retained owners.
             if (!roots.includes(b.root))
                 return (b.root.protectedOwners ?? b.root.owners)?.flatMap(external) ?? [];
+            const j = roots.indexOf(b.root);
             let permit = b.permit;
-            const active = initial[roots.indexOf(b.root)].borrows;
-            while (permit && !active.has(permit)) permit = permit.parent;
-            return [{ ...b, permit }];
+            while (permit && !initial[j].borrows.has(permit)) permit = permit.parent;
+            return [{ ...b, permit, through: loans[j] }];
         };
+        // A place one arm consumes is dropped by the others, so their lenses cannot point
+        // into it or borrow it. What only a cleanup names is not part of that: it may refill it.
+        arms.forEach((arm, i) => {
+            const uses = [
+                ...(arm.view.provenance ?? arm.view.targets).flatMap(external),
+                ...opened[i]!.flatMap((list, j) => list.map((b) => ({ root: roots[j]!, ...b }))),
+            ];
+            for (const use of uses) {
+                const j = roots.indexOf(use.root);
+                const lost = consumed.some((c, k) =>
+                    c[j]!.some(
+                        (path) =>
+                            k !== i &&
+                            this.overlaps(path, use.path) &&
+                            !consumed[i]![j]!.some((p) => covers(p, path)),
+                    ),
+                );
+                if (lost) {
+                    const name = [...env].find(([, b]) => b.root === use.root)?.[0];
+                    this.error(
+                        'branch-state',
+                        n.loc,
+                        `One arm of this lens consumes ${name ? `\`${name}\`` : 'a value'}, which the lens of another arm still uses`,
+                    );
+                }
+            }
+        });
         const targets = arms
             .flatMap((a) => a.view.targets.flatMap(external))
             .filter(
@@ -6064,23 +6131,48 @@ export class Inferencer {
             put: (type) => {
                 const current = snapshot();
                 const outputs: Snapshot[] = [];
+                // Nothing has touched what an arm's loan covers since setup, so each arm
+                // finds it as that arm left it.
+                const unlocked = current.map((s, j) => ({
+                    ...s,
+                    borrows: new Set([...s.borrows].filter((b) => !loans[j]!.has(b))),
+                }));
                 arms.forEach((arm, i) => {
                     restore(
-                        current.map((s, j) => ({
-                            ...s,
-                            borrows: new Set([
-                                ...s.borrows,
-                                ...[...arm.state[j].borrows].filter(
-                                    (b) => !initial[j].borrows.has(b),
-                                ),
-                            ]),
-                        })),
+                        unlocked.map((s, j) => {
+                            const locked = [...loans[j]!]
+                                .map((b) => b.path)
+                                .sort((a, b) => a.length - b.length)
+                                .filter(
+                                    (path, k, all) => !all.slice(0, k).some((p) => covers(p, path)),
+                                );
+                            let { type, empty } = s;
+                            for (const path of locked) {
+                                const own = arm.state[j];
+                                type = this.replaceAt(
+                                    type,
+                                    path,
+                                    this.at(own.type, path, n.loc),
+                                    n.loc,
+                                );
+                                empty = [
+                                    ...empty.filter((p) => !this.overlaps(p, path)),
+                                    ...own.empty.filter((p) => this.overlaps(p, path)),
+                                ];
+                            }
+                            return {
+                                ...s,
+                                type,
+                                empty,
+                                borrows: new Set([...s.borrows, ...opened[i]![j]!]),
+                            };
+                        }),
                     );
                     arm.view.put(type);
                     outputs.push(snapshot());
                     record.arms[i].restored = this.states(env);
                 });
-                restore(join(outputs).map((s, i) => ({ ...s, borrows: current[i].borrows })));
+                restore(join(outputs).map((s, i) => ({ ...s, borrows: unlocked[i]!.borrows })));
                 record.restored = this.states(env);
             },
         };
