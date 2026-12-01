@@ -1,3 +1,10 @@
+export const variantControls = {
+    'adler32-packed': 'adler32',
+    'adler32-view': 'adler32',
+    'zlib-stored-packed': 'zlib-stored',
+    'heap-indexed': 'heap',
+    'heap-swap': 'heap',
+} as const;
 export type Workload =
     | 'mergesort'
     | 'ring-queue'
@@ -5,7 +12,10 @@ export type Workload =
     | 'hash-map'
     | 'avl-tree'
     | 'adler32'
-    | 'zlib-stored';
+    | 'zlib-stored'
+    | keyof typeof variantControls
+    | 'crc32'
+    | 'fnv1a32';
 export type Fixture = { id: string; workload: Workload; values: number[] };
 export function fixtures(sizes: readonly number[], seed: number): Fixture[] {
     let state = seed >>> 0;
@@ -13,7 +23,7 @@ export function fixtures(sizes: readonly number[], seed: number): Fixture[] {
         state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
         return state;
     };
-    return sizes.flatMap((n) => {
+    const base: Fixture[] = sizes.flatMap((n) => {
         const values = Array.from({ length: n }, () => random() % 1001);
         const sorted = [...values].sort((a, b) => a - b);
         const sorts = [values, sorted, [...sorted].reverse(), values.map((x) => x % 4)];
@@ -69,8 +79,53 @@ export function fixtures(sizes: readonly number[], seed: number): Fixture[] {
             })),
         ];
     });
+    return [
+        ...base,
+        ...base.flatMap((f) =>
+            Object.entries(variantControls)
+                .filter(([, control]) => control === f.workload)
+                .map(([variant]) => ({
+                    ...f,
+                    id: `${variant}-${f.id}`,
+                    workload: variant as Workload,
+                })),
+        ),
+        ...base
+            .filter((f) => f.workload === 'adler32')
+            .flatMap((f) =>
+                (['crc32', 'fnv1a32'] as const).map((workload) => ({
+                    ...f,
+                    id: `${workload}-${f.id}`,
+                    workload,
+                })),
+            ),
+        ...(['crc32', 'fnv1a32'] as const).flatMap((workload) => [
+            { id: `${workload}-known-123456789`, workload, values: [...Buffer.from('123456789')] },
+            { id: `${workload}-known-hello`, workload, values: [...Buffer.from('hello')] },
+            {
+                id: `${workload}-every-byte`,
+                workload,
+                values: Array.from({ length: 256 }, (_, i) => i),
+            },
+        ]),
+    ];
 }
 export function expected(f: Fixture, batches: number): [number | number[] | number[][], number] {
+    if (f.workload in variantControls)
+        return expected(
+            { ...f, workload: variantControls[f.workload as keyof typeof variantControls] },
+            batches,
+        );
+    if (f.workload === 'crc32' || f.workload === 'fnv1a32') {
+        let h = f.workload === 'crc32' ? 0xffffffff : 0x811c9dc5;
+        for (const x of f.values) {
+            h = (h ^ x) >>> 0;
+            if (f.workload === 'fnv1a32') h = Math.imul(h, 16777619) >>> 0;
+            else for (let k = 0; k < 8; k++) h = ((h >>> 1) ^ (h & 1 ? 0xedb88320 : 0)) >>> 0;
+        }
+        const d = f.workload === 'crc32' ? ~h >>> 0 : h;
+        return [d, Number((BigInt(d) * BigInt(batches)) % 1000000007n)];
+    }
     if (f.workload === 'mergesort') {
         const out = f.values
             .map((key, i) => [key, i])
