@@ -11,6 +11,9 @@ import { verifyTypedProgram } from '../src/typed-ir/verify-ir.ts';
 import { TypeDiagnostic } from '../src/frontend/types.ts';
 import { BackendDiagnostic, wasm32Emscripten } from '../src/backend/target.ts';
 import { compileConcreteProgram } from '../src/concrete-ir/lower-concrete.ts';
+import { compileLinear } from '../src/compiler.ts';
+import { runJs } from '../src/backends/js/emit.ts';
+import { checkedEntry, returned } from './backend/checked-entry.ts';
 
 import { lensBranchSamples as samples } from './backend/lens-branch-samples.ts';
 import { verifyConcreteProgram } from '../src/concrete-ir/verify-concrete.ts';
@@ -43,6 +46,72 @@ for (const [source, code] of [
             expect((e as TypeDiagnostic).code).toBe(code);
         }
     });
+/** `body` runs while the lens of a `case`, one arm of which opens `loan`, is still open. */
+const whileOpen = (loan: string, body: string) =>
+    `fn neg(~n) ~{lens v <- 0 - dup(~n)\n n := 0 - v}\n{let a = 1\n let w = 3\n {match true {true -> {let m = ${loan}\n w}; false -> w}} := {${body}\n 5}\n (a, w)}`;
+for (const [name, source] of [
+    ['a write under a lens call', whileOpen('~neg(~a)', 'a := 100')],
+    ['a read under a lens call', whileOpen('~neg(~a)', 'let q = dup(~a)')],
+    ['a write under a temporary lens', whileOpen('~{lens v <- dup(~a)\n a := v}', 'a := 100')],
+    ['a write under a tuple of places', whileOpen('~(a, w)', 'a := 100')],
+    [
+        'a loan from a nested case',
+        '{let a = 1\n let w = 3\n {match true {true -> {match false {true -> {let m = ~a\n w}; false -> w}}; false -> w}} := {a := 7\n 5}\n (a, w)}',
+    ],
+] as const)
+    it(`locks what an arm borrows until the lens is used: ${name}`, () => {
+        expect(() => typedProgram(source)).toThrow('Binding is exclusively borrowed');
+    });
+
+it('frees what an arm borrows once the lens is used', () => {
+    const source =
+        '{let a = 1\n let w = 3\n {match true {true -> {let m = ~a\n w}; false -> w}} := 5\n a := 9\n (a, w)}';
+    expect(executeTypedProgram(typedProgram(source))).toEqual([9, 5]);
+});
+
+const pair = 'type Pair := [Pair(Int, Int)]\n';
+for (const [condition, expected] of [
+    ['true', [4, 8, [1, 9]]],
+    ['false', [3, 4, [1, 9]]],
+] as const)
+    for (const [shape, open] of [
+        ['one case', (arms: string) => `{match ${condition} {${arms}}}`],
+        [
+            'nested cases',
+            (arms: string) => `{match true {true -> {match ${condition} {${arms}}}; false -> y}}`,
+        ],
+    ] as const)
+        it(`keeps the owner of a borrowed match in one arm: ${shape}, ${condition}`, () => {
+            const arms = 'true -> {match ~p {Pair(u, v) -> w}}; false -> y';
+            const source = `${pair}{let p = Pair(1, 9)\n let w = 3\n let y = 8\n ${open(arms)} := 4\n (w, y, match p {Pair(a, b) -> (a, b)})}`;
+            expect(executeTypedProgram(typedProgram(source))).toEqual(expected as never);
+            expect(runJs(compileLinear(checkedEntry(source)))).toEqual(returned(expected));
+        });
+
+it('lets another arm focus the owner of a borrowed match', () => {
+    const source = `${pair}{let p = Pair(1, 9)\n let o = Pair(2, 2)\n {match false {true -> {match ~p {Pair(u, v) -> o}}; false -> p}} := Pair(5, 5)\n (match p {Pair(a, b) -> (a, b)}, match o {Pair(a, b) -> (a, b)})}`;
+    expect(executeTypedProgram(typedProgram(source))).toEqual([
+        [5, 5],
+        [2, 2],
+    ]);
+});
+
+for (const [name, arms] of [
+    ['focuses', 'true -> w; false -> {eat(w)\n z}'],
+    ['borrows', 'true -> {let m = ~w\n z}; false -> {eat(w)\n z}'],
+    ['matches', 'true -> {match ~w {[] -> z; [h, ...t] -> z}}; false -> {eat(w)\n z}'],
+] as const)
+    it(`rejects an arm that consumes what another arm ${name}`, () => {
+        const source = `fn eat(v) { () }\n{let w = [3]\n let z = [5]\n {match true {${arms}}} := [4]\n ()}`;
+        expect(() => typedProgram(source)).toThrow('which the lens of another arm still uses');
+    });
+
+it('lets the cleanup of one arm refill what another arm consumes', () => {
+    const source =
+        'fn eat(v) { () }\n{let w = [:3:]\n let z = [:5:]\n {match false {true -> {eat(w)\n z}; false -> {lens x <- [:1:]\n w := x}}} := [:4:]\n ()}';
+    expect(executeTypedProgram(typedProgram(source))).toBe(null);
+});
+
 it('retains a verified selected-branch adapter through concrete serialization', () => {
     const p = typedProgram(samples[0].source);
     const c = compileConcreteProgram(p, wasm32Emscripten('test'), [

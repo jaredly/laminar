@@ -1,6 +1,55 @@
 # Plan: a value-passing backend
 
-Status: proposed (2026-11-30).
+Status: done (proposed 2026-11-30, finished 2026-12-01). All six phases have landed; the
+contract is in [linear-ir.md](../linear-ir.md). What the corpus still rejects is what this
+plan leaves out: dual mode, and host natives that are not implemented (`getInput`,
+`waitKey`, `random`, `writeFile`, `heapsize`). Dependencies and tasks are left out too. Phase 3 added an optional `rest` to the `record`
+expression, which the types below did not have: a generic function updates records whose
+other fields it does not know. It also took in the native `charList`. One other change from
+the plan: rejecting every `try` would have put every failing native out of reach, because
+the checker requires errors to be caught. So until phase 6 a `try` that ended an entry, or
+the cleanup of a temporary lens, was lowered as its body, and a failure there aborted the
+run. Phase 6 removed that.
+
+Phase 4 settled the first risk below. Typed IR guards what a computed or joined lens
+focuses, so its `back` can be made at once. The exception is storage that only a loan left
+open in one arm of a lens-valued `case` will write: it can legally be used before the lens
+is. Waiting to make that `back` would take a second `match`, so such a use is rejected as
+`unsupported-linear`. It may instead be a gap in the typed verifier. Where a `match` gives a
+function's lens result, each arm ends the function with its own `back`, as in `pick` below,
+rather than joining.
+
+Phase 5 found that owned lenses exist only in dual mode: `mut ~` needs it, and a pure-mode
+closure captures no lens. Phase 5 lowers `give`, `end`, owned parameters and lens captures
+all the same, but `compileLinear` still rejects dual mode, so only tests that hand the
+lowering dual-mode typed IR without shared reads reach them. Verifier rule 7 was enough as
+it stood. `linear` is now a default backend of `corpus.test.ts`, which it adds about 7
+seconds to; the other tests that run on selected backends have it only when asked.
+
+Phase 6 differs from the plan in these ways.
+
+- **Not quite only the generic program.** A row variable can stand for what a function
+  throws, and an instance can make it empty, so the type alone does not say how a generic
+  definition's function values are called. A definition is lowered again for each set of
+  rows that its instances make empty (`throws-rows.ts`). Only the programs that mix the two
+  get two copies.
+- **No jump.** The linear IR cannot leave a `match` early. So a `match` with a throw inside
+  gives `Ok` or `Raised` and is matched again, with the unwinding of what lies outside it
+  done once, after it.
+- **Put-backs are places.** A `back` that came from elsewhere was held in a lowering
+  closure, where a join could not see it. A path that throws before a loan is given away, in
+  a `match` whose other paths give it away, has to carry the loan's `back` out. Random
+  programs found this as IR that the verifier rejected. Every such `back` is now kept in a
+  place.
+- **Verifier rule 7** counts an `Ok` as it does a tuple, since a function that may throw
+  returns its lens result as `Ok(focus, back)`.
+
+Two faults in typed IR turned up, which this plan did not fix; they have been fixed since.
+The checker accepted these programs and the typed IR verifier then rejected them, for every
+backend: a temporary lens whose cleanup has a `try`, where the verifier replays the cleanup
+(`Duplicate temporary identity`); and a `try` while a borrowed match has its owner, where
+lowering dropped the owner on the way to the `catch` (`Use while exclusively borrowed`).
+[`typed-ir-throws.test.ts`](../../test/typed-ir-throws.test.ts) holds both down.
 
 ## Goal
 
@@ -59,9 +108,10 @@ type Statement =
     | { op: 'drop'; value: Var };
 type Expr =
     | { op: 'constant'; value: Literal }
+    | { op: 'use'; value: Var } // a variable as it is, for a pattern to take apart
     | { op: 'string'; head: string; parts: { value: Var; tail: string }[] }
     | { op: 'tuple'; items: Var[] }
-    | { op: 'record'; fields: { name: string; value: Var }[] }
+    | { op: 'record'; fields: { name: string; value: Var }[]; rest?: Var } // `rest` plus these
     | { op: 'construct'; name: string; items: Var[] }
     | { op: 'global'; name: string } // a definition or a native; use as often as needed
     | { op: 'lambda'; params: Var[]; body: Block } // moves its free variables in

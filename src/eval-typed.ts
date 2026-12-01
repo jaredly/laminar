@@ -1,4 +1,8 @@
-import { maxCollectionLength, maxCollectionBytes, arrayResourceMessage } from './resource-limits.ts';
+import {
+    maxCollectionLength,
+    maxCollectionBytes,
+    arrayResourceMessage,
+} from './resource-limits.ts';
 import { displayChar, displayValue } from './frontend/display.ts';
 import { UNWRAP, type SemanticType, type Step } from './frontend/elaborated.ts';
 import { freezeTree } from './frontend/elaborated.ts';
@@ -9,7 +13,6 @@ import {
     type CharValue,
     type WordValue,
 } from './typed-ir/typed-ir.ts';
-import { scalarTypes, type WordType } from './scalars.ts';
 import { BackendDiagnostic } from './backend/target.ts';
 import type {
     TypedProgram,
@@ -33,6 +36,20 @@ import {
     type Run,
 } from './eval-tasks.ts';
 import { requireImport } from './runtime-imports.ts';
+import {
+    charList,
+    construct,
+    equal,
+    fieldNames,
+    interpolated,
+    list,
+    lists,
+    mapItems,
+    named,
+    report,
+    scalarFailure,
+    scalarNative,
+} from './runtime-values.ts';
 
 const EMPTY = Symbol('empty-place');
 type Variant = { kind: 'variant'; name: string; items: Data[] };
@@ -138,30 +155,6 @@ export type ReferenceOptions = {
 
 const nothing = function* (): Run<void> {};
 
-/**
- * A record is the array of its fields in name order, the shape a result is reported in. The
- * generic IR names fields, so the names travel beside the array.
- */
-const fieldNames = new WeakMap<Data[], readonly string[]>();
-const named = (items: Data[], names: readonly string[]): Data[] => {
-    fieldNames.set(items, names);
-    return items;
-};
-/** A list is an array too, as a tuple is. Marking it lets a failed assertion show which. */
-const lists = new WeakSet<Data[]>();
-const list = (items: Data[]): Data[] => {
-    lists.add(items);
-    return items;
-};
-/** `map` that keeps a record a record, and a list a list. */
-const mapItems = (items: Data[], f: (v: Data, i: number) => Data): Data[] => {
-    const names = fieldNames.get(items);
-    const result = items.map(f);
-    if (lists.has(items)) return list(result);
-    return names ? named(result, names) : result;
-};
-/** A value as interpolation shows it: a `Char` is itself, wherever it is. */
-const interpolated = (v: Data): string => displayValue(report(v));
 /** A value as source would write it. */
 const describe = (v: Data): string => {
     const all = (items: Data[]) => items.map(describe).join(', ');
@@ -395,12 +388,6 @@ export function* startTypedProgram(
                 for (const item of items) yield* enter(item.finish());
             },
         );
-    const construct = (name: string, args: Data[]): Data =>
-        name === 'nil'
-            ? list([])
-            : name === 'cons' && Array.isArray(args[1])
-              ? list([args[0]!, ...args[1]])
-              : { kind: 'variant', name, items: args };
     const constructorParts = (name: string, v: Data): Data[] => {
         if (name === 'nil' && Array.isArray(v) && !v.length) return [];
         if (name === 'cons' && Array.isArray(v) && v.length) return [v[0], list(v.slice(1))];
@@ -692,32 +679,6 @@ export function* startTypedProgram(
         }
         return v;
     };
-    /** Structural equality; numbers compare as IEEE doubles, so NaN is unequal to itself. */
-    const equal = (a: Data, b: Data): boolean => {
-        if (Array.isArray(a))
-            return Array.isArray(b) && a.length === b.length && a.every((x, i) => equal(x, b[i]!));
-        if (a && typeof a === 'object') {
-            if (!b || typeof b !== 'object' || Array.isArray(b) || a.kind !== b.kind) return false;
-            if (a.kind === 'variant' && b.kind === 'variant')
-                return (
-                    a.name === b.name &&
-                    a.items.length === b.items.length &&
-                    a.items.every((x, i) => equal(x, b.items[i]!))
-                );
-            if (a.kind === 'char' && b.kind === 'char') return a.code === b.code;
-            if (a.kind === 'word' && b.kind === 'word') return a.value === b.value;
-            if (a.kind === 'vector' && b.kind === 'vector')
-                return (
-                    a.items.length === b.items.length &&
-                    a.items.every((x, i) => equal(x, b.items[i]!))
-                );
-            throw new BackendDiagnostic(
-                'unsupported-reference-equality',
-                'Callable values cannot be compared',
-            );
-        }
-        return a === b;
-    };
     /** Channels by handle, numbered from 1 as the Go runtime numbers them. */
     const channels = new Map<number, Channel>();
     const channelAt = (handle: Data): Channel =>
@@ -818,25 +779,8 @@ export function* startTypedProgram(
             v && typeof v === 'object' && !Array.isArray(v) && v.kind === 'word'
                 ? v.value
                 : undefined;
-        if (
-            ['/', '%'].includes(callee.name) &&
-            (typeof second === 'bigint' ? second === 0n : word(second) === 0n)
-        )
-            return raised('DivisionByZero');
-        if (['bitShiftLeft', 'bitShiftRight'].includes(callee.name) && (second as bigint) < 0n)
-            return raised('NegativeShift', [second]);
-        if (
-            callee.name === 'charFromCode' &&
-            ((first as bigint) < 0n ||
-                (first as bigint) > 0x10ffffn ||
-                ((first as bigint) >= 0xd800n && (first as bigint) <= 0xdfffn))
-        )
-            return raised('InvalidCharCode', [first]);
-        if (
-            ['round', 'floor', 'ceil', 'trunc'].includes(callee.name) &&
-            !((first as number) >= -(2 ** 63) && (first as number) < 2 ** 63)
-        )
-            return raised('IntConversion', [first]);
+        const failed = scalarFailure(callee.name, (n) => (n ? second : first));
+        if (failed) return raised(failed.label, failed.payload as Data[]);
         if (callee.name === 'random' && ((first as bigint) < 1n || (first as bigint) >= 2n ** 32n))
             return raised('InvalidRandomBound', [first]);
         if (callee.name === 'panic') return raised('Panic', [owned(first)]);
@@ -846,9 +790,11 @@ export function* startTypedProgram(
         }
         // A reference vector stores host references (one eight-byte logical slot per
         // element). Payload copies and process-wide OOM remain separate accounting.
-        if (callee.name === 'array' &&
+        if (
+            callee.name === 'array' &&
             ((first as bigint) > BigInt(maxCollectionLength) ||
-             (first as bigint) > BigInt(Math.floor(maxCollectionBytes / 8)))) {
+                (first as bigint) > BigInt(Math.floor(maxCollectionBytes / 8)))
+        ) {
             dispose(second);
             return raised('ResourceLimit', [arrayResourceMessage]);
         }
@@ -938,145 +884,9 @@ export function* startTypedProgram(
             const v = data(args[n]);
             return typeof v === 'bigint' ? v : error('Expected an Int');
         };
-        const float = (n: number): number => {
-            const v = data(args[n]);
-            return typeof v === 'number' ? v : error('Expected a Float');
-        };
-        const asWord = (v: Data): WordValue | undefined =>
-            v && typeof v === 'object' && !Array.isArray(v) && v.kind === 'word' ? v : undefined;
-        const word = (n: number): WordValue => asWord(data(args[n])) ?? error('Expected a word');
-        /** A word of the first operand's type, keeping only the bits that fit. */
-        const wrapped = (value: bigint, type: WordType = word(0).type): WordValue => ({
-            kind: 'word',
-            type,
-            value: BigInt.asUintN(scalarTypes[type].bits, value),
-        });
-        /** An `Int` or a word, as the whole number it stands for. */
-        const integral = (n: number): bigint => asWord(data(args[n]))?.value ?? int(n);
-        const shift = (apply: (a: bigint, n: bigint, width: bigint) => bigint): Data => {
-            const { type, value } = word(0),
-                count = int(1);
-            return wrapped(apply(value, count, BigInt(scalarTypes[type].bits)));
-        };
-        const amount = (n: bigint): bigint => (n < 0n ? error('Negative shift count') : n);
-        const rotate = (value: bigint, count: bigint, width: bigint): bigint => {
-            const n = ((count % width) + width) % width;
-            return (value << n) | (value >> (width - n));
-        };
-        /** An operator takes two numbers of one kind, which only the values may say. */
-        const arithmetic = (
-            ints: (a: bigint, b: bigint) => bigint,
-            floats: (a: number, b: number) => number,
-        ): Data =>
-            asWord(data(args[0]))
-                ? wrapped(ints(word(0).value, word(1).value))
-                : typeof data(args[0]) === 'bigint'
-                  ? BigInt.asIntN(64, ints(int(0), int(1)))
-                  : floats(float(0), float(1));
-        const char = (n: number): number => {
-            const v = data(args[n]);
-            return v && typeof v === 'object' && !Array.isArray(v) && v.kind === 'char'
-                ? v.code
-                : error('Expected a Char');
-        };
-        const compare = (holds: (a: number | bigint, b: number | bigint) => boolean): boolean => {
-            const first = data(args[0]);
-            if (asWord(first)) return holds(word(0).value, word(1).value);
-            return typeof first === 'bigint'
-                ? holds(int(0), int(1))
-                : typeof first === 'number'
-                  ? holds(float(0), float(1))
-                  : holds(char(0), char(1));
-        };
-        const divisor = (b: bigint): bigint => (b === 0n ? error('Int division by zero') : b);
-        /** The Int a rounded Float is, if it is one. */
-        const whole = (v: number): bigint =>
-            v >= -(2 ** 63) && v < 2 ** 63 ? BigInt(v) : error(`No Int for the Float ${v}`);
+        const scalar = scalarNative(name, (n) => data(args[n]!), error);
+        if (scalar !== undefined) return scalar;
         switch (name) {
-            case '+':
-                return arithmetic(
-                    (a, b) => a + b,
-                    (a, b) => a + b,
-                );
-            case '-':
-                return arithmetic(
-                    (a, b) => a - b,
-                    (a, b) => a - b,
-                );
-            case '*':
-                return arithmetic(
-                    (a, b) => a * b,
-                    (a, b) => a * b,
-                );
-            case '/':
-                return arithmetic(
-                    (a, b) => a / divisor(b),
-                    (a, b) => a / b,
-                );
-            case '%':
-                return arithmetic(
-                    (a, b) => a % divisor(b),
-                    (a, b) => a % b,
-                );
-            case 'bitAnd':
-                return wrapped(word(0).value & word(1).value);
-            case 'bitOr':
-                return wrapped(word(0).value | word(1).value);
-            case 'bitXor':
-                return wrapped(word(0).value ^ word(1).value);
-            case 'bitNot':
-                return wrapped(~word(0).value);
-            case 'bitShiftLeft':
-                return shift((a, n, width) => (amount(n) < width ? a << n : 0n));
-            case 'bitShiftRight':
-                return shift((a, n, width) => (amount(n) < width ? a >> n : 0n));
-            case 'bitRotateLeft':
-                return shift(rotate);
-            case 'bitRotateRight':
-                return shift((a, n, width) => rotate(a, -n, width));
-            case 'toU8':
-                return wrapped(integral(0), 'U8');
-            case 'toU32':
-                return wrapped(integral(0), 'U32');
-            case 'toU64':
-                return wrapped(integral(0), 'U64');
-            case 'toInt':
-                return BigInt.asIntN(64, integral(0));
-            case '~-':
-                if (asWord(data(args[0]))) return wrapped(-word(0).value);
-                return typeof data(args[0]) === 'bigint' ? BigInt.asIntN(64, -int(0)) : -float(0);
-            case '==':
-                return equal(data(args[0]), data(args[1]));
-            case '!=':
-                return !equal(data(args[0]), data(args[1]));
-            case '<':
-                return compare((a, b) => a < b);
-            case '>':
-                return compare((a, b) => a > b);
-            case '>=':
-                return compare((a, b) => a >= b);
-            case '<=':
-                return compare((a, b) => a <= b);
-            case 'not':
-                return !data(args[0]);
-            case 'toFloat':
-                return Number(int(0));
-            case 'charCode':
-                return BigInt(char(0));
-            case 'charFromCode': {
-                const code = int(0);
-                return code >= 0n && code <= 0x10ffffn && !(code >= 0xd800n && code <= 0xdfffn)
-                    ? { kind: 'char', code: Number(code) }
-                    : error(`No Char has the code ${code}`);
-            }
-            case 'round':
-                return whole(Math.round(float(0)));
-            case 'floor':
-                return whole(Math.floor(float(0)));
-            case 'ceil':
-                return whole(Math.ceil(float(0)));
-            case 'trunc':
-                return whole(Math.trunc(float(0)));
             case 'dup':
                 return copy(owned(lens(args[0]).peek()));
             case 'chanNew': {
@@ -1218,11 +1028,7 @@ export function* startTypedProgram(
             }
             case 'charList': {
                 const s = data(args[0]);
-                return typeof s === 'string'
-                    ? list(
-                          [...s].map((c): CharValue => ({ kind: 'char', code: c.codePointAt(0)! })),
-                      )
-                    : error('charList requires a string');
+                return typeof s === 'string' ? charList(s) : error('charList requires a string');
             }
             // Reference frames are ordinary JS storage; no heap allocation primitive is supported here.
             case 'heapsize':
@@ -1697,23 +1503,5 @@ export function* startTypedProgram(
             'Every task is blocked, so none can ever continue',
         );
     });
-    return report(owned(data(result)));
-}
-
-/** Result values: vectors are reported as arrays, as the result protocol prints them. */
-function report(v: Data): ReferenceValue {
-    if (Array.isArray(v)) return v.map(report);
-    if (v && typeof v === 'object') {
-        if (v.kind === 'vector') return v.items.map(report);
-        if (v.kind === 'variant') return { ...v, items: v.items.map(report) as Data[] };
-        // Reported as compiled programs print one: a string.
-        if (v.kind === 'char') return String.fromCodePoint(v.code);
-        // And a word as they print one: a number.
-        if (v.kind === 'word') return report(v.value);
-    }
-    if (typeof v === 'bigint') {
-        const small = Number(v);
-        return Number.isSafeInteger(small) ? small : v;
-    }
-    return v as ReferenceValue;
+    return report(owned(data(result))) as ReferenceValue;
 }

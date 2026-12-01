@@ -8,7 +8,8 @@
  *                        [--specialize-lenses <name,...|*>]
  *   laminar test  <file> [--target reference|native|go] [--filter <text>]
  *                        [--optimize] [--sanitize]
- *   laminar run   <file> [--target native|wasm32|go|reference] [--optimize] [--sanitize]
+ *   laminar run   <file> [--target native|wasm32|go|reference|js] [--optimize] [--sanitize]
+ *   laminar emit  <file> --target linear|js [-o <path>]
  *
  * `emit` writes C (native, wasm32) or Go source without invoking a compiler. With
  * `--export`, it writes a C library exporting those definitions, and its header;
@@ -16,6 +17,9 @@
  * `run` builds with the target's toolchain and executes; `--target reference` runs
  * the typed-IR evaluator instead. Program output and input pass through; the
  * entry's result is printed last, as a JSON line.
+ * The value-passing backend has no target configuration: `emit --target linear`
+ * prints its verified linear IR (and, if verification fails, prints the IR to
+ * stderr), `emit --target js` its JavaScript, and `run --target js` runs that here.
  * `test` runs each `test` item and `rejects` block, and exits with 1 if any fails. Tests run
  * on the reference evaluator unless a compiled `--target` is given.
  */
@@ -26,6 +30,7 @@ import {
     buildCompiled,
     checkSource,
     compileLibrary,
+    compileLinear,
     compileSource,
 } from '../src/compiler.ts';
 import { detectTarget, targetNames, type TargetName } from '../src/backend/host.ts';
@@ -36,10 +41,13 @@ import { nodeHost } from '../src/node-host.ts';
 import { printConcreteProgram } from '../src/concrete-ir/print-concrete.ts';
 import { formatReports, runTests } from '../src/test-runner.ts';
 import { runCompiledTests } from '../src/compiled-test-runner.ts';
+import { printLinearProgram } from '../src/linear-ir/print-linear.ts';
+import { emitJs, runJs } from '../src/backends/js/emit.ts';
 
 const usage = `usage: laminar check <file>
        laminar emit <file> [--target native|wasm32|go] [-o <path>] [--export <name,...> --header <path>] [--concrete]
-       laminar run <file> [--target native|wasm32|go|reference] [--optimize] [--sanitize]
+       laminar emit <file> --target linear|js [-o <path>]
+       laminar run <file> [--target native|wasm32|go|reference|js] [--optimize] [--sanitize]
        laminar test <file> [--target reference|native|go] [--filter <text>] [--optimize] [--sanitize]
        emit/run: [--specialize-lenses <definition,...|*>] (default: off)
        all: [--error-format full|short] (default: full)
@@ -108,7 +116,11 @@ function parseArgs(argv: string[]) {
     const targets: string[] =
         command === 'test'
             ? ['reference', 'native', 'go']
-            : [...targetNames, ...(command === 'run' ? ['reference'] : [])];
+            : [
+                  ...targetNames,
+                  ...(command === 'run' ? ['reference', 'js'] : []),
+                  ...(command === 'emit' ? ['linear', 'js'] : []),
+              ];
     const target = flags.target ?? (command === 'test' ? 'reference' : 'native');
     if (!targets.includes(target))
         throw new CompileError(
@@ -118,6 +130,19 @@ function parseArgs(argv: string[]) {
         );
     if (flags.exports.length && (command !== 'emit' || !flags.header))
         throw new CompileError('usage', 'usage', `--export needs emit and --header\n${usage}`);
+    if (
+        (target === 'linear' || target === 'js') &&
+        (flags.concrete ||
+            flags.exports.length ||
+            flags.specializeLenses.length ||
+            flags.optimize ||
+            flags.sanitize)
+    )
+        throw new CompileError(
+            'usage',
+            'usage',
+            `--target ${target} takes no --concrete, --export, --specialize-lenses, --optimize or --sanitize`,
+        );
     return { command, file, ...flags, target };
 }
 
@@ -127,6 +152,17 @@ function readLine(): string {
         byte = Buffer.alloc(1);
     while (readSync(0, byte, 0, 1, null) === 1 && byte[0] !== 10) bytes.push(byte[0]!);
     return Buffer.from(bytes).toString('utf8');
+}
+
+/** A result as a JSON line. */
+function printResult(result: unknown): void {
+    // A large Int or U64 is a bigint, printed in full as compiled programs print it.
+    const printed = JSON.stringify(result, (_, v) =>
+        typeof v === 'bigint'
+            ? (JSON as unknown as { rawJSON(text: string): unknown }).rawJSON(String(v))
+            : v,
+    );
+    process.stdout.write(printed + '\n');
 }
 
 /** An error with its source, or on one line for tools that read `--error-format short`. */
@@ -167,13 +203,23 @@ async function main(argv: string[]): Promise<number> {
                 ...nodeHost(),
                 stdin: readLine,
             });
-            // A large Int or U64 is a bigint, printed in full as compiled programs print it.
-            const printed = JSON.stringify(result, (_, v) =>
-                typeof v === 'bigint'
-                    ? (JSON as unknown as { rawJSON(text: string): unknown }).rawJSON(String(v))
-                    : v,
-            );
-            process.stdout.write(printed + '\n');
+            printResult(result);
+            return 0;
+        }
+        // The value-passing backend branches off here too: it has no ABI or layout.
+        if (args.target === 'linear' || (args.command !== 'test' && args.target === 'js')) {
+            const program = compileLinear(source, {
+                mode: args.mode,
+                onInvalid: (invalid) => console.error(printLinearProgram(invalid)),
+            });
+            if (args.command === 'run') {
+                printResult(runJs(program, { stdout: (text) => process.stdout.write(text) }));
+                return 0;
+            }
+            const text =
+                args.target === 'linear' ? printLinearProgram(program) + '\n' : emitJs(program);
+            if (args.output) writeFileSync(args.output, text);
+            else process.stdout.write(text);
             return 0;
         }
         const target = detectTarget(args.target as TargetName);

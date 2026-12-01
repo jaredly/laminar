@@ -197,6 +197,8 @@ export type Elaboration = {
         restored?: PlaceState[];
         /** For a `try`: the places outside it as its `catch` finds them. */
         caught?: PlaceState[];
+        /** Places a lens-valued branch shows as empty that nothing has moved. */
+        held?: { place: PlaceId; path: Step[] }[];
         arms: {
             node: NodeId;
             restored?: PlaceState[];
@@ -289,6 +291,8 @@ export class ElaborationBuilder {
         input: RawState[];
         restored?: RawState[];
         caught?: RawState[];
+        /** Places a lens-valued branch shows as empty that nothing has moved. */
+        held?: { place: PlaceId; path: Step[] }[];
         arms: {
             node: NodeId;
             restored?: RawState[];

@@ -1,0 +1,258 @@
+// Bun Snapshot v1, https://bun.sh/docs/test/snapshots
+
+exports[`printed linear IR of owned lenses a lens that never moves ends with its scope 1`] = `
+"
+{
+    let c = ~connection(1)
+    peek(~c)
+}
+---
+entry =
+    let (c0, !back0) = @connection(1)
+    let (r0, c1) = @peek(c0)
+    let () = back0(c1)
+    r0
+"
+`;
+
+exports[`printed linear IR of owned lenses a lens moved into a function, which ends it 1`] = `
+"
+{
+    let c = ~connection(2)
+    c := dup(~c) + 10
+    end(~c)
+}
+---
+entry =
+    let (c0, !back0) = @connection(2)
+    let (r0, c1) = @dup(c0)
+    let c2 = @+(r0, 10)
+    drop c1
+    let t0 = (c2, back0)
+    @end(t0)
+"
+`;
+
+exports[`printed linear IR of owned lenses a closure takes the lens, and so must be called 1`] = `
+"
+{
+    let c = ~connection(3)
+    let mut task = fn () {end(~c)}
+    task()
+}
+---
+entry =
+    let (c0, !back0) = @connection(3)
+    let !task0 = \\() -> {
+        let t0 = (c0, back0)
+        @end(t0)
+    }
+    task0()
+"
+`;
+
+exports[`printed linear IR of owned lenses a closure that only borrows its capture still ends it 1`] = `
+"
+{
+    let c = ~connection(4)
+    let mut task = fn () {peek(~c)}
+    task()
+}
+---
+entry =
+    let (c0, !back0) = @connection(4)
+    let !task0 = \\() -> {
+        let (r0, c1) = @peek(c0)
+        let () = back0(c1)
+        r0
+    }
+    task0()
+"
+`;
+
+exports[`printed linear IR of owned lenses a closure that captures a closure that must be called 1`] = `
+"
+{
+    let c = ~connection(5)
+    let mut outer = fn () {
+        let mut inner = fn () {end(~c)}
+        inner()
+    }
+    outer()
+}
+---
+entry =
+    let (c0, !back0) = @connection(5)
+    let !outer0 = \\() -> {
+        let !inner0 = \\() -> {
+            let t0 = (c0, back0)
+            @end(t0)
+        }
+        inner0()
+    }
+    outer0()
+"
+`;
+
+exports[`printed linear IR of owned lenses two lenses in one closure end in turn 1`] = `
+"
+{
+    let a = ~connection(1)
+    let b = ~connection(2)
+    let mut task = fn () {
+        let _ = peek(~a)
+        peek(~b)
+    }
+    task()
+}
+---
+entry =
+    let (a0, !back0) = @connection(1)
+    let (b0, !back1) = @connection(2)
+    let !task0 = \\() -> {
+        let (r0, a1) = @peek(a0)
+        drop r0
+        let (r1, b1) = @peek(b0)
+        let () = back0(a1)
+        let () = back1(b1)
+        r1
+    }
+    task0()
+"
+`;
+
+exports[`printed linear IR of owned lenses an owned parameter lent out again as the result 1`] = `
+"
+fn wrap(mut ~c) ~c
+{
+    let c = ~connection(6)
+    let again = ~wrap(~c)
+    end(~again)
+}
+---
+fn @wrap(p0) =
+    p0
+
+entry =
+    let (c0, !back0) = @connection(6)
+    let t0 = (c0, back0)
+    let (again0, !back1) = @wrap(t0)
+    let t1 = (again0, back1)
+    @end(t1)
+"
+`;
+
+exports[`printed linear IR of owned lenses a closure that keeps an owned parameter after its function returns 1`] = `
+"
+fn make(mut ~c) {
+    fn () {end(~c)}
+}
+{
+    let mut task = make(~connection(7))
+    task()
+}
+---
+fn @make(p0) =
+    let (c0, !back0) = p0
+    \\() -> {
+        let t0 = (c0, back0)
+        @end(t0)
+    }
+
+entry =
+    let (t0, !back0) = @connection(7)
+    let t1 = (t0, back0)
+    let task0 = @make(t1)
+    task0()
+"
+`;
+
+exports[`printed linear IR of owned lenses a lens that one branch moves ends on both 1`] = `
+"
+fn go(mut flag) {
+    let a = ~connection(1)
+    match flag {
+        true -> end(~a)
+        false -> ()
+    }
+}
+(go(true), go(false))
+---
+fn @go(flag0) =
+    let (a0, !back0) = @connection(1)
+    match flag0 {
+        true -> {
+            let t0 = (a0, back0)
+            @end(t0)
+        }
+        false -> back0(a0)
+    }
+
+entry =
+    let t0 = @go(true)
+    let t1 = @go(false)
+    (t0, t1)
+"
+`;
+
+exports[`printed linear IR of owned lenses a producer built on another 1`] = `
+"
+fn again(mut n) ~connection(n + 1)
+{
+    end(~again(1))
+}
+---
+fn @again(n0) =
+    let t0 = @+(n0, 1)
+    @connection(t0)
+
+entry =
+    let (t0, !back0) = @again(1)
+    let t1 = (t0, back0)
+    @end(t1)
+"
+`;
+
+exports[`printed linear IR of owned lenses a producer whose cleanup ends another lens 1`] = `
+"
+fn two(mut n) ~{
+    let inner = ~connection(dup(~n) + 1)
+    inner
+}
+{
+    let c = ~two(1)
+    end(~c)
+}
+---
+fn @two(n0) =
+    let (r0, n1) = @dup(n0)
+    let t0 = @+(r0, 1)
+    let (inner0, !back0) = @connection(t0)
+    drop n1
+    (inner0, back0)
+
+entry =
+    let (c0, !back0) = @two(1)
+    let t0 = (c0, back0)
+    @end(t0)
+"
+`;
+
+exports[`printed linear IR of owned lenses a lambda with an owned parameter 1`] = `
+"
+{
+    let mut f = fn (mut ~x) {end(~x)}
+    f(~connection(8))
+}
+---
+entry =
+    let f0 = \\p0 -> {
+        let (x0, !back0) = p0
+        let t0 = (x0, back0)
+        @end(t0)
+    }
+    let (t1, !back1) = @connection(8)
+    let t2 = (t1, back1)
+    f0(t2)
+"
+`;

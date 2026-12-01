@@ -996,7 +996,8 @@ sample loops. The corpus is:
 `test/backend/backends.ts` defines the backends: `reference` (typed-IR
 evaluator), `native` (C through clang, sanitized `-O0` and plain `-O2`) and `go`.
 `LAMINAR_BACKENDS` selects them explicitly; otherwise the reference always runs and
-`LAMINAR_EXEC=1` selects all three. Each compiled backend also checks two expected
+`LAMINAR_EXEC=1` selects all three. A fourth, `linear` ([linear-ir.md](linear-ir.md)),
+runs by default in the shared corpus only. Each compiled backend also checks two expected
 runtime traps. When a compiled backend is not selected, the runner still checks
 that every case emits its code.
 

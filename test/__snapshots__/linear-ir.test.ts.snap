@@ -1,0 +1,24 @@
+// Bun Snapshot v1, https://bun.sh/docs/test/snapshots
+
+exports[`printing prints every kind of literal, expression and pattern 1`] = `
+"entry =
+    let a0 = -2
+    let b0 = 2.0
+    let c0 = "say \\"hi\\"\\n"
+    let d0 = '\\''
+    let e0 = 7:U8
+    drop a0
+    drop b0
+    drop c0
+    drop d0
+    drop e0
+    let t0 = ()
+    let f0 = "a \\"\${t0}\\\${"
+    let g0 = {a: f0}
+    let {a: x1_0, ..rest0} = g0
+    let h0 = Some(x1_0)
+    let i0 = None
+    let Some(y0) = h0
+    let None = i0
+    ((y0,), rest0)"
+`;

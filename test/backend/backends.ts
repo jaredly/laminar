@@ -8,25 +8,39 @@ import { buildAndRun } from '../../src/backends/c/build.ts';
 import { buildAndRunGo } from '../../src/backends/go/build.ts';
 import { checkSource } from '../../src/compiler.ts';
 import { referenceRun } from './reference-run.ts';
+import { compileLinear, CompileError } from '../../src/compiler.ts';
+import { runJs } from '../../src/backends/js/emit.ts';
 
 /**
  * Execution backends for the shared corpus. Select them explicitly with
- * `LAMINAR_BACKENDS=reference,native,go`. Without it, the typed-IR reference always
- * runs, and `LAMINAR_EXEC=1` adds every compiled backend. Wasm is not a corpus
- * backend: it builds the same C as native through Emscripten.
+ * `LAMINAR_BACKENDS=reference,native,go,linear`. Without it, the typed-IR reference
+ * always runs, and `LAMINAR_EXEC=1` adds every compiled backend. The shared corpus also
+ * runs `linear`, the value-passing backend, which needs no toolchain: see
+ * `corpusBackends`. Wasm is not a corpus backend: it builds the same C as native through
+ * Emscripten.
  */
-export type BackendName = 'reference' | 'native' | 'go';
-export const backendNames: readonly BackendName[] = ['reference', 'native', 'go'];
+export type BackendName = 'reference' | 'native' | 'go' | 'linear';
+export const backendNames: readonly BackendName[] = ['reference', 'native', 'go', 'linear'];
+const defaultBackends: readonly BackendName[] = ['reference', 'native', 'go'];
 
 export function selectedBackends(env = process.env): BackendName[] {
     const requested = env.LAMINAR_BACKENDS?.split(',')
         .map((name) => name.trim())
         .filter(Boolean);
-    if (!requested) return env.LAMINAR_EXEC ? [...backendNames] : ['reference'];
+    if (!requested) return env.LAMINAR_EXEC ? [...defaultBackends] : ['reference'];
     for (const name of requested)
         if (!backendNames.includes(name as BackendName))
             throw Error(`Unknown backend ${name}; expected ${backendNames.join(', ')}`);
     return requested as BackendName[];
+}
+
+/**
+ * What corpus.test.ts runs: `linear` too, unless backends are chosen explicitly. Other
+ * tests have programs it cannot take, such as dual-mode ones, so they do not default to it.
+ */
+export function corpusBackends(env = process.env): BackendName[] {
+    const selected = selectedBackends(env);
+    return env.LAMINAR_BACKENDS ? selected : [...selected, 'linear'];
 }
 
 const available = (command: string, args: string[]) =>
@@ -35,6 +49,7 @@ const available = (command: string, args: string[]) =>
 export function backendAvailable(name: BackendName): boolean {
     const present =
         name === 'reference' ||
+        name === 'linear' ||
         (name === 'native' ? available('clang', ['--version']) : available('go', ['version']));
     if (!present && process.env.CI) throw Error(`Required backend toolchain missing for ${name}`);
     return present;
@@ -82,7 +97,23 @@ async function expectFile(file: ExpectedFile | undefined, name: string): Promise
     if (!file) return;
     const actual = [...(await readFile(file.path))];
     if (JSON.stringify(actual) !== JSON.stringify(file.bytes))
-        throw Error(`${name} wrote ${JSON.stringify(actual)}, expected ${JSON.stringify(file.bytes)}`);
+        throw Error(
+            `${name} wrote ${JSON.stringify(actual)}, expected ${JSON.stringify(file.bytes)}`,
+        );
+}
+
+/**
+ * What the `linear` backend does not support in a sample, as `expectRun` runs it. Any other
+ * failure is left for running it to report.
+ */
+export function linearRejection(source: string): string | undefined {
+    try {
+        compileLinear(checkedEntry(source));
+    } catch (error) {
+        if (error instanceof CompileError && error.code === 'unsupported-linear')
+            return error.message;
+    }
+    return undefined;
 }
 
 /**
@@ -107,6 +138,19 @@ async function expectRunOutput(name: BackendName, source: string, e: Expectation
         if (run.output !== output)
             throw Error(
                 `Reference output ${JSON.stringify(run.output)}, expected ${JSON.stringify(output)}`,
+            );
+        return;
+    }
+    if (name === 'linear') {
+        // It reads no input: a program that waits for some is rejected.
+        let written = '';
+        const result = runJs(compileLinear(source), { stdout: (text) => (written += text) });
+        const actual = JSON.stringify(normalize(result));
+        if (actual !== JSON.stringify(expected))
+            throw Error(`Linear result ${actual}, expected ${JSON.stringify(expected)}`);
+        if (written !== output)
+            throw Error(
+                `Linear output ${JSON.stringify(written)}, expected ${JSON.stringify(output)}`,
             );
         return;
     }

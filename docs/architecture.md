@@ -21,4 +21,4 @@ The Laminar grammar is `src/frontend/laminar.cst`; regenerate its checked-in par
 
 ## Tests
 
-Run `bun test` for the default suite and `bunx tsc --noEmit` for type checking. Shared backend sample programs and the reference/native/Go harness are in `test/backend/`; target-specific tests live in `test/c/` and `test/go/`. The default corpus uses the reference evaluator. `LAMINAR_EXEC=1 bun test test/corpus.test.ts` also exercises available native C and Go toolchains. `LAMINAR_BACKENDS` can select individual corpus backends; CI treats missing selected toolchains as failures.
+Run `bun test` for the default suite and `bunx tsc --noEmit` for type checking. Shared backend sample programs and the reference/native/Go harness are in `test/backend/`; target-specific tests live in `test/c/` and `test/go/`. The default corpus uses the reference evaluator and the value-passing `linear` backend ([linear-ir.md](linear-ir.md)). `LAMINAR_EXEC=1 bun test test/corpus.test.ts` also exercises available native C and Go toolchains. `LAMINAR_BACKENDS` can select individual corpus backends; CI treats missing selected toolchains as failures.

@@ -95,7 +95,8 @@ for (const backend of selectedBackends()) {
             test(`accepts ${name}`, () => expectRun(backend, source, { expected: null }), 60_000);
     });
 
-    if (backend === 'reference') continue;
+    // `laminar test` takes a compiled target, which `linear` is not.
+    if (backend === 'reference' || backend === 'linear') continue;
 
     describe(`laminar test: ${backend}`, () => {
         const run = (source: string, timeout?: number) =>

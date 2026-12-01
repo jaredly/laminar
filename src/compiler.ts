@@ -1,4 +1,7 @@
-import { CompileError, backendError, checkSource } from './frontend.ts';
+import { CompileError, backendError, checkSource, resolvePolicy } from './frontend.ts';
+import { lowerLinearProgram } from './linear-ir/lower-linear.ts';
+import { verifyLinearProgram } from './linear-ir/verify-linear.ts';
+import type { LinearProgram } from './linear-ir/linear-ir.ts';
 import type { TypedProgram } from './typed-ir/typed-ir.ts';
 import type { ConcreteProgram } from './concrete-ir/concrete-ir.ts';
 import { compileConcreteProgram } from './concrete-ir/lower-concrete.ts';
@@ -59,6 +62,36 @@ export function compileProgram(
             language,
             code: language === 'go' ? emitGo(concrete) : emitC(concrete),
         };
+    } catch (error) {
+        throw backendError(error, source, program);
+    }
+}
+
+/**
+ * Check a program and lower it to the verified linear IR. It takes no target: that IR has no
+ * ABI or layout. `onInvalid` sees IR that fails verification, which is the IR worth reading.
+ */
+export function compileLinear(
+    source: string,
+    options: { mode?: Mode; onInvalid?: (program: LinearProgram) => void } = {},
+): LinearProgram {
+    // Shared values would break the single-use rule.
+    if (resolvePolicy(source, options.mode).mode === 'dual')
+        throw new CompileError(
+            'backend',
+            'unsupported-linear',
+            'The linear backend does not support dual mode',
+        );
+    const program = checkSource(source, { mode: options.mode });
+    try {
+        const linear = lowerLinearProgram(program);
+        try {
+            verifyLinearProgram(linear);
+        } catch (error) {
+            options.onInvalid?.(linear);
+            throw error;
+        }
+        return linear;
     } catch (error) {
         throw backendError(error, source, program);
     }
