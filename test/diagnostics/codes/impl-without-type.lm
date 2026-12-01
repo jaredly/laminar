@@ -1,0 +1,6 @@
+type Pont := {x: Int}
+impl Point {
+    fn zero() 0
+}
+impl List {}
+fn use() { Point.zero() }

@@ -2,7 +2,7 @@ import { isTypeDecl } from '../src/frontend/ast.ts';
 import { describe, expect, it } from 'bun:test';
 import { readLines } from '../parser-generator/lexer.ts';
 import { grammar } from '../src/frontend/laminar-parser.ts';
-import type { FileItem, Linear } from '../src/frontend/ast.ts';
+import type { FlatItem, Linear } from '../src/frontend/ast.ts';
 import { dualMode } from '../src/frontend/mode.ts';
 import { Checker, checkFile } from '../src/frontend/check.ts';
 import {
@@ -17,9 +17,9 @@ import {
 } from '../src/frontend/types.ts';
 import { runSnapshot } from './fixtures.ts';
 
-function parse(source: string): FileItem[] {
+function parse(source: string): FlatItem[] {
     return readLines(source).nodes.map((node) => {
-        const parsed = grammar.parse<FileItem>('FileItem', node);
+        const parsed = grammar.parse<FlatItem>('FileItem', node);
         if (parsed.type === 'failure') throw new Error(`Parse failed: ${source}`);
         return parsed.value;
     });

@@ -17,6 +17,7 @@ import {
     File,
     TopItem,
     FileItem,
+    ImplItem,
     RejectedItems,
     TypeDecl,
     Pat,
@@ -148,8 +149,51 @@ grammar.add('FileItem', [
     ),
     // FileItem:3
     option(
+        b('impl', 'ImplItem'),
+        ({ impl, node }: { impl: ImplItem; node: Node }): FileItem => impl,
+    ),
+    // FileItem:4
+    option(
         b('linear', 'Linear'),
         ({ linear, node }: { linear: Linear; node: Node }): FileItem => linear,
+    ),
+]);
+
+grammar.add('ImplItem', [
+    // ImplItem:1
+    option(
+        list(
+            ' ',
+            lit('impl'),
+            b('name', 'id'),
+            wrapper('{', list('\n', many('items', 'FileItem'))),
+        ),
+        ({ name, items, node }: { name: Id; items: FileItem[]; node: Node }): ImplItem => ({
+            type: 'impl',
+            name,
+            items,
+            loc: node.loc,
+        }),
+    ),
+    // ImplItem:2
+    option(
+        list(' ', lit('impl'), b('name', 'id'), wrapper('{', b('one', 'FileItem'))),
+        ({ name, one, node }: { name: Id; one: FileItem; node: Node }): ImplItem => ({
+            type: 'impl',
+            name,
+            items: [one],
+            loc: node.loc,
+        }),
+    ),
+    // ImplItem:3
+    option(
+        list(' ', lit('impl'), b('name', 'id'), wrapper('{', null)),
+        ({ name, node }: { name: Id; node: Node }): ImplItem => ({
+            type: 'impl',
+            name,
+            items: [],
+            loc: node.loc,
+        }),
     ),
 ]);
 
@@ -1230,6 +1274,22 @@ grammar.add('Lens', [
     ),
     // Lens:9
     option(
+        list(
+            '',
+            b('of', /^[A-Z]/),
+            lit('.'),
+            b('name', /^[a-z_]/),
+            wrapper('(', list(',', many('args', 'Term'))),
+        ),
+        ({ of, name, args, node }: { of: Id; name: Id; args: Term[]; node: Node }): Lens => ({
+            type: 'apply',
+            fn: memberOf(of, name.text),
+            args,
+            loc: of.loc,
+        }),
+    ),
+    // Lens:10
+    option(
         list('', b('fn', 'Linear'), wrapper('(', list(',', many('args', 'Term')))),
         ({ fn, args, node }: { fn: Linear; args: Term[]; node: Node }): Lens => ({
             type: 'apply',
@@ -1238,33 +1298,33 @@ grammar.add('Lens', [
             loc: node.loc,
         }),
     ),
-    // Lens:10
+    // Lens:11
     option(
         list('', b('target', 'Lens'), rest('ops', 'LensOp', true)),
         ({ target, ops, node }: { target: Lens; ops: LensOp[]; node: Node }): Lens =>
             handleLensOps(target, ops, node.loc),
     ),
-    // Lens:11
+    // Lens:12
     option(
         wrapper('(', list(',', many('items', 'Lens'))),
         ({ items, node }: { items: Lens[]; node: Node }): Lens =>
             items.length === 1 ? items[0] : { type: 'tuple', items, loc: node.loc },
     ),
-    // Lens:12
-    option(wrapper('(', null), ({ node }: { node: Node }): Lens => ({
-        type: 'tuple',
-        items: [],
-        loc: node.loc,
-    })),
     // Lens:13
-    option(wrapper('{', b('one', 'Lens')), ({ one, node }: { one: Lens; node: Node }): Lens => one),
-    // Lens:14
     option(wrapper('(', null), ({ node }: { node: Node }): Lens => ({
         type: 'tuple',
         items: [],
         loc: node.loc,
     })),
+    // Lens:14
+    option(wrapper('{', b('one', 'Lens')), ({ one, node }: { one: Lens; node: Node }): Lens => one),
     // Lens:15
+    option(wrapper('(', null), ({ node }: { node: Node }): Lens => ({
+        type: 'tuple',
+        items: [],
+        loc: node.loc,
+    })),
+    // Lens:16
     option(
         wrapper(
             '{',
@@ -1282,7 +1342,7 @@ grammar.add('Lens', [
             loc: node.loc,
         }),
     ),
-    // Lens:16
+    // Lens:17
     option(
         wrapper(
             '{',
@@ -1308,7 +1368,7 @@ grammar.add('Lens', [
             loc: node.loc,
         }),
     ),
-    // Lens:17
+    // Lens:18
     option(
         wrapper(
             '{',
@@ -1330,14 +1390,14 @@ grammar.add('Lens', [
             node: Node;
         }): Lens => ({ type: 'aslens', pat, value, body, loc: node.loc }),
     ),
-    // Lens:18
+    // Lens:19
     option(
         wrapper('{', list('\n', b('one', 'Lens'))),
         ({ one, node }: { one: Lens; node: Node }): Lens => one,
     ),
-    // Lens:19
-    option(list('\n', b('one', 'Lens')), ({ one, node }: { one: Lens; node: Node }): Lens => one),
     // Lens:20
+    option(list('\n', b('one', 'Lens')), ({ one, node }: { one: Lens; node: Node }): Lens => one),
+    // Lens:21
     option(
         wrapper('{', list('\n', b('value', 'Term'), rest('body', 'Lens', false))),
         ({ value, body, node }: { value: Term; body: Lens; node: Node }): Lens => ({
@@ -1348,7 +1408,7 @@ grammar.add('Lens', [
             loc: node.loc,
         }),
     ),
-    // Lens:21
+    // Lens:22
     option(
         list(
             ' ',
@@ -1363,7 +1423,7 @@ grammar.add('Lens', [
             loc: node.loc,
         }),
     ),
-    // Lens:22
+    // Lens:23
     option(
         list(
             ' ',
@@ -1448,6 +1508,26 @@ function qualified(
     };
 }
 
+function memberOf(
+    type: {
+        text: string;
+        loc: number;
+    },
+    name: string,
+): Linear {
+    return {
+        type: 'field',
+        target: {
+            type: 'constructor',
+            name: type.text,
+            args: [],
+            loc: type.loc,
+        },
+        name,
+        loc: type.loc,
+    };
+}
+
 function handleLensOps(target: Lens, ops: LensOp[], loc: number): Lens {
     for (let i = 0; i < ops.length; i++) {
         const op = ops[i];
@@ -1524,7 +1604,12 @@ grammar.add('Linear', [
         list('', lit('!'), b('value', 'id')),
         ({ value, node }: { value: Id; node: Node }): Linear => ({
             type: 'apply',
-            fn: { type: 'id', text: 'dup', loc: node.loc },
+            fn: {
+                type: 'id',
+                text: 'dup',
+                invented: true,
+                loc: node.loc,
+            } as Id,
             args: [{ type: 'lens', lens: value }],
             loc: node.loc,
         }),
@@ -1534,7 +1619,12 @@ grammar.add('Linear', [
         list('', lit('!'), b('target', 'id'), rest('ops', 'LensOp', true)),
         ({ target, ops, node }: { target: Id; ops: LensOp[]; node: Node }): Linear => ({
             type: 'apply',
-            fn: { type: 'id', text: 'dup', loc: node.loc },
+            fn: {
+                type: 'id',
+                text: 'dup',
+                invented: true,
+                loc: node.loc,
+            } as Id,
             args: [
                 {
                     type: 'lens',

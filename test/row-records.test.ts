@@ -5,7 +5,7 @@ import { spawnSync } from 'node:child_process';
 import { rmSync } from 'node:fs';
 import { readLines } from '../parser-generator/lexer.ts';
 import { grammar } from '../src/frontend/laminar-parser.ts';
-import type { Decl, FileItem } from '../src/frontend/ast.ts';
+import type { Decl, FlatItem } from '../src/frontend/ast.ts';
 import { Checker, checkFile } from '../src/frontend/check.ts';
 import { buildCompiled, checkSource, compileSource } from '../src/compiler.ts';
 import { detectTarget } from '../src/backend/host.ts';
@@ -15,9 +15,9 @@ import { policyFor, type Mode } from '../src/frontend/mode.ts';
 import { specializeProgram } from '../src/specialize/specialize.ts';
 import { TypeDiagnostic, printScheme } from '../src/frontend/types.ts';
 
-const items = (source: string): FileItem[] =>
+const items = (source: string): FlatItem[] =>
     readLines(source).nodes.map((node) => {
-        const parsed = grammar.parse<FileItem>('FileItem', node);
+        const parsed = grammar.parse<FlatItem>('FileItem', node);
         if (parsed.type === 'failure') throw new Error(`Parse failed: ${source}`);
         return parsed.value;
     });

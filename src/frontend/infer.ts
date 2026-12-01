@@ -69,6 +69,8 @@ import {
 } from './types.ts';
 import { Throws, type Later, type Sink, type Variable } from '../throws.ts';
 import { similarName } from './similar-name.ts';
+import { builtinTypeArity, isBuiltinTypeName } from './type-names.ts';
+export { isBuiltinTypeName };
 import {
     Matcher,
     argumentHint,
@@ -200,7 +202,18 @@ export type InferOptions = {
     plainBinders?: ReadonlySet<number>;
     /** Where the types of earlier items were declared. */
     declarations?: ReadonlyMap<string, { loc: number; end?: number }>;
+    /**
+     * Every type and member the source declares, whether or not it has been checked, for
+     * saying what an unbound name may have meant.
+     */
+    declaredNames?: DeclaredNames;
 };
+export type DeclaredNames = { types: ReadonlySet<string>; members: ReadonlySet<string> };
+/** The full name of a member, such as `Point.add`. */
+const memberName = /^[A-Z]\w*(\.\w+)+$/;
+/** `a`, `a and b` or `a, b and c`. */
+const listed = (items: string[], joint: string): string =>
+    items.length < 2 ? items.join('') : `${items.slice(0, -1).join(', ')} ${joint} ${items.at(-1)}`;
 export type TypeEnvironment = ReadonlyMap<string, Scheme>;
 /** Declared type names. A \`:=\` type is a type of its own; an alias expands at each use. */
 export type TypeDefinition = NominalDefinition | { kind: 'alias'; params: string[]; body: Type };
@@ -235,21 +248,6 @@ const preludeDefaults: Record<string, string> = Object.assign(Object.create(null
 export const constructorKey = (type: string, tag: string): string => `${type}/${tag}`;
 export const tagOf = (key: string): string => key.slice(key.indexOf('/') + 1);
 export const typeOf = (key: string): string => key.slice(0, key.indexOf('/'));
-const builtinTypeArity: Record<string, number> = {
-    Int: 0,
-    Float: 0,
-    Char: 0,
-    U8: 0,
-    U32: 0,
-    U64: 0,
-    Bool: 0,
-    String: 0,
-    World: 0,
-    Handle: 0,
-    Chan: 1,
-    Vector: 1,
-};
-export const isBuiltinTypeName = (name: string) => Object.hasOwn(builtinTypeArity, name);
 export type Inference = {
     type: Ty;
     scheme: Scheme;
@@ -1008,13 +1006,44 @@ export class Inferencer {
         });
     }
     private lookup(env: Env, name: string, loc: number, near: readonly string[] = []): Binding {
-        return (
-            env.get(name) ??
+        return env.get(name) ?? this.unbound(env, name, loc, near);
+    }
+    private unbound(env: Env, name: string, loc: number, near: readonly string[]): never {
+        const members = new Set(
+            [...(this.options.declaredNames?.members ?? []), ...env.keys()].filter((v) =>
+                memberName.test(v),
+            ),
+        );
+        const dot = name.lastIndexOf('.');
+        if (memberName.test(name)) {
+            const type = name.slice(0, dot),
+                member = name.slice(dot + 1);
+            const declared =
+                isBuiltinTypeName(type) ||
+                this.typeDefinitions.has(type) ||
+                !!this.options.declaredNames?.types.has(type);
             this.error(
-                'unbound-name',
+                'unknown-member',
                 loc,
-                `Unbound name ${name}${this.meant(name, [...near, ...env.keys()])}`,
-            )
+                declared
+                    ? `\`${type}\` has no member \`${member}\`${this.meant(
+                          name,
+                          [...members].filter((v) => v.startsWith(`${type}.`)),
+                      )}`
+                    : `There is no type \`${type}\`, so \`${name}\` names no member`,
+            );
+        }
+        const found = [...members].filter((v) => v.slice(v.lastIndexOf('.') + 1) === name);
+        const owners = found.map((v) => `\`${v.slice(0, v.lastIndexOf('.'))}\``);
+        this.error(
+            'unbound-name',
+            loc,
+            found.length
+                ? `Unbound name ${name}. \`${name}\` is a member of ${listed(owners, 'and')}; write ${listed(
+                      found.map((v) => `\`${v}\``),
+                      'or',
+                  )}`
+                : `Unbound name ${name}${this.meant(name, [...near, ...env.keys()])}`,
         );
     }
     private overlaps(a: Step[], b: Step[]): boolean {

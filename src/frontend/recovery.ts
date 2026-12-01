@@ -1,7 +1,7 @@
 // What one top-level item that failed means for the items after it, so that each mistake is
 // reported once.
 import type { Node } from '../../parser-generator/lexer.ts';
-import { isTypeDecl, type Decl, type Linear, type TopItem } from './ast.ts';
+import { isTypeDecl, type Decl, type FlatTopItem, type Linear } from './ast.ts';
 import { captureUses } from './captures.ts';
 
 /** The names that could not be defined, whose uses say nothing more about the source. */
@@ -12,7 +12,7 @@ export class Failed {
     readonly types = new Set<string>();
 
     /** Whether `item`, with its signature, uses anything that could not be defined. */
-    usedBy(item: TopItem, declaration?: Decl): boolean {
+    usedBy(item: FlatTopItem, declaration?: Decl): boolean {
         if (this.types.size && (this.mentions(item) || this.mentions(declaration))) return true;
         if (!this.values.size || isTypeDecl(item)) return false;
         if (item.type === 'decl' || item.type === 'rejects') return false;
@@ -44,8 +44,14 @@ export class Failed {
         return Object.values(tree).some((child) => this.mentions(child));
     }
 
+    /** Note names that are not defined, with no item to say what they would have been. */
+    lose({ values, types }: { values: string[]; types: string[] }): void {
+        values.forEach((name) => this.values.add(name));
+        types.forEach((name) => this.types.add(name));
+    }
+
     /** Note that nothing `item` would have defined is there. */
-    add(item: TopItem): void {
+    add(item: FlatTopItem): void {
         if (item.type === 'fn' && item.name) this.values.add(item.name);
         if (item.type === 'decl') this.values.add(item.name.text);
         if (isTypeDecl(item)) this.types.add(item.name.text);

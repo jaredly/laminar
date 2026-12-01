@@ -5,7 +5,7 @@ import { spawnSync } from 'node:child_process';
 import { rmSync } from 'node:fs';
 import { readLines } from '../parser-generator/lexer.ts';
 import { grammar } from '../src/frontend/laminar-parser.ts';
-import type { Decl, FileItem } from '../src/frontend/ast.ts';
+import type { Decl, FlatItem } from '../src/frontend/ast.ts';
 import { Checker } from '../src/frontend/check.ts';
 import {
     CompileError,
@@ -27,7 +27,7 @@ const scheme = (source: string, mode: Mode = 'pure') => {
     let declaration: Decl | undefined,
         last = '';
     for (const node of readLines(source).nodes) {
-        const parsed = grammar.parse<FileItem>('FileItem', node);
+        const parsed = grammar.parse<FlatItem>('FileItem', node);
         if (parsed.type === 'failure') throw new Error(`Parse failed: ${source}`);
         const item = parsed.value;
         if (item.type === 'decl') declaration = item;

@@ -2,7 +2,7 @@ import { isTypeDecl } from '../src/frontend/ast.ts';
 import { describe, expect, it } from 'bun:test';
 import { readLines } from '../parser-generator/lexer.ts';
 import { grammar } from '../src/frontend/laminar-parser.ts';
-import type { Decl, FileItem } from '../src/frontend/ast.ts';
+import type { Decl, FlatItem } from '../src/frontend/ast.ts';
 import { Checker } from '../src/frontend/check.ts';
 import { checkSource } from '../src/compiler.ts';
 import { policyFor, type Mode } from '../src/frontend/mode.ts';
@@ -14,7 +14,7 @@ const code = (source: string, mode: Mode = 'dual') => {
     let declaration: Decl | undefined;
     try {
         for (const node of readLines(source).nodes) {
-            const parsed = grammar.parse<FileItem>('FileItem', node);
+            const parsed = grammar.parse<FlatItem>('FileItem', node);
             if (parsed.type === 'failure') return 'syntax';
             const item = parsed.value;
             if (item.type === 'decl') declaration = item;
@@ -45,7 +45,7 @@ const schemes = (source: string, mode: Mode) => {
     let declaration: Decl | undefined;
     const printed: string[] = [];
     for (const node of readLines(source).nodes) {
-        const parsed = grammar.parse<FileItem>('FileItem', node);
+        const parsed = grammar.parse<FlatItem>('FileItem', node);
         if (parsed.type === 'failure') throw new Error(`Parse failed: ${source}`);
         const item = parsed.value;
         if (item.type === 'decl') declaration = item;

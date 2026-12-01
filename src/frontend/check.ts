@@ -38,6 +38,7 @@ import { desugarPlain } from './desugar-plain.ts';
 import { normalizeNeeds } from './normalize-needs.ts';
 import { normalizeAssignments } from './normalize-assignments.ts';
 import { checkingOrder, prepareFile } from './dependencies.ts';
+import type { Names } from './impls.ts';
 
 export type CheckedExpression = Inference & { readonly ast: Linear };
 /** A definition or expression to check, with its signature if it has one. */
@@ -53,6 +54,8 @@ export class Checker {
     private constructors = preludeConstructors();
     private types = new Map<string, TypeDefinition>(preludeTypes());
     private definitionIds = new Map<string, string>();
+    /** The types and members of the source, whether or not they have been checked. */
+    private declaredNames = { types: new Set<string>(), members: new Set<string>() };
     private nextExpression = 0;
     private checked = new WeakMap<
         CheckedExpression,
@@ -221,6 +224,12 @@ export class Checker {
         return structuredClone(this.types);
     }
 
+    /** Note what the source declares, so that errors can speak of it before it is checked. */
+    noteNames({ types, members }: Names): void {
+        for (const name of types.keys()) this.declaredNames.types.add(name);
+        for (const name of members.keys()) this.declaredNames.members.add(name);
+    }
+
     /** Declare a type alias or union. A failed declaration publishes nothing. */
     addType(node: TypeDecl): void {
         this.addTypes([node]);
@@ -286,6 +295,7 @@ export class Checker {
         copy.definitionIds = new Map(this.definitionIds);
         copy.declaredAt = new Map(this.declaredAt);
         copy.definedAt = new Map(this.definedAt);
+        copy.declaredNames = structuredClone(this.declaredNames);
         if (hidden) copy.forget(hidden);
         return copy;
     }
@@ -298,7 +308,9 @@ export class Checker {
             });
             return found;
         };
+        for (const name of values) this.declaredNames.members.delete(name);
         for (const name of types) {
+            this.declaredNames.types.delete(name);
             this.types.delete(name);
             this.declaredAt = new Map(
                 [...this.declaredAt].filter(([key]) => key !== `type ${name}`),
@@ -392,7 +404,11 @@ export class Checker {
                 this.constructors,
                 { id, definitions: this.definitionIds },
                 this.types,
-                { linearTypes: this.policy.linearTypes, plainBinders },
+                {
+                    linearTypes: this.policy.linearTypes,
+                    plainBinders,
+                    declaredNames: this.declaredNames,
+                },
                 group,
             );
             return { inferencer, ast, declaration };
@@ -597,6 +613,8 @@ function checkItems(
             'Declaration has no implementation',
         );
     const prepared = prepareFile(file);
+    if (prepared.errors.length) throw prepared.errors[0]!.error;
+    checker.noteNames(prepared.names);
     for (const { item, pending } of prepared.items)
         if (pending && (item.type === 'decl' || item.type === 'test' || isTypeDecl(item)))
             throw orphaned(pending);

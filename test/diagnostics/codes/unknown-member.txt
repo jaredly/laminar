@@ -1,0 +1,5 @@
+type error [unknown-member]: `Point` has no member `ad`. Did you mean Point.add?
+  --> codes/unknown-member.lm:5:10
+    |
+  5 | fn f() { Point.ad(1, 2) }
+    |          ^^^^^^^^

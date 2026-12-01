@@ -91,7 +91,18 @@ export const syntax: SyntaxDescription = {
         FileItem: [
             list(' ', b('name', 'id'), lit('::'), rest('ann', 'Type', false)),
             b('decl', 'TypeDecl'),
+            b('impl', 'ImplItem'),
             b('linear', 'Linear'),
+        ],
+        ImplItem: [
+            list(
+                ' ',
+                lit('impl'),
+                b('name', 'id'),
+                wrapper('{', list('\n', many('items', 'FileItem'))),
+            ),
+            list(' ', lit('impl'), b('name', 'id'), wrapper('{', b('one', 'FileItem'))),
+            list(' ', lit('impl'), b('name', 'id'), wrapper('{', null)),
         ],
         RejectedItems: [
             wrapper('{', list('\n', many('items', 'FileItem'))),
@@ -316,6 +327,13 @@ export const syntax: SyntaxDescription = {
             ),
             list('', b('of', /^[A-Z]/), lit('.'), wrapper('(', list(',', many('args', 'Lens')))),
             list('', b('of', /^[A-Z]/), lit('.'), wrapper('(', null)),
+            list(
+                '',
+                b('of', /^[A-Z]/),
+                lit('.'),
+                b('name', /^[a-z_]/),
+                wrapper('(', list(',', many('args', 'Term'))),
+            ),
             list('', b('fn', 'Linear'), wrapper('(', list(',', many('args', 'Term')))),
             list('', b('target', 'Lens'), rest('ops', 'LensOp', true)),
             wrapper('(', list(',', many('items', 'Lens'))),

@@ -2,14 +2,14 @@ import { isTypeDecl } from '../src/frontend/ast.ts';
 import { describe, expect, it } from 'bun:test';
 import { readLines } from '../parser-generator/lexer.ts';
 import { grammar } from '../src/frontend/laminar-parser.ts';
-import type { Decl, FileItem } from '../src/frontend/ast.ts';
+import type { Decl, FlatItem } from '../src/frontend/ast.ts';
 import { Checker, checkFile, checkTypedFile } from '../src/frontend/check.ts';
 import { TypeDiagnostic, printType } from '../src/frontend/types.ts';
 import { executeTypedProgram } from '../src/eval-typed.ts';
 
-const parseFile = (source: string): FileItem[] =>
+const parseFile = (source: string): FlatItem[] =>
     readLines(source).nodes.map((node) => {
-        const parsed = grammar.parse<FileItem>('FileItem', node);
+        const parsed = grammar.parse<FlatItem>('FileItem', node);
         if (parsed.type === 'failure') throw new Error(`Parse failed: ${source}`);
         return parsed.value;
     });

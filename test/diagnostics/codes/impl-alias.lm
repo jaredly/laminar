@@ -1,0 +1,4 @@
+type Id = Int
+impl Id {
+    fn next(n) { n + 1 }
+}

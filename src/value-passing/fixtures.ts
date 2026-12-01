@@ -3,7 +3,7 @@ import { readFileSync, openSync, writeFileSync, readSync, closeSync, existsSync 
 import { compact, defaultConfig, locLines, readFile, readLines, stringify } from '../../parser-generator/lexer.ts';
 import { grammar } from '../frontend/laminar-parser.ts';
 import { grammar as ir } from './ir-parser.ts';
-import { Decl, File, FileItem, Linear } from '../frontend/ast.ts';
+import { Decl, File, FlatItem, Linear } from '../frontend/ast.ts';
 import { Expr } from './expr1.ts';
 import { showFailure, findDeepest, showDeepest } from '../../parser-generator/debugFailures.ts';
 import * as g from '../../parser-generator/grammar-lexer.ts';
@@ -89,7 +89,7 @@ const runSnapshot = (raw: string) => {
             continue;
         }
 
-        const itemResult = grammar.parse<FileItem>('FileItem', lnode);
+        const itemResult = grammar.parse<FlatItem>('FileItem', lnode);
         if (itemResult.type === 'failure') {
             const locToPos = (loc: number) => {
                 const { line, char } = pos(loc);

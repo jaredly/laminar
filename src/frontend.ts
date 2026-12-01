@@ -17,12 +17,19 @@ import { helpFor } from './frontend/help.ts';
 import {
     isTypeDecl,
     type Decl,
+    type FlatTopItem,
     type Linear,
     type RejectsItem,
-    type TopItem,
 } from './frontend/ast.ts';
 import { Checker } from './frontend/check.ts';
-import { checkingOrder, hiddenFrom, prepareFile, type Unit } from './frontend/dependencies.ts';
+import {
+    checkingOrder,
+    hiddenFrom,
+    outerScope,
+    prepareFile,
+    type Unit,
+} from './frontend/dependencies.ts';
+import type { Names } from './frontend/impls.ts';
 import { lowerTypedProgram } from './typed-ir/lower-typed.ts';
 import type { Elaboration } from './frontend/elaborated.ts';
 import type { TypedProgram } from './typed-ir/typed-ir.ts';
@@ -205,7 +212,8 @@ export function checkTests(
 ): (CheckedTest | CheckedRejection)[] {
     const { tests } = analyze(source, options);
     return tests.map((test) => {
-        if ('rejects' in test) return settleRejection(source, test.rejects, test.checker);
+        if ('rejects' in test)
+            return settleRejection(source, test.rejects, test.checker, test.outer);
         const { name, location, elaborations, imports } = test;
         try {
             return { name, location, program: lowerTypedProgram(elaborations, imports) };
@@ -216,7 +224,12 @@ export function checkTests(
 }
 
 /** Check a block's items on a copy of the checker that has the file's definitions. */
-function settleRejection(source: string, block: RejectsItem, checker: Checker): CheckedRejection {
+function settleRejection(
+    source: string,
+    block: RejectsItem,
+    checker: Checker,
+    outer: Names,
+): CheckedRejection {
     const location = locate(source, block.loc),
         name = `rejects ${block.code} (line ${location.line})`;
     const fail = (
@@ -280,44 +293,78 @@ function settleRejection(source: string, block: RejectsItem, checker: Checker): 
     };
 
     // The block has a graph of its own. A signature is one item with the function after it,
-    // so the last logical item is the last one, whatever it is.
-    const prepared = prepareFile(block.items);
+    // so the last logical item is the last one, whatever it is. An `impl` is one item as
+    // written, however many it expands to, so any of those may be what is refused.
+    const prepared = prepareFile(block.items, outer);
+    checker.noteNames(prepared.names);
     const last = block.items.length - 1;
+    const earlier = prepared.errors.find((e) => e.source < last);
+    if (earlier) return early(earlier.error);
     // A signature that nothing implements is found at what interrupts it, or at the end.
     const interrupting = prepared.items.find(
         ({ item, pending }) => pending && (item.type === 'decl' || isTypeDecl(item)),
     );
     const orphan = interrupting?.pending ?? prepared.orphan;
     if (orphan) {
-        const at = interrupting?.index ?? last;
+        const at = interrupting ? prepared.sources[interrupting.index]! : last;
         if (at < last) return early(orphaned(orphan));
     }
+    /** What the rules of an `impl` refuse in the last item, before anything is checked. */
+    const broken =
+        prepared.errors[0]?.error ?? (orphan === undefined ? undefined : orphaned(orphan));
 
     const units = checkingOrder(prepared);
-    const final = units.find((unit) => unit.indices.includes(last));
-    /** What cannot be checked unless the last item's group has been. */
-    const after = new Set<number>(final?.indices);
+    const isFinal = (unit: Unit) => unit.indices.some((index) => prepared.sources[index] === last);
+    /** What cannot be checked unless the last item's groups have been. */
+    const after = new Set<number>(units.filter(isFinal).flatMap((unit) => unit.indices));
     const dependents = new Set<Unit>();
-    for (const unit of units)
-        if (unit !== final && unit.needs.some((index) => after.has(index))) {
+    // What uses something that a refusal left out depends on the last item too.
+    const failed = new Failed();
+    prepared.errors.forEach((e) => failed.lose(e.lost));
+    for (const unit of units) {
+        if (isFinal(unit)) continue;
+        const members = unitItems(unit);
+        const lost = members.some((m) => failed.usedBy(m.item, m.signature));
+        if (lost) members.forEach((m) => failed.add(m.item));
+        if (lost || unit.needs.some((index) => after.has(index))) {
             dependents.add(unit);
             unit.indices.forEach((index) => after.add(index));
         }
-    // Everything else has to check, what the last group needs first among it.
+    }
+    // Everything else has to check, what the last item needs first among it.
     for (const unit of units) {
-        if (unit === final || dependents.has(unit)) continue;
+        if (isFinal(unit) || dependents.has(unit)) continue;
         const refused = refusal(() => checkUnit(checker, unit));
         if (refused) return refused instanceof TypeDiagnostic ? early(refused) : refused;
     }
-    if (orphan) return expected(orphaned(orphan));
-    const refused = final && refusal(() => checkUnit(checker, final));
-    if (refused) return refused instanceof TypeDiagnostic ? expected(refused) : refused;
-    for (const unit of dependents) {
+    if (broken) return expected(broken);
+    // An `impl` can have a group that needs a dependent of another of its groups.
+    const required = new Set<number>(units.filter(isFinal).flatMap((unit) => unit.needs));
+    for (const unit of [...units].reverse())
+        if (dependents.has(unit) && unit.indices.some((index) => required.has(index)))
+            unit.needs.forEach((index) => required.add(index));
+    const needed = (unit: Unit) =>
+        isFinal(unit) || unit.indices.some((index) => required.has(index));
+    for (const unit of [...units.filter(needed), ...units.filter((u) => !needed(u))]) {
+        if (!isFinal(unit) && !dependents.has(unit)) continue;
         const refused = refusal(() => checkUnit(checker, unit));
-        if (refused) return refused instanceof TypeDiagnostic ? early(refused) : refused;
+        if (refused)
+            return refused instanceof TypeDiagnostic
+                ? isFinal(unit)
+                    ? expected(refused)
+                    : early(refused)
+                : refused;
     }
     return fail('accepted', `Every item was accepted; expected the last to be ${block.code}`);
 }
+
+/** The items a step checks, each with its signature if it has one. */
+const unitItems = (unit: Unit): { item: FlatTopItem; signature?: Decl }[] =>
+    unit.kind === 'types'
+        ? unit.types.map((t) => ({ item: t.item }))
+        : unit.kind === 'functions'
+          ? unit.functions.map((f) => ({ item: f.item, signature: f.declaration }))
+          : [{ item: unit.entry.item, signature: unit.entry.pending }];
 
 const orphaned = (declaration: Decl) =>
     new TypeDiagnostic('orphan-declaration', declaration.loc, 'Declaration has no implementation');
@@ -357,6 +404,11 @@ function analyze(source: string, options: { mode?: Mode }) {
     // A mistake in one item is no reason to say nothing about the others.
     const problems: Diagnostic[] = [],
         failed = new Failed();
+    checker.noteNames(prepared.names);
+    for (const { error, lost } of prepared.errors) {
+        problems.push(typeDiagnostic(source, error));
+        failed.lose(lost);
+    }
     const reportProblem = (error: unknown, loc: number) =>
         problems.push(
             error instanceof TypeDiagnostic
@@ -364,7 +416,7 @@ function analyze(source: string, options: { mode?: Mode }) {
                 : internalDiagnostic(source, loc, error),
         );
     /** Go on without what `item` defines, though not without its signature if that holds. */
-    const abandon = (item: TopItem, signature: Decl | undefined) => {
+    const abandon = (item: FlatTopItem, signature: Decl | undefined) => {
         if (
             item.type === 'fn' &&
             item.name !== undefined &&
@@ -385,7 +437,7 @@ function analyze(source: string, options: { mode?: Mode }) {
     // Types and functions first, so that everything after may use any of them.
     for (const unit of units) {
         if (unit.kind === 'use') continue;
-        const members: { item: TopItem; signature?: Decl }[] =
+        const members: { item: FlatTopItem; signature?: Decl }[] =
             unit.kind === 'types'
                 ? unit.types.map((t) => ({ item: t.item }))
                 : unit.functions.map((f) => ({ item: f.item, signature: f.declaration }));
@@ -410,7 +462,7 @@ function analyze(source: string, options: { mode?: Mode }) {
               elaborations: Elaboration[];
               imports: Checker['imports'];
           })
-        | { rejects: RejectsItem; checker: Checker }
+        | { rejects: RejectsItem; checker: Checker; outer: Names }
     )[] = [];
     const names = new Map<string, number>();
     for (const { item, pending, index } of prepared.items) {
@@ -419,6 +471,7 @@ function analyze(source: string, options: { mode?: Mode }) {
             tests.push({
                 rejects: item,
                 checker: checker.fork(`unit/rejects/${item.loc}`, hidden),
+                outer: outerScope(prepared.names, hidden),
             });
             continue;
         }

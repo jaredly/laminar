@@ -11,7 +11,7 @@ import { compileLibrary } from '../src/compiler.ts';
 import { wasm32Emscripten } from '../src/backend/target.ts';
 import { readLines } from '../parser-generator/lexer.ts';
 import { grammar } from '../src/frontend/laminar-parser.ts';
-import { isTypeDecl, type Decl, type FileItem } from '../src/frontend/ast.ts';
+import { isTypeDecl, type Decl, type FlatItem } from '../src/frontend/ast.ts';
 import { Checker } from '../src/frontend/check.ts';
 import { TypeDiagnostic, printScheme } from '../src/frontend/types.ts';
 import { dualMode } from '../src/frontend/mode.ts';
@@ -26,9 +26,9 @@ import {
     wrapperSamples,
 } from './backend/nominal-union-samples.ts';
 
-const parseFile = (source: string): FileItem[] =>
+const parseFile = (source: string): FlatItem[] =>
     readLines(source).nodes.map((node) => {
-        const parsed = grammar.parse<FileItem>('FileItem', node);
+        const parsed = grammar.parse<FlatItem>('FileItem', node);
         if (parsed.type === 'failure') throw new Error(`Parse failed: ${source}`);
         return parsed.value;
     });

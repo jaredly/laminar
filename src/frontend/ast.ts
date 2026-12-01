@@ -1,6 +1,12 @@
 // import { Patd } from '../expr1.ts';
 
-export type Id = { type: 'id'; text: string; loc: Loc };
+export type Id = {
+    type: 'id';
+    text: string;
+    loc: Loc;
+    /** A name the grammar wrote, such as the `dup` of `!x`, which always means the builtin. */
+    invented?: true;
+};
 
 export type Pat = (
     | Id
@@ -92,9 +98,17 @@ export const isTypeDecl = <T extends { type: string }>(item: T): item is T & Typ
 
 export type File = TopItem[];
 /** An item of a program. */
-export type FileItem = Linear | Decl | TypeDecl;
+export type FileItem = Linear | Decl | TypeDecl | ImplItem;
 /** Anything written at the top of a file. */
 export type TopItem = FileItem | TestItem | RejectsItem;
+/**
+ * An item once each `impl` is expanded to its members, as everything after `prepareFile`
+ * sees them.
+ */
+export type FlatItem = Exclude<FileItem, ImplItem>;
+export type FlatTopItem = Exclude<TopItem, ImplItem>;
+/** `impl Name { items }`: the members of a type declared in the same scope. */
+export type ImplItem = { type: 'impl'; name: Id; items: FileItem[]; loc: Loc };
 /** `test "name" { body }`, which only a test run executes. */
 export type TestItem = { type: 'test'; name: string; body: Linear; loc: Loc };
 /**

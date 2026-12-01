@@ -1,7 +1,7 @@
 import { isTypeDecl } from '../../src/frontend/ast.ts';
 import { readLines } from '../../parser-generator/lexer.ts';
 import { grammar } from '../../src/frontend/laminar-parser.ts';
-import type { Decl, FileItem } from '../../src/frontend/ast.ts';
+import type { Decl, FlatItem } from '../../src/frontend/ast.ts';
 import { Checker } from '../../src/frontend/check.ts';
 import { evalExpr, dupAt, type Ctx, type Pointer } from '../../src/eval.ts';
 
@@ -33,7 +33,7 @@ export function legacyReference(source: string): unknown {
     const checker = new Checker();
     let declaration: Decl | undefined, result: unknown;
     for (const node of readLines(source).nodes) {
-        const parsed = grammar.parse<FileItem>('FileItem', node);
+        const parsed = grammar.parse<FlatItem>('FileItem', node);
         if (parsed.type === 'failure') throw new Error('Invalid differential-test source');
         const item = parsed.value;
         if (item.type === 'decl') {

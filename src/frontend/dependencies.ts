@@ -3,17 +3,19 @@
 import {
     isTypeDecl,
     type Decl,
+    type FlatTopItem,
     type Linear,
     type TopItem,
     type Type,
     type TypeDecl,
 } from './ast.ts';
 import { captureUses } from './captures.ts';
+import { expandImpls, type ImplError, type Names } from './impls.ts';
 
 type Function = Linear & { type: 'fn' };
 
 /** One item, with the signature that is waiting for a function when it is reached. */
-export type PreparedItem<Item extends TopItem = TopItem> = {
+export type PreparedItem<Item extends FlatTopItem = FlatTopItem> = {
     item: Item;
     /** Its position among the items, which stays the same in whatever order they check. */
     index: number;
@@ -49,8 +51,14 @@ export type FunctionNode = {
 export type UseNode = { index: number; functions: number[]; types: number[] };
 
 export type Prepared = {
-    /** Every item in source order. */
+    /** Every item in source order, with each `impl` replaced by its members. */
     items: PreparedItem[];
+    /** For each item, the position of the item it was written as, or in. */
+    sources: number[];
+    /** What is wrong with the `impl`s, in the order of the source. */
+    errors: ImplError[];
+    /** What these items declare, which a `rejects` block takes as its outer scope. */
+    names: Names;
     /** The signature still waiting at the end, which nothing implements. */
     orphan?: Decl;
     /** By item index. */
@@ -193,7 +201,7 @@ function expressionTypeNames(tree: unknown, found: string[]): void {
 }
 
 /** Pair each item with the signature waiting for it, by the rules the parser attaches them by. */
-export function attachSignatures<Item extends TopItem>(
+export function attachSignatures<Item extends FlatTopItem>(
     items: readonly Item[],
 ): { items: PreparedItem<Item>[]; orphan?: Decl } {
     let pending: Decl | undefined;
@@ -208,10 +216,13 @@ export function attachSignatures<Item extends TopItem>(
 
 /**
  * Collect what a file declares and refers to. A `rejects` block is a file of its own: it
- * gets no node here, and nothing in it is an edge of this graph.
+ * gets no node here, and nothing in it is an edge of this graph. `impl`s are expanded
+ * first, and every index is a position among the items that result. `outer` is what an
+ * enclosing scope declares.
  */
-export function prepareFile(source: readonly TopItem[]): Prepared {
-    const { items, orphan } = attachSignatures(source);
+export function prepareFile(source: readonly TopItem[], outer?: Names): Prepared {
+    const expanded = expandImpls(source, outer);
+    const { items, orphan } = attachSignatures(expanded.items);
     // A name is its first declaration. A later one is refused when it is checked.
     const typeIndex = new Map<string, number>(),
         functionIndex = new Map<string, number>();
@@ -302,6 +313,9 @@ export function prepareFile(source: readonly TopItem[]): Prepared {
     };
     return {
         items,
+        sources: expanded.sources,
+        errors: expanded.errors,
+        names: expanded.names,
         ...(orphan ? { orphan } : {}),
         types,
         functions,
@@ -368,6 +382,7 @@ export function checkingOrder(prepared: Prepared): Unit[] {
 /**
  * The definitions of a file that a `rejects` block at position `at` does not see: those
  * written after it under a name it declares for itself, and whatever refers to one of them.
+ * The members of a type go with it.
  * The ones above it are taken, as a name is anywhere else in the file.
  */
 export function hiddenFrom(
@@ -385,11 +400,18 @@ export function hiddenFrom(
             .filter((node) => node.index > at)
             .map((node) => node.index),
     );
+    const typeIndices = new Map([...file.types.values()].map((t) => [t.name, t.index]));
+    /** The type that a member such as `Point.add` is of. */
+    const owner = (name: string): number[] => {
+        const dot = name.lastIndexOf('.');
+        const index = dot < 0 ? undefined : typeIndices.get(name.slice(0, dot));
+        return index === undefined ? [] : [index];
+    };
     const nodes = [
         ...[...file.types.values()].map((t) => ({ ...t, needs: t.types })),
         ...[...file.functions.values()].map((f) => ({
             ...f,
-            needs: [...f.functions, ...f.types],
+            needs: [...f.functions, ...f.types, ...owner(f.name)],
         })),
     ];
     for (let size = -1; size !== hidden.size;) {
@@ -400,4 +422,18 @@ export function hiddenFrom(
     const named = (table: ReadonlyMap<number, { name: string }>) =>
         new Set([...table].flatMap(([index, node]) => (hidden.has(index) ? [node.name] : [])));
     return { values: named(file.functions), types: named(file.types) };
+}
+
+/** What a `rejects` block sees of the names a file declares, without those it hides. */
+export function outerScope(
+    names: Names,
+    hidden: { values: Set<string>; types: Set<string> },
+): Names {
+    const without = (table: ReadonlyMap<string, number>, gone: Set<string>) =>
+        new Map([...table].filter(([name]) => !gone.has(name)));
+    return {
+        types: without(names.types, hidden.types),
+        values: without(names.values, hidden.values),
+        members: without(names.members, hidden.values),
+    };
 }
