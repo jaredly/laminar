@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'bun:test';
 import { prepareFile, stronglyConnected, type Prepared } from '../src/frontend/dependencies.ts';
 import { parseSource } from '../src/parse.ts';
-import { checkTypedFile } from '../src/frontend/check.ts';
+import { Checker, checkTypedFile } from '../src/frontend/check.ts';
+import { dualMode, pureMode, type Policy } from '../src/frontend/mode.ts';
+import { executeTypedProgram } from '../src/eval-typed.ts';
 import { TypeDiagnostic } from '../src/frontend/types.ts';
 import { checkSource, CompileError } from '../src/frontend.ts';
 import type { TopItem } from '../src/frontend/ast.ts';
@@ -248,5 +250,212 @@ describe('orphan signatures', () => {
         expect(sourceCode('f :: () => Int\ntype T := Int\nfn f() { 1 }')).toBe('accepted');
         expect(sourceCode('f :: () => Int\ntest "t" { () }')).toBe('orphan-declaration');
         expect(sourceCode('f :: () => Int\n1')).toBe('declaration-name');
+    });
+});
+
+/** Declare each of the file's type groups on one checker. */
+const declare = (source: string, checker = new Checker()) => {
+    for (const group of prepare(source).typeGroups) checker.addTypes(group.map((t) => t.item));
+    return checker;
+};
+const declarationFailure = (source: string, policy: Policy = pureMode) => {
+    try {
+        declare(source, new Checker(undefined, undefined, policy));
+    } catch (error) {
+        if (error instanceof TypeDiagnostic) return error;
+        throw error;
+    }
+    throw new Error(`Expected a diagnostic for\n${source}`);
+};
+const run = (source: string) => executeTypedProgram(checkTypedFile(items(source) as never).program);
+/** The family in the order given and in the reverse of it. */
+const bothOrders = (types: string[], rest = '') =>
+    [types, [...types].reverse()].map((order) => `${order.join('\n')}\n${rest}`);
+
+describe('mutually recursive types', () => {
+    const syntax = [
+        'type Expr(a) := [Value(a), Block(List(Stmt(a)))]',
+        'type Stmt(a) := [Bind(String, Expr(a)), Print(Expr(a))]',
+    ];
+
+    it('declares a family in either order and runs finite values of it', () => {
+        // Functions are still checked in the order written, so each follows what it calls.
+        const program = `
+fn length(items) {
+    match items {
+        [] -> 0
+        [_, ...rest] -> 1 + length(rest)
+    }
+}
+fn statement(s) {
+    match s {
+        Stmt.Bind(_, Expr.Value(_)) -> 1
+        Stmt.Bind(_, Expr.Block(_)) -> 0
+        Stmt.Print(Expr.Value(_)) -> 1
+        Stmt.Print(Expr.Block(inner)) -> length(inner)
+    }
+}
+fn statements(items) {
+    match items {
+        [] -> 0
+        [s, ...rest] -> statement(s) + statements(rest)
+    }
+}
+fn count(e) {
+    match e {
+        Expr.Value(_) -> 1
+        Expr.Block(items) -> statements(items)
+    }
+}
+count(Expr.Block([Stmt.Bind("x", Expr.Value(1)), Print(Block([Print(Value(2))]))]))`;
+        for (const source of bothOrders(syntax, program)) expect(run(source)).toBe(2);
+    });
+
+    it('recurses through records and tuples', () => {
+        const source = bothOrders(
+            [
+                'type Node := {value: Int, next: Link}',
+                'type Link := [End, To(Node)]',
+                'type Pair := (Int, Other)',
+                'type Other := [Stop, More(Pair)]',
+            ],
+            `
+fn sum(link) {
+    match link {
+        Link.End -> 0
+        Link.To(Node.{value, next}) -> value + sum(next)
+    }
+}
+sum(Link.To(Node.{value: 1, next: To(Node.{value: 2, next: End})}))`,
+        );
+        for (const program of source) expect(run(program)).toBe(3);
+    });
+
+    it('takes an alias named before it is declared, across a nominal boundary', () => {
+        const family = [
+            'type Children(a) = List(Node(a))',
+            'type Node(a) := {value: a, children: Children(a)}',
+        ];
+        for (const source of bothOrders(family, 'Node.{value: 1, children: []}'))
+            expect(() => run(source)).not.toThrow();
+        expect(() => run('type A = B\ntype B = (Int, C)\ntype C = Int\n1')).not.toThrow();
+    });
+
+    it('takes a case order from an alias declared later', () => {
+        const checker = declare('type T := [First, ...Rest]\ntype Rest = [Second, Third]');
+        const t = checker.typeDefinitions.get('T')!;
+        expect(t.kind === 'nominal' && t.cases).toEqual(['First', 'Second', 'Third']);
+    });
+
+    it('refuses an alias that expands to itself, and shows how', () => {
+        for (const source of [
+            'type A = A',
+            'type A = List(A)',
+            'type A = B\ntype B = A',
+            'type A(x) = (x, B(x))\ntype B(y) = {next: A(y)}',
+            'type A = [Wrap(B), End]\ntype B = (Int) => A',
+            'type N := [Node(A)]\ntype A = (N, B)\ntype B = Vector(A)',
+        ])
+            expect(declarationFailure(source).code).toBe('recursive-alias');
+        expect(declarationFailure('type A = B\ntype B = C\ntype C = A').message).toContain(
+            'A -> B -> C -> A',
+        );
+        expect(declarationFailure('type A = Missing').code).toBe('unknown-type');
+    });
+
+    it('checks the arity of a type declared later', () => {
+        expect(declarationFailure('type A := [X(B)]\ntype B(t) := [Y(t, A)]').code).toBe(
+            'type-arity',
+        );
+    });
+
+    it('requires parameters unchanged along every edge of a recursive group', () => {
+        const changing = [
+            // Wrapped, specialized, dropped, duplicated and reordered.
+            'type A(t) := [X(B(List(t))), E]\ntype B(t) := [Y(A(t))]',
+            'type A(t) := [X(B(Int)), E]\ntype B(t) := [Y(A(t))]',
+            'type A(t, u) := [X(B(t)), E]\ntype B(t) := [Y(A(t, t))]',
+            'type A(t, u) := [X(B(t, t)), E]\ntype B(t, u) := [Y(A(t, u))]',
+            'type A(t, u) := [X(B(u, t)), E]\ntype B(t, u) := [Y(A(t, u))]',
+            // Through an alias that swaps them.
+            'type A(t, u) := [X(S(t, u)), E]\ntype S(a, b) = B(b, a)\ntype B(t, u) := [Y(A(t, u))]',
+            // On an edge that no member takes to itself.
+            'type A(t) := [X(B(t)), E]\ntype B(t) := [Y(C(t))]\ntype C(t) := [Z(A((t, t)))]',
+        ];
+        for (const source of changing)
+            expect(declarationFailure(source).code).toBe('changing-type-recursion');
+        // Position, not the spelling of a parameter.
+        expect(() =>
+            declare('type A(x, y) := [X(B(x, y)), E]\ntype B(y, x) := [Y(A(y, x))]'),
+        ).not.toThrow();
+        // An edge that nothing comes back along may use any arguments.
+        expect(() =>
+            declare('type A(t) := [X(B(List(t), Int))]\ntype B(t, u) := [Y(t, u), More(B(t, u))]'),
+        ).not.toThrow();
+        // An alias that leaves its argument out makes no edge.
+        expect(() =>
+            declare('type A := [X(Phantom(B(Int)))]\ntype Phantom(t) = Int\ntype B(t) := [Y(A)]'),
+        ).not.toThrow();
+    });
+
+    it('allows a cycle that no value can finish', () => {
+        expect(() => declare('type A := [OfB(B)]\ntype B := [OfA(A)]')).not.toThrow();
+    });
+
+    it('sees a linear payload declared later', () => {
+        const family = [
+            'type Holder := [Held(Resource), Empty]',
+            'type Resource := [Open(Key), Again(Holder)]',
+            'type linear Key := Int',
+        ];
+        for (const source of bothOrders(family))
+            expect(declarationFailure(source, dualMode).code).toBe('linear-field');
+        for (const source of [
+            'type A := [X(B), E]\ntype linear B := [Y(A)]',
+            'type A := [X(Wrap), E]\ntype Wrap = (Int, B)\ntype linear B := [Y(A)]',
+            'type A := (B, Int)\ntype linear B := [Y(A), N]',
+        ])
+            expect(declarationFailure(source, dualMode).code).toBe('linear-field');
+        expect(() =>
+            declare(
+                'type linear A := [X(B), E]\ntype linear B := [Y(A)]',
+                new Checker(undefined, undefined, dualMode),
+            ),
+        ).not.toThrow();
+    });
+
+    it('carries a predicate between members', () => {
+        const compare = 'fn same(a: A, b: A) { a == b }';
+        for (const types of [
+            ['type A := [X(B), E]', 'type B := [Y((Int) => Int), Back(A)]'],
+            ['type B := [Y((Int) => Int), Back(A)]', 'type A := [X(B), E]'],
+        ])
+            expect(fileCode(`${types.join('\n')}\n${compare}`)).toBe('not-comparable');
+        const generic = [
+            'type A(t) := [X(B(t)), E]',
+            'type B(t) := [Y(t), Back(A(t))]',
+            'fn same(a, b) { A.X(a) == A.X(b) }',
+        ].join('\n');
+        expect(fileCode(`${generic}\nsame(B.Y(1), B.Y(2))`)).toBe('accepted');
+        expect(fileCode(`${generic}\nfn id(x) { x }\nsame(B.Y(id), B.Y(id))`)).toBe(
+            'not-comparable',
+        );
+    });
+
+    it('publishes nothing of a group that fails, and leaves the checker usable', () => {
+        const checker = new Checker();
+        const family = 'type A := [X(B), E]\ntype B := [Y(A, Missing)]';
+        expect(() => declare(family, checker)).toThrow('Unknown type Missing');
+        expect(checker.typeDefinitions).toEqual(new Checker().typeDefinitions);
+        expect(checker.imports).toEqual(new Checker().imports);
+        expect(() => declare('type A := [X(B), E]\ntype B := [Y(A)]', checker)).not.toThrow();
+    });
+
+    it('refuses a duplicate within a group and against an earlier one', () => {
+        expect(declarationFailure('type A := [X(A), E]\ntype A := [Y]').code).toBe(
+            'duplicate-type',
+        );
+        const checker = declare('type A := [X]');
+        expect(() => checker.addType(items('type A := [Y]')[0] as never)).toThrow('already exists');
     });
 });

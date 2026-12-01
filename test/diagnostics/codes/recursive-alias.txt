@@ -1,0 +1,5 @@
+type error [recursive-alias]: A type alias cannot expand to itself: Loop -> Loop. Declare one of them with `:=`
+  --> codes/recursive-alias.lm:1:6
+    |
+  1 | type Loop = [End, Next(Loop)]
+    |      ^^^^

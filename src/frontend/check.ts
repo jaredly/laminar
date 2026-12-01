@@ -12,6 +12,7 @@ import { linearToExpr, type Scope } from '../decompose.ts';
 import type { Expr } from '../expr.ts';
 import {
     Inferencer,
+    typeOf,
     type Inference,
     type TypeDefinition,
     type TypeDefinitions,
@@ -217,14 +218,24 @@ export class Checker {
 
     /** Declare a type alias or union. A failed declaration publishes nothing. */
     addType(node: TypeDecl): void {
-        if (node.linear && !this.policy.linearTypes)
-            throw new TypeDiagnostic('dual-only', node.loc, '`type linear` needs dual mode');
-        if (node.linear && node.type === 'type-alias')
-            throw new TypeDiagnostic(
-                'linear-alias',
-                node.loc,
-                'A linear type must be a type of its own, declared with `:=`: an alias is transparent, so it cannot keep its own linearity',
-            );
+        this.addTypes([node]);
+    }
+
+    /**
+     * Declare types that may refer to each other. All of them are published, or none is:
+     * a failure leaves this checker as it was.
+     */
+    addTypes(nodes: readonly TypeDecl[]): void {
+        for (const node of nodes) {
+            if (node.linear && !this.policy.linearTypes)
+                throw new TypeDiagnostic('dual-only', node.loc, '`type linear` needs dual mode');
+            if (node.linear && node.type === 'type-alias')
+                throw new TypeDiagnostic(
+                    'linear-alias',
+                    node.loc,
+                    'A linear type must be a type of its own, declared with `:=`: an alias is transparent, so it cannot keep its own linearity',
+                );
+        }
         const inferencer = new Inferencer(
             this.environment,
             this.constructors,
@@ -235,22 +246,27 @@ export class Checker {
                 declarations: this.declaredAt,
             },
         );
-        const { definition, constructors } = inferencer.typeDeclaration(node);
-        if (this.policy.linearTypes && !node.linear)
-            for (const scheme of constructors.values())
+        const { definitions, constructors } = inferencer.typeDeclarations(nodes);
+        if (this.policy.linearTypes) {
+            // A member of the group may hold one declared after it, so all flags count.
+            const linear = (name: string) =>
+                this.declaredLinear(name) || !!nodes.find((n) => n.name.text === name)?.linear;
+            for (const [key, scheme] of constructors) {
+                const node = nodes.find((n) => n.name.text === typeOf(key))!;
                 if (
+                    !node.linear &&
                     scheme.body.tag === 'fn' &&
-                    scheme.body.args.some(
-                        (a) => a.tag === 'plain' && isLinear(a.value, this.declaredLinear),
-                    )
+                    scheme.body.args.some((a) => a.tag === 'plain' && isLinear(a.value, linear))
                 )
                     throw new TypeDiagnostic(
                         'linear-field',
                         node.loc,
                         `Type ${node.name.text} holds a linear value, so it must be declared \`type linear ${node.name.text}\``,
                     );
+            }
+        }
         this.declaredAt = inferencer.declarations;
-        this.types.set(node.name.text, definition);
+        for (const [name, definition] of definitions) this.types.set(name, definition);
         for (const [name, scheme] of constructors) this.constructors.set(name, scheme);
     }
 
@@ -506,12 +522,13 @@ function checkItems(
             'Declaration has no implementation',
         );
     const prepared = prepareFile(file);
+    // Types may be named before they are declared, so all of them come first.
+    for (const group of prepared.typeGroups) checker.addTypes(group.map((t) => t.item));
     for (const entry of prepared.items) {
         const item = entry.item as File[number];
         if (item.type === 'decl' || isTypeDecl(item) || item.type === 'test') {
             if (entry.pending) throw orphaned(entry.pending);
-            if (isTypeDecl(item)) checker.addType(item);
-            else if (item.type === 'test') checker.checkTest(item);
+            if (item.type === 'test') checker.checkTest(item);
             continue;
         }
         // Only a test run says whether what a `rejects` block holds is refused.

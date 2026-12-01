@@ -80,7 +80,7 @@ describe('declaring', () => {
         expect(dualTypeOf(`${tree}${total}`)).toBe('(Tree) => mut Int');
     });
     it('keeps recursion to nominal types', () => {
-        expect(code('type Loop = [End, Next(Loop)]')).toBe('unknown-type');
+        expect(code('type Loop = [End, Next(Loop)]')).toBe('recursive-alias');
         expect(
             code(`fn f(x) {
     match x {

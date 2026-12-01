@@ -13,6 +13,7 @@ import {
     UNWRAP,
 } from './elaborated.ts';
 import { captureUses } from './captures.ts';
+import { stronglyConnected, typeNames } from './dependencies.ts';
 import { explainMismatch, type Reason, type Spot } from './mismatch.ts';
 import { isLinear } from './linear.ts';
 import {
@@ -210,6 +211,11 @@ export type NominalDefinition = {
     wraps?: true;
 };
 export type TypeDefinitions = ReadonlyMap<string, TypeDefinition>;
+/**
+ * A type whose declaration has not resolved yet. Only its name, arity and flags are known,
+ * so that nothing can take it for a type with a backing or with cases.
+ */
+type TypeHeader = { kind: 'header'; params: string[]; linear?: boolean };
 /** A constructor is identified by its type and its tag: `Color/Red`. */
 /** The tags that mean a case of a builtin type where nothing says what they are. */
 const preludeDefaults: Record<string, string> = Object.assign(Object.create(null), {
@@ -306,6 +312,9 @@ export class Inferencer {
     /** The literals written without a point, whose types are checked once they are settled. */
     private integerLiterals: { digits: string; type: Ty; loc: number }[] = [];
     private globalParameters = new Map<string, { local: number; parameter: string }[]>();
+    private typeDefinitions: ReadonlyMap<string, TypeDefinition | TypeHeader>;
+    /** The finished definitions, for what reads whole types. */
+    private declared: TypeDefinitions;
     /** Every constructor of every nominal type, by its type and tag. */
     private constructors: Map<string, Scheme>;
     /**
@@ -322,9 +331,12 @@ export class Inferencer {
         private globals: TypeEnvironment = new Map(),
         constructors: TypeEnvironment = new Map(),
         context: ElaborationContext = { id: 'unit/expression' },
-        private typeDefinitions: TypeDefinitions = new Map(),
+        /** As given; a header joins them only while the group it is in resolves. */
+        typeDefinitions: TypeDefinitions = new Map(),
         private options: InferOptions = {},
     ) {
+        this.typeDefinitions = typeDefinitions;
+        this.declared = typeDefinitions;
         this.builder = new ElaborationBuilder(context);
         this.declarations = new Map(options.declarations);
         this.solver.plainEntries = !!options.linearTypes;
@@ -1240,13 +1252,83 @@ export class Inferencer {
         this.builder.record(node, t);
     }
 
-    /** Validate a type declaration against the definitions already in scope. */
-    typeDeclaration(node: TypeDecl): {
-        definition: TypeDefinition;
+    /**
+     * Validate declarations that may refer to each other, against themselves and the
+     * definitions already in scope. Each is known by its header while the others resolve,
+     * and nothing is returned unless all of them hold.
+     */
+    typeDeclarations(nodes: readonly TypeDecl[]): {
+        definitions: Map<string, TypeDefinition>;
         constructors: Map<string, Scheme>;
     } {
+        const previous = this.typeDefinitions;
+        const reserved = new Map(previous);
+        const headers = nodes.map((node) => {
+            const header = this.reserveType(node, reserved);
+            reserved.set(
+                node.name.text,
+                node.type === 'nominal'
+                    ? {
+                          kind: 'header',
+                          params: [...header.params.keys()],
+                          ...(node.linear ? { linear: true } : {}),
+                      }
+                    : { kind: 'alias', params: [...header.params.keys()], body: node.alias },
+            );
+            return header;
+        });
+        // Every expansion below then ends: at a type of its own, or at a type with no alias.
+        this.refuseRecursiveAliases(nodes);
+        this.typeDefinitions = reserved;
+        try {
+            const definitions = new Map<string, TypeDefinition>();
+            const nominals: {
+                node: TypeDecl & { type: 'nominal' };
+                params: Map<string, Ty>;
+                backing: Ty;
+                loc: number;
+            }[] = [];
+            for (const { node, params } of headers) {
+                if (node.type !== 'nominal') {
+                    this.annotation(node.alias, params, true);
+                    definitions.set(node.name.text, {
+                        kind: 'alias',
+                        params: [...params.keys()],
+                        body: node.alias,
+                    });
+                    continue;
+                }
+                // Nothing here has needs to infer, so a bare arrow needs nothing.
+                this.inferOmitted = false;
+                const loc = node.backing.loc ?? node.loc;
+                const backing = this.valueAnnotation(node.backing, params, true);
+                this.requireClosed(backing, loc, 'A `:=` type');
+                nominals.push({ node, params, backing, loc });
+                this.inferOmitted = true;
+            }
+            this.requireUniform(nominals);
+            const constructors = new Map<string, Scheme>();
+            for (const { node, params, backing, loc } of nominals) {
+                const name = node.name.text;
+                definitions.set(
+                    name,
+                    this.nominalDefinition(node, params, backing, loc, constructors),
+                );
+            }
+            this.refuseLinearResults(constructors);
+            return { definitions, constructors };
+        } finally {
+            this.typeDefinitions = previous;
+            this.inferOmitted = true;
+        }
+    }
+    /** Check what a declaration says of itself, before anything it refers to is read. */
+    private reserveType(
+        node: TypeDecl,
+        reserved: ReadonlyMap<string, unknown>,
+    ): { node: TypeDecl; params: Map<string, Ty> } {
         const name = node.name.text;
-        if (isBuiltinTypeName(name) || this.typeDefinitions.has(name))
+        if (isBuiltinTypeName(name) || reserved.has(name))
             this.error(
                 'duplicate-type',
                 node.name.loc,
@@ -1268,15 +1350,51 @@ export class Inferencer {
                 );
             params.set(arg.text, this.solver.fresh());
         }
-        const constructors = new Map<string, Scheme>();
-        if (node.type === 'nominal') return this.nominalDeclaration(node, params);
-        // The alias is not yet registered, so a self-reference is an unknown type.
-        this.annotation(node.alias, params, true);
-        this.refuseLinearResults(constructors);
-        return {
-            definition: { kind: 'alias', params: [...params.keys()], body: node.alias },
-            constructors,
-        };
+        if (node.type === 'nominal' && !/^[A-Z]/.test(name))
+            this.error(
+                'type-name-case',
+                node.name.loc,
+                `The name of a \`:=\` type starts with a capital letter, since \`${name}.\` would be read as a field of \`${name}\``,
+            );
+        return { node, params };
+    }
+    /** An alias stands for what it is written as, so it cannot be written in terms of itself. */
+    private refuseRecursiveAliases(nodes: readonly TypeDecl[]): void {
+        const aliases = nodes.flatMap((n) => (n.type === 'type-alias' ? [n] : []));
+        const index = new Map(aliases.map((n, i) => [n.name.text, i]));
+        const edges = aliases.map((node) => {
+            const written: string[] = [];
+            typeNames(node.alias, written);
+            return written.flatMap((name) => (index.has(name) ? [index.get(name)!] : []));
+        });
+        for (const members of stronglyConnected(aliases.length, (i) => edges[i]!)) {
+            const [first] = members;
+            if (members.length === 1 && !edges[first!]!.includes(first!)) continue;
+            // The shortest way from the first member back to itself.
+            const from = new Map<number, number>();
+            const queue = [first!];
+            for (let at = 0; at < queue.length && !from.has(first!); at++)
+                for (const to of edges[queue[at]!]!)
+                    if (!from.has(to)) {
+                        from.set(to, queue[at]!);
+                        queue.push(to);
+                    }
+            const cycle = [first!];
+            for (let at = from.get(first!)!; at !== first; at = from.get(at)!) cycle.unshift(at);
+            cycle.unshift(first!);
+            const shown = cycle.map((i) => aliases[i]!.name.text).join(' -> ');
+            this.error(
+                'recursive-alias',
+                aliases[first!]!.name.loc,
+                `A type alias cannot expand to itself: ${shown}. Declare one of them with \`:=\``,
+                ...cycle
+                    .slice(1, -1)
+                    .map((i) => ({
+                        at: aliases[i]!.name as Spot,
+                        label: 'which goes through this',
+                    })),
+            );
+        }
     }
 
     /** Nothing a declaration holds may be open: every value of it must have one layout. */
@@ -1311,90 +1429,96 @@ export class Inferencer {
         });
     }
 
-    /** `type Name := Backing`. The backing type may mention `Name`. */
-    private nominalDeclaration(
+    /** \`type Name := Backing\`, once every type in its backing type is known. */
+    private nominalDefinition(
         node: TypeDecl & { type: 'nominal' },
         params: Map<string, Ty>,
-    ): { definition: TypeDefinition; constructors: Map<string, Scheme> } {
+        backing: Ty,
+        loc: number,
+        constructors: Map<string, Scheme>,
+    ): NominalDefinition {
         const name = node.name.text;
-        if (!/^[A-Z]/.test(name))
-            this.error(
-                'type-name-case',
-                node.name.loc,
-                `The name of a \`:=\` type starts with a capital letter, since \`${name}.\` would be read as a field of \`${name}\``,
-            );
-        const quantified = [...params.values()].map((t) => (t as Ty & { tag: 'meta' }).id);
         const definition: NominalDefinition = {
             kind: 'nominal',
             params: [...params.keys()],
             ...(node.linear ? { linear: true } : {}),
-            quantified,
-            // Known by name alone while the backing type is resolved, as a self-reference is.
-            backing: tuple(),
+            quantified: [...params.values()].map((t) => (t as Ty & { tag: 'meta' }).id),
+            backing: this.solver.resolve(backing),
             cases: [],
         };
-        const constructors = new Map<string, Scheme>();
-        const previous = this.typeDefinitions;
-        this.typeDefinitions = new Map(previous).set(name, definition);
-        // Nothing here has needs to infer, so a bare arrow needs nothing.
-        this.inferOmitted = false;
-        try {
-            const loc = node.backing.loc ?? node.loc;
-            const backing = this.valueAnnotation(node.backing, params, true);
-            this.requireClosed(backing, loc, 'A `:=` type');
-            this.requireUniform(name, backing, quantified, loc);
-            definition.backing = this.solver.resolve(backing);
-            const found = this.solver.prune(backing);
-            const result = plain(con(name, ...params.values()));
-            const declare = (tag: string, args: Ty[]) =>
-                constructors.set(
-                    constructorKey(name, tag),
-                    this.solver.generalize(fn(args.map(reads), result), []),
+        const found = this.solver.prune(backing);
+        const result = plain(con(name, ...params.values()));
+        const declare = (tag: string, args: Ty[]) =>
+            constructors.set(
+                constructorKey(name, tag),
+                this.solver.generalize(fn(args.map(reads), result), []),
+            );
+        if (found.tag !== 'union') {
+            definition.wraps = true;
+            definition.cases = [name];
+            declare(name, [backing]);
+        } else {
+            const row = this.solver.prune(found.row);
+            if (row.tag !== 'record' || !row.fields.length)
+                this.error(
+                    'unsupported-backing',
+                    loc,
+                    `\`${name}\` cannot wrap the union with no cases yet`,
                 );
-            if (found.tag !== 'union') {
-                definition.wraps = true;
-                definition.cases = [name];
-                declare(name, [backing]);
-            } else {
-                const row = this.solver.prune(found.row);
-                if (row.tag !== 'record' || !row.fields.length)
-                    this.error(
-                        'unsupported-backing',
-                        loc,
-                        `\`${name}\` cannot wrap the union with no cases yet`,
-                    );
-                definition.cases = this.declaredOrder(node.backing);
-                for (const tag of definition.cases) {
-                    const payload = this.solver.prune(row.fields.find((f) => f.name === tag)!.type);
-                    if (payload.tag !== 'tuple') throw new Error(`Case ${tag} lacks its arguments`);
-                    declare(tag, payload.items);
-                }
+            definition.cases = this.declaredOrder(node.backing);
+            for (const tag of definition.cases) {
+                const payload = this.solver.prune(row.fields.find((f) => f.name === tag)!.type);
+                if (payload.tag !== 'tuple') throw new Error(`Case ${tag} lacks its arguments`);
+                declare(tag, payload.items);
             }
-            this.refuseLinearResults(constructors);
-        } finally {
-            this.typeDefinitions = previous;
-            this.inferOmitted = true;
         }
-        return { definition, constructors };
+        return definition;
     }
 
     /**
-     * A type refers to itself with its own parameters, unchanged and in order: otherwise it
-     * would need a new layout at every depth.
+     * Types that refer back to each other, once aliases are expanded, pass their parameters
+     * on unchanged and in order: otherwise one would need a new layout at every depth.
      */
-    private requireUniform(name: string, backing: Ty, quantified: number[], loc: number): void {
-        mapType(this.solver.resolve(backing), (t) => {
-            if (
-                t.tag === 'con' &&
-                t.name === name &&
-                !t.args.every((a, i) => a.tag === 'meta' && a.id === quantified[i])
-            )
+    private requireUniform(
+        nominals: readonly {
+            node: TypeDecl;
+            params: Map<string, Ty>;
+            backing: Ty;
+            loc: number;
+        }[],
+    ): void {
+        const index = new Map(nominals.map((n, i) => [n.node.name.text, i]));
+        const mentions = nominals.map(({ backing }) => {
+            const found: (Ty & { tag: 'con' })[] = [];
+            mapType(this.solver.resolve(backing), (t) => {
+                if (t.tag === 'con' && index.has(t.name)) found.push(t);
+                return undefined;
+            });
+            return found;
+        });
+        const components = stronglyConnected(nominals.length, (i) =>
+            mentions[i]!.map((t) => index.get(t.name)!),
+        );
+        const component = new Map(components.flatMap((c, at) => c.map((i) => [i, at] as const)));
+        nominals.forEach(({ node, params, loc }, source) => {
+            const quantified = [...params.values()].map((t) => (t as Ty & { tag: 'meta' }).id);
+            for (const t of mentions[source]!) {
+                const target = index.get(t.name)!;
+                if (component.get(target) !== component.get(source)) continue;
+                if (
+                    t.args.length === quantified.length &&
+                    t.args.every((a, i) => a.tag === 'meta' && a.id === quantified[i])
+                )
+                    continue;
+                const name = node.name.text;
                 this.error(
                     'changing-type-recursion',
                     loc,
-                    `${name} can only mention itself with its own parameters, unchanged and in order`,
+                    target === source
+                        ? `${name} can only mention itself with its own parameters, unchanged and in order`
+                        : `${name} and ${t.name} refer to each other, so ${name} can only mention ${t.name} with its own parameters, all of them, unchanged and in order`,
                 );
-            return undefined;
+            }
         });
     }
 
@@ -2593,7 +2717,7 @@ export class Inferencer {
     private qualified(of: Id, name: string, wrapper: boolean): string {
         const definition = this.typeDefinitions.get(of.text);
         const wraps = definition?.kind === 'nominal' && !!definition.wraps;
-        if (definition && definition.kind !== 'alias' && wrapper !== wraps)
+        if (definition?.kind === 'nominal' && wrapper !== wraps)
             this.error(
                 'wrapper-form',
                 of.loc,
@@ -2724,7 +2848,7 @@ export class Inferencer {
         this.deferred.push(() => {
             if (
                 !coversPatterns(
-                    sourceDomain(value, (t) => this.solver.resolve(t), this.typeDefinitions),
+                    sourceDomain(value, (t) => this.solver.resolve(t), this.declared),
                     patterns.map(sourcePattern),
                 )
             )
@@ -2737,7 +2861,7 @@ export class Inferencer {
     }
     private coveredCases(type: Ty, patterns: Pat[]): Set<string> {
         return coveredConstructors(
-            sourceDomain(type, (t) => this.solver.resolve(t), this.typeDefinitions),
+            sourceDomain(type, (t) => this.solver.resolve(t), this.declared),
             patterns.map(sourcePattern),
         );
     }

@@ -619,7 +619,7 @@ fn inc(~x) {x := x + 1}`,
     });
     it('rejects malformed declarations and uses', () => {
         rejectsFile('type t = (a, Float)', 'unknown-type');
-        rejectsFile('type t = List(t)', 'unknown-type');
+        rejectsFile('type t = List(t)', 'recursive-alias');
         rejectsFile('type T := [A(b)]', 'unknown-type');
         rejectsFile('type t(a, a) = a', 'duplicate-type-parameter');
         rejectsFile('type Float = Bool', 'duplicate-type');

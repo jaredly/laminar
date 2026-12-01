@@ -133,7 +133,7 @@ export function stronglyConnected(
 }
 
 /** Every type name written in a type. Whether it is a type or a variable is not said. */
-function typeNames(type: Type, found: string[]): void {
+export function typeNames(type: Type, found: string[]): void {
     switch (type.type) {
         case 'id':
             found.push(type.text);
@@ -245,13 +245,15 @@ export function prepareFile(source: readonly TopItem[]): Prepared {
         const found: string[] = [];
         if (isTypeDecl(item)) {
             typeNames(item.type === 'nominal' ? item.backing : item.alias, found);
+            const first = typeIndex.get(item.name.text)!;
             types.set(index, {
                 name: item.name.text,
                 item,
                 index,
                 arity: item.args?.length ?? 0,
                 linear: !!item.linear,
-                types: resolve(found, typeIndex),
+                // As for functions, a second declaration waits for the first.
+                types: resolve(found, typeIndex).concat(first === index ? [] : [first]),
             });
             continue;
         }
