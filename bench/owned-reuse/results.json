@@ -1,0 +1,270 @@
+{
+  "samples": 5,
+  "cells": 10000000,
+  "results": [
+    {
+      "target": "native",
+      "workload": "build",
+      "n": 1000,
+      "reps": 10000,
+      "ok": true,
+      "medianMs": 596.173875,
+      "minMs": 548.302083,
+      "maxMs": 981.2883749999999,
+      "output": "4995000000"
+    },
+    {
+      "target": "go",
+      "workload": "build",
+      "n": 1000,
+      "reps": 10000,
+      "ok": true,
+      "medianMs": 225.69337499999983,
+      "minMs": 200.7913749999998,
+      "maxMs": 251.49020799999926,
+      "output": "4995000000"
+    },
+    {
+      "target": "native",
+      "workload": "owned",
+      "n": 1000,
+      "reps": 10000,
+      "ok": true,
+      "medianMs": 988.0106669999986,
+      "minMs": 969.50425,
+      "maxMs": 1112.298417,
+      "output": "5005000000"
+    },
+    {
+      "target": "go",
+      "workload": "owned",
+      "n": 1000,
+      "reps": 10000,
+      "ok": true,
+      "medianMs": 470.9489590000012,
+      "minMs": 456.57383299999856,
+      "maxMs": 484.5431669999998,
+      "output": "5005000000"
+    },
+    {
+      "target": "native",
+      "workload": "borrowed",
+      "n": 1000,
+      "reps": 10000,
+      "ok": true,
+      "medianMs": 972.1511250000003,
+      "minMs": 960.5901669999985,
+      "maxMs": 998.1930829999983,
+      "output": "5005000000"
+    },
+    {
+      "target": "go",
+      "workload": "borrowed",
+      "n": 1000,
+      "reps": 10000,
+      "ok": true,
+      "medianMs": 744.708749999998,
+      "minMs": 617.6555410000001,
+      "maxMs": 786.4883330000011,
+      "output": "5005000000"
+    },
+    {
+      "target": "native",
+      "workload": "dup",
+      "n": 1000,
+      "reps": 10000,
+      "ok": true,
+      "medianMs": 1342.5277910000004,
+      "minMs": 1146.1780409999992,
+      "maxMs": 1807.367583000003,
+      "output": "4995000000"
+    },
+    {
+      "target": "go",
+      "workload": "dup",
+      "n": 1000,
+      "reps": 10000,
+      "ok": true,
+      "medianMs": 441.1366249999992,
+      "minMs": 403.2847499999989,
+      "maxMs": 512.3634169999932,
+      "output": "4995000000"
+    },
+    {
+      "target": "native",
+      "workload": "build",
+      "n": 10000,
+      "reps": 1000,
+      "ok": true,
+      "medianMs": 605.890167000005,
+      "minMs": 580.1384170000019,
+      "maxMs": 757.3466249999983,
+      "output": "49995000000"
+    },
+    {
+      "target": "go",
+      "workload": "build",
+      "n": 10000,
+      "reps": 1000,
+      "ok": true,
+      "medianMs": 186.9698750000025,
+      "minMs": 184.34249999999884,
+      "maxMs": 194.46349999999802,
+      "output": "49995000000"
+    },
+    {
+      "target": "native",
+      "workload": "owned",
+      "n": 10000,
+      "reps": 1000,
+      "ok": true,
+      "medianMs": 1007.6695000000036,
+      "minMs": 997.268458999999,
+      "maxMs": 1033.0488330000007,
+      "output": "50005000000"
+    },
+    {
+      "target": "go",
+      "workload": "owned",
+      "n": 10000,
+      "reps": 1000,
+      "ok": true,
+      "medianMs": 459.35933300000033,
+      "minMs": 440.01895800000057,
+      "maxMs": 482.0060420000009,
+      "output": "50005000000"
+    },
+    {
+      "target": "native",
+      "workload": "borrowed",
+      "n": 10000,
+      "reps": 1000,
+      "ok": true,
+      "medianMs": 969.0222500000018,
+      "minMs": 947.556583000005,
+      "maxMs": 982.0218749999985,
+      "output": "50005000000"
+    },
+    {
+      "target": "go",
+      "workload": "borrowed",
+      "n": 10000,
+      "reps": 1000,
+      "ok": true,
+      "medianMs": 470.85320800000045,
+      "minMs": 459.5908330000093,
+      "maxMs": 478.49112500000047,
+      "output": "50005000000"
+    },
+    {
+      "target": "native",
+      "workload": "dup",
+      "n": 10000,
+      "reps": 1000,
+      "ok": true,
+      "medianMs": 949.6805410000088,
+      "minMs": 935.1460000000079,
+      "maxMs": 952.0354590000061,
+      "output": "49995000000"
+    },
+    {
+      "target": "go",
+      "workload": "dup",
+      "n": 10000,
+      "reps": 1000,
+      "ok": true,
+      "medianMs": 440.0560419999965,
+      "minMs": 437.45529199999874,
+      "maxMs": 451.3105409999989,
+      "output": "49995000000"
+    },
+    {
+      "target": "native",
+      "workload": "build",
+      "n": 100000,
+      "reps": 100,
+      "ok": true,
+      "medianMs": 563.9223750000092,
+      "minMs": 559.0874999999942,
+      "maxMs": 611.1162079999922,
+      "output": "499995000000"
+    },
+    {
+      "target": "go",
+      "workload": "build",
+      "n": 100000,
+      "reps": 100,
+      "ok": true,
+      "medianMs": 226.15166699999827,
+      "minMs": 224.60916700000234,
+      "maxMs": 227.03204199999163,
+      "output": "499995000000"
+    },
+    {
+      "target": "native",
+      "workload": "owned",
+      "n": 100000,
+      "reps": 100,
+      "ok": true,
+      "medianMs": 1024.4587919999904,
+      "minMs": 1022.2482499999896,
+      "maxMs": 1096.2114160000056,
+      "output": "500005000000"
+    },
+    {
+      "target": "go",
+      "workload": "owned",
+      "n": 100000,
+      "reps": 100,
+      "ok": true,
+      "medianMs": 704.0769589999982,
+      "minMs": 699.0497920000053,
+      "maxMs": 725.6238749999902,
+      "output": "500005000000"
+    },
+    {
+      "target": "native",
+      "workload": "borrowed",
+      "n": 100000,
+      "reps": 100,
+      "ok": true,
+      "medianMs": 990.8590000000113,
+      "minMs": 982.5127089999878,
+      "maxMs": 998.7957920000044,
+      "output": "500005000000"
+    },
+    {
+      "target": "go",
+      "workload": "borrowed",
+      "n": 100000,
+      "reps": 100,
+      "ok": true,
+      "medianMs": 670.7604999999894,
+      "minMs": 650.350792000012,
+      "maxMs": 676.9980839999916,
+      "output": "500005000000"
+    },
+    {
+      "target": "native",
+      "workload": "dup",
+      "n": 100000,
+      "reps": 100,
+      "ok": true,
+      "medianMs": 965.3137500000012,
+      "minMs": 959.6708749999962,
+      "maxMs": 990.0578749999986,
+      "output": "499995000000"
+    },
+    {
+      "target": "go",
+      "workload": "dup",
+      "n": 100000,
+      "reps": 100,
+      "ok": true,
+      "medianMs": 634.1680829999968,
+      "minMs": 625.4219169999997,
+      "maxMs": 680.9465420000051,
+      "output": "499995000000"
+    }
+  ]
+}
