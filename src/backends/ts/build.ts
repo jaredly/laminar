@@ -47,9 +47,9 @@ export function buildTs(
         writeFileSync(join(directory, `${sample.name}.ts`), sample.source);
         writeFileSync(
             join(directory, `${sample.name}-runner.ts`),
-            `import { main, resultProtocol, LaminarTrap } from './${sample.name}.ts';\ntry {\n const result = main();\n console.log('\\u001e' + JSON.stringify({ result: resultProtocol(result) }));\n} catch (error) {\n if (error instanceof RangeError) { console.log('\\u001e' + JSON.stringify({ runtimeFailure: 'stack-overflow' })); }
+            `import { main, resultProtocol, LaminarTrap } from './${sample.name}.ts';\nlet stdout='';\ntry {\n const result = (main as (host?:{stdout:(text:string)=>void})=>unknown)({stdout:(text:string)=>{stdout+=text;}});\n console.log(stdout + '\\u001e' + JSON.stringify({ result: resultProtocol(result) }));\n} catch (error) {\n if (error instanceof RangeError) { console.log(stdout + '\\u001e' + JSON.stringify({ runtimeFailure: 'stack-overflow' })); }
  else if (!(error instanceof LaminarTrap)) throw error;
- else\n console.log('\\u001e' + JSON.stringify({ trap: error.code }));\n}\n`,
+ else\n console.log(stdout + '\\u001e' + JSON.stringify({ trap: error.code }));\n}\n`,
         );
     }
     writeFileSync(join(directory, 'package.json'), JSON.stringify({ type: 'module' }));

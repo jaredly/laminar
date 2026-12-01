@@ -1,4 +1,4 @@
-/** Phase 1 claims updated after Phase 3; deferred names remain explicit. */
+/** Claims updated after Phase 4; deferred prerequisites remain explicit. */
 export const phase1Coverage = {
     string: {
         claimed: [
@@ -36,11 +36,10 @@ export const phase1Coverage = {
             'charList value',
             'charList length',
             'charList match',
+            'closure capture',
+            'captured interpolation',
         ],
-        deferred: {
-            'closure capture': 'Capturing closures are Phase 4',
-            'captured interpolation': 'Capturing closures are Phase 4',
-        },
+        deferred: {},
     },
     conversion: {
         claimed: [
@@ -103,11 +102,11 @@ export const phase1Coverage = {
             'mutual recursion: generic members at two types',
             'mutual recursion: a hidden type argument',
             'mutual recursion: narrowing a recursive family and rebuilding it',
+            'closure',
+            'capture-restore',
+            'mutual recursion: a pair that returns closures',
         ],
         deferred: {
-            closure: 'Capturing closures are Phase 4',
-            'capture-restore': 'Capturing closures are Phase 4',
-            'mutual recursion: a pair that returns closures': 'Capturing closures are Phase 4',
             'mutual recursion: cleanup of a throw across the cycle':
                 'Runtime import [:push:] has no ts implementation',
             'mutual recursion: a lens restored when a member throws':

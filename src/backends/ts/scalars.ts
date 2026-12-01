@@ -103,7 +103,8 @@ export function scalarLowering(
         } else if (n === 'fst' || n === 'snd')
             e = `rt.project(rt.ref(()=>a0.peek(),v=>{a0.replace(v)}),[${n === 'fst' ? 0 : 1}])`;
         else if (n === 'charList') e = 'stringChars(a0)';
-        else if (n === 'dup') e = `rt.read(a0)`;
+        else if (n === 'print') e = `(rt.print(a0),null)`;
+        else if (n === 'dup') e = `rt.copy(rt.read(a0))`;
         else return fail(`Native ${n} is not supported in Phase 1`);
         const reference = `((${args.join(',')}): ${flow(t.result)} => ${e})`;
         const usesDictionary =

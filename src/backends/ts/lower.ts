@@ -14,6 +14,7 @@ import {
     type FocusArm,
     type Instance,
     type SlotRef,
+    type UnwindStep,
 } from '../../typed-ir/typed-ir.ts';
 import { UNWRAP, type SemanticType, type SemanticFlow } from '../../frontend/elaborated.ts';
 import { BackendDiagnostic } from '../../backend/target.ts';
@@ -121,7 +122,8 @@ export function lowerTs(program: TypedProgram, options: TsOptions = {}): TsLower
     };
     const functionCode = (u: IRUnit, f: IRFunction, declaration?: string): string => {
         const lensPlaces = new Set(f.parameters.flatMap((p) => (p.lensPlace ? [p.lensPlace] : [])));
-        const locals = new Set<string>();
+        const locals = new Set<string>(f.captures.map((c) => c.place));
+        f.captures.filter((c) => c.lens).forEach((c) => lensPlaces.add(c.place));
         const placeTypes = new Map<string, SemanticType>();
         f.parameters.forEach((p, k) => {
             if (p.lensPlace) {
@@ -129,6 +131,7 @@ export function lowerTs(program: TypedProgram, options: TsOptions = {}): TsLower
                 if (t.tag === 'flow') placeTypes.set(p.lensPlace, t.read);
             }
         });
+        f.captures.forEach((c) => placeTypes.set(c.place, c.type));
         const pathOf = (s: SlotRef): (string | number)[] => {
             let t = placeTypes.get(s.place);
             const path: (string | number)[] = [];
@@ -189,14 +192,26 @@ export function lowerTs(program: TypedProgram, options: TsOptions = {}): TsLower
             steps
                 .map((c) =>
                     c.kind === 'release'
-                        ? `${name(c.loan)}.finish();\n`
+                        ? `${options.debug ? `rt.read(${name(c.loan)});` : ''}${name(c.loan)}.finish();\n`
                         : c.kind === 'restored'
                           ? options.debug
                               ? `rt.restored(${slot(c.slot, c.type)}.peek());`
                               : ''
                           : c.kind === 'drop-place'
-                            ? ''
-                            : fail(`Cleanup ${c.kind}`),
+                            ? `rt.dispose(${slot(c.slot, { tag: 'tuple', items: [] })}.replace(EMPTY));`
+                            : c.kind === 'end'
+                              ? `ownedState.end(${q(c.slot.place)});`
+                              : fail('Cleanup'),
+                )
+                .join('');
+        const unwindActions = (steps: readonly UnwindStep[]) =>
+            steps
+                .map((c) =>
+                    c.kind === 'discard'
+                        ? values.get(c.value)?.tag === 'flow'
+                            ? `${name(c.value)}.finish();`
+                            : `rt.dispose(${name(c.value)});`
+                        : actions([c]),
                 )
                 .join('');
         const cleanup = (b: IRBlock) => actions(b.cleanup);
@@ -263,8 +278,8 @@ export function lowerTs(program: TypedProgram, options: TsOptions = {}): TsLower
                     }
                     if (i.op === 'call' && instances.get(i.callee)?.definition === declaration) {
                         const inst = instances.get(i.callee)!;
-                        const borrowed = i.args.filter((a) => {
-                            const t = values.get(a);
+                        const borrowed = i.args.filter((a, k) => {
+                            const t = inst.type.tag === 'fn' ? inst.type.args[k] : values.get(a);
                             return t?.tag === 'flow' && !t.owned;
                         });
                         const finish = borrowed
@@ -275,15 +290,7 @@ export function lowerTs(program: TypedProgram, options: TsOptions = {}): TsLower
                                     `${options.debug ? `rt.read(${name(a)});` : ''}${name(a)}.finish();`,
                             )
                             .join('');
-                        const unwind = (i.unwind ?? [])
-                            .map((c) =>
-                                c.kind === 'release'
-                                    ? `${name(c.loan)}.finish();`
-                                    : c.kind === 'drop-place' || c.kind === 'discard'
-                                      ? ''
-                                      : fail(`Tail unwind ${c.kind}`),
-                            )
-                            .join('');
+                        const unwind = unwindActions(i.unwind ?? []);
                         // The invocation is tail-positioned, but its borrowed arguments and
                         // crossed scopes still end after the eventual result. Keep those
                         // continuations in heap storage rather than on the JavaScript stack.
@@ -377,6 +384,20 @@ export function lowerTs(program: TypedProgram, options: TsOptions = {}): TsLower
                     case 'lens-tuple':
                         e = `rt.tupleLens([${i.items.map(name)}] as const)`;
                         break;
+                    case 'give':
+                        e =
+                            'loan' in i.from
+                                ? name(i.from.loan)
+                                : cast(`ownedState.give(${q(i.from.place)})`, flow(i.out.type));
+                        break;
+                    case 'aslens': {
+                        const t = i.out.type;
+                        if (t.tag !== 'flow') return fail('aslens type');
+                        locals.add(i.backing);
+                        placeTypes.set(i.backing, t.read);
+                        e = `(()=>{${name(i.backing)}=${name(i.initial)};return rt.scoped(${slot({ place: i.backing, path: [] }, t.read, t.write)},()=>{rt.dispose((()=>{${block(i.cleanup)}})());});})()`;
+                        break;
+                    }
                     case 'swap':
                         e = cast(`rt.swap(${name(i.lens)},${name(i.value)})`, flow(i.out.type));
                         break;
@@ -400,11 +421,10 @@ export function lowerTs(program: TypedProgram, options: TsOptions = {}): TsLower
                             })
                             .join('');
                         e = `${name(i.callee)}(${i.args.map(name)})`;
-                        const borrowed = i.args.filter(
-                            (a) =>
-                                values.get(a)?.tag === 'flow' &&
-                                !(values.get(a) as SemanticFlow & { tag: 'flow' }).owned,
-                        );
+                        const borrowed = i.args.filter((a, k) => {
+                            const t = signature?.args[k];
+                            return t?.tag === 'flow' && !t.owned;
+                        });
                         const finish = borrowed
                             .slice()
                             .reverse()
@@ -414,15 +434,7 @@ export function lowerTs(program: TypedProgram, options: TsOptions = {}): TsLower
                             )
                             .join('');
                         if (i.unwind?.length || borrowed.length) {
-                            const unwind = (i.unwind ?? [])
-                                .map((c) =>
-                                    c.kind === 'release'
-                                        ? `${name(c.loan)}.finish();`
-                                        : c.kind === 'drop-place' || c.kind === 'discard'
-                                          ? ''
-                                          : fail(`Unwind ${c.kind}`),
-                                )
-                                .join('');
+                            const unwind = unwindActions(i.unwind ?? []);
                             e = `(()=>{let result: ${flow(i.out.type)};try {result=${e};}catch(error){if(!(error instanceof LaminarThrow))throw error;${finish}${unwind}throw error;}${i.out.type.tag === 'flow' ? 'return rt.scoped(result,()=>{' + finish + '});' : finish + 'return result;'}})()`;
                         }
                         e = `(()=>{${initialize}return ${e};})()`;
@@ -449,8 +461,12 @@ export function lowerTs(program: TypedProgram, options: TsOptions = {}): TsLower
                         break;
                     case 'closure': {
                         const nested = u.functions.find((v) => v.id === i.function)!;
-                        if (i.captures.length) return fail('Capturing closures are Phase 4');
-                        e = functionCode(u, nested);
+                        // A factory snapshots values, rather than closing over mutable places.
+                        // Dictionaries can change during a self-tail loop, so snapshot them too.
+                        e = `rt.closure((${nested.captures.map((c, k) => `capture${k}: ${c.lens ? `Lens<${type(c.type)},${type(c.lens.write)}>` : type(c.type)}`).join(',')})=>${functionCode(u, nested)},[${i.captures.map((c) => name(c.value))}] as const,${nested.captures.some((c) => c.lens)})`;
+                        const ds = [...(declaration ? required.get(declaration)! : [])];
+                        if (ds.length)
+                            e = `((${ds.map((p) => `num_${name(p)}:Num<${name(p)}>`).join(',')})=>${e})(${ds.map((p) => 'num_' + name(p))})`;
                         break;
                     }
                     default:
@@ -472,10 +488,20 @@ export function lowerTs(program: TypedProgram, options: TsOptions = {}): TsLower
             .map((p, k) => {
                 if (!p.lensPlace) return bind(p.pattern, `a${k}`);
                 locals.add(p.lensPlace);
-                return `${name(p.lensPlace)} = a${k};\n`;
+                return `${name(p.lensPlace)} = a${k};${f.type.args[k]?.tag === 'flow' && f.type.args[k].owned ? `ownedState.hold(${q(p.lensPlace)},a${k});` : ''}\n`;
             })
             .join('');
-        const body = block(f.body, !!declaration);
+        const body = block(f.body, !!declaration, {
+            plain: 'ownedState.checkExit();',
+            lens: 'ownedState.checkExit();',
+            prepare: '',
+        });
+        const captures = f.captures
+            .map(
+                (c, k) =>
+                    `${name(c.place)}=capture${k};${c.lens ? `ownedState.hold(${q(c.place)},capture${k});` : ''}`,
+            )
+            .join('');
         const ds = declaration
             ? [...required.get(declaration)!].map((p) => `num_${name(p)}: Num<${name(p)}>`)
             : [];
@@ -487,7 +513,7 @@ export function lowerTs(program: TypedProgram, options: TsOptions = {}): TsLower
         // Place cells live inside each loop iteration: deferred continuations must
         // retain that iteration's storage rather than observe the next parameters.
         // Only LaminarThrow drains raised continuations; traps bypass all cleanup.
-        return `${declaration ? `function ${name(declaration)}${generic}` : ''}(${args}): ${flow(f.type.result)} ${declaration ? '' : '=>'}{${declaration ? `const pending: {ok:()=>void;lens:()=>void;prepare:()=>void;raised:()=>void}[]=[]; const drain=(raised:boolean,lens=false)=>{while(pending.length){const step=pending.pop()!;if(raised)step.raised();else if(lens)step.lens();else step.ok();}};const settle=(result:${flow(f.type.result)}):${flow(f.type.result)}=>{${f.type.result.tag === 'flow' ? 'for(let k=pending.length-1;k>=0;k--)pending[k]!.prepare();return rt.scoped(result,()=>drain(false,true));' : 'drain(false);return result;'}};try {tail: while(true) {` : ''}${[...locals].map((p) => `let ${name(p)}: unknown;`).join('\n')}${params}${body}${declaration ? '} }catch(error){if(error instanceof LaminarThrow)drain(true);throw error;}' : ''}}`;
+        return `${declaration ? `function ${name(declaration)}${generic}` : ''}(${args}): ${flow(f.type.result)} ${declaration ? '' : '=>'}{${declaration ? `const pending: {ok:()=>void;lens:()=>void;prepare:()=>void;raised:()=>void}[]=[]; const drain=(raised:boolean,lens=false)=>{while(pending.length){const step=pending.pop()!;if(raised)step.raised();else if(lens)step.lens();else step.ok();}};const settle=(result:${flow(f.type.result)}):${flow(f.type.result)}=>{${f.type.result.tag === 'flow' ? 'for(let k=pending.length-1;k>=0;k--)pending[k]!.prepare();return rt.scoped(result,()=>drain(false,true));' : 'drain(false);return result;'}};try {tail: while(true) {` : ''}${[...locals].map((p) => `let ${name(p)}: unknown;`).join('\n')}const ownedState=rt.ownedLenses();${captures}${params}${body}${declaration ? '} }catch(error){if(error instanceof LaminarThrow)drain(true);throw error;}' : ''}}`;
     };
     const definitions = [...units.values()]
         .map((u) => {
@@ -514,6 +540,6 @@ export function lowerTs(program: TypedProgram, options: TsOptions = {}): TsLower
             body: u.entry,
         }),
     );
-    const code = `${declarations()}\n${expressions.flatMap((u) => u.signature.quantified.map((p) => `type ${name(p)} = unknown;`)).join('\n')}\nconst rt = createRuntime({debug:${options.debug ?? false}});\n${definitions}\nexport function main() {${mains.map((e, k) => `${k === mains.length - 1 ? 'return ' : ''}(${e})();`).join('\n')}}`;
+    const code = `${declarations()}\n${expressions.flatMap((u) => u.signature.quantified.map((p) => `type ${name(p)} = unknown;`)).join('\n')}\nconst rt = createRuntime({debug:${options.debug ?? false}});\n${definitions}\nexport function disposalCount() {return rt.disposalCount();}\nexport function main(host:TsHost={}) {rt.setHost(host);${mains.map((e, k) => `${k === mains.length - 1 ? 'return ' : ''}(${e})();`).join('\n')}}`;
     return { code, castCount };
 }

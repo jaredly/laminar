@@ -83,10 +83,70 @@ const setPath = (value: unknown, path: Path, replacement: unknown): unknown => {
     return result;
 };
 
+export type TsHost = { stdout?: (text: string) => void };
 export type RuntimeOptions = { debug?: boolean; onDisposeClosure?: () => void };
 
 export function createRuntime(options: RuntimeOptions = {}) {
     const debug = options.debug ?? false;
+    let host: TsHost = {};
+    let disposed = 0;
+    type ClosureState = {
+        used: boolean;
+        captures: readonly unknown[];
+        linear: boolean;
+        clone: () => unknown;
+    };
+    // Keep ordinary callable signatures; ownership metadata never appears in the ABI.
+    const closures = new WeakMap<Function, ClosureState>();
+    const copy = <T>(value: T): T => {
+        if (typeof value === 'function') {
+            const state = closures.get(value);
+            if (state) {
+                if (state.linear) trap('owned-lens-copy');
+                return state.clone() as T;
+            }
+        }
+        if (value instanceof Char) return value;
+        if (Array.isArray(value)) return value.map(copy) as T;
+        if (value && typeof value === 'object')
+            return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, copy(v)])) as T;
+        return value;
+    };
+    const dispose = (value: unknown): void => {
+        if (!debug) return;
+        if (typeof value === 'function') {
+            const state = closures.get(value);
+            if (!state) return;
+            if (debug && state.used) trap('affine-twice');
+            if (debug && state.linear) trap('owned-lens-leak');
+            state.used = true;
+            state.captures.forEach(dispose);
+            disposed++;
+            if (debug) options.onDisposeClosure?.();
+        } else if (value && typeof value === 'object' && !(value instanceof Char))
+            Object.values(value).forEach(dispose);
+    };
+    // Factory parameters snapshot moved capture values. Copies rebuild fresh affine state.
+    const closure = <C extends readonly unknown[], A extends unknown[], R>(
+        factory: (...captures: C) => (...args: A) => R,
+        captures: C,
+        linear = false,
+    ): ((...args: A) => R) => {
+        const state: ClosureState = {
+            used: false,
+            captures,
+            linear,
+            clone: () => closure(factory, copy(captures), linear),
+        };
+        const fn = factory(...captures);
+        const result = (...args: A): R => {
+            if (debug && state.used) trap('affine-twice');
+            state.used = true;
+            return fn(...args);
+        };
+        closures.set(result, state);
+        return result;
+    };
     const checkFull = <T>(value: T | Empty, code = 'empty-place'): T => {
         if (debug && !full(value)) trap(code);
         return value as T;
@@ -243,7 +303,10 @@ export function createRuntime(options: RuntimeOptions = {}) {
             end(name: string) {
                 const lens = held.get(name);
                 held.delete(name);
-                lens?.finish();
+                if (lens) {
+                    checkFull(lens.peek());
+                    lens.finish();
+                }
             },
             checkExit() {
                 if (debug && held.size) trap('owned-lens-leak');
@@ -268,6 +331,31 @@ export function createRuntime(options: RuntimeOptions = {}) {
         };
     };
     return {
+        copy,
+        dispose,
+        closure,
+        setHost: (next: TsHost) => {
+            host = next;
+        },
+        disposalCount: () => disposed,
+        print: (text: string) => {
+            if (!host.stdout) trap('missing-host', 'Missing stdout');
+            try {
+                host.stdout!(text + '\n');
+            } catch (error) {
+                if (error instanceof LaminarTrap) throw error;
+                throw new LaminarThrow({
+                    tag: 'IoError',
+                    items: [
+                        {
+                            message: error instanceof Error ? error.message : String(error),
+                            operation: 'print',
+                            resource: 'stdout',
+                        },
+                    ],
+                });
+            }
+        },
         ref,
         borrow,
         cell,

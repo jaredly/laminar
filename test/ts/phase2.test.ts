@@ -22,6 +22,7 @@ const canonical = (v: unknown): unknown => {
 };
 test('Phase 2 named gates: strict batch and evaluator agreement in both Int modes and runtimes', () => {
     const entries = [];
+    const output = new Map<string, string>();
     for (const [family, samples] of Object.entries({
         computedAliases,
         lensResultSamples,
@@ -47,7 +48,16 @@ test('Phase 2 named gates: strict batch and evaluator agreement in both Int mode
                 expect(() => compileTs(p)).toThrow();
                 continue;
             }
-            const expected = canonical(executeTypedProgram(p, { maxSteps: 20_000_000 }));
+            let stdout = '';
+            const expected = canonical(
+                executeTypedProgram(p, {
+                    maxSteps: 20_000_000,
+                    stdout: (text) => {
+                        stdout += text;
+                    },
+                }),
+            );
+            output.set(family + ': ' + sample.name, stdout);
             for (const ints of ['default', 'exact'] as const)
                 entries.push({
                     name: 's' + entries.length,
@@ -105,7 +115,7 @@ test('Phase 2 named gates: strict batch and evaluator agreement in both Int mode
             label: entry.label,
             result: { result: entry.expected },
         });
-        expect(run.stdout).toBe('');
+        expect(run.stdout).toBe(output.get(entry.label) ?? '');
     }
     build.cleanup();
 }, 120_000);

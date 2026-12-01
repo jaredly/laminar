@@ -1,8 +1,11 @@
 # TypeScript backend progress and clean-context handoff
 
-Updated 2026-11-30. **Phases 0–2 core implemented; later-family gate cases are explicitly deferred.** No commits
-were made by either phase. The implementation lives in the isolated worktree
-`/Users/jared/.codex/worktrees/ts-codegen/ts`.
+Updated 2026-12-01. **Phases 0–4 core implemented; later-family gate cases are explicitly deferred.**
+Phases 0–3 are checkpointed in commit `6194b77` on `codex/ts-codegen`.
+Phase 4 changes are ready for the parent's separate phase commit. Work remains
+in the isolated worktree `/Users/jared/.codex/worktrees/ts-codegen/ts`.
+Earlier per-phase statements about commits and unsupported features are historical;
+the Phase 4 section below is the current handoff.
 
 ## Phase 0 implementation
 
@@ -258,3 +261,97 @@ aslens/owned-lens lowering, vectors, DI, explicit throw, host I/O, task mode and
 exports remain their later phases. Unknown storage/open-row focus casts remain
 counted by the emitter. Runtime source and benchmark sizes have increased since
 the historical Phase 1 measurement.
+
+## Phase 4 implementation and handoff
+
+Phase 4 compiles capturing and first-class functions, owned parameters/captures,
+`aslens`, `give`, owned cleanup and affine use/disposal directly from verified
+TypedProgram. Closure factories bind capture values as fresh parameters at
+construction, rather than closing over mutable source places. Plain captures
+become fresh invocation places; owned lens captures enter the invocation's held
+set. Numeric dictionaries are snapshotted too, so a later self-tail iteration
+cannot change an escaped closure's arithmetic implementation.
+
+The runtime keeps ordinary TypeScript callable signatures and tracks closure
+state in a WeakMap. `dup` deeply copies capture environments and recreates affine
+state; invoking or disposing a copy does not consume its siblings. Dropped
+patterns, discarded values, storage cleanup and unused cleanup results dispose
+nested closures, including those inside records/tuples/tagged values. Debug
+checks reject repeated invocation/disposal and ownership leaks. The generated
+`disposalCount()` is a test interface; named gates compare it with the evaluator's
+`onDisposeClosure` count.
+
+`aslens` creates scoped backing storage and compiles its deferred cleanup in the
+same lexical frame. Giving a lexical loan or held lens transfers restoration
+without running it. Each invocation/iteration tracks its owned parameters and
+captures separately; `end` removes the holder before finishing. Return checks
+run after ordinary cleanup, or after restoring a returned lens. Self-tail calls
+retain the existing iterative continuation stack and per-iteration cells.
+Borrowed cleanup is determined by the **callee parameter contract**, rather than
+the argument value's ownership marker; this avoids double finishing a temporary
+passed to an owned parameter. Checked-native unwind uses the same cleanup helpers,
+including owned `end` and affine temporary disposal. Traps bypass these handlers
+and never run language cleanup. Explicit language `throw` remains Phase 6.
+
+A small Phase 5 prerequisite is included to exercise the actual cleanup-output
+corpus: `main(host?: TsHost)` accepts an injected `stdout`, and `print` writes
+its string plus a newline. The runtime remains platform-neutral. A throwing
+stdout callback becomes the checked `IoError` record; runtime traps propagate.
+The build runner buffers stdout chunks verbatim, including partial output before
+a trap, and separates them from the result marker. No vector, byte/file I/O,
+stdin, other host service or scheduler is implemented here.
+
+### Claims and remaining gaps
+
+`test/ts/phase4-coverage.ts` requires complete named-family enumeration:
+
+| Family                  | Claimed | Deferred |
+| :---------------------- | ------: | -------: |
+| callableResultSamples   |      19 |        0 |
+| callableStorageSamples  |      12 |        0 |
+| callableFocusSamples    |     130 |        0 |
+| sharedClosureSamples    |       5 |        1 |
+| capturedCleanupSamples  |       9 |        0 |
+| ownedLensSamples        |      26 |        1 |
+| aslensSamples           |      20 |        0 |
+| deferredStorageSamples  |     126 |        0 |
+
+Both deferred Phase 4 names require vectors: `a vector capture shared by three
+calls` and `a lens over a vector is changed by its holder and freed by its
+producer`. They remain Phase 5. Thus 347 names are claimed and 2 explicitly
+deferred; the literal whole-family wording is not claimed.
+
+Prior manifests now claim Phase 1 **83/94** names (11 deferred), Phase 2
+**91/95** (4 deferred), and Phase 3 **214/228** (14 deferred). In particular,
+all 22 computed aliases, all 18 lens results, all 16 aggregate results, all
+callable/native/storage/lens-storage/aggregate joins, and the owned linear-wrapper
+sample now pass. Remaining prior gaps require vectors (Phase 5), explicit
+throw or dependencies (Phase 6), or the channel wrapper (Phase 9). Source checker/
+typed-IR lowering still rejects moving owned lenses inside a lens-valued branch;
+this existing frontend limitation is not a TS backend claim. Deep owned-lens
+return recursion through such a source branch is therefore not claimed. Existing
+Phase 2 borrowed-lens-result recursion and Phase 3 focus-result recursion remain
+tested. Non-self recursion retains JavaScript's stack limit.
+
+### Validation
+
+- Phase 4 named gate: **694 modules in one strict tsc batch**, **1,388 Bun/Node
+  executions**, both Int modes in debug mode. Results, exact stdout and affine
+  disposal counts match the evaluator. The two deferred vector samples still
+  reject compilation.
+- Focused Phase 4 gate: **25 modules in one strict tsc batch**, **50 executions**.
+  Both Int/debug modes cover 30,000 owned scalar-tail and 20,000 owned nominal/
+  pattern-tail iterations, capture snapshots and owned checked-native unwind.
+  Deep generated runs compare a 30-iteration evaluator oracle with identical
+  fixed results and cleanup output. Default-Int traps skip pending owned cleanup
+  in debug/release; four affine misuse combinations and owned leaks trap in
+  emitted fixtures. Injected stdout failure matches checked evaluator behavior
+  in both Int modes.
+- Expanded Phase 3 gate: **428 named modules**, **856 executions**, plus its
+  existing 16-module/32-execution deep focus batch; **2 tests, 1,775 assertions**
+  passed. The final Phase 0–2 rerun after shared unwind changes passed
+  **16 tests, 1,828 assertions**. Across all five phase test files this is
+  **20 tests, zero failures, 6,441 assertions** (run in focused batches).
+- Repository `tsc --noEmit`, oxfmt and `git diff --check` pass. No evaluator
+  fallback, ConcreteProgram path, new dependencies, source-checkout edits,
+  commit or Phase 5 implementation beyond injected print was added.

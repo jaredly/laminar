@@ -18,6 +18,7 @@ const canonical = (v: unknown): unknown => {
 };
 test('Phase 3 named gates: strict batch, both Int modes, Bun and Node match evaluator', () => {
     const entries = [];
+    const output = new Map<string, string>();
     for (const [family, samples] of Object.entries(phase3Families)) {
         const coverage = phase3Coverage[family as keyof typeof phase3Coverage];
         expect([...coverage.claimed, ...Object.keys(coverage.deferred)].sort()).toEqual(
@@ -29,7 +30,16 @@ test('Phase 3 named gates: strict batch, both Int modes, Bun and Node match eval
                 expect(() => compileTs(p)).toThrow();
                 continue;
             }
-            const expected = canonical(executeTypedProgram(p, { maxSteps: 20_000_000 }));
+            let stdout = '';
+            const expected = canonical(
+                executeTypedProgram(p, {
+                    maxSteps: 20_000_000,
+                    stdout: (text) => {
+                        stdout += text;
+                    },
+                }),
+            );
+            output.set(family + ': ' + s.name, stdout);
             for (const ints of ['default', 'exact'] as const)
                 entries.push({
                     name: 'p3_' + entries.length,
@@ -47,7 +57,7 @@ test('Phase 3 named gates: strict batch, both Int modes, Bun and Node match eval
             label: entry.label,
             result: { result: entry.expected },
         });
-        expect(run.stdout).toBe('');
+        expect(run.stdout).toBe(output.get(entry.label) ?? '');
     }
     build.cleanup();
 }, 180_000);

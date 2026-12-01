@@ -1,4 +1,4 @@
-/** Phase 2 claims updated after Phase 3; deferred names remain explicit. */
+/** Claims updated after Phase 4; deferred prerequisites remain explicit. */
 export const phase2Coverage = {
     computedAliases: {
         claimed: [
@@ -23,10 +23,9 @@ export const phase2Coverage = {
             'disjoint-rhs-branch-false',
             'branch-existing-computed-focus-true',
             'branch-existing-computed-focus-false',
+            'captured-computed-alias',
         ],
-        deferred: {
-            'captured-computed-alias': 'Capturing closures are Phase 4',
-        },
+        deferred: {},
     },
     lensResultSamples: {
         claimed: [
@@ -42,37 +41,35 @@ export const phase2Coverage = {
             'empty dynamic lens result false',
             'nested dynamic lens result true',
             'nested dynamic lens result false',
+            'captured dynamic lens result true',
+            'captured dynamic lens result false',
+            'cleanup dynamic lens result true',
+            'cleanup dynamic lens result false',
+            'alias release dynamic lens result true',
+            'alias release dynamic lens result false',
         ],
-        deferred: {
-            'captured dynamic lens result true': 'Capturing closures are Phase 4',
-            'captured dynamic lens result false': 'Capturing closures are Phase 4',
-            'cleanup dynamic lens result true': 'Instruction aslens not supported in Phase 1',
-            'cleanup dynamic lens result false': 'Instruction aslens not supported in Phase 1',
-            'alias release dynamic lens result true': 'Instruction aslens not supported in Phase 1',
-            'alias release dynamic lens result false':
-                'Instruction aslens not supported in Phase 1',
-        },
+        deferred: {},
     },
     aggregateResultSamples: {
-        claimed: [],
-        deferred: {
-            'aggregate result nested true': 'Capturing closures are Phase 4',
-            'aggregate result partial disposal true': 'Capturing closures are Phase 4',
-            'aggregate result unused true': 'Capturing closures are Phase 4',
-            'aggregate result captured parameter true': 'Capturing closures are Phase 4',
-            'aggregate result subset true': 'Capturing closures are Phase 4',
-            'aggregate result native lens true': 'Capturing closures are Phase 4',
-            'aggregate result returned lens true ~pair': 'Capturing closures are Phase 4',
-            'aggregate result returned lens true ~(a, b)': 'Capturing closures are Phase 4',
-            'aggregate result nested false': 'Capturing closures are Phase 4',
-            'aggregate result partial disposal false': 'Capturing closures are Phase 4',
-            'aggregate result unused false': 'Capturing closures are Phase 4',
-            'aggregate result captured parameter false': 'Capturing closures are Phase 4',
-            'aggregate result subset false': 'Capturing closures are Phase 4',
-            'aggregate result native lens false': 'Capturing closures are Phase 4',
-            'aggregate result returned lens false ~pair': 'Capturing closures are Phase 4',
-            'aggregate result returned lens false ~(a, b)': 'Capturing closures are Phase 4',
-        },
+        claimed: [
+            'aggregate result nested true',
+            'aggregate result partial disposal true',
+            'aggregate result unused true',
+            'aggregate result captured parameter true',
+            'aggregate result subset true',
+            'aggregate result native lens true',
+            'aggregate result returned lens true ~pair',
+            'aggregate result returned lens true ~(a, b)',
+            'aggregate result nested false',
+            'aggregate result partial disposal false',
+            'aggregate result unused false',
+            'aggregate result captured parameter false',
+            'aggregate result subset false',
+            'aggregate result native lens false',
+            'aggregate result returned lens false ~pair',
+            'aggregate result returned lens false ~(a, b)',
+        ],
+        deferred: {},
     },
     corpus: {
         claimed: [
@@ -93,11 +90,11 @@ export const phase2Coverage = {
             'mutual recursion: generic members at two types',
             'mutual recursion: a hidden type argument',
             'mutual recursion: narrowing a recursive family and rebuilding it',
+            'closure',
+            'capture-restore',
+            'mutual recursion: a pair that returns closures',
         ],
         deferred: {
-            closure: 'Capturing closures are Phase 4',
-            'capture-restore': 'Capturing closures are Phase 4',
-            'mutual recursion: a pair that returns closures': 'Capturing closures are Phase 4',
             'mutual recursion: cleanup of a throw across the cycle':
                 'Runtime import [:push:] has no ts implementation',
             'mutual recursion: a lens restored when a member throws':
@@ -123,10 +120,9 @@ export const phase2Coverage = {
             'charList value',
             'charList length',
             'charList match',
+            'closure capture',
+            'captured interpolation',
         ],
-        deferred: {
-            'closure capture': 'Capturing closures are Phase 4',
-            'captured interpolation': 'Capturing closures are Phase 4',
-        },
+        deferred: {},
     },
 } as const;

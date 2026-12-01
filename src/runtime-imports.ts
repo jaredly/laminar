@@ -643,6 +643,7 @@ const tsImports = new Set([
     'dup',
     'fst',
     'charList',
+    'print',
 ]);
 export const runtimeImports: readonly RuntimeImport[] = importDefinitions.map((original) => {
     const entry: RuntimeImport = tsImports.has(original.name)
