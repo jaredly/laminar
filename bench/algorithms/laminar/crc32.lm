@@ -1,0 +1,23 @@
+// Packed bytes, wrapping U32 operations. Bit-at-a-time CRC, not a table or hardware CRC.
+fn readHashBytes(i, ~v) {
+    if i == size(~v) then () else { v[i] := toU8(readInt())
+        readHashBytes(i + 1, ~v) }
+}
+crcBits :: (U32, Int) => U32
+fn crcBits(h, n) {
+    if n == 0 then h else crcBits(bitXor(bitShiftRight(h, 1), bitAnd(0xedb88320, 0 - bitAnd(h, 1))), n - 1)
+}
+hash :: (Int, U32, ~Vector(U8)) => U32
+fn hash(i, h, ~bytes) {
+    if i == size(~bytes) then bitNot(h) else hash(i + 1, crcBits(bitXor(h, toU32(dup(~bytes[i]))), 8), ~bytes)
+}
+fn batch(b, ~bytes, acc) {
+    let d = toInt(hash(0, 0xffffffff, ~bytes))
+    let total = (acc + d) % 1000000007
+    if b == 1 then (d, total) else batch(b - 1, ~bytes, total)
+}
+{ let n = readInt()
+   let b = readInt()
+   let mut bytes = array(n, toU8(0))
+   readHashBytes(0, ~bytes)
+   batch(b, ~bytes, 0) }

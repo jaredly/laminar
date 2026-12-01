@@ -4,6 +4,9 @@ Status: proposed. These recommendations follow the initial
 [algorithm benchmark delivery](algorithms-and-data-structures-benchmark-plan.md).
 They are separate implementation tasks, not changes already made to the compiler.
 
+Follow-up measurements for the implemented items are in the
+[implemented-suggestions results](../../bench/algorithms/suggestion-results/README.md).
+
 Prioritize unsigned word operations and packed bytes for expressiveness, and
 cleanup placement for lowering. Borrowing improvements address demonstrated source
 friction. More aggressive specialization and inlining need additional evidence.
@@ -31,7 +34,7 @@ No compiler correctness defect was confirmed by this delivery.
 ### 1. Unsigned words and bit operations
 
 **Implemented** ([semantics](../compiler.md#unsigned-words), `test/word-types.test.ts`). The matched
-hash benchmarks in the acceptance evidence are not written yet.
+CRC-32 and FNV-1a-32 matched benchmarks are now in `bench/algorithms`; SHA-256 throughput is still unmeasured.
 
 Start with unsigned 8-, 32- and 64-bit types; `U8`, `U32` and `U64` are provisional
 names. Provide AND, OR, XOR, complement, shifts, rotates, unsigned comparisons and
@@ -59,7 +62,7 @@ Acceptance evidence:
 **Implemented** ([semantics](../compiler.md#byte-buffers-and-views), `test/byte-buffers.test.ts`):
 `Vector(U8)` is packed, with `readBytes`, `writeBytes` and `slice` views. Replacing a view itself is
 caught at run time, not by the checker. Not yet done: byte-key maps, the next compression
-milestone, and the representation-matched and practical benchmark comparisons.
+milestone, and copy-eliminating practical benchmark comparisons. Representation-matched packed Adler/stored-zlib and a borrowed-view Adler variant are now in `bench/algorithms`.
 
 Provide packed byte storage, binary reads/writes and slices that borrow existing
 storage. Prefer expressing byte buffers through the vector system if its layout
@@ -81,7 +84,7 @@ invalidated views; and separate representation-matched and practical comparisons
 
 **Implemented** ([semantics](../compiler.md#assigning-from-the-vector-being-assigned-to),
 `test/indexed-assignment.test.ts`), for values that read the destination's vector only through
-`dup(~place)` and `size(~place)`. The benchmark sources keep their explicit temporaries.
+`dup(~place)` and `size(~place)`. The original benchmark sources keep their explicit temporaries; `heap-indexed` measures the direct-assignment form alongside them.
 
 Allow an ordinary same-vector assignment such as:
 
@@ -122,7 +125,7 @@ sequencing agree across reference/C/Go.
 
 **Implemented** ([semantics](../compiler.md#moving-elements-without-copying),
 `test/container-operations.test.ts`). `swapElements` is a new import. Replacement needed
-nothing new, since an assignment already returns the value it replaces. It is not named `swap`
+nothing new, since an assignment already returns the value it replaces. The `heap-swap` benchmark compares it with the original scalar exchange helper. It is not named `swap`
 or `replace`, which a program's own functions could then not use.
 
 Add or establish reusable `swap` and `replace` operations, including returning the

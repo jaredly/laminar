@@ -44,6 +44,13 @@ if (sizes.some((n) => !Number.isSafeInteger(n) || n < 0 || n > 1000000))
     throw Error('--sizes must be comma-separated integers in [0,1000000]');
 const coldGo = args.includes('--cold-go');
 const root = resolve(import.meta.dir, '../..');
+const workloadIndex = args.indexOf('--workloads');
+const workloads = workloadIndex < 0 ? [...manifest.workloads] : args[workloadIndex + 1]!.split(',');
+if (!workloads.length || workloads.some((w) => !manifest.workloads.includes(w as never)))
+    throw Error('--workloads must name manifest workloads');
+const compilerIndex = args.indexOf('--compiler-root');
+const compilerRoot = compilerIndex < 0 ? root : resolve(args[compilerIndex + 1]!);
+
 const command = (cmd: string, args: string[]) =>
     spawnSync(cmd, args, { cwd: root, encoding: 'utf8', timeout: manifest.timeoutMs });
 const git = (...args: string[]) => {
@@ -64,6 +71,11 @@ const versions = Object.fromEntries(
 );
 write('environment.json', {
     revision: git('rev-parse', 'HEAD'),
+    compilerRoot,
+    compilerRevision: existsSync(join(compilerRoot, 'REVISION'))
+        ? readFileSync(join(compilerRoot, 'REVISION'), 'utf8').trim()
+        : git('-C', compilerRoot, 'rev-parse', 'HEAD'),
+    compilerDirty: git('-C', compilerRoot, 'status', '--porcelain'),
     dirty: git('status', '--porcelain'),
     platform: platform(),
     arch: arch(),
@@ -73,6 +85,7 @@ write('environment.json', {
     memory: totalmem(),
     versions,
     settings: {
+        workloads,
         sizes,
         sampleCount,
         batchCount,
@@ -105,7 +118,7 @@ write('environment.json', {
 const builds: any[] = [];
 const results: any[] = [];
 let failed = false;
-for (const workload of manifest.workloads)
+for (const workload of workloads)
     for (const implementation of manifest.implementations) {
         if (sanitize && implementation.endsWith('go')) continue;
         const id = `${workload}-${implementation}`,
@@ -121,6 +134,7 @@ for (const workload of manifest.workloads)
         ];
         const env = {
             ...process.env,
+            LAMINAR_BENCH_COMPILER_ROOT: compilerRoot,
             ...(coldGo && implementation.endsWith('go')
                 ? { GOCACHE: join(directory, 'go-cache') }
                 : {}),
@@ -177,7 +191,7 @@ for (const workload of manifest.workloads)
         console.log(`build ${id}: ${record.status}`);
     }
 write('builds.json', builds);
-const cases = fixtures(sizes, manifest.seed);
+const cases = fixtures(sizes, manifest.seed).filter((f) => workloads.includes(f.workload));
 for (const f of cases) {
     const candidates = builds.filter((b) => b.workload === f.workload && b.status === 'ok');
     let batches = batchCount;
@@ -249,6 +263,7 @@ for (const f of cases) {
             b.id,
             {
                 fixture: f.id,
+                workload: f.workload,
                 implementation: b.implementation,
                 inputSha256: identity,
                 batches,

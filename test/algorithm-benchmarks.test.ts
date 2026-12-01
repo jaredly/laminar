@@ -24,7 +24,12 @@ describe('algorithm fixtures on typed-IR reference', () => {
                     '\n' +
                     readFileSync(join(root, `laminar/${workload}.lm`), 'utf8');
                 const checked = checkSource(source);
-                for (const f of fixtures([0, 1, 16], 1729).filter((f) => f.workload === workload)) {
+                for (const f of [
+                    ...fixtures([0, 1, 16], 1729),
+                    ...(['crc32', 'fnv1a32'].includes(workload)
+                        ? [{ id: 'known', workload, values: [...Buffer.from('123456789')] }]
+                        : []),
+                ].filter((f) => f.workload === workload)) {
                     const lines = input(f, 2).trim().split('\n');
                     let at = 0;
                     const result = executeTypedProgram(checked, {
@@ -37,6 +42,25 @@ describe('algorithm fixtures on typed-IR reference', () => {
             },
             120000,
         );
+    test('hash known answers and independent Python CRC oracle', () => {
+        const values = [...Buffer.from('123456789')];
+        expect(expected({ id: 'known', workload: 'crc32', values }, 1)[0]).toBe(0xcbf43926);
+        expect(expected({ id: 'empty', workload: 'crc32', values: [] }, 1)[0]).toBe(0);
+        expect(
+            expected({ id: 'known', workload: 'fnv1a32', values: [...Buffer.from('hello')] }, 1)[0],
+        ).toBe(0x4f9f2cab);
+        expect(expected({ id: 'empty', workload: 'fnv1a32', values: [] }, 1)[0]).toBe(0x811c9dc5);
+        const bytes = Array.from({ length: 256 }, (_, i) => i);
+        const oracle = spawnSync(
+            'python3',
+            ['-c', 'import zlib; print(zlib.crc32(bytes(range(256))))'],
+            { encoding: 'utf8' },
+        );
+        expect(oracle.status).toBe(0);
+        expect(expected({ id: 'all', workload: 'crc32', values: bytes }, 1)[0]).toBe(
+            Number(oracle.stdout),
+        );
+    });
     test('Adler known answers independently checked with Python zlib', () => {
         for (const [values, digest] of [
             [[], 1],
@@ -167,4 +191,50 @@ test('batch calibration keeps a common bounded workload and reports signed time 
     expect(nextBatchCount(200, 1, 40, 200)).toBe(200);
     expect(percentDifference(1.25)).toBe(25);
     expect(percentDifference(0.75)).toBe(-25);
+});
+
+test('packed zlib decoder accepts binary oracle streams and rejects corrupt lengths/checksums', () => {
+    const source =
+        readFileSync(join(root, 'laminar/io.lm'), 'utf8') +
+        '\n' +
+        readFileSync(join(root, 'laminar/zlib-stored-packed.lm'), 'utf8').split(
+            '// BENCH_ENTRY',
+        )[0];
+    const checked = checkSource(
+        source +
+            `
+{ let n = readInt()
+  let mut stream = array(n, toU8(0))
+  readBytesValues(0, ~stream)
+  match decode(~stream) { Some(bytes) -> (true, bytes)
+                         None -> (false, array(0, toU8(0))) } }`,
+    );
+    const decode = (stream: number[]) => {
+        const lines = [stream.length, ...stream].map(String);
+        let at = 0;
+        return executeTypedProgram(checked, {
+            stdin: () => lines[at++] ?? '',
+            stdout: () => {},
+            maxSteps: 10_000_000,
+        });
+    };
+    for (const values of [[], [0, 255, 128, 0], Array.from({ length: 256 }, (_, i) => i)]) {
+        const oracle = spawnSync(
+            'python3',
+            [
+                '-c',
+                'import json,sys,zlib; print(json.dumps(list(zlib.compress(bytes(json.load(sys.stdin)),0))))',
+            ],
+            { input: JSON.stringify(values), encoding: 'utf8' },
+        );
+        expect(oracle.status).toBe(0);
+        const stream = JSON.parse(oracle.stdout);
+        expect(decode(stream)).toEqual([true, values]);
+        expect(decode(stream.slice(0, -1))).toEqual([false, []]);
+        for (const index of [0, 2, 5, stream.length - 1]) {
+            const bad = [...stream];
+            bad[index] ^= 1;
+            expect(decode(bad)).toEqual([false, []]);
+        }
+    }
 });

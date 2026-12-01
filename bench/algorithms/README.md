@@ -68,9 +68,9 @@ claim of a full zlib replacement or practical compression performance is made.
 
 Secondary variants remain future work: recursive/generic-comparator/list sorting,
 linked queues, boxed/unbalanced trees, byte-key maps, varying map load factors,
-packed-byte practical baselines, Adler streaming tests and standard-library
-sort/map performance. CRC,
-FNV, SHA and full compression prerequisites are recorded in FRICTION.md. The suite
+copy-eliminating practical binary baselines, Adler streaming tests and standard-library
+sort/map performance. CRC-32/FNV-1a-32 are now matched workloads. SHA throughput and full compression
+remain future work; see FRICTION.md. The suite
 makes useful progress without labelling these missing variants as completed.
 
 See [FINDINGS.md](FINDINGS.md) and [final-evidence.json](final-evidence.json) for the
@@ -107,3 +107,82 @@ The [extended measurement report](extended-results.md) contains the full fixture
 table with median milliseconds, signed percentage differences and uncertainty
 markers. [Portable samples](extended-samples.jsonl) retain all 31 measured samples
 per implementation/fixture; the report links the raw artifact directory.
+
+## Implemented suggestion comparisons
+
+The original seven sources remain controls. Added workloads:
+
+- `adler32-packed`, `zlib-stored-packed`: one-byte elements in Laminar, C and Go.
+  Adler retains the original signed accumulator arithmetic, isolating storage.
+  Stored zlib omits redundant byte-range checks guaranteed by its element type.
+  Both profiles still include full parsing/validation/output and decoding copies.
+- `adler32-view`: full-buffer borrowed slice passed to packed Adler. The native
+  baselines reuse packed Adler. This measures view overhead; it does not remove a copy.
+- `heap-indexed`: direct same-vector last-element assignment instead of a temporary.
+- `heap-swap`: `swapElements` instead of the scalar exchange helper. Both heap
+  variants reuse the unchanged handwritten heap controls.
+- `crc32`, `fnv1a32`: matched packed-input wrapping U32 implementations. CRC is
+  deliberately bit-at-a-time on all four paths. Known ASCII answers and all 256
+  byte values are included. These are newly enabled workloads, not a speedup over
+  a previously runnable Laminar hash. SHA-256 throughput remains unmeasured.
+
+Select a subset with `--workloads heap,heap-indexed,heap-swap`. Select another
+compiler checkout (or Git archive with its exact revision in `REVISION`) using
+`--compiler-root /path/to/compiler`. The harness and workload sources always come
+from this checkout; only compiler imports change. Environment metadata records
+both revisions and dirty state. The selected compiler must support the harness's
+`checkSource`/`compileProgram`/`buildCompiled` API.
+
+For reproducible source comparisons, use identical fixed sizes and batch counts
+for all cases; independently calibrated batches may differ and cannot be directly
+compared. Retain at least three samples (15 or more recommended). For example:
+
+```sh
+bun bench/algorithms/run.ts --sizes 512 --batches 1000 --samples 15 --warmups 3 \
+  --out /tmp/suggestions-current
+bun bench/algorithms/compare.ts /tmp/suggestions-before /tmp/suggestions-current \
+  /tmp/suggestions-comparison.md
+```
+
+`compare.ts` validates input hashes, batches, status, timing profile and unchanged
+source hashes for compiler comparisons before
+reporting time changes, descriptive intervals, and separate RSS readings. It
+compares matching fixtures across compiler revisions and each new source variant
+against its original control **within the after experiment**. Its adjacent JSON
+retains compared samples and both environments. A source control must be selected
+alongside its variant. Hash performance versus native implementations is in each
+run's four-way report. Archive the compiler immediately before and after a single
+change to attribute its effect; comparing distant revisions measures their combined
+changes. Runs are sequential cohorts, so host drift remains a limitation.
+
+Binary file I/O throughput, a copy-eliminating practical decoder, byte-key maps,
+SHA throughput, full compression, last-use borrowing, earlier cleanup and shared
+allocation counters are outside these additions. The byte-storage reduction is
+8 to 1 bytes per element; process RSS includes runtime and allocator overhead and
+need not fall eightfold. Missing RSS support is reported as unavailable.
+
+For source A/B results, interleave the variants and controls after building once:
+
+```sh
+bun bench/algorithms/paired.ts /tmp/suggestions-current /tmp/suggestions-paired
+bun bench/algorithms/compare.ts /tmp/suggestions-paired /tmp/suggestions-paired \
+  /tmp/suggestions-source-comparison.md
+```
+
+`paired.ts` inherits sizes, samples, batches and warmups from the successful timing
+experiment, verifies the retained input hashes, and revalidates complete results.
+Each fixture runs its controls, variants and handwritten baselines in common,
+deterministically shuffled sample rounds. It writes fresh samples and outputs;
+compilation is not repeated or timed. Builds still reference their original raw
+artifact directory, which must be retained. Hash workloads remain in the original
+four-way run because they have no legacy source counterpart. Passing the same
+experiment twice to `compare.ts` requests only source comparisons. The view's
+control is packed Adler, so that comparison isolates view overhead.
+
+The [implemented-suggestions results](suggestion-results/README.md) record the
+isolated tail-call comparison, interleaved source A/B results, larger packed-byte
+cases, new hash throughput, environments, portable samples and validation.
+
+See the [four-way benchmark tables](suggestion-results/README.md#four-way-benchmark-tables)
+for median milliseconds on Laminar C, handwritten C, Laminar Go and handwritten Go,
+with signed percentage differences in both Laminar columns.
