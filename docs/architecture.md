@@ -9,7 +9,7 @@ The main path through the compiler is:
 3. `src/specialize/`: specialization of the program and its lens and callable behavior.
 4. `src/representations/`: representation inference and its verifier.
 5. `src/concrete-ir/`: concrete layouts, lowering, verification and printing.
-6. `src/backend/`: target descriptions and shared backend machinery; `src/backends/c/`, `go/` and `zig/` contain target-specific code.
+6. `src/backend/`: target descriptions and shared backend machinery; `src/backends/c/` and `go/` contain target-specific code.
 
 `docs/typed-ir.md`, `docs/representations.md`, `docs/concrete-ir.md`, and `docs/backend-contract.md` describe the phase contracts. Some older experiments and evaluators remain at the root of `src/`; they are useful for comparison but are not the compiler pipeline above.
 
@@ -21,4 +21,4 @@ The Laminar grammar is `src/frontend/laminar.cst`; regenerate its checked-in par
 
 ## Tests
 
-Run `bun test` for the default suite and `bunx tsc --noEmit` for type checking. Shared backend sample programs and the reference/native/Go harness are in `test/backend/`; target-specific tests live in `test/c/`, `test/go/`, and `test/zig/`. The default corpus uses the reference evaluator. `LAMINAR_EXEC=1 bun test test/corpus.test.ts` also exercises available native C and Go toolchains. `LAMINAR_BACKENDS` can select individual corpus backends; CI treats missing selected toolchains as failures.
+Run `bun test` for the default suite and `bunx tsc --noEmit` for type checking. Shared backend sample programs and the reference/native/Go harness are in `test/backend/`; target-specific tests live in `test/c/` and `test/go/`. The default corpus uses the reference evaluator. `LAMINAR_EXEC=1 bun test test/corpus.test.ts` also exercises available native C and Go toolchains. `LAMINAR_BACKENDS` can select individual corpus backends; CI treats missing selected toolchains as failures.

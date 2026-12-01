@@ -344,7 +344,6 @@ Limits:
 - A group cannot change what it needs under an `inject`, as one recursive function cannot.
 - Only a function's calls to itself in tail position become loops in compiled code. Mutual tail
   calls are real calls, so how deep they go is up to the target's stack, which is small on Wasm.
-- The Zig backend compiles part of the language, and reports `unsupported-zig` for the rest.
 
 In a `rejects` block the same rules apply to the block's own items. The group holding the last
 item (a signature counting with its function) must be refused with the block's code, and the

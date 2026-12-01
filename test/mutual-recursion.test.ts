@@ -5,9 +5,6 @@ import { backendAvailable, expectRun, selectedBackends } from './backend/backend
 import { compileSource } from '../src/compiler.ts';
 import { buildAndRun } from '../src/backends/c/build.ts';
 import { compileConcreteProgram } from '../src/concrete-ir/lower-concrete.ts';
-import { zigTarget } from '../src/backends/zig/target.ts';
-import { emitZig } from '../src/backends/zig/emit.ts';
-import { buildAndRunZig } from '../src/backends/zig/build.ts';
 import { prepareFile, stronglyConnected, type Prepared } from '../src/frontend/dependencies.ts';
 import { parseSource } from '../src/parse.ts';
 import {
@@ -1364,7 +1361,6 @@ test "t" { assertEqual(uses(), 1) }`),
     });
 });
 
-const zig = spawnSync('zig', ['version'], { encoding: 'utf8' });
 // Compiled backends run only when selected, as for the shared corpus; C through
 // Emscripten joins the native one where its toolchain is.
 const emcc = spawnSync('emcc', ['--version'], { encoding: 'utf8' });
@@ -1388,29 +1384,6 @@ describe('mutual recursion on the backends', () => {
                     expected: [sample.expected],
                     output: '',
                 });
-            },
-            120_000,
-        );
-        // Zig compiles part of the language, and says so of the rest.
-        (zig.status === 0 && selectedBackends().includes('native') ? it : it.skip)(
-            `zig: ${sample.name}`,
-            async () => {
-                const program = checkSource(sample.source);
-                const entry = program.units.findLast((u) => !u.definition)!.id;
-                let code: string;
-                try {
-                    code = emitZig(
-                        compileConcreteProgram(program, zigTarget(zig.stdout.trim()), [
-                            { unit: entry, arguments: [] },
-                        ]),
-                    );
-                } catch (error) {
-                    expect((error as { code?: string }).code).toBe('unsupported-zig');
-                    return;
-                }
-                expect(await buildAndRunZig(code, { expected: [sample.expected] })).toEqual([
-                    sample.expected,
-                ]);
             },
             120_000,
         );

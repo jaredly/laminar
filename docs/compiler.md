@@ -187,8 +187,7 @@ a signature such as `(U32) => U32`. A definition with no literals stays generic:
 `fn mix(a, b) { bitXor(a, b) }` works at each word type.
 
 A `Vector(U8)` is packed, one byte per element, in C (`uint8_t *`) and Go (`[]uint8`).
-Host exports pass words as `uint8_t`, `uint32_t` and `uint64_t`. The Zig backend rejects
-them.
+Host exports pass words as `uint8_t`, `uint32_t` and `uint64_t`.
 
 ## Byte buffers and views
 
