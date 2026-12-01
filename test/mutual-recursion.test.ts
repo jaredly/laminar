@@ -1,8 +1,14 @@
 import { describe, expect, it } from 'bun:test';
 import { prepareFile, stronglyConnected, type Prepared } from '../src/frontend/dependencies.ts';
 import { parseSource } from '../src/parse.ts';
-import { Checker, checkTypedFile, type CheckedExpression } from '../src/frontend/check.ts';
-import { dualMode, pureMode, type Policy } from '../src/frontend/mode.ts';
+import {
+    Checker,
+    checkFile,
+    checkTypedFile,
+    type CheckedExpression,
+} from '../src/frontend/check.ts';
+import { dualMode, pureMode, type Mode, type Policy } from '../src/frontend/mode.ts';
+import { runTests } from '../src/test-runner.ts';
 import { executeTypedProgram } from '../src/eval-typed.ts';
 import { lowerTypedProgram } from '../src/typed-ir/lower-typed.ts';
 import { verifyTypedProgram } from '../src/typed-ir/verify-ir.ts';
@@ -1162,5 +1168,197 @@ run()`);
             const type = unitOf(p, 'a').signature.type;
             if (type.tag === 'fn') delete type.throws;
         });
+    });
+});
+
+/** Every code a source is refused with, in the order reported. */
+const sourceCodes = (source: string, mode?: Mode) => {
+    try {
+        checkSource(source, { mode });
+    } catch (error) {
+        if (error instanceof CompileError) return error.diagnostics.map((d) => d.code);
+        throw error;
+    }
+    return [];
+};
+const reports = (source: string, mode?: Mode) =>
+    runTests(source, { mode }).map(
+        ({ name, failure }) => `${name}: ${failure ? failure.code : 'ok'}`,
+    );
+
+describe('source entry points', () => {
+    const family = `type Expr := [Num(Int), Neg(Wrapped)]
+type Wrapped := [Of(Expr)]
+fn value(e) {
+    match e {
+        Expr.Num(n) -> n
+        Expr.Neg(w) -> negated(w)
+    }
+}
+fn negated(w) {
+    match w {
+        Wrapped.Of(e) -> 0 - value(e)
+    }
+}`;
+
+    it('checks a family of types and functions in either mode and order', () => {
+        const [types, functions] = [
+            family.split('\n').slice(0, 2),
+            family.split('\n').slice(2).join('\n'),
+        ];
+        for (const mode of ['pure', 'dual'] as const)
+            for (const source of [
+                `${family}\nvalue(Expr.Neg(Of(Num(3))))`,
+                `value(Expr.Neg(Of(Num(3))))\n${functions}\n${types.reverse().join('\n')}`,
+            ])
+                expect(executeTypedProgram(checkSource(source, { mode }))).toBe(-3);
+    });
+
+    it('gives the same result from source and from its items', () => {
+        const source = `(even(4), odd(4))
+fn even(n) { if dup(~n) == 0 then true else odd(n - 1) }
+fn odd(n) { if dup(~n) == 0 then false else even(n - 1) }`;
+        const fromItems = checkTypedFile(items(source) as never).program;
+        const fromSource = checkSource(source);
+        expect(fromSource.units.map((u) => u.definition)).toEqual(
+            fromItems.units.map((u) => u.definition),
+        );
+        // The result is the expression's, though definitions come after it.
+        expect(executeTypedProgram(fromSource)).toEqual([true, false]);
+        expect(executeTypedProgram(fromItems)).toEqual([true, false]);
+    });
+
+    it('runs expressions in the order written, before and after what they use', () => {
+        let output = '';
+        const quietly = (call: string) => `{ try { ${call} } catch { _ -> () } }`;
+        executeTypedProgram(
+            checkSource(`${quietly('say("one")')}
+${quietly('print("two")')}
+fn say(text) { print(text) }
+${quietly('say("three")')}`),
+            { stdout: (text) => (output += text) },
+        );
+        expect(output).toBe('one\ntwo\nthree\n');
+    });
+
+    it('lets a test use helpers written after it, each test alone', () => {
+        expect(
+            reports(`test "before" { assertEqual(even(4), true) }
+fn even(n) { if dup(~n) == 0 then true else odd(n - 1) }
+test "between" { assertEqual(odd(3), true) }
+fn odd(n) { if dup(~n) == 0 then false else even(n - 1) }`),
+        ).toEqual(['before: ok', 'between: ok']);
+    });
+
+    it('leaves the legacy lowering to what it can express', () => {
+        const file = (source: string) => checkFile(items(source) as never);
+        expect(() => file('fn a() { b() }\nfn b() { 1 }').ir).toThrow('later definition');
+        expect(() => file('fn b() { 1 }\nfn a() { b() }').ir).not.toThrow();
+        expect(file('a()\nfn a() { 1 }').expressions.length).toBe(2);
+    });
+
+    it('reports each independent mistake once, in the order of the source', () => {
+        // `a` and `b` fail together; `uses` only depends on them.
+        expect(
+            sourceCodes(`fn uses() { a(1) }
+fn a(n) { b(n) + "x" + 1 }
+fn b(n) { a(n) }
+fn other() { missing }
+a(2)
+test "uses it" { uses() }
+fn last() { 1 + "y" }`),
+        ).toEqual(['type-mismatch', 'unbound-name', 'type-mismatch']);
+        expect(
+            sourceCodes(`fn f(x: Broken) { x }
+type Broken := [Of(Other)]
+type Other := [Back(Broken, Missing)]
+fn g() { f(1) }
+fn h() { nope }`),
+        ).toEqual(['unknown-type', 'unbound-name']);
+    });
+
+    it('goes on with a signature, without making any of a failed group executable', () => {
+        expect(
+            sourceCodes(`fn caller() { a(1) + "s" }
+a :: (Int) => Int
+fn a(n) { b(n) }
+fn b(n) { a(n) + "x" }`),
+        ).toEqual(['type-mismatch', 'type-mismatch']);
+    });
+});
+
+describe('rejects blocks with groups', () => {
+    const block = (code: string, body: string, rest = '') =>
+        reports(`rejects "${code}" {\n${body}\n}\n${rest}`)[0]!.split(': ')[1];
+
+    it('expects the failure of any member of the last item’s group', () => {
+        // The mistake is in the first member; the last item is the second.
+        expect(block('unbound-name', 'fn a(n) { b(missing) }\nfn b(n) { a(n) }')).toBe('ok');
+        expect(block('unknown-type', 'type A := [X(B, Nope), E]\ntype B := [Y(A)]')).toBe('ok');
+    });
+
+    it('requires every other group to check', () => {
+        expect(
+            block(
+                'unbound-name',
+                'fn broken() { nope }\nfn a(n) { b(broken()) }\nfn b(n) { a(n) }',
+            ),
+        ).toBe('early-rejection');
+        // Unrelated to the last item, and written before it.
+        expect(block('type-mismatch', 'fn other() { nope }\nfn last() { 1 + "a" }')).toBe(
+            'early-rejection',
+        );
+        // Checked first although the last item comes before it in the order of checking.
+        expect(block('type-mismatch', '{ nope }\nfn last() { 1 + "a" }')).toBe('early-rejection');
+    });
+
+    it('checks what the last expression needs before it', () => {
+        expect(block('type-mismatch', '{ later() + "a" }\nfn later() { 1 }\n{ 1 }')).toBe(
+            'early-rejection',
+        );
+        expect(block('type-mismatch', 'fn later() { 1 }\n{ later() + "a" }')).toBe('ok');
+    });
+
+    it('leaves what depends on the last group until that has been refused', () => {
+        expect(
+            block('unbound-name', 'fn uses() { bad() }\nfn helper() { 1 }\nfn bad() { nope }'),
+        ).toBe('ok');
+        expect(block('type-mismatch', 'fn uses() { bad() }\nfn bad() { 1 + "a" }')).toBe('ok');
+        // Accepted after all, so what uses it is checked, and is what failed.
+        expect(block('type-mismatch', 'fn uses() { bad() + "a" }\nfn bad() { 1 }')).toBe(
+            'early-rejection',
+        );
+    });
+
+    it('fails when the last group is accepted', () => {
+        expect(
+            block(
+                'type-mismatch',
+                'fn a(n) { if dup(~n) == 0 then 0 else b(n - 1) }\nfn b(n) { a(n) }',
+            ),
+        ).toBe('accepted');
+    });
+
+    it('counts a signature and its function as one item', () => {
+        expect(
+            block('type-mismatch', 'fn a(n) { b(n) }\nb :: (Int) => String\nfn b(n) { a(n) + 1 }'),
+        ).toBe('ok');
+        expect(block('orphan-declaration', 'fn a() { 1 }\nb :: () => Int')).toBe('ok');
+        expect(block('type-mismatch', 'b :: () => Int\ntype T := Int\n{ 1 + "a" }')).toBe(
+            'early-rejection',
+        );
+    });
+
+    it('keeps its definitions out of the file and out of other blocks', () => {
+        expect(
+            reports(`rejects "unbound-name" { fn mine() { 1 }\n{ nope } }
+rejects "unbound-name" { { mine() } }
+fn uses() { 1 }
+test "t" { assertEqual(uses(), 1) }`),
+        ).toEqual([
+            'rejects unbound-name (line 1): ok',
+            'rejects unbound-name (line 3): ok',
+            't: ok',
+        ]);
     });
 });

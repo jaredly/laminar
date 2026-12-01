@@ -100,8 +100,11 @@ export type TopItem = FileItem | TestItem | RejectsItem;
 /** `test "name" { body }`, which only a test run executes. */
 export type TestItem = { type: 'test'; name: string; body: Linear; loc: Loc };
 /**
- * `rejects "code" { items }`: all but the last of the items must check, and the last must be
- * refused with that code, and with `message` somewhere in what it says.
+ * `rejects "code" { items }`: the last of the items, a signature counting with its function,
+ * must be refused with that code, and with `message` somewhere in what it says. The items
+ * refer to each other as a file's do, so what must be refused is the whole group the last one
+ * is in; every group it does not need to be checked first must check. The block sees the
+ * file's definitions, and the file sees none of the block's.
  */
 export type RejectedItems = FileItem[];
 export type RejectsItem = {

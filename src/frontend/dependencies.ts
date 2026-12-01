@@ -310,3 +310,94 @@ export function prepareFile(source: readonly TopItem[]): Prepared {
         functionGroups: groups(functions, (node) => node.functions),
     };
 }
+
+/** One step of checking a file: a group, or an expression or test on its own. */
+export type Unit = {
+    /** The items checked in this step. */
+    indices: number[];
+    /** The items it refers to, some of which may be its own. */
+    needs: number[];
+} & (
+    | { kind: 'types'; types: TypeNode[] }
+    | { kind: 'functions'; functions: FunctionNode[] }
+    | { kind: 'use'; entry: PreparedItem }
+);
+
+/**
+ * The order to check a file in, which puts every step after those it refers to: types, then
+ * functions, then expressions and tests as they are written. That is only the order of
+ * checking: expressions still run in the order of the file.
+ */
+export function checkingOrder(prepared: Prepared): Unit[] {
+    const unit = (nodes: readonly { index: number }[], needs: number[]) => ({
+        indices: nodes.map((n) => n.index),
+        needs,
+    });
+    return [
+        ...prepared.typeGroups.map((types) => ({
+            kind: 'types' as const,
+            types,
+            ...unit(
+                types,
+                types.flatMap((t) => t.types),
+            ),
+        })),
+        ...prepared.functionGroups.map((functions) => ({
+            kind: 'functions' as const,
+            functions,
+            ...unit(
+                functions,
+                functions.flatMap((f) => [...f.functions, ...f.types]),
+            ),
+        })),
+        ...prepared.items.flatMap((entry) => {
+            const use = prepared.uses.get(entry.index);
+            return use
+                ? [
+                      {
+                          kind: 'use' as const,
+                          entry,
+                          ...unit([use], [...use.functions, ...use.types]),
+                      },
+                  ]
+                : [];
+        }),
+    ];
+}
+
+/**
+ * The definitions of a file that a `rejects` block at position `at` does not see: those
+ * written after it under a name it declares for itself, and whatever refers to one of them.
+ * The ones above it are taken, as a name is anywhere else in the file.
+ */
+export function hiddenFrom(
+    file: Prepared,
+    at: number,
+    block: Prepared,
+): { values: Set<string>; types: Set<string> } {
+    const typeNames = new Set([...block.types.values()].map((t) => t.name)),
+        valueNames = new Set([...block.functions.values()].map((f) => f.name));
+    const hidden = new Set(
+        [
+            ...[...file.types.values()].filter((t) => typeNames.has(t.name)),
+            ...[...file.functions.values()].filter((f) => valueNames.has(f.name)),
+        ]
+            .filter((node) => node.index > at)
+            .map((node) => node.index),
+    );
+    const nodes = [
+        ...[...file.types.values()].map((t) => ({ ...t, needs: t.types })),
+        ...[...file.functions.values()].map((f) => ({
+            ...f,
+            needs: [...f.functions, ...f.types],
+        })),
+    ];
+    for (let size = -1; size !== hidden.size;) {
+        size = hidden.size;
+        for (const node of nodes)
+            if (node.needs.some((index) => hidden.has(index))) hidden.add(node.index);
+    }
+    const named = (table: ReadonlyMap<number, { name: string }>) =>
+        new Set([...table].flatMap(([index, node]) => (hidden.has(index) ? [node.name] : [])));
+    return { values: named(file.functions), types: named(file.types) };
+}

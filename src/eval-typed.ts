@@ -1663,12 +1663,17 @@ export function* startTypedProgram(
             value.reusable = true;
             definitions.set(u.definition, value);
         }
-        let result: Argument = null;
-        for (const u of program.units) {
+        // The result is the last expression's, which is the entry a compiled program runs,
+        // or in a file with none, the last definition.
+        const expressions = program.units.filter((u) => !u.definition);
+        const last = program.units.at(-1);
+        let result: Argument =
+            !expressions.length && last ? definitions.get(last.definition!)! : null;
+        for (const u of expressions) {
             // Earlier expression roots are affine results discarded by this last-result test runner.
             // Reusable definitions own no captures and are not disposed here.
             dispose(data(result));
-            result = u.definition ? definitions.get(u.definition)! : yield* run(u);
+            result = yield* run(u);
         }
         return result;
     };

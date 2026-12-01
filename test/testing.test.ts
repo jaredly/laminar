@@ -60,8 +60,8 @@ test "still runs" { () }`;
         expect(runTests(source, { filter: 'two' }).map((r) => r.name)).toEqual(['two: b']);
     });
 
-    it('lets a test use only the definitions above it', () => {
-        expect(refused('test "a" { later() }\nfn later() { () }')).toBe('unbound-name');
+    it('lets a test use a definition written after it', () => {
+        expect(outcomes('test "a" { later() }\nfn later() { () }')).toEqual(['a: ok']);
     });
 
     it('runs no other top-level expression', () => {
@@ -306,8 +306,18 @@ test "a" { assertEqual(hidden(), "mine") }`;
         expect(outcomes(source)).toEqual(['rejects unbound-name (line 1): ok', 'a: ok']);
     });
 
-    it('sees only the definitions above it', () => {
-        const source = 'rejects "unbound-name" { { later() } }\nfn later() { 1 }';
+    it('sees the definitions written after it', () => {
+        const source = 'rejects "type-mismatch" { { later() + "a" } }\nfn later() { 1 }';
+        expect(outcomes(source)).toEqual(['rejects type-mismatch (line 1): ok']);
+    });
+
+    it('does not see what depends on a later definition it declares again', () => {
+        const source = `rejects "unbound-name" {
+    fn base() { 1 }
+    { built() }
+}
+fn base() { 2 }
+fn built() { base() }`;
         expect(outcomes(source)).toEqual(['rejects unbound-name (line 1): ok']);
     });
 

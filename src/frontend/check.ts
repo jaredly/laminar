@@ -20,7 +20,7 @@ import {
     type TypeEnvironment,
 } from './infer.ts';
 import { builtinTypes, preludeConstructors, preludeTypes } from './builtins.ts';
-import { TypeDiagnostic, NOWHERE, type Scheme } from './types.ts';
+import { TypeDiagnostic, NOWHERE, mapType, type Scheme, type Ty } from './types.ts';
 import { desugarRecords } from './desugar-records.ts';
 import { verifyElaboration } from '../backend/verify-elaboration.ts';
 import { OPENED, UNWRAP, type Elaboration, type SemanticType, type Step } from './elaborated.ts';
@@ -37,7 +37,7 @@ import { isLinear } from './linear.ts';
 import { desugarPlain } from './desugar-plain.ts';
 import { normalizeNeeds } from './normalize-needs.ts';
 import { normalizeAssignments } from './normalize-assignments.ts';
-import { prepareFile } from './dependencies.ts';
+import { checkingOrder, prepareFile } from './dependencies.ts';
 
 export type CheckedExpression = Inference & { readonly ast: Linear };
 /** A definition or expression to check, with its signature if it has one. */
@@ -275,15 +275,43 @@ export class Checker {
         for (const [name, scheme] of constructors) this.constructors.set(name, scheme);
     }
 
-    /** A copy that sees every definition so far. Nothing checked by it is published here. */
-    fork(unitId: string): Checker {
+    /**
+     * A copy that sees every definition so far, apart from the `hidden` ones and whatever
+     * mentions a hidden type. Nothing checked by it is published here.
+     */
+    fork(unitId: string, hidden?: { values: Set<string>; types: Set<string> }): Checker {
         const copy = new Checker(this.environment, unitId, this.policy);
         copy.constructors = structuredClone(this.constructors);
         copy.types = structuredClone(this.types);
         copy.definitionIds = new Map(this.definitionIds);
         copy.declaredAt = new Map(this.declaredAt);
         copy.definedAt = new Map(this.definedAt);
+        if (hidden) copy.forget(hidden);
         return copy;
+    }
+    private forget({ values, types }: { values: Set<string>; types: Set<string> }): void {
+        const mentions = (type: Ty): boolean => {
+            let found = false;
+            mapType(type, (t) => {
+                if (t.tag === 'con' && types.has(t.name)) found = true;
+                return undefined;
+            });
+            return found;
+        };
+        for (const name of types) {
+            this.types.delete(name);
+            this.declaredAt = new Map(
+                [...this.declaredAt].filter(([key]) => key !== `type ${name}`),
+            );
+        }
+        for (const key of this.constructors.keys())
+            if (types.has(typeOf(key))) this.constructors.delete(key);
+        for (const [name, scheme] of this.environment)
+            if (values.has(name) || mentions(scheme.body)) {
+                this.environment.delete(name);
+                this.definitionIds.delete(name);
+                this.definedAt.delete(name);
+            }
     }
 
     /**
@@ -512,7 +540,10 @@ export class Checker {
     }
 }
 
-/** Check the entire source file before decomposing any item. */
+/**
+ * Check the entire source file before decomposing any item. Its types and functions may
+ * refer to each other in any order; the results are in the order of the file.
+ */
 export function checkFile(
     file: File,
     environment: TypeEnvironment = builtinTypes(),
@@ -522,11 +553,15 @@ export function checkFile(
     ir: Expr[];
     definitions: TypeEnvironment;
 } {
-    const { checker, expressions } = checkItems(file, environment, unitId);
+    const { checker, expressions, refersAhead } = checkItems(file, environment, unitId);
     return {
         expressions,
         // Lowered on demand: the legacy decomposition cannot express every checked program.
         get ir() {
+            if (refersAhead)
+                throw new Error(
+                    'The legacy decomposition cannot express a reference to a later definition',
+                );
             return expressions.map((e) => checker.lower(e));
         },
         definitions: checker.definitions,
@@ -553,9 +588,8 @@ function checkItems(
     file: File,
     environment: TypeEnvironment,
     unitId: string,
-): { checker: Checker; expressions: CheckedExpression[] } {
+): { checker: Checker; expressions: CheckedExpression[]; refersAhead: boolean } {
     const checker = new Checker(environment, unitId);
-    const expressions: CheckedExpression[] = [];
     const orphaned = (declaration: Decl) =>
         new TypeDiagnostic(
             'orphan-declaration',
@@ -563,23 +597,35 @@ function checkItems(
             'Declaration has no implementation',
         );
     const prepared = prepareFile(file);
-    // Types may be named before they are declared, so all of them come first.
-    for (const group of prepared.typeGroups) checker.addTypes(group.map((t) => t.item));
-    for (const entry of prepared.items) {
-        const item = entry.item as File[number];
-        if (item.type === 'decl' || isTypeDecl(item) || item.type === 'test') {
-            if (entry.pending) throw orphaned(entry.pending);
-            if (item.type === 'test') checker.checkTest(item);
-            continue;
-        }
-        // Only a test run says whether what a `rejects` block holds is refused.
-        if (item.type === 'rejects') continue;
-        const checked = checker.check(item, entry.pending);
-        expressions.push(checked);
-        if (item.type === 'fn' && item.name) checker.publish(checked);
-    }
+    for (const { item, pending } of prepared.items)
+        if (pending && (item.type === 'decl' || item.type === 'test' || isTypeDecl(item)))
+            throw orphaned(pending);
     if (prepared.orphan) throw orphaned(prepared.orphan);
-    return { checker, expressions };
+    /** By the position of the item, whatever order they are checked in. */
+    const checked: CheckedExpression[] = [];
+    for (const unit of checkingOrder(prepared)) {
+        if (unit.kind === 'types') checker.addTypes(unit.types.map((t) => t.item));
+        else if (unit.kind === 'functions') {
+            const members = checker.checkGroup(
+                unit.functions.map((f) => ({ ast: f.item, declaration: f.declaration })),
+            );
+            checker.publishGroup(members);
+            members.forEach((member, i) => (checked[unit.indices[i]!] = member));
+        } else {
+            // Only expressions and tests are steps of their own.
+            const item = unit.entry.item as Linear | TestItem;
+            if (item.type === 'test') checker.checkTest(item);
+            else checked[unit.entry.index] = checker.check(item, unit.entry.pending);
+        }
+    }
+    return {
+        checker,
+        // Holes are the items that give no expression.
+        expressions: checked.filter(() => true),
+        refersAhead: [...prepared.functions.values(), ...prepared.uses.values()].some((node) =>
+            node.functions.some((to) => to > node.index),
+        ),
+    };
 }
 
 /** The offset of the first `mut` in a tree, which only dual mode accepts. */
