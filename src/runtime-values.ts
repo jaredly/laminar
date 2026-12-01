@@ -4,6 +4,7 @@
  * here has one shape in both. Like the evaluator, this is platform-neutral.
  */
 import { BackendDiagnostic } from './backend/target.ts';
+import { displayValue } from './frontend/display.ts';
 import { scalarTypes, type WordType } from './scalars.ts';
 import type { CharValue, WordValue } from './typed-ir/typed-ir.ts';
 
@@ -13,6 +14,27 @@ export const list = <T>(items: T[]): T[] => {
     lists.add(items);
     return items;
 };
+
+/**
+ * A record is the array of its fields in name order, the shape a result is reported in. The
+ * generic IR names fields, so the names travel beside the array.
+ */
+export const fieldNames = new WeakMap<unknown[], readonly string[]>();
+export const named = <T>(items: T[], names: readonly string[]): T[] => {
+    fieldNames.set(items, names);
+    return items;
+};
+/** `map` that keeps a record a record, and a list a list. */
+export const mapItems = <T>(items: T[], f: (v: T, i: number) => T): T[] => {
+    const names = fieldNames.get(items);
+    const result = items.map(f);
+    if (lists.has(items)) return list(result);
+    return names ? named(result, names) : result;
+};
+
+/** The code points of a string, as the list that `charList` gives. */
+export const charList = (text: string): CharValue[] =>
+    list([...text].map((c): CharValue => ({ kind: 'char', code: c.codePointAt(0)! })));
 
 /** A constructed value: a list is the array of its elements, and anything else is tagged. */
 export const construct = <T>(name: string, args: T[]) =>
@@ -75,6 +97,9 @@ export function report(value: unknown): unknown {
     }
     return value;
 }
+
+/** A value as interpolation shows it: a `Char` is itself, wherever it is. */
+export const interpolated = (value: unknown): string => displayValue(report(value));
 
 /** The natives from scalars (and, for equality, any data) to a scalar. */
 export const scalarNativeNames = [

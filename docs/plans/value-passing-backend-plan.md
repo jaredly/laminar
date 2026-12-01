@@ -1,11 +1,13 @@
 # Plan: a value-passing backend
 
-Status: proposed (2026-11-30). Phases 1 and 2 are done; the contract is in
-[linear-ir.md](../linear-ir.md). One change from the plan: rejecting every `try` would have
-put every failing native out of reach, because the checker requires errors to be caught. So a
-`try` that ends an entry is lowered as its body, and a failure there aborts the run. Phase 4's
-vector natives can fail, and the corpus's `vectorFailures` expect to catch, so they stay
-skipped on `linear` until phase 6.
+Status: proposed (2026-11-30). Phases 1 to 3 are done; the contract is in
+[linear-ir.md](../linear-ir.md). Phase 3 added an optional `rest` to the `record`
+expression, which the types below did not have: a generic function updates records whose
+other fields it does not know. It also took in the native `charList`. One other change from
+the plan: rejecting every `try` would have put every failing native out of reach, because
+the checker requires errors to be caught. So a `try` that ends an entry is lowered as its
+body, and a failure there aborts the run. Phase 4's vector natives can fail, and the
+corpus's `vectorFailures` expect to catch, so they stay skipped on `linear` until phase 6.
 
 ## Goal
 
@@ -67,7 +69,7 @@ type Expr =
     | { op: 'use'; value: Var } // a variable as it is, for a pattern to take apart
     | { op: 'string'; head: string; parts: { value: Var; tail: string }[] }
     | { op: 'tuple'; items: Var[] }
-    | { op: 'record'; fields: { name: string; value: Var }[] }
+    | { op: 'record'; fields: { name: string; value: Var }[]; rest?: Var } // `rest` plus these
     | { op: 'construct'; name: string; items: Var[] }
     | { op: 'global'; name: string } // a definition or a native; use as often as needed
     | { op: 'lambda'; params: Var[]; body: Block } // moves its free variables in

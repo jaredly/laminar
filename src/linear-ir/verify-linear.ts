@@ -7,6 +7,7 @@ import { BackendDiagnostic } from '../backend/target.ts';
 import {
     boundVars,
     freeVars,
+    operands,
     patternVars,
     type Block,
     type Expr,
@@ -190,7 +191,7 @@ function verifyScope(
                     expr.fields.map((f) => f.name),
                     'a record',
                 );
-                expr.fields.forEach((f) => consume(f.value, live));
+                operands(expr).forEach((v) => consume(v, live));
                 return undefined;
             case 'construct':
                 expr.items.forEach((v) => consume(v, live));

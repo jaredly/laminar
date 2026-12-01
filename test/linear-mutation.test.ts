@@ -11,6 +11,7 @@ import {
     operands,
     patternVars,
     type Block,
+    type Expr,
     type LinearProgram,
     type Statement,
     type Var,
@@ -19,6 +20,11 @@ import { verifyLinearProgram } from '../src/linear-ir/verify-linear.ts';
 import { corpus } from './backend/accepted-corpus.ts';
 import { linearRejection } from './backend/backends.ts';
 import { checkedEntry } from './backend/checked-entry.ts';
+import {
+    nominalUnionSamples,
+    recordFieldSamples,
+    wrapperSamples,
+} from './backend/nominal-union-samples.ts';
 
 /** Every block of a program: bodies, entries, arms and lambdas. */
 function blocks(program: LinearProgram): Block[] {
@@ -73,6 +79,44 @@ const kinds: Record<string, Sites> = {
         block.statements.flatMap((s, at): Mutation[] =>
             s.op === 'drop' ? [(b) => b.statements.splice(at, 1)] : [],
         ),
+    // What a value was taken apart into must all go into the one that is built again.
+    'a part left out of a value': (block) =>
+        block.statements.flatMap((s, at): Mutation[] => {
+            if (s.op !== 'let') return [];
+            const built = (b: Block) => (b.statements[at] as Statement & { op: 'let' }).value;
+            switch (s.value.op) {
+                case 'tuple':
+                case 'construct':
+                    return s.value.items.map((_, n) => (b) => {
+                        (built(b) as Expr & { op: 'tuple' }).items.splice(n, 1);
+                    });
+                case 'record': {
+                    const dropped: Mutation[] = s.value.fields.map((_, n) => (b) => {
+                        (built(b) as Expr & { op: 'record' }).fields.splice(n, 1);
+                    });
+                    return s.value.rest
+                        ? [...dropped, (b) => delete (built(b) as Expr & { op: 'record' }).rest]
+                        : dropped;
+                }
+                case 'string':
+                    return s.value.parts.map((_, n) => (b) => {
+                        (built(b) as Expr & { op: 'string' }).parts.splice(n, 1);
+                    });
+                default:
+                    return [];
+            }
+        }),
+    'a record field named twice': (block) =>
+        block.statements.flatMap((s, at): Mutation[] => {
+            if (s.op !== 'let' || s.value.op !== 'record' || s.value.fields.length < 2) return [];
+            return [
+                (b) => {
+                    const { value } = b.statements[at] as Statement & { op: 'let' };
+                    const { fields } = value as Expr & { op: 'record' };
+                    fields[1]!.name = fields[0]!.name;
+                },
+            ];
+        }),
     // The first arm consumes a unit of its own in place of a variable from outside, which
     // leaves that variable to the other arms alone.
     'two arms unbalanced': (block) =>
@@ -99,7 +143,7 @@ const kinds: Record<string, Sites> = {
         }),
 };
 
-const lowered = corpus
+const lowered = [...corpus, ...nominalUnionSamples, ...wrapperSamples, ...recordFieldSamples]
     .filter((c) => linearRejection(c.source) === undefined)
     .map((c) => ({ name: c.name, program: compileLinear(checkedEntry(c.source)) }));
 

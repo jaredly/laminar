@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'bun:test';
 import { BackendDiagnostic } from '../src/backend/target.ts';
+import { runJs } from '../src/backends/js/emit.ts';
 import type {
     Arm,
     Block,
@@ -562,6 +563,72 @@ describe('verification', () => {
             ),
             /a record names the field x twice/,
         );
+    });
+
+    /** `{x: 1, ..others}`, where `others` is the rest of a record taken apart. */
+    const extending = (name: string, again = false): LinearProgram => {
+        const old = v('t'),
+            record = v('r'),
+            taken = v('x'),
+            others = v('rest'),
+            one = v('t'),
+            out = v('t'),
+            pair = v('t');
+        return entry(
+            block(
+                again ? pair : out,
+                set(old, constant(2n)),
+                set(record, {
+                    op: 'record',
+                    fields: [{ name: 'y', value: old }],
+                }),
+                set({ kind: 'record', fields: [], rest: bind(others) }, use(record)),
+                set(taken, constant(1n)),
+                set(out, {
+                    op: 'record',
+                    fields: [{ name, value: taken }],
+                    rest: others,
+                }),
+                ...(again ? [set(pair, tuple(out, others))] : []),
+            ),
+        );
+    };
+
+    it('consumes the rest of a record like any other operand', () => {
+        expect(verifies(extending('x'))).not.toThrow();
+        expect(printLinearProgram(extending('x'))).toContain('{x: 1, ..rest0}');
+        rejects(extending('x', true), /rest0 is used twice/);
+    });
+
+    it('traps, when run, rather than lose a field that the rest already has', () => {
+        expect(runJs(extending('x'))).toEqual([1, 2]);
+        const clash = extending('y');
+        expect(verifies(clash)).not.toThrow();
+        expect(() => runJs(clash)).toThrow('A record is given the field y twice');
+    });
+
+    it('traps, when run, on a record with more fields than a pattern without `rest`', () => {
+        const a = v('t'),
+            b = v('t'),
+            record = v('r'),
+            x = v('x');
+        const program = entry(
+            block(
+                x,
+                set(a, constant(1n)),
+                set(b, constant(2n)),
+                set(record, {
+                    op: 'record',
+                    fields: [
+                        { name: 'x', value: a },
+                        { name: 'y', value: b },
+                    ],
+                }),
+                set({ kind: 'record', fields: [{ name: 'x', pattern: bind(x) }] }, use(record)),
+            ),
+        );
+        expect(verifies(program)).not.toThrow();
+        expect(() => runJs(program)).toThrow('A pattern did not match');
     });
 
     it('rejects two globals with one name', () => {

@@ -24,7 +24,11 @@ export type Expr =
     | { op: 'use'; value: Var }
     | { op: 'string'; head: string; parts: { value: Var; tail: string }[] }
     | { op: 'tuple'; items: Var[] }
-    | { op: 'record'; fields: { name: string; value: Var }[] }
+    /**
+     * With `rest`, a record holding every field of that one besides these. It traps if `rest`
+     * already has one of them, whose value would be lost.
+     */
+    | { op: 'record'; fields: { name: string; value: Var }[]; rest?: Var }
     | { op: 'construct'; name: string; items: Var[] }
     /** A definition or a native, which may be used as often as needed. */
     | { op: 'global'; name: string }
@@ -80,7 +84,7 @@ export function operands(expr: Expr): Var[] {
         case 'construct':
             return expr.items;
         case 'record':
-            return expr.fields.map((f) => f.value);
+            return [...expr.fields.map((f) => f.value), ...(expr.rest ? [expr.rest] : [])];
         case 'call':
             return [expr.callee, ...expr.args];
         case 'use':

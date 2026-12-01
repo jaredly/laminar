@@ -36,7 +36,19 @@ import {
     type Run,
 } from './eval-tasks.ts';
 import { requireImport } from './runtime-imports.ts';
-import { construct, equal, list, lists, report, scalarNative } from './runtime-values.ts';
+import {
+    charList,
+    construct,
+    equal,
+    fieldNames,
+    interpolated,
+    list,
+    lists,
+    mapItems,
+    named,
+    report,
+    scalarNative,
+} from './runtime-values.ts';
 
 const EMPTY = Symbol('empty-place');
 type Variant = { kind: 'variant'; name: string; items: Data[] };
@@ -142,24 +154,6 @@ export type ReferenceOptions = {
 
 const nothing = function* (): Run<void> {};
 
-/**
- * A record is the array of its fields in name order, the shape a result is reported in. The
- * generic IR names fields, so the names travel beside the array.
- */
-const fieldNames = new WeakMap<Data[], readonly string[]>();
-const named = (items: Data[], names: readonly string[]): Data[] => {
-    fieldNames.set(items, names);
-    return items;
-};
-/** `map` that keeps a record a record, and a list a list. */
-const mapItems = (items: Data[], f: (v: Data, i: number) => Data): Data[] => {
-    const names = fieldNames.get(items);
-    const result = items.map(f);
-    if (lists.has(items)) return list(result);
-    return names ? named(result, names) : result;
-};
-/** A value as interpolation shows it: a `Char` is itself, wherever it is. */
-const interpolated = (v: Data): string => displayValue(report(v));
 /** A value as source would write it. */
 const describe = (v: Data): string => {
     const all = (items: Data[]) => items.map(describe).join(', ');
@@ -1050,11 +1044,7 @@ export function* startTypedProgram(
             }
             case 'charList': {
                 const s = data(args[0]);
-                return typeof s === 'string'
-                    ? list(
-                          [...s].map((c): CharValue => ({ kind: 'char', code: c.codePointAt(0)! })),
-                      )
-                    : error('charList requires a string');
+                return typeof s === 'string' ? charList(s) : error('charList requires a string');
             }
             // Reference frames are ordinary JS storage; no heap allocation primitive is supported here.
             case 'heapsize':

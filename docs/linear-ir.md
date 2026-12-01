@@ -44,6 +44,12 @@ which traps if the pattern does not match, or `drop x`.
 
 There are no wildcard patterns. A record pattern without `rest` matches only a record with
 exactly the fields it names, so no pattern discards anything but a literal it has matched.
+Its `rest` binds the record of all the other fields.
+
+A `record` expression may have a `rest` too: `{x: a, ..r}` is the record `r` with a field `x`
+besides. It traps if `r` already has `x`, since either value would then be lost. This is how a
+record whose other fields are not known, in a generic function, is taken apart and built
+again. A record is not a tuple, and a record with no fields is not unit.
 
 A variable has an `id`, unique within one top-level function or unit entry (lambdas
 included), a `hint` the printer names it after, and an optional `must` mark. The mark that
@@ -111,15 +117,27 @@ The printer folds a binding into its use in two cases: a constant or global that
 and has the hint `t`, and the values that make up a block's result. Only values that are just
 built move this way, and a call or `match` only where it is the last statement, so no effect
 is reordered. A last call stays if its result is named. A `must` constant or global stays, so
-its mark can be seen, and so does anything that is dropped. In invalid IR, nothing is folded
-in a way that would hide the fault.
+its mark can be seen, and so does anything that is dropped. Nothing is folded into a string,
+where a literal would be hard to read. In invalid IR, nothing is folded in a way that would
+hide the fault.
 
 ## Lowering
 
 [`lower-linear.ts`](../src/linear-ir/lower-linear.ts) lowers verified, generic typed IR. For
 each typed-IR place it keeps a tree of what the place holds: a whole variable, nothing, or the
-parts of a tuple. Writing to part of a whole value takes it apart with a pattern, and using it
-whole again builds it again. This replaces all mutation with new bindings.
+parts of a tuple, record or wrapper. Moving or writing part of a whole value takes it apart
+with a pattern, and using it whole again builds it again. This replaces all mutation with new
+bindings.
+
+| A value taken apart | Pattern | Parts |
+| --- | --- | --- |
+| tuple | `(a, b)` | its items |
+| record | `{x: a, y: b}` | its fields |
+| record that may have more fields | `{x: a, ..rest}` | the fields its type names, and the others as one record |
+| wrapper, a `:=` type | `Point(p)` | what it holds |
+
+A step of `.x` on a `:=` type over a record is two steps here: into the wrapper, then to the
+field. A wrapper built again after its content changed type is the same constructor.
 
 A lens is only a description until it is used: a place and path (`direct`), or a tuple of
 lenses (`bundle`). It takes nothing when it is made, so `x := x + 1` reads `x` before the
@@ -133,6 +151,12 @@ owner, and need no code.
 | several lens parameters | returns `(result, x', y', ...)`, in parameter order |
 | `x := v` | the old `x` is the result (unit if empty); `v` is the new `x` |
 | `dup(~x)` | a native with a lens parameter: `let (r, x1) = @dup(x0)` |
+
+**Records.** A record literal is a `record` of its values, and so is a `:=` one, which is then
+constructed. A record pattern that leaves fields out binds them as `rest` and drops them,
+since a linear pattern without `rest` matches no record that has more. A record update takes
+each spread source apart, drops what a later part removes or replaces, and builds the result
+from what is left. Where only the others of an open record are left, they are the result.
 
 **Joins.** Each arm of a `match` is lowered from the same places. It then returns, after its
 result, every outer place that some arm rebound, and the `match` binds them once. A place that
@@ -149,17 +173,18 @@ discards is bound to `_` and dropped.
 
 ## What is supported
 
-Constants (string literals among them), tuples, constructors, moves, bindings and patterns
-other than records, direct and tuple lenses, `swap`, direct aliases, borrowed lens
-parameters, direct calls and recursion, owned `match`, and these natives: the scalar ones
-(`scalarNativeNames` in [`runtime-values.ts`](../src/runtime-values.ts)), `dup`, `panic`,
-`assert`, `print` and `write`.
+Constants, string literals and interpolation, tuples, records and record updates,
+constructors, moves (of fields and through wrappers too), bindings and patterns, direct and
+tuple lenses, `swap`, direct aliases, borrowed lens parameters, direct calls and recursion,
+owned `match`, and these natives: the scalar ones (`scalarNativeNames` in
+[`runtime-values.ts`](../src/runtime-values.ts)), `dup`, `charList`, `panic`, `assert`,
+`print` and `write`.
 
 Anything else raises `unsupported-linear`, naming the construct. Nothing falls back to another
-evaluator. Dual mode is rejected before checking. Not yet supported are records, wrapper
-steps, string interpolation, lens results, computed loans, lens-valued scopes and matches,
-constructor lenses, borrowed matches, temporary lenses, closures, indirect calls, owned
-lenses, `throw`, `try` (but see below), dependencies, tasks and every other native.
+evaluator. Dual mode is rejected before checking. Not yet supported are lens results,
+computed loans, lens-valued scopes and matches, constructor lenses, borrowed matches,
+temporary lenses, closures, indirect calls, owned lenses, `throw`, `try` (but see below),
+dependencies, tasks and every other native.
 
 Every definition is lowered, so one that the entry never calls can still be rejected.
 
@@ -174,23 +199,26 @@ rejected.
 ## JavaScript
 
 [`emit.ts`](../src/backends/js/emit.ts) translates a verified program: `let` is `const`, a
-lambda is an arrow function, a tuple is an array and unit is `null`, `match` is a chain of
-`if`s ending in a trap, and `drop` emits nothing. A pattern that does not match traps.
+lambda is an arrow function, a tuple is an array and unit is `null`, a record is the array of
+its fields in name order with the names kept beside it, `match` is a chain of `if`s ending in
+a trap, and `drop` emits nothing. A pattern that does not match traps.
 `emit --target js` gives a module whose default export takes the runtime.
 
 [`runtime.ts`](../src/backends/js/runtime.ts) implements the natives in the same calling
 convention. Values are the reference evaluator's, and what they mean is shared with it in
-[`runtime-values.ts`](../src/runtime-values.ts): equality, construction, results and the
-scalar natives. Deep recursion uses the JavaScript stack; no corpus sample that lowers
-exceeds it.
+[`runtime-values.ts`](../src/runtime-values.ts): records, equality, construction, results,
+interpolation, `charList` and the scalar natives. Deep recursion uses the JavaScript stack;
+no corpus sample that lowers exceeds it.
 
 ## Testing
 
 - `linear` is a corpus backend that must be asked for: `LAMINAR_BACKENDS=linear`.
 - [`linear-corpus.test.ts`](../test/linear-corpus.test.ts) runs the whole corpus on it. Its
   snapshot is the coverage ratchet: the samples rejected as `unsupported-linear`, and why.
-  Any other failure fails the test.
+  Any other failure fails the test. It holds a second set to the same, with its own
+  snapshot: samples of records, wrappers and unions that the corpus does not include.
 - [`linear-lowering.test.ts`](../test/linear-lowering.test.ts) holds snapshots of printed IR.
   Read a change to them.
 - [`linear-mutation.test.ts`](../test/linear-mutation.test.ts) damages the IR lowered from the
-  corpus and requires the verifier to reject each result.
+  corpus, and from the record and wrapper samples, and requires the verifier to reject each
+  result.

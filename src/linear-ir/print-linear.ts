@@ -7,6 +7,7 @@
 import { displayChar, displayValue } from '../frontend/display.ts';
 import {
     forEachUse,
+    operands,
     type Block,
     type Expr,
     type LinearFunction,
@@ -154,8 +155,8 @@ class Printer {
             if (value.op === 'tuple' || value.op === 'construct')
                 value.items.forEach((item) => result(item, at));
             else if (value.op === 'use') result(value.value, at);
-            else if (value.op === 'record') value.fields.forEach((f) => result(f.value, at));
-            else if (value.op === 'string') value.parts.forEach((p) => result(p.value, at));
+            else if (value.op === 'record') operands(value).forEach((v) => result(v, at));
+            // Nothing is folded into a string: a literal inside one is hard to read.
         };
         result(block.result, block.statements.length);
         return folded;
@@ -221,8 +222,11 @@ class Printer {
                 return expr.items.length === 1
                     ? `(${this.list(expr.items)},)`
                     : `(${this.list(expr.items)})`;
-            case 'record':
-                return `{${expr.fields.map((f) => `${f.name}: ${this.ref(f.value)}`).join(', ')}}`;
+            case 'record': {
+                const parts = expr.fields.map((f) => `${f.name}: ${this.ref(f.value)}`);
+                if (expr.rest) parts.push(`..${this.ref(expr.rest)}`);
+                return `{${parts.join(', ')}}`;
+            }
             case 'construct':
                 return expr.items.length ? `${expr.name}(${this.list(expr.items)})` : expr.name;
             case 'global':

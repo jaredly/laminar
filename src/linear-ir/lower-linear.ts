@@ -5,19 +5,23 @@
  * verified. The contract is in docs/linear-ir.md.
  */
 import { BackendDiagnostic } from '../backend/target.ts';
-import { UNWRAP, type SemanticType } from '../frontend/elaborated.ts';
+import { semanticRecord, UNWRAP, type SemanticType, type Step } from '../frontend/elaborated.ts';
 import { scalarNativeNames } from '../runtime-values.ts';
 import { importName } from '../runtime-imports.ts';
 import {
     decodeLiteral,
     irUnit,
     nestedBlocks,
+    rewrapped,
+    wrapperStep,
     type Cleanup,
     type IRBlock,
     type IRFunction,
     type IRPattern,
+    type IRScheme,
     type IRUnit,
     type Instruction,
+    type RecordPart,
     type SlotRef,
     type TypedProgram,
     type ValueId,
@@ -38,6 +42,7 @@ import type {
 export const linearNatives = [
     ...scalarNativeNames,
     'dup',
+    'charList',
     'panic',
     'assert',
     'print',
@@ -45,11 +50,35 @@ export const linearNatives = [
 ] as const;
 export type LinearNative = (typeof linearNatives)[number];
 
+/**
+ * What the parts of a value taken apart are parts of. A record's are its fields in name
+ * order and then, if it is open, the record of the others. A wrapper has the one.
+ */
+type Shape =
+    | { kind: 'tuple' }
+    | { kind: 'record'; names: string[]; open: boolean }
+    | { kind: 'wrapper'; whole: SemanticType & { tag: 'con' } };
+
 /** What a place holds. Moving part of a value out takes it apart. */
 type Held =
     | { kind: 'empty' }
     | { kind: 'whole'; var: Var; type: SemanticType }
-    | { kind: 'parts'; items: Held[] };
+    | { kind: 'parts'; shape: Shape; items: Held[] };
+
+/** The step from a value of this shape to its part `n`. The others of a record have none. */
+const stepAt = (shape: Shape, n: number): Step | undefined =>
+    shape.kind === 'tuple' ? n : shape.kind === 'record' ? shape.names[n] : UNWRAP;
+/** Which part `step` goes to. */
+const partAt = (shape: Shape, step: Step): number =>
+    shape.kind === 'tuple'
+        ? typeof step === 'number'
+            ? step
+            : -1
+        : shape.kind === 'record'
+          ? shape.names.indexOf(step as string)
+          : step === UNWRAP || step === 0
+            ? 0
+            : -1;
 
 /** A lens before it is used: storage it focuses, which it has not read. */
 type Lens = { kind: 'direct'; slot: SlotRef } | { kind: 'bundle'; items: Lens[] };
@@ -88,7 +117,9 @@ const isSame = (a: Held, b: Held): boolean =>
     a.kind === 'whole'
         ? b.kind === 'whole' && a.var === b.var
         : a.kind === 'parts'
-          ? b.kind === 'parts' && a.items.every((item, n) => isSame(item, b.items[n]!))
+          ? b.kind === 'parts' &&
+            a.items.length === b.items.length &&
+            a.items.every((item, n) => isSame(item, b.items[n]!))
           : b.kind === 'empty';
 
 /** One arm of a `match` while its places are being joined with the others'. */
@@ -113,6 +144,8 @@ class Lowering {
     private next = 0;
 
     constructor(
+        /** The constructors, which say what a wrapper holds. */
+        private readonly imports: readonly IRScheme[],
         private readonly unit: IRUnit,
         /** The linear name of each definition. */
         private readonly definitions: ReadonlyMap<string, string>,
@@ -221,7 +254,9 @@ class Lowering {
                 pattern.items.forEach((item) => this.checkAliases(item, origin));
                 return;
             case 'record':
-                return unsupported('records', origin);
+                // Verified typed IR gives a lens pattern no `rest`.
+                pattern.fields.forEach((f) => this.checkAliases(f.pattern, origin));
+                return;
             case 'literal':
             case 'constructor':
             case 'variant':
@@ -294,6 +329,12 @@ class Lowering {
                 }
                 if (p.kind === 'tuple' || p.kind === 'construct')
                     return { ...p, items: p.items.map(substitute) };
+                if (p.kind === 'record')
+                    return {
+                        ...p,
+                        fields: p.fields.map((f) => ({ ...f, pattern: substitute(f.pattern) })),
+                        ...(p.rest ? { rest: substitute(p.rest) } : {}),
+                    };
                 return p;
             };
             const replaced = substitute(last.pattern);
@@ -317,23 +358,78 @@ class Lowering {
         );
         const found = here.find((b) => b.borrow === slot.permit) ?? here[0];
         if (found && /^[A-Za-z][A-Za-z0-9_']*$/.test(found.name)) return found.name;
-        return slot.path.length ? this.nameOf({ ...slot, path: slot.path.slice(0, -1) }) : 't';
+        if (!slot.path.length) return 't';
+        // A field has a name of its own.
+        const step = slot.path.at(-1)!;
+        if (typeof step === 'string' && step !== UNWRAP) return step;
+        return this.nameOf({ ...slot, path: slot.path.slice(0, -1) });
+    }
+
+    /** The parts of a value of type `type`, with what each holds. */
+    private shapeOf(type: SemanticType): { shape: Shape; types: SemanticType[] } {
+        switch (type.tag) {
+            case 'tuple':
+                return { shape: { kind: 'tuple' }, types: type.items };
+            case 'record':
+                return {
+                    shape: {
+                        kind: 'record',
+                        names: type.fields.map((f) => f.name),
+                        open: !!type.rest,
+                    },
+                    types: [...type.fields.map((f) => f.type), ...(type.rest ? [type.rest] : [])],
+                };
+            case 'con': {
+                const wrapper = wrapperStep(this.imports, type, UNWRAP);
+                if (!wrapper) return broken(`a path into a ${type.name}, which is not a wrapper`);
+                return {
+                    shape: { kind: 'wrapper', whole: wrapper.whole },
+                    types: [wrapper.held],
+                };
+            }
+            default:
+                return broken(`a path into a value of ${type.tag} type`);
+        }
+    }
+
+    /** The pattern that takes a value of this shape apart into `parts`. */
+    private shapePattern(shape: Shape, parts: Var[]): Pattern {
+        const all = parts.map((v): Pattern => ({ kind: 'bind', var: v }));
+        switch (shape.kind) {
+            case 'tuple':
+                return { kind: 'tuple', items: all };
+            case 'record':
+                return {
+                    kind: 'record',
+                    fields: shape.names.map((name, n) => ({ name, pattern: all[n]! })),
+                    ...(shape.open ? { rest: all[shape.names.length]! } : {}),
+                };
+            case 'wrapper':
+                return { kind: 'construct', name: shape.whole.name, items: all };
+        }
     }
 
     /** Takes a whole value at `slot` apart, so that a part of it can move. */
     private split(held: Held & { kind: 'whole' }, slot: SlotRef): Held & { kind: 'parts' } {
-        const type = held.type;
-        if (type.tag !== 'tuple')
-            return unsupported(type.tag === 'record' ? 'records' : 'wrapper steps');
-        const items = type.items.map((item, n) => ({
-            type: item,
-            var: this.fresh(this.nameOf({ ...slot, path: [...slot.path, n] })),
-        }));
-        this.destructure(held.var, {
-            kind: 'tuple',
-            items: items.map((item) => ({ kind: 'bind', var: item.var })),
+        const { shape, types } = this.shapeOf(held.type);
+        const items = types.map((type, n) => {
+            const step = stepAt(shape, n);
+            const hint =
+                step === undefined ? 'rest' : this.nameOf({ ...slot, path: [...slot.path, step] });
+            return { type, var: this.fresh(hint) };
         });
-        return { kind: 'parts', items: items.map((item) => ({ kind: 'whole', ...item })) };
+        this.destructure(
+            held.var,
+            this.shapePattern(
+                shape,
+                items.map((item) => item.var),
+            ),
+        );
+        return {
+            kind: 'parts',
+            shape,
+            items: items.map((item) => ({ kind: 'whole', ...item })),
+        };
     }
 
     private root(slot: SlotRef): Held {
@@ -348,19 +444,17 @@ class Lowering {
                 old = held;
                 return replacement;
             }
-            const step = slot.path[depth]!;
-            if (typeof step !== 'number')
-                return unsupported(step === UNWRAP ? 'wrapper steps' : 'records');
             const parts =
                 held.kind === 'parts'
                     ? held
                     : held.kind === 'whole'
                       ? this.split(held, { ...slot, path: slot.path.slice(0, depth) })
                       : broken('a path into an empty place');
-            if (!parts.items[step]) return broken('a path outside a tuple');
+            const at = partAt(parts.shape, slot.path[depth]!);
+            if (!parts.items[at]) return broken('a path outside what a value holds');
             return {
-                kind: 'parts',
-                items: parts.items.map((item, n) => (n === step ? visit(item, depth + 1) : item)),
+                ...parts,
+                items: parts.items.map((item, n) => (n === at ? visit(item, depth + 1) : item)),
             };
         };
         this.places.set(slot.place, visit(this.root(slot), 0));
@@ -373,8 +467,8 @@ class Lowering {
         for (const step of slot.path) {
             if (held.kind === 'empty') return false;
             if (held.kind === 'whole') return true;
-            if (typeof step !== 'number') return unsupported('records');
-            held = held.items[step] ?? broken('a path outside a tuple');
+            held =
+                held.items[partAt(held.shape, step)] ?? broken('a path outside what a value holds');
         }
         return true;
     }
@@ -387,16 +481,45 @@ class Lowering {
             case 'whole':
                 return { kind: 'var', var: held.var, type: held.type };
             case 'parts': {
-                const parts = held.items.map((item, n) =>
-                    this.assemble(item, { ...slot, path: [...slot.path, n] }),
-                );
+                const { shape } = held;
+                const parts = held.items.map((item, n) => {
+                    const step = stepAt(shape, n);
+                    return this.assemble(item, {
+                        ...slot,
+                        path: step === undefined ? slot.path : [...slot.path, step],
+                    });
+                });
                 const items = parts.map((part) => this.var(part));
-                return {
-                    kind: 'var',
-                    var: this.let(this.nameOf(slot), { op: 'tuple', items }),
-                    type: { tag: 'tuple', items: parts.map(typeOf) },
-                };
+                return this.rebuild(shape, items, parts.map(typeOf), this.nameOf(slot));
             }
+        }
+    }
+
+    /** The value of this shape that holds `items`. */
+    private rebuild(shape: Shape, items: Var[], types: SemanticType[], hint: string): Owned {
+        const made = (value: Expr, type: SemanticType): Owned => ({
+            kind: 'var',
+            var: this.let(hint, value),
+            type,
+        });
+        switch (shape.kind) {
+            case 'tuple':
+                return made({ op: 'tuple', items }, { tag: 'tuple', items: types });
+            case 'record': {
+                const { names } = shape;
+                const fields = names.map((name, n) => ({ name, value: items[n]! }));
+                const type = semanticRecord(
+                    names.map((name, n) => ({ name, type: types[n]! })),
+                    shape.open ? types[names.length] : undefined,
+                );
+                const rest = shape.open ? { rest: items[names.length]! } : {};
+                return made({ op: 'record', fields, ...rest }, type);
+            }
+            case 'wrapper':
+                return made(
+                    { op: 'construct', name: shape.whole.name, items },
+                    rewrapped(this.imports, shape.whole, types[0]!),
+                );
         }
     }
 
@@ -518,8 +641,27 @@ class Lowering {
             case 'constructor':
             case 'variant':
                 return { kind: 'construct', name: pattern.name, items: all(pattern.items) };
-            case 'record':
-                return unsupported('records', origin);
+            case 'record': {
+                const fields = pattern.fields.map((f) => ({
+                    name: f.name,
+                    pattern: this.pattern(f.pattern, discarded, origin),
+                }));
+                // A linear pattern without `rest` matches a record with just these fields,
+                // so any others the source leaves out are bound, and dropped.
+                const { type } = pattern;
+                const others =
+                    type.tag === 'variable' ||
+                    (type.tag === 'record' &&
+                        (!!type.rest ||
+                            type.fields.some((f) => !fields.some((g) => g.name === f.name))));
+                const rest: IRPattern | undefined =
+                    pattern.rest ?? (others ? { kind: 'drop', type } : undefined);
+                return {
+                    kind: 'record',
+                    fields,
+                    ...(rest ? { rest: this.pattern(rest, discarded, origin) } : {}),
+                };
+            }
         }
     }
 
@@ -619,12 +761,26 @@ class Lowering {
                           value: typeof i.value === 'object' ? decodeLiteral(i.value) : i.value,
                           type: type(),
                       };
-            case 'string':
-                if (i.parts.length) return unsupported('string interpolation', i.origin);
-                return { kind: 'constant', value: i.head, type: type() };
-            case 'tuple':
-                if (type().tag === 'record') return unsupported('records', i.origin);
+            case 'string': {
+                if (!i.parts.length) return { kind: 'constant', value: i.head, type: type() };
+                const parts = i.parts.map((p) => ({
+                    value: this.var(this.owned(p.value)),
+                    tail: p.tail,
+                }));
+                return made({ op: 'string', head: i.head, parts });
+            }
+            case 'tuple': {
+                const out = type();
+                // A record is written as its values in name order.
+                if (out.tag === 'record') {
+                    const values = this.vars(i.items);
+                    return made({
+                        op: 'record',
+                        fields: out.fields.map((f, n) => ({ name: f.name, value: values[n]! })),
+                    });
+                }
                 return i.items.length ? made({ op: 'tuple', items: this.vars(i.items) }) : UNIT;
+            }
             case 'construct':
             case 'variant':
                 return made({ op: 'construct', name: i.name, items: this.vars(i.items) });
@@ -672,7 +828,7 @@ class Lowering {
             case 'give':
                 return unsupported('owned lenses', i.origin);
             case 'record':
-                return unsupported('records', i.origin);
+                return this.update(i);
             case 'throw':
                 return unsupported('`throw`', i.origin);
             case 'try':
@@ -682,6 +838,85 @@ class Lowering {
             case 'supply':
                 return unsupported('dependencies', i.origin);
         }
+    }
+
+    /**
+     * A record update: its parts apply in order to an empty record. A spread takes its source
+     * apart, and the fields that are left, with those of an open source's others, are built
+     * into the result.
+     */
+    private update(i: Instruction & { op: 'record' }): Value {
+        const fields = new Map<string, Owned>();
+        /** The record of the fields of an open source that its type does not list. */
+        let rest: { var: Var; type: SemanticType } | undefined;
+        const keep = (v: Var, type: SemanticType): void => {
+            if (rest) broken('a record update that spreads two open records');
+            rest = { var: v, type };
+        };
+        for (const [at, part] of i.parts.entries()) {
+            if (part.kind === 'field') {
+                const value = part.value === undefined ? undefined : this.owned(part.value);
+                const old = fields.get(part.name);
+                if (old && part.op !== 'extend') this.discard(old);
+                if (part.op === 'remove') fields.delete(part.name);
+                else fields.set(part.name, value!);
+                continue;
+            }
+            let held: Held;
+            let slot: SlotRef | undefined;
+            if ('slot' in part.source) {
+                slot = part.source.slot;
+                held = this.exchange(slot, EMPTY);
+            } else {
+                const value = this.owned(part.source.value);
+                held = { kind: 'whole', var: this.var(value), type: typeOf(value) };
+            }
+            // A bare row shows no fields: all of it is the others.
+            if (part.type.tag === 'variable') {
+                if (held.kind !== 'whole') return broken('a spread of a row taken apart');
+                keep(held.var, part.type);
+                continue;
+            }
+            if (part.type.tag !== 'record')
+                return unsupported('a spread of a non-record', i.origin);
+            if (held.kind === 'whole')
+                held = this.split({ ...held, type: part.type }, slot ?? { place: '', path: [] });
+            if (held.kind !== 'parts' || held.shape.kind !== 'record')
+                return broken('a spread of something other than a record');
+            const { names, open } = held.shape;
+            for (const [n, name] of names.entries()) {
+                const item = held.items[n]!;
+                // What a later part removes or replaces is dropped where it is, in however
+                // many pieces. An emptied field must be one of these. A place that holds
+                // only a unit looks empty too, and may be kept: it is read as a unit.
+                if (i.parts.slice(at + 1).some((later) => replaces(later, name))) {
+                    this.dropHeld(item);
+                    fields.set(name, UNIT);
+                    continue;
+                }
+                const path = [...(slot?.path ?? []), name];
+                fields.set(name, this.assemble(item, { place: slot?.place ?? '', path }));
+            }
+            if (open) {
+                const others = held.items[names.length]!;
+                if (others.kind !== 'whole') return broken('the others of a record are not whole');
+                keep(others.var, others.type);
+            }
+        }
+        if (i.out.type.tag !== 'plain') return broken('a record update that gives a lens');
+        const type = i.out.type.value;
+        if (rest && !fields.size) return { kind: 'var', var: rest.var, type };
+        const names = [...fields.keys()].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+        const values = names.map((name) => this.var(fields.get(name)!, name));
+        return {
+            kind: 'var',
+            var: this.let('t', {
+                op: 'record',
+                fields: names.map((name, n) => ({ name, value: values[n]! })),
+                ...(rest ? { rest: rest.var } : {}),
+            }),
+            type,
+        };
     }
 
     private global(i: Instruction & { op: 'global' }): string {
@@ -797,15 +1032,20 @@ class Lowering {
                 if (h.kind === 'parts') return h;
                 return inArm(arm, () => this.split(h as Held & { kind: 'whole' }, slot));
             });
+            const { shape, items } = parts[0]!;
+            if (parts.some((p) => p.items.length !== items.length))
+                return broken('the arms of a match leave different parts in a place');
             return {
                 kind: 'parts',
-                items: parts[0]!.items.map((_, k) =>
-                    join(
+                shape,
+                items: items.map((_, k) => {
+                    const step = stepAt(shape, k);
+                    return join(
                         earlier?.kind === 'parts' ? earlier.items[k] : undefined,
                         parts.map((p) => p.items[k]!),
-                        { ...slot, path: [...slot.path, k] },
-                    ),
-                ),
+                        { ...slot, path: step === undefined ? slot.path : [...slot.path, step] },
+                    );
+                }),
             };
         };
         const after = new Map(before);
@@ -867,6 +1107,10 @@ function boundary(entry: IRBlock): IRBlock {
         : entry;
 }
 
+/** Whether a part of a record update discards what the record had as `name`. */
+const replaces = (part: RecordPart, name: string): boolean =>
+    part.kind === 'field' && part.op !== 'extend' && part.name === name;
+
 const typeOf = (value: Owned): SemanticType => (value.kind === 'unit' ? irUnit() : value.type);
 
 /**
@@ -896,7 +1140,7 @@ export function lowerLinearProgram(program: TypedProgram): LinearProgram {
     const linear: LinearProgram = { functions: [], units: [] };
     for (const unit of program.units) {
         if (!unit.definition) {
-            linear.units.push(new Lowering(unit, definitions, unit.entry).entry());
+            linear.units.push(new Lowering(program.imports, unit, definitions, unit.entry).entry());
             continue;
         }
         // A definition's entry only makes its function.
@@ -907,7 +1151,7 @@ export function lowerLinearProgram(program: TypedProgram): LinearProgram {
                 : undefined;
         if (!fn) return unsupported('this definition', unit.entry.origin);
         linear.functions.push(
-            new Lowering(unit, definitions, fn.body).function(
+            new Lowering(program.imports, unit, definitions, fn.body).function(
                 definitions.get(unit.definition)!,
                 fn,
             ),

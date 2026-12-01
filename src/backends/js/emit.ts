@@ -19,13 +19,6 @@ import { createRuntime, type JsHost } from './runtime.ts';
 const INDENT = '    ';
 const indent = (lines: string[]): string[] => lines.map((line) => INDENT + line);
 
-const unsupported = (construct: string): never => {
-    throw new BackendDiagnostic(
-        'unsupported-linear',
-        `The linear backend does not support ${construct} yet`,
-    );
-};
-
 function literal(value: Literal): string {
     if (typeof value === 'bigint') return `${value}n`;
     if (typeof value === 'number') return Object.is(value, -0) ? '-0' : String(value);
@@ -112,8 +105,20 @@ class Scope {
                     items(pattern.items, (n) => `${at}.items[${n}]`);
                 }
                 return;
-            case 'record':
-                return unsupported('records');
+            case 'record': {
+                const names = JSON.stringify(pattern.fields.map((f) => f.name));
+                tests.push(`$.${pattern.rest ? 'hasFields' : 'isRecord'}(${at}, ${names})`);
+                for (const f of pattern.fields)
+                    this.pattern(
+                        f.pattern,
+                        `$.field(${at}, ${JSON.stringify(f.name)})`,
+                        tests,
+                        bindings,
+                    );
+                if (pattern.rest)
+                    this.pattern(pattern.rest, `$.without(${at}, ${names})`, tests, bindings);
+                return;
+            }
         }
     }
 
@@ -220,9 +225,19 @@ class Scope {
             case 'call':
                 return `${this.ref(expr.callee)}(${this.list(expr.args)})`;
             case 'string':
-                return unsupported('string interpolation');
-            case 'record':
-                return unsupported('records');
+                return [
+                    JSON.stringify(expr.head),
+                    ...expr.parts.flatMap((p) => [
+                        `$.show(${this.ref(p.value)})`,
+                        JSON.stringify(p.tail),
+                    ]),
+                ].join(' + ');
+            case 'record': {
+                const names = JSON.stringify(expr.fields.map((f) => f.name));
+                const values = this.list(expr.fields.map((f) => f.value));
+                const rest = expr.rest ? `, ${this.ref(expr.rest)}` : '';
+                return `$.record(${names}, [${values}]${rest})`;
+            }
         }
     }
 }

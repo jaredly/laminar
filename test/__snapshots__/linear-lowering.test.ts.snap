@@ -791,3 +791,741 @@ exports[`natives that can fail runs a \`try\` that ends an entry as its body, wi
     let t2 = @==(quotient0, 3)
     @assert(t2)"
 `;
+
+exports[`printed linear IR a record, laid out in name order 1`] = `
+"
+{y: true, x: 1}
+---
+entry =
+    {x: 1, y: true}
+"
+`;
+
+exports[`printed linear IR an empty record 1`] = `
+"
+{}
+---
+entry =
+    {}
+"
+`;
+
+exports[`printed linear IR a record pattern that names every field 1`] = `
+"
+{
+    let {y, x} = {x: 1, y: 2}
+    (y, x)
+}
+---
+entry =
+    let {y: y0, x: x0} = {x: 1, y: 2}
+    (y0, x0)
+"
+`;
+
+exports[`printed linear IR a record pattern that leaves fields out 1`] = `
+"
+{
+    let {b} = {a: 1, b: 2, c: 3}
+    b
+}
+---
+entry =
+    let {b: b0, .._0} = {a: 1, b: 2, c: 3}
+    drop _0
+    b0
+"
+`;
+
+exports[`printed linear IR a record pattern that binds the other fields 1`] = `
+"
+{
+    let {a, ...others} = {a: 1, b: 2, c: 3}
+    (a, others)
+}
+---
+entry =
+    let {a: a0, ..others0} = {a: 1, b: 2, c: 3}
+    (a0, others0)
+"
+`;
+
+exports[`printed linear IR a field of a record that may have more 1`] = `
+"
+fn get_x(r) r.x
+get_x({x: 1, y: 2})
+---
+fn @get_x(r0) =
+    let {x: x0, ..rest0} = r0
+    drop rest0
+    x0
+
+entry =
+    let t0 = {x: 1, y: 2}
+    @get_x(t0)
+"
+`;
+
+exports[`printed linear IR matching records 1`] = `
+"
+fn show(r) {
+    match r {
+        {a: 0, b: _} -> "zero"
+        {a, b} -> "\${a}, \${b}"
+    }
+}
+(show({a: 0, b: "x"}), show({a: 1, b: "y"}))
+---
+fn @show(r0) =
+    match r0 {
+        {a: 0, b: _0, .._1} -> {
+            drop _0
+            drop _1
+            "zero"
+        }
+        {a: a0, b: b0, .._2} -> {
+            drop _2
+            "\${a0}, \${b0}"
+        }
+    }
+
+entry =
+    let t0 = {a: 0, b: "x"}
+    let t1 = @show(t0)
+    let t2 = {a: 1, b: "y"}
+    let t3 = @show(t2)
+    (t1, t3)
+"
+`;
+
+exports[`printed linear IR moving fields out of a record 1`] = `
+"
+{
+    let r = {a: {b: 7}, c: 2}
+    (r.c, r.a.b)
+}
+---
+entry =
+    let t0 = {b: 7}
+    let r0 = {a: t0, c: 2}
+    let {a: a0, c: c0} = r0
+    let {b: b0} = a0
+    (c0, b0)
+"
+`;
+
+exports[`printed linear IR moving a field out and putting one back 1`] = `
+"
+{
+    let r = {name: "a", other: "b"}
+    let name = r.name
+    r.name := "\${name}!"
+    r
+}
+---
+entry =
+    let r0 = {name: "a", other: "b"}
+    let {name: name0, other: other0} = r0
+    {name: "\${name0}!", other: other0}
+"
+`;
+
+exports[`printed linear IR exchanging two fields 1`] = `
+"
+{
+    let p = {a: 1, b: 2}
+    (p.a, p.b) := (p.b, p.a)
+    p
+}
+---
+entry =
+    let p0 = {a: 1, b: 2}
+    let {a: a0, b: b0} = p0
+    let (a1, b1) = (b0, a0)
+    {a: a1, b: b1}
+"
+`;
+
+exports[`printed linear IR a lens on a field 1`] = `
+"
+fn inc(~x) {x := x + 1}
+{
+    let r = {x: 1, y: 10}
+    inc(~r.x)
+    r.x := r.x + 5
+    r
+}
+---
+fn @inc(x0) =
+    let x1 = @+(x0, 1)
+    ((), x1)
+
+entry =
+    let r0 = {x: 1, y: 10}
+    let {x: x0, y: y0} = r0
+    let (r1, x1) = @inc(x0)
+    drop r1
+    let x2 = @+(x1, 5)
+    {x: x2, y: y0}
+"
+`;
+
+exports[`printed linear IR aliases of the fields of a record 1`] = `
+"
+{
+    let r = {x: 1, y: 10}
+    {
+        let {x, y} = ~r
+        x := y := x
+    }
+    r
+}
+---
+entry =
+    let r0 = {x: 1, y: 10}
+    let {x: x0, y: y0} = r0
+    {x: y0, y: x0}
+"
+`;
+
+exports[`printed linear IR a record pattern on a lens parameter 1`] = `
+"
+fn inc(~x) {x := x + 1}
+fn bump_x(~{x, y}) {
+    inc(~x)
+    2
+}
+{
+    let r = {x: 1, y: 10}
+    (bump_x(~r), r)
+}
+---
+fn @inc(x0) =
+    let x1 = @+(x0, 1)
+    ((), x1)
+
+fn @bump_x(p0) =
+    let {x: x0, y: y0, ..rest0} = p0
+    let (r0, x1) = @inc(x0)
+    drop r0
+    (2, {x: x1, y: y0, ..rest0})
+
+entry =
+    let r0 = {x: 1, y: 10}
+    let (r1, r2) = @bump_x(r0)
+    (r1, r2)
+"
+`;
+
+exports[`printed linear IR a lens on a field of a record that may have more 1`] = `
+"
+fn inc(~x) {x := x + 1}
+fn bump(~r) {
+    inc(~r.x)
+}
+{
+    let r = {x: 1, y: 2}
+    bump(~r)
+    r
+}
+---
+fn @inc(x0) =
+    let x1 = @+(x0, 1)
+    ((), x1)
+
+fn @bump(r0) =
+    let {x: x0, ..rest0} = r0
+    let (r1, x1) = @inc(x0)
+    (r1, {x: x1, ..rest0})
+
+entry =
+    let r0 = {x: 1, y: 2}
+    let (r1, r2) = @bump(r0)
+    drop r1
+    r2
+"
+`;
+
+exports[`printed linear IR updating a record 1`] = `
+"
+{
+    let r = {x: 1, y: 2}
+    {...r, x = 10, z: 3}
+}
+---
+entry =
+    let r0 = {x: 1, y: 2}
+    let {x: x0, y: y0} = r0
+    drop x0
+    {x: 10, y: y0, z: 3}
+"
+`;
+
+exports[`printed linear IR updating a record that may have more fields 1`] = `
+"
+fn reset(r) {...r, x = 0}
+reset({x: 2, y: 3})
+---
+fn @reset(r0) =
+    let {x: x0, ..rest0} = r0
+    drop x0
+    {x: 0, ..rest0}
+
+entry =
+    let t0 = {x: 2, y: 3}
+    @reset(t0)
+"
+`;
+
+exports[`printed linear IR adding a field to a record that may have any 1`] = `
+"
+fn tag(r) {...r, z: 1}
+tag({y: 3})
+---
+fn @tag(r0) =
+    {z: 1, ..r0}
+
+entry =
+    let t0 = {y: 3}
+    @tag(t0)
+"
+`;
+
+exports[`printed linear IR removing a field from a record that may have more 1`] = `
+"
+fn without(r) {...r, -x}
+without({x: 2, y: 3})
+---
+fn @without(r0) =
+    let {x: x0, ..rest0} = r0
+    drop x0
+    rest0
+
+entry =
+    let t0 = {x: 2, y: 3}
+    @without(t0)
+"
+`;
+
+exports[`printed linear IR merging records 1`] = `
+"
+{
+    let a = {x: 1}
+    let b = {y: 2}
+    {...a, ...b, z: 3}
+}
+---
+entry =
+    let a0 = {x: 1}
+    let b0 = {y: 2}
+    let {x: x0} = a0
+    let {y: y0} = b0
+    {x: x0, y: y0, z: 3}
+"
+`;
+
+exports[`printed linear IR an update that replaces a partly moved field 1`] = `
+"
+{
+    let r = {a: {c: "c", d: "d"}, b: "b"}
+    let c = r.a.c
+    (c, {...r, -a})
+}
+---
+entry =
+    let t0 = {c: "c", d: "d"}
+    let r0 = {a: t0, b: "b"}
+    let {a: a0, b: b0} = r0
+    let {c: c0, d: d0} = a0
+    drop d0
+    (c0, {b: b0})
+"
+`;
+
+exports[`printed linear IR a match that replaces a field on one side 1`] = `
+"
+fn set(c) {
+    let r = {a: 1, b: 2}
+    match c {
+        true -> {
+            r.a := 5
+            ()
+        }
+        false -> ()
+    }
+    r
+}
+(set(true), set(false))
+---
+fn @set(c0) =
+    let r0 = {a: 1, b: 2}
+    match c0 {
+        true -> {
+            let {a: a0, b: b0} = r0
+            drop a0
+            {a: 5, b: b0}
+        }
+        false -> r0
+    }
+
+entry =
+    let t0 = @set(true)
+    let t1 = @set(false)
+    (t0, t1)
+"
+`;
+
+exports[`printed linear IR a match that moves a field on one side 1`] = `
+"
+fn pick(c) {
+    let r = {a: "a", b: "b"}
+    match c {
+        true -> r.a
+        false -> "no"
+    }
+}
+(pick(true), pick(false))
+---
+fn @pick(c0) =
+    let r0 = {a: "a", b: "b"}
+    let (t0, b2) = match c0 {
+        true -> {
+            let {a: a0, b: b0} = r0
+            (a0, b0)
+        }
+        false -> {
+            let {a: a1, b: b1} = r0
+            drop a1
+            ("no", b1)
+        }
+    }
+    drop b2
+    t0
+
+entry =
+    let t0 = @pick(true)
+    let t1 = @pick(false)
+    (t0, t1)
+"
+`;
+
+exports[`printed linear IR a match between updates of a record that is already apart 1`] = `
+"
+fn set(c) {
+    let r = {a: 1, b: 2}
+    r.b := 3
+    match c {
+        true -> {
+            r.a := 5
+            ()
+        }
+        false -> ()
+    }
+    r
+}
+(set(true), set(false))
+---
+fn @set(c0) =
+    let r0 = {a: 1, b: 2}
+    let {a: a0, b: b0} = r0
+    drop b0
+    let a1 = match c0 {
+        true -> {
+            drop a0
+            5
+        }
+        false -> a0
+    }
+    {a: a1, b: 3}
+
+entry =
+    let t0 = @set(true)
+    let t1 = @set(false)
+    (t0, t1)
+"
+`;
+
+exports[`printed linear IR writing a field of a wrapped record 1`] = `
+"
+type Point := {x: Int, y: Int}
+{
+    let p = Point.{x: 1, y: 2}
+    p.x := p.x + dup(~p.y)
+    p
+}
+---
+entry =
+    let t0 = {x: 1, y: 2}
+    let p0 = Point(t0)
+    let Point(p1) = p0
+    let {x: x0, y: y0} = p1
+    let (r0, y1) = @dup(y0)
+    let x1 = @+(x0, r0)
+    Point({x: x1, y: y1})
+"
+`;
+
+exports[`printed linear IR reading through nested wrappers 1`] = `
+"
+type Point := {x: Int, y: Int}
+type Line := {from: Point, to: Point}
+sum :: (Line) => Int
+fn sum(l) {
+    l.from.x + l.to.y
+}
+sum(Line.{from: {x: 1, y: 2}, to: {x: 3, y: 4}})
+---
+fn @sum(l0) =
+    let Line(l1) = l0
+    let {from: from0, to: to0} = l1
+    let Point(from1) = from0
+    let {x: x0, y: y0} = from1
+    let Point(to1) = to0
+    let {x: x1, y: y1} = to1
+    let t0 = @+(x0, y1)
+    drop y0
+    drop x1
+    t0
+
+entry =
+    let t0 = {x: 1, y: 2}
+    let t1 = Point(t0)
+    let t2 = {x: 3, y: 4}
+    let t3 = Point(t2)
+    let t4 = {from: t1, to: t3}
+    let t5 = Line(t4)
+    @sum(t5)
+"
+`;
+
+exports[`printed linear IR a lens through nested wrappers 1`] = `
+"
+type Point := {x: Int, y: Int}
+type Line := {from: Point, to: Point}
+fn inc(~x) {x := x + 1}
+go :: (~Line) => ()
+fn go(~l) {
+    inc(~l.from.x)
+}
+{
+    let l = Line.{from: {x: 1, y: 2}, to: {x: 3, y: 4}}
+    go(~l)
+    l
+}
+---
+fn @inc(x0) =
+    let x1 = @+(x0, 1)
+    ((), x1)
+
+fn @go(l0) =
+    let Line(l1) = l0
+    let {from: from0, to: to0} = l1
+    let Point(from1) = from0
+    let {x: x0, y: y0} = from1
+    let (r0, x1) = @inc(x0)
+    (r0, Line({from: Point({x: x1, y: y0}), to: to0}))
+
+entry =
+    let t0 = {x: 1, y: 2}
+    let t1 = Point(t0)
+    let t2 = {x: 3, y: 4}
+    let t3 = Point(t2)
+    let t4 = {from: t1, to: t3}
+    let l0 = Line(t4)
+    let (r0, l1) = @go(l0)
+    drop r0
+    l1
+"
+`;
+
+exports[`printed linear IR a record pattern matching a wrapper 1`] = `
+"
+type Point := {x: Int, y: Int}
+sum :: (Point) => Int
+fn sum(p) {
+    match p {
+        {x, y} -> x + y
+    }
+}
+sum(Point.{x: 1, y: 2})
+---
+fn @sum(p0) =
+    match p0 {
+        Point({x: x0, y: y0}) -> @+(x0, y0)
+    }
+
+entry =
+    let t0 = {x: 1, y: 2}
+    let t1 = Point(t0)
+    @sum(t1)
+"
+`;
+
+exports[`printed linear IR updating what a wrapper holds, and wrapping it again 1`] = `
+"
+type Point := {x: Int, y: Int}
+fn make() { Point.{x: 1, y: 2} }
+Point.{...make(), y = 7}
+---
+fn @make() =
+    Point({x: 1, y: 2})
+
+entry =
+    let Point(t0) = @make()
+    let {x: x0, y: y0} = t0
+    drop y0
+    Point({x: x0, y: 7})
+"
+`;
+
+exports[`printed linear IR assigning over a wrapper that is partly moved out 1`] = `
+"
+type Pair := {a: String, b: String}
+{
+    let p = Pair.{a: "a", b: "b"}
+    let a = p.a
+    p := Pair.{a: "\${a}!", b: "c"}
+    p
+}
+---
+entry =
+    let t0 = {a: "a", b: "b"}
+    let p0 = Pair(t0)
+    let Pair(p1) = p0
+    let {a: a0, b: b0} = p1
+    drop b0
+    Pair({a: "\${a0}!", b: "c"})
+"
+`;
+
+exports[`printed linear IR a match that updates a wrapper in both arms, in different ways 1`] = `
+"
+type Point := {x: Int, y: Int}
+fn change(c) {
+    let p = Point.{x: 1, y: 2}
+    match c {
+        true -> {
+            let x = p.x
+            p.x := x + 1
+            ()
+        }
+        false -> {
+            p := Point.{x: 0, y: 0}
+            ()
+        }
+    }
+    p
+}
+(change(true), change(false))
+---
+fn @change(c0) =
+    let t0 = {x: 1, y: 2}
+    let p0 = Point(t0)
+    match c0 {
+        true -> {
+            let Point(p1) = p0
+            let {x: x0, y: y0} = p1
+            let x1 = @+(x0, 1)
+            Point({x: x1, y: y0})
+        }
+        false -> {
+            drop p0
+            Point({x: 0, y: 0})
+        }
+    }
+
+entry =
+    let t0 = @change(true)
+    let t1 = @change(false)
+    (t0, t1)
+"
+`;
+
+exports[`printed linear IR interpolating values of every kind 1`] = `
+"
+{
+    let s = "in"
+    let n = 3
+    "<\${s}> \${n} \${'c'} \${true} \${2.5} \\\${literal}"
+}
+---
+entry =
+    let s0 = "in"
+    let n0 = 3
+    "<\${s0}> \${n0} \${'c'} \${true} \${2.5} \\\${literal}"
+"
+`;
+
+exports[`printed linear IR extending a string 1`] = `
+"
+{
+    let s = "a"
+    s := "\${s}b"
+    s
+}
+---
+entry =
+    let s0 = "a"
+    "\${s0}b"
+"
+`;
+
+exports[`printed linear IR matching strings 1`] = `
+"
+fn name(s) {
+    match s {
+        "" -> 0
+        "a" -> 1
+        _ -> 2
+    }
+}
+(name(""), name("a"), name("ab"))
+---
+fn @name(s0) =
+    match s0 {
+        "" -> 0
+        "a" -> 1
+        _0 -> {
+            drop _0
+            2
+        }
+    }
+
+entry =
+    let t0 = @name("")
+    let t1 = @name("a")
+    let t2 = @name("ab")
+    (t0, t1, t2)
+"
+`;
+
+exports[`printed linear IR the characters of a string 1`] = `
+"
+match charList("é😀") {
+    [first, ...rest] -> (first, rest)
+    [] -> ('?', [])
+}
+---
+entry =
+    let t0 = @charList("é😀")
+    match t0 {
+        cons(first0, rest0) -> (first0, rest0)
+        nil -> ('?', nil)
+    }
+"
+`;
+
+exports[`printed linear IR copying a record 1`] = `
+"
+{
+    let r = {a: 1, b: (2, "c")}
+    (dup(~r), r)
+}
+---
+entry =
+    let t0 = (2, "c")
+    let r0 = {a: 1, b: t0}
+    let (r1, r2) = @dup(r0)
+    (r1, r2)
+"
+`;

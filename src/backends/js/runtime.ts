@@ -9,8 +9,13 @@
 import { BackendDiagnostic } from '../../backend/target.ts';
 import type { LinearNative } from '../../linear-ir/lower-linear.ts';
 import {
+    charList,
     construct,
     equal,
+    fieldNames,
+    interpolated,
+    mapItems,
+    named,
     scalarNative,
     scalarNativeNames,
     type ScalarNativeName,
@@ -25,12 +30,30 @@ type Native = (...args: unknown[]) => unknown;
 
 /** A deep copy of data. A function so far is a definition or a native, which is shared. */
 const copy = (value: unknown): unknown => {
-    if (Array.isArray(value)) return value.map(copy);
+    if (Array.isArray(value)) return mapItems(value, copy);
     if (value && typeof value === 'object') {
         const tagged = value as { kind: string; items?: unknown[] };
         return tagged.items ? { ...tagged, items: tagged.items.map(copy) } : value;
     }
     return value;
+};
+
+/** The fields of a record, by name. A tuple or list, which has no names, is not one. */
+const entries = (value: unknown): [string, unknown][] | undefined => {
+    const names = Array.isArray(value) ? fieldNames.get(value) : undefined;
+    return names?.map((name, n) => [name, (value as unknown[])[n]]);
+};
+/** A record of these fields, which it holds in name order. */
+const recordOf = (fields: [string, unknown][]): unknown[] => {
+    const sorted = [...fields].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+    return named(
+        sorted.map(([, value]) => value),
+        sorted.map(([name]) => name),
+    );
+};
+const hasFields = (value: unknown, names: readonly string[]): boolean => {
+    const held = Array.isArray(value) ? fieldNames.get(value) : undefined;
+    return !!held && names.every((name) => held.includes(name));
 };
 
 export function createRuntime(host: JsHost = {}) {
@@ -58,6 +81,7 @@ export function createRuntime(host: JsHost = {}) {
             Native
         >),
         dup: (focus) => [copy(focus), focus],
+        charList: (text) => charList(text as string),
         panic: (message) => fail(`Panic: ${message as string}`),
         assert: (condition) => (condition ? null : fail('AssertionFailed: The condition is false')),
         print: (text) => output(`${text as string}\n`),
@@ -68,6 +92,26 @@ export function createRuntime(host: JsHost = {}) {
         trap,
         construct,
         equal,
+        show: interpolated,
+        /** The fields `names` have the values at the same positions, besides those of `rest`. */
+        record: (names: string[], values: unknown[], ...rest: unknown[]): unknown[] => {
+            const fields = names.map((name, n): [string, unknown] => [name, values[n]]);
+            for (const other of rest)
+                for (const [name, value] of entries(other) ?? trap('Spread of a non-record')) {
+                    // Keeping either value would lose the other.
+                    if (names.includes(name)) trap(`A record is given the field ${name} twice`);
+                    fields.push([name, value]);
+                }
+            return recordOf(fields);
+        },
+        hasFields,
+        /** Whether a record has exactly the fields `names`. */
+        isRecord: (value: unknown, names: string[]): boolean =>
+            hasFields(value, names) && fieldNames.get(value as unknown[])!.length === names.length,
+        field: (value: unknown, name: string): unknown =>
+            (value as unknown[])[fieldNames.get(value as unknown[])!.indexOf(name)],
+        without: (value: unknown, names: string[]): unknown[] =>
+            recordOf(entries(value)!.filter(([name]) => !names.includes(name))),
         isNil: (value: unknown): boolean => Array.isArray(value) && value.length === 0,
         isCons: (value: unknown): boolean => Array.isArray(value) && value.length > 0,
         isVariant: (value: unknown, name: string, arity: number): boolean => {
