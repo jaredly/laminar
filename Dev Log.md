@@ -1,4 +1,13 @@
 
+Before I publicize:
+-> do I publish a non-dual mode thing?
+-> is there ... a way to lower dual-mode code to pure mode?
+    -> shared vbls just need to be duped all the time?
+    -> yeah that kinda seems like it'd work
+-> I want to switch `mut ~` to `my ~`. Do we want to switch `let mut` to `let my`?
+
+---
+
 Plans in motion
 
 - [x] no traps thx
@@ -13,7 +22,7 @@ Plans in motion
 - [x] make the web editor show you the compiled code for various things
     - [ ] get mandlebrot working once we have the ts target
     - [ ] compiling mandlebrot takes um a super long time?
-    - [ ] let's get a rendering for our typed IR
+    - [x] let's get a rendering for our typed IR
 - [/] UI declarative explorations
     - [ ] wait until typescript target to go farther
 - [/] benchmark tuning; the tail recursion thing needs work

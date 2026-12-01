@@ -48,8 +48,9 @@ const usage = `usage: laminar check <file>
        laminar emit <file> [--target native|wasm32|go] [-o <path>] [--export <name,...> --header <path>] [--concrete]
        laminar emit <file> --target linear|js [-o <path>]
        laminar run <file> [--target native|wasm32|go|reference|js] [--optimize] [--sanitize]
+       laminar build <file> [--target native|wasm32|go|reference|js] [--optimize] [--sanitize]
        laminar test <file> [--target reference|native|go] [--filter <text>] [--optimize] [--sanitize]
-       emit/run: [--specialize-lenses <definition,...|*>] (default: off)
+       emit/build/run: [--specialize-lenses <definition,...|*>] (default: off)
        all: [--error-format full|short] (default: full)
             [--mode pure|dual] (default: pure, or the file's \`// laminar: <mode>\` pragma)`;
 
@@ -109,7 +110,7 @@ function parseArgs(argv: string[]) {
             flags.specializeLenses.push(...names.split(',').map((n) => n.trim()));
         } else throw new CompileError('usage', 'usage', `Unknown option ${arg}\n${usage}`);
     }
-    if (!command || !file || !['check', 'emit', 'run', 'test'].includes(command))
+    if (!command || !file || !['check', 'emit', 'build', 'run', 'test'].includes(command))
         throw new CompileError('usage', 'usage', usage);
     if (flags.filter !== undefined && command !== 'test')
         throw new CompileError('usage', 'usage', `--filter needs test\n${usage}`);
@@ -119,6 +120,7 @@ function parseArgs(argv: string[]) {
             : [
                   ...targetNames,
                   ...(command === 'run' ? ['reference', 'js'] : []),
+                  ...(command === 'build' ? ['js'] : []),
                   ...(command === 'emit' ? ['linear', 'js'] : []),
               ];
     const target = flags.target ?? (command === 'test' ? 'reference' : 'native');
@@ -249,6 +251,10 @@ async function main(argv: string[]): Promise<number> {
             return 0;
         }
         const built = buildCompiled(compiled, target, args);
+        if (args.command === 'build') {
+            console.log(built.command, built.args);
+            return 0;
+        }
         return await new Promise<number>((resolve) => {
             const child = spawn(built.command, built.args, {
                 stdio: ['inherit', 'pipe', 'inherit'],
