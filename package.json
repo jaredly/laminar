@@ -13,9 +13,12 @@
     "laminar-parser": "bun parser-generator/make.ts src/frontend/laminar.cst src/frontend/laminar-parser.ts ./ast.ts ../../parser-generator/grammar-lexer.ts src/frontend/laminar-syntax.ts && oxfmt src/frontend/laminar-parser.ts src/frontend/laminar-syntax.ts",
     "irp": "bun parser-generator/make.ts src/ir.cst src/ir-parser.ts ./expr.ts ../parser-generator/grammar-lexer.ts && oxfmt src/ir-parser.ts",
     "r": "bun cli/run.ts",
-    "laminar": "bun cli/laminar.ts"
+    "laminar": "bun cli/laminar.ts",
+    "web": "vite web",
+    "web:build": "vite build web --outDir ../dist/web"
   },
   "dependencies": {
+    "@noble/hashes": "^2.4.0",
     "oxfmt": "^0.73.0",
     "prompt-sync": "^4.2.0"
   },

@@ -1,12 +1,12 @@
 import { handleStorage, isScalarType, scalarTypes } from '../scalars.ts';
-import { createHash } from 'node:crypto';
+import { stableHash } from '../stable-hash.ts';
 import { BackendDiagnostic, targetKey, type TargetConfig } from '../backend/target.ts';
 import { freezeTree, type SemanticType } from '../frontend/elaborated.ts';
 import { mapSemantic, typeKey } from '../typed-ir/typed-ir.ts';
 import type { ConcreteLayout, ConcreteField, ConcreteABI } from './concrete-ir.ts';
 
 export const concreteName = (prefix: string, key: string): string =>
-    `${prefix}_${createHash('sha256').update(key).digest('hex')}`;
+    `${prefix}_${stableHash(key)}`;
 export type { NominalLayoutDefinition } from './layout-definitions.ts';
 import {
     layoutDefinitionsKey,

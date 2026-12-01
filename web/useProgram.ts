@@ -1,13 +1,13 @@
-import React from "react";
+import React from 'react';
 
-import { checkSource, CompileError } from "../src/frontend.ts";
-import { startTypedProgram, type Execution } from "../src/eval-typed.ts";
+import { checkSource, CompileError } from '../src/frontend.ts';
+import { startTypedProgram, type Execution } from '../src/eval-typed.ts';
 
 /** The page is frozen while the program computes, so this bounds each stretch between pauses. */
 const maxStepsBetweenPauses = 5_000_000;
-const clearScreen = "\x1b[H\x1b[2J";
+const clearScreen = '\x1b[H\x1b[2J';
 
-export type Status = "idle" | "running" | "input" | "key";
+export type Status = 'idle' | 'running' | 'input' | 'key';
 
 type Run = {
     execution: Execution;
@@ -22,9 +22,9 @@ type Run = {
 
 /** Runs a program a pause at a time, showing its output and collecting its input. */
 export function useProgram() {
-    const [output, setOutput] = React.useState("");
-    const [result, setResult] = React.useState("");
-    const [status, setStatus] = React.useState<Status>("idle");
+    const [output, setOutput] = React.useState('');
+    const [result, setResult] = React.useState('');
+    const [status, setStatus] = React.useState<Status>('idle');
     const current = React.useRef<Run | null>(null);
 
     /** Dropping the paused execution is all it takes to stop it. */
@@ -37,7 +37,7 @@ export function useProgram() {
     const finish = (outcome: string) => {
         drop();
         setResult(outcome);
-        setStatus("idle");
+        setStatus('idle');
     };
 
     const write = (run: Run, text: string) => {
@@ -47,7 +47,7 @@ export function useProgram() {
     };
 
     /** Run to the next pause or the end, answering the last request. */
-    const advance = (run: Run, answer = "") => {
+    const advance = (run: Run, answer = '') => {
         run.steps = 0;
         let step;
         try {
@@ -64,7 +64,7 @@ export function useProgram() {
         }
         const request = step.value;
         setStatus(request.op);
-        if (request.op === "input") return;
+        if (request.op === 'input') return;
 
         // Resume from a timer, even with a key already buffered, so the page can repaint.
         const resume = (key: string) => {
@@ -76,33 +76,36 @@ export function useProgram() {
         if (buffered !== undefined) resume(buffered);
         else {
             run.onKey = resume;
-            run.timer = setTimeout(() => {
-                run.onKey = undefined;
-                advance(run, "");
-            }, Math.max(0, request.milliseconds));
+            run.timer = setTimeout(
+                () => {
+                    run.onKey = undefined;
+                    advance(run, '');
+                },
+                Math.max(0, request.milliseconds),
+            );
         }
     };
 
     const start = (source: string) => {
         drop();
-        setOutput("");
-        setResult("");
+        setOutput('');
+        setResult('');
         try {
             const run: Run = {
-                screen: "",
+                screen: '',
                 steps: 0,
                 keys: [],
-                execution: startTypedProgram(checkSource(source, { mode: "dual" }), {
+                execution: startTypedProgram(checkSource(source, { mode: 'dual' }), {
                     stdout: (text) => write(run, text),
                     maxSteps: Infinity,
                     onStep: () => {
                         if (++run.steps > maxStepsBetweenPauses)
-                            throw new Error("Stopped: too many steps without pausing for input");
+                            throw new Error('Stopped: too many steps without pausing for input');
                     },
                 }),
             };
             current.current = run;
-            setStatus("running");
+            setStatus('running');
             // Let the cleared output paint before the program takes over the thread.
             run.timer = setTimeout(() => advance(run));
         } catch (error) {
@@ -110,14 +113,20 @@ export function useProgram() {
         }
     };
 
-    const stop = () => finish("Stopped");
+    const stop = () => finish('Stopped');
+    const reset = () => {
+        drop();
+        setOutput('');
+        setResult('');
+        setStatus('idle');
+    };
 
     /** Answer a `getInput`, echoing the line as a terminal would. */
     const sendLine = (line: string) => {
         const run = current.current;
-        if (!run || status !== "input") return;
+        if (!run || status !== 'input') return;
         write(run, `${line}\n`);
-        setStatus("running");
+        setStatus('running');
         advance(run, line);
     };
 
@@ -128,5 +137,5 @@ export function useProgram() {
         else run.keys.push(key);
     };
 
-    return { output, result, status, start, stop, sendLine, sendKey };
+    return { output, result, status, start, stop, reset, sendLine, sendKey };
 }

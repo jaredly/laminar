@@ -1,6 +1,6 @@
 import type { SemanticFlow } from '../frontend/elaborated.ts';
 import { comparableUnions, linearUnions, requirements } from '../frontend/constraints.ts';
-import { createHash } from 'node:crypto';
+import { stableHash } from '../stable-hash.ts';
 import { freezeTree, type SemanticType } from '../frontend/elaborated.ts';
 import {
     BackendDiagnostic,
@@ -281,7 +281,7 @@ export function specializeProgram(
         const substitute = (t: SemanticType) =>
             defaulted(mapSemantic(t, (id) => substitutions.get(id)));
         const record: SemanticSpecialization = {
-            id: `spec_${createHash('sha256').update(key).digest('hex')}`,
+            id: `spec_${stableHash(key)}`,
             key,
             source: identity,
             arguments: args,

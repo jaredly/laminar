@@ -1,11 +1,11 @@
 import { isScalarStorage, type ScalarStorage } from '../scalars.ts';
-import { createHash } from 'node:crypto';
+import { stableHash } from '../stable-hash.ts';
 import type { ConcreteProgram } from '../concrete-ir/concrete-ir.ts';
 import type { NameAllocator } from './names.ts';
 import { presentationName } from '../concrete-ir/layout-definitions.ts';
 
 export const fingerprint = (key: string) =>
-    createHash('sha256').update(key).digest('hex').slice(0, 10);
+    stableHash(key).slice(0, 10);
 const semantic = (key: string): string => {
     const t = JSON.parse(key);
     if (t[0] === 'con') {

@@ -112,8 +112,29 @@ fn game() {
     score
 }
 
-{
+try {
     game()
-}
+} catch {_ -> 0}
 `,
+};
+
+export const playgroundExamples = {
+    hello: {
+        name: 'Hello, Laminar',
+        source: `// A small function, compiled as you type.
+fn greet(name) {
+    "Hello, \${name}!"
+}
+
+try {
+    print(greet("world"))
+    42
+} catch {_ -> 0}
+`,
+    },
+    generic: {
+        name: 'Generic functions',
+        source: 'fn identity(x) { x }\n\n(identity(42), identity(true))\n',
+    },
+    snake: { name: 'Snake · interactive', source: examples.snake.trimStart() },
 };
