@@ -1,0 +1,9 @@
+type error [member-type-case]: `Shape` has both a case `Point` and a nested type `Point`, so `Shape.Point` would be ambiguous
+  --> codes/member-type-case.lm:1:6
+    |
+  1 | type Shape := [Point, Circle(Shape.Point)]
+    |      ^^^^^
+  2 | impl Shape {
+  3 |     type Point := {x: Int, y: Int}
+    |          ----- the type is declared here
+  = help: rename one of them

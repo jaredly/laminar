@@ -509,6 +509,33 @@ export type RecordExtend = { kind: 'field'; op: 'extend'; name: string; value: L
 export type RecordField = RecordExtend;
 export type SoleRecordItem = RecordItem;
 
+/** A name after a dot, in the middle of a dotted type name. */
+export type PathPart = Id;
+/** A token of a dotted type such as `G.R(a)/G.S`, after its first two names. */
+export type TypePart = { loc: Loc; end?: Loc } & (
+    | { kind: 'segment' | 'word'; name: Id }
+    /** `/` or `/=`. */
+    | { kind: 'over'; fixed: boolean }
+    /** `~` or `=`. */
+    | { kind: 'borrow'; fixed: boolean }
+    | { kind: 'args'; args: Type[] }
+    | { kind: 'type'; type: Type }
+);
+/** A token of a dotted pattern such as `G.R.A(x)`, after its first two names. */
+export type PatPart = { loc: Loc; end?: Loc } & (
+    | { kind: 'name'; name: Id }
+    /** `.(...)` or `.{...}`: what the type wraps. */
+    | { kind: 'wraps'; args: Pat[] }
+    | { kind: 'args'; args: Pat[] }
+);
+/** A token of a dotted lens such as `G.R.first(~c)`, after its first two names. */
+export type LensPart = { loc: Loc; end?: Loc } & (
+    | { kind: 'name'; name: Id }
+    | { kind: 'call'; name: Id; args: Term[] }
+    | { kind: 'wraps'; args: Lens[] }
+    | { kind: 'args'; args: Lens[] }
+);
+
 /** A token of `if c then a else b`: the keywords, operators and operands in source order. */
 export type IfPart = { loc: Loc; end?: Loc } & (
     | { kind: 'then' | 'else' | 'not' | 'if' | 'throw' }

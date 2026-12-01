@@ -13,6 +13,8 @@ import type { Expr } from '../expr.ts';
 import {
     Group,
     Inferencer,
+    constructorKey,
+    tagOf,
     typeOf,
     type Inference,
     type TypeDefinition,
@@ -261,6 +263,7 @@ export class Checker {
             },
         );
         const { definitions, constructors } = inferencer.typeDeclarations(nodes);
+        this.refuseCaseNamedTypes(nodes, definitions, constructors, inferencer.declarations);
         if (this.policy.linearTypes) {
             // A member of the group may hold one declared after it, so all flags count.
             const linear = (name: string) =>
@@ -282,6 +285,55 @@ export class Checker {
         this.declaredAt = inferencer.declarations;
         for (const [name, definition] of definitions) this.types.set(name, definition);
         for (const [name, scheme] of constructors) this.constructors.set(name, scheme);
+    }
+
+    /**
+     * `T.N` is the case `N` of `T`, so `T` cannot have a nested type `N` too. A case may
+     * come from an alias, so this takes resolved types: those being added, which `nodes`
+     * declare, against each other and the earlier ones.
+     */
+    private refuseCaseNamedTypes(
+        nodes: readonly TypeDecl[],
+        definitions: ReadonlyMap<string, TypeDefinition>,
+        constructors: ReadonlyMap<string, Scheme>,
+        declarations: ReadonlyMap<string, { loc: number; end?: number }>,
+    ): void {
+        const refuse = (node: TypeDecl, type: string, tag: string, other: string) => {
+            const error = new TypeDiagnostic(
+                'member-type-case',
+                node.name.loc,
+                `\`${type}\` has both a case \`${tag}\` and a nested type \`${tag}\`, so \`${type}.${tag}\` would be ambiguous`,
+            );
+            const at = declarations.get(`type ${other}`);
+            if (at)
+                error.related.push({
+                    loc: at.loc,
+                    end: at.end,
+                    label:
+                        other === type ? 'the case is declared here' : 'the type is declared here',
+                });
+            error.help.push('rename one of them');
+            throw error;
+        };
+        for (const node of nodes) {
+            const name = node.name.text;
+            // As a nested type, against the cases of its parent.
+            const dot = name.lastIndexOf('.');
+            if (dot >= 0) {
+                const type = name.slice(0, dot),
+                    tag = name.slice(dot + 1),
+                    key = constructorKey(type, tag);
+                if (constructors.has(key) || this.constructors.has(key))
+                    refuse(node, type, tag, type);
+            }
+            // As a parent, against the nested types of its cases' names.
+            for (const key of constructors.keys()) {
+                if (typeOf(key) !== name) continue;
+                const nested = `${name}.${tagOf(key)}`;
+                if (definitions.has(nested) || this.types.has(nested))
+                    refuse(node, name, tagOf(key), nested);
+            }
+        }
     }
 
     /**

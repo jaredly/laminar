@@ -1022,6 +1022,14 @@ export class Inferencer {
                 isBuiltinTypeName(type) ||
                 this.typeDefinitions.has(type) ||
                 !!this.options.declaredNames?.types.has(type);
+            // `C.Red.x` reads the same as a member of a type `C.Red`, but `Red` is a case.
+            const last = type.lastIndexOf('.');
+            if (
+                !declared &&
+                last >= 0 &&
+                this.constructors.has(constructorKey(type.slice(0, last), type.slice(last + 1)))
+            )
+                this.fieldTarget(loc);
             this.error(
                 'unknown-member',
                 loc,
@@ -4934,6 +4942,13 @@ export class Inferencer {
         });
         return accepted;
     }
+    private fieldTarget(loc: number): never {
+        return this.error(
+            'field-target',
+            loc,
+            'Fields can only be accessed on a variable or another field',
+        );
+    }
     /**
      * Resolve `r.a.b` (a variable followed by field names) to a binding at the field's
      * path. A value of unknown type becomes a record with at least that field.
@@ -4948,11 +4963,7 @@ export class Inferencer {
                 ? this.fieldPlace(target, env)
                 : target.type === 'id'
                   ? this.lookup(env, target.text, target.loc)
-                  : this.error(
-                        'field-target',
-                        n.loc,
-                        'Fields can only be accessed on a variable or another field',
-                    );
+                  : this.fieldTarget(n.loc);
         if (base.scheme)
             this.error(
                 'immutable-definition',

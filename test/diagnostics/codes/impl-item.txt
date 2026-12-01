@@ -3,4 +3,4 @@ type error [impl-item]: An expression cannot be written in an `impl`
     |
   4 |     zero()
     |     ^^^^
-  = help: an `impl` holds signatures and named functions
+  = help: an `impl` holds signatures, named functions, types and `impl`s

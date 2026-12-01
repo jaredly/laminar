@@ -401,14 +401,15 @@ export function hiddenFrom(
             .map((node) => node.index),
     );
     const typeIndices = new Map([...file.types.values()].map((t) => [t.name, t.index]));
-    /** The type that a member such as `Point.add` is of. */
+    /** The type that a member such as `Point.add` or `Point.Bounds` is of. */
     const owner = (name: string): number[] => {
         const dot = name.lastIndexOf('.');
         const index = dot < 0 ? undefined : typeIndices.get(name.slice(0, dot));
         return index === undefined ? [] : [index];
     };
     const nodes = [
-        ...[...file.types.values()].map((t) => ({ ...t, needs: t.types })),
+        // A nested type goes with its parent, and so do the types and members within it.
+        ...[...file.types.values()].map((t) => ({ ...t, needs: [...t.types, ...owner(t.name)] })),
         ...[...file.functions.values()].map((f) => ({
             ...f,
             needs: [...f.functions, ...f.types, ...owner(f.name)],

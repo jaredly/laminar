@@ -78,6 +78,8 @@ Pat {
     ["" of:re"^[A-Z]" "." ["("]] -> wrapped(of, [], node.loc)
     ["" of:re"^[A-Z]" "." ["{," ...fields:PatField]] -> wrapped(of, [precord(fields, node.loc)], node.loc)
     ["" of:re"^[A-Z]" "." ["{" one:PatField]] -> wrapped(of, [precord([one], node.loc)], node.loc)
+    // `G.R.A` and deeper: a case, or what wraps, of a nested type.
+    ["" first:re"^[A-Z]" "." second:re"^[A-Z]" ...parts:**PatPart] -> dottedPat(first, second, parts, node.loc)
     text:id -> ({type: "id", text: text.text, loc: node.loc})
     ["" "~" inner:Pat] -> ({type: "lens", inner, loc: node.loc})
     // `~Name(x)` lexes flat, as `~`, the name and its parentheses.
@@ -98,6 +100,40 @@ Pat {
     // ["[," ...items:Pat ["" "..." tail:Pat]] -> ({type: "list", items, tail, loc: node.loc})
 }
 
+// What may follow the first two names of a dotted pattern.
+PatPart {
+    ["" "." name:re"^[A-Z]"] -> ({kind: "name", name, loc: name.loc})
+    ["" "." ["(," ...args:Pat]] -> ({kind: "wraps", args, loc: node.loc})
+    ["" "." ["{," ...fields:PatField]] -> ({kind: "wraps", args: [precord(fields, node.loc)], loc: node.loc})
+    ["" "." ["{" one:PatField]] -> ({kind: "wraps", args: [precord([one], node.loc)], loc: node.loc})
+    ["" ["(," ...args:Pat]] -> ({kind: "args", args, loc: node.loc})
+}
+
+// The rest of a dotted type name, as in `...G.R`.
+PathPart {
+    ["" "." name:re"^[A-Z]"] -> name
+}
+
+// What may follow the first two names of a dotted type. The right of a `/` is read from the
+// same parts, since the name and what follows it lex flat.
+TypePart {
+    ["" "." name:re"^[A-Z]"] -> ({kind: "segment", name, loc: node.loc} as TypePart)
+    ["" "/"] -> ({kind: "over", fixed: false, loc: node.loc} as TypePart)
+    ["" "/="] -> ({kind: "over", fixed: true, loc: node.loc} as TypePart)
+    ["" "~"] -> ({kind: "borrow", fixed: false, loc: node.loc} as TypePart)
+    ["" "="] -> ({kind: "borrow", fixed: true, loc: node.loc} as TypePart)
+    ["" ["(," ...args:Type]] -> ({kind: "args", args, loc: node.loc} as TypePart)
+    ["" name:id] -> ({kind: "word", name, loc: node.loc} as TypePart)
+    ["" type:Type] -> ({kind: "type", type, loc: node.loc} as TypePart)
+}
+
+LensPart {
+    ["" "." name:re"^[a-z_]" ["(," ...args:Term]] -> ({kind: "call", name, args, loc: node.loc})
+    ["" "." name:re"^[A-Z]"] -> ({kind: "name", name, loc: name.loc})
+    ["" "." ["(," ...args:Lens]] -> ({kind: "wraps", args, loc: node.loc})
+    ["" ["(," ...args:Lens]] -> ({kind: "args", args, loc: node.loc})
+}
+
 TypeField {
     // `{f: (a) => b}` lexes with `:` binding first, so the arrow holds the field.
     [" " [":" name:id ["(," ...args:Type]] "=>" ...body:*Type] -> ({name: name.text, type: {type: "fn", args, body} as Type, loc: node.loc})
@@ -108,6 +144,7 @@ TypeField {
     [" " [":" name:id "mut"] ...value:*Type] -> ({name: name.text, type: mutType(value, node.loc), loc: node.loc})
     ["" "..." "_"] -> ({rest: {type: "id", text: "_", loc: node.loc} as Id, loc: node.loc})
     ["" "..." rest:id] -> ({rest, loc: node.loc})
+    ["" "..." first:re"^[A-Z]" "." second:re"^[A-Z]" ...more:**PathPart] -> ({rest: dottedName([first, second, ...more]), loc: node.loc})
     [":" name:id type:Type] -> ({name: name.text, type, loc: node.loc})
 }
 
@@ -128,6 +165,7 @@ NeedsItem {
 UnionPart {
     ["" "..." "_"] -> ({rest: {type: "id", text: "_", loc: node.loc} as Id, loc: node.loc})
     ["" "..." rest:id] -> ({rest, loc: node.loc})
+    ["" "..." first:re"^[A-Z]" "." second:re"^[A-Z]" ...more:**PathPart] -> ({rest: dottedName([first, second, ...more]), loc: node.loc})
     name:re"^[A-Z]" -> ({name: name.text, args: [], loc: node.loc})
     ["" name:re"^[A-Z]" ["(," ...args:Type]] -> ({name: name.text, args, loc: node.loc})
 }
@@ -219,6 +257,10 @@ Type {
     ["" name:id ["(," ...args:Type] "/=" ...right:*Type] -> ({type: "lens", left: applied(name, args, node.loc), right, replaceable: false, loc: node.loc})
     ["" left:Type "/" ...right:*Type] -> ({type: "lens", left, right, loc: node.loc})
     ["" left:Type "/=" ...right:*Type] -> ({type: "lens", left, right, replaceable: false, loc: node.loc})
+    // `G.R`, a nested type. No rule above takes a `.`, so these change what none of them reads.
+    ["" first:re"^[A-Z]" "." second:re"^[A-Z]" ...parts:**TypePart] -> dottedType(undefined, first, second, parts, node.loc)
+    ["" "~" first:re"^[A-Z]" "." second:re"^[A-Z]" ...parts:**TypePart] -> dottedType(false, first, second, parts, node.loc)
+    ["" "=" first:re"^[A-Z]" "." second:re"^[A-Z]" ...parts:**TypePart] -> dottedType(true, first, second, parts, node.loc)
     ["" one:Type] -> one
     // Parentheses around one type only group it.
     ["(," ...items:Type] -> items.length === 1 ? items[0] : ({type: "tuple", items, loc: node.loc} as Type)
@@ -255,9 +297,11 @@ Lens {
     ["" of:re"^[A-Z]" "." ["(," ...args:Lens]] -> wrapped(of, args, of.loc)
     ["" of:re"^[A-Z]" "." ["("]] -> wrapped(of, [], of.loc)
     // `C.first(~c)` calls a member of `C`. A capitalized name after the dot is a case.
-    ["" of:re"^[A-Z]" "." name:re"^[a-z_]" ["(," ...args:Term]] -> ({type: "apply", fn: memberOf(of, name.text), args, loc: of.loc})
+    ["" of:re"^[A-Z]" "." name:re"^[a-z_]" ["(," ...args:Term]] -> ({type: "apply", fn: memberOf(constructorNamed(of), name.text, of.loc), args, loc: of.loc})
     ["" fn:Linear ["(," ...args:Term]] -> ({type: "apply", fn, args, loc: node.loc})
     ["" target:Lens ...ops:**LensOp] -> handleLensOps(target, ops, node.loc)
+    // `G.R.A(a)`, `G.R.(a)` and `G.R.first(~c)`. Without parentheses, the rule above reads these.
+    ["" first:re"^[A-Z]" "." second:re"^[A-Z]" ...parts:**LensPart] -> dottedLens(first, second, parts)
     ["(," ...items:Lens] -> items.length === 1 ? items[0] : ({type: "tuple", items, loc: node.loc})
     ["("] -> ({type: "tuple", items: [], loc: node.loc})
     ["{" one:Lens] -> one
@@ -279,18 +323,107 @@ LensOp {
     ["" name:id] -> ({type: "name", text: name.text, loc: node.loc})
 }
 
+function isCapitalized(next: { type: string; text?: string } | undefined): boolean {
+    return next?.type === "name" && /^[A-Z]/.test(next.text!)
+}
+
 // `Color.Red`: a capitalized name with a capitalized one after it names a case of a type.
 function isTypeName(target: { type: string; name?: string; of?: unknown; args?: unknown[] }, next: { type: string; text?: string } | undefined): boolean {
-    return target.type === "constructor" && !target.of && !target.args!.length && next?.type === "name" && /^[A-Z]/.test(next.text!)
+    return target.type === "constructor" && !target.of && !target.args!.length && isCapitalized(next)
 }
 
 function qualified(type: { name?: string; loc: number }, name: string): {type: "constructor"; name: string; of: Id; args: never[]; loc: number} {
     return {type: "constructor", name, of: {type: "id", text: type.name!, loc: type.loc}, args: [], loc: type.loc}
 }
 
-/** `T.name` as a value, the same as `Linear` reads it. */
-function memberOf(type: { text: string; loc: number }, name: string): Linear {
-    return {type: "field", target: {type: "constructor", name: type.text, args: [], loc: type.loc}, name, loc: type.loc}
+// The whole of a qualified name, such as `G.R`, which may turn out to name a nested type.
+function asType(node: { name: string; of: Id; loc: number }): { name: string; loc: number } {
+    return {name: node.of.text + "." + node.name, loc: node.loc}
+}
+
+// `G.R.S`: what looked like the case `R` of `G` is a type, and `S` is the case.
+function deeper(node: { name: string; of: Id; loc: number }, name: string) {
+    return qualified(asType(node), name)
+}
+
+// The names of a nested type, as the one name the checker knows it by.
+function dottedName(names: Id[]): Id {
+    return {type: "id", text: names.map((n) => n.text).join("."), loc: names[0].loc, ...endOf(names.at(-1))} as Id
+}
+
+// `borrowed` is set for a leading `~` or `=`, and says which of them cannot be replaced.
+function dottedType(borrowed: boolean | undefined, first: Id, second: Id, parts: TypePart[], loc: number): Type {
+    let at = 0
+    const named = (names: Id[]): Type => {
+        while (parts[at]?.kind === "segment") names.push((parts[at++] as TypePart & {kind: "segment"}).name)
+        const name = dottedName(names)
+        const next = parts[at]
+        if (next?.kind !== "args") return name
+        at++
+        return applied(name, next.args, name.loc)
+    }
+    const lens = (left: Type, fixed: boolean, right?: Type): Type =>
+        ({type: "lens", left, ...(right ? {right} : {}), ...(fixed ? {replaceable: false} : {}), loc})
+    // What follows the left side: nothing, or a `/` and the type that takes all the rest.
+    const rest = (left: Type): Type => {
+        const next = parts[at++]
+        if (!next) return left
+        if (next.kind !== "over") fault("this cannot follow a type", next)
+        return lens(left, next.fixed, right())
+    }
+    const right = (): Type => {
+        const next = parts[at++]
+        if (!next) fault("a type is missing after `/`", parts[at - 2])
+        if (next.kind === "borrow") return lens(right(), next.fixed)
+        if (next.kind === "word") return rest(named([next.name]))
+        if (next.kind === "type") return rest(next.type)
+        if (next.kind === "args")
+            return rest(next.args.length === 1 ? next.args[0] : {type: "tuple", items: next.args})
+        return fault("this cannot follow `/`", next)
+    }
+    const left = named([first, second])
+    if (borrowed === undefined) return rest(left)
+    if (at < parts.length) fault("this cannot follow a type", parts[at])
+    return lens(left, borrowed)
+}
+
+// A dotted pattern: its last name is the case, unless it ends in what wraps the type.
+function dottedPat(first: Id, second: Id, parts: PatPart[], loc: number): Pat {
+    const names = [first, second]
+    let at = 0
+    while (parts[at]?.kind === "name") names.push((parts[at++] as PatPart & {kind: "name"}).name)
+    const last = parts[at]
+    if (at + (last ? 1 : 0) < parts.length) fault("this cannot follow a pattern", parts[at + 1])
+    if (last?.kind === "wraps") return wrapped(dottedName(names), last.args, loc)
+    const name = names.pop()!
+    return {type: "constructor", name: name.text, of: dottedName(names), args: last?.kind === "args" ? last.args : [], loc}
+}
+
+// A dotted lens with parentheses: a case of lenses, what wraps one, or a call of a member.
+function dottedLens(first: Id, second: Id, parts: LensPart[]): Lens {
+    const names = [first, second]
+    let at = 0
+    while (parts[at]?.kind === "name") names.push((parts[at++] as LensPart & {kind: "name"}).name)
+    const last = parts[at]
+    if (!last || last.kind === "name" || at + 1 < parts.length) fault("only `.name` and `[index]` can follow a lens", parts[at + 1] ?? first)
+    if (last.kind === "wraps") return wrapped(dottedName(names), last.args, first.loc)
+    if (last.kind === "call") {
+        // All of the names are the type's, written as `T.R` is anywhere else.
+        const member = names.pop()!
+        const type = qualified({name: dottedName(names).text, loc: first.loc}, member.text)
+        return {type: "apply", fn: memberOf(type, last.name.text, first.loc), args: last.args, loc: first.loc}
+    }
+    const name = names.pop()!
+    return {type: "constructor", name: name.text, of: dottedName(names), args: last.args, loc: first.loc}
+}
+
+function constructorNamed(name: { text: string; loc: number }): Linear & { type: "constructor" } {
+    return {type: "constructor", name: name.text, args: [], loc: name.loc}
+}
+
+// `T.name` as a value, the same as `Linear` reads it.
+function memberOf(target: Linear, name: string, loc: number): Linear {
+    return {type: "field", target, name, loc}
 }
 
 function handleLensOps(target: Lens, ops: LensOp[], loc: number): Lens {
@@ -298,6 +431,10 @@ function handleLensOps(target: Lens, ops: LensOp[], loc: number): Lens {
         const op = ops[i]
         if (op.type === "dot" && isTypeName(target as any, ops[i + 1] as any)) {
             target = qualified(target as any, (ops[++i] as {text: string}).text)
+            // Each further capitalized name makes what is before it the type's.
+            while (ops[i + 1]?.type === "dot" && isCapitalized(ops[i + 2] as any)) {
+                target = deeper(target as any, (ops[i += 2] as {text: string}).text)
+            }
             continue
         }
         if (op.type === "index") target = {type: "index", target, index: op.index, loc}
@@ -417,6 +554,13 @@ function wrapped(type: { name?: string; text?: string; loc: number }, args: any[
     return {type: "constructor", name, of: {type: "id", text: name, loc: type.loc}, wrapper: true, args: [inner], loc}
 }
 
+// `T.(x)` or `T.{...}`, from what follows the dot.
+function wrapping(type: { name?: string; loc: number }, written: LinearOps & { type: "apply" | "braced" }, loc: number): Linear {
+    if (written.type === "apply" && written.args.some((a) => a.type === "lens")) fault("a constructor cannot take a lens; write `~` before the whole constructor", written)
+    const args = written.type === "braced" ? [written.value] : written.args as Linear[]
+    return {...wrapped({name: type.name, loc}, args, loc), ...endOf(written)}
+}
+
 function handleSuffixes(head: Linear, suffixes: LinearOps[]): Linear {
     for (let i = 0; i < suffixes.length; i++) {
         const suffix = suffixes[i]
@@ -426,9 +570,7 @@ function handleSuffixes(head: Linear, suffixes: LinearOps[]): Linear {
             case "dot": {
                 const name = suffixes[i + 1]
                 if (isTypeHead(head as any) && (name?.type === "apply" || name?.type === "braced")) {
-                    if (name.type === "apply" && name.args.some((a) => a.type === "lens")) fault("a constructor cannot take a lens; write `~` before the whole constructor", name)
-                    const args = name.type === "braced" ? [name.value] : name.args as Linear[]
-                    head = {...wrapped(head as any, args, head.loc), ...endOf(name)}
+                    head = wrapping(head as any, name, head.loc)
                     i++
                     continue
                 }
@@ -436,10 +578,24 @@ function handleSuffixes(head: Linear, suffixes: LinearOps[]): Linear {
                 if (isTypeName(head as any, name)) {
                     head = {...qualified(head as any, name.text), ...endOf(name)}
                     i++
+                    // Each further capitalized name makes what is before it the type's, and
+                    // `.(x)` or `.{...}` makes all of it one.
+                    while (suffixes[i + 1]?.type === "dot") {
+                        const after = suffixes[i + 2]
+                        if (after && isCapitalized(after as any)) {
+                            head = {...deeper(head as any, (after as {text: string}).text), ...endOf(after)}
+                            i += 2
+                        } else if (after?.type === "apply" || after?.type === "braced") {
+                            head = wrapping(asType(head as any), after, head.loc)
+                            i += 2
+                            break
+                        } else break
+                    }
+                    if ((head as {wrapper?: true}).wrapper) continue
                     const next = suffixes[i + 1]
                     if (next?.type === "apply") {
                         if (next.args.some((a) => a.type === "lens")) fault("a constructor cannot take a lens; write `~` before the whole constructor", next)
-                        head = {...head, args: next.args as Linear[], ...endOf(next)}
+                        head = {...(head as Linear & {type: "constructor"}), args: next.args as Linear[], ...endOf(next)}
                         i++
                     }
                     continue
