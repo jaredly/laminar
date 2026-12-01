@@ -11,8 +11,10 @@ import { executeTypedProgram } from '../src/eval-typed.ts';
 import { printLinearProgram } from '../src/linear-ir/print-linear.ts';
 import { referenceRun } from './backend/reference-run.ts';
 import { normalize } from './backend/backends.ts';
+import { checkedEntry } from './backend/checked-entry.ts';
 
 const inc = 'fn inc(~x) {x := x + 1}\n';
+const first = 'fn first(~(x, y)) ~x\n';
 
 const point = 'type Point := {x: Int, y: Int}\n';
 const line = `${point}type Line := {from: Point, to: Point}\n`;
@@ -444,14 +446,396 @@ Point.{...make(), y = 7}`,
 }`,
 };
 
+/**
+ * Lenses as values: a focus, and a `back` that puts a new one in and returns what the lens
+ * borrowed from. `back` is a `lambda` only where a lens leaves a function or joins another.
+ * Anywhere else its code is written where the lens is used.
+ */
+const lensPrograms: Record<string, string> = {
+    "the plan's first example": `${inc}{
+    let m = (1, 5)
+    inc(~fst(~m))
+    m
+}`,
+    "the plan's second example, a function returning one of two lenses": `fn pick(side, ~(a, b)) ~(match side {
+    true -> a
+    false -> b
+})
+{
+    let m = (1, 5)
+    pick(true, ~m) := 20
+    pick(false, ~m) := 30
+    m
+}`,
+    'choosing by a constructor': `type Side := [Left, Right]
+fn f(side, ~(a, b)) ~(match side {
+    Left -> a
+    Right -> b
+})
+{
+    let x = (1, 5)
+    f(Left, ~x) := 10
+    f(Right, ~x) := 20
+    x
+}`,
+    '`fst` of a tuple of lenses': `${inc}{
+    let a = 1
+    let b = 5
+    inc(~fst(~(a, b)))
+    (a, b)
+}`,
+    '`fst` of two `fst`s': `${inc}{
+    let a = (1, 2)
+    let b = (5, 6)
+    inc(~fst(~(fst(~a), fst(~b))))
+    (a, b)
+}`,
+    'the old value of a `fst`': `{
+    let m = (1, 2)
+    let n = fst(~m) := 5
+    (m, n)
+}`,
+    'a function that returns a lens': `${first}${inc}{
+    let m = (3, 5)
+    inc(~first(~m))
+    m
+}`,
+    'a function that returns what another returns': `${first}fn again(~p) ~first(~p)
+{
+    let m = (1, 2)
+    again(~m) := 3
+    m
+}`,
+    'a lens on a lens': `${first}${inc}fn deep(~p) ~first(~first(~p))
+{
+    let m = ((3, 5), 6)
+    inc(~deep(~m))
+    m
+}`,
+    'a lens that borrows nothing': `fn fresh() ~{lens v <- 2
+    v}
+{
+    let m = 1
+    let old = fresh() := 4
+    (m, old)
+}`,
+    'work before and beside a lens result': `${inc}fn at_first(~(a, n)) ~{
+    inc(~n)
+    a
+}
+{
+    let p = (1, 2)
+    inc(~at_first(~p))
+    p
+}`,
+    'a lens result after a call that returns a lens': `fn counted(~(p, count)) ~{
+    count := count + 1
+    fst(~p)
+}
+{
+    let p = (1, 2)
+    let count = 0
+    counted(~(p, count)) := 10
+    (p, count)
+}`,
+    'a computed loan': `${first}{
+    let pair = (1, 2)
+    {
+        let focus = ~first(~pair)
+        focus := focus + 6
+    }
+    pair
+}`,
+    'a loan on a tuple of places': `{
+    let x = 1
+    let y = 2
+    {
+        let m = ~(x, y)
+        m := (4, 5)
+    }
+    (x, y)
+}`,
+    'a loan returned from the function that made it': `${first}fn scoped(~p) ~{
+    let f = ~first(~p)
+    f
+}
+{
+    let m = (1, 2)
+    scoped(~m) := 3
+    m
+}`,
+    'assigning a tuple of places': `{
+    let x = 1
+    let y = 2
+    (x, y) := (4, 5)
+    (x, y)
+}`,
+    'a joined lens bound to a name': `{
+    let x = 1
+    let y = 2
+    {
+        let f = ~{match true {
+            true -> x
+            false -> y
+        }}
+        f := f + 10
+    }
+    (x, y)
+}`,
+    'a joined lens whose arm does something first': `{
+    let x = 1
+    let y = 2
+    let count = 0
+    {match false {
+        true -> x
+        false -> {
+            count := count + 1
+            y
+        }
+    }} := 7
+    (x, y, count)
+}`,
+    'a sibling of the owners changes while a joined lens is open': `{
+    let p = (1, 2, 3)
+    {
+        let (a, b, c) = ~p
+        {match true {
+            true -> a
+            false -> b
+        }} := {
+            c := c + 1
+            4
+        }
+    }
+    p
+}`,
+    'joining lenses on different values': `${first}{
+    let a = (1, 2)
+    let b = (3, 4)
+    {match false {
+        true -> first(~a)
+        false -> first(~b)
+    }} := 10
+    (a, b)
+}`,
+    'arms that take a value apart differently': `fn whole_or_swapped(b, ~p) ~{match b {
+    true -> p
+    false -> {
+        let (x, y) = ~p
+        (y, x)
+    }
+}}
+{
+    let pair = (1, 2)
+    whole_or_swapped(false, ~pair) := (3, 4)
+    pair
+}`,
+    'matches inside matches that give a lens': `fn nested(i, j, ~(a, b), ~c) ~{match i {
+    true -> {match j {
+        true -> a
+        false -> b
+    }}
+    false -> c
+}}
+{
+    let p = (1, 2)
+    let c = 3
+    nested(true, false, ~p, ~c) := 20
+    (p, c)
+}`,
+    'a field chosen by a match': `{
+    let r = {x: 1, y: 2, z: 3}
+    {match true {
+        true -> r.x
+        false -> r.y
+    }} := dup(~r.z)
+    r
+}`,
+    'a lens on a field, returned': `fn get_x(~r) ~r.x
+{
+    let r = {x: 1, y: 2}
+    get_x(~r) := 10
+    r
+}`,
+    'a constructor lens': `type Count := Int
+fn reset(~c) {
+    c := Count.(0)
+}
+{
+    let a = 5
+    reset(~Count.(a))
+    a
+}`,
+    'a constructor pattern on a lens parameter': `type Count := Int
+bump :: (~Count) => ()
+fn bump(~Count.(n)) {
+    n := n + 1
+}
+{
+    let c = Count.(1)
+    bump(~c)
+    c
+}`,
+    'a borrowed match': `{
+    let x = Some(1)
+    match ~x {
+        Some(n) -> {
+            n := n + 1
+            ()
+        }
+        None -> ()
+    }
+    x
+}`,
+    'a borrowed match that changes the first element of a list': `${inc}{
+    let x = [1, 3, 5]
+    match ~x {
+        [] -> ()
+        [a, ..._] -> inc(~a)
+    }
+    x
+}`,
+    'a borrowed match that recurses into the tail': `fn bump(~xs) {
+    match ~xs {
+        [] -> ()
+        [h, ...t] -> {
+            h := h + 1
+            bump(~t)
+        }
+    }
+}
+{
+    let a = [1, 2, 3]
+    bump(~a)
+    a
+}`,
+    'a borrowed match that gives a lens on one of two owners': `fn get(~o, ~d) ~{match ~o {
+    Some(n) -> n
+    None -> d
+}}
+{
+    let o = Some(1)
+    let d = 0
+    get(~o, ~d) := 5
+    (o, d)
+}`,
+    'the second element of a list, or a default': `${inc}fn second(~xs, ~d) ~{
+    match ~xs {
+        [_, h, ..._] -> h
+        _ -> d
+    }
+}
+{
+    let x = [1, 3]
+    let d = 0
+    inc(~second(~x, ~d))
+    (x, d)
+}`,
+    'a temporary lens': `{
+    let seen = 0
+    {lens v <- 1
+        seen := seen + v} := 10
+    seen
+}`,
+    'a temporary lens with a pattern, whose cleanup puts storage back': `fn flipped(~x) ~{lens (a, b) <- x
+    x := (b, a)}
+{
+    let x = (1, 2)
+    flipped(~x) := (3, 4)
+    x
+}`,
+    'a temporary lens that is never written': `{
+    let count = 0
+    {
+        let _ = ~{lens v <- 1
+            count := count + v}
+        ()
+    }
+    count
+}`,
+    'an alias of a temporary lens, assigned through other storage': `{
+    let x = 2
+    let seen = 0
+    {
+        let y = ~{lens b <- 10
+            seen := b}
+        y := x := dup(~y)
+    }
+    (x, seen)
+}`,
+    'temporary lenses in the arms of a match': `{
+    let seen = 0
+    {match true {
+        true -> {lens v <- 1
+            seen := v + 1}
+        false -> {lens v <- 2
+            seen := v + 10}
+    }} := 4
+    seen
+}`,
+    'a temporary lens whose cleanup prints': `fn logged(n) ~{lens v <- n
+    try {
+        print("done \${v}")
+    } catch {
+        _ -> ()
+    }}
+{
+    let a = logged(1) := {logged(2) := 3
+    4}
+    a
+}`,
+};
+
+/** Natives that can fail, so the entry is run inside a `try`, which wraps its result. */
+const vectorPrograms: Record<string, string> = {
+    'writing an element of a vector': `{
+    let v = [:1, 2:]
+    let old = v[1] := 5
+    (old, v)
+}`,
+    'a function that returns an element lens': `fn at(i, ~v) ~v[i]
+{
+    let v = [:1, 2:]
+    at(0, ~v) := 7
+    (size(~v), dup(~v[1]), v)
+}`,
+    'an element of an element': `{
+    let v = [:[:1:], [:2, 3:]:]
+    v[1][0] := 9
+    v
+}`,
+    'a slice, written and swapped through': `{
+    let v = [:1, 2, 3, 4:]
+    {
+        let s = ~slice(1, 3, ~v)
+        s[0] := 20
+        swapElements(0, 1, ~s)
+    }
+    v
+}`,
+    'an array of copies': `{
+    let v = array(2, [:0:])
+    v[1][0] := 1
+    v
+}`,
+};
+
 describe('printed linear IR', () => {
-    for (const [name, source] of Object.entries(programs))
+    const groups = [
+        ...Object.entries(programs).map(([name, source]) => ({ name, source, wrap: false })),
+        ...Object.entries(lensPrograms).map(([name, source]) => ({ name, source, wrap: false })),
+        ...Object.entries(vectorPrograms).map(([name, source]) => ({ name, source, wrap: true })),
+    ];
+    for (const { name, source, wrap } of groups)
         it(name, () => {
-            const program = compileLinear(source);
+            const checked = wrap ? checkedEntry(source) : source;
+            const program = compileLinear(checked);
             expect(`\n${source}\n---\n${printLinearProgram(program)}\n`).toMatchSnapshot();
-            expect(normalize(runJs(program))).toEqual(
-                normalize(executeTypedProgram(checkSource(source))),
-            );
+            let output = '';
+            const result = runJs(program, { stdout: (text) => (output += text) });
+            const reference = referenceRun(checkSource(checked));
+            expect(normalize(result)).toEqual(normalize(reference.result));
+            expect(output).toBe(reference.output);
         });
 });
 
@@ -484,20 +868,7 @@ describe('what is not supported yet', () => {
     const cases: [construct: string, source: string][] = [
         ['closures', '{\n    let f = fn (x) x\n    1\n}'],
         ['indirect calls', 'fn id(x) x\n{\n    let f = id\n    f(1)\n}'],
-        ['lens results', 'fn first(~(a, b)) ~a\n1'],
-        ['the native `fst`', '{\n    let m = (1, 2)\n    fst(~m) := 3\n    m\n}'],
-        [
-            'constructor lenses',
-            'type Count := Int\nfn reset(~c) {\n    c := Count.(0)\n}\n{\n    let a = 5\n    reset(~Count.(a))\n    a\n}',
-        ],
-        [
-            'computed loans',
-            '{\n    let x = 1\n    let y = 2\n    {\n        let m = ~(x, y)\n        m := (4, 5)\n    }\n    (x, y)\n}',
-        ],
-        [
-            'borrowed matches',
-            '{\n    let x = Some(1)\n    match ~x {\n        Some(n) -> {\n            n := 2\n            ()\n        }\n        None -> ()\n    }\n    x\n}',
-        ],
+        ['the native `heapsize`', 'heapsize()'],
         ['`throw`', 'try {\n    throw Bad(1)\n} catch {\n    _ -> ()\n}'],
         [
             '`try`',

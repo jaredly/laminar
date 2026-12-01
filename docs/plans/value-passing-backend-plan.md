@@ -1,13 +1,23 @@
 # Plan: a value-passing backend
 
-Status: proposed (2026-11-30). Phases 1 to 3 are done; the contract is in
+Status: proposed (2026-11-30). Phases 1 to 4 are done; the contract is in
 [linear-ir.md](../linear-ir.md). Phase 3 added an optional `rest` to the `record`
 expression, which the types below did not have: a generic function updates records whose
 other fields it does not know. It also took in the native `charList`. One other change from
 the plan: rejecting every `try` would have put every failing native out of reach, because
 the checker requires errors to be caught. So a `try` that ends an entry is lowered as its
-body, and a failure there aborts the run. Phase 4's vector natives can fail, and the
-corpus's `vectorFailures` expect to catch, so they stay skipped on `linear` until phase 6.
+body, and a failure there aborts the run. Phase 4 did the same for a `try` that ends the
+cleanup of a temporary lens, without which no put-back could have an effect. The vector
+natives can fail, and the corpus's `vectorFailures` expect to catch, so they stay skipped on
+`linear` until phase 6.
+
+Phase 4 settled the first risk below. Typed IR guards what a computed or joined lens
+focuses, so its `back` can be made at once. The exception is storage that only a loan left
+open in one arm of a lens-valued `case` will write: it can legally be used before the lens
+is. Waiting to make that `back` would take a second `match`, so such a use is rejected as
+`unsupported-linear`. It may instead be a gap in the typed verifier. Where a `match` gives a
+function's lens result, each arm ends the function with its own `back`, as in `pick` below,
+rather than joining.
 
 ## Goal
 

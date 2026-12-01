@@ -7,6 +7,11 @@
  * `Int` as a wrapping `bigint`, a `Float` as a `number`, and tagged objects for the rest.
  */
 import { BackendDiagnostic } from '../../backend/target.ts';
+import {
+    arrayResourceMessage,
+    maxCollectionBytes,
+    maxCollectionLength,
+} from '../../resource-limits.ts';
 import type { LinearNative } from '../../linear-ir/lower-linear.ts';
 import {
     charList,
@@ -27,6 +32,8 @@ export type JsHost = {
 };
 
 type Native = (...args: unknown[]) => unknown;
+type Vector = { kind: 'vector'; items: unknown[] };
+const vectorOf = (items: unknown[]): Vector => ({ kind: 'vector', items });
 
 /** A deep copy of data. A function so far is a definition or a native, which is shared. */
 const copy = (value: unknown): unknown => {
@@ -72,6 +79,11 @@ export function createRuntime(host: JsHost = {}) {
         }
         return null;
     };
+    /** An index into `length` elements. */
+    const within = (index: bigint, length: number): number =>
+        index >= 0n && index < BigInt(length)
+            ? Number(index)
+            : fail(`IndexOutOfBounds: ${index} of ${length} elements`);
     const scalar = (name: ScalarNativeName): Native => {
         return (...args) => scalarNative(name, (n) => args[n], fail);
     };
@@ -86,6 +98,65 @@ export function createRuntime(host: JsHost = {}) {
         assert: (condition) => (condition ? null : fail('AssertionFailed: The condition is false')),
         print: (text) => output(`${text as string}\n`),
         write: (text) => output(text as string),
+        // A native whose result is a lens gives the focus and what puts it back. The
+        // program is linear, so nothing else holds a vector, and each is changed in place.
+        fst: (pair) => {
+            const [first, second] = pair as [unknown, unknown];
+            return [first, (value: unknown) => [value, second]];
+        },
+        '[]': (index, vector) => {
+            const { items } = vector as Vector;
+            const at = within(index as bigint, items.length);
+            return [
+                items[at],
+                (value: unknown) => {
+                    items[at] = value;
+                    return vector;
+                },
+            ];
+        },
+        slice: (from, to, vector) => {
+            const { items } = vector as Vector;
+            const start = from as bigint,
+                end = to as bigint;
+            if (start < 0n || end < start || end > BigInt(items.length))
+                return fail(`InvalidSlice: ${start} to ${end} of ${items.length} elements`);
+            // The elements, which go back when the view does.
+            const view = vectorOf(items.slice(Number(start), Number(end)));
+            const { length } = view.items;
+            return [
+                view,
+                (value: unknown) => {
+                    if (value !== view || view.items.length !== length)
+                        trap('A slice view was replaced or resized');
+                    view.items.forEach((item, n) => (items[Number(start) + n] = item));
+                    return vector;
+                },
+            ];
+        },
+        size: (vector) => [BigInt((vector as Vector).items.length), vector],
+        swapElements: (first, second, vector) => {
+            const { items } = vector as Vector;
+            const i = within(first as bigint, items.length),
+                j = within(second as bigint, items.length);
+            [items[i], items[j]] = [items[j], items[i]];
+            return [null, vector];
+        },
+        array: (count, value) => {
+            const length = count as bigint;
+            if (length < 0n) return fail(`InvalidArrayLength: ${length}`);
+            if (
+                length > BigInt(maxCollectionLength) ||
+                length > BigInt(Math.floor(maxCollectionBytes / 8))
+            )
+                return fail(`ResourceLimit: ${arrayResourceMessage}`);
+            return vectorOf(Array.from({ length: Number(length) }, () => copy(value)));
+        },
+        '[::]': () => vectorOf([]),
+        '[:push:]': (vector, value) => {
+            (vector as Vector).items.push(value);
+            return vector;
+        },
     };
     return {
         natives,

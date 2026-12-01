@@ -139,11 +139,28 @@ bindings.
 A step of `.x` on a `:=` type over a record is two steps here: into the wrapper, then to the
 field. A wrapper built again after its content changed type is the same constructor.
 
-A lens is only a description until it is used: a place and path (`direct`), or a tuple of
-lenses (`bundle`). It takes nothing when it is made, so `x := x + 1` reads `x` before the
-swap does. A call reads its lens arguments after everything else, and puts their final values
-back from its result. Aliases made by `let y = ~x` or `let (a, b) = ~p` are paths into the
-owner, and need no code.
+### Lenses
+
+A lens from `A` to `B` is a focus, an `A`, and a way to give back a `B` that returns the new
+values of whatever the lens borrowed from. In the lowering it is only a description until it
+is used: how to get the focus, and the code that puts it back, which is written where the
+lens is used.
+
+| Kind | Made by | Focus | Put-back, where it is used |
+| --- | --- | --- | --- |
+| direct | `acquire` | what the place holds then | the place takes the value |
+| bundle | `lens-tuple` | the items' | the value is taken apart, and each item put back |
+| constructor | `lens-construct`, `lens-variant` | the constructor over the items' | the same, by a constructor pattern |
+| scope | a lens-valued `scope` | the inner lens's | the inner one, then the scope's cleanup |
+| computed | a call, a `case` or `case-focus` that gives a lens, `aslens` | a value in hand | see below |
+
+It takes nothing when it is made, so `x := x + 1` reads `x` before the swap does. A call
+reads its lens arguments after everything else, and puts their final values back from its
+result, the last argument first, as nested scopes end. Aliases made by `let y = ~x` or
+`let (a, b) = ~p` are paths into the owner, and need no code.
+
+Straight-line code needs no closure. The put-back becomes a `lambda`, called `back` in what
+is printed, only when the lens leaves its function body or joins the lenses of other arms.
 
 | Source form | Linear IR |
 | --- | --- |
@@ -151,6 +168,60 @@ owner, and need no code.
 | several lens parameters | returns `(result, x', y', ...)`, in parameter order |
 | `x := v` | the old `x` is the result (unit if empty); `v` is the new `x` |
 | `dup(~x)` | a native with a lens parameter: `let (r, x1) = @dup(x0)` |
+| function returning a lens | returns `(focus, back)`; `back(new)` returns the lens parameters' final values: `()` for none, the value for one, a tuple for several |
+| call of one | `let (t, !back) = f(...)`, and `let (x1, ...) = back(new)` where the lens is put back |
+| `let y = ~f(~x)` | `y` is the focus until its scope ends, which calls `back` |
+| `lens p <- e` | the focus is `e`; the put-back binds the final value to `p` and runs the cleanup |
+| `match ~x {...}` | matches `x`'s value; each arm builds it again from what the arm leaves |
+
+**Computed loans.** A loan on anything but storage moves the focus into the loan's place,
+where aliases are paths as usual, and the loan's end puts back what the place then holds. A
+tuple of places is moved as it is, so a loan on one writes no code.
+
+**A function's lens result** is `(focus, back)`, where `back` puts the new focus into the
+lens, runs the cleanup of the enclosing scopes and returns the lens parameters. Where a
+`match` gives the result, each arm ends the function, with a `back` of its own:
+
+```
+fn @pick(side0, p0) =
+    let (a0, b0) = p0
+    match side0 {
+        true -> (a0, \v0 -> (v0, b0))
+        false -> (b0, \v1 -> (a0, v1))
+    }
+```
+
+The branch not taken is not lost: each `back` holds it and puts the pair together again.
+
+**Borrowed matches** (`case-focus`) take the owner's focus and match it. Each arm binds the
+parts of its view, and where the arm's loan ends, builds the value again from them by the
+arm's `written` pattern and puts it back into the owner. A record pattern must name every
+field.
+
+**Joined lenses.** The arms of any other lens-valued `case` become one lens. Its *owners*
+are the storage from before the `match` that the put-back of any arm writes. Each arm gives
+`(focus, back, ...)`, and every `back` returns all the owners, in the order of their places
+and paths. An arm's `back` holds the owners it did not borrow, and returns them as they are.
+The lowering derives the owners itself, from the lenses and from what each arm's deferred
+cleanup discards and releases; it does not ask the typed verifier. A `back` that would write
+anything else is an internal error, and so is any IR where an owner goes missing, which the
+linear verifier or the tests find.
+
+**When a `back` is made.** A `direct` lens reads late. A joined `back` is made at the end of
+its arm, which is before the lens is first used, and holds the owners from then on. That is
+sound because typed IR guards the storage that a computed or joined lens focuses: nothing
+can read or write it before the lens is used, though a sibling of an owner may change.
+[`linear-lens-reads.test.ts`](../test/linear-lens-reads.test.ts) holds this down. There is
+one exception. An arm may leave a computed loan open, in a scope whose lens focuses
+something else. That loan is put back with the lens, but typed IR does not guard what only
+it writes, and the checker lets the code in between use it. The lowering rejects such a use
+as unsupported. (The same read of a loan outside a `case` is rejected by the checker, so
+this may be a gap in the typed verifier.)
+
+**`must`.** Every `back` that the lowering gets from elsewhere, from a call or a joined
+`match`, is bound `!back`: it must be called. A `back` may run effects, such as the cleanup
+of a temporary lens, so dropping one would change what the program does. A `lambda` that
+holds a `!back` is always in its block's result, which rule 7 allows unmarked.
 
 **Records.** A record literal is a `record` of its values, and so is a `:=` one, which is then
 constructed. A record pattern that leaves fields out binds them as `rest` and drops them,
@@ -158,15 +229,20 @@ since a linear pattern without `rest` matches no record that has more. A record 
 each spread source apart, drops what a later part removes or replaces, and builds the result
 from what is left. Where only the others of an open record are left, they are the result.
 
-**Joins.** Each arm of a `match` is lowered from the same places. It then returns, after its
+**Joins of places.** Each arm of a `match` is lowered from the same places. It then returns, after its
 result, every outer place that some arm rebound, and the `match` binds them once. A place that
 is empty after some arm is dropped in the arms that still hold it. A place taken apart in one
 arm only is built whole again there. If a part is empty after some arm, the place stays in
 parts, and each part is joined on its own.
 
+In a `match` that gives a lens, where every arm first takes the same variable apart, that is
+done once, before the `match`.
+
 **Readability.** A variable is named after the source binding it first goes into. A unit that
 is known to be one gets no variable until something names it, so `x := x + 1` binds and drops
-nothing. The tuple that a `bundle` held is not built if it is only discarded. A pattern goes
+nothing. The tuple that a `bundle` held, or that a swap takes out of a place in parts, is not
+built if it is only discarded. What a `back` would only drop is dropped outside it, and a
+`back` that only calls another is that one, so `fn f(~p) ~g(~p)` is `@g(p0)`. A pattern goes
 straight into the statement that makes an unnamed value, and a function or arm that would end
 `let (r, x) = e` then `(r, x)` ends with `e`. The IR has no wildcard, so what a pattern
 discards is bound to `_` and dropped.
@@ -174,17 +250,18 @@ discards is bound to `_` and dropped.
 ## What is supported
 
 Constants, string literals and interpolation, tuples, records and record updates,
-constructors, moves (of fields and through wrappers too), bindings and patterns, direct and
-tuple lenses, `swap`, direct aliases, borrowed lens parameters, direct calls and recursion,
-owned `match`, and these natives: the scalar ones (`scalarNativeNames` in
-[`runtime-values.ts`](../src/runtime-values.ts)), `dup`, `charList`, `panic`, `assert`,
-`print` and `write`.
+constructors, moves (of fields and through wrappers too), bindings and patterns, `swap`,
+borrowed lens parameters, direct calls and recursion, owned and borrowed `match`, every
+kind of lens above (lens results, computed loans, lens-valued scopes and matches,
+constructor lenses and temporary lenses), and these natives: the scalar ones
+(`scalarNativeNames` in [`runtime-values.ts`](../src/runtime-values.ts)), `dup`, `charList`,
+`panic`, `assert`, `print`, `write`, `fst`, and the vector ones: `[::]`, `[:push:]`, `[]`,
+`array`, `size`, `swapElements` and `slice`.
 
 Anything else raises `unsupported-linear`, naming the construct. Nothing falls back to another
-evaluator. Dual mode is rejected before checking. Not yet supported are lens results,
-computed loans, lens-valued scopes and matches, constructor lenses, borrowed matches,
-temporary lenses, closures, indirect calls, owned lenses, `throw`, `try` (but see below),
-dependencies, tasks and every other native.
+evaluator. Dual mode is rejected before checking. Not yet supported are closures, indirect
+calls, owned lenses, `throw`, `try` (but see below), dependencies, tasks and every other
+native, and the early access described under joined lenses.
 
 Every definition is lowered, so one that the entry never calls can still be rejected.
 
@@ -192,9 +269,10 @@ Every definition is lowered, so one that the entry never calls can still be reje
 checker requires every error to be caught, so by itself that would put `/`, `print` and
 `assert` out of reach, along with any sample run through `checkedEntry`, which puts the entry
 in a `try`. So a `try` that is the last thing an entry does is lowered as its body, and its
-handler is left out. Only the host would see what the handler gave. A run therefore gives
-what the reference gives, or fails; it never goes on after a failure. Every other `try` is
-rejected.
+handler is left out. Only the host would see what the handler gave. The same goes for a
+`try` that is the last thing the cleanup of a temporary lens does: a cleanup cannot throw, so
+one with any effect needs a `try`. A run therefore gives what the reference gives, or fails;
+it never goes on after a failure. Every other `try` is rejected.
 
 ## JavaScript
 
@@ -205,7 +283,12 @@ a trap, and `drop` emits nothing. A pattern that does not match traps.
 `emit --target js` gives a module whose default export takes the runtime.
 
 [`runtime.ts`](../src/backends/js/runtime.ts) implements the natives in the same calling
-convention. Values are the reference evaluator's, and what they mean is shared with it in
+convention: one with a lens parameter returns its result and then what the lens holds in the
+end, and one whose result is a lens, `fst`, `[]` and `slice`, returns `[focus, back]`.
+Because the program is linear, vectors are **changed in place**. Were the IR not really
+linear, that would show through an alias and change a result, so the comparison with the
+reference tests the IR a second way. A slice is a vector of its own, whose elements `back`
+writes into the whole. Values are the reference evaluator's, and what they mean is shared with it in
 [`runtime-values.ts`](../src/runtime-values.ts): records, equality, construction, results,
 interpolation, `charList` and the scalar natives. Deep recursion uses the JavaScript stack;
 no corpus sample that lowers exceeds it.
@@ -217,8 +300,13 @@ no corpus sample that lowers exceeds it.
   snapshot is the coverage ratchet: the samples rejected as `unsupported-linear`, and why.
   Any other failure fails the test. It holds a second set to the same, with its own
   snapshot: samples of records, wrappers and unions that the corpus does not include.
+  The corpus's `vectorFailures` expect to catch, so `linear` skips them for now.
+- [`linear-lens-reads.test.ts`](../test/linear-lens-reads.test.ts) says what may happen
+  between making a lens and using it, and that a cleanup which prints prints as the
+  reference's does.
 - [`linear-lowering.test.ts`](../test/linear-lowering.test.ts) holds snapshots of printed IR.
   Read a change to them.
 - [`linear-mutation.test.ts`](../test/linear-mutation.test.ts) damages the IR lowered from the
   corpus, and from the record and wrapper samples, and requires the verifier to reject each
-  result.
+  result. The damage includes a call of a `back` deleted or replaced by drops, and any
+  `must` variable dropped.

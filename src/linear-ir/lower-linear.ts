@@ -5,7 +5,13 @@
  * verified. The contract is in docs/linear-ir.md.
  */
 import { BackendDiagnostic } from '../backend/target.ts';
-import { semanticRecord, UNWRAP, type SemanticType, type Step } from '../frontend/elaborated.ts';
+import {
+    semanticRecord,
+    UNWRAP,
+    type SemanticFlow,
+    type SemanticType,
+    type Step,
+} from '../frontend/elaborated.ts';
 import { scalarNativeNames } from '../runtime-values.ts';
 import { importName } from '../runtime-imports.ts';
 import {
@@ -21,21 +27,24 @@ import {
     type IRScheme,
     type IRUnit,
     type Instruction,
+    type FocusArm,
     type RecordPart,
     type SlotRef,
     type TypedProgram,
     type ValueId,
 } from '../typed-ir/typed-ir.ts';
-import type {
-    Arm,
-    Expr,
-    LinearFunction,
-    LinearProgram,
-    LinearUnit,
-    Literal,
-    Pattern,
-    Statement,
-    Var,
+import {
+    boundVars,
+    patternVars,
+    type Arm,
+    type Expr,
+    type LinearFunction,
+    type LinearProgram,
+    type LinearUnit,
+    type Literal,
+    type Pattern,
+    type Statement,
+    type Var,
 } from './linear-ir.ts';
 
 /** The natives a lowered program may name, each of which a backend has to provide. */
@@ -47,6 +56,14 @@ export const linearNatives = [
     'assert',
     'print',
     'write',
+    'fst',
+    '[::]',
+    '[:push:]',
+    '[]',
+    'array',
+    'size',
+    'swapElements',
+    'slice',
 ] as const;
 export type LinearNative = (typeof linearNatives)[number];
 
@@ -61,7 +78,8 @@ type Shape =
 
 /** What a place holds. Moving part of a value out takes it apart. */
 type Held =
-    | { kind: 'empty' }
+    /** `lent`: a joined lens holds what was here, until it is put back. */
+    | { kind: 'empty'; lent?: true }
     | { kind: 'whole'; var: Var; type: SemanticType }
     | { kind: 'parts'; shape: Shape; items: Held[] };
 
@@ -80,8 +98,36 @@ const partAt = (shape: Shape, step: Step): number =>
             ? 0
             : -1;
 
-/** A lens before it is used: storage it focuses, which it has not read. */
-type Lens = { kind: 'direct'; slot: SlotRef } | { kind: 'bundle'; items: Lens[] };
+/**
+ * A lens before it is used, which is no code yet: how to get its focus, and the code its
+ * put-back will be, written where the lens is used. That code becomes a `lambda` only when
+ * the lens leaves the function body, or joins the lenses of other arms.
+ */
+type Lens =
+    /** Storage, which it has not read. */
+    | { kind: 'direct'; slot: SlotRef }
+    | { kind: 'bundle'; items: Lens[] }
+    /** A constructor of lenses, whose focus is built from theirs. */
+    | {
+          kind: 'constructor';
+          name: string;
+          items: Lens[];
+          type: SemanticType;
+          /** What each field is put back as. */
+          writes: SemanticType[];
+      }
+    /**
+     * A lens whose put-back is followed by the cleanup of the scope that made it, which
+     * releases the loans `releases` names.
+     */
+    | { kind: 'scope'; inner: Lens; releases: string[]; close: () => void }
+    /**
+     * A focus already in hand: of a call's result, of a join, or of a temporary lens.
+     * `owners` is the storage that `back` writes.
+     */
+    | { kind: 'computed'; focus: Owned; owners: SlotRef[]; back: (value: Owned) => void };
+/** A cleanup that waits for a lens's put-back. `restored` collects the lens parameters. */
+type Close = (restored: Map<string, Owned>) => void;
 
 /** A typed-IR temporary. Only a `var` has had any code written for it. */
 type Owned =
@@ -97,6 +143,9 @@ type Value = Owned | { kind: 'lens'; lens: Lens };
 type LensArgument = { lens: Lens; write: SemanticType };
 
 const EMPTY: Held = { kind: 'empty' };
+const LENT: Held = { kind: 'empty', lent: true };
+/** A slot of nothing, which is named only `t`. */
+const NOWHERE: SlotRef = { place: '', path: [] };
 const UNIT: Owned = { kind: 'unit' };
 
 const unsupported = (construct: string, origin?: string): never => {
@@ -115,22 +164,29 @@ const isFull = (held: Held): boolean =>
     held.kind === 'whole' || (held.kind === 'parts' && held.items.every(isFull));
 const isSame = (a: Held, b: Held): boolean =>
     a.kind === 'whole'
-        ? b.kind === 'whole' && a.var === b.var
+        ? b.kind === 'whole' && a.var.id === b.var.id
         : a.kind === 'parts'
           ? b.kind === 'parts' &&
             a.items.length === b.items.length &&
             a.items.every((item, n) => isSame(item, b.items[n]!))
           : b.kind === 'empty';
 
-/** One arm of a `match` while its places are being joined with the others'. */
-type OpenArm = {
-    pattern: Pattern;
-    statements: Statement[];
-    places: Map<string, Held>;
-    result: Owned;
-    /** What the arm gives back: its result and the places that it or another arm rebound. */
+/** A block being written and what the places hold at its end. */
+type Context = { statements: Statement[]; places: Map<string, Held> };
+/** A context whose places are being joined with those of others. */
+type Joining = Context & {
+    /** What it gives back: any result, and the places that it or another rebound. */
     returns: Var[];
 };
+/** One arm of a `match` while it is open. */
+type OpenArm<T> = Joining & { pattern: Pattern; made: T };
+/**
+ * An arm of a `match` before it is lowered: its pattern, which also binds the places it
+ * introduces, and its body.
+ */
+type ArmSource = { open: (discarded: Var[]) => Pattern; arm: CaseArm | FocusArm };
+type CaseArm = (Instruction & { op: 'case' })['cases'][number];
+type Branching = Instruction & { op: 'case' | 'case-focus' };
 
 /** Lowers one top-level function or unit entry. */
 class Lowering {
@@ -139,8 +195,18 @@ class Lowering {
     private readonly values = new Map<ValueId, Value>();
     /** The types typed IR gives its temporaries, by id. */
     private readonly types = new Map<ValueId, SemanticType>();
+    private readonly flows = new Map<ValueId, SemanticFlow & { tag: 'flow' }>();
     /** Variables not yet named after anything in the source, which a binding may rename. */
     private readonly unnamed = new WeakSet<Var>();
+    /** The statements that take a variable apart, with the parts each makes. */
+    private readonly splits = new WeakMap<Statement, Held & { kind: 'parts' }>();
+    /**
+     * How each computed loan is put back, and each `case-focus` arm's loan on its view,
+     * with the storage that putting it back writes.
+     */
+    private readonly loans = new Map<string, { owners: SlotRef[]; close: () => void }>();
+    /** The storage behind the focus of such a loan, by the focus's place. */
+    private readonly loanOwners = new Map<string, SlotRef[]>();
     private next = 0;
 
     constructor(
@@ -155,9 +221,14 @@ class Lowering {
             block.instructions.forEach((i) => {
                 if ('out' in i && i.out.type.tag === 'plain')
                     this.types.set(i.out.id, i.out.type.value);
+                if ('out' in i && i.out.type.tag === 'flow') this.flows.set(i.out.id, i.out.type);
                 nestedBlocks(i).forEach(index);
             });
         index(body);
+    }
+
+    private flowOf(id: ValueId): SemanticFlow & { tag: 'flow' } {
+        return this.flows.get(id) ?? broken(`${id} is not a lens`);
     }
 
     /** The entry block of a unit. */
@@ -168,7 +239,6 @@ class Lowering {
 
     function(name: string, fn: IRFunction): LinearFunction {
         if (fn.captures.length) unsupported('closures', fn.origin);
-        if (fn.type.result.tag === 'flow') unsupported('lens results', fn.origin);
         /** The places of the lens parameters, in order: their final values are returned. */
         const lenses: string[] = [];
         const owned: { param: Var; pattern: IRPattern }[] = [];
@@ -202,24 +272,96 @@ class Lowering {
                     type: pattern.type,
                 });
             else this.bind({ kind: 'var', var: param, type: pattern.type }, pattern, fn.origin);
-        const restored = new Map<string, Owned>();
-        let result = this.block(fn.body, restored);
-        if (lenses.length) {
-            const items = [
-                this.var(result),
-                ...lenses.map((place) =>
-                    this.var(restored.get(place) ?? broken('a lens parameter is not restored')),
-                ),
-            ];
-            result = {
-                kind: 'var',
-                var: this.let('t', { op: 'tuple', items }),
-                type: irUnit(),
-            };
+        /** The final values of the lens parameters, which cleanup has `restored`. */
+        const finals = (restored: Map<string, Owned>): Var[] =>
+            lenses.map((place) =>
+                this.var(restored.get(place) ?? broken('a lens parameter is not restored')),
+            );
+        let returned: Var;
+        if (fn.type.result.tag === 'flow') returned = this.lensTail(fn.body, finals, []);
+        else {
+            const restored = new Map<string, Owned>();
+            const result = this.block(fn.body, restored);
+            returned = lenses.length
+                ? this.let('t', {
+                      op: 'tuple',
+                      items: [this.var(result), ...finals(restored)],
+                  })
+                : this.var(result);
         }
-        const returned = this.var(result);
         this.returnDirectly(returned);
         return { name, params, body: { statements: this.statements, result: returned } };
+    }
+
+    /**
+     * The end of a function that returns a lens: `(focus, back)`, where `back` takes the new
+     * focus and gives the lens parameters' final values. A `match` that gives the lens is
+     * the end in each of its arms, so each has a `back` of its own. `after` is the cleanup
+     * of the enclosing blocks, innermost first, which `back` runs, and `made` what has to be
+     * done once the lens is made.
+     */
+    private lensTail(
+        block: IRBlock,
+        finals: (restored: Map<string, Owned>) => Var[],
+        after: Close[],
+        made: (() => void)[] = [],
+    ): Var {
+        const last = block.instructions.at(-1);
+        const nested =
+            last &&
+            'out' in last &&
+            last.out.id === block.result &&
+            last.out.type.tag === 'flow' &&
+            (last.op === 'scope' || last.op === 'case' || last.op === 'case-focus')
+                ? last
+                : undefined;
+        for (const i of nested ? block.instructions.slice(0, -1) : block.instructions)
+            this.instruction(i);
+        const close: Close = (restored) => this.cleanups(block.cleanup, block.origin, restored);
+        const chain = [close, ...after];
+        if (nested?.op === 'scope') return this.lensTail(nested.body, finals, chain, made);
+        if (nested) return this.tailMatch(nested, finals, chain, made);
+        const lens = this.lens(block.result);
+        made.forEach((work) => work());
+        const focus = this.var(this.takeFocus(lens));
+        const param = this.fresh('v', false);
+        const context: Context = { statements: [], places: new Map(this.places) };
+        const result = this.within(context, () => {
+            this.putFocus(lens, { kind: 'var', var: param, type: this.flowOf(block.result).write });
+            const restored = new Map<string, Owned>();
+            chain.forEach((c) => c(restored));
+            const result = this.together(finals(restored));
+            this.returnDirectly(result);
+            return result;
+        });
+        const back = this.lambda(param, context, result);
+        return this.let('t', { op: 'tuple', items: [focus, back] });
+    }
+
+    /** A function's last `match`, which gives its lens: each arm ends the function. */
+    private tailMatch(
+        i: Branching,
+        finals: (restored: Map<string, Owned>) => Var[],
+        after: Close[],
+        made: (() => void)[],
+    ): Var {
+        const { scrutinee, sources } = this.branches(i);
+        const arms = this.openArms(sources, ({ arm }) => {
+            const close: Close = () => this.cleanups(arm.restored ?? [], i.origin);
+            const setup = () => this.cleanups(arm.setup ?? [], i.origin);
+            return this.lensTail(arm.body, finals, [close, ...after], [setup, ...made]);
+        });
+        this.hoistSplits(arms, this.places);
+        const closed: Arm[] = arms.map((arm) =>
+            this.within(arm, () => {
+                this.returnDirectly(arm.made);
+                return {
+                    pattern: arm.pattern,
+                    body: { statements: arm.statements, result: arm.made },
+                };
+            }),
+        );
+        return this.let('t', { op: 'match', value: scrutinee, arms: closed });
     }
 
     /**
@@ -418,6 +560,11 @@ class Lowering {
                 step === undefined ? 'rest' : this.nameOf({ ...slot, path: [...slot.path, step] });
             return { type, var: this.fresh(hint) };
         });
+        const parts: Held & { kind: 'parts' } = {
+            kind: 'parts',
+            shape,
+            items: items.map((item) => ({ kind: 'whole', ...item })),
+        };
         this.destructure(
             held.var,
             this.shapePattern(
@@ -425,15 +572,33 @@ class Lowering {
                 items.map((item) => item.var),
             ),
         );
-        return {
-            kind: 'parts',
-            shape,
-            items: items.map((item) => ({ kind: 'whole', ...item })),
-        };
+        const made = this.statements.at(-1)!;
+        if (made.op === 'let' && made.value.op === 'use') this.splits.set(made, parts);
+        return parts;
     }
 
     private root(slot: SlotRef): Held {
         return this.places.get(slot.place) ?? broken(`no place ${slot.place}`);
+    }
+
+    /**
+     * Rejects use of storage that a joined lens holds. Typed IR protects what such a lens
+     * focuses, but not what only a loan that one arm leaves open will put back.
+     */
+    private available(slot: SlotRef, origin: string): void {
+        const lent = (held: Held): boolean =>
+            held.kind === 'parts' ? held.items.some(lent) : held.kind === 'empty' && !!held.lent;
+        let held = this.root(slot);
+        for (const step of slot.path) {
+            if (held.kind !== 'parts') break;
+            held =
+                held.items[partAt(held.shape, step)] ?? broken('a path outside what a value holds');
+        }
+        if (lent(held))
+            unsupported(
+                'early access to what an open loan in an arm of a joined lens holds',
+                origin,
+            );
     }
 
     /** Replaces what is at `slot`, giving what was there. */
@@ -495,6 +660,15 @@ class Lowering {
         }
     }
 
+    /** Like `assemble`, but a tuple in parts is not built unless something needs it whole. */
+    private unbuilt(held: Held, slot: SlotRef): Owned {
+        if (held.kind !== 'parts' || held.shape.kind !== 'tuple') return this.assemble(held, slot);
+        const parts = held.items.map((item, n) =>
+            this.unbuilt(item, { ...slot, path: [...slot.path, n] }),
+        );
+        return { kind: 'bundle', parts, type: { tag: 'tuple', items: parts.map(typeOf) } };
+    }
+
     /** The value of this shape that holds `items`. */
     private rebuild(shape: Shape, items: Var[], types: SemanticType[], hint: string): Owned {
         const made = (value: Expr, type: SemanticType): Owned => ({
@@ -530,50 +704,266 @@ class Lowering {
 
     // Lenses.
 
-    private takeFocus(lens: Lens): Owned {
-        if (lens.kind === 'direct')
-            return this.assemble(this.exchange(lens.slot, EMPTY), lens.slot);
-        if (!lens.items.length) return UNIT;
-        const parts = lens.items.map((item) => this.takeFocus(item));
-        return { kind: 'bundle', parts, type: { tag: 'tuple', items: parts.map(typeOf) } };
+    /** The storage a lens is named after, if it focuses storage. */
+    private slotOf(lens: Lens): SlotRef {
+        if (lens.kind === 'direct') return lens.slot;
+        return lens.kind === 'scope' ? this.slotOf(lens.inner) : NOWHERE;
     }
 
     private lensName(lens: Lens): string {
-        return lens.kind === 'direct' ? this.nameOf(lens.slot) : 't';
+        return this.nameOf(this.slotOf(lens));
     }
 
-    /** Puts a value into what a lens focuses, which has been taken. */
+    /** A place that holds a value: one that holds a known unit is as good as empty. */
+    private holding(value: Owned, hint: string): Held {
+        return value.kind === 'unit'
+            ? EMPTY
+            : { kind: 'whole', var: this.var(value, hint), type: value.type };
+    }
+
+    /**
+     * Takes what a lens focuses, as a place would hold it. Storage is moved as it is, so a
+     * tuple of places is not built.
+     */
+    private takeHeld(lens: Lens, hint = 't'): Held {
+        switch (lens.kind) {
+            case 'direct':
+                return this.exchange(lens.slot, EMPTY);
+            case 'bundle':
+                return lens.items.length
+                    ? {
+                          kind: 'parts',
+                          shape: { kind: 'tuple' },
+                          items: lens.items.map((item) => this.takeHeld(item)),
+                      }
+                    : EMPTY;
+            case 'constructor': {
+                const items = lens.items.map((item) => this.var(this.takeFocus(item)));
+                const made = this.let(hint, { op: 'construct', name: lens.name, items });
+                return { kind: 'whole', var: made, type: lens.type };
+            }
+            case 'scope':
+                return this.takeHeld(lens.inner, hint);
+            case 'computed':
+                return this.holding(lens.focus, hint);
+        }
+    }
+
+    /** Takes what a lens focuses, as a value. */
+    private takeFocus(lens: Lens): Owned {
+        switch (lens.kind) {
+            case 'bundle': {
+                if (!lens.items.length) return UNIT;
+                const parts = lens.items.map((item) => this.takeFocus(item));
+                return { kind: 'bundle', parts, type: { tag: 'tuple', items: parts.map(typeOf) } };
+            }
+            case 'scope':
+                return this.takeFocus(lens.inner);
+            case 'computed':
+                return lens.focus;
+            case 'direct':
+            case 'constructor':
+                return this.assemble(this.takeHeld(lens), this.slotOf(lens));
+        }
+    }
+
+    /** Puts a value back into what a lens focuses, which has been taken. */
     private putFocus(lens: Lens, value: Owned): void {
-        if (lens.kind === 'direct') {
-            // A place holding only a unit is as good as empty, and needs no variable.
-            const held: Held =
-                value.kind === 'unit'
-                    ? EMPTY
-                    : {
-                          kind: 'whole',
-                          var: this.var(value, this.nameOf(lens.slot)),
-                          type: value.type,
-                      };
-            if (this.exchange(lens.slot, held).kind !== 'empty')
-                broken('a value is put over another');
-            return;
+        switch (lens.kind) {
+            case 'direct':
+                this.fill(lens.slot, this.holding(value, this.nameOf(lens.slot)));
+                return;
+            case 'bundle': {
+                if (!lens.items.length) {
+                    this.discard(value);
+                    return;
+                }
+                const type = typeOf(value);
+                if (type.tag !== 'tuple' || type.items.length !== lens.items.length)
+                    return broken('a bundle is given something other than its tuple');
+                this.putParts(lens.items, type.items, value, (items) => ({ kind: 'tuple', items }));
+                return;
+            }
+            case 'constructor': {
+                const { name } = lens;
+                this.putParts(lens.items, lens.writes, value, (items) => ({
+                    kind: 'construct',
+                    name,
+                    items,
+                }));
+                return;
+            }
+            case 'scope':
+                this.putFocus(lens.inner, value);
+                lens.close();
+                return;
+            case 'computed':
+                lens.back(value);
+                return;
         }
-        if (!lens.items.length) {
-            this.discard(value);
-            return;
-        }
-        const type = typeOf(value);
-        if (type.tag !== 'tuple' || type.items.length !== lens.items.length)
-            return broken('a bundle is given something other than its tuple');
+    }
+
+    /** Takes a value apart and puts each part back into its lens, first to last. */
+    private putParts(
+        lenses: Lens[],
+        types: SemanticType[],
+        value: Owned,
+        pattern: (items: Pattern[]) => Pattern,
+    ): void {
         const whole = this.var(value);
-        const parts = lens.items.map((item) => this.fresh(this.lensName(item)));
-        this.destructure(whole, {
-            kind: 'tuple',
-            items: parts.map((v) => ({ kind: 'bind', var: v })),
-        });
-        lens.items.forEach((item, n) =>
-            this.putFocus(item, { kind: 'var', var: parts[n]!, type: type.items[n]! }),
+        const parts = lenses.map((item) => this.fresh(this.lensName(item)));
+        this.destructure(whole, pattern(parts.map((v) => ({ kind: 'bind', var: v }))));
+        lenses.forEach((item, n) =>
+            this.putFocus(item, { kind: 'var', var: parts[n]!, type: types[n]! }),
         );
+    }
+
+    /** Like `putFocus`, but storage takes what a place held without building it. */
+    private putHeld(lens: Lens, held: Held): void {
+        if (lens.kind === 'direct') this.fill(lens.slot, held);
+        else if (lens.kind === 'scope') {
+            this.putHeld(lens.inner, held);
+            lens.close();
+        } else if (
+            lens.kind === 'bundle' &&
+            held.kind === 'parts' &&
+            held.shape.kind === 'tuple' &&
+            held.items.length === lens.items.length
+        )
+            lens.items.forEach((item, n) => this.putHeld(item, held.items[n]!));
+        else this.putFocus(lens, this.assemble(held, this.slotOf(lens)));
+    }
+
+    private fill(slot: SlotRef, held: Held): void {
+        if (this.exchange(slot, held).kind !== 'empty') broken('a value is put over another');
+    }
+
+    // The storage behind lenses. The typed verifier derives this for itself, to protect it.
+
+    /** The storage that putting a lens back writes, as its places are named here. */
+    private ownersOf(lens: Lens): SlotRef[] {
+        switch (lens.kind) {
+            case 'direct':
+                return [lens.slot];
+            case 'bundle':
+            case 'constructor':
+                return lens.items.flatMap((item) => this.ownersOf(item));
+            // The cleanup may put back loans on storage that the lens does not focus.
+            case 'scope':
+                return [...this.ownersOf(lens.inner), ...this.releasedOwners(lens.releases)];
+            case 'computed':
+                return lens.owners;
+        }
+    }
+
+    /**
+     * `slots` in terms of the places `outer`. A place made since is behind them if it is the
+     * focus of a loan, and is otherwise storage of its own.
+     */
+    private external(slots: SlotRef[], outer: ReadonlyMap<string, Held>): SlotRef[] {
+        return slots.flatMap((slot) =>
+            outer.has(slot.place)
+                ? [slot]
+                : this.external(this.loanOwners.get(slot.place) ?? [], outer),
+        );
+    }
+
+    /** Splits what is held along the way to `slot`, so that it can move on its own. */
+    private isolate(slot: SlotRef): void {
+        if (this.reaches(slot)) this.exchange(slot, this.exchange(slot, EMPTY));
+    }
+
+    private release(loan: string): void {
+        // A direct loan has nothing to put back: its aliases wrote to the owner as they went.
+        this.loans.get(loan)?.close();
+    }
+
+    /** The storage that releasing these loans writes. */
+    private releasedOwners(loans: string[]): SlotRef[] {
+        return loans.flatMap((loan) => this.loans.get(loan)?.owners ?? []);
+    }
+
+    /** Opens a computed loan: its focus is a place until the loan is released. */
+    private lend(loan: string, place: string, lens: Lens): void {
+        const slot = { place, path: [] };
+        const owners = this.ownersOf(lens);
+        const name = this.nameOf(slot);
+        const held = this.takeHeld(lens, name);
+        if (held.kind === 'whole') this.rename(held.var, name);
+        this.places.set(place, held);
+        this.loanOwners.set(place, owners);
+        const close = () => this.putHeld(lens, this.exchange(slot, EMPTY));
+        this.loans.set(loan, { owners, close });
+    }
+
+    // Put-back functions.
+
+    /** Writes code somewhere else, leaving what is being written here as it was. */
+    private within<T>(context: Context, work: () => T): T {
+        const { statements, places } = this;
+        this.statements = context.statements;
+        this.places = context.places;
+        try {
+            return work();
+        } finally {
+            context.statements = this.statements;
+            context.places = this.places;
+            this.statements = statements;
+            this.places = places;
+        }
+    }
+
+    /**
+     * The `lambda` of a put-back function, whose body is `context` and gives `result`. What
+     * it would only drop is dropped here instead, which no program can tell apart. One that
+     * only calls another put-back function is that function.
+     */
+    private lambda(param: Var, context: Context, result: Var): Var {
+        const inside = new Set(
+            [param, ...boundVars({ statements: context.statements, result })].map((v) => v.id),
+        );
+        const statements = context.statements.filter((s) => {
+            if (s.op !== 'drop' || inside.has(s.value.id)) return true;
+            this.statements.push(s);
+            return false;
+        });
+        const [only, ...others] = statements;
+        if (
+            !others.length &&
+            only?.op === 'let' &&
+            only.pattern.kind === 'bind' &&
+            only.pattern.var === result &&
+            only.value.op === 'call' &&
+            only.value.args.length === 1 &&
+            only.value.args[0] === param &&
+            only.value.callee !== param
+        )
+            return only.value.callee;
+        const body = { statements, result };
+        return this.let('back', { op: 'lambda', params: [param], body });
+    }
+
+    /** One value of these: unit if there are none, and a tuple if there are several. */
+    private together(values: Var[]): Var {
+        return values.length === 1 ? values[0]! : this.let('t', { op: 'tuple', items: values });
+    }
+
+    /** `let (...results) = back(value)`. */
+    private callBack(back: Var, value: Owned, results: Var[]): void {
+        const argument = this.var(value);
+        const items = results.map((v): Pattern => ({ kind: 'bind', var: v }));
+        this.statements.push({
+            op: 'let',
+            pattern: items.length === 1 ? items[0]! : { kind: 'tuple', items },
+            value: { op: 'call', callee: back, args: [argument] },
+        });
+    }
+
+    /** A variable for a put-back function that came from elsewhere, which must be called. */
+    private backVar(): Var {
+        const made = this.fresh('back', false);
+        made.must = true;
+        return made;
     }
 
     // Temporaries.
@@ -705,8 +1095,12 @@ class Lowering {
     private block(block: IRBlock, restored?: Map<string, Owned>): Owned {
         for (const instruction of block.instructions) this.instruction(instruction);
         const result = this.owned(block.result);
-        for (const cleanup of block.cleanup) this.cleanup(cleanup, block.origin, restored);
+        this.cleanups(block.cleanup, block.origin, restored);
         return result;
+    }
+
+    private cleanups(actions: Cleanup[], origin: string, restored?: Map<string, Owned>): void {
+        for (const action of actions) this.cleanup(action, origin, restored);
     }
 
     private cleanup(cleanup: Cleanup, origin: string, restored?: Map<string, Owned>): void {
@@ -715,7 +1109,7 @@ class Lowering {
                 if (this.reaches(cleanup.slot)) this.dropHeld(this.exchange(cleanup.slot, EMPTY));
                 return;
             case 'release':
-                // Every loan so far is of a direct lens, which wrote to its owner as it went.
+                this.release(cleanup.loan);
                 return;
             case 'end':
                 return unsupported('owned lenses', origin);
@@ -735,9 +1129,10 @@ class Lowering {
         }
         if (i.op === 'borrow') {
             const loan = this.unit.loans.find((l) => l.id === i.loan) ?? broken('a missing loan');
+            const lens = this.lens(i.lens);
+            if (loan.owners) this.lend(loan.id, loan.place, lens);
             // A direct loan's aliases name the owner's own storage.
-            if (loan.owners || this.lens(i.lens).kind !== 'direct')
-                unsupported('computed loans', i.origin);
+            else if (lens.kind !== 'direct') broken('a direct loan of a computed lens');
             return;
         }
         const result = this.produce(i);
@@ -791,10 +1186,12 @@ class Lowering {
             case 'widen':
                 return this.take(i.value);
             case 'move': {
+                this.available(i.slot, i.origin);
                 if (!this.reaches(i.slot)) return broken('a move out of an empty place');
                 return this.assemble(this.exchange(i.slot, EMPTY), i.slot);
             }
             case 'acquire':
+                this.available(i.slot, i.origin);
                 return { kind: 'lens', lens: { kind: 'direct', slot: i.slot } };
             case 'lens-tuple':
                 return {
@@ -804,25 +1201,42 @@ class Lowering {
             case 'swap': {
                 const lens = this.lens(i.lens),
                     replacement = this.owned(i.value);
-                const old = this.takeFocus(lens);
+                // The old value is usually discarded, so a tuple of places is not built here.
+                const old =
+                    lens.kind === 'direct'
+                        ? this.unbuilt(this.exchange(lens.slot, EMPTY), lens.slot)
+                        : this.takeFocus(lens);
                 this.putFocus(lens, replacement);
                 return old;
             }
             case 'call':
                 return this.call(i);
-            case 'scope':
-                if (i.out.type.tag === 'flow') return unsupported('lens-valued scopes', i.origin);
-                return this.block(i.body);
+            case 'scope': {
+                if (i.out.type.tag !== 'flow') return this.block(i.body);
+                for (const instruction of i.body.instructions) this.instruction(instruction);
+                const inner = this.lens(i.body.result);
+                const close = () => this.cleanups(i.body.cleanup, i.body.origin);
+                const releases = released(i.body.cleanup);
+                return { kind: 'lens', lens: { kind: 'scope', inner, releases, close } };
+            }
             case 'case':
-                if (i.out.type.tag === 'flow') return unsupported('lens-valued matches', i.origin);
-                return this.match(i);
             case 'case-focus':
-                return unsupported('borrowed matches', i.origin);
+                return i.out.type.tag === 'flow' ? this.lensMatch(i) : this.match(i);
             case 'lens-construct':
-            case 'lens-variant':
-                return unsupported('constructor lenses', i.origin);
+            case 'lens-variant': {
+                const items = i.items.map((id) => this.lens(id));
+                const out = i.out.type.tag === 'flow' ? i.out.type : broken('not a lens');
+                const writes =
+                    i.op === 'lens-construct'
+                        ? constructorFields(i.writeInstance.type)
+                        : variantFields(out.write, i.name);
+                return {
+                    kind: 'lens',
+                    lens: { kind: 'constructor', name: i.name, items, type: out.read, writes },
+                };
+            }
             case 'aslens':
-                return unsupported('temporary lenses', i.origin);
+                return this.temporaryLens(i);
             case 'closure':
                 return unsupported('closures', i.origin);
             case 'give':
@@ -838,6 +1252,22 @@ class Lowering {
             case 'supply':
                 return unsupported('dependencies', i.origin);
         }
+    }
+
+    /**
+     * A temporary lens focuses the value it is given. Its put-back moves the final value into
+     * the backing, which the cleanup takes first.
+     */
+    private temporaryLens(i: Instruction & { op: 'aslens' }): Value {
+        const focus = this.owned(i.initial);
+        const cleanup = boundary(i.cleanup);
+        const back = (value: Owned): void => {
+            const name = this.nameOf({ place: i.backing, path: [] });
+            this.places.set(i.backing, this.holding(value, name));
+            this.discard(this.block(cleanup));
+            this.places.delete(i.backing);
+        };
+        return { kind: 'lens', lens: { kind: 'computed', focus, owners: i.holds, back } };
     }
 
     /**
@@ -866,6 +1296,7 @@ class Lowering {
             let slot: SlotRef | undefined;
             if ('slot' in part.source) {
                 slot = part.source.slot;
+                this.available(slot, i.origin);
                 held = this.exchange(slot, EMPTY);
             } else {
                 const value = this.owned(part.source.value);
@@ -940,8 +1371,6 @@ class Lowering {
         const callee = this.owned(i.callee);
         if (callee.kind !== 'global') return unsupported('indirect calls', i.origin);
         if (signature?.tag !== 'fn') return broken('a callee that is not a function');
-        if (signature.result.tag === 'flow') return unsupported('lens results', i.origin);
-        const result = signature.result.value;
         const args = i.args.map((id, n): { value: Owned } | LensArgument => {
             const parameter = signature.args[n]!;
             const value = this.take(id);
@@ -953,138 +1382,468 @@ class Lowering {
                 : broken('a value passed as a lens');
         });
         const fn = this.var(callee);
+        const lenses = args.flatMap((a): LensArgument[] => ('lens' in a ? [a] : []));
+        const owners = lenses.flatMap((a) => this.ownersOf(a.lens));
         // A lens argument is read here, once everything else has been evaluated.
         const passed = args.map((a) => this.var('lens' in a ? this.takeFocus(a.lens) : a.value));
         const call: Expr = { op: 'call', callee: fn, args: passed };
-        const lenses = args.flatMap((a): LensArgument[] => ('lens' in a ? [a] : []));
-        if (!lenses.length) return { kind: 'var', var: this.let('t', call), type: result };
-        const returned = this.fresh('r');
-        const finals = lenses.map((a) => ({ ...a, var: this.fresh(this.lensName(a.lens)) }));
-        this.statements.push({
-            op: 'let',
-            pattern: {
-                kind: 'tuple',
-                items: [returned, ...finals.map((f) => f.var)].map((v) => ({
-                    kind: 'bind',
-                    var: v,
-                })),
-            },
-            value: call,
+        const finals = () => lenses.map((a) => this.fresh(this.lensName(a.lens)));
+        /** Lenses are put back as nested scopes end, the last argument first. */
+        const putBack = (values: Var[]) => {
+            for (let n = lenses.length - 1; n >= 0; n--)
+                this.putFocus(lenses[n]!.lens, {
+                    kind: 'var',
+                    var: values[n]!,
+                    type: lenses[n]!.write,
+                });
+        };
+        const bindings = (vars: Var[]): Pattern => ({
+            kind: 'tuple',
+            items: vars.map((v) => ({ kind: 'bind', var: v })),
         });
-        for (const final of finals)
-            this.putFocus(final.lens, { kind: 'var', var: final.var, type: final.write });
-        return { kind: 'var', var: returned, type: result };
+        const { result } = signature;
+        if (result.tag === 'flow') {
+            // The callee gives the focus and what puts it, and the arguments, back.
+            const focus = this.fresh('t'),
+                back = this.backVar();
+            this.statements.push({ op: 'let', pattern: bindings([focus, back]), value: call });
+            return {
+                kind: 'lens',
+                lens: {
+                    kind: 'computed',
+                    focus: { kind: 'var', var: focus, type: result.read },
+                    owners,
+                    back: (value) => {
+                        const values = finals();
+                        this.callBack(back, value, values);
+                        putBack(values);
+                    },
+                },
+            };
+        }
+        if (!lenses.length) return { kind: 'var', var: this.let('t', call), type: result.value };
+        const returned = this.fresh('r'),
+            values = finals();
+        this.statements.push({ op: 'let', pattern: bindings([returned, ...values]), value: call });
+        putBack(values);
+        return { kind: 'var', var: returned, type: result.value };
+    }
+
+    // Matches.
+
+    /**
+     * What a `match` takes apart, and its arms. A borrowed match takes the owner's focus,
+     * which each arm's loan on its view puts back, built again from the view.
+     */
+    private branches(i: Branching): {
+        scrutinee: Var;
+        sources: ArmSource[];
+        /** The storage that every arm puts back, besides what its own lens does. */
+        owners: SlotRef[];
+    } {
+        if (i.op === 'case') {
+            const scrutinee = this.var(this.owned(i.value));
+            const sources = i.cases.map((arm): ArmSource => ({
+                arm,
+                open: (discarded) => this.pattern(arm.pattern, discarded, i.origin),
+            }));
+            return { scrutinee, sources, owners: [] };
+        }
+        const owner = this.lens(i.value);
+        const owners = this.ownersOf(owner);
+        const scrutinee = this.var(this.takeFocus(owner));
+        const sources = i.cases.map((arm): ArmSource => ({
+            arm,
+            open: () => {
+                const slot = { place: arm.place, path: [] };
+                const { pattern, held } = this.view(arm.pattern, slot, i.origin);
+                this.places.set(arm.place, held);
+                this.loanOwners.set(arm.place, owners);
+                const close = () => this.putFocus(owner, this.unview(arm.written, slot));
+                this.loans.set(arm.loan, { owners, close });
+                return pattern;
+            },
+        }));
+        return { scrutinee, sources, owners };
     }
 
     /**
-     * An owned match. Each arm is lowered from the same places, and then returns, after its
-     * result, every place that some arm rebound.
+     * The pattern of a borrowed match's arm, and what its view then holds: the tree the
+     * pattern names, with each constructor of one field standing for that field.
      */
-    private match(i: Instruction & { op: 'case' }): Value {
-        const scrutinee = this.var(this.owned(i.value));
-        const before = this.places,
-            outer = this.statements;
-        const arms: OpenArm[] = i.cases.map((arm) => {
-            this.places = new Map(before);
-            this.statements = [];
-            const discarded: Var[] = [];
-            const pattern = this.pattern(arm.pattern, discarded, i.origin);
-            discarded.forEach((v) => this.drop(v));
-            const result = this.block(arm.body);
-            return {
-                pattern,
-                statements: this.statements,
-                places: this.places,
-                result,
-                returns: [],
-            };
+    private view(p: IRPattern, slot: SlotRef, origin: string): { pattern: Pattern; held: Held } {
+        const parts = (items: IRPattern[]) =>
+            items.map((item, n) => this.view(item, { ...slot, path: [...slot.path, n] }, origin));
+        const tuple = (items: { held: Held }[]): Held =>
+            items.length
+                ? { kind: 'parts', shape: { kind: 'tuple' }, items: items.map((v) => v.held) }
+                : EMPTY;
+        switch (p.kind) {
+            case 'bind':
+            case 'drop':
+            case 'others': {
+                const made = this.fresh(this.nameOf(slot), false);
+                return {
+                    pattern: { kind: 'bind', var: made },
+                    held: { kind: 'whole', var: made, type: p.type },
+                };
+            }
+            case 'literal':
+                return { pattern: { kind: 'literal', value: literalOf(p.value) }, held: EMPTY };
+            case 'tuple': {
+                const items = parts(p.items);
+                return {
+                    pattern: { kind: 'tuple', items: items.map((v) => v.pattern) },
+                    held: tuple(items),
+                };
+            }
+            case 'record': {
+                // What the view leaves out would be lost when the value is built again.
+                const { type } = p;
+                if (type.tag !== 'record' || type.rest || type.fields.length !== p.fields.length)
+                    return unsupported('a borrowed record pattern that leaves fields out', origin);
+                const items = parts(p.fields.map((f) => f.pattern));
+                const fields = p.fields.map((f, n) => ({
+                    name: f.name,
+                    pattern: items[n]!.pattern,
+                }));
+                return { pattern: { kind: 'record', fields }, held: tuple(items) };
+            }
+            case 'constructor':
+            case 'variant': {
+                const items =
+                    p.items.length === 1 ? [this.view(p.items[0]!, slot, origin)] : parts(p.items);
+                return {
+                    pattern: {
+                        kind: 'construct',
+                        name: p.name,
+                        items: items.map((v) => v.pattern),
+                    },
+                    held: items.length === 1 ? items[0]!.held : tuple(items),
+                };
+            }
+        }
+    }
+
+    /** The value a view is put back as: `view` run backwards, through the written pattern. */
+    private unview(p: IRPattern, slot: SlotRef): Owned {
+        const parts = (items: IRPattern[]) =>
+            items.map((item, n) => this.unview(item, { ...slot, path: [...slot.path, n] }));
+        const made = (value: Expr): Owned => ({
+            kind: 'var',
+            var: this.let('t', value),
+            type: p.type,
         });
-        const inArm = <T>(arm: OpenArm, work: () => T): T => {
-            this.statements = arm.statements;
-            this.places = arm.places;
-            return work();
-        };
-        const rebound: Var[] = [];
-        /** The state after the match of what each arm leaves at `slot`. */
-        const join = (earlier: Held | undefined, held: Held[], slot: SlotRef): Held => {
-            if (earlier && held.every((h) => isSame(h, earlier))) return earlier;
-            // Whatever one arm lost is gone afterwards, so the others drop it.
-            if (held.some((h) => h.kind === 'empty')) {
-                arms.forEach((arm, n) => inArm(arm, () => this.dropHeld(held[n]!)));
-                return EMPTY;
+        switch (p.kind) {
+            case 'bind':
+            case 'drop':
+            case 'others':
+                return this.assemble(this.exchange(slot, EMPTY), slot);
+            case 'literal':
+                return { kind: 'constant', value: literalOf(p.value), type: p.type };
+            case 'tuple': {
+                const items = parts(p.items);
+                return items.length
+                    ? {
+                          kind: 'bundle',
+                          parts: items,
+                          type: { tag: 'tuple', items: items.map(typeOf) },
+                      }
+                    : UNIT;
             }
-            const splitBefore = earlier?.kind === 'parts' && held.every((h) => h.kind === 'parts');
-            if (!splitBefore && held.every(isFull)) {
-                let type: SemanticType | undefined;
-                arms.forEach((arm, n) =>
-                    inArm(arm, () => {
-                        const value = this.assemble(held[n]!, slot);
-                        type ??= typeOf(value);
-                        arm.returns.push(this.var(value));
-                    }),
-                );
-                const joined = this.fresh(this.nameOf(slot), false);
-                rebound.push(joined);
-                return { kind: 'whole', var: joined, type: type! };
+            case 'record': {
+                const values = parts(p.fields.map((f) => f.pattern)).map((v) => this.var(v));
+                const fields = p.fields.map((f, n) => ({ name: f.name, value: values[n]! }));
+                return made({ op: 'record', fields });
             }
-            const parts = arms.map((arm, n) => {
-                const h = held[n]!;
-                if (h.kind === 'parts') return h;
-                return inArm(arm, () => this.split(h as Held & { kind: 'whole' }, slot));
+            case 'constructor':
+            case 'variant': {
+                const items = (
+                    p.items.length === 1 ? [this.unview(p.items[0]!, slot)] : parts(p.items)
+                ).map((v) => this.var(v));
+                return made({ op: 'construct', name: p.name, items });
+            }
+        }
+    }
+
+    /** Lowers each arm of a `match` from the same places, with `lower` making its end. */
+    private openArms<T>(sources: ArmSource[], lower: (source: ArmSource) => T): OpenArm<T>[] {
+        return sources.map((source) => {
+            const context: Context = { statements: [], places: new Map(this.places) };
+            const { pattern, made } = this.within(context, () => {
+                const discarded: Var[] = [];
+                const pattern = source.open(discarded);
+                discarded.forEach((v) => this.drop(v));
+                return { pattern, made: lower(source) };
             });
-            const { shape, items } = parts[0]!;
-            if (parts.some((p) => p.items.length !== items.length))
-                return broken('the arms of a match leave different parts in a place');
-            return {
-                kind: 'parts',
-                shape,
-                items: items.map((_, k) => {
-                    const step = stepAt(shape, k);
-                    return join(
-                        earlier?.kind === 'parts' ? earlier.items[k] : undefined,
-                        parts.map((p) => p.items[k]!),
-                        { ...slot, path: step === undefined ? slot.path : [...slot.path, step] },
-                    );
-                }),
-            };
+            return { ...context, pattern, made, returns: [] };
+        });
+    }
+
+    /**
+     * Where every arm takes apart the same variable from before the `match`, does it once,
+     * before the `match`. Taking a value apart cannot be observed.
+     */
+    private hoistSplits(arms: Context[], before: Map<string, Held>): void {
+        const takes = (s: Statement, from: string): s is Statement & { op: 'let' } =>
+            s.op === 'let' && s.value.op === 'use' && s.value.value.id === from;
+        const hoisted = (): boolean => {
+            for (const first of arms[0]?.statements ?? []) {
+                const parts = this.splits.get(first);
+                if (!parts || first.op !== 'let' || first.value.op !== 'use') continue;
+                const from = first.value.value.id;
+                const found = arms.map((arm) =>
+                    arm.statements.find((s) => takes(s, from) && alike(s.pattern, first.pattern)),
+                );
+                if (found.some((s) => !s) || !replaceIn(before, from, parts)) continue;
+                arms.forEach((arm, n) => {
+                    const statement = found[n] as Statement & { op: 'let' };
+                    arm.statements.splice(arm.statements.indexOf(statement), 1);
+                    if (statement === first) return;
+                    // Whatever names a part in this arm holds the same variable object.
+                    const kept = patternVars(first.pattern);
+                    patternVars(statement.pattern).forEach((v, k) => {
+                        v.id = kept[k]!.id;
+                        v.hint = kept[k]!.hint;
+                    });
+                });
+                this.statements.push(first);
+                return true;
+            }
+            return false;
         };
-        const after = new Map(before);
-        for (const [place, held] of before)
+        while (hoisted());
+    }
+
+    /**
+     * The state after a `match` of what each arm leaves at `slot`. `earlier` is what was
+     * there before. Each arm returns the variables that are added to `rebound`.
+     */
+    private join(
+        arms: Joining[],
+        earlier: Held | undefined,
+        held: Held[],
+        slot: SlotRef,
+        rebound: Var[],
+    ): Held {
+        if (earlier && held.every((h) => isSame(h, earlier))) return earlier;
+        // Whatever one arm lost is gone afterwards, so the others drop it.
+        if (held.some((h) => h.kind === 'empty')) {
+            arms.forEach((arm, n) => this.within(arm, () => this.dropHeld(held[n]!)));
+            return EMPTY;
+        }
+        const splitBefore = earlier?.kind === 'parts' && held.every((h) => h.kind === 'parts');
+        if (!splitBefore && held.every(isFull)) {
+            let type: SemanticType | undefined;
+            arms.forEach((arm, n) =>
+                this.within(arm, () => {
+                    const value = this.assemble(held[n]!, slot);
+                    type ??= typeOf(value);
+                    arm.returns.push(this.var(value));
+                }),
+            );
+            const joined = this.fresh(this.nameOf(slot), false);
+            rebound.push(joined);
+            return { kind: 'whole', var: joined, type: type! };
+        }
+        const parts = arms.map((arm, n) => {
+            const h = held[n]!;
+            if (h.kind === 'parts') return h;
+            return this.within(arm, () => this.split(h as Held & { kind: 'whole' }, slot));
+        });
+        const { shape, items } = parts[0]!;
+        if (parts.some((p) => p.items.length !== items.length))
+            return broken('the arms of a match leave different parts in a place');
+        return {
+            kind: 'parts',
+            shape,
+            items: items.map((_, k) => {
+                const step = stepAt(shape, k);
+                return this.join(
+                    arms,
+                    earlier?.kind === 'parts' ? earlier.items[k] : undefined,
+                    parts.map((p) => p.items[k]!),
+                    { ...slot, path: step === undefined ? slot.path : [...slot.path, step] },
+                    rebound,
+                );
+            }),
+        };
+    }
+
+    /** Joins every place there was before a `match`. */
+    private joinPlaces(arms: Joining[], rebound: Var[]): Map<string, Held> {
+        const after = new Map(this.places);
+        for (const [place, held] of this.places)
             after.set(
                 place,
-                join(
+                this.join(
+                    arms,
                     held,
                     arms.map((arm) => arm.places.get(place)!),
                     { place, path: [] },
+                    rebound,
                 ),
             );
-        const unit = arms.every((arm) => arm.result.kind === 'unit');
-        const closed: Arm[] = arms.map((arm) =>
-            inArm(arm, () => {
-                if (!unit) arm.returns.unshift(this.var(arm.result));
-                const result =
-                    arm.returns.length === 1
-                        ? arm.returns[0]!
-                        : this.let('t', { op: 'tuple', items: arm.returns });
-                this.returnDirectly(result);
-                return { pattern: arm.pattern, body: { statements: arm.statements, result } };
-            }),
-        );
-        this.places = after;
-        this.statements = outer;
-        const result = unit ? undefined : this.fresh('t');
-        const bound: Pattern[] = [...(result ? [result] : []), ...rebound].map((v) => ({
-            kind: 'bind',
-            var: v,
-        }));
+        return after;
+    }
+
+    /** The body of an arm, which gives its `returns`. */
+    private closeArm(arm: OpenArm<unknown>): Arm {
+        return this.within(arm, () => {
+            const result = this.together(arm.returns);
+            this.returnDirectly(result);
+            return { pattern: arm.pattern, body: { statements: arm.statements, result } };
+        });
+    }
+
+    /** `let pattern = match scrutinee {...}`, binding what the arms return. */
+    private bindMatch(scrutinee: Var, arms: Arm[], results: Var[]): void {
+        const bound = results.map((v): Pattern => ({ kind: 'bind', var: v }));
         this.statements.push({
             op: 'let',
             pattern: bound.length === 1 ? bound[0]! : { kind: 'tuple', items: bound },
-            value: { op: 'match', value: scrutinee, arms: closed },
+            value: { op: 'match', value: scrutinee, arms },
         });
+    }
+
+    /**
+     * An owned or borrowed match. Each arm is lowered from the same places, and then
+     * returns, after its result, every place that some arm rebound.
+     */
+    private match(i: Branching): Value {
+        const { scrutinee, sources } = this.branches(i);
+        const arms = this.openArms(sources, ({ arm }) => {
+            if (arm.setup?.length || arm.restored?.length)
+                broken('an owned match with cleanup on its edges');
+            return this.block(arm.body);
+        });
+        const rebound: Var[] = [];
+        const after = this.joinPlaces(arms, rebound);
+        const unit = arms.every((arm) => arm.made.kind === 'unit');
+        const closed = arms.map((arm) => {
+            if (!unit) this.within(arm, () => arm.returns.unshift(this.var(arm.made)));
+            return this.closeArm(arm);
+        });
+        this.places = after;
+        const result = unit ? undefined : this.fresh('t');
+        this.bindMatch(scrutinee, closed, [...(result ? [result] : []), ...rebound]);
         if (!result) return UNIT;
         if (i.out.type.tag !== 'plain') return broken('a match that gives a lens');
         return { kind: 'var', var: result, type: i.out.type.value };
+    }
+
+    /**
+     * A `match` that gives a lens: the arms' lenses become one. Each arm gives its focus and
+     * a `back` that puts it into the arm's own lens, runs the arm's cleanup, and returns the
+     * owners of every arm. An arm's `back` holds the owners it did not borrow, and returns
+     * them as they are.
+     */
+    private lensMatch(i: Branching): Value {
+        const type = i.out.type.tag === 'flow' ? i.out.type : broken('a match without a lens');
+        const { scrutinee, sources, owners: through } = this.branches(i);
+        const arms = this.openArms(sources, ({ arm }) => {
+            for (const instruction of arm.body.instructions) this.instruction(instruction);
+            const lens = this.lens(arm.body.result);
+            this.cleanups(arm.setup ?? [], i.origin);
+            return { lens, arm };
+        });
+        const owners = distinctSlots(
+            arms.flatMap(({ made: { lens, arm } }) => {
+                // What the arm discards or puts back only once the lens is back is the
+                // lens's to hold too.
+                const deferred = [...arm.body.cleanup, ...(arm.restored ?? [])];
+                const discarded = deferred.flatMap((c) =>
+                    c.kind === 'drop-place' ? [c.slot] : [],
+                );
+                const written = [
+                    ...this.ownersOf(lens),
+                    ...through,
+                    ...this.releasedOwners(released(deferred)),
+                    ...discarded,
+                ];
+                return this.external(written, this.places);
+            }),
+            [...this.places.keys()],
+        );
+        for (const arm of arms)
+            this.within(arm, () => owners.forEach((slot) => this.isolate(slot)));
+        this.hoistSplits(arms, this.places);
+        const backs = arms.map((arm) => {
+            const { lens, arm: source } = arm.made;
+            const focus = this.within(arm, () => this.var(this.takeFocus(lens)));
+            const param = this.fresh('v', false);
+            const context: Joining = {
+                statements: [],
+                places: new Map(arm.places),
+                returns: [],
+            };
+            const held = this.within(context, () => {
+                this.putFocus(lens, { kind: 'var', var: param, type: type.write });
+                this.cleanups(source.body.cleanup, source.body.origin);
+                this.cleanups(source.restored ?? [], i.origin);
+                return owners.map((slot) =>
+                    this.reaches(slot) ? this.exchange(slot, EMPTY) : EMPTY,
+                );
+            });
+            return { focus, param, context, held };
+        });
+        /** The variables each `back` gives, as the `match`'s own `back` will bind them. */
+        const given: Var[] = [];
+        const contexts = backs.map((b) => b.context);
+        const returned = owners.map((slot, n) =>
+            this.join(
+                contexts,
+                EMPTY,
+                backs.map((b) => b.held[n]!),
+                slot,
+                given,
+            ),
+        );
+        const outer = [...this.places.keys()];
+        arms.forEach((arm, n) => {
+            const { focus, param, context } = backs[n]!;
+            const result = this.within(context, () => {
+                const result = this.together(context.returns);
+                this.returnDirectly(result);
+                return result;
+            });
+            this.within(arm, () => {
+                // The `back` holds the owners that the arm did not borrow.
+                for (const slot of owners) if (this.reaches(slot)) this.exchange(slot, EMPTY);
+                // What it leaves everywhere else is what the arm left.
+                if (outer.some((p) => !isSame(context.places.get(p)!, this.places.get(p)!)))
+                    broken('a put-back writes storage its lens does not own');
+                arm.returns.push(focus, this.lambda(param, context, result));
+            });
+        });
+        const own = arms.map((arm) => arm.returns.splice(0));
+        const rebound: Var[] = [];
+        const after = this.joinPlaces(arms, rebound);
+        const closed = arms.map((arm, n) => {
+            arm.returns.unshift(...own[n]!);
+            return this.closeArm(arm);
+        });
+        this.places = after;
+        for (const slot of owners) if (this.reaches(slot)) this.exchange(slot, LENT);
+        const focus = this.fresh('t'),
+            back = this.backVar();
+        this.bindMatch(scrutinee, closed, [focus, back, ...rebound]);
+        return {
+            kind: 'lens',
+            lens: {
+                kind: 'computed',
+                focus: { kind: 'var', var: focus, type: type.read },
+                owners,
+                back: (value) => {
+                    // Written once for each path the lens is used on, so with new variables.
+                    const named = new Map(given.map((v) => [v.id, this.fresh(v.hint, false)]));
+                    this.callBack(back, value, [...named.values()]);
+                    owners.forEach((slot, n) => {
+                        if (this.reaches(slot)) this.fill(slot, renamed(returned[n]!, named));
+                    });
+                },
+            },
+        };
     }
 }
 
@@ -1094,22 +1853,118 @@ class Lowering {
  * and it is lowered as its body alone: nothing can be caught yet, so a failure ends the run
  * there. Every other `try` is rejected.
  */
-function boundary(entry: IRBlock): IRBlock {
-    const last = entry.instructions.at(-1);
-    return last?.op === 'try' && last.out.id === entry.result && !entry.cleanup.length
+function boundary(block: IRBlock): IRBlock {
+    const last = block.instructions.at(-1);
+    return last?.op === 'try' &&
+        last.out.id === block.result &&
+        block.cleanup.every((c) => c.kind === 'drop-place')
         ? {
-              ...entry,
+              ...block,
               instructions: [
-                  ...entry.instructions.slice(0, -1),
+                  ...block.instructions.slice(0, -1),
                   { op: 'scope', origin: last.origin, out: last.out, body: last.body },
               ],
           }
-        : entry;
+        : block;
 }
 
 /** Whether a part of a record update discards what the record had as `name`. */
 const replaces = (part: RecordPart, name: string): boolean =>
     part.kind === 'field' && part.op !== 'extend' && part.name === name;
+
+/** The loans that these cleanups release. */
+const released = (actions: Cleanup[]): string[] =>
+    actions.flatMap((c) => (c.kind === 'release' ? [c.loan] : []));
+
+const literalOf = (value: (IRPattern & { kind: 'literal' })['value']): Literal =>
+    typeof value === 'object' ? decodeLiteral(value) : value;
+
+/** The types of the fields of a constructor at one of a constructor lens's instances. */
+const constructorFields = (type: SemanticType): SemanticType[] =>
+    type.tag === 'fn'
+        ? type.args.map((a) => (a.tag === 'plain' ? a.value : broken('a constructor of lenses')))
+        : broken('a constructor that is not a function');
+
+/** The types of the fields of the case `name` of a structural union. */
+const variantFields = (type: SemanticType, name: string): SemanticType[] => {
+    const row = type.tag === 'union' && type.row.tag === 'record' ? type.row : undefined;
+    const held = row?.fields.find((f) => f.name === name)?.type;
+    return held?.tag === 'tuple' ? held.items : broken(`a union without the case ${name}`);
+};
+
+/** Whether two patterns take a value apart the same way, whatever they call the parts. */
+const alike = (a: Pattern, b: Pattern): boolean => {
+    switch (a.kind) {
+        case 'bind':
+        case 'literal':
+            return a.kind === b.kind;
+        case 'tuple':
+        case 'construct':
+            return (
+                b.kind === a.kind &&
+                a.items.length === b.items.length &&
+                a.items.every((item, n) => alike(item, b.items[n]!))
+            );
+        case 'record':
+            return (
+                b.kind === 'record' &&
+                a.fields.length === b.fields.length &&
+                a.fields.every(
+                    (f, n) =>
+                        f.name === b.fields[n]!.name && alike(f.pattern, b.fields[n]!.pattern),
+                ) &&
+                (a.rest ? !!b.rest && alike(a.rest, b.rest) : !b.rest)
+            );
+    }
+};
+
+/** Replaces the whole variable `from`, wherever a place holds it, by its parts. */
+function replaceIn(places: Map<string, Held>, from: string, parts: Held): boolean {
+    let found = false;
+    const visit = (held: Held): Held => {
+        if (held.kind === 'whole' && held.var.id === from) {
+            found = true;
+            return parts;
+        }
+        return held.kind === 'parts' ? { ...held, items: held.items.map(visit) } : held;
+    };
+    for (const [place, held] of places) places.set(place, visit(held));
+    return found;
+}
+
+/** What is held, with each variable replaced by its new name. */
+const renamed = (held: Held, names: ReadonlyMap<string, Var>): Held =>
+    held.kind === 'whole'
+        ? { ...held, var: names.get(held.var.id)! }
+        : held.kind === 'parts'
+          ? { ...held, items: held.items.map((item) => renamed(item, names)) }
+          : held;
+
+/**
+ * `slots` without any that another covers, in the order of their places and then of their
+ * paths, so that the order does not depend on which arm borrowed what.
+ */
+function distinctSlots(slots: SlotRef[], places: string[]): SlotRef[] {
+    const covers = (a: SlotRef, b: SlotRef) =>
+        a.place === b.place &&
+        a.path.length <= b.path.length &&
+        a.path.every((step, n) => step === b.path[n]);
+    const compare = (a: Step, b: Step): number =>
+        typeof a === 'number' && typeof b === 'number' ? a - b : String(a) < String(b) ? -1 : 1;
+    return slots
+        .filter(
+            (slot, i) =>
+                !slots.some(
+                    (other, j) => j !== i && covers(other, slot) && (!covers(slot, other) || j < i),
+                ),
+        )
+        .sort((a, b) => {
+            const place = places.indexOf(a.place) - places.indexOf(b.place);
+            if (place) return place;
+            const at = a.path.findIndex((step, n) => step !== b.path[n]);
+            return compare(a.path[at]!, b.path[at]!);
+        });
+}
 
 const typeOf = (value: Owned): SemanticType => (value.kind === 'unit' ? irUnit() : value.type);
 

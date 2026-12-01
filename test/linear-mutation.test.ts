@@ -1,7 +1,7 @@
 /**
  * Mutation tests of the linear verifier on IR lowered from the corpus: each way of damaging
- * a verified program must be rejected. Damage to put-back functions (a lost call, a dropped
- * `must` variable) joins these once the lowering makes them.
+ * a verified program must be rejected. That includes losing a put-back: a call of a `back`
+ * deleted, or any `must` variable dropped.
  */
 import { describe, expect, it } from 'bun:test';
 import { compileLinear } from '../src/compiler.ts';
@@ -44,8 +44,35 @@ function blocks(program: LinearProgram): Block[] {
 
 /** One change to the block it was found in, made on a copy of the program. */
 type Mutation = (block: Block) => void;
-/** The places in a block where one kind of damage can be done. */
-type Sites = (block: Block) => Mutation[];
+/**
+ * The places in a block where one kind of damage can be done. `must` holds the ids of the
+ * must variables of the block's function or unit.
+ */
+type Sites = (block: Block, must: ReadonlySet<string>) => Mutation[];
+
+/** For each block of `blocks(program)`, the must variables of its function or unit. */
+function mustVars(program: LinearProgram): ReadonlySet<string>[] {
+    const scopes = [...program.functions.map((f) => f.body), ...program.units.map((u) => u.entry)];
+    return scopes.flatMap((body) => {
+        const must = new Set(boundVars(body).flatMap((v) => (v.must ? [v.id] : [])));
+        return blocks({ functions: [], units: [{ entry: body }] }).map(() => must);
+    });
+}
+
+/** A unit bound to `v`, to stand where something else gave a value. */
+const unit = (v: Var): Statement => ({
+    op: 'let',
+    pattern: { kind: 'bind', var: v },
+    value: { op: 'tuple', items: [] },
+});
+
+/** The calls in a block of a variable that must be used: the calls that put a lens back. */
+const putBacks = (block: Block, must: ReadonlySet<string>) =>
+    block.statements.flatMap((s, at) =>
+        s.op === 'let' && s.value.op === 'call' && must.has(s.value.callee.id)
+            ? [{ at, statement: s, call: s.value }]
+            : [],
+    );
 
 const duplicate = (v: Var): Statement[] => {
     const copy: Var = { id: `copy of ${v.id}`, hint: 'copy' };
@@ -143,18 +170,69 @@ const kinds: Record<string, Sites> = {
         }),
 };
 
+const backKinds: Record<string, Sites> = {
+    'a call of a put-back deleted': (block, must) =>
+        putBacks(block, must).map(
+            ({ at }): Mutation =>
+                (b) =>
+                    b.statements.splice(at, 1),
+        ),
+    // Everything else stays in order: what the call gave is made of units, and what it took
+    // is dropped. Only the `must` mark of the put-back says that this loses anything.
+    'a call of a put-back replaced by drops': (block, must) =>
+        putBacks(block, must).map(({ at, statement, call }): Mutation => (b) => {
+            b.statements.splice(
+                at,
+                1,
+                { op: 'drop', value: call.callee },
+                ...call.args.map((value): Statement => ({ op: 'drop', value })),
+                ...patternVars(statement.pattern).map(unit),
+            );
+        }),
+    // Wherever a must variable is used, whatever uses it is given a unit instead.
+    'a must variable dropped': (block, must) =>
+        [...block.statements, undefined].flatMap((s, at): Mutation[] => {
+            const used = !s ? [block.result] : s.op === 'drop' ? [] : operands(s.value);
+            return used
+                .filter((v) => must.has(v.id))
+                .map((v): Mutation => (b) => {
+                    const stand: Var = { id: `instead of ${v.id}`, hint: 'instead' };
+                    const next = b.statements[at];
+                    if (next) b.statements[at] = renamedStatement(next, v.id, stand);
+                    else b.result = stand;
+                    b.statements.splice(at, 0, { op: 'drop', value: v }, unit(stand));
+                });
+        }),
+};
+
+/** A statement that names `to` wherever it named the variable `from` as an operand. */
+function renamedStatement(statement: Statement, from: string, to: Var): Statement {
+    if (statement.op === 'drop') return statement;
+    const swap = (value: unknown): unknown => {
+        if (Array.isArray(value)) return value.map(swap);
+        if (!value || typeof value !== 'object') return value;
+        if ((value as Var).id === from) return to;
+        return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, swap(v)]));
+    };
+    return { ...statement, value: swap(statement.value) as Expr };
+}
+
+/** The damage that is well formed but for a must variable. */
+const onlyMust = new Set(['a call of a put-back replaced by drops', 'a must variable dropped']);
+
 const lowered = [...corpus, ...nominalUnionSamples, ...wrapperSamples, ...recordFieldSamples]
     .filter((c) => linearRejection(c.source) === undefined)
     .map((c) => ({ name: c.name, program: compileLinear(checkedEntry(c.source)) }));
 
 describe('mutated linear IR', () => {
-    for (const [kind, sites] of Object.entries(kinds))
+    for (const [kind, sites] of Object.entries({ ...kinds, ...backKinds }))
         it(`rejects ${kind}`, () => {
             let tried = 0;
             const accepted: string[] = [];
-            for (const { name, program } of lowered)
+            for (const { name, program } of lowered) {
+                const must = mustVars(program);
                 blocks(program).forEach((block, n) => {
-                    for (const mutate of sites(block)) {
+                    for (const mutate of sites(block, must[n]!)) {
                         const copy = structuredClone(program);
                         mutate(blocks(copy)[n]!);
                         tried++;
@@ -163,10 +241,14 @@ describe('mutated linear IR', () => {
                             accepted.push(name);
                         } catch (error) {
                             expect((error as { code?: string }).code).toBe('invalid-linear-ir');
+                            // Nothing else is wrong with what only loses a put-back.
+                            if (onlyMust.has(kind))
+                                expect((error as Error).message).toContain('must be used');
                         }
                     }
                 });
+            }
             expect(tried).toBeGreaterThan(10);
             expect(accepted).toEqual([]);
-        }, 60_000);
+        }, 240_000);
 });
