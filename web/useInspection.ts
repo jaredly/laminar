@@ -22,7 +22,8 @@ export function useInspection(source: string, backend: Backend): Pick<State, 'pe
                     publish(event.data);
                     worker?.terminate();
                 };
-                worker.onerror = () => {
+                worker.onerror = (err) => {
+                    console.log(`Worker error`, err);
                     publish({
                         typed: '',
                         linear: '',
