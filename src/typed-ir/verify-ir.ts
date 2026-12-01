@@ -1,3 +1,4 @@
+import { stronglyConnected } from '../frontend/dependencies.ts';
 import { coversPatterns, coveredConstructors } from '../pattern-coverage.ts';
 import { semanticDomain, irPattern } from './pattern-coverage.ts';
 import { isEncodedChar, isEncodedInt, isEncodedWord } from './typed-ir.ts';
@@ -515,7 +516,10 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
         }
         definitions.set(imported.definition, imported);
     }
+    // Every signature is checked and registered before any body, which may name one that
+    // comes after it. Each body is then held to its own signature.
     const units = new Set<string>();
+    const defined = new Map<string, IRUnit>();
     for (const u of program.units) {
         if (units.has(u.id)) fail('Duplicate unit identity');
         units.add(u.id);
@@ -523,9 +527,11 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
         if (u.definition) {
             if (definitions.has(u.definition)) fail('Duplicate definition');
             definitions.set(u.definition, { definition: u.definition, ...u.signature });
+            defined.set(u.definition, u);
         }
-        verifyUnit(u);
     }
+    const recursive = recursionGroups(defined);
+    program.units.forEach(verifyUnit);
     function verifyUnit(u: IRUnit): void {
         const origins = new Set(u.origins.map((n) => n.id));
         const emitted = new Set<string>();
@@ -1064,12 +1070,6 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
             )
                 fail(`Unsatisfied ${predicate} constraint`);
         };
-        const ownType = (): SemanticType | undefined => {
-            const made = u.entry.instructions[0];
-            return made?.op === 'closure'
-                ? u.functions.find((f) => f.id === made.function)?.type
-                : undefined;
-        };
         const instantiate = (i: Instance): SemanticType => {
             const scheme =
                 definitions.get(i.definition) ?? fail(`Unknown definition ${i.definition}`);
@@ -1087,10 +1087,14 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
                 if (row.tag === 'record' && row.fields.some((f) => r.lacks.includes(f.name)))
                     fail('Row argument has a label it must lack');
             }
-            // A signature may publish an owned result as shared. A definition's use of itself
-            // has the type its body has, which the entry is checked to fit under that.
-            const own = i.definition === u.definition ? ownType() : undefined;
-            const type = mapSemantic(own ?? scheme.type, (id) => args.get(id));
+            // A signature may publish an owned result as shared. A use within a recursion
+            // group has the type the body has, which that definition's own verification
+            // holds to its signature. Arguments, bounds and rows are the signature's.
+            const body =
+                u.definition && recursive.get(u.definition)?.has(i.definition)
+                    ? bodyType(defined.get(i.definition)!)
+                    : undefined;
+            const type = mapSemantic(body ?? scheme.type, (id) => args.get(id));
             eq(type, i.type);
             return type;
         };
@@ -2163,4 +2167,43 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
         if (state.loans.size || state.values.size || state.slots.size)
             fail('Entry leaks owned slots, loans, or temporaries');
     }
+}
+
+/** The type of the function a definition creates, as its body was checked at. */
+function bodyType(u: IRUnit): SemanticType | undefined {
+    const made = u.entry.instructions[0];
+    return made?.op === 'closure'
+        ? u.functions.find((f) => f.id === made.function)?.type
+        : undefined;
+}
+
+/**
+ * For each definition that refers to itself, directly or around a cycle, the definitions on
+ * such a cycle with it. This goes by what the bodies use, which nothing else declares.
+ */
+function recursionGroups(
+    defined: ReadonlyMap<string, IRUnit>,
+): ReadonlyMap<string, ReadonlySet<string>> {
+    const names = [...defined.keys()];
+    const index = new Map(names.map((name, i) => [name, i]));
+    const edges = [...defined.values()].map((u) => {
+        const found = new Set<number>();
+        const visit = (value: unknown): void => {
+            if (!value || typeof value !== 'object') return;
+            if ('definition' in value && 'arguments' in value) {
+                const to = index.get(value.definition as string);
+                if (to !== undefined) found.add(to);
+            }
+            Object.values(value).forEach(visit);
+        };
+        visit([u.entry, u.functions]);
+        return [...found];
+    });
+    const groups = new Map<string, ReadonlySet<string>>();
+    for (const members of stronglyConnected(names.length, (i) => edges[i]!)) {
+        if (members.length === 1 && !edges[members[0]!]!.includes(members[0]!)) continue;
+        const group = new Set(members.map((i) => names[i]!));
+        for (const name of group) groups.set(name, group);
+    }
+    return groups;
 }

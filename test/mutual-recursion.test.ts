@@ -4,6 +4,16 @@ import { parseSource } from '../src/parse.ts';
 import { Checker, checkTypedFile, type CheckedExpression } from '../src/frontend/check.ts';
 import { dualMode, pureMode, type Policy } from '../src/frontend/mode.ts';
 import { executeTypedProgram } from '../src/eval-typed.ts';
+import { lowerTypedProgram } from '../src/typed-ir/lower-typed.ts';
+import { verifyTypedProgram } from '../src/typed-ir/verify-ir.ts';
+import { specializeProgram } from '../src/specialize/specialize.ts';
+import { wasm32Emscripten } from '../src/backend/target.ts';
+import {
+    irCon,
+    type Instruction,
+    type IRUnit,
+    type TypedProgram,
+} from '../src/typed-ir/typed-ir.ts';
 import { TypeDiagnostic, printScheme } from '../src/frontend/types.ts';
 import { checkSource, CompileError } from '../src/frontend.ts';
 import type { Linear, TopItem } from '../src/frontend/ast.ts';
@@ -898,5 +908,259 @@ fn a(~p, n) {
                 items('fn a() { 1 }\nfn a() { 2 }').map((ast) => ({ ast: ast as Linear })),
             ),
         ).toThrow('already exists');
+    });
+});
+
+/** The typed program of a file: its definitions, then its expressions. */
+const lowered = (source: string, policy: Policy = pureMode): TypedProgram => {
+    const { checker, checked, prepared } = schedule(source, policy);
+    const expressions = prepared.items.flatMap(({ item, pending, index }) =>
+        prepared.uses.has(index) && item.type !== 'test'
+            ? [checker.check(item as Linear, pending).elaboration]
+            : [],
+    );
+    return lowerTypedProgram(
+        [...[...checked.values()].map((c) => c.elaboration), ...expressions],
+        checker.imports,
+    );
+};
+const target = wasm32Emscripten('test');
+const specialize = (program: TypedProgram) =>
+    specializeProgram(program, target, [
+        { unit: program.units.findLast((u) => !u.definition)!.id, arguments: [] },
+    ]);
+/** What the program gives on the reference, which it must also give once specialized. */
+const evaluate = (program: TypedProgram) => {
+    const result = executeTypedProgram(program);
+    expect(executeTypedProgram(specialize(program).program)).toEqual(result);
+    return result;
+};
+const unitOf = (program: TypedProgram, name: string) =>
+    program.units.find((u) => u.definition === `unit/definition/${name}`)!;
+/** The first use `unit` makes of the definition `name`. */
+const useOf = (unit: IRUnit, name: string): Instruction & { op: 'global' } => {
+    let found: (Instruction & { op: 'global' }) | undefined;
+    const visit = (value: unknown): void => {
+        if (found || !value || typeof value !== 'object') return;
+        const i = value as Instruction;
+        if (i.op === 'global' && i.instance.definition === `unit/definition/${name}`) found = i;
+        else Object.values(value).forEach(visit);
+    };
+    visit(unit.functions);
+    if (!found) throw new Error(`No use of ${name}`);
+    return found;
+};
+/** Change a copy of the program, which the verifier must then refuse. */
+const refuses = (
+    program: TypedProgram,
+    change: (forged: TypedProgram) => void,
+    message: RegExp | string = /./,
+) => {
+    const forged = structuredClone(program) as TypedProgram;
+    change(forged);
+    expect(() => verifyTypedProgram(forged)).toThrow(message);
+};
+
+describe('typed IR and specialization of groups', () => {
+    const copies = `fn a(x, n) { if dup(~n) == 0 then dup(~x) else b(x, n - 1) }
+fn b(y, n) { a(y, n - 1) }
+a(7, 4)`;
+
+    it('runs a pair that the program uses before defining', () => {
+        const program = lowered(`fn even(n) { if dup(~n) == 0 then true else odd(n - 1) }
+fn odd(n) { if dup(~n) == 0 then false else even(n - 1) }
+(even(4), odd(4))`);
+        expect(program.units[0]!.definition).toBeDefined();
+        expect(evaluate(program)).toEqual([true, false]);
+        // The expression first, ahead of everything it uses.
+        const reordered = { ...program, units: [...program.units].reverse() };
+        expect(executeTypedProgram(reordered)).toBeDefined();
+    });
+
+    it('maps type arguments between members that order their parameters differently', () => {
+        const program = lowered(`fn a(x, y, n) { if dup(~n) == 0 then (x, y) else b(y, x, n - 1) }
+fn b(p, q, n) { a(q, p, n - 1) }
+(a(1, "s", 2), b(true, 'c', 3))`);
+        expect(evaluate(program)).toEqual([
+            [1, 's'],
+            ['c', true],
+        ]);
+        for (const [from, to] of [
+            ['a', 'b'],
+            ['b', 'a'],
+        ]) {
+            const use = useOf(unitOf(program, from!), to!);
+            expect(use.instance.arguments.map((v) => v.parameter)).toEqual(
+                unitOf(program, to!).signature.quantified,
+            );
+        }
+    });
+
+    it('keeps a narrow signature and a wider caller apart', () => {
+        expect(
+            evaluate(
+                lowered(`a :: (x, y, Int) => x
+fn a(x, y, n) { if dup(~n) == 0 then { let _ = y
+ x } else b(x, y, n - 1) }
+fn b(p, q, n) { a(p, q, n) }
+(a(1, "s", 2), b("t", 5, 1))`),
+            ),
+        ).toEqual([1, 't']);
+        expect(
+            evaluate(
+                lowered(
+                    `a :: (Int) => Vector(Int)
+fn a(n) { if n == 0 then [:1:] else b(n - 1) }
+fn b(n) { a(n) }
+b(3)`,
+                    dualMode,
+                ),
+            ),
+        ).toEqual([1]);
+    });
+
+    it('runs members used as values', () => {
+        expect(
+            evaluate(
+                lowered(`fn a(n) { if dup(~n) == 0 then 0 else {
+ let f = b
+ f(n - 1) } }
+fn b(n) { apply(a, n) }
+fn apply(f, n) { f(n) }
+a(5)`),
+            ),
+        ).toBe(0);
+    });
+
+    it('gives a use every type argument, ones no signature shows included', () => {
+        const program = lowered(`fn a(n) { if dup(~n) == 0 then 0 else b([], n - 1) }
+fn b(xs, n) {
+ let _ = xs
+ a(n) }
+(a(3), b([1], 2), b(["s"], 2))`);
+        expect(evaluate(program)).toEqual([0, 0, 0]);
+        expect(unitOf(program, 'a').signature.quantified.length).toBe(1);
+    });
+
+    it('makes one instance of each member for each type', () => {
+        const result = specialize(
+            lowered(`fn a(x, n) { if dup(~n) == 0 then x else b(x, n - 1) }
+fn b(y, n) { c(y, n) }
+fn c(z, n) { a(z, n) }
+(a(1, 3), a(2, 3), c("s", 1))`),
+        );
+        for (const name of ['a', 'b', 'c'])
+            expect(result.instances.filter((i) => i.source.endsWith(`/${name}`)).length).toBe(2);
+        expect(result.instances.every((i) => i.imported || i.dependencies.length > 0)).toBe(true);
+    });
+
+    it('rejects a cycle that asks for a new type at each turn', () => {
+        const program = structuredClone(
+            lowered(`a :: (x) => Float
+fn a(x) { b(x) }
+b :: (y) => Float
+fn b(y) { a(y) }
+a(1)`),
+        ) as TypedProgram;
+        // The front end cannot write this, so the use in `b` is forged to wrap its argument.
+        const body = unitOf(program, 'b').functions[0]!.body;
+        const global = useOf(unitOf(program, 'b'), 'a');
+        const call = body.instructions.find((i) => i.op === 'call')!;
+        if (call.op !== 'call' || global.instance.type.tag !== 'fn') throw Error('Expected call');
+        const original = global.instance.arguments[0]!.type;
+        const unit = { tag: 'tuple' as const, items: [] };
+        const pair = { tag: 'tuple' as const, items: [original, unit] };
+        global.instance.arguments[0]!.type = pair;
+        global.instance.type.args[0] = { tag: 'plain', value: pair };
+        global.out.type = { tag: 'plain', value: global.instance.type };
+        body.instructions.splice(
+            body.instructions.indexOf(call),
+            0,
+            {
+                op: 'constant',
+                origin: call.origin,
+                out: { id: 'extra-unit', type: { tag: 'plain', value: unit } },
+                value: null,
+            },
+            {
+                op: 'tuple',
+                origin: call.origin,
+                out: { id: 'extra-pair', type: { tag: 'plain', value: pair } },
+                items: [call.args[0]!, 'extra-unit'],
+            },
+        );
+        call.args = ['extra-pair'];
+        expect(() => specialize(program)).toThrow('Changing-specialization recursion');
+    });
+
+    it('refuses a missing or repeated definition', () => {
+        const program = lowered(copies);
+        verifyTypedProgram(program);
+        refuses(
+            program,
+            (p) => void (p.units = p.units.filter((u) => u !== unitOf(p, 'a'))),
+            'Unknown definition',
+        );
+        refuses(program, (p) => void p.units.push(unitOf(p, 'a')), 'Duplicate');
+    });
+
+    it('holds a use of another member to complete and matching type arguments', () => {
+        const program = lowered(copies);
+        refuses(
+            program,
+            (p) => void useOf(unitOf(p, 'b'), 'a').instance.arguments.pop(),
+            'specialization type arguments',
+        );
+        refuses(program, (p) => {
+            useOf(unitOf(p, 'b'), 'a').instance.arguments[0]!.type = irCon('Float');
+        });
+    });
+
+    it('does not let membership pass by a bound, row, ownership or signature', () => {
+        const program = lowered(copies);
+        // The member that copies must say so, and so must the one that calls it.
+        for (const name of ['a', 'b'])
+            refuses(
+                program,
+                (p) => void delete unitOf(p, name).signature.bounds,
+                'Unsatisfied Copyable constraint',
+            );
+        // A body must fit what its definition exports, whatever its group sees.
+        refuses(program, (p) => {
+            const type = unitOf(p, 'a').signature.type;
+            if (type.tag === 'fn') type.result = { tag: 'plain', value: irCon('String') };
+        });
+        refuses(program, (p) => {
+            const use = useOf(unitOf(p, 'b'), 'a');
+            if (use.instance.type.tag !== 'fn') throw Error('Expected a function');
+            const [first] = use.instance.type.args;
+            if (first?.tag === 'plain') first.mode = 'shared';
+            use.out.type = { tag: 'plain', value: use.instance.type };
+        });
+        // A row argument must still lack what the signature says.
+        refuses(
+            program,
+            (p) => {
+                const signature = unitOf(p, 'a').signature;
+                signature.rows = [{ parameter: 0, lacks: ['x'] }];
+                useOf(unitOf(p, 'b'), 'a').instance.arguments[0]!.type = {
+                    tag: 'record',
+                    fields: [{ name: 'x', type: irCon('Int') }],
+                };
+            },
+            /Row argument|constraint/,
+        );
+    });
+
+    it('does not let membership hide an effect', () => {
+        const program = lowered(`fn a(n) { if dup(~n) == 0 then throw Done else b(n - 1) }
+fn b(n) { a(n) }
+fn run() { try { a(2) } catch { Done -> 1 } }
+run()`);
+        expect(evaluate(program)).toBe(1);
+        refuses(program, (p) => {
+            const type = unitOf(p, 'a').signature.type;
+            if (type.tag === 'fn') delete type.throws;
+        });
     });
 });

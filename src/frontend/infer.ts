@@ -404,7 +404,13 @@ export class Inferencer {
                             0,
                             `External signature ${name} contains unquantified variables`,
                         );
-                    const replacements = new Map(vars.map((id) => [id, this.solver.fresh()]));
+                    // A parameter may be no part of the type: see `retainArguments`.
+                    const replacements = new Map(
+                        [...new Set([...vars, ...scheme.quantified])].map((id) => [
+                            id,
+                            this.solver.fresh(),
+                        ]),
+                    );
                     const body = this.replace(scheme.body, replacements);
                     const quantified = scheme.quantified.map(
                         (id) => (replacements.get(id) as Ty & { tag: 'meta' }).id,
