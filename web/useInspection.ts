@@ -25,6 +25,7 @@ export function useInspection(source: string, backend: Backend): Pick<State, 'pe
                 worker.onerror = () => {
                     publish({
                         typed: '',
+                        linear: '',
                         concrete: '',
                         code: '',
                         error: 'Compiler worker failed. Edit the source or change the backend to retry.',
@@ -33,7 +34,7 @@ export function useInspection(source: string, backend: Backend): Pick<State, 'pe
                 };
                 worker.postMessage({ id: 0, source, backend });
             } catch (error) {
-                publish({ typed: '', concrete: '', code: '', error: String(error) });
+                publish({ typed: '', linear: '', concrete: '', code: '', error: String(error) });
             }
         }, 300);
         return () => {
