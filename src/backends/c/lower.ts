@@ -558,6 +558,10 @@ export function lowerC(
         new Declaration('release_context', 'void release_context(void *context);'),
         new Declaration('retain_context', 'void retain_context(void *context);'),
         new Declaration('unique_context', '_Bool unique_context(void *context);'),
+        new Declaration(
+            'reuse_context',
+            'void *reuse_context(void *context, size_t held, size_t size);',
+        ),
         ...(runtime?.functions.map((f) => new Declaration(f.name, f.signature + ';')) ?? []),
     );
     program.code.forEach((c) =>
@@ -2334,13 +2338,23 @@ export function lowerC(
                         let made: Expr = !closed.length
                             ? zero(w.layout)
                             : read(closed.length === 1 ? closed[0]! : closed, w.layout);
+                        // The view is made of copies, so the new payload may go in the old
+                        // box, which has a single owner and is not read again.
+                        let kept = false;
                         if (w.boxed) {
-                            const into = cell(
-                                fresh(),
-                                `${type(w.layout)} *`,
-                                cc`${use('allocate_context')}(sizeof *${box!})`,
-                                output,
-                            );
+                            const size = cText`sizeof(${type(w.layout)})`;
+                            const into =
+                                box !== undefined && w.layout === v.layout
+                                    ? box
+                                    : cell(
+                                          fresh(),
+                                          `${type(w.layout)} *`,
+                                          box === undefined
+                                              ? cc`${use('allocate_context')}(${size})`
+                                              : cc`${use('reuse_context')}(${box}, sizeof *${box}, ${size})`,
+                                          output,
+                                      );
+                            kept = box !== undefined;
                             output.push(cc`*${into} = ${made};`);
                             made = into;
                         }
@@ -2349,7 +2363,8 @@ export function lowerC(
                             cc`(${type(to)}){.tag=${tagValue(to, m)}, .as.v${m}=${made}}`,
                             output,
                         );
-                        if (box !== undefined) output.push(cc`${use('release_context')}(${box});`);
+                        if (box !== undefined && !kept)
+                            output.push(cc`${use('release_context')}(${box});`);
                         return { expression: result, layout: to };
                     },
                 };
@@ -4513,6 +4528,10 @@ export function lowerC(
     runtime?.functions.forEach((f) => refs.within(f.name, () => f.uses.forEach(use)));
     refs.within('allocate_context', () => use('live_contexts'));
     refs.within('release_context', () => use('live_contexts'));
+    refs.within('reuse_context', () => {
+        use('allocate_context');
+        use('release_context');
+    });
     functions.push(
         ...helpers,
         ...(runtime?.functions ?? []),
@@ -4538,6 +4557,16 @@ export function lowerC(
             name: 'unique_context',
             signature: '_Bool unique_context(void *context)',
             body: ['return ((size_t *)context)[-2] == 1;'],
+        },
+        {
+            // An allocation with one owner, to hold a new value of `size` bytes.
+            name: 'reuse_context',
+            signature: 'void *reuse_context(void *context, size_t held, size_t size)',
+            body: [
+                { head: 'if (size <= held)', body: ['return context;'] },
+                'release_context(context);',
+                'return allocate_context(size);',
+            ],
         },
         {
             name: 'release_context',
