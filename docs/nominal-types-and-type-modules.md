@@ -863,7 +863,9 @@ Phases 1 to 4 are complete. The rest remain an outline; sizes are relative guess
 | 9 | **Explicit `where` clauses.** | proposed | large | 8 |
 
 Phase 3 was delivered by the [mutual recursion plan](plans/mutual-recursion-plan.md), and phase 4
-by the [`impl` blocks plan](plans/impl-blocks-plan.md#results). Type modules, phase 5, are next.
+by the [`impl` blocks plan](plans/impl-blocks-plan.md#results). Type modules, phase 5, are next;
+the [type modules plan](plans/type-modules-plan.md) breaks that work into implementation stages
+and identifies the remaining proposed decisions.
 
 Phases 1 and 2 were delivered by the [union plan](plans/one-kind-of-union-plan.md#phases),
 including its seven steps and the nominal record field support added afterwards. The union plan's
