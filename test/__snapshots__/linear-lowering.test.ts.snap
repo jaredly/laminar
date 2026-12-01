@@ -1,0 +1,793 @@
+// Bun Snapshot v1, https://bun.sh/docs/test/snapshots
+
+exports[`printed linear IR number 1`] = `
+"
+1
+---
+entry =
+    1
+"
+`;
+
+exports[`printed linear IR unit 1`] = `
+"
+()
+---
+entry =
+    ()
+"
+`;
+
+exports[`printed linear IR let 1`] = `
+"
+{
+    let x = 2
+    x
+}
+---
+entry =
+    2
+"
+`;
+
+exports[`printed linear IR tuple 1`] = `
+"
+(1, 2)
+---
+entry =
+    (1, 2)
+"
+`;
+
+exports[`printed linear IR tuple let 1`] = `
+"
+{
+    let (x, y) = (1, 2)
+    x
+}
+---
+entry =
+    let (x0, y0) = (1, 2)
+    drop y0
+    x0
+"
+`;
+
+exports[`printed linear IR an ignored statement 1`] = `
+"
+{
+    5
+    2
+}
+---
+entry =
+    2
+"
+`;
+
+exports[`printed linear IR shadowing 1`] = `
+"
+{
+    let x = 2
+    let x = 3
+    x
+}
+---
+entry =
+    let x0 = 2
+    drop x0
+    3
+"
+`;
+
+exports[`printed linear IR an inner block shadowing 1`] = `
+"
+{
+    let x = 1
+    {
+        let x = 2
+        3
+    }
+    x
+}
+---
+entry =
+    let x0 = 2
+    drop x0
+    1
+"
+`;
+
+exports[`printed linear IR swap 1`] = `
+"
+{
+    let x = 2
+    x := 3
+    x
+}
+---
+entry =
+    let x0 = 2
+    drop x0
+    3
+"
+`;
+
+exports[`printed linear IR an update 1`] = `
+"
+{
+    let x = 1
+    x := x + 1
+    x
+}
+---
+entry =
+    let x0 = 1
+    let x1 = @+(x0, 1)
+    x1
+"
+`;
+
+exports[`printed linear IR the old value of a swap 1`] = `
+"
+{
+    let x = 1
+    (x := 2, x := 3, x)
+}
+---
+entry =
+    (1, 2, 3)
+"
+`;
+
+exports[`printed linear IR assigning through an alias 1`] = `
+"
+{
+    let x = 1
+    {
+        let y = ~x
+        y := 2
+        ()
+    }
+    x
+}
+---
+entry =
+    let x0 = 1
+    drop x0
+    2
+"
+`;
+
+exports[`printed linear IR two aliases, swapping through each other 1`] = `
+"
+{
+    let x = 1
+    let a = 2
+    {
+        let y = ~x
+        let b = ~a
+        y := b := 4
+        ()
+    }
+    (a, x)
+}
+---
+entry =
+    let x0 = 1
+    drop x0
+    (4, 2)
+"
+`;
+
+exports[`printed linear IR aliases of the parts of a tuple 1`] = `
+"
+{
+    let m = (1, 5)
+    let n = {
+        let (x, y) = ~m
+        x := 2
+        y := 4
+    }
+    (m, n)
+}
+---
+entry =
+    let m0 = (1, 5)
+    let (x0, y0) = m0
+    drop x0
+    ((2, 4), y0)
+"
+`;
+
+exports[`printed linear IR assigning a tuple of places 1`] = `
+"
+{
+    let x = 1
+    let y = 2
+    (x, y) := (4, 5)
+    (x, y)
+}
+---
+entry =
+    let x0 = 1
+    let y0 = 2
+    let (x1, y1) = (4, 5)
+    drop x0
+    drop y0
+    (x1, y1)
+"
+`;
+
+exports[`printed linear IR a lens argument 1`] = `
+"
+fn inc(~x) {x := x + 1}
+{
+    let m = 5
+    (inc(~m), m)
+}
+---
+fn @inc(x0) =
+    let x1 = @+(x0, 1)
+    ((), x1)
+
+entry =
+    let m0 = 5
+    let (r0, m1) = @inc(m0)
+    (r0, m1)
+"
+`;
+
+exports[`printed linear IR the plan's first example, without fst 1`] = `
+"
+fn inc(~x) {x := x + 1}
+{
+    let m = 1
+    inc(~m)
+    m
+}
+---
+fn @inc(x0) =
+    let x1 = @+(x0, 1)
+    ((), x1)
+
+entry =
+    let m0 = 1
+    let (r0, m1) = @inc(m0)
+    drop r0
+    m1
+"
+`;
+
+exports[`printed linear IR a lens argument that is part of a tuple 1`] = `
+"
+fn inc(~x) {x := x + 1}
+{
+    let m = (1, 5)
+    {
+        let (a, b) = ~m
+        inc(~a)
+    }
+    m
+}
+---
+fn @inc(x0) =
+    let x1 = @+(x0, 1)
+    ((), x1)
+
+entry =
+    let m0 = (1, 5)
+    let (a0, b0) = m0
+    let (r0, a1) = @inc(a0)
+    drop r0
+    (a1, b0)
+"
+`;
+
+exports[`printed linear IR a tuple of lenses as an argument 1`] = `
+"
+fn rotate(~(a, b, c)) {
+    a := b := c := a
+    ()
+}
+{
+    let x = 1
+    let y = 2
+    let z = 3
+    rotate(~(x, y, z))
+    (x, y, z)
+}
+---
+fn @rotate(p0) =
+    let (a0, b0, c0) = p0
+    ((), (b0, c0, a0))
+
+entry =
+    let x0 = 1
+    let y0 = 2
+    let z0 = 3
+    let t0 = (x0, y0, z0)
+    let (r0, (x1, y1, z1)) = @rotate(t0)
+    drop r0
+    (x1, y1, z1)
+"
+`;
+
+exports[`printed linear IR several lens parameters 1`] = `
+"
+fn swap_both(~a, n, ~b) {
+    a := b := a
+    n
+}
+{
+    let x = 1
+    let y = 2
+    let r = swap_both(~x, 3, ~y)
+    (r, x, y)
+}
+---
+fn @swap_both(a0, n0, b0) =
+    (n0, b0, a0)
+
+entry =
+    let x0 = 1
+    let y0 = 2
+    let (r0, x1, y1) = @swap_both(x0, 3, y0)
+    (r0, x1, y1)
+"
+`;
+
+exports[`printed linear IR passing a lens parameter on 1`] = `
+"
+fn inc(~x) {x := x + 1}
+fn twice(~x) {
+    inc(~x)
+    inc(~x)
+}
+{
+    let n = 0
+    twice(~n)
+    n
+}
+---
+fn @inc(x0) =
+    let x1 = @+(x0, 1)
+    ((), x1)
+
+fn @twice(x0) =
+    let (r0, x1) = @inc(x0)
+    drop r0
+    @inc(x1)
+
+entry =
+    let n0 = 0
+    let (r0, n1) = @twice(n0)
+    drop r0
+    n1
+"
+`;
+
+exports[`printed linear IR an owned pattern parameter 1`] = `
+"
+fn second((_, b), c) (b, c)
+second((1, 2), 3)
+---
+fn @second(p0, c0) =
+    let (_0, b0) = p0
+    drop _0
+    (b0, c0)
+
+entry =
+    let t0 = (1, 2)
+    @second(t0, 3)
+"
+`;
+
+exports[`printed linear IR a list match 1`] = `
+"
+match [1] {
+    [] -> 5
+    [a] -> a + 1
+    [a, ...b] -> 7
+}
+---
+entry =
+    let t0 = nil
+    let t1 = cons(1, t0)
+    match t1 {
+        nil -> 5
+        cons(a0, nil) -> @+(a0, 1)
+        cons(a1, b0) -> {
+            drop a1
+            drop b0
+            7
+        }
+    }
+"
+`;
+
+exports[`printed linear IR constructors 1`] = `
+"
+{
+    let x = Some(2)
+    x := None
+    x
+}
+---
+entry =
+    let x0 = Some(2)
+    drop x0
+    None
+"
+`;
+
+exports[`printed linear IR a match that updates one of two places 1`] = `
+"
+{
+    let a = 1
+    let b = 2
+    let name = match Some(3) {
+        Some(n) -> {
+            a := n
+            "some"
+        }
+        None -> {
+            b := 9
+            "none"
+        }
+    }
+    (a, b, name)
+}
+---
+entry =
+    let a0 = 1
+    let b0 = 2
+    let t0 = Some(3)
+    let (name0, a1, b1) = match t0 {
+        Some(n0) -> {
+            drop a0
+            ("some", n0, b0)
+        }
+        None -> {
+            drop b0
+            ("none", a0, 9)
+        }
+    }
+    (a1, b1, name0)
+"
+`;
+
+exports[`printed linear IR a match that only updates 1`] = `
+"
+fn clamp(~x) {
+    match (dup(~x) > 10) {
+        true -> {
+            x := 10
+            ()
+        }
+        false -> ()
+    }
+}
+{
+    let n = 12
+    clamp(~n)
+    n
+}
+---
+fn @clamp(x0) =
+    let (r0, x1) = @dup(x0)
+    let t0 = @>(r0, 10)
+    let x2 = match t0 {
+        true -> {
+            drop x1
+            10
+        }
+        false -> x1
+    }
+    ((), x2)
+
+entry =
+    let n0 = 12
+    let (r0, n1) = @clamp(n0)
+    drop r0
+    n1
+"
+`;
+
+exports[`printed linear IR a match that moves a value on one side only 1`] = `
+"
+fn pick(c, a, b) {
+    match c {
+        true -> a
+        false -> b
+    }
+}
+pick(true, (1, 2), (3, 4))
+---
+fn @pick(c0, a0, b0) =
+    match c0 {
+        true -> {
+            drop b0
+            a0
+        }
+        false -> {
+            drop a0
+            b0
+        }
+    }
+
+entry =
+    let t0 = (1, 2)
+    let t1 = (3, 4)
+    @pick(true, t0, t1)
+"
+`;
+
+exports[`printed linear IR a match that updates part of a tuple 1`] = `
+"
+{
+    let pair = (1, 2)
+    {
+        let (a, b) = ~pair
+        match true {
+            true -> {
+                a := 5
+                ()
+            }
+            false -> ()
+        }
+        b := 7
+    }
+    pair
+}
+---
+entry =
+    let pair0 = (1, 2)
+    let pair1 = match true {
+        true -> {
+            let (a0, b0) = pair0
+            drop a0
+            (5, b0)
+        }
+        false -> pair0
+    }
+    let (a1, b1) = pair1
+    drop b1
+    (a1, 7)
+"
+`;
+
+exports[`printed linear IR a match that takes a tuple apart on one side 1`] = `
+"
+{
+    let pair = ((1, 2), 3)
+    match true {
+        true -> {
+            let ((x, _), z) = ~pair
+            x := dup(~z)
+            ()
+        }
+        false -> ()
+    }
+    pair
+}
+---
+entry =
+    let t0 = (1, 2)
+    let pair0 = (t0, 3)
+    match true {
+        true -> {
+            let (pair1, z0) = pair0
+            let (x0, z1) = @dup(z0)
+            let (x1, pair2) = pair1
+            drop x1
+            ((x0, pair2), z1)
+        }
+        false -> pair0
+    }
+"
+`;
+
+exports[`printed linear IR a match on literals 1`] = `
+"
+fn name(n) {
+    match n {
+        0 -> "zero"
+        1 -> "one"
+        _ -> "many"
+    }
+}
+(name(0), name(1), name(5))
+---
+fn @name(n0) =
+    match n0 {
+        0 -> "zero"
+        1 -> "one"
+        _0 -> {
+            drop _0
+            "many"
+        }
+    }
+
+entry =
+    let t0 = @name(0)
+    let t1 = @name(1)
+    let t2 = @name(5)
+    (t0, t1, t2)
+"
+`;
+
+exports[`printed linear IR recursion 1`] = `
+"
+fn count(n) {
+    match dup(~n) {
+        0 -> 0
+        _ -> count(n - 1)
+    }
+}
+count(3)
+---
+fn @count(n0) =
+    let (r0, n1) = @dup(n0)
+    match r0 {
+        0 -> {
+            drop n1
+            0
+        }
+        _0 -> {
+            drop _0
+            let t0 = @-(n1, 1)
+            @count(t0)
+        }
+    }
+
+entry =
+    @count(3)
+"
+`;
+
+exports[`printed linear IR recursion through a lens 1`] = `
+"
+fn add_up(n, ~total) {
+    match dup(~n) {
+        0 -> ()
+        _ -> {
+            total := total + dup(~n)
+            add_up(n - 1, ~total)
+        }
+    }
+}
+{
+    let total = 0
+    add_up(4, ~total)
+    total
+}
+---
+fn @add_up(n0, total0) =
+    let (r0, n1) = @dup(n0)
+    match r0 {
+        0 -> {
+            drop n1
+            ((), total0)
+        }
+        _0 -> {
+            drop _0
+            let (r1, n2) = @dup(n1)
+            let total1 = @+(total0, r1)
+            let t0 = @-(n2, 1)
+            @add_up(t0, total1)
+        }
+    }
+
+entry =
+    let total0 = 0
+    let (r0, total1) = @add_up(4, total0)
+    drop r0
+    total1
+"
+`;
+
+exports[`printed linear IR mutual recursion 1`] = `
+"
+fn even(n) {
+    match (dup(~n) == 0) {
+        true -> true
+        false -> odd(n - 1)
+    }
+}
+fn odd(n) {
+    match (dup(~n) == 0) {
+        true -> false
+        false -> even(n - 1)
+    }
+}
+even(4)
+---
+fn @even(n0) =
+    let (r0, n1) = @dup(n0)
+    let t0 = @==(r0, 0)
+    match t0 {
+        true -> {
+            drop n1
+            true
+        }
+        false -> {
+            let t1 = @-(n1, 1)
+            @odd(t1)
+        }
+    }
+
+fn @odd(n0) =
+    let (r0, n1) = @dup(n0)
+    let t0 = @==(r0, 0)
+    match t0 {
+        true -> {
+            drop n1
+            false
+        }
+        false -> {
+            let t1 = @-(n1, 1)
+            @even(t1)
+        }
+    }
+
+entry =
+    @even(4)
+"
+`;
+
+exports[`printed linear IR a type-changing assignment 1`] = `
+"
+fn set(~(x, y)) {
+    x := true
+    ()
+}
+{
+    let a = 1
+    let b = 3
+    set(~(a, b))
+    (a, b)
+}
+---
+fn @set(p0) =
+    let (x0, y0) = p0
+    drop x0
+    ((), (true, y0))
+
+entry =
+    let a0 = 1
+    let b0 = 3
+    let t0 = (a0, b0)
+    let (r0, (a1, b1)) = @set(t0)
+    drop r0
+    (a1, b1)
+"
+`;
+
+exports[`printed linear IR scalars of every kind 1`] = `
+"
+{
+    let w = toU8(300)
+    let flipped = bitNot(dup(~w))
+    (w, flipped, -2.5, 'c', charCode('c'), 9007199254740993, "text", false)
+}
+---
+entry =
+    let w0 = @toU8(300)
+    let (r0, w1) = @dup(w0)
+    let flipped0 = @bitNot(r0)
+    let t0 = @charCode('c')
+    (w1, flipped0, -2.5, 'c', t0, 9007199254740993, "text", false)
+"
+`;
+
+exports[`natives that can fail runs a \`try\` that ends an entry as its body, with the reference's output 1`] = `
+"entry =
+    let t0 = @print("a")
+    drop t0
+    let quotient0 = @/(7, 2)
+    let t1 = @write("b")
+    drop t1
+    let t2 = @==(quotient0, 3)
+    @assert(t2)"
+`;

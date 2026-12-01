@@ -1,4 +1,4 @@
-import {checkedEntry, caughtEntry} from './backend/checked-entry.ts';
+import { checkedEntry, caughtEntry } from './backend/checked-entry.ts';
 /**
  * The accepted corpus on every selected backend: the shared execution samples and
  * the test cases of the `.test.lm` snapshot files. Select backends with
@@ -6,14 +6,14 @@ import {checkedEntry, caughtEntry} from './backend/checked-entry.ts';
  * runs, and `LAMINAR_EXEC=1` selects all of them.
  */
 import { describe, expect, it } from 'bun:test';
-import { samples } from './backend/execution-samples.ts';
 import { vectorFailures } from './backend/vector-samples.ts';
-import { corpusCases, corpusFiles, rejection } from './backend/lm-corpus.ts';
+import { rejection } from './backend/lm-corpus.ts';
+import { corpus, snapshots } from './backend/accepted-corpus.ts';
 import {
     backendAvailable,
     expectRun,
+    linearRejection,
     selectedBackends,
-    type Expectation,
 } from './backend/backends.ts';
 import { checkSource, compileSource, CompileError } from '../src/compiler.ts';
 import { executeTypedProgram } from '../src/eval-typed.ts';
@@ -34,36 +34,27 @@ async function withSlot(work: () => Promise<void>) {
     }
 }
 
-const snapshots = corpusFiles.map((file) => ({ file, ...corpusCases(file) }));
-/** Snapshot cases the checker accepts, with their expected value. */
-const accepted = snapshots.flatMap(({ cases }) =>
-    cases
-        .filter((c) => !rejection(c.source))
-        .map((c) => ({
-            name: `snapshot: ${c.name}`,
-            source: c.source,
-            expected: c.expected
-                ? c.expected.value
-                : executeTypedProgram(checkSource(c.expectedSource)),
-        })),
-);
-const corpus: ({ name: string; source: string } & Expectation)[] = [...samples, ...accepted];
-
 for (const backend of selectedBackends()) {
     const enabled = backendAvailable(backend);
     if (!enabled) console.warn(`Skipping ${backend} corpus: toolchain missing`);
     const test = enabled ? (backend === 'reference' ? it : it.concurrent) : it.skip;
     describe(`${backend} corpus`, () => {
         for (const c of corpus)
-            test(
+            // The coverage ratchet in linear-corpus.test.ts lists what `linear` rejects.
+            (backend === 'linear' && linearRejection(c.source) ? it.skip : test)(
                 `${backend}: ${c.name}`,
                 () => withSlot(() => expectRun(backend, c.source, c)),
                 60000,
             );
-        for (const [name, source, pattern] of vectorFailures)
-            test(`${backend}: ${name} is catchable`,
-                () => withSlot(() => expectRun(backend, caughtEntry(source, pattern), {expected: true})),
-                60000);
+        for (const [name, source, pattern] of backend === 'linear' ? [] : vectorFailures)
+            test(
+                `${backend}: ${name} is catchable`,
+                () =>
+                    withSlot(() =>
+                        expectRun(backend, caughtEntry(source, pattern), { expected: true }),
+                    ),
+                60000,
+            );
     });
 }
 
@@ -74,7 +65,8 @@ describe('emission', () => {
         it(`emits C and Go: ${c.name}`, () => {
             if (!selected.includes('native'))
                 compileSource(checkedEntry(c.source), { target: wasm32Emscripten('test') });
-            if (!selected.includes('go')) compileSource(checkedEntry(c.source), { target: goTarget('test') });
+            if (!selected.includes('go'))
+                compileSource(checkedEntry(c.source), { target: goTarget('test') });
         });
 });
 

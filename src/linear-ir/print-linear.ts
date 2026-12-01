@@ -99,8 +99,8 @@ class Printer {
     }
 
     /**
-     * Chooses what to fold in a block: a constant or global used once, and the values that
-     * make up the block's result.
+     * Chooses what to fold in a block: an unnamed constant or global used once, and the
+     * values that make up the block's result.
      */
     private fold(block: Block): Set<Statement> {
         const folded = new Set<Statement>();
@@ -125,7 +125,11 @@ class Printer {
         for (const [id, { statement, at }] of here) {
             const op = statement.value.op;
             // A `must` variable stays, so that its mark can be seen.
-            const plain = (op === 'constant' || op === 'global') && !statement.pattern.var.must;
+            // So does one named after something in the source.
+            const plain =
+                (op === 'constant' || op === 'global') &&
+                !statement.pattern.var.must &&
+                statement.pattern.var.hint === 't';
             if (plain && single(id) && usedAfter(id, at)) take(statement);
         }
         /** `v` is named by the result, or by something folded into it that is bound at `user`. */
@@ -134,7 +138,10 @@ class Printer {
             if (!found || found.at >= user || !single(v.id)) return;
             const { statement, at } = found;
             const last = user === block.statements.length && at === user - 1;
-            if (!builds(statement.value) && !(last && statement.value.op === 'match')) return;
+            // Only the last statement can be a call or a `match` and not move past another.
+            // A call is only folded if the source did not name what it gives.
+            const named = statement.value.op === 'call' && statement.pattern.var.hint !== 't';
+            if (!builds(statement.value) && (!last || named)) return;
             // Printing it later must not make an earlier use of a later binding look right.
             let early = false;
             const none = { id: '', hint: '' };

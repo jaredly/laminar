@@ -1,6 +1,11 @@
 # Plan: a value-passing backend
 
-Status: proposed (2026-11-30). Phase 1 is done; the contract is in [linear-ir.md](../linear-ir.md).
+Status: proposed (2026-11-30). Phases 1 and 2 are done; the contract is in
+[linear-ir.md](../linear-ir.md). One change from the plan: rejecting every `try` would have
+put every failing native out of reach, because the checker requires errors to be caught. So a
+`try` that ends an entry is lowered as its body, and a failure there aborts the run. Phase 4's
+vector natives can fail, and the corpus's `vectorFailures` expect to catch, so they stay
+skipped on `linear` until phase 6.
 
 ## Goal
 
