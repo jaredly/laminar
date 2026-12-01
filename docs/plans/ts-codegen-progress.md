@@ -2,7 +2,10 @@
 
 Updated 2026-12-01. **Phases 0–6 implemented; only task/channel corpus cases remain deferred.**
 Checkpoints on `codex/ts-codegen`: `6194b77` (Phases 0–3), `668bd74` (Phase 4),
-`d1b38ae` (Phase 5). Phase 6 is ready for the parent's review and separate commit.
+`d1b38ae` (Phase 5), `e594e03` (Phase 6, committed by the user).
+The full repository regression has passed. Resume at Phase 7; Phases 7–10
+have not started. Use a new clean-context subagent for each phase and commit
+each completed phase separately before starting the next.
 Work stays in `/Users/jared/.codex/worktrees/ts-codegen/ts`. Earlier per-phase
 status and rejection statements are historical; the Phase 6 section is current.
 
@@ -518,7 +521,14 @@ claimed generated module executes under both Bun and Node, in both Int modes.
   continuation/trap witnesses also cover debug and release.
 - Repository `tsc --noEmit`, oxfmt `--check` on the changed TS/manifest files,
   and `git diff --check` pass.
-- The complete `bun test` regression is running; final results follow below.
-No evaluator fallback, ConcreteProgram path, dependencies, source-checkout edit,
-commit or Phase 7 implementation was added. Stage 1 task/channel services remain
+- Complete `bun test` regression: **5,217 passed, 569 existing optional skips,
+  zero failures**, 61 snapshots and 45,759 assertions across 151 files in
+  **629.34 seconds**. This includes all earlier phase gates and the complete
+  final Phase 6 corpus rerun. No TS claimed gate was skipped.
+
+The user committed Phase 6 as `e594e03` after the implementing agent reached its
+usage limit. The regression process completed successfully; its final totals
+were checked during this documentation handoff. No evaluator fallback,
+ConcreteProgram path, dependencies, source-checkout edit or Phase 7
+implementation was added. Stage 1 task/channel services remain
 Phase 9; sockets remain out of scope under the plan's §9 contract.

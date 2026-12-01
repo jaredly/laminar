@@ -1,16 +1,64 @@
 # Plan: TypeScript Backend for Laminar
 
-Status: **Phases 0–6 implemented; task/channel gates remain Phase 9.** See
+Status (2026-12-01): **Phases 0–6 complete. Resume at Phase 7.** Phases 7–10
+have not started; task/channel gates remain Phase 9. See
 [the progress and handoff log](ts-codegen-progress.md). Revised 2026-11-30 for the current typed IR,
 which since the first draft has gained records and structural unions, sized
 integers, thrown errors, dependency injection, borrowed matches, owned lenses,
-vectors, and tasks. Phase 0 generated fixtures have been strictly type-checked
-and executed under Bun and Node. Phase 1 now lowers verified generic source programs directly; the progress log and machine-readable coverage manifest distinguish tested claims from later-family prerequisites.
+vectors, and tasks. The implemented backend lowers verified generic source
+programs directly, strictly checks generated TypeScript, and executes it under
+Bun and Node. All earlier non-task sample deferrals are closed; the progress
+log and machine-readable manifests record the remaining task/channel cases.
 
 Unlike C, Go, Zig, and the planned Wasm backend, this one does **not** consume
 `ConcreteProgram`. It compiles verified, generic typed IR (`TypedProgram`) into
 generic TypeScript, with one uniform runtime representation for lenses and
 JavaScript closures for function values.
+
+### Handoff checkpoint
+
+Worktree: `/Users/jared/.codex/worktrees/ts-codegen/ts`; branch:
+`codex/ts-codegen`. Implementation commits:
+
+| Commit | Completed work |
+| :--- | :--- |
+| `6194b77` | Phases 0–3: runtime, scalar/generic lowering, lenses, matching and nominal data |
+| `668bd74` | Phase 4: closures, captures and owned lenses |
+| `d1b38ae` | Phase 5: mutable vectors and synchronous hosts |
+| `e594e03` | Phase 6: thrown errors, dependencies and complete synchronous corpus audit |
+
+Final full `bun test` regression: **5,217 passed, 569 existing optional skips,
+zero failures**, 61 snapshots and 45,759 assertions across 151 files
+(629.34 seconds). No claimed TS gate is skipped. Repository `tsc --noEmit`,
+formatting and whitespace checks also passed. The Phase 6 gates cover 2,161
+generated modules and 4,322 Bun/Node executions in 16 strict TypeScript batches.
+Both integer modes pass every claimed synchronous corpus program.
+
+Continue in order, using a **new clean-context subagent for each phase**, and
+make a **separate commit after each completed phase** before starting the next:
+
+1. **Phase 7 — not started:** choose per-definition integer-mark syntax, carry
+   it into typed IR, and implement/test exact/default boundary adapters and
+   rejected boundaries from §4. Whole-file pragmas and compiler options already
+   work; per-definition marks and adapters do not.
+2. **Phase 8 — not started:** public exports, declaration/package consumer,
+   CLI (`--target ts`, `--ints`), required CI gate and `docs/ts-backend.md`.
+3. **Phase 9 — not started:** generator/scheduler mode, tasks/channels/deadlock
+   tests and compiled playground execution. Retire the 18 explicit task/channel
+   inventory deferrals, including the remaining Phase 3 channel wrapper.
+4. **Phase 10 — not started:** profile and compare with evaluator/Go/C, then
+   optimize with each benchmark's integer mode recorded. Existing Phase 1 and
+   Phase 5 measurement files are baselines, not completion of this phase.
+
+Read the latest Phase 6 section of the progress log and the coverage manifests
+before continuing; earlier per-phase deferral statements are historical. Keep
+the runtime independent of the evaluator, preserve trap-versus-throw cleanup
+and iterative self-tail continuations, and retain failure artifacts. Direct
+style currently requires synchronous input callbacks; the Node key host blocks
+without a timeout, and deep non-self recursion retains the JavaScript stack
+limit. Existing frontend restrictions on lens-valued branch moves and source
+lens-block injection are documented in the progress log; verified-IR fixtures
+cover relevant backend continuations. Sockets remain outside this plan.
 
 ---
 
@@ -419,6 +467,10 @@ Existing code to change:
 ---
 
 ## 12. Phases
+
+**Progress:** Phases **0–6 complete** at `e594e03`; Phases **7–10 unstarted**.
+The handoff checkpoint above records validation and the required continuation
+workflow. The gates below remain the implementation contract.
 
 Each phase passes when its samples type-check and match the evaluator. Sample
 names refer to `test/backend/`.
