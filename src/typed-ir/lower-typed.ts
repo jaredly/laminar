@@ -744,18 +744,18 @@ export function lowerTypedUnit(e: Elaboration, imports: readonly IRScheme[]): IR
                 const join = e.branches.find((v) => v.node === id(n))!;
                 if (isFocus(n)) {
                     const { owner, arms } = focusParts(n, b);
-                    const cases = arms.map(({ alias, write: _, ...arm }) => ({
+                    const cases = arms.map(({ source, write: _, ...arm }) => ({
                         ...arm,
-                        alias,
-                        body: block(alias),
+                        source,
+                        body: block(source),
                     }));
                     joinEdges(
                         join,
-                        cases.map(({ alias, loan, body }, i) => ({
+                        cases.map(({ source, loan, body }, i) => ({
                             body,
                             at: i,
                             lower: () => {
-                                body.result = linear(alias.body as Linear, body).id;
+                                body.result = linear(source as Linear, body).id;
                                 releaseFocus(loan, body);
                             },
                             drops: () => [],
@@ -764,7 +764,7 @@ export function lowerTypedUnit(e: Elaboration, imports: readonly IRScheme[]): IR
                     return emit(b, n, {
                         op: 'case-focus',
                         value: owner.id,
-                        cases: cases.map(({ alias: _, ...arm }) => arm),
+                        cases: cases.map(({ source: _, ...arm }) => arm),
                     });
                 }
                 const value = linear(n.value, b);
@@ -788,86 +788,23 @@ export function lowerTypedUnit(e: Elaboration, imports: readonly IRScheme[]): IR
             }
         }
     };
-    /** For each focus loan, the temporary backing its borrow no longer goes through. */
-    const focused = new Map<string, string>();
     type BorrowedCase = (Linear | Lens) & { type: 'case' };
-    /** Whether `n` is the expansion of a borrowed match, which is lowered as a focus. */
-    const isFocus = (n: BorrowedCase): boolean =>
-        n.cases.length > 0 && n.cases.every((arm) => !!arm.pat.reconstructionOwner);
-    /**
-     * `pattern`, retyped as what the arm leaves behind. The expansion says what that is in
-     * the expression that rebuilds the owner, so this reads it off that expression's IR.
-     */
-    const written = (pattern: IRPattern, restore: Linear): IRPattern => {
-        const scratch = block(restore);
-        const result = linear(restore, scratch).id;
-        const made = new Map(
-            scratch.instructions.flatMap((i) => ('out' in i ? [[i.out.id, i] as const] : [])),
-        );
-        const visit = (p: IRPattern, value: ValueId): IRPattern => {
-            const i = made.get(value);
-            if (!i || i.out.type.tag !== 'plain') return fail('Unexpected reconstruction', restore);
-            const type = i.out.type.value;
-            const items = 'items' in i ? i.items : [];
-            const each = (parts: IRPattern[]) => parts.map((q, n) => visit(q, items[n]!));
-            switch (p.kind) {
-                case 'drop':
-                case 'literal':
-                    return { ...p, type };
-                case 'tuple':
-                    return { ...p, type, items: each(p.items) };
-                case 'record': {
-                    const parts = each(p.fields.map((f) => f.pattern));
-                    return {
-                        ...p,
-                        type,
-                        fields: p.fields.map((f, n) => ({ name: f.name, pattern: parts[n]! })),
-                    };
-                }
-                case 'variant':
-                    return { ...p, type, items: each(p.items) };
-                case 'constructor':
-                    return i.op === 'construct'
-                        ? { ...p, type, items: each(p.items), instance: i.instance }
-                        : fail('Unexpected reconstruction', restore);
-                default:
-                    return fail('Unexpected borrowed pattern', restore);
-            }
-        };
-        return visit(pattern, result);
-    };
-    /** The owner's lens and what each arm of a borrowed match needs, before its body. */
+    /** Whether the arms of `n` borrow what they match, so it is lowered as a focus. */
+    const isFocus = (n: BorrowedCase): boolean => n.cases.some((arm) => !!arm.focus);
+    /** The owner's lens and what each arm of a borrowed match needs, besides its body. */
     const focusParts = (n: BorrowedCase, b: IRBlock) => {
         const arms = n.cases.map((arm) => {
-            const alias = arm.body as (Linear | Lens) & { type: 'let' };
-            const temporary =
-                alias.type === 'let' &&
-                alias.value.type === 'lens' &&
-                alias.value.lens.type === 'aslens'
-                    ? alias.value.lens
-                    : fail('Unexpected borrowed match expansion', alias);
-            const restore =
-                temporary.body.type === 'assign'
-                    ? temporary.body
-                    : fail('Unexpected borrowed match expansion', alias);
+            const written = arm.focus?.written ?? fail('Missing focus arm', n);
             const loan =
-                e.borrows.find((loan) => loan.node === id(alias)) ??
-                fail('Missing lexical borrow', alias);
-            const backing =
-                e.bindings.find(
-                    (v) =>
-                        v.id === e.temporaryLenses.find((m) => m.node === id(temporary))?.temporary,
-                ) ?? fail('Missing temporary lens backing', temporary);
-            focused.set(loan.id, backing.place);
-            const matched = unbound(pattern(arm.pat));
-            const owner = type(restore.lens);
+                e.borrows.find((loan) => loan.node === id(written)) ??
+                fail('Missing focus loan', written);
             return {
-                alias,
-                pattern: matched,
-                written: written(matched, restore.value),
+                source: arm.body,
+                pattern: unbound(pattern(arm.pat)),
+                written: pattern(written),
                 place: loan.place,
                 loan: loan.id,
-                write: owner.tag === 'flow' ? owner.write : fail('Owner is not a lens', alias),
+                write: plainType(written),
             };
         });
         const value = n.value as Linear & { type: 'id' };
@@ -1191,11 +1128,11 @@ export function lowerTypedUnit(e: Elaboration, imports: readonly IRScheme[]): IR
                 });
                 if (isFocus(n)) {
                     const { owner, arms } = focusParts(n, b);
-                    const cases = arms.map(({ alias, write: _, ...arm }, i) => {
-                        const body = block(alias);
-                        body.result = lens(alias.body as Lens, body).id;
+                    const cases = arms.map(({ source, write: _, ...arm }, i) => {
+                        const body = block(source);
+                        body.result = lens(source as Lens, body).id;
                         releaseFocus(arm.loan, body);
-                        unmoved(alias as Lens);
+                        unmoved(source as Lens);
                         return { ...arm, body, ...edges(i) };
                     });
                     return emit(b, n, { op: 'case-focus', value: owner.id, cases });
@@ -1232,12 +1169,7 @@ export function lowerTypedUnit(e: Elaboration, imports: readonly IRScheme[]): IR
         },
         origins: e.nodes.map((n) => ({ id: n.id, loc: n.loc })),
         bindings: e.bindings,
-        loans: e.borrows.map((loan) => {
-            const backing = focused.get(loan.id);
-            return backing === undefined
-                ? loan
-                : { ...loan, owners: loan.owners?.filter((o) => o.place !== backing) };
-        }),
+        loans: e.borrows,
         functions,
         entry,
     });

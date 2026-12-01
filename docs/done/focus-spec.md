@@ -1,7 +1,7 @@
 # `case-focus`: typed IR specification
 
 Status: implemented (2026-11-29). Part of the
-[focus proposal](direct-field-lenses.md). This fixes what `verify-ir.ts` must check and
+[focus proposal](../plans/direct-field-lenses.md). This fixes what `verify-ir.ts` must check and
 what the evaluator and `lower-typed.ts` must do.
 
 ## Instruction
@@ -34,8 +34,8 @@ nodes in `written` carry the instance that builds the written type.
 
 ## The view
 
-The view of a pattern is what the arm borrows. It mirrors the tuple that the borrowed
-expansion's public pattern binds, so arm bodies need no change:
+The view of a pattern is what the arm borrows. It has the shape the checker gives the
+arm's view, which the pattern's names point into:
 
 | Pattern node | View |
 |---|---|
@@ -50,7 +50,7 @@ runs the table backwards: given a final view value and the `written` pattern, it
 produces the owner value. A literal position produces its literal, and a constructor
 node produces its constructor.
 
-A `record` view is a tuple type, as the expansion's public pattern is.
+A `record` view is a tuple type.
 
 ## Typing
 
@@ -114,16 +114,15 @@ owner by construction.
 
 ## Lowering from elaboration
 
-`lower-typed.ts` recognizes a `case` whose arm patterns carry `reconstructionOwner`.
-Instead of moving the owner and matching the value, it acquires the owner and emits
-`case-focus`. For each arm, whose body is `let <public> = lens(aslens ...) ; body`:
+`lower-typed.ts` lowers a `case` whose arms are marked `focus` this way. It acquires
+the owner, which the case's value names, and emits `case-focus`. For each arm:
 
 - `pattern` is the arm's pattern with every binding replaced by `drop`;
-- `written` is the same tree typed from the restoring constructor expressions;
-- `place` is the public pattern's lens place, and `loan` its borrow;
-- `body` is the let's body, followed by the release of the loan;
-- the `aslens`, its cleanup block, the private bindings and their drops are not emitted;
-- the loan table entry keeps `owners` without the `aslens` backing.
+- `written` is `focus.written`, with the types and constructor instances the checker
+  recorded on it;
+- `loan` is the elaboration's loan for `focus.written`, and `place` its view;
+- `body` is the arm's body, followed by the release of the loan. The names the pattern
+  binds are aliases into the view, so nothing binds them in the IR.
 
 ## Obligations
 

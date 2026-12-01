@@ -146,6 +146,10 @@ The adapter disposes the result and the block disposes residual owned locals.
 A borrowed match is a `case-focus` instead (see [concrete IR](concrete-ir.md)):
 each arm opens the owner along its pattern, and releasing the arm's loan closes it.
 An `in-place` arm allocates and frees nothing for fields that keep their type.
+When a `rebuild` arm closes a boxed variant, C puts the new payload in the old box
+if it fits (`reuse_context`), directly if the payload layout is unchanged, and
+otherwise frees the box and allocates one of the new size. Go allocates a new box,
+since it cannot give an allocation another type.
 
 The milestone sections below retain descriptions of earlier restoration adapters.
 
@@ -817,8 +821,7 @@ C lowers a union to `struct { uint32_t tag; union { P0 v0; P1 *v1; ... } as; }`.
 Construction allocates boxed payloads with `allocate_context`. Matching tests the
 tag and nested payload patterns; binding copies a boxed payload out and frees its
 box, which is sound because the case already selected that variant. Borrowed
-matches need nothing extra: typed IR moves the owner out, binds owned parts and
-reconstructs through explicit manual cleanup. Per-layout recursive helpers are
+matches are a `case-focus` (above). Per-layout recursive helpers are
 generated on first use: `drop_L` frees boxes (wildcards, block cleanup, branch
 normalization and the entry result all use it), `dup_L` deep-copies for `dup`, and
 `print_L` writes the test protocol (`nil`/`cons` as a JSON array, other variants as

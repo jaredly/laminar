@@ -217,7 +217,7 @@ export type Instruction =
           cases: { pattern: IRPattern; body: IRBlock; setup?: Cleanup[]; restored?: Cleanup[] }[];
       })
     /**
-     * A borrowed match (docs/plans/focus-spec.md): `value` is the owner's lens, which is
+     * A borrowed match (docs/done/focus-spec.md): `value` is the owner's lens, which is
      * never emptied. The arm that matches borrows a view of its fields until its body
      * releases the arm's loan, which writes the view back into the owner.
      */

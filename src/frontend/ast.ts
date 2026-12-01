@@ -22,8 +22,8 @@ export type Pat = (
     | { type: 'constructor'; name: string; of?: Id; wrapper?: true; args: Pat[]; loc: Loc }
     /**
      * A record with at least these fields; field order is never significant. `rest` binds the
-     * others; without it an owned pattern drops them. `exact` is set by `normalizeBorrowed`,
-     * which rebuilds the record from the fields the pattern names.
+     * others; without it an owned pattern drops them. `exact` is set by `normalizeBorrowed`:
+     * a borrowed record is rebuilt from the fields the pattern names.
      */
     | {
           type: 'record';
@@ -40,9 +40,7 @@ export type Pat = (
      * union without the cases those arms handle.
      */
     | { type: 'others'; inner: Pat; loc: Loc }
-) & {
-    /** Internal link from a selected owned pattern to its reconstruction target. */ reconstructionOwner?: Id;
-};
+);
 
 export type Loc = number;
 
@@ -124,7 +122,6 @@ export type Lens =
           value: Linear;
           body: Linear;
           loc: Loc;
-          reconstructionPattern?: Pat;
       }
     | {
           type: 'let';
@@ -146,14 +143,20 @@ export type Lens =
      * type it is not replaceable as a whole (see docs/done/scattered-constructor-lenses.md).
      */
     | { type: 'constructor'; name: string; of?: Id; wrapper?: true; args: Lens[]; loc: Loc }
-    | { type: 'case'; value: Term; cases: { pat: Pat; body: Lens; mut?: boolean }[]; loc: Loc };
+    | { type: 'case'; value: Term; cases: LensCase[]; loc: Loc };
 
 export type Term = Linear | { type: 'lens'; lens: Lens };
 
-export type LinearCase = { pat: Pat; body: Linear; mut?: boolean };
+/**
+ * Set by `normalizeBorrowed` on an arm that borrows what it matches. The case's value is then
+ * the name of the borrowed lens, and `written` is the arm's pattern binding nothing, standing
+ * for what the arm leaves in it.
+ */
+export type Focus = { written: Pat };
+export type LinearCase = { pat: Pat; body: Linear; mut?: boolean; focus?: Focus };
 /** The arms of a `catch`. */
 export type CatchArms = LinearCase[];
-export type LensCase = { pat: Pat; body: Lens; mut?: boolean };
+export type LensCase = { pat: Pat; body: Lens; mut?: boolean; focus?: Focus };
 
 export type LinearOps = { loc: Loc; end?: Loc } & (
     | { type: 'index'; index: Term }
@@ -239,33 +242,15 @@ export type Linear =
       }
     | { type: 'tuple'; items: Linear[]; loc: Loc }
     | { type: 'vector'; items: Linear[]; loc: Loc }
-    /** `rebuilds` is set by `normalizeBorrowed`, as on a constructor. */
-    | {
-          type: 'record';
-          fields: { name: string; value: Linear; loc: Loc }[];
-          rebuilds?: Pat;
-          loc: Loc;
-      }
+    | { type: 'record'; fields: { name: string; value: Linear; loc: Loc }[]; loc: Loc }
     /** `#name`: the entry `name` of what the enclosing function needs. */
     | { type: 'need'; name: string; loc: Loc }
     /** `inject name = value`: `body` runs with that entry added or replaced. */
     | { type: 'inject'; name: string; value: Linear; body: Linear; loc: Loc }
     /** A record built from spreads and field operations, applied left to right. */
     | { type: 'update'; items: RecordItem[]; loc: Loc }
-    /**
-     * `rebuilds` is set by `normalizeBorrowed`, which puts a borrowed match's value back
-     * together: the pattern whose constructor this one restores.
-     */
-    | {
-          type: 'constructor';
-          name: string;
-          of?: Id;
-          wrapper?: true;
-          args: Linear[];
-          rebuilds?: Pat;
-          loc: Loc;
-      }
-    | { type: 'case'; value: Term; cases: { pat: Pat; body: Linear; mut?: boolean }[]; loc: Loc }
+    | { type: 'constructor'; name: string; of?: Id; wrapper?: true; args: Linear[]; loc: Loc }
+    | { type: 'case'; value: Term; cases: LinearCase[]; loc: Loc }
     /** `throw e`: leaves with the structural union `e`, caught by a `try` or by a caller. */
     | { type: 'throw'; value: Linear; loc: Loc }
     /** `try body catch {...}`: the arms match what `body` throws. The rest is thrown on. */

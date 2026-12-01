@@ -160,7 +160,6 @@ export type Elaboration = {
         node: NodeId;
         initial: NodeId;
         temporary: BindingId;
-        reconstruction?: NodeId;
         cleanup: NodeId;
         dependencies: BindingId[];
         staged: PlaceState[];
@@ -262,7 +261,6 @@ export class ElaborationBuilder {
         node: NodeId;
         initial: NodeId;
         temporary: BindingId;
-        reconstruction?: NodeId;
         cleanup: NodeId;
         dependencies: BindingId[];
         staged: RawState[];

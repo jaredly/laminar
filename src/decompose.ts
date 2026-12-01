@@ -257,8 +257,9 @@ export const linearToExpr = (ctx: Ctx, lin: Linear): Expr => {
             }
         }
         case 'case': {
-            if (lin.value.type === 'lens') {
-                return lensToRvalue(ctx, lin.value.lens, (inner, cleanup) =>
+            // An arm that borrows what it matches reads and writes it through the pattern.
+            if (lin.value.type === 'lens' || lin.cases.some((c) => c.focus)) {
+                return lensToRvalue(ctx, borrowedLens(lin.value), (inner, cleanup) =>
                     withCleanup(
                         makeCase(ctx, { type: 'ref', inner, loc: lin.loc }, lin, true),
                         cleanup,
@@ -399,6 +400,10 @@ export const lensAsRef = (ctx: Ctx, lens: Lens): Ref => {
             throw new Error(`complex lens`);
     }
 };
+
+/** The lens a match borrows: the one written, or the one a focus names. */
+const borrowedLens = (value: Term): Lens =>
+    value.type === 'lens' ? value.lens : (value as Lens & { type: 'id' });
 
 const withCleanup = (expr: Expr, cleanup: Expr[]): Expr =>
     cleanup.length ? { type: 'block', cleanup, result: expr, block: [], loc: expr.loc } : expr;
@@ -621,8 +626,8 @@ export const lensToRvalue = (
                         },
                         loc: lin.loc,
                         value:
-                            lin.value.type === 'lens'
-                                ? lensToRvalue(ctx, lin.value.lens, (inner, cleanup) =>
+                            lin.value.type === 'lens' || lin.cases.some((c) => c.focus)
+                                ? lensToRvalue(ctx, borrowedLens(lin.value), (inner, cleanup) =>
                                       withCleanup(
                                           makeLensCase(
                                               ctx,

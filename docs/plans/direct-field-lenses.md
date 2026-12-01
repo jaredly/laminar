@@ -2,7 +2,7 @@
 
 Status: implemented (2026-11-29). Written 2026-11-21, revised against the current code
 before implementation. Follows step 3 of [mutable boxes](mutable-boxes.md). The
-typed-IR instruction is specified in [focus-spec.md](focus-spec.md).
+typed-IR instruction is specified in [focus-spec.md](../done/focus-spec.md).
 
 The motivation is **intelligible generated code**, not speed. A reader of the Go or C
 for `bump` should see "add one to the head, recurse on the tail", not a payload copy,
@@ -24,7 +24,8 @@ copied or rebuilt. When a field changes layout, the owner is rebuilt once, when 
 focus ends. `aslens` stays for user-written `lens x <- ...` temporaries, where
 restoration really is arbitrary.
 
-The source language, the normalizer and the checker do not change.
+The source language does not change. The first version left the normalizer and the
+checker alone too; they now produce and check the focus directly.
 
 ## Where things stood before this work
 
@@ -65,18 +66,29 @@ shows it:
 
 ## Scope: every borrowed pattern
 
-`aslens` has two producers. User-written `lens pat <- value; body` is the real feature:
-an arbitrary put-back body. The other is `src/frontend/normalize-borrowed.ts`, which
-expands every borrowed pattern the same way, through three entry points: `match ~x`,
-`let <pattern> = ~x` when the pattern contains a constructor, and a lens-typed
-parameter whose pattern contains one.
+`aslens` is for user-written `lens pat <- value; body`: an arbitrary put-back body.
+Borrowed patterns have three entry points in `src/frontend/normalize-borrowed.ts`:
+`match ~x`, `let <pattern> = ~x` when the pattern contains a constructor, and a
+lens-typed parameter whose pattern contains one. All three become a `case` on a name
+for the borrowed lens, with each arm marked as a focus arm.
 
-All three become a `case` over the owner whose arm is `let <public> = lens(aslens ...)`.
-So one recognizer in `lower-typed.ts` covers all of them, for tuple, nested, literal,
-record and whole-value patterns, in plain-valued and lens-valued matches. The first
-version of this plan staged those shapes separately; that is no longer needed.
+So one rule in the checker and one in `lower-typed.ts` cover all of them, for tuple,
+nested, literal, record and whole-value patterns, in plain-valued and lens-valued
+matches.
 
-After the migration, the typed IR's `aslens` is produced only by user temporaries.
+### Checking a focus arm
+
+The arm keeps the pattern the source wrote, so every pass that asks what an arm binds
+needs no special case. The normalizer adds `focus.written`, the same pattern binding
+nothing. The checker matches the pattern, lends a view in its shape, binds its names
+as aliases into the view, and when the arm's lens ends rebuilds the matched shape from
+the view, recording the types on `focus.written`. `lower-typed.ts` reads `pattern`
+and `written` off those two trees.
+
+The checker still holds the owner empty while a focus is open. Nothing moves at run
+time, but a `throw` out of an arm, and the join of lens-valued arms, use that state.
+So `lower-typed.ts` still ignores the owner when it chooses what a `try` drops, and
+`branches[].held` still marks it for a lens-valued match.
 
 ## Mental model
 
@@ -97,7 +109,7 @@ back into that owner". Release, unwind on `throw`, deferred release in a lens-va
 arm, and the escape check all use the verifier's existing rules. The first spec
 planned a separate capability with its own per-arm bookkeeping and estimated 250–400
 verifier lines; this needs one small capability kind. See
-[focus-spec.md](focus-spec.md).
+[focus-spec.md](../done/focus-spec.md).
 
 ### Representation inference
 
@@ -134,9 +146,14 @@ and new forms ran side by side over the same programs.
 4. **Default** for every borrowed pattern.
 5. **Delete** the typed `reconstruction*` fields and their verifier check, box reuse
    (`retains`/`reuses`/`inPlace`, `markBoxReuse`) and the backend repairs
-   (`scatteredHomes`, `constructedBy`, retained owners). The `reconstruction*` fields
-   in `ast.ts`, `infer.ts` and the elaboration stay: the checker still checks the
-   expansion, and the recognizer reads it.
+   (`scatteredHomes`, `constructedBy`, retained owners).
+
+Later (2026-12-01):
+
+6. **Direct checking.** The normalizer stops expanding a borrowed pattern into a
+   temporary lens and a rebuild expression, and the checker checks the focus itself.
+7. **Box reuse in `rebuild` arms**, in C. This also fixed a heap overflow: the new box
+   was allocated with the old payload's size, so a field that grew wrote past it.
 
 ## What the implementation turned out to need
 
@@ -178,11 +195,8 @@ and new forms ran side by side over the same programs.
 
 ## Not done
 
-- Producing the focus from the normalizer, which would remove the expansion the checker
-  still checks.
-- Reusing the box in the `rebuild` form when only some field types change: it allocates
-  the new box and frees the old one.
-- A nested pattern over a constructor lens is rejected by the C and Go backends
-  (`Nested pattern over a constructor lens`).
-- The Zig backend does not compile borrowed matches, as before.
-
+- Box reuse in Go `rebuild` arms. A payload that changes type needs a new Go type,
+  and so a new allocation without `unsafe`. The case where only the union around it
+  changes type could keep the box, but is not done.
+- Removing the checker's empty-owner state while a focus is open (see
+  [Checking a focus arm](#checking-a-focus-arm)).

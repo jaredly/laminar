@@ -598,12 +598,19 @@ Field type changes must satisfy the constructor signature. Unnamed fields remain
 live and are preserved. Whole-owner replacement is allowed after the field scope,
 and whole-value identifier patterns may themselves expose a whole-value alias.
 
-Source normalization expands these forms into private owned matching and scoped
-`aslens` restoration before inference. The checked source snapshot is that
-expansion; the caller's AST is untouched. Elaboration retains selected-pattern and
-reconstruction-owner correspondence, and typed lowering turns the expansion into
-`case-focus` ([specification](plans/focus-spec.md)), which the typed IR verifier
-checks independently. Non-exhaustive patterns are rejected before execution.
+Source normalization gives all three forms one shape before inference: a `case` on
+a name for the borrowed lens, whose arms are marked as focus arms and keep the
+patterns the source wrote. The checked source snapshot is that form; the caller's
+AST is untouched. The checker lends each arm a view in the shape of its pattern, with
+the pattern's names as aliases into it. Where the arm's lens ends, it rebuilds the
+matched shape from the view, typing each constructor as construction, and puts the
+result in the owner. Meanwhile the checker holds the owner empty, which is how a
+`throw` out of the arm learns what the owner holds afterwards.
+
+The types the arm leaves behind are recorded on a copy of the pattern that binds
+nothing. Typed lowering reads the two patterns and emits `case-focus`
+([specification](done/focus-spec.md)), which the typed IR verifier checks
+independently. Non-exhaustive patterns are rejected before execution.
 
 Returning a field of an owned local list or tuple remains rejected, both by the
 checker and by the typed IR verifier.
