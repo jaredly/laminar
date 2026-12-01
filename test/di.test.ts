@@ -1,3 +1,4 @@
+import { executionEnabled } from './backend/backends.ts';
 import {checkedEntry, returned, successfulValue} from './backend/checked-entry.ts';
 import { isTypeDecl } from '../src/frontend/ast.ts';
 import { describe, expect, it } from 'bun:test';
@@ -693,11 +694,10 @@ describe('dependencies: execution', () => {
 });
 
 // Building needs the toolchains; opt in with LAMINAR_EXEC=1.
-const native = process.env.LAMINAR_EXEC ? it : it.skip;
 describe('dependencies: native execution', () => {
     const buildable = programs.filter(([, s]) => !s.includes('Job.Job(needy)'));
     for (const target of ['native', 'wasm32', 'go'] as const)
-        native.each(buildable.filter(([, s]) => target === 'go' || !s.includes('chanNew')))(
+        (executionEnabled(target) ? it : it.skip).each(buildable.filter(([, s]) => target === 'go' || !s.includes('chanNew')))(
             `${target}: %s`,
             (_, source, result) => {
                 const config = detectTarget(target);
@@ -714,7 +714,7 @@ describe('dependencies: native execution', () => {
             },
             60_000,
         );
-    native(
+    (executionEnabled('go') ? it : it.skip)(
         'spawned tasks read dependencies without racing the spawner',
         () => {
             const [, source] = programs.find(([name]) => name === 'spawn passes ambient entries')!;

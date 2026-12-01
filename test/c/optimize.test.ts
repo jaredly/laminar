@@ -1,3 +1,4 @@
+import { executionEnabled } from '../backend/backends.ts';
 import { expect, it } from 'bun:test';
 import { compileSource } from '../../src/compiler.ts';
 import { wasm32Emscripten } from '../../src/backend/target.ts';
@@ -27,11 +28,12 @@ for (const [name, source, expected] of samples) {
                 (baseline.match(/= allocate_context\(/g) ?? []).length - 1,
             );
         }
-        if (!process.env.LAMINAR_EXEC) return;
         for (const code of [baseline, optimized]) {
-            expect(await buildAndRun(code, { compiler: 'clang', sanitize: true })).toEqual([expected]);
-            expect(await buildAndRun(code, { compiler: 'clang', optimize: true })).toEqual([expected]);
-            expect(await buildAndRun(code, { compiler: 'emcc', wasm: true, optimize: true })).toEqual([expected]);
+            if (executionEnabled('native')) {
+                expect(await buildAndRun(code, { compiler: 'clang', sanitize: true })).toEqual([expected]);
+                expect(await buildAndRun(code, { compiler: 'clang', optimize: true })).toEqual([expected]);
+            }
+            if (executionEnabled('wasm32')) expect(await buildAndRun(code, { compiler: 'emcc', wasm: true, optimize: true })).toEqual([expected]);
         }
     }, 60000);
 }

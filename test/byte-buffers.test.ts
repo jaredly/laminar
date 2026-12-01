@@ -4,13 +4,14 @@ import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { detectTarget } from '../src/backend/host.ts';
+import { goTarget } from '../src/backend/target.ts';
 import { checkSource, compileSource } from '../src/compiler.ts';
 import { executeTypedProgram } from '../src/eval-typed.ts';
 import { nodeHost } from '../src/node-host.ts';
-import { backendAvailable, expectRun } from './backend/backends.ts';
+import { expectRun, executionEnabled } from './backend/backends.ts';
 
 const execution = (name: 'native' | 'go') =>
-    process.env.LAMINAR_EXEC && backendAvailable(name) ? it : it.skip;
+    executionEnabled(name) ? it : it.skip;
 const directory = mkdtempSync(join(tmpdir(), 'laminar-bytes-'));
 const path = (name: string) => join(directory, name);
 const run = (source: string) => successfulValue(executeTypedProgram(checkSource(checkedEntry(source)), nodeHost()));
@@ -231,10 +232,13 @@ describe('byte buffer execution', () => {
 describe('byte buffer layout', () => {
     it('packs one byte per element in C and Go', () => {
         const source = '{array(4, toU8(1))}';
-        const emitted = (name: 'native' | 'go') =>
-            compileSource(checkedEntry(source), { target: detectTarget(name) }).code;
-        expect(emitted('native')).toContain('uint8_t *elements;');
-        if (backendAvailable('go')) expect(emitted('go')).toMatch(/type Vector_U8 \[\]uint8/);
+        const entry = checkedEntry(source);
+        expect(compileSource(entry, { target: detectTarget('native') }).code).toContain(
+            'uint8_t *elements;',
+        );
+        expect(compileSource(entry, { target: goTarget('test') }).code).toMatch(
+            /type Vector_U8 \[\]uint8/,
+        );
     });
 });
 

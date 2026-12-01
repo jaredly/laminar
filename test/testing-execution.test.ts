@@ -74,7 +74,7 @@ test "panic" {
     ()
 }
 test "assert" { assert(false) }
-test "unmatched" {
+rejects "non-exhaustive-match" {
     match 3 {
         1 -> ()
     }
@@ -84,7 +84,15 @@ test "checked error" { throw Bad(3) }
 test "still runs" { () }`;
 
 const summary = (reports: TestReport[]) =>
-    reports.map(({ name, output, failure }) => ({ name, failure, output: failure ? output : '' }));
+    reports.map(({ name, output, failure }) => ({
+        name,
+        failure: failure && {
+            code: failure.code,
+            // The reference report also displays the assertion operands.
+            message: failure.code === 'assert-equal' ? failure.message.split('\n')[0] : failure.message,
+        },
+        output: failure ? output : '',
+    }));
 
 for (const backend of selectedBackends()) {
     const enabled = backendAvailable(backend);

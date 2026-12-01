@@ -4,10 +4,10 @@ import { compileSource } from '../../src/compiler.ts';
 import { wasm32Emscripten } from '../../src/backend/target.ts';
 import { unionTagNames } from '../../src/backend/type-names.ts';
 import { CNames } from '../../src/backends/c/names.ts';
-import { expectRun } from '../backend/backends.ts';
+import { expectRun, executionEnabled } from '../backend/backends.ts';
 
 const compile = (source: string) => compileSource(source, { target: wasm32Emscripten('test') });
-const execute = process.env.LAMINAR_EXEC ? it : it.skip;
+const execute = executionEnabled('native') ? it : it.skip;
 
 const scalar =
     'fn nextGuess(lastGuess) {let next = lastGuess + 1\n (dup(~next), next)}\nnextGuess(3)';

@@ -1,3 +1,4 @@
+import { executionEnabled } from './backend/backends.ts';
 import { expect, it } from 'bun:test';
 import { spawnSync } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -64,7 +65,7 @@ it('carries distinct copy and drop bounds across definitions in dual mode', () =
 });
 
 for (const target of ['native', 'go', 'wasm32'] as const)
-    (process.env.LAMINAR_EXEC ? it : it.skip)(
+    (executionEnabled(target) ? it : it.skip)(
         `executes tuple Display on ${target}`,
         () => {
             const config = detectTarget(target);

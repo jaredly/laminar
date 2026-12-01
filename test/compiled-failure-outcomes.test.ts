@@ -1,3 +1,4 @@
+import { executionEnabled } from './backend/backends.ts';
 import {expect, it} from 'bun:test';
 import {mkdtempSync, readFileSync, rmSync} from 'node:fs';
 import {join} from 'node:path';
@@ -5,7 +6,7 @@ import {tmpdir} from 'node:os';
 import {detectTarget} from '../src/backend/host.ts';
 import {runCompiledTests} from '../src/compiled-test-runner.ts';
 
-(process.env.LAMINAR_EXEC ? it : it.skip)('reports a failed process without replaying its side effects on the reference', () => {
+(executionEnabled('go') ? it : it.skip)('reports a failed process without replaying its side effects on the reference', () => {
     const directory = mkdtempSync(join(tmpdir(), 'laminar-no-replay-'));
     const path = join(directory, 'written');
     let replayed = 0;

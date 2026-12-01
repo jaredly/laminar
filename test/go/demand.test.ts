@@ -1,3 +1,4 @@
+import { executionEnabled } from '../backend/backends.ts';
 import { expect, it } from 'bun:test';
 import { checkedEntry, caughtEntry, returned } from '../backend/checked-entry.ts';
 import { compileSource } from '../../src/compiler.ts';
@@ -5,7 +6,7 @@ import { goTarget } from '../../src/backend/target.ts';
 import { buildAndRunGo } from '../../src/backends/go/build.ts';
 
 const emit = (source: string) => compileSource(source, { target: goTarget('test') }).code;
-const execute = process.env.LAMINAR_EXEC ? it : it.skip;
+const execute = executionEnabled('go') ? it : it.skip;
 
 it('does not materialize unused pure values or their dependencies', () => {
     const code = emit('{let dead = (12345, 6.0 * 2.0)\n 7}');

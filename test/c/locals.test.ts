@@ -7,10 +7,10 @@ import { expect, it } from 'bun:test';
 import { checkSource, compileSource } from '../../src/compiler.ts';
 import { executeTypedProgram } from '../../src/eval-typed.ts';
 import { wasm32Emscripten } from '../../src/backend/target.ts';
-import { expectRun } from '../backend/backends.ts';
+import { expectRun, executionEnabled } from '../backend/backends.ts';
 
 const compile = (source: string) => compileSource(source, { target: wasm32Emscripten('test') });
-const execute = process.env.LAMINAR_EXEC ? it : it.skip;
+const execute = executionEnabled('native') ? it : it.skip;
 const body = (code: string, name: string) => {
     const start = code.search(new RegExp(`^\\S+ ${name}\\(void \\*environment[^;]*\\{$`, 'm'));
     return code.slice(start, code.indexOf('\n}\n', start));

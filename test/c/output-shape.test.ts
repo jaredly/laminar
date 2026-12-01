@@ -8,11 +8,11 @@ import { checkedEntry } from '../backend/checked-entry.ts';
 import { expect, it } from 'bun:test';
 import { compileSource } from '../../src/compiler.ts';
 import { wasm32Emscripten } from '../../src/backend/target.ts';
-import { expectRun } from '../backend/backends.ts';
+import { expectRun, executionEnabled } from '../backend/backends.ts';
 
 const compile = (source: string) =>
     compileSource(source, { target: wasm32Emscripten('test') }).code;
-const execute = process.env.LAMINAR_EXEC ? it : it.skip;
+const execute = executionEnabled('native') ? it : it.skip;
 
 const bump = 'fn bump(~x) {x := dup(~x) + 1}\n';
 const twoCells = bump + '{let x = 0\n let y = 5\n bump(~x)\n bump(~y)\n (x, y)}';

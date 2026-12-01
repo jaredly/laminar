@@ -33,8 +33,8 @@ export type ExecutionSample = {
     expected: unknown;
     stdin?: string;
     output?: string;
-    /** A file the program writes, checked on every backend. */
-    file?: { path: string; bytes: number[] };
+    /** Bytes written to a fresh output path supplied on stdin. */
+    fileBytes?: number[];
 };
 export const samples: ExecutionSample[] = [
     {

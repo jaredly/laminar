@@ -1,3 +1,4 @@
+import { executionEnabled } from '../backend/backends.ts';
 import { Declaration } from '../../src/backend/reachable.ts';
 import { expect, it } from 'bun:test';
 import { compileSource } from '../../src/compiler.ts';
@@ -6,7 +7,7 @@ import { buildAndRunGo } from '../../src/backends/go/build.ts';
 import { reachableGo } from '../../src/backends/go/reachable.ts';
 import { goTypes } from '../../src/backends/go/types.ts';
 const compile = (source: string) => compileSource(source, { target: goTarget('test') });
-const execute = process.env.LAMINAR_EXEC ? it : it.skip;
+const execute = executionEnabled('go') ? it : it.skip;
 
 it('uses primitives directly and prunes unused helpers, layouts and imports', () => {
     const code = compile('true').code;

@@ -1,10 +1,11 @@
+import { executionEnabled } from '../backend/backends.ts';
 import { expect, it } from 'bun:test';
 import { compileSource } from '../../src/compiler.ts';
 import { goTarget } from '../../src/backend/target.ts';
 import { buildAndRunGo } from '../../src/backends/go/build.ts';
 import { caughtEntry, checkedEntry, returned } from '../backend/checked-entry.ts';
 const emit = (source: string) => compileSource(checkedEntry(source), { target: goTarget('test') }).code;
-const execute = process.env.LAMINAR_EXEC ? it : it.skip;
+const execute = executionEnabled('go') ? it : it.skip;
 const effect = 'fn effect(n) {print("${dup(~n)}")\n n}\n';
 const pure = [
     ['tuple binding', '{let (a, _) = (1, charList("discarded"))\n a}'],

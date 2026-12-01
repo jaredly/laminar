@@ -1,3 +1,4 @@
+import { executionEnabled } from './backend/backends.ts';
 import {checkedEntry} from './backend/checked-entry.ts';
 import { expect, it } from 'bun:test';
 import { spawnSync } from 'node:child_process';
@@ -81,7 +82,7 @@ const execute = (source: string, name: 'native' | 'go'): string => {
 };
 
 for (const name of ['native', 'go'] as const)
-    (process.env.LAMINAR_EXEC ? it : it.skip)(
+    (executionEnabled(name) ? it : it.skip)(
         `agrees with the reference evaluator on ${name}`,
         () => {
             const source = `{let x = 3\n (-x, if x == 3 && not x < 2 then 1 else 2, false || x > 2, -1 * -2)}`;

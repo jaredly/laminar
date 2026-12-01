@@ -3,10 +3,10 @@ import { describe, expect, it } from 'bun:test';
 import { createHash } from 'node:crypto';
 import { checkSource } from '../src/compiler.ts';
 import { executeTypedProgram } from '../src/eval-typed.ts';
-import { backendAvailable, expectRun } from './backend/backends.ts';
+import { expectRun, executionEnabled } from './backend/backends.ts';
 
 const execution = (name: 'native' | 'go') =>
-    process.env.LAMINAR_EXEC && backendAvailable(name) ? it : it.skip;
+    executionEnabled(name) ? it : it.skip;
 /** A result with `bigint`s spelled in full, as a compiled program prints them. */
 const printed = (value: unknown): string =>
     Array.isArray(value)

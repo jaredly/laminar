@@ -1,17 +1,14 @@
+import { executionEnabled, expectRun } from './backend/backends.ts';
 import { expect, it } from 'bun:test';
-import { spawnSync } from 'node:child_process';
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { CompileError, buildCompiled, checkSource, compileSource } from '../src/compiler.ts';
-import { detectTarget } from '../src/backend/host.ts';
+import { CompileError, checkSource } from '../src/compiler.ts';
 import { referenceRun } from './backend/reference-run.ts';
 import { typedProgram } from './backend/typed-program.ts';
 
 const tree = `type Tree := [Leaf(Float), Node(Tree, Tree)]
 `;
 // Dual mode: plain bindings can be read more than once.
-const program = `${tree}{
+const program = `// laminar: dual
+${tree}{
     let a = Node(Leaf(1), Node(Leaf(2), Leaf(3)))
     let b = Node(Leaf(1), Node(Leaf(2), Leaf(3)))
     let c = Node(Leaf(1), Leaf(2))
@@ -81,28 +78,9 @@ it('generalizes a function that compares its arguments', () => {
     expect(errorCode('fn eq(a, b) {a == b}\n{eq(1, "b")}')).toBe('type-mismatch');
 });
 
-const execute = (name: 'native' | 'go'): string => {
-    const target = detectTarget(name);
-    const compiled = compileSource(program, { target, mode: 'dual' });
-    const directory = mkdtempSync(join(tmpdir(), 'laminar-equality-'));
-    try {
-        const { command, args } = buildCompiled(compiled, target, {
-            directory,
-            sanitize: name === 'native',
-        });
-        const run = spawnSync(command, args, { encoding: 'utf8' });
-        if (run.status !== 0) throw new Error(run.stderr);
-        return run.stdout;
-    } finally {
-        rmSync(directory, { recursive: true });
-    }
-};
-
 for (const name of ['native', 'go'] as const)
-    (process.env.LAMINAR_EXEC ? it : it.skip)(
+    (executionEnabled(name) ? it : it.skip)(
         `compares trees, strings, vectors, tuples and unit on ${name}`,
-        () => {
-            expect(JSON.parse(execute(name))).toEqual(expected);
-        },
+        () => expectRun(name, program, { expected }),
         60000,
     );

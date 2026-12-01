@@ -1,3 +1,4 @@
+import { executionEnabled } from '../backend/backends.ts';
 import {checkedEntry} from '../backend/checked-entry.ts';
 import { expect, it } from 'bun:test';
 import { readFileSync } from 'node:fs';
@@ -6,7 +7,7 @@ import { goTarget, wasm32Emscripten } from '../../src/backend/target.ts';
 import { detectTarget } from '../../src/backend/host.ts';
 import { buildAndRunGo } from '../../src/backends/go/build.ts';
 
-const execute = process.env.LAMINAR_EXEC ? it : it.skip;
+const execute = executionEnabled('go') ? it : it.skip;
 
 const dual = (source: string) => `// laminar: dual
 // Fixture logging is best effort; execution tests compare every emitted byte.

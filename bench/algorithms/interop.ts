@@ -3,6 +3,7 @@ import { spawnSync } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { resolve, join } from 'node:path';
 import { expected } from './fixtures.ts';
+import { successfulValue } from '../../src/entry-boundary.ts';
 const out = resolve(process.argv[2] ?? `/tmp/algorithm-interop-${Date.now()}`);
 mkdirSync(out, { recursive: true });
 const root = import.meta.dir;
@@ -126,11 +127,9 @@ for (const implementation of ['laminar-c', 'laminar-go', 'c', 'go']) {
         writeFileSync(join(directory, `${index}.stderr`), run.stderr ?? '');
         let status = 'ok';
         try {
-            if (
-                run.status !== 0 ||
-                JSON.stringify(JSON.parse(run.stdout.trim().replace(/^\x1e/, ''))) !==
-                    JSON.stringify(test.expected)
-            )
+            const parsed = JSON.parse(run.stdout.trim().replace(/^\x1e/, ''));
+            const value = implementation.startsWith('laminar') ? successfulValue(parsed) : parsed;
+            if (run.status !== 0 || JSON.stringify(value) !== JSON.stringify(test.expected))
                 status = 'failed';
         } catch {
             status = 'failed';

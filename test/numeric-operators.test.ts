@@ -1,3 +1,4 @@
+import { executionEnabled } from './backend/backends.ts';
 import { expect, it } from 'bun:test';
 import { spawnSync } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -44,7 +45,7 @@ const execute = (name: 'native' | 'go'): string => {
 };
 
 for (const name of ['native', 'go'] as const)
-    (process.env.LAMINAR_EXEC ? it : it.skip)(
+    (executionEnabled(name) ? it : it.skip)(
         `agrees with the reference evaluator on ${name}`,
         () => {
             expect(JSON.parse(execute(name))).toEqual(returned(expected));

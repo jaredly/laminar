@@ -324,12 +324,13 @@ opaque owned handles with explicit disposal. See
   the run, for example `bun run test test/linear-ir.test.ts`.
 - `bun run test:serial` runs the same suite in one process for diagnosis. A direct
   `bun test` invocation uses Bun's own defaults.
-- `LAMINAR_EXEC=1 bun test test/corpus.test.ts`: the corpus also built and run
-  natively (sanitized `-O0` and plain `-O2`) and on Go.
-  `LAMINAR_BACKENDS=reference,native,go` selects backends explicitly.
-- `LAMINAR_EXEC=1 bun test test/host-exports.test.ts test/compiler.test.ts`:
-  native and Wasm host programs, and command-line builds.
-- `bunx tsc --noEmit`: TypeScript.
+- `bun run test:execution ./test/corpus` builds and runs the corpus natively
+  (sanitized `-O0` and plain `-O2`) and on Go.
+- `bun run test:execution ./test/host-exports.test.ts ./test/compiler.test.ts`
+  runs command-line builds and native host programs, plus Wasm host programs
+  when Emscripten is available.
+- `bun run test:full` includes TypeScript, regression, compiled execution, and
+  algorithm validation. [Test tiers](architecture.md#tests)
 
 The backend workflow uploads per-file regression durations as the
 `backend-regression-timings-<attempt>` artifact. Compatible timings from a previous

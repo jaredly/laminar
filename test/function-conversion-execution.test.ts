@@ -3,7 +3,7 @@ import { spawnSync } from 'node:child_process';
 import { rmSync } from 'node:fs';
 import { buildCompiled, compileSource } from '../src/compiler.ts';
 import { detectTarget } from '../src/backend/host.ts';
-import { backendAvailable, expectRun, selectedBackends } from './backend/backends.ts';
+import { backendAvailable, expectRun, selectedBackends, executionEnabled } from './backend/backends.ts';
 import { conversionSamples } from './backend/conversion-samples.ts';
 
 describe('converted functions run', () => {
@@ -43,7 +43,7 @@ fn go() {
 go()`;
 
 describe('reusable functions sent between tasks', () => {
-    it.skipIf(!process.env.LAMINAR_EXEC)(
+    it.skipIf(!executionEnabled('go'))(
         'do not race, by the Go race detector',
         () => {
             const config = detectTarget('go');

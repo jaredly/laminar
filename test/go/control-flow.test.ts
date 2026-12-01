@@ -1,3 +1,4 @@
+import { executionEnabled } from '../backend/backends.ts';
 import { expect, it } from 'bun:test';
 import { compileSource } from '../../src/compiler.ts';
 import { goTarget } from '../../src/backend/target.ts';
@@ -6,7 +7,7 @@ import { GoLocals } from '../../src/backends/go/locals.ts';
 import { printGoStatements } from '../../src/backends/go/syntax.ts';
 import { checkedEntry, returned } from '../backend/checked-entry.ts';
 const emit = (source: string) => compileSource(checkedEntry(source), { target: goTarget('test') }).code;
-const execute = process.env.LAMINAR_EXEC ? it : it.skip;
+const execute = executionEnabled('go') ? it : it.skip;
 
 for (const flag of ['a', 'b'])
     execute(

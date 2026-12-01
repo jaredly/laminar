@@ -1,3 +1,4 @@
+import { executionEnabled } from './backend/backends.ts';
 import { expect, it } from 'bun:test';
 import { spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -132,7 +133,7 @@ const env = { ...process.env };
 delete env.CPATH;
 delete env.C_INCLUDE_PATH;
 
-(process.env.LAMINAR_EXEC ? it : it.skip)(
+(executionEnabled('native') ? it : it.skip)(
     'runs a native C host against the library',
     () => {
         const directory = mkdtempSync(join(tmpdir(), 'laminar-host-'));
@@ -162,7 +163,7 @@ delete env.C_INCLUDE_PATH;
     60000,
 );
 
-const emcc = process.env.LAMINAR_EXEC && spawnSync('emcc', ['--version']).status === 0;
+const emcc = executionEnabled('wasm32');
 (emcc ? it : it.skip)(
     'refreshes Wasm memory views after an export grows memory',
     () => {

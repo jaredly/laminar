@@ -1,3 +1,4 @@
+import { executionEnabled } from '../backend/backends.ts';
 import { expect, it } from 'bun:test';
 import { compileSource } from '../../src/compiler.ts';
 import { goTarget } from '../../src/backend/target.ts';
@@ -6,7 +7,7 @@ import { checkedEntry, returned } from '../backend/checked-entry.ts';
 import { GoLocals } from '../../src/backends/go/locals.ts';
 import { printGoStatements, type Statement } from '../../src/backends/go/syntax.ts';
 const emit = (source: string) => compileSource(source, { target: goTarget('test') }).code;
-const execute = process.env.LAMINAR_EXEC ? it : it.skip;
+const execute = executionEnabled('go') ? it : it.skip;
 const print = (l: GoLocals, body: Statement[]) => printGoStatements(l.place(body)).join('\n');
 
 it('uses implicit zero initialization for fresh cells', () => {

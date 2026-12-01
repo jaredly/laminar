@@ -11,11 +11,11 @@ import type { Statement } from '../src/backend/imperative/statements.ts';
 import { goTarget } from '../src/backend/target.ts';
 import { loopSelfTailCalls } from '../src/backends/c/tail-calls.ts';
 import { checkSource, compileSource } from '../src/compiler.ts';
-import { backendAvailable, expectRun } from './backend/backends.ts';
+import { expectRun, executionEnabled } from './backend/backends.ts';
 import { referenceRun } from './backend/reference-run.ts';
 
 const execution = (name: 'native' | 'go') =>
-    process.env.LAMINAR_EXEC && backendAvailable(name) ? it : it.skip;
+    executionEnabled(name) ? it : it.skip;
 const dual = (source: string) => `// laminar: dual\n${source}`;
 const small = 30;
 const large = 30_000_000;

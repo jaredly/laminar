@@ -1,4 +1,5 @@
-import { checkedEntry } from './backend/checked-entry.ts';
+import { executionEnabled } from './backend/backends.ts';
+import { checkedEntry, successfulValue } from './backend/checked-entry.ts';
 import { expect, it } from 'bun:test';
 import { spawnSync } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -88,7 +89,7 @@ it('rejects assigning a shared value into mut storage in the checker', () => {
 // Building needs the toolchains; opt in with LAMINAR_EXEC=1.
 const execute = (source: string, name: 'native' | 'go'): string => {
     const target = detectTarget(name);
-    const compiled = compileSource(source, { target, mode: 'dual' });
+    const compiled = compileSource(checkedEntry(source), { target, mode: 'dual' });
     const directory = mkdtempSync(join(tmpdir(), 'laminar-shared-'));
     try {
         const { command, args } = buildCompiled(compiled, target, {
@@ -97,7 +98,7 @@ const execute = (source: string, name: 'native' | 'go'): string => {
         });
         const run = spawnSync(command, args, { encoding: 'utf8' });
         if (run.status !== 0) throw new Error(run.stderr);
-        return run.stdout;
+        return JSON.stringify(successfulValue(JSON.parse(run.stdout)));
     } finally {
         rmSync(directory, { recursive: true });
     }
@@ -111,7 +112,7 @@ fn sum(t) {
 }
 `;
 for (const name of ['native', 'go'] as const)
-    (process.env.LAMINAR_EXEC ? it : it.skip)(
+    (executionEnabled(name) ? it : it.skip)(
         `shares a tree between two readers on ${name}`,
         () => {
             const out = execute(
@@ -129,7 +130,7 @@ for (const name of ['native', 'go'] as const)
     );
 
 for (const name of ['native', 'go'] as const)
-    (process.env.LAMINAR_EXEC ? it : it.skip)(
+    (executionEnabled(name) ? it : it.skip)(
         `balances shared strings, vectors and returned shares on ${name}`,
         () => {
             expect(execute('{let s = "ab"\n let v = [:1, 2:]\n (s, s, v, v)}', name).trim()).toBe(
@@ -156,7 +157,7 @@ const bump = `fn bump(~xs) {
 }
 `;
 for (const name of ['native', 'go'] as const)
-    (process.env.LAMINAR_EXEC ? it : it.skip)(
+    (executionEnabled(name) ? it : it.skip)(
         `updates an owned copy in place without touching the shared original on ${name}`,
         () => {
             const out = execute(
@@ -188,7 +189,7 @@ it('reads an element of a plain vector as a shared value', () => {
 });
 
 for (const name of ['native', 'go'] as const)
-    (process.env.LAMINAR_EXEC ? it : it.skip)(
+    (executionEnabled(name) ? it : it.skip)(
         `shares elements of plain vectors on ${name}`,
         () => {
             const out = execute(

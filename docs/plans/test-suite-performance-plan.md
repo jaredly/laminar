@@ -1,6 +1,6 @@
 # Plan: faster test feedback and reusable backend builds
 
-Phase 1 is complete. The initial investigation completed on 2026-11-30 at
+Phases 1 and 2 are complete. The initial investigation completed on 2026-11-30 at
 `9f83eb3`.
 
 ## Outcome
@@ -73,11 +73,11 @@ Largest files in the serial run, including file setup:
 
 ### Suite boundaries
 
-Most compiled execution is opt-in through `LAMINAR_EXEC` or `LAMINAR_BACKENDS`.
-However, `test/go/execute.test.ts` and `test/go/phase0.test.ts` run builds whenever
-Go is installed, so the default suite's work depends on available toolchains.
+At the start of this plan, most compiled execution required `LAMINAR_EXEC` or
+`LAMINAR_BACKENDS`. The Go harness tests in `test/go/execute.test.ts` and
+`test/go/phase0.test.ts` still built programs whenever Go was installed.
 
-`.github/workflows/backend.yml` currently runs regression tests, an explicitly
+`.github/workflows/backend.yml` ran regression tests, an explicitly
 listed execution gate, algorithm differential checks, interoperability checks,
 and sanitizer benchmarks sequentially in one job. Its explicit execution list
 must be reconciled with newer execution tests when defining replacement tiers.
@@ -168,22 +168,22 @@ GitHub Actions elapsed time and memory remain unmeasured.
 
 ## Phase 2: partition expensive tests and define coverage tiers
 
-- [ ] Move corpus discovery and case definitions into helpers that register no
+- [x] Move corpus discovery and case definitions into helpers that register no
   tests. Split reference, C emission, and Go emission into separate scheduling
   units, and batch cases further where necessary to avoid one dominant file.
-- [ ] Divide random seeds and the C reachability scan into deterministic batches
+- [x] Divide random seeds and the C reachability scan into deterministic batches
   that file workers can distribute. Preserve every current seed, coverage guard,
   case identity, failure source, and seed-reproduction environment variable.
-- [ ] Cache snapshot acceptance/classification within one invocation. Measure
+- [x] Cache snapshot acceptance/classification within one invocation. Measure
   reuse of checked programs before changing compiler intermediate-state reuse.
-- [ ] Document explicit commands for core regression tests, full reference and
+- [x] Document explicit commands for core regression tests, full reference and
   emission coverage, compiled execution, and extended randomized/benchmark work.
-- [ ] Make Go execution gating consistent with the chosen tiers. Missing selected
+- [x] Make Go execution gating consistent with the chosen tiers. Missing selected
   CI toolchains must fail, rather than turn a required tier into successful skips.
-- [ ] Separate native and Go CI jobs, then consider independent sanitizer and
+- [x] Separate native and Go CI jobs, then consider independent sanitizer and
   optimized native lanes. Preserve both native configurations and the existing
   algorithm correctness, interoperability, and sanitizer gates.
-- [ ] Coordinate worker and subprocess limits. Four workers each admitting four
+- [x] Coordinate worker and subprocess limits. Four workers each admitting four
   builds can exceed the intended budget, especially with Go's internal parallelism.
   Audit fixed `/tmp` fixture paths before allowing previously separate runs to
   overlap; use isolated runtime fixtures without needlessly varying emitted code.
@@ -192,6 +192,119 @@ Exit criteria: the union of tiers retains all prior coverage, batches have no
 missing or duplicated case IDs, and full CI still runs every required tier.
 Measure load imbalance and total CPU cost as well as elapsed time: repeatedly
 loading corpus fixtures in many workers can offset partitioning gains.
+
+### Phase 2 measurements and coverage
+
+On 2026-12-01, four isolated workers on the Phase 1 host ran the regression
+suite with and without prior file timings. CPU time sums user and system time
+reported by `/usr/bin/time -p`. Total file time sums the Bun duration of each
+file, including setup. It measures worker occupancy.
+
+| Run | Wall time | CPU time | Total file time | Longest file |
+| --- | ---: | ---: | ---: | ---: |
+| Phase 1 without timings | 60.59–61.15 s | Unmeasured | 205.65–210.47 s | 51.73–52.64 s |
+| Phase 1 with timings | 53.39 s | Unmeasured | 204.40 s | 53.21 s |
+| Phase 2 without timings | 64.02 s | 321.41 s | 245.09 s | 11.14 s |
+| Phase 2 with timings | 57.01 s | 297.22 s | 223.14 s | 10.18 s |
+
+The longest reference, C, or Go corpus batch took 7.62 s in the timing-guided
+run. Partitioning removed the dominant file and increased total file time. Each
+isolated corpus worker reloads the fixture preludes and checks whether the
+cases in its batch are accepted. The snapshot summary memoizes classification
+for each case. The emission batches avoid evaluating expected results. Full
+regression wall time increased in these samples. `test:core` provides a
+smaller local tier with explicit coverage.
+
+A probe on 31 sources compared independently checked C and Go compilation
+with compiling both targets from each checked program. The emitted code was
+identical, and the serialized checked programs did not change. Across two
+probes the independent checks took 1.09 and 1.03 s, and the shared checks took
+1.08 and 0.91 s. The corpus continues to check each target independently.
+
+The timing-guided regression passed 5,956 tests, with 603 skips and zero
+failures across 166 files. JUnit comparison with Phase 1 matched all 817
+reference case names and all 814 emission cases per target. The two existing
+samples named `tuple` have distinct case sources and batch paths. Timed file
+inventories and test outcomes under `src/` and `parser-generator/` matched.
+Tracked snapshots retained their contents. The comparison accounts for
+separate emission registrations, batched reachability and generators, three
+new partition checks, and backend-specific execution registrations.
+
+The seed checks cover the default 300 reference seeds per generator mode, the
+40 compiled seeds per applicable backend and generator, and the 20 compiled
+Go task seeds. Focused tests also cover an uneven custom range, single-seed
+reproduction, and malformed and unsafe ranges. Each batch enforces its share
+of the existing cleanup and throw coverage thresholds. Failure messages carry
+the seed and source.
+
+The [test tiers](../architecture.md#tests) include full validation and targeted
+reference, execution, and extended commands. CI runs native, Go, regression,
+and algorithm validation in separate jobs behind the existing `backend` check.
+The execution jobs discover the full test suite with backend-specific gates,
+covering execution files added since the original CI allowlist. The native job
+keeps both sanitizer and optimized configurations together so a shared case
+checks both configurations. Emscripten cases run when its toolchain is
+available. Missing selected clang or Go failed the named execution tiers in
+an empty-PATH fixture. With a failing Go stub on PATH, the reference tier's
+Go harness files made no toolchain calls and both Go layout assertions ran.
+
+The native job runs four file workers. The Go job and combined execution
+command use two workers with `GOFLAGS=-p=1` and `GOMAXPROCS=2`. Compiled cases
+run sequentially within each worker. Corpus file outputs use fresh temporary
+directories with paths supplied via stdin, and runtime-import probes use an
+isolated fixture directory. The algorithm job uses fresh output directories
+for each run. A two-file fixture verified that absent, stale, malformed, or
+incompatible timing history still covers both files and propagates a snapshot
+failure.
+
+The expanded execution gate exposed four stale fixtures. Structural equality
+and shared vector storage now use the checked-entry adapter and still assert
+their returned values. The indexed-assignment bounds case asserts the value's
+stdout before the late bounds failure. The test-runner comparison registers an
+unmatched pattern as a checker rejection and compares status, output, and the
+common failure message. Reference-only excerpts and the additional formatted
+assertion operands have separate reference tests.
+
+The first native run passed all 817 corpus executions. Its failures included
+the four stale fixtures and 91 Wasm cases with the local Homebrew Emscripten
+build unable to resolve system-library paths. A focused run without Emscripten
+passed 66 tests (one optional Wasm skip), including the four corrected fixtures
+on both compiled targets, native host exports, and both C optimization
+profiles. The Wasm host-export probe passed with canonical writable
+`TMPDIR` and `EM_CACHE` paths on this host. The native tier resolves the
+existing temporary-directory path on macOS and leaves Emscripten's cache
+location under the caller's control.
+
+The full Go lane passed 5,620 tests with 311 skips and zero failures in
+581.49 s. The native and Go JUnit reports matched the reference inventory of
+817 corpus cases and confirmed all 80 native and 100 Go compiled random cases.
+
+All 91 previously failing Wasm/optimization checks subsequently passed with
+canonical temporary paths. A separate fresh-cache host-export probe confirmed
+that resolving the existing macOS temporary path is sufficient; the runner does
+not replace the caller's persistent Emscripten cache. The core tier passed
+3,482 tests with 603 skips in 24.08 s, and the extended tier passed all 25 tests
+in 15.06 s.
+
+CI-mode validation exposed an existing `it.only` in the parser-generator self
+tests. Removing it restored six previously hidden cases. Their fixtures now use
+the complete line reader, the current comma-list/wrapper grammar and AST
+snapshots, and the production module generator for two-generation self-hosting
+(including grammar helper functions). All seven self tests pass with `CI=true`.
+The algorithm interoperability harness also needed to unwrap successful checked
+Laminar results before comparing them to plain C/Go results. It now passes all
+104 interoperability cases while retaining strict failure handling.
+
+The existing algorithm differential gate passed 288 results from 28 builds;
+the sanitizer gate passed 144 results from 14 builds. Both summaries reported
+`status: ok`. The initial combined algorithm command stopped at the stale
+interoperability assertion; the corrected interoperability and remaining
+sanitizer stages were then rerun successfully. GitHub Actions itself has not
+been executed remotely.
+
+Final CI-mode reference validation passed 5,962 tests with 603 skips and zero
+failures across 166 files in 66.16 s (33,976 assertions). TypeScript and
+`git diff --check` passed. This final count includes the restored self tests.
 
 ## Phase 3: cache successful backend build artifacts
 

@@ -31,13 +31,25 @@ export function selectedBackends(env = process.env): BackendName[] {
 
 const available = (command: string, args: string[]) =>
     spawnSync(command, args, { encoding: 'utf8' }).status === 0;
-/** Whether a backend's toolchain exists here. In CI a selected but missing toolchain is a failure. */
+const toolchains = new Map<string, boolean>();
+function hasTool(command: string, args: string[]) {
+    if (!toolchains.has(command)) toolchains.set(command, available(command, args));
+    return toolchains.get(command)!;
+}
+
+/** A selected CI backend must be available. Emscripten joins native when installed. */
 export function backendAvailable(name: BackendName): boolean {
-    const present =
-        name === 'reference' ||
-        (name === 'native' ? available('clang', ['--version']) : available('go', ['version']));
-    if (!present && process.env.CI) throw Error(`Required backend toolchain missing for ${name}`);
+    const present = name === 'reference' ||
+        (name === 'native' ? hasTool('clang', ['--version']) : hasTool('go', ['version']));
+    if (!present && process.env.CI && selectedBackends().includes(name))
+        throw Error(`Required backend toolchain missing for ${name}`);
     return present;
+}
+
+export function executionEnabled(name: 'native' | 'go' | 'wasm32') {
+    if (name === 'wasm32')
+        return selectedBackends().includes('native') && hasTool('emcc', ['--version']);
+    return selectedBackends().includes(name) && backendAvailable(name);
 }
 
 /** The result protocol spells non-finite numbers and negative zero as objects. */

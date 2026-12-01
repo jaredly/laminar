@@ -7,7 +7,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { compileLibrary } from '../src/compiler.ts';
-import { backendAvailable, expectRun, selectedBackends } from './backend/backends.ts';
+import { backendAvailable, expectRun, selectedBackends, executionEnabled } from './backend/backends.ts';
 import { unionSamples } from './backend/union-samples.ts';
 import { compileConcreteProgram } from '../src/concrete-ir/lower-concrete.ts';
 import { typedProgram } from './backend/typed-program.ts';
@@ -127,7 +127,7 @@ fn b() {
         ])
             expect(header).toContain(line);
     });
-    (process.env.LAMINAR_EXEC ? it : it.skip)(
+    (executionEnabled('native') ? it : it.skip)(
         'runs a native C host against the library',
         () => {
             const directory = mkdtempSync(join(tmpdir(), 'laminar-union-host-'));

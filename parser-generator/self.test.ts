@@ -1,9 +1,16 @@
 import { expect, it } from 'bun:test';
-import { grammarConfig, read, readFile, readLine, readLines } from './lexer.ts';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { grammarConfig, read, readFile, readLines } from './lexer.ts';
 import { grammar as self } from './self-lexer.ts';
-import { Grammar, RawRule } from './grammar-lexer.ts';
+import { Grammar, RawRule, File } from './grammar-lexer.ts';
 import { readFileSync } from 'fs';
-import { asDSL } from './toFile.ts';
+import { asDSL, toFile } from './toFile.ts';
+
+// A source line can contain several lexer nodes; use the complete line reader.
+const readLine = (text: string) => readLines(text, grammarConfig).nodes[0]!;
 
 const loadGrammar = (text: string) => {
     const parsed = readLines(text, grammarConfig);
@@ -22,7 +29,7 @@ const loadGrammar = (text: string) => {
     return grammar;
 };
 
-it.only('should rx rule', () => {
+it('should rx rule', () => {
     const grammar = loadGrammar(`
 Value {
     name:re"[0-9]" -> +name.text
@@ -41,7 +48,7 @@ Linear {
 LinearOps {
     ["" "." attr:id] -> ({type: "attr", attr: attr.text})
     ["" ["[" index:Linear]] -> ({type: "index", index})
-    ["" ["(" ...args:Linear]] -> ({type: "apply", args})
+    ["" ["(" ["," ...args:Linear]]] -> ({type: "apply", args})
 }`);
     expect(grammar.parse('Linear', readLine('hello'))).toMatchInlineSnapshot(`
       {
@@ -62,19 +69,17 @@ LinearOps {
           },
           "suffixes": [
             {
-              "attr": {
-                "loc": 4,
-                "text": "two",
-                "type": "id",
-              },
+              "attr": "two",
+              "type": "attr",
             },
           ],
           "type": "suffixes",
         },
       }
     `);
-    expect(grammar.parse('Linear', readLine('one.two(three, four)[four].five')))
-        .toMatchInlineSnapshot(`
+    const chained = grammar.parse('Linear', readLine('one.two(three, four)[four].five'));
+    expect(chained.type).toBe('success');
+    expect(chained).toMatchInlineSnapshot(`
       {
         "type": "success",
         "value": {
@@ -84,11 +89,8 @@ LinearOps {
           },
           "suffixes": [
             {
-              "attr": {
-                "loc": 4,
-                "text": "two",
-                "type": "id",
-              },
+              "attr": "two",
+              "type": "attr",
             },
             {
               "args": [
@@ -101,19 +103,18 @@ LinearOps {
                   "type": "id",
                 },
               ],
+              "type": "apply",
             },
             {
               "index": {
                 "text": "four",
                 "type": "id",
               },
+              "type": "index",
             },
             {
-              "attr": {
-                "loc": 27,
-                "text": "five",
-                "type": "id",
-              },
+              "attr": "five",
+              "type": "attr",
             },
           ],
           "type": "suffixes",
@@ -128,6 +129,7 @@ it('should do a little', () => {
         "type": "success",
         "value": {
           "text": {
+            "end": 2,
             "loc": 1,
             "text": "a",
             "type": "id",
@@ -144,11 +146,13 @@ it('should do a named rule', () => {
         "type": "success",
         "value": {
           "name": {
+            "end": 4,
             "loc": 0,
             "text": "name",
             "type": "id",
           },
           "rule": {
+            "end": 7,
             "loc": 5,
             "text": "id",
             "type": "id",
@@ -164,79 +168,70 @@ it('should do a named rule', () => {
       {
         "type": "success",
         "value": {
-          "items": [
-            {
-              "name": {
-                "loc": 5,
-                "text": "me",
-                "type": "id",
-              },
-              "rule": {
-                "loc": 8,
-                "text": "id",
-                "type": "id",
-              },
-              "type": "rule",
+          "child": {
+            "name": {
+              "end": 7,
+              "loc": 5,
+              "text": "me",
+              "type": "id",
             },
-          ],
+            "rule": {
+              "end": 10,
+              "loc": 8,
+              "text": "id",
+              "type": "id",
+            },
+            "type": "rule",
+          },
           "kind": {
+            "end": 3,
             "loc": 2,
             "text": "(",
             "type": "id",
           },
-          "type": "list",
+          "type": "wrapper",
         },
       }
     `);
 });
 
 it('should parse a full thing', () => {
-    const txt = `Pat {
-    ["\\"" text:id] -> {type: "literal", text}
-    [": " name:id rule:id] -> {type: "rule", name, rule}
-    ["[" kind:ListKind ...items:Pat] -> {type: "list", kind, items}
-    [": " ["" "..." name:id] ["" "*" rule:id]] -> {type: "rest", name, rule}
-    [": " ["" "..." name:id] rule:id] -> {type: "many", name, rule}
-    [": " ["" "..." name:id] ["(" ...items:Pat]] -> {type: "many-items", name, items}
-}`;
-    const node = readLine(txt);
-    expect(self.parse('RawRule', node)).toMatchObject({
-        type: 'success',
-    });
+    const nodes = readLines(
+        readFileSync(join(import.meta.dir, 'self.cst'), 'utf8'),
+        grammarConfig,
+    ).nodes;
+    const rule = nodes
+        .map((node) => self.parse<RawRule>('RawRule', node))
+        .find((result) => result.type === 'success' && result.value.name.name.text === 'Pat');
+    expect(rule).toMatchObject({ type: 'success', value: { name: { name: { text: 'Pat' } } } });
 });
 
-it('should parse the full shebang', () => {
-    const parsed = readLines(readFileSync(import.meta.dirname + '/self.cst', 'utf-8'), grammarConfig);
-    const grammar = new Grammar();
-    parsed.nodes.forEach((node) => {
-        const rule = self.parse<RawRule>('RawRule', node);
-        if (rule.type === 'failure') {
-            expect(rule).toMatchObject({ type: 'success' });
-            return;
-        }
-        grammar.addRaw(rule.value.name.name.text, rule.value.options);
-    });
-
-    const rulesText = (grammar: Grammar) => {
-        return Object.entries(grammar.rules).map(
-            ([name, rule]) => name + ': [' + rule.map((item) => asDSL(item.pat)).join(',\n') + ']',
-        );
+it('should parse the full shebang', async () => {
+    const text = readFileSync(join(import.meta.dir, 'self.cst'), 'utf8');
+    const parsed = self.parse<File>('File', readFile(text, grammarConfig).node);
+    expect(parsed.type).toBe('success');
+    if (parsed.type === 'failure') throw Error('Unable to parse self grammar');
+    const directory = mkdtempSync(join(tmpdir(), 'laminar-self-grammar-'));
+    const library = join(import.meta.dir, 'grammar-lexer.ts');
+    const build = async (file: File, name: string): Promise<Grammar> => {
+        const path = join(mkdtempSync(join(directory, `${name}-`)), 'grammar.ts');
+        writeFileSync(path, toFile(file, { lib: library, types: library }));
+        return (await import(pathToFileURL(path).href)).grammar;
     };
-
-    expect(rulesText(grammar)).toEqual(rulesText(self));
-
-    const secondGrammar = new Grammar();
-    parsed.nodes.forEach((node) => {
-        const rule = grammar.parse<RawRule>('RawRule', node);
-        if (rule.type === 'failure') {
-            expect(rule).toMatchObject({ type: 'success' });
-            return;
-        }
-        if (!rule.value) {
-            console.log(rule);
-        }
-        secondGrammar.addRaw(rule.value.name.name.text, rule.value.options);
-    });
-
-    expect(rulesText(secondGrammar)).toEqual(rulesText(self));
+    const rulesText = (grammar: Grammar) =>
+        Object.entries(grammar.rules).map(
+            ([name, rules]) =>
+                name + ': [' + rules.map((item) => asDSL(item.pat)).join(',\n') + ']',
+        );
+    try {
+        // Generate the module as production does, retaining helper functions such as parseList.
+        const first = await build(parsed.value, 'first');
+        expect(rulesText(first)).toEqual(rulesText(self));
+        const second = first.parse<File>('File', readFile(text, grammarConfig).node);
+        expect(second.type).toBe('success');
+        if (second.type === 'failure') throw Error('Generated grammar cannot parse itself');
+        expect(rulesText(await build(second.value, 'second'))).toEqual(rulesText(self));
+    } finally {
+        rmSync(directory, { recursive: true, force: true });
+    }
 });

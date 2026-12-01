@@ -1,3 +1,4 @@
+import { executionEnabled } from '../backend/backends.ts';
 import { expect, it } from 'bun:test';
 import { GoLocals } from '../../src/backends/go/locals.ts';
 import { printGoStatements, type Statement } from '../../src/backends/go/syntax.ts';
@@ -137,7 +138,7 @@ it('does not lose a local reference when a generated field has the same spelling
     expect(print(l, body)).toStartWith('var read0 float64\nif flag');
 });
 
-const execute = process.env.LAMINAR_EXEC ? it : it.skip;
+const execute = executionEnabled('go') ? it : it.skip;
 const cases = [
     ...(['true', 'false'] as const).map(
         (condition) =>

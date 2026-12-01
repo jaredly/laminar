@@ -4,11 +4,11 @@ import { compileSource } from '../../src/compiler.ts';
 import { goTarget } from '../../src/backend/target.ts';
 import type { GoFunction } from '../../src/backends/go/syntax.ts';
 import { loopSelfTailCalls } from '../../src/backends/go/tail-calls.ts';
-import { expectRun } from '../backend/backends.ts';
+import { expectRun, executionEnabled } from '../backend/backends.ts';
 const dual = (source: string) => `// laminar: dual\n${source}`;
 const emit = (source: string) =>
     compileSource(dual(source), { target: goTarget('test') }).code;
-const execute = process.env.LAMINAR_EXEC ? it : it.skip;
+const execute = executionEnabled('go') ? it : it.skip;
 
 it('turns a self call in tail position into a loop', () => {
     const code = emit('fn sum(n, acc) {if n == 0 then acc else sum(n - 1, acc + n)}\nsum(10, 0)');
