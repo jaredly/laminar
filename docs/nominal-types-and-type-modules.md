@@ -1,10 +1,11 @@
 # Design exploration: nominal types, associated items and type modules
 
-Status: nominal types built; associated items and type modules remain a design exploration
-(updated 2026-11-30). The [union plan](plans/one-kind-of-union-plan.md) was completed on
+Status: nominal types and mutual recursion built; associated items and type modules remain a
+design exploration (updated 2026-11-30). The [union plan](plans/one-kind-of-union-plan.md) was completed on
 2026-11-29, with nominal record field access added afterwards. It implements the nominal types
-below, without `impl`, constants, opaque types, modules or method calls. Mutual recursion is also
-still to come. The current language rules are in [type inference](type-inference.md#nominal-types).
+below, without `impl`, constants, opaque types, modules or method calls.
+[Mutual recursion](type-inference.md#mutual-recursion) was built after it. The current language
+rules are in [type inference](type-inference.md#nominal-types).
 
 This design follows [the module system investigation](module-system-options.md) and takes up its
 design 4, "type modules in the style of Roc".
@@ -13,8 +14,8 @@ Implemented:
 
 - `type Name := ...` declares a nominal type over any closed backing type. `type Name = ...`
   stays an alias. The old `type Name { ... }` declaration has been removed.
-- Recursion goes through nominal types only, with unchanged type parameters. Self-recursion is
-  supported; mutual recursion is not yet supported. Structural types and aliases stay finite.
+- Recursion goes through nominal types only, with unchanged type parameters. Within a file,
+  types and functions may recur through each other. Structural types and aliases stay finite.
 - Qualified construction and patterns, contextual bare tags and records, the `Option` prelude
   default, wrapper lenses and nominal record fields are built.
 - A match on a union-backed type must cover every case. A `...rest` arm binds a structural union
@@ -23,17 +24,16 @@ Implemented:
 
 Decided for the remaining design, but not implemented:
 
-- Mutual recursion, for types and for values, is allowed within a module. Import cycles are not.
+- Mutual recursion is allowed within a module. Import cycles are not.
 - Members go in a separate `impl Name { ... }` item, in the same scope as the type, before or
   after it. There is one per type for now, and none for an alias, a builtin or an imported type.
 - Members of an `impl` see each other by plain name. An `impl` may declare types with their own
   `impl` blocks.
 - An `impl` member may not take the name of a module top-level definition. It may take a builtin's.
 - An opaque type is spelled `type opaque Name := ...`.
-- Mutual recursion follows the completed union plan, before `impl` blocks.
 
 The [remaining decisions](#decisions-to-make) are still open. Examples using `impl`, `opaque`,
-imports, constants, method calls or mutual recursion are **proposed syntax**, not implemented
+imports, constants or method calls are **proposed syntax**, not implemented
 examples. Statements marked **ran** record checks from the original 2026-11-28 exploration
 (commit `3797e47` plus uncommitted changes); they are historical evidence, not fresh checks.
 
@@ -323,8 +323,8 @@ equality away from every user. That is accepted today too.
 ### Parameters and recursion
 
 - Parameters are implemented: `type Pair(a, b) := (a, b)`.
-- Nominal types may refer to themselves. Mutual recursion is decided but not implemented.
-  Structural types and aliases stay finite.
+- Nominal types may refer to themselves and to each other. Structural types and aliases stay
+  finite.
 - As in Roc, a recursive reference must pass the type parameters unchanged. Laminar specializes
   the whole program and rejects changing-specialization recursion, so a type that grows its
   arguments could not be compiled anyway.
@@ -668,8 +668,9 @@ Users then write `Ast.Expr`, or import with `exposing`.
 
 ## Mutual recursion
 
-See the [implementation plan](plans/mutual-recursion-plan.md) for the phased work, group inference
-rules and acceptance tests. The discussion below is the original design outline.
+**Built** for the top level of a file: see [type inference](type-inference.md#mutual-recursion) for
+the rules and limits, and the [implementation plan](plans/mutual-recursion-plan.md) for what was
+done. The discussion below is the original design outline, and describes the code as it was then.
 
 ### What the programmer sees
 
@@ -822,18 +823,18 @@ ban now has a cost: mutually recursive definitions must share a file.
 
 [`rejects` blocks](done/testing-plan.md#rejects) are now built. In one, every item but the last must
 check, and the last must fail. With order independence inside the block, the last item may be part
-of a group with an earlier one. Mutual recursion needs to change the rule, for example to say that
-every **group** without the last item checks.
+of a group with an earlier one, so mutual recursion changed the rule: the **group** holding the
+last item must fail, and the others check. See [type inference](type-inference.md#mutual-recursion).
 
 ## Phases
 
-Phases 1 and 2 are complete. The rest remain an outline; sizes are relative guesses.
+Phases 1 to 3 are complete. The rest remain an outline; sizes are relative guesses.
 
 | # | Phase | Status | Size | Needs |
 | --- | --- | --- | --- | --- |
 | 1 | **Signatures reach the body.** | built | medium | nothing |
 | 2 | **Nominal types**: any closed backing type, qualified construction and patterns, contextual bare forms, nominal records. Declared unions removed. | built | large | 1 |
-| 3 | **Mutual recursion**: types, then values. | proposed | medium | nothing, ordered after 2 by choice |
+| 3 | **Mutual recursion**: types, then values. | built | medium | nothing, ordered after 2 by choice |
 | 4 | **`impl` blocks and constants**, with qualified calls only. | proposed | medium | 2, 3 |
 | 5 | **Type modules**: loading, scopes, unique identity, file names in diagnostics. | proposed | medium to large | 4 |
 | 6 | **Opaque types.** | proposed | medium | 5 |
@@ -841,21 +842,19 @@ Phases 1 and 2 are complete. The rest remain an outline; sizes are relative gues
 | 8 | **Method calls** on receivers of known type, not through lenses. | proposed | medium | 4 |
 | 9 | **Explicit `where` clauses.** | proposed | large | 8 |
 
+Phase 3 was delivered by the [mutual recursion plan](plans/mutual-recursion-plan.md). Phase 4,
+`impl` blocks, is next.
+
 Phases 1 and 2 were delivered by the [union plan](plans/one-kind-of-union-plan.md#phases),
 including its seven steps and the nominal record field support added afterwards. The union plan's
 phase 3 bare-rule gate passed before migration. The other phases have only the outline here.
 
-Mutual recursion is next. Building nominal types first avoided implementing mutual recursion for
-the old declared-union representation, and let the migration gate test the bare-tag rule before
-more was built on it. Mutual recursion must come before `impl` blocks, whose members refer to each
-other in any order. Its checker and verifier changes can now build on the completed nominal types.
+Mutual recursion came before `impl` blocks, whose members refer to each other in any order.
+Building nominal types before it avoided implementing it for the old declared-union
+representation, and let the migration gate test the bare-tag rule before more was built on it.
 
 Opaque types come right after modules because they mean nothing before them. After phase 6 there is
 a complete module system without any method syntax.
-
-For mutual recursion, the tests I would write first are the traps: a bound that must cross from one
-member to another, ownership between members in both orders, a throw while a lens is open in a
-cycle, and pairs that return lenses and closures, on every backend.
 
 ## Decisions to make
 

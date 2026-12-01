@@ -1,6 +1,6 @@
 # Plan: mutual recursion
 
-Status: proposed (2026-11-30). Follows the completed
+Status: completed (2026-11-30); see [results](#results). Follows the completed
 [one-kind-of-union plan](one-kind-of-union-plan.md) and implements phase 3 of the
 [nominal types and type modules design](../nominal-types-and-type-modules.md#mutual-recursion).
 Nominal types, signature seeding and nominal record fields are already built. This plan adds
@@ -349,3 +349,52 @@ signature-based graph-edge cutting, recursive structural types, non-uniform recu
 termination/productivity checking, and a new pattern-exhaustiveness algorithm. This plan preserves
 the current matching rules; closing the separate
 [exhaustiveness gap](pattern-matching-exhaustiveness.md) has its own plan.
+
+## Results
+
+All six phases are built, one commit each. The language rules and limits are in
+[type inference](../type-inference.md#mutual-recursion).
+
+Where the work differs from the plan above:
+
+- The `even`/`odd` examples check as written in dual mode. Pure mode uses a value once, so there
+  they compare `dup(~n) == 0`.
+- Direct calls between members pass errors on by inclusion, to a fixed point. A `catch` or a
+  closure around a member that is not yet checked still shares its row, as self-recursion does.
+  The `catch` cases tried gave the same answer in either order. With a closure, **one order can
+  be refused with `throws-lacks` while the other is accepted**, so the order-independence goal is
+  not met there. A signature listing the errors avoids it. Fixing it needs inclusion
+  constraints for nested bodies too.
+- Callback contracts are a least fixed point, so mutual forwarding is refused even when each
+  member also calls the callback on another path.
+- Rejected programs can get a different one of two codes by body order: a closed needs list
+  that is exceeded (`needs-mismatch` or `missing-dependency`), and a spawned call of a member
+  that throws (`undeclared-throw` or `throws-mismatch`).
+- A `rejects` block hides later file definitions of the names it declares, which the plan did
+  not cover. It does not check items that refer to a group that was refused as expected.
+- The reference evaluator's result is the last expression's, so that it agrees with the compiled
+  entry when definitions follow.
+- `captureUses` missed names inside constructor lenses, which also affected closure captures.
+
+Backend results, from `LAMINAR_EXEC=1 bun test test/mutual-recursion.test.ts` on macOS (arm64):
+
+| Target | Result |
+| --- | --- |
+| Typed reference | all samples run |
+| C with clang, ASan/UBSan and `-O2` | all run, with nothing left allocated at exit |
+| Go | all run |
+| C through Emscripten (Wasm) | all run. A 3,000-deep mutual tail recursion overflowed the stack, so the sample is 300 deep |
+| Zig | every sample is refused with `unsupported-zig`, for features it does not compile yet |
+
+The samples are in [`mutual-recursion-samples.ts`](../../test/backend/mutual-recursion-samples.ts),
+and also run through typed IR verification, specialization, representation and concrete
+lowering as part of the corpus.
+
+The full `bun test` suite was **not** run. Instead the affected test files (76 of them, without
+`LAMINAR_EXEC`) were compared with the starting commit, `a2bd9bb`. That commit already had 377
+failures among them. The names and error messages of the failures were the same before and after,
+apart from a temporary directory name. Several that were sampled expect behaviour from before
+checked runtime errors, such as a `panic` code where `uncaught-error` is now reported. They were
+not all classified.
+
+`impl` blocks are the next phase.

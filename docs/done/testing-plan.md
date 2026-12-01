@@ -131,6 +131,8 @@ rejects "linear-unconsumed" {
 - The block holds ordinary top-level items: types, signatures, functions and expressions.
 - The block sees every definition above it. Nothing it declares is visible outside it. This works
   by checking it against a copy of the checker (`Checker.fork()`).
+  *Since [mutual recursion](../type-inference.md#mutual-recursion), a block also sees later
+  definitions, and the rule below is about the group holding the last item.*
 - **Every item but the last must check. The last must fail with the stated code.** A signature
   counts as one item with its function. This pins down where the error is. Without it, a typo in
   the setup that happens to raise the expected code would pass.
