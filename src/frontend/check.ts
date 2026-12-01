@@ -11,14 +11,16 @@ import {
 import { linearToExpr, type Scope } from '../decompose.ts';
 import type { Expr } from '../expr.ts';
 import {
+    Group,
     Inferencer,
+    typeOf,
     type Inference,
     type TypeDefinition,
     type TypeDefinitions,
     type TypeEnvironment,
 } from './infer.ts';
 import { builtinTypes, preludeConstructors, preludeTypes } from './builtins.ts';
-import { TypeDiagnostic, NOWHERE, type Scheme } from './types.ts';
+import { TypeDiagnostic, NOWHERE, mapType, type Scheme, type Ty } from './types.ts';
 import { desugarRecords } from './desugar-records.ts';
 import { verifyElaboration } from '../backend/verify-elaboration.ts';
 import { OPENED, UNWRAP, type Elaboration, type SemanticType, type Step } from './elaborated.ts';
@@ -35,8 +37,11 @@ import { isLinear } from './linear.ts';
 import { desugarPlain } from './desugar-plain.ts';
 import { normalizeNeeds } from './normalize-needs.ts';
 import { normalizeAssignments } from './normalize-assignments.ts';
+import { checkingOrder, prepareFile } from './dependencies.ts';
 
 export type CheckedExpression = Inference & { readonly ast: Linear };
+/** A definition or expression to check, with its signature if it has one. */
+export type CheckBody = { ast: Linear; declaration?: Decl };
 
 /** Owns persistent definition schemes. A failed check never publishes a definition. */
 export class Checker {
@@ -58,6 +63,8 @@ export class Checker {
             definitionId: string;
             elaboration: Elaboration;
             imports: IRScheme[];
+            /** Everything checked together with this, which is published together. */
+            group: CheckedExpression[];
         }
     >();
     constructor(
@@ -216,14 +223,24 @@ export class Checker {
 
     /** Declare a type alias or union. A failed declaration publishes nothing. */
     addType(node: TypeDecl): void {
-        if (node.linear && !this.policy.linearTypes)
-            throw new TypeDiagnostic('dual-only', node.loc, '`type linear` needs dual mode');
-        if (node.linear && node.type === 'type-alias')
-            throw new TypeDiagnostic(
-                'linear-alias',
-                node.loc,
-                'A linear type must be a type of its own, declared with `:=`: an alias is transparent, so it cannot keep its own linearity',
-            );
+        this.addTypes([node]);
+    }
+
+    /**
+     * Declare types that may refer to each other. All of them are published, or none is:
+     * a failure leaves this checker as it was.
+     */
+    addTypes(nodes: readonly TypeDecl[]): void {
+        for (const node of nodes) {
+            if (node.linear && !this.policy.linearTypes)
+                throw new TypeDiagnostic('dual-only', node.loc, '`type linear` needs dual mode');
+            if (node.linear && node.type === 'type-alias')
+                throw new TypeDiagnostic(
+                    'linear-alias',
+                    node.loc,
+                    'A linear type must be a type of its own, declared with `:=`: an alias is transparent, so it cannot keep its own linearity',
+                );
+        }
         const inferencer = new Inferencer(
             this.environment,
             this.constructors,
@@ -234,34 +251,67 @@ export class Checker {
                 declarations: this.declaredAt,
             },
         );
-        const { definition, constructors } = inferencer.typeDeclaration(node);
-        if (this.policy.linearTypes && !node.linear)
-            for (const scheme of constructors.values())
+        const { definitions, constructors } = inferencer.typeDeclarations(nodes);
+        if (this.policy.linearTypes) {
+            // A member of the group may hold one declared after it, so all flags count.
+            const linear = (name: string) =>
+                this.declaredLinear(name) || !!nodes.find((n) => n.name.text === name)?.linear;
+            for (const [key, scheme] of constructors) {
+                const node = nodes.find((n) => n.name.text === typeOf(key))!;
                 if (
+                    !node.linear &&
                     scheme.body.tag === 'fn' &&
-                    scheme.body.args.some(
-                        (a) => a.tag === 'plain' && isLinear(a.value, this.declaredLinear),
-                    )
+                    scheme.body.args.some((a) => a.tag === 'plain' && isLinear(a.value, linear))
                 )
                     throw new TypeDiagnostic(
                         'linear-field',
                         node.loc,
                         `Type ${node.name.text} holds a linear value, so it must be declared \`type linear ${node.name.text}\``,
                     );
+            }
+        }
         this.declaredAt = inferencer.declarations;
-        this.types.set(node.name.text, definition);
+        for (const [name, definition] of definitions) this.types.set(name, definition);
         for (const [name, scheme] of constructors) this.constructors.set(name, scheme);
     }
 
-    /** A copy that sees every definition so far. Nothing checked by it is published here. */
-    fork(unitId: string): Checker {
+    /**
+     * A copy that sees every definition so far, apart from the `hidden` ones and whatever
+     * mentions a hidden type. Nothing checked by it is published here.
+     */
+    fork(unitId: string, hidden?: { values: Set<string>; types: Set<string> }): Checker {
         const copy = new Checker(this.environment, unitId, this.policy);
         copy.constructors = structuredClone(this.constructors);
         copy.types = structuredClone(this.types);
         copy.definitionIds = new Map(this.definitionIds);
         copy.declaredAt = new Map(this.declaredAt);
         copy.definedAt = new Map(this.definedAt);
+        if (hidden) copy.forget(hidden);
         return copy;
+    }
+    private forget({ values, types }: { values: Set<string>; types: Set<string> }): void {
+        const mentions = (type: Ty): boolean => {
+            let found = false;
+            mapType(type, (t) => {
+                if (t.tag === 'con' && types.has(t.name)) found = true;
+                return undefined;
+            });
+            return found;
+        };
+        for (const name of types) {
+            this.types.delete(name);
+            this.declaredAt = new Map(
+                [...this.declaredAt].filter(([key]) => key !== `type ${name}`),
+            );
+        }
+        for (const key of this.constructors.keys())
+            if (types.has(typeOf(key))) this.constructors.delete(key);
+        for (const [name, scheme] of this.environment)
+            if (values.has(name) || mentions(scheme.body)) {
+                this.environment.delete(name);
+                this.definitionIds.delete(name);
+                this.definedAt.delete(name);
+            }
     }
 
     /**
@@ -299,81 +349,104 @@ export class Checker {
     }
 
     check(ast: Linear, declaration?: Decl): CheckedExpression {
-        if (ast.type === 'fn' && ast.name && this.environment.has(ast.name)) {
-            const error = new TypeDiagnostic(
-                'duplicate-definition',
-                ast.loc,
-                `Definition ${ast.name} already exists`,
+        return this.checkGroup([{ ast, declaration }])[0]!;
+    }
+
+    /**
+     * Check definitions that may refer to each other. Each has one type wherever the others
+     * use it, and all of them check or none does. One body alone may be an expression.
+     */
+    checkGroup(bodies: readonly CheckBody[]): CheckedExpression[] {
+        const group = new Group();
+        const names = new Map<string, number>();
+        for (const { ast } of bodies) {
+            if (ast.type !== 'fn' || !ast.name) {
+                if (bodies.length > 1)
+                    throw new Error('Only named definitions can be checked as a group');
+                continue;
+            }
+            const first = names.get(ast.name) ?? this.definedAt.get(ast.name);
+            if (names.has(ast.name) || this.environment.has(ast.name)) {
+                const error = this.duplicate(ast.name, ast.loc);
+                if (first !== undefined)
+                    error.related.push({ loc: first, label: 'it is first defined here' });
+                throw error;
+            }
+            names.set(ast.name, ast.loc);
+        }
+        const prepared = bodies.map(({ ast, declaration }) => {
+            const id =
+                ast.type === 'fn' && ast.name
+                    ? `${this.unitId}/definition/${encodeURIComponent(ast.name)}`
+                    : `${this.unitId}/expression/${this.nextExpression++}`;
+            ast = normalizeAssignments(normalizeNeeds(ast), this.policy.plainBindings);
+            let plainBinders = new Set<number>();
+            if (this.policy.plainBindings) ({ ast, plainBinders } = desugarPlain(ast));
+            else {
+                const mut = findMut(ast);
+                if (mut !== undefined)
+                    throw new TypeDiagnostic('dual-only', mut, '`mut` needs dual mode');
+            }
+            const inferencer = new Inferencer(
+                this.environment,
+                this.constructors,
+                { id, definitions: this.definitionIds },
+                this.types,
+                { linearTypes: this.policy.linearTypes, plainBinders },
+                group,
             );
-            const first = this.definedAt.get(ast.name);
-            if (first !== undefined)
-                error.related.push({ loc: first, label: 'it is first defined here' });
-            throw error;
-        }
-        const id =
-            ast.type === 'fn' && ast.name
-                ? `${this.unitId}/definition/${encodeURIComponent(ast.name)}`
-                : `${this.unitId}/expression/${this.nextExpression++}`;
-        ast = normalizeAssignments(normalizeNeeds(ast), this.policy.plainBindings);
-        let plainBinders = new Set<number>();
-        if (this.policy.plainBindings) ({ ast, plainBinders } = desugarPlain(ast));
-        else {
-            const mut = findMut(ast);
-            if (mut !== undefined)
-                throw new TypeDiagnostic('dual-only', mut, '`mut` needs dual mode');
-        }
-        const inferencer = new Inferencer(
-            this.environment,
-            this.constructors,
-            { id, definitions: this.definitionIds },
-            this.types,
-            {
-                linearTypes: this.policy.linearTypes,
-                plainBinders,
-            },
-        );
-        const inference = inferencer.infer(ast, declaration);
-        verifyElaboration(inference.elaboration);
-        const bounds: Bound[] = [...(inference.scheme.bounds ?? [])];
-        if (this.policy.linearTypes) {
-            const lost = this.dropRequirements(inference.elaboration);
-            inference.elaboration.signature.quantified.forEach((id, parameter) => {
-                if (
-                    lost.has(id) &&
-                    !bounds.some((b) => b.parameter === parameter && b.predicate === 'Droppable')
-                )
-                    bounds.unshift({ predicate: 'Droppable', parameter });
-            });
-        }
-        const scheme = bounds.length ? { ...inference.scheme, bounds } : inference.scheme;
-        const elaboration = bounds.length
-            ? freezeTree({
-                  ...inference.elaboration,
-                  signature: {
-                      ...inference.elaboration.signature,
-                      bounds: structuredClone(bounds),
-                  },
-              })
-            : inference.elaboration;
-        const result = { ...inference, scheme, elaboration, ast: elaboration.source };
-        this.checked.set(result, {
-            ast: inference.elaboration.source,
-            names: [...this.environment.keys()],
-            scheme: structuredClone(scheme),
-            definitionId: inference.elaboration.id,
-            elaboration,
-            imports: [
-                ...[...this.environment].map(([name, scheme]) =>
-                    importScheme(this.definitionIds.get(name)!, scheme),
-                ),
-                ...this.constructorImports(),
-            ],
+            return { inferencer, ast, declaration };
         });
-        return result;
+        const inference = Inferencer.inferGroup(group, prepared);
+        const lost = inference.members.map(({ elaboration }) => {
+            verifyElaboration(elaboration);
+            return this.policy.linearTypes ? this.dropRequirements(elaboration) : new Set<string>();
+        });
+        const droppable = this.policy.linearTypes ? inference.droppable(lost) : undefined;
+        const imports = [
+            ...[...this.environment].map(([name, scheme]) =>
+                importScheme(this.definitionIds.get(name)!, scheme),
+            ),
+            ...this.constructorImports(),
+        ];
+        const checked: CheckedExpression[] = [];
+        inference.members.forEach((member, i) => {
+            const bounds: Bound[] = [...(member.scheme.bounds ?? [])];
+            for (const parameter of droppable?.[i] ?? [])
+                if (!bounds.some((b) => b.parameter === parameter && b.predicate === 'Droppable'))
+                    bounds.unshift({ predicate: 'Droppable', parameter });
+            const scheme = bounds.length ? { ...member.scheme, bounds } : member.scheme;
+            const elaboration = bounds.length
+                ? freezeTree({
+                      ...member.elaboration,
+                      signature: {
+                          ...member.elaboration.signature,
+                          bounds: structuredClone(bounds),
+                      },
+                  })
+                : member.elaboration;
+            const result = { ...member, scheme, elaboration, ast: elaboration.source };
+            checked.push(result);
+            this.checked.set(result, {
+                ast: member.elaboration.source,
+                names: [...this.environment.keys()],
+                scheme: structuredClone(scheme),
+                definitionId: member.elaboration.id,
+                elaboration,
+                imports,
+                group: checked,
+            });
+        });
+        return checked;
+    }
+    private duplicate(name: string, loc: number): TypeDiagnostic {
+        return new TypeDiagnostic('duplicate-definition', loc, `Definition ${name} already exists`);
     }
     lower(expression: CheckedExpression): Expr {
         const stored = this.checked.get(expression);
         if (!stored) throw new Error('Expression was not checked by this checker');
+        if (stored.group.length > 1)
+            throw new Error('The legacy decomposition cannot express mutual recursion');
         const scope: Scope = Object.fromEntries(
             stored.names.map((name) => [name, { type: 'builtin' }]),
         );
@@ -393,23 +466,36 @@ export class Checker {
     lowerTyped(expression: CheckedExpression): IRUnit {
         const stored = this.checked.get(expression);
         if (!stored) throw new Error('Expression was not checked by this checker');
-        const unit = lowerTypedUnit(stored.elaboration, stored.imports);
-        verifyTypedProgram({ schemaVersion: 1, imports: stored.imports, units: [unit] });
-        return unit;
+        // The members of a group refer to each other, so they are verified as one.
+        const units = stored.group.map((member) =>
+            lowerTypedUnit(this.checked.get(member)!.elaboration, stored.imports),
+        );
+        verifyTypedProgram({ schemaVersion: 1, imports: stored.imports, units });
+        return units[stored.group.indexOf(expression)]!;
     }
     publish(expression: CheckedExpression): void {
-        const stored = this.checked.get(expression);
-        if (!stored || stored.ast.type !== 'fn' || !stored.ast.name)
-            throw new Error('Expected an owned checked definition');
-        if (this.environment.has(stored.ast.name))
-            throw new TypeDiagnostic(
-                'duplicate-definition',
-                stored.ast.loc,
-                `Definition ${stored.ast.name} already exists`,
-            );
-        this.definedAt.set(stored.ast.name, stored.ast.loc);
-        this.environment.set(stored.ast.name, structuredClone(stored.scheme));
-        this.definitionIds.set(stored.ast.name, stored.definitionId);
+        this.publishGroup([expression]);
+    }
+    /** Publish everything one `checkGroup` returned, or nothing. */
+    publishGroup(expressions: readonly CheckedExpression[]): void {
+        const definitions = expressions.map((expression) => {
+            const stored = this.checked.get(expression);
+            if (!stored || stored.ast.type !== 'fn' || !stored.ast.name)
+                throw new Error('Expected an owned checked definition');
+            if (
+                stored.group.length !== expressions.length ||
+                !stored.group.every((member) => expressions.includes(member))
+            )
+                throw new Error('A recursion group is published whole');
+            return { stored, name: stored.ast.name, loc: stored.ast.loc };
+        });
+        for (const { name, loc } of definitions)
+            if (this.environment.has(name)) throw this.duplicate(name, loc);
+        for (const { stored, name, loc } of definitions) {
+            this.definedAt.set(name, loc);
+            this.environment.set(name, structuredClone(stored.scheme));
+            this.definitionIds.set(name, stored.definitionId);
+        }
     }
     /** Recovery only: no elaboration or executable implementation is manufactured. */
     recoverSignature(item: Linear & { type: 'fn' }, declaration: Decl): void {
@@ -454,7 +540,10 @@ export class Checker {
     }
 }
 
-/** Check the entire source file before decomposing any item. */
+/**
+ * Check the entire source file before decomposing any item. Its types and functions may
+ * refer to each other in any order; the results are in the order of the file.
+ */
 export function checkFile(
     file: File,
     environment: TypeEnvironment = builtinTypes(),
@@ -464,11 +553,15 @@ export function checkFile(
     ir: Expr[];
     definitions: TypeEnvironment;
 } {
-    const { checker, expressions } = checkItems(file, environment, unitId);
+    const { checker, expressions, refersAhead } = checkItems(file, environment, unitId);
     return {
         expressions,
         // Lowered on demand: the legacy decomposition cannot express every checked program.
         get ir() {
+            if (refersAhead)
+                throw new Error(
+                    'The legacy decomposition cannot express a reference to a later definition',
+                );
             return expressions.map((e) => checker.lower(e));
         },
         definitions: checker.definitions,
@@ -495,55 +588,44 @@ function checkItems(
     file: File,
     environment: TypeEnvironment,
     unitId: string,
-): { checker: Checker; expressions: CheckedExpression[] } {
+): { checker: Checker; expressions: CheckedExpression[]; refersAhead: boolean } {
     const checker = new Checker(environment, unitId);
-    const expressions: CheckedExpression[] = [];
-    let declaration: Decl | undefined;
-    for (const item of file) {
-        if (item.type === 'decl') {
-            if (declaration)
-                throw new TypeDiagnostic(
-                    'orphan-declaration',
-                    declaration.loc,
-                    'Declaration has no implementation',
-                );
-            declaration = item;
-            continue;
-        }
-        if (isTypeDecl(item)) {
-            if (declaration)
-                throw new TypeDiagnostic(
-                    'orphan-declaration',
-                    declaration.loc,
-                    'Declaration has no implementation',
-                );
-            checker.addType(item);
-            continue;
-        }
-        // Only a test run says whether what a `rejects` block holds is refused.
-        if (item.type === 'rejects') continue;
-        if (item.type === 'test') {
-            if (declaration)
-                throw new TypeDiagnostic(
-                    'orphan-declaration',
-                    declaration.loc,
-                    'Declaration has no implementation',
-                );
-            checker.checkTest(item);
-            continue;
-        }
-        const checked = checker.check(item, declaration);
-        expressions.push(checked);
-        if (item.type === 'fn' && item.name) checker.publish(checked);
-        declaration = undefined;
-    }
-    if (declaration)
-        throw new TypeDiagnostic(
+    const orphaned = (declaration: Decl) =>
+        new TypeDiagnostic(
             'orphan-declaration',
             declaration.loc,
             'Declaration has no implementation',
         );
-    return { checker, expressions };
+    const prepared = prepareFile(file);
+    for (const { item, pending } of prepared.items)
+        if (pending && (item.type === 'decl' || item.type === 'test' || isTypeDecl(item)))
+            throw orphaned(pending);
+    if (prepared.orphan) throw orphaned(prepared.orphan);
+    /** By the position of the item, whatever order they are checked in. */
+    const checked: CheckedExpression[] = [];
+    for (const unit of checkingOrder(prepared)) {
+        if (unit.kind === 'types') checker.addTypes(unit.types.map((t) => t.item));
+        else if (unit.kind === 'functions') {
+            const members = checker.checkGroup(
+                unit.functions.map((f) => ({ ast: f.item, declaration: f.declaration })),
+            );
+            checker.publishGroup(members);
+            members.forEach((member, i) => (checked[unit.indices[i]!] = member));
+        } else {
+            // Only expressions and tests are steps of their own.
+            const item = unit.entry.item as Linear | TestItem;
+            if (item.type === 'test') checker.checkTest(item);
+            else checked[unit.entry.index] = checker.check(item, unit.entry.pending);
+        }
+    }
+    return {
+        checker,
+        // Holes are the items that give no expression.
+        expressions: checked.filter(() => true),
+        refersAhead: [...prepared.functions.values(), ...prepared.uses.values()].some((node) =>
+            node.functions.some((to) => to > node.index),
+        ),
+    };
 }
 
 /** The offset of the first `mut` in a tree, which only dual mode accepts. */

@@ -1,3 +1,5 @@
+import { mutualRecursionSamples } from './mutual-recursion-samples.ts';
+
 /** Shared acceptance inputs. Their phase is the first required execution milestone, not a claim of codegen support. */
 export const backendCorpus = [
     { name: 'scalar', phase: 4, source: '{let x = 1\n x + 2}', expected: 3 },
@@ -120,4 +122,5 @@ export const backendCorpus = [
     },
     { name: 'list', phase: 7, source: '[1, 2, 3]', expected: [1, 2, 3] },
     { name: 'string', phase: 7, source: '"hello"', expected: 'hello' },
+    ...mutualRecursionSamples.map((s) => ({ ...s, phase: 6 })),
 ] as const;

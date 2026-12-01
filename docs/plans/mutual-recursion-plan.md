@@ -1,6 +1,6 @@
 # Plan: mutual recursion
 
-Status: proposed (2026-11-30). Follows the completed
+Status: completed (2026-11-30); see [results](#results). Follows the completed
 [one-kind-of-union plan](one-kind-of-union-plan.md) and implements phase 3 of the
 [nominal types and type modules design](../nominal-types-and-type-modules.md#mutual-recursion).
 Nominal types, signature seeding and nominal record fields are already built. This plan adds
@@ -349,3 +349,60 @@ signature-based graph-edge cutting, recursive structural types, non-uniform recu
 termination/productivity checking, and a new pattern-exhaustiveness algorithm. This plan preserves
 the current matching rules; closing the separate
 [exhaustiveness gap](pattern-matching-exhaustiveness.md) has its own plan.
+
+## Results
+
+All six phases are built, one commit each. The language rules and limits are in
+[type inference](../type-inference.md#mutual-recursion).
+
+Where the work differs from the plan above:
+
+- The `even`/`odd` examples check as written in dual mode. Pure mode uses a value once, so there
+  they compare `dup(~n) == 0`.
+- Errors pass between members by inclusion, to a fixed point, through direct calls, closures
+  and `try` bodies. In a group of several, a body or `try` that receives errors another body has
+  yet to decide is left open and solved with the rest. A first version shared those rows, so
+  with a closure one order could be refused and the other accepted. A group of one is solved as
+  before. A callback's inferred errors now match what the same code gives without recursion;
+  the first version let it list an error that the function also throws itself.
+- Fixing that exposed two gaps in the IR verifier, both also reachable without mutual
+  recursion at the starting commit. It did not see that a row variable is within a row that ends in it, and it
+  compared the state after a `catch` that no throw can reach.
+- Callback contracts are a least fixed point, so mutual forwarding is refused even when each
+  member also calls the callback on another path.
+- Rejected programs can get a different code or message by body order: a closed needs list
+  that is exceeded (`needs-mismatch` or `missing-dependency`), a spawned task that calls a
+  member that throws (`undeclared-throw` or `throws-mismatch`), a lens cleanup that does
+  (`undeclared-throw` or `throw-in-cleanup`), a `match` on a caught value that misses a later
+  case (`non-exhaustive-match` or `undeclared-throw`), and a `catch` arm that disagrees with a
+  thrower (`type-mismatch`, worded differently).
+- A closure nested in a body decides which callbacks it calls on every path while some rows
+  are still open, so it can be more cautious than the finished group needs.
+- A `rejects` block hides later file definitions of the names it declares, which the plan did
+  not cover. It does not check items that refer to a group that was refused as expected.
+- The reference evaluator's result is the last expression's, so that it agrees with the compiled
+  entry when definitions follow.
+- `captureUses` missed names inside constructor lenses, which also affected closure captures.
+
+Backend results, from `LAMINAR_EXEC=1 bun test test/mutual-recursion.test.ts` on macOS (arm64):
+
+| Target | Result |
+| --- | --- |
+| Typed reference | all samples run |
+| C with clang, ASan/UBSan and `-O2` | all run, with nothing left allocated at exit |
+| Go | all run |
+| C through Emscripten (Wasm) | all run. A 3,000-deep mutual tail recursion overflowed the stack, so the sample is 300 deep |
+| Zig | every sample is refused with `unsupported-zig`, for features it does not compile yet |
+
+The samples are in [`mutual-recursion-samples.ts`](../../test/backend/mutual-recursion-samples.ts),
+and also run through typed IR verification, specialization, representation and concrete
+lowering as part of the corpus.
+
+The full `bun test` suite was **not** run. Instead the affected test files (76 of them, without
+`LAMINAR_EXEC`) were compared with the starting commit, `a2bd9bb`. That commit already had 377
+failures among them. The names and error messages of the failures were the same before and after,
+apart from a temporary directory name. Several that were sampled expect behaviour from before
+checked runtime errors, such as a `panic` code where `uncaught-error` is now reported. They were
+not all classified.
+
+`impl` blocks are the next phase.

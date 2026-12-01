@@ -1653,29 +1653,41 @@ export function* startTypedProgram(
         retire();
         return result;
     };
-    /** The program's units run in order on the main task. */
+    /**
+     * The program's units run on the main task: first every definition, which only makes its
+     * function, so that any code may name any of them, and then the expressions in order.
+     */
     const main = function* (): Run<Argument> {
-        let result: Argument = null;
+        function* run(u: IRUnit): Run<Argument> {
+            const ran: Argument | Raised = yield* enter(executeBlock(u, u.entry, frame()));
+            if (isRaised(ran)) return error('An error nothing caught');
+            return ran;
+        }
         for (const u of program.units) {
+            if (!u.definition) continue;
+            const value = data(yield* run(u));
+            if (
+                !value ||
+                typeof value !== 'object' ||
+                Array.isArray(value) ||
+                value.kind !== 'function' ||
+                value.captures.size
+            )
+                return error('A reusable definition must be a closed function');
+            value.reusable = true;
+            definitions.set(u.definition, value);
+        }
+        // The result is the last expression's, which is the entry a compiled program runs,
+        // or in a file with none, the last definition.
+        const expressions = program.units.filter((u) => !u.definition);
+        const last = program.units.at(-1);
+        let result: Argument =
+            !expressions.length && last ? definitions.get(last.definition!)! : null;
+        for (const u of expressions) {
             // Earlier expression roots are affine results discarded by this last-result test runner.
             // Reusable definitions own no captures and are not disposed here.
             dispose(data(result));
-            const ran: Argument | Raised = yield* enter(executeBlock(u, u.entry, frame()));
-            if (isRaised(ran)) return error('An error nothing caught');
-            result = ran;
-            if (u.definition) {
-                const value = data(result);
-                if (
-                    !value ||
-                    typeof value !== 'object' ||
-                    Array.isArray(value) ||
-                    value.kind !== 'function' ||
-                    value.captures.size
-                )
-                    return error('A reusable definition must be a closed function');
-                value.reusable = true;
-                definitions.set(u.definition, value);
-            }
+            result = yield* run(u);
         }
         return result;
     };

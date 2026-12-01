@@ -96,6 +96,9 @@ export function captureUses(body: Term, bound: Set<string>) {
             case 'tuple':
                 n.items.forEach((v) => lens(v, scope));
                 return;
+            case 'constructor':
+                n.args.forEach((v) => lens(v, scope));
+                return;
             case 'index':
                 lens(n.target, scope);
                 term(n.index, scope);

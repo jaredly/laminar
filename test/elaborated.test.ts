@@ -6,6 +6,7 @@ import type { Decl, FileItem, Linear } from '../src/frontend/ast.ts';
 import { Checker } from '../src/frontend/check.ts';
 import type { Elaboration, SemanticType } from '../src/frontend/elaborated.ts';
 import { backendCorpus } from './backend/corpus.ts';
+import { elaborateSource } from './backend/typed-program.ts';
 import {
     BackendDiagnostic,
     targetConfig,
@@ -23,24 +24,8 @@ function parse(source: string): FileItem[] {
     });
 }
 function elaborate(source: string, unit = 'test'): { checker: Checker; results: Elaboration[] } {
-    const checker = new Checker(undefined, unit),
-        results: Elaboration[] = [];
-    let declaration: Decl | undefined;
-    for (const item of parse(source)) {
-        if (item.type === 'decl') {
-            declaration = item;
-            continue;
-        }
-        if (isTypeDecl(item)) {
-            checker.addType(item);
-            continue;
-        }
-        const checked = checker.check(item, declaration);
-        results.push(checked.elaboration);
-        if (item.type === 'fn' && item.name) checker.publish(checked);
-        declaration = undefined;
-    }
-    return { checker, results };
+    const checker = new Checker(undefined, unit);
+    return { checker, results: elaborateSource(source, checker) };
 }
 const named = (e: Elaboration, name: string) =>
     e.bindings.filter((b) => b.name === name && b.kind !== 'global');

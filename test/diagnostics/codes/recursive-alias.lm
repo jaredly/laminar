@@ -1,0 +1,1 @@
+type Loop = [End, Next(Loop)]

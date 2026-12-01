@@ -21,12 +21,14 @@ const compiled = checkFile(file);
 
 `Checker.check` returns the inferred type, exported scheme, finalized occurrence types, immutable binding records, and a frozen, identified AST snapshot. The original caller-owned AST remains untouched. `types` and `bindings` use objects from the checked snapshot as keys. `lower` only accepts handles owned by that checker and lowers a snapshot of the checked source. `define` publishes a successful definition for subsequent source-order checks. Execution remains the caller's responsibility. For an execution driver, use `check`, `lower`, evaluate, then `publish` so failed evaluation does not register the definition. Global definitions cannot be replaced: runtime global name lookup would otherwise invalidate already checked call sites.
 
+`checkFile` and `checkTypedFile` check a whole file, whose definitions may refer to each other in either order. A `Checker` given one item at a time cannot see a definition it has not been given: use `addTypes` for types that refer to each other, and `checkGroup` then `publishGroup` for functions that do. `prepareFile` in `src/frontend/dependencies.ts` finds the groups. The legacy lowering (`lower`, and `checkFile`'s `ir`) expresses neither a mutual group nor a reference to a later definition, and says so.
+
 `checkFile` expects ordinary language file items, rather than alternating snapshot bodies/expected values. The snapshot runner supports `runSnapshot(raw, path, verbose, { checked: true })`; it checks both sides and their result types before evaluating either side. The legacy default remains unchecked because existing fixtures include unsupported lens forms and unchecked annotations that disagree with runtime results.
 
 ## Implemented
 
 - First-order unification with occurs checks, rank-1 top-level schemes, fresh instantiation, and stable type printing.
-- Literals, tuples, homogeneous lists, nominal types and their constructors, pattern destructuring, functions, higher-order calls, monomorphic recursion, ordinary cases, and branch state joins.
+- Literals, tuples, homogeneous lists, nominal types and their constructors, pattern destructuring, functions, higher-order calls, [mutual recursion](#mutual-recursion), monomorphic recursion, ordinary cases, and branch state joins.
 - Declared signatures checked with rigid variables. A narrower declaration controls the exported scheme. Argument/return annotation syntax is supported, and `~A` means `A/A`.
 - Distinct value/lens modes and n-ary arity checks. Functions and calls take any number of lens arguments, in any position. Two arguments of one call may not borrow overlapping storage; elements of one vector count as overlapping.
 - Type-changing swaps, variable aliases, tuple aliases, tuple lenses, lens-returning functions, and computed lens assignments. Swaps return the previous value's type. Inference follows decomposition's lens setup order.
@@ -157,8 +159,8 @@ fn areaOr(shape, other) {
 
 - Only top-level definitions are polymorphic, and there is no subtyping: two unions match once
   their rows are solved, or not at all.
-- A structural union cannot be recursive, and neither can an alias. Recurse through a
-  [nominal type](#nominal-types).
+- A structural union cannot be recursive, and neither can an alias (`recursive-alias`).
+  Recurse through a [nominal type](#nominal-types).
 - `type Shape(r) = [Circle(Int), ...r]` splices the union `r`. Labels a row must lack are not
   written; those the type does not show print as `where a lacks Circle`.
 - A union is linear, droppable, copyable or comparable according to every case. In dual mode,
@@ -189,8 +191,10 @@ type linear Conn := Int                        // linear
 - The backing type is resolved at the declaration and must be closed. A bare `=>` in it needs
   nothing. A function in it may throw a listed row or a type parameter, not both
   (`open-throws-in-union`).
-- A type may mention itself, with its own parameters unchanged and in order. Types cannot yet
-  recurse through each other.
+- Types may mention themselves and each other, in either order. Between types that recur
+  through each other, each mention passes all of the mentioning type's parameters, unchanged and
+  in order (`changing-type-recursion`), so they have the same number of them. This is judged
+  after aliases are expanded. A mention that nothing comes back along may use any arguments.
 - A name starts with a capital letter.
 - A type that holds a linear value must be declared `type linear`, whatever it wraps. An alias
   cannot be linear.
@@ -289,6 +293,66 @@ wrapper is empty, the IR and the checker give the place a type that says what th
 now. Nothing of that type is ever stored. C and Go split the one-case union into what it
 holds, keeping its box where it has one, and write the whole value back into the same box.
 
+## Mutual recursion
+
+Within a file, top-level types and named functions may refer to each other in either order.
+Nothing about expressions changes: they run in the order they are written, and every function
+exists before the first one runs. Tests see every definition in the file. Local bindings keep
+their scope and order.
+
+```
+fn even(n) { if dup(~n) == 0 then true else odd(n - 1) }
+fn odd(n) { if dup(~n) == 0 then false else even(n - 1) }
+
+(even(4), odd(4))
+```
+
+(Dual mode copies a plain `n` by itself, so there `n == 0` is enough.)
+
+Functions that refer to each other, whether or not they call, form a group. Groups are checked
+after what they refer to, so a function is polymorphic to everything outside its group. Within
+the group each member has one type at every use. All members check, or none is defined.
+
+- **Signatures** are a member's contract. They do not remove it from its group or let others use
+  it at a second type.
+- **Effects** are each member's own. One member's `catch` can remove an error that another
+  throws. Errors pass from member to member the same way through a direct call, a closure or a
+  `try`, whichever member is written first. As elsewhere, the errors a callback may throw are
+  those a signature or row leaves to it: it cannot throw one that the same row of errors also
+  lists. What members call, they need, so members that call each other need the same things.
+- **Ownership, bounds and cleanup** are settled over the whole group. What one member copies,
+  drops or compares is required of every member that can hand it the value. Lens restoration and
+  live values at a throw are judged once every member's errors are known.
+- **Callbacks.** A parameter takes a closure with state, or a linear one, when every path calls
+  it or hands it to a parameter already shown to. A cycle that only passes a closure round does
+  not show anything, even if each member calls it on some path. A signature that writes the
+  parameter as `linear () => T` works instead.
+- A use of another member publishes no more than that member's signature: a result its
+  signature shares is shared to the rest of the group too.
+
+Limits:
+
+- A program that is refused can get a different code or message depending on which member is
+  written first. This was seen where a spawned task or a lens cleanup calls a member that
+  throws, where a `match` on a caught value misses a case, and where a `catch` arm and a
+  thrower disagree on what a case holds.
+- A closure inside a body does not count on a member throwing nothing until every body is
+  checked, so a callback it holds across such a call is not taken to be called on every path.
+- A function that calls itself, in no larger group, still mixes what it catches around that
+  call with what it throws: this can list an error that is never thrown, or refuse with
+  `throws-lacks`.
+- A group cannot change what it needs under an `inject`, as one recursive function cannot.
+- Only a function's calls to itself in tail position become loops in compiled code. Mutual tail
+  calls are real calls, so how deep they go is up to the target's stack, which is small on Wasm.
+- The Zig backend compiles part of the language, and reports `unsupported-zig` for the rest.
+
+In a `rejects` block the same rules apply to the block's own items. The group holding the last
+item (a signature counting with its function) must be refused with the block's code, and the
+mistake may be in any of its members. Every other group must check, except one that refers to
+the refused group, which cannot be checked without it. The block sees the whole file, except
+that a definition written *after* the block under a name the block declares is hidden from it,
+along with what depends on that definition. A name defined above the block is still taken.
+
 ## Ownership in function types
 
 In dual mode a written function type says what a definition would: an unmarked position is shared,
@@ -374,8 +438,8 @@ fn main() {
   definition, a closed list limits the body, and callers may hold more. Calling a value with a
   closed list passes just those entries. In a `:=` declaration `=>` means no needs, and a
   parameter of the type can stand for a row: `type Job(e) := () ={e}> ()`.
-- Recursion is not polymorphic, so a function that recurses under an `inject` needs a declared
-  closed list.
+- Recursion is not polymorphic, so a function that recurses under an `inject`, by itself or
+  [through others](#mutual-recursion), needs a declared closed list.
 - Compiled code passes what a function needs as a hidden first parameter, a record. Functions that
   need nothing have none.
 
