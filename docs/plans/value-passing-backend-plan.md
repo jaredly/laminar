@@ -44,11 +44,12 @@ Phase 6 differs from the plan in these ways.
 - **Verifier rule 7** counts an `Ok` as it does a tuple, since a function that may throw
   returns its lens result as `Ok(focus, back)`.
 
-Two faults in typed IR turned up, which this plan did not fix. The checker accepts these
-programs and the typed IR verifier then rejects them, for every backend: a temporary lens
-whose cleanup has a `try`, made and used in a function or `try` where a later call may throw
-(`Duplicate temporary identity`); and a `try` that catches something, inside a borrowed
-`match` (`Use while exclusively borrowed`).
+Two faults in typed IR turned up, which this plan did not fix; they have been fixed since.
+The checker accepted these programs and the typed IR verifier then rejected them, for every
+backend: a temporary lens whose cleanup has a `try`, where the verifier replays the cleanup
+(`Duplicate temporary identity`); and a `try` while a borrowed match has its owner, where
+lowering dropped the owner on the way to the `catch` (`Use while exclusively borrowed`).
+[`typed-ir-throws.test.ts`](../../test/typed-ir-throws.test.ts) holds both down.
 
 ## Goal
 

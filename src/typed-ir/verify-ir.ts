@@ -826,6 +826,7 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
                         const again = (b: IRBlock): void =>
                             b.instructions.forEach((v) => {
                                 if ('out' in v) emitted.delete(v.out.id);
+                                if (v.op === 'try') emitted.delete(v.caught.id);
                                 nestedBlocks(v).forEach(again);
                             });
                         if (replayed.has(c.cleanup)) again(c.cleanup);

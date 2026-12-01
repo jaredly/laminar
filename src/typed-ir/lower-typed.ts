@@ -998,12 +998,28 @@ export function lowerTypedUnit(e: Elaboration, imports: readonly IRScheme[]): IR
                     ),
             ),
         }));
+        /**
+         * Whether `slot` is empty on entry to the `try` and its body never fills it. No
+         * throw then finds anything there to drop. The checker also has the owner of a
+         * borrowed match empty until its lens is put back, though this IR never empties it,
+         * so a drop there would take the owner's value.
+         */
+        const staysEmpty = (slot: SlotRef): boolean => {
+            const empty = (state: Elaboration['branches'][number]['input'][number]) =>
+                state.empty.some((p) => p.every((v, i) => slot.path[i] === v));
+            return (
+                empty(join.input.find((state) => state.place === slot.place)!) &&
+                e.transitions
+                    .slice(...join.arms[0]!.transitions)
+                    .every((t) => t.after.place !== slot.place || empty(t.after))
+            );
+        };
         catches.set(
             out.id,
             edgeDrops(
                 emptied.map((state) => ({ ...state, empty: [] })),
                 emptied,
-            ),
+            ).filter((d) => d.kind !== 'drop-place' || !staysEmpty(d.slot)),
         );
         return out;
     };

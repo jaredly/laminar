@@ -65,7 +65,7 @@ export function linearThrowsProgram(seed: number): string {
     const flag = () => (random(2) === 0 ? 'true' : 'false');
 
     /** Statements over the integers that `live` names, which they may borrow. */
-    const block = (live: string[], depth: number, count: number, matched = false): string => {
+    const block = (live: string[], depth: number, count: number): string => {
         const out: string[] = [];
         const pick = (from = live) => from[random(from.length)]!;
         /** Two of them, if there are two, and the rest. */
@@ -105,16 +105,15 @@ export function linearThrowsProgram(seed: number): string {
                     `{match ${flag()} {\ntrue -> {\ncheck(${number()})\n${a}\n}\nfalse -> ${b}\n}}`,
                     `wrapped("${x}", ${number()})`,
                 ][choice - 8]!;
-                const inner = block([x, ...others], depth + 1, 1 + random(4), matched);
+                const inner = block([x, ...others], depth + 1, 1 + random(4));
                 out.push(`{\nlet ${x} = ~${lens}\n${inner}\n}`, show(a), show(b));
             } else if (choice === 12 && nests) {
-                const a = block([...live], depth + 1, random(4), matched),
-                    b = block([...live], depth + 1, random(4), matched);
+                const a = block([...live], depth + 1, random(4)),
+                    b = block([...live], depth + 1, random(4));
                 out.push(`match ${flag()} {\ntrue -> {\n${a}\n}\nfalse -> {\n${b}\n}\n}`);
-                // Typed IR rejects a `try` that catches something inside a borrowed match.
-            } else if (choice === 13 && nests && !matched) {
-                const body = block([...live], depth + 1, random(5), matched);
-                const handled = block([...live], depth + 1, random(3), matched);
+            } else if (choice === 13 && nests) {
+                const body = block([...live], depth + 1, random(5));
+                const handled = block([...live], depth + 1, random(3));
                 out.push(
                     `try {\n${body}\ncheck(${number()})\n()\n} catch {\nBig(_) -> {\n${handled}\n}\n_ -> say("other")\n}`,
                 );
@@ -122,13 +121,13 @@ export function linearThrowsProgram(seed: number): string {
                 const p = fresh('p'),
                     a = fresh('f'),
                     b = fresh('s');
-                const inner = block([a, b, ...live], depth + 1, 1 + random(4), true);
+                const inner = block([a, b, ...live], depth + 1, 1 + random(4));
                 out.push(
                     `let ${p} = Pair(${number()}, ${number()})`,
                     `match ~${p} {\nPair(${a}, ${b}) -> {\n${inner}\n}\n}`,
                     `match ${p} {\nPair(${a}, ${b}) -> say("${p} \\\${${a}} \\\${${b}}")\n}`,
                 );
-            } else if (choice === 15 && !matched) {
+            } else if (choice === 15) {
                 const v = fresh('w');
                 out.push(
                     `let ${v} = [:${number()}, ${number()}:]`,

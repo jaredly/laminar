@@ -1,20 +1,28 @@
 
 Plans in motion
 
-- [-] no traps thx
-- [ ] modules and impl
+- [x] no traps thx
+- [/] modules and impl
     - [x] mutual recursion
-    - [ ] impl
-    - [ ] other stuff prolly
+    - [/] impl
+    - [ ] importssssss and such
+- [x] is zig worth keeping around?
 - [ ] ... a stdlib, string, list, vector, map, set
-- [ ] doing the value-passing IR for inspection / understanding
-- [ ] make the web editor show you the compiled code for various things
-- [ ] typescript target
-- [ ] UI declarative explorations
-- [ ] benchmark tuning; the tail recursion thing needs work
+- [/] doing the value-passing IR for inspection / understanding
+- [/] typescript target
+- [x] make the web editor show you the compiled code for various things
+    - [ ] get mandlebrot working once we have the ts target
+    - [ ] compiling mandlebrot takes um a super long time?
+    - [ ] let's get a rendering for our typed IR
+- [/] UI declarative explorations
+    - [ ] wait until typescript target to go farther
+- [/] benchmark tuning; the tail recursion thing needs work
+- [ ] LSP baybeee
 - [ ] c green threads
 - [ ] wasm target
 - [ ] glsl target
+
+
 
 
 ---
