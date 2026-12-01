@@ -1,3 +1,4 @@
+import {constructorArity} from '../../concrete-ir/layout-definitions.ts';
 /** Checked-error lowering for the Zig backend's capture-free, plain-data subset. */
 import type { ConcreteProgram, ConcreteBlock, ConcreteABI } from '../../concrete-ir/concrete-ir.ts';
 import type { IRPattern, SlotRef, UnwindStep } from '../../typed-ir/typed-ir.ts';
@@ -377,10 +378,29 @@ export function lowerCheckedZig(p: ConcreteProgram): ZigFile {
     const print = (x: string, id: string): string[] => {
         const l = layouts.get(id)!;
         if (l.kind === 'i64') return [`_ = printf("%lld", @as(c_longlong, ${x}));`];
-        if (l.kind === 'f64') return [`_ = printf("%.17g", ${x});`];
+        if (l.kind === 'f64') return [
+            `if (std.math.isNan(${x})) { _ = printf("{\\\"number\\\":\\\"NaN\\\"}"); } else if (std.math.isInf(${x})) { _ = printf(if (${x} < 0) "{\\\"number\\\":\\\"-Infinity\\\"}" else "{\\\"number\\\":\\\"Infinity\\\"}"); } else if (${x} == 0 and std.math.signbit(${x})) { _ = printf("{\\\"number\\\":\\\"-0\\\"}"); } else { _ = printf("%.17g", ${x}); }`,
+        ];
         if (l.kind === 'bool') return [`_ = printf(if (${x}) "true" else "false");`];
         if (l.kind === 'unit') return ['_ = printf("null");'];
-        return unsupported('Checked Zig entry printer currently accepts scalar results');
+        const text = (value: string) => `_ = printf(${JSON.stringify(value)});`;
+        if (l.kind === 'record') return [text('['), ...l.fields.flatMap((f, n) => {
+            if (f.kind !== 'value') return unsupported('Checked Zig cannot print callable or lens results');
+            return [...(n ? [text(',')] : []), ...print(`${x}.${identifier(f.name)}`, f.layout)];
+        }), text(']')];
+        if (l.kind === 'union') return [`switch (${x}.tag) {`, ...l.fields.map((f, n) => {
+            if (f.kind !== 'value') return unsupported('Checked Zig cannot print boxed union results');
+            const arity = constructorArity(p.semantic.generic.imports, l.key, f.name);
+            if (arity === undefined) return unsupported(`Unknown result constructor ${f.name}`);
+            const payload = `${x}.v${n}`;
+            const items = arity === 1 ? print(payload, f.layout) : Array.from({length: arity}, (_, k) => {
+                const field = layouts.get(f.layout)!.fields[k]!;
+                if (field.kind !== 'value') return unsupported('Checked Zig cannot print indirect payloads');
+                return [...(k ? [text(',')] : []), ...print(`${payload}.${identifier(field.name)}`, field.layout)];
+            }).flat();
+            return `${n} => { ${text('{"kind":"variant","name":'+JSON.stringify(f.name)+',"items":[')} ${items.join(' ')} ${text(']}')} },`;
+        }), 'else => unreachable,', '}'];
+        return unsupported('Checked Zig entry printer requires plain data');
     };
     const body: string[] = [];
     for (const e of p.entries) {

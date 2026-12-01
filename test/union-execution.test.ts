@@ -24,7 +24,7 @@ describe('structural unions: layouts', () => {
     };
     it('gives each set of labels and arities one nominal union, tagged in label order', () => {
         const { semantic } = compile('(B(1), A, B(true), B(1, 2), A)');
-        const unions = deriveNominalLayoutDefinitions(semantic.generic.imports)
+        const unions = deriveNominalLayoutDefinitions(semantic.program.imports)
             .filter((d) => d.name.startsWith('$'))
             .map((d) => [d.name, d.fields.map((f) => f.name)]);
         expect(unions).toEqual([
@@ -35,7 +35,7 @@ describe('structural unions: layouts', () => {
     });
     it('stores a case by value', () => {
         const { semantic } = compile('(A([1]), C)');
-        const union = deriveNominalLayoutDefinitions(semantic.generic.imports).find(
+        const union = deriveNominalLayoutDefinitions(semantic.program.imports).find(
             (d) => d.name === '$A.1',
         )!;
         expect(union.fields.every((f) => !f.indirect)).toBe(true);

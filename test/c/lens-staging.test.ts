@@ -141,7 +141,7 @@ for (const [name, source, expected, output] of [
     [
         'temporary restoration order',
         bump +
-            '{let x = 0\n bump(~{{lens finalFocus <- x\nx := finalFocus\n{print("cleanup")}}})\n bump(~x)\n x}',
+            '{let x = 0\n bump(~{{lens finalFocus <- x\nx := finalFocus\n{try {print("cleanup")} catch {IoError(_) -> ()}}}})\n bump(~x)\n x}',
         2,
         'cleanup\n',
     ],

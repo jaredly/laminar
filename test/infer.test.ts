@@ -640,21 +640,21 @@ describe('vectors', () => {
         rejects('[:1, true:]', 'type-mismatch');
     });
     it('focuses elements through index lenses', () => {
-        expect(type('fn (~v) dup(~v[0])')).toBe('(~Vector(a)) => a');
+        expect(type('fn (~v) dup(~v[0])')).toBe('(~Vector(a)) ={[IndexOutOfBounds({index: Int, length: Int})]}> a');
         expect(type('fn (i, ~v) {v[i] := true}')).toBe(
-            '(Int, ~Vector(Bool)) => Bool',
+            '(Int, ~Vector(Bool)) ={[IndexOutOfBounds({index: Int, length: Int})]}> Bool',
         );
-        expect(type('fn (~v) dup(~v[0][1])')).toBe('(~Vector(Vector(a))) => a');
+        expect(type('fn (~v) dup(~v[0][1])')).toBe('(~Vector(Vector(a))) ={[IndexOutOfBounds({index: Int, length: Int})]}> a');
         expect(
             type(`fn (~v) {
             let x = ~v[1]
             x := 3
         }`),
-        ).toBe('(~Vector(Int)) => Int');
+        ).toBe('(~Vector(Int)) ={[IndexOutOfBounds({index: Int, length: Int})]}> Int');
         rejects('{let v = [:1:]\nlet x = ~v[0]\nv}', 'use-while-borrowed');
-        expect(type('array(3, "x")')).toBe('Vector(String)');
+        expect(type('fn () {array(3, "x")}')).toBe('() ={[InvalidArrayLength(Int), ResourceLimit(String)]}> Vector(String)');
         expect(type('fn (~v) {v[dup(~v[0])] := 1}')).toBe(
-            '(~Vector(Int)) => Int',
+            '(~Vector(Int)) ={[IndexOutOfBounds({index: Int, length: Int})]}> Int',
         );
         expect(type('fn (~v) size(~v)')).toBe('(~Vector(a)) => Int');
     });
@@ -682,15 +682,15 @@ fn range(n) {
     fillRange(0, n, ~arr)
     arr
 }
-range(10)`) as Linear[];
+try {range(10)} catch {_ -> [::]}`) as Linear[];
         const types = [fill, range].map((f) => {
             const checked = checker.check(f);
             checker.publish(checked);
             return printType(checked.type);
         });
         expect(types).toEqual([
-            '(Int, Int, ~Vector(Int)) => ()',
-            '(Int) => Vector(Int)',
+            '(Int, Int, ~Vector(Int)) ={[IndexOutOfBounds({index: Int, length: Int})]}> ()',
+            '(Int) ={[IndexOutOfBounds({index: Int, length: Int}), InvalidArrayLength(Int), ResourceLimit(String)]}> Vector(Int)',
         ]);
         expect(printType(checker.check(call).type)).toBe('Vector(Int)');
     });

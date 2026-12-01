@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { buildCompiled, checkSource, compileSource } from '../src/compiler.ts';
 import { detectTarget } from '../src/backend/host.ts';
 import { referenceRun } from './backend/reference-run.ts';
+import { checkedEntry, returned } from './backend/checked-entry.ts';
 import { typedProgram } from './backend/typed-program.ts';
 
 // `%` is the ECMAScript remainder; the others are IEEE-754 comparisons.
@@ -15,17 +16,17 @@ it('computes remainder and the new comparisons in the reference evaluator', () =
     expect(
         referenceRun(
             typedProgram(
-                `{let z = 0 - 5\n (5 % 3, z % 3, 5 % (0 - 3), 5.5 % 2, 1 < 2, 2 < 1, 2 > 1, 1 > 2, 1 != 2, 1 != 1, 0.0 / 0.0 != 0.0 / 0.0, 0.0 / 0.0 < 1.0, not 1 == 2, not 1 < 2)}`,
+                checkedEntry(`{let z = 0 - 5\n (5 % 3, z % 3, 5 % (0 - 3), 5.5 % 2, 1 < 2, 2 < 1, 2 > 1, 1 > 2, 1 != 2, 1 != 1, 0.0 / 0.0 != 0.0 / 0.0, 0.0 / 0.0 < 1.0, not 1 == 2, not 1 < 2)}`),
             ),
             '',
         ),
-    ).toEqual({ output: '', result: expected });
+    ).toEqual({ output: '', result: returned(expected) });
 });
 
 const execute = (name: 'native' | 'go'): string => {
     const target = detectTarget(name);
     const compiled = compileSource(
-        `{let z = 0 - 5\n (5 % 3, z % 3, 5 % (0 - 3), 5.5 % 2, 1 < 2, 2 < 1, 2 > 1, 1 > 2, 1 != 2, 1 != 1, 0.0 / 0.0 != 0.0 / 0.0, 0.0 / 0.0 < 1.0, not 1 == 2, not 1 < 2)}`,
+        checkedEntry(`{let z = 0 - 5\n (5 % 3, z % 3, 5 % (0 - 3), 5.5 % 2, 1 < 2, 2 < 1, 2 > 1, 1 > 2, 1 != 2, 1 != 1, 0.0 / 0.0 != 0.0 / 0.0, 0.0 / 0.0 < 1.0, not 1 == 2, not 1 < 2)}`),
         { target },
     );
     const directory = mkdtempSync(join(tmpdir(), 'laminar-numeric-'));
@@ -46,7 +47,7 @@ for (const name of ['native', 'go'] as const)
     (process.env.LAMINAR_EXEC ? it : it.skip)(
         `agrees with the reference evaluator on ${name}`,
         () => {
-            expect(JSON.parse(execute(name))).toEqual(expected);
+            expect(JSON.parse(execute(name))).toEqual(returned(expected));
         },
         60000,
     );

@@ -1,3 +1,4 @@
+import { maxCollectionLength, maxCollectionBytes, arrayResourceMessage } from './resource-limits.ts';
 import { displayChar, displayValue } from './frontend/display.ts';
 import { UNWRAP, type SemanticType, type Step } from './frontend/elaborated.ts';
 import { freezeTree } from './frontend/elaborated.ts';
@@ -93,7 +94,7 @@ type Argument = Data | Lens;
  * What code that threw gives instead of a result. By then it has done its unwinding, so each
  * caller only has to do its own and pass this on, up to a `try`.
  */
-type Raised = { kind: 'raised'; error: Data };
+type Raised = { kind: 'raised'; error: Data; origin?: string };
 type Frame = {
     places: Map<string, Lens>;
     values: Map<string, Argument>;
@@ -113,6 +114,8 @@ const frame = (): Frame => ({
 export type ReferenceOptions = {
     /** Execution trace is useful for checking sequencing and diagnosing reference failures. */
     onStep?: (origin: string, operation: Instruction['op']) => void;
+    /** Reporting metadata after a checked error's unwind; never changes its source payload. */
+    onRaise?: (origin: string) => void;
     /** An unused affine environment is disposed; invocation transfers its captures instead. */
     onDisposeClosure?: () => void;
     /** Deterministic test guard, not a semantic recursion restriction. */
@@ -841,6 +844,14 @@ export function* startTypedProgram(
             dispose(second);
             return raised('InvalidArrayLength', [first]);
         }
+        // A reference vector stores host references (one eight-byte logical slot per
+        // element). Payload copies and process-wide OOM remain separate accounting.
+        if (callee.name === 'array' &&
+            ((first as bigint) > BigInt(maxCollectionLength) ||
+             (first as bigint) > BigInt(Math.floor(maxCollectionBytes / 8)))) {
+            dispose(second);
+            return raised('ResourceLimit', [arrayResourceMessage]);
+        }
         if (callee.name === '[]' || callee.name === 'swapElements') {
             const parent = lens(args[callee.name === '[]' ? 1 : 2]!);
             const length = BigInt(vector(parent.peek()).items.length);
@@ -1501,6 +1512,8 @@ export function* startTypedProgram(
                         // A callee that threw left its lenses as a return would have.
                         yield* enter(finish());
                         yield* enter(unwind(f, i.unwind ?? error('Unexpected throw', i.origin)));
+                        returned.origin ??= i.origin;
+                        options.onRaise?.(returned.origin);
                         return returned;
                     }
                     result = returned;
@@ -1529,7 +1542,8 @@ export function* startTypedProgram(
                 case 'throw': {
                     const thrown = owned(data(take(f, i.value)));
                     yield* enter(unwind(f, i.unwind));
-                    return { kind: 'raised', error: thrown };
+                    options.onRaise?.(i.origin);
+                    return { kind: 'raised', error: thrown, origin: i.origin };
                 }
                 case 'try': {
                     const before = new Set(f.places.keys());

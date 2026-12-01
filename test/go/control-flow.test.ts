@@ -4,7 +4,8 @@ import { goTarget } from '../../src/backend/target.ts';
 import { buildAndRunGo } from '../../src/backends/go/build.ts';
 import { GoLocals } from '../../src/backends/go/locals.ts';
 import { printGoStatements } from '../../src/backends/go/syntax.ts';
-const emit = (source: string) => compileSource(source, { target: goTarget('test') }).code;
+import { checkedEntry, returned } from '../backend/checked-entry.ts';
+const emit = (source: string) => compileSource(checkedEntry(source), { target: goTarget('test') }).code;
 const execute = process.env.LAMINAR_EXEC ? it : it.skip;
 
 for (const flag of ['a', 'b'])
@@ -18,7 +19,7 @@ for (const flag of ['a', 'b'])
  (x, count)}`;
             const code = emit(source);
             expect(code).toContain('switch ');
-            expect(await buildAndRunGo(code)).toEqual([[true, flag === 'a' ? 1 : 10]]);
+            expect(await buildAndRunGo(code)).toEqual([returned([true, flag === 'a' ? 1 : 10])]);
         },
         60000,
     );
@@ -116,7 +117,7 @@ for (const [name, source, expected, output] of [
     ],
     [
         'cleanup after match',
-        '{let x = true\n let r = match dup(~{{lens finalFocus <- x\nx := finalFocus\n{print("cleanup")}}}) {true -> 1; false -> 2}\n r}',
+        '{let x = true\n let r = match dup(~{{lens finalFocus <- x\nx := finalFocus\n{try {print("cleanup")} catch {IoError(_) -> ()}}}}) {true -> 1; false -> 2}\n r}',
         1,
         'cleanup\n',
     ],
@@ -124,20 +125,17 @@ for (const [name, source, expected, output] of [
     execute(
         `control-flow Go: ${name}`,
         async () => {
-            expect(await buildAndRunGo(emit(source), { output })).toEqual([expected]);
+            expect(await buildAndRunGo(emit(source), { output })).toEqual([returned(expected)]);
         },
         60000,
     );
+// Partial matches are rejected before they can fail at runtime.
 for (const source of [
     'fn choose(s) {match s {"a" -> 1}}\n choose("b")',
     'fn choose(b) {match b {true -> 1}}\n choose(false)',
     // Every case is named, and the literal still misses.
     'fn choose(x) {match x {Some(1) -> 1; None -> 0}}\n choose(Some(2))',
 ])
-    execute(
-        'retains partial-match traps',
-        async () => {
-            await expect(buildAndRunGo(emit(source))).rejects.toMatchObject({ code: 'go-runtime' });
-        },
-        60000,
-    );
+    it('rejects a partial match', () => {
+        expect(() => emit(source)).toThrow('do not cover every value');
+    });

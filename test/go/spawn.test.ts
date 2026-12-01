@@ -1,3 +1,4 @@
+import {checkedEntry} from '../backend/checked-entry.ts';
 import { expect, it } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { CompileError, checkSource, compileSource } from '../../src/compiler.ts';
@@ -7,19 +8,22 @@ import { buildAndRunGo } from '../../src/backends/go/build.ts';
 
 const execute = process.env.LAMINAR_EXEC ? it : it.skip;
 
-const dual = (source: string) => `// laminar: dual\n${source}`;
+const dual = (source: string) => `// laminar: dual
+// Fixture logging is best effort; execution tests compare every emitted byte.
+fn recordOutput(text) {try {print(text)} catch {IoError(_) -> ()}}
+${source.replaceAll('print(', 'recordOutput(')}`;
 const emit = (source: string) =>
     compileSource(dual(source), { target: goTarget('test') }).code;
 const rejection = (source: string) => {
     try {
-        checkSource(dual(source));
+        checkSource(checkedEntry(dual(source)));
     } catch (error) {
         if (error instanceof CompileError) return error.code;
         throw error;
     }
     return 'ok';
 };
-const conn = 'type linear Conn := Int\nfn finish(mut c) {match c {mut Conn.(fd) -> closeHandle(fd)}}\n';
+const conn = 'type linear Conn := Int\nfn finish(mut c) {match c {mut Conn.(fd) -> try {closeHandle(fd)} catch {_ -> ()}}}\n';
 
 it('runs a spawned task on a goroutine, reading the task on the spawning side', () => {
     const code = emit('{let k = 7\n spawn(fn () {print("task ${k}")})\n sleep(10)}');
@@ -56,7 +60,7 @@ execute.each([
 
 it('lets tasks share plain values but never borrow', () => {
     // two tasks reading one immutable table
-    expect(rejection('{let table = [:10, 20:]\n spawn(fn () {print("${table[0]}")})\n spawn(fn () {print("${table[1]}")})\n 0}')).toBe('ok');
+    expect(rejection('{let table = [:10, 20:]\n spawn(fn () {try {print("${table[0]}")} catch {IndexOutOfBounds(_) -> recordOutput("index error")}})\n spawn(fn () {try {print("${table[1]}")} catch {IndexOutOfBounds(_) -> recordOutput("index error")}})\n 0}')).toBe('ok');
     // two tasks bumping one counter would be a data race
     expect(rejection('{let mut hits = [:0:]\n spawn(fn () {hits[0] := hits[0] + 1})\n spawn(fn () {hits[0] := hits[0] + 1})\n hits}')).toBe('borrowed-capture');
     expect(rejection('{let mut data = [:1:]\n spawn(fn () {print("${size(~data)}")})\n data}')).toBe('borrowed-capture');
@@ -107,7 +111,7 @@ for (const file of ['server.lm', 'server-pool.lm', 'server-bounded.lm', 'server-
 
 it('cannot copy a connection or hand a borrowed one to a task', () => {
     const lens =
-        'type linear Conn := Int\nfn connection(l) ~{lens conn <- Conn.(accept(l))\n match conn {Conn.(fd) -> closeHandle(fd)}}\n';
+        'type linear Conn := Int\nfn connection(l) ~{lens conn <- Conn.(accept(l))\n match conn {Conn.(fd) -> try {closeHandle(fd)} catch {_ -> ()}}}\n';
     expect(rejection(`${lens}{let conn = ~connection(1)\n let mut copy = dup(~conn)\n copy}`)).toBe('dup-linear');
     expect(rejection(`${lens}{let conn = ~connection(1)\n spawn(fn () {let mut c = dup(~conn)\n print("x")})\n 0}`)).toBe('dup-linear');
     // a lens argument is borrowed from the caller, so it stays where it is

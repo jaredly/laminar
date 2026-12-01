@@ -3,10 +3,9 @@ import { spawnSync } from 'node:child_process';
 import { rmSync } from 'node:fs';
 import { buildCompiled, compileProgram, CompileError } from './compiler.ts';
 import type { TargetConfig } from './backend/target.ts';
-import type { CheckedTest, TestFailure } from './frontend.ts';
+import type { CheckedTest } from './frontend.ts';
 import {
     isRejection,
-    runOnReference,
     selectTests,
     testResult,
     type TestOptions,
@@ -22,7 +21,7 @@ export type CompiledTestOptions = TestOptions & {
 };
 
 /**
- * Each test is built and run as a program of its own, so a trap ends only that test, and
+ * Each test is built and run as a program of its own, so a checked failure ends only that test, and
  * something the target does not support fails only the tests that use it.
  */
 export function runCompiledTests(source: string, options: CompiledTestOptions): TestReport[] {
@@ -72,45 +71,10 @@ function runCompiled(source: string, test: CheckedTest, options: CompiledTestOpt
                 output,
                 failure: { code: 'timeout', message: `Still running after ${timeout} ms` },
             };
-        const failure = explain(source, test, trapped(ran.stderr ?? '', ran.signal), options);
+        const said = (ran.stderr ?? '').trim();
+        const failure = {code: 'execution-failure', message: said || `The program stopped${ran.signal ? ` with ${ran.signal}` : ` with exit status ${ran.status}`}`};
         return { name, location, output, failure };
     } finally {
         rmSync(built.directory, { recursive: true, force: true });
     }
-}
-
-/** What a failed run says: an assertion's own line, or whatever else stopped it. */
-function trapped(stderr: string, signal: string | null): TestFailure {
-    const found = stderr.match(/laminar trap \[([a-z-]+)\]: ([\s\S]*)\n/);
-    if (found) return { code: found[1]!, message: found[2]! };
-    const said = stderr.trim().split('\n')[0];
-    return {
-        code: 'trap',
-        message: said || `The program stopped${signal ? ` with ${signal}` : ''}`,
-    };
-}
-
-/**
- * Compiled code cannot say where it trapped, or what `assertEqual` compared. The reference
- * evaluator can, so a failed test runs there too. Its account is used when it agrees, and
- * when it does not, that is reported: the two backends should behave alike.
- */
-function explain(
-    source: string,
-    test: CheckedTest,
-    compiled: TestFailure,
-    options: CompiledTestOptions,
-): TestFailure {
-    const { seed, writeFileSync, maxSteps } = options;
-    const reference = runOnReference(source, test, { seed, writeFileSync, maxSteps }).failure;
-    // `trap` stands for any failure that does not name itself.
-    if (reference && (compiled.code === 'trap' || compiled.code === reference.code))
-        return reference;
-    const disagreement = reference
-        ? `fails differently: ${reference.code}: ${reference.message}`
-        : 'passes this test';
-    return {
-        ...compiled,
-        message: `${compiled.message}\nThe reference evaluator ${disagreement}`,
-    };
 }

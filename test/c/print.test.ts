@@ -21,6 +21,7 @@ it('prints complete tuple C', () => {
 #include <math.h>
 #include <stdint.h>
 #include <stdbool.h>
+#include <errno.h>
 typedef struct Unit Unit;
 typedef struct Tuple_Int_Bool_Unit Tuple_Int_Bool_Unit;
 struct Unit { unsigned char inhabitant; };
@@ -61,6 +62,7 @@ it('prints complete thin-update C', () => {
 #include <math.h>
 #include <stdint.h>
 #include <stdbool.h>
+#include <errno.h>
 typedef struct Unit Unit;
 typedef struct Lens_int64_t Lens_int64_t;
 typedef struct Callable_Value_d6f73c1cde Callable_Value_d6f73c1cde;
@@ -116,6 +118,7 @@ it('prints complete scattered-update C', () => {
 #include <math.h>
 #include <stdint.h>
 #include <stdbool.h>
+#include <errno.h>
 typedef struct Lens_int64_t Lens_int64_t;
 typedef struct Scattered_Lens_int64_t_Lens_int64_t Scattered_Lens_int64_t_Lens_int64_t;
 typedef struct Unit Unit;
@@ -186,6 +189,7 @@ it('prints complete returned-scattered C', () => {
 #include <math.h>
 #include <stdint.h>
 #include <stdbool.h>
+#include <errno.h>
 typedef struct Lens_int64_t_to_bool Lens_int64_t_to_bool;
 typedef struct Unit Unit;
 typedef struct Lens_int64_t_to_Tuple_Int_Int Lens_int64_t_to_Tuple_Int_Int;
@@ -314,6 +318,7 @@ it('prints complete user-focus-thin C', () => {
 #include <math.h>
 #include <stdint.h>
 #include <stdbool.h>
+#include <errno.h>
 typedef struct Lens_int64_t_to_bool Lens_int64_t_to_bool;
 typedef struct Tuple_Bool_Int Tuple_Bool_Int;
 typedef struct Unit Unit;
@@ -427,6 +432,7 @@ it('prints complete branch-change C', () => {
 #include <math.h>
 #include <stdint.h>
 #include <stdbool.h>
+#include <errno.h>
 typedef struct Unit Unit;
 struct Unit { unsigned char inhabitant; };
 static size_t live_contexts = 0;

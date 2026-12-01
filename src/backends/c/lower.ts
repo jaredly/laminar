@@ -1,3 +1,4 @@
+import { maxCollectionLength, maxCollectionBytes, arrayResourceMessage } from '../../resource-limits.ts';
 import { constructorArity, spellNominal } from '../../concrete-ir/layout-definitions.ts';
 import {
     Declaration,
@@ -1777,6 +1778,12 @@ export function lowerC(
                     body.push({
                         head: 'if (arg0 < 0)',
                         body: [...discard, ...failure('InvalidArrayLength', 'arg0')],
+                    });
+                    body.push({
+                        // Check division before multiplication, including the allocation
+                        // header. This works on both native and wasm32 size_t.
+                        head: cText`if ((uint64_t)arg0 > ${maxCollectionLength} || (uint64_t)arg0 > (${maxCollectionBytes} - 2 * sizeof(size_t)) / sizeof arg1)`,
+                        body: [...discard, ...failure('ResourceLimit', string(arrayResourceMessage))],
                     });
                 }
                 if (op === '[]' || op === 'swapElements' || op === 'slice') {
@@ -4313,7 +4320,7 @@ export function lowerC(
                                     failure,
                                     finishAdapters,
                                 );
-                                declare(id, cc`${raised}.as.ok`, body, name);
+                                declare(id, cc`${raised}.as.ok`, body, name, { pure: true });
                             } else
                                 declare(id, expr, body, name, {
                                     pure: pure || removable,

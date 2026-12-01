@@ -41,7 +41,7 @@ test "still runs" { () }`;
         expect(outcomes(source)).toEqual(['passes: ok', 'fails: panic: boom 2', 'still runs: ok']);
     });
 
-    it('says where a test trapped, and what it had printed', () => {
+    it('reports the checked failure origin and what the test printed', () => {
         const source = 'test "a" {\n    print("before")\n    panic("here")\n}';
         const reports = runTests(source);
         expect(reports[0]).toMatchObject({
@@ -65,7 +65,7 @@ test "still runs" { () }`;
     });
 
     it('runs no other top-level expression', () => {
-        const [report] = runTests('{ print("program") }\ntest "a" { () }\n{ panic("program") }');
+        const [report] = runTests('{try {print("program")} catch {IoError(_) -> ()}}\ntest "a" { () }\n{try {panic("program")} catch {Panic(_) -> ()}}');
         expect(report).toMatchObject({ output: '' });
         expect(report!.failure).toBeUndefined();
     });
@@ -131,7 +131,7 @@ test "b" {
         expect(outcomes(source)).toEqual(['a: ok', 'b: panic: empty']);
     });
 
-    it('may be called while a lens is empty and a linear value is live', () => {
+    it('rejects throwing panic while a linear value is live', () => {
         const source = `// laminar: dual
 type linear Conn := Int
 fn close(mut c) { match c { Conn.(_) -> () } }
@@ -144,7 +144,7 @@ test "a" {
     panic("with a connection")
     close(c)
 }`;
-        expect(outcomes(source)).toEqual(['a: panic: with a connection']);
+        expect(refused(source)).toBe('linear-live-at-throw');
     });
 });
 
@@ -325,4 +325,18 @@ test "a" { assertEqual(hidden(), "mine") }`;
     it('needs the file to parse', () => {
         expect(() => runTests('rejects "syntax" { 1 + }')).toThrow();
     });
+});
+
+
+it('keeps the escaping failure origin after a cleanup handles another error', () => {
+    const source = `fn hold(n) ~{
+    lens value <- n
+    try {assert(false)} catch {AssertionFailed(_) -> ()}
+}
+test "original" {
+    let h = ~hold(1)
+    panic("original")
+}`;
+    const [report] = runTests(source);
+    expect(report!.failure).toMatchObject({code: 'panic', message: 'original', location: {line: 7, column: 5}});
 });

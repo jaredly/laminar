@@ -1,3 +1,4 @@
+import { checkedEntry, returned } from './checked-entry.ts';
 import { spawnSync } from 'node:child_process';
 import { readFile, rm } from 'node:fs/promises';
 import { compileSource } from '../../src/compiler.ts';
@@ -51,7 +52,9 @@ export const normalize = (v: unknown): unknown =>
                 : v
         : Array.isArray(v)
           ? v.map(normalize)
-          : v;
+          : v && typeof v === 'object'
+            ? Object.fromEntries(Object.entries(v).map(([key, value]) => [key, normalize(value)]))
+            : v;
 
 const targets = new Map<BackendName, TargetConfig>();
 const targetFor = (name: 'native' | 'go') => {
@@ -94,11 +97,13 @@ export async function expectRun(name: BackendName, source: string, e: Expectatio
 async function expectRunOutput(name: BackendName, source: string, e: Expectation): Promise<void> {
     if (e.file) await rm(e.file.path, { force: true });
     const output = e.output ?? '';
+    source = checkedEntry(source);
+    const expected = returned(e.expected);
     if (name === 'reference') {
         const run = referenceRun(checkSource(source), e.stdin);
         const actual = JSON.stringify(normalize(run.result));
-        if (actual !== JSON.stringify(e.expected))
-            throw Error(`Reference result ${actual}, expected ${JSON.stringify(e.expected)}`);
+        if (actual !== JSON.stringify(expected))
+            throw Error(`Reference result ${actual}, expected ${JSON.stringify(expected)}`);
         if (run.output !== output)
             throw Error(
                 `Reference output ${JSON.stringify(run.output)}, expected ${JSON.stringify(output)}`,
@@ -106,26 +111,9 @@ async function expectRunOutput(name: BackendName, source: string, e: Expectation
         return;
     }
     const { code } = compileSource(source, { target: targetFor(name) });
-    const options = { expected: [e.expected], stdin: e.stdin, output };
+    const options = { expected: [expected], stdin: e.stdin, output };
     if (name === 'go') await buildAndRunGo(code, options);
     else
         for (const build of [{ sanitize: true }, { optimize: true }])
             await buildAndRun(code, { compiler: 'clang', ...build, ...options });
-}
-
-/** Build and run a program that must trap; returns the runtime failure code. */
-export async function runTrap(name: 'native' | 'go', source: string): Promise<string | undefined> {
-    const { code } = compileSource(source, { target: targetFor(name) });
-    try {
-        if (name === 'go') await buildAndRunGo(code);
-        else await buildAndRun(code, { compiler: 'clang' });
-    } catch (error) {
-        const failure = error as { code?: string; message: string };
-        // Expected trap artifacts have been checked; unexpected failures keep theirs.
-        const directory = failure.message.match(/Artifacts: (.+)/)?.[1];
-        if (directory && failure.code?.endsWith('-runtime'))
-            await rm(directory, { recursive: true, force: true });
-        return failure.code;
-    }
-    return undefined;
 }

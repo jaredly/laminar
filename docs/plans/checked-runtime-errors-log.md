@@ -149,6 +149,61 @@
   broad legacy caller migration, rich compiled diagnostics, and trap-runner
   cleanup remain unimplemented phase 7–8 work.
 
+## Phase 7 — resource limits and caller migration (partial checkpoint)
+
+- Added `src/resource-limits.ts` (supported collection length and per-allocation
+  byte limits) and `src/entry-boundary.ts`. The boundary wraps a corpus entry so
+  its checked failure is reported as data (`CorpusFailed`) distinct from every
+  successful result (`CorpusReturned`). Tests use it through
+  `test/backend/checked-entry.ts`; production entry points are unchanged.
+- `array(n, x)` now raises `ResourceLimit` before allocating when the length or
+  byte count is beyond the supported limit, in the reference evaluator and in the
+  C and Go native wrappers. `InvalidArrayLength` still covers negative lengths.
+  Covered by `test/checked-resources.test.ts` (reference, native, Go, and Go and
+  wasm compilation).
+- The compiled test runner no longer replays a failed test on the reference
+  evaluator to recover its message. Process failures are reported as
+  `execution-failure` with the program's own stderr (`test/compiled-failure-outcomes.test.ts`).
+  Assertion results of the test protocol now map to `panic`, `assert`, and
+  `assert-equal` codes without a stderr parser.
+- Go lowering: a discarded vector `size` no longer leaves an unused local. Its
+  length is declared lazily; raised copies are marked pure so unused copies are
+  pruned, which keeps the demand-driven output tests passing.
+- Migrated callers and tests to explicit handling or checked entries:
+  `test/go/{dead-values,demand,control-flow,simplify,direct-calls,lens-staging,
+  redundant-writes,writeback}.test.ts`, `test/c/{print,branch-print,output-shape,
+  lens-staging}.test.ts`, `test/owned-lenses.test.ts`. Lens cleanups that print now
+  catch `IoError` inside the cleanup, as the cleanup rule requires. Partial matches
+  in fixtures are asserted as static rejections, not runtime traps.
+  `test/flow.test.lm` now has an explicit `_ -> 0` arm for the string match, which
+  the new coverage correctly rejected; the corpus snapshot is updated for its line shift.
+  Stale C expectations gained the `#include <errno.h>` emitted by the committed
+  host phase.
+- Verification (targeted only; the full suite was not run):
+  `bunx --no-install tsc --noEmit` passes. With `LAMINAR_BACKENDS=reference,native,go
+  LAMINAR_EXEC=1`, `test/go/`, `test/c/`, `test/owned-lenses.test.ts`,
+  `test/ownership.test.ts`, `test/tail-calls.test.ts`, `test/throws-random.test.ts`,
+  `test/byte-buffers.test.ts`, `test/channels.test.ts`, `test/examples.test.ts`,
+  `test/corpus.test.ts`, `test/numeric-execution.test.ts`: 3871 passed, 0 failed.
+  The earlier targeted set (checked scalars/vectors/host/native errors, runtime
+  errors, pattern coverage, container operations, pointers, checked resources
+  and entries): 4003 passed, 0 failed.
+
+Not done in this checkpoint:
+
+- Managed allocation budgets, emergency error capacity, and implicit allocation
+  accounting (strings, copies, lists, boxes, closures). C capacity/allocation sites
+  still `abort()`: `src/backends/c/strings.ts` (string growth), the allocation guards
+  in `src/backends/c/lower.ts`, and their ledger rows marked phase 7.
+- ResourceLimit for other backends' representation limits (Zig, TypeScript/Wasm).
+- Migration of the remaining examples, benchmarks, corpus files, and host exports
+  beyond those the targeted suites exercise. A whole-suite comparison is still required.
+- Rich assertion diagnostics: compiled assertions still lack compared values and source metadata.
+- Phase 8 cleanup: the trap contract helpers are gone from `src`, but the C numeric
+  guards (`src/backends/c/numbers.ts`) and many C/Go invariant `abort()`/`panic`
+  sites still need classification in the ledger. Language, backend, and dependent-type
+  docs still describe the old trap contract.
+
 ## Remaining work
 
 Phases 7–8 remain: checked capacity and managed allocation accounting, migration

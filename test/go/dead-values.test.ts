@@ -2,7 +2,8 @@ import { expect, it } from 'bun:test';
 import { compileSource } from '../../src/compiler.ts';
 import { goTarget } from '../../src/backend/target.ts';
 import { buildAndRunGo } from '../../src/backends/go/build.ts';
-const emit = (source: string) => compileSource(source, { target: goTarget('test') }).code;
+import { caughtEntry, checkedEntry, returned } from '../backend/checked-entry.ts';
+const emit = (source: string) => compileSource(checkedEntry(source), { target: goTarget('test') }).code;
 const execute = process.env.LAMINAR_EXEC ? it : it.skip;
 const effect = 'fn effect(n) {print("${dup(~n)}")\n n}\n';
 const pure = [
@@ -37,7 +38,8 @@ for (const [name, source] of pure)
         const code = emit(source);
         expect(code).not.toContain('discarded');
         expect(code).not.toContain('char_list_');
-        expect(code).not.toMatch(/^\s*_ = /m);
+        // The checked entry's own error holder is the only discarded assignment.
+        expect(code).not.toMatch(/^\s*_ = (?!v1$)/m);
     });
 
 for (const [name, source, expected, output] of [
@@ -66,7 +68,7 @@ for (const [name, source, expected, output] of [
     ],
     [
         'restoration of discarded dup',
-        '{let x = 1\n let (a, _) = (1, dup(~{{lens finalFocus <- x\nx := finalFocus\n{print("cleanup")}}}))\n a}',
+        '{let x = 1\n let (a, _) = (1, dup(~{{lens finalFocus <- x\nx := finalFocus\n{try {print("cleanup")} catch {IoError(_) -> ()}}}}))\n a}',
         1,
         'cleanup\n',
     ],
@@ -87,27 +89,27 @@ for (const [name, source, expected, output] of [
         `dead-value Go: ${name}`,
         async () => {
             expect(await buildAndRunGo(emit(source), { output, stdin: 'ignored\n' })).toEqual([
-                expected,
+                returned(expected),
             ]);
         },
         60000,
     );
 
+// A checked error that is discarded still happens, and is caught by its handler.
+execute(
+    'preserves a checked error in a discarded call result',
+    async () => {
+        const source = 'fn fail(x) {1 / x}\n{let (a, _) = (1, fail(0))\n a}';
+        expect(await buildAndRunGo(compileSource(caughtEntry(source, 'DivisionByZero'), { target: goTarget('test') }).code)).toEqual([true]);
+    },
+    60000,
+);
+
+// Partial matches are rejected before they can fail at runtime.
 for (const [name, source] of [
-    ['discarded call result', 'fn fail(x) {match x {2 -> 3}}\n{let (a, _) = (1, fail(0))\n a}'],
-    [
-        'unmatched constructor',
-        'match Some((1, charList("discarded"))) {None -> 0; Some((2, _)) -> 1}',
-    ],
-    [
-        'unmatched payload literal',
-        'match Some((2, charList("discarded"))) {Some((1, _)) -> 0; None -> 1}',
-    ],
+    ['unmatched constructor', 'match Some((1, charList("discarded"))) {None -> 0; Some((2, _)) -> 1}'],
+    ['unmatched payload literal', 'match Some((2, charList("discarded"))) {Some((1, _)) -> 0; None -> 1}'],
 ] as const)
-    execute(
-        `preserves trap: ${name}`,
-        async () => {
-            await expect(buildAndRunGo(emit(source))).rejects.toMatchObject({ code: 'go-runtime' });
-        },
-        60000,
-    );
+    it(`rejects a partial match: ${name}`, () => {
+        expect(() => emit(source)).toThrow('do not cover every value');
+    });

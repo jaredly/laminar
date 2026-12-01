@@ -1,3 +1,4 @@
+import {checkedEntry, successfulValue} from './backend/checked-entry.ts';
 /**
  * Self tail calls are loops on both compiled targets. The programs run with a count small
  * enough for the reference evaluator, which every backend must agree with, and again with one
@@ -147,7 +148,7 @@ const calls: {
 }
 {
     let mut v = [:1, 2, 3, 4:]
-    shrink(~v)
+    shrink(~slice(0, size(~v), ~v))
 }`),
         expected: 4,
     },
@@ -175,7 +176,7 @@ const body = (code: string, name: string) => {
 };
 const emitted = (source: string, name: string, target: 'native' | 'go') =>
     body(
-        compileSource(source, {
+        compileSource(checkedEntry(source), {
             target: target === 'go' ? goTarget('test') : detectTarget('native'),
         }).code,
         name,
@@ -240,8 +241,8 @@ describe('self tail calls', () => {
             }
         });
         it(`runs ${p.name} in the reference evaluator`, () => {
-            const run = referenceRun(checkSource(dual(p.source(small))));
-            expect(run.result).toEqual(p.expected(small) as never);
+            const run = referenceRun(checkSource(checkedEntry(dual(p.source(small)))));
+            expect(successfulValue(run.result)).toEqual(p.expected(small) as never);
         });
         for (const name of ['native', 'go'] as const)
             execution(name)(
@@ -263,7 +264,7 @@ describe('self tail calls', () => {
                 expect(text).not.toContain('continue');
                 expect(text.split(`${c.function}(`).length).toBeGreaterThan(2);
             }
-            expect(referenceRun(checkSource(c.source)).result).toEqual(c.expected as never);
+            expect(successfulValue(referenceRun(checkSource(checkedEntry(c.source))).result)).toEqual(c.expected as never);
         });
         for (const name of ['native', 'go'] as const)
             execution(name)(
@@ -275,7 +276,7 @@ describe('self tail calls', () => {
     it('keeps a call in C that is given a lens on a local', () => {
         expect(emitted(frameLens, 'chain', 'native')).not.toContain('continue');
         expect(emitted(frameLens, 'chain', 'go')).toContain('continue');
-        expect(referenceRun(checkSource(frameLens)).result).toBe(150 as never);
+        expect(successfulValue(referenceRun(checkSource(checkedEntry(frameLens))).result)).toBe(150 as never);
     });
     for (const name of ['native', 'go'] as const)
         execution(name)(
@@ -284,3 +285,36 @@ describe('self tail calls', () => {
             120000,
         );
 });
+
+
+it('distinguishes closure environment fields from the current C frame environment', () => {
+    const fn = {name: 'walk', parameters: [{name: 'n', type: 'int64_t'}], unit: '(Unit){0}'};
+    const body = (effect: string): Statement[] => [
+        effect,
+        {kind: 'local', name: 'result', type: 'int64_t'},
+        {kind: 'set', name: 'result', value: 'walk(NULL, n - 1)'},
+        'return result;',
+    ];
+    expect(JSON.stringify(loopSelfTailCalls(fn, body('forget(other.environment);')))).toContain('continue;');
+    expect(JSON.stringify(loopSelfTailCalls(fn, body('forget(environment);')))).not.toContain('continue;');
+});
+
+for (const backend of ['native', 'go'] as const)
+    execution(backend)(`keeps checked unit recursion in a bounded stack on ${backend}`, async () => {
+        const source = dual(`fn fill(i, ~v) {
+    if i == size(~v) then () else {v[i] := dup(i)\n fill(i + 1, ~v)}
+}
+fn countdown(n) {
+    if n == 0 then () else {
+        if n % 10000000 == 0 then print("at") else ()
+        countdown(n - 1)
+    }
+}
+try {
+    let mut values = array(100000, 0)
+    fill(0, ~values)
+    countdown(100000)
+    size(~values)
+} catch {_ -> -1}`);
+        await expectRun(backend, source, {expected: 100000});
+    }, 60000);

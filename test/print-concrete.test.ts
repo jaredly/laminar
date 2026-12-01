@@ -1655,3 +1655,15 @@ it('keeps shadowed and already suffixed source place names distinct', () => {
       }"
     `);
 });
+
+
+it('prints checked-error ABIs, handlers, and unwind edges', () => {
+    const program = compile('fn fail(n) {throw Bad(n)}\ntry {fail(1)} catch {Bad(n) -> n}');
+    expect(program.abis.some(a => a.error)).toBe(true);
+    const text = printConcreteProgram(program);
+    expect(text).toMatch(/throws L[0-9]+/);
+    expect(text).toContain('try {');
+    expect(text).toContain('catch ');
+    expect(text).toContain('throw ');
+    expect(text).toContain('unwind {');
+});

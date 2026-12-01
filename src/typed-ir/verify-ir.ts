@@ -382,7 +382,7 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
     const fits = (from: SemanticFlow, into: SemanticFlow, origin?: string) => {
         validFlow(from);
         validFlow(into);
-        if (valueKey(from) !== valueKey(into)) fail('Value/lens type mismatch', origin);
+        if (valueKey(from) !== valueKey(into)) fail(`Value/lens type mismatch: ${valueKey(from)} versus ${valueKey(into)}`, origin);
         if (
             checksOwnership &&
             from.tag === 'plain' &&
@@ -1079,7 +1079,7 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
                 args.size !== scheme.quantified.length ||
                 scheme.quantified.some((p) => !args.has(p))
             )
-                fail('Wrong specialization type arguments');
+                fail(`Wrong specialization type arguments for ${i.definition}: expected ${scheme.quantified.join(', ')}, got ${[...args.keys()].join(', ')}`);
             for (const b of scheme.bounds ?? [])
                 requireBound(b.predicate, args.get(scheme.quantified[b.parameter]!)!);
             for (const r of scheme.rows ?? []) {

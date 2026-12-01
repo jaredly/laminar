@@ -36,27 +36,42 @@ const code = (source: string) => {
 };
 
 /** `connection` borrows no lens, so its lens is owned. `handle` ends it and `peek` borrows it. */
-const net = `fn connection(listener) ~{
+const net = `fn reportNetworkFailure(error) {
+    try {match error {
+        IoError({operation, resource, message}) -> print("\${operation} \${resource}: \${message}")
+        InvalidHandle({operation, handle}) -> print("\${operation}: invalid handle \${handle}")
+    }} catch {IoError(_) -> ()}
+}
+fn connection(listener) ~{
     lens fd <- accept(listener)
-    closeHandle(fd)
+    try {closeHandle(fd)} catch {_ -> ()}
 }
 fn peek(~conn) { recv(dup(~conn)) }
 fn handle(text, mut ~conn) {
-    let request = peek(~conn)
-    send(dup(~conn), text)
+    try {
+        let request = peek(~conn)
+        send(dup(~conn), text)
+    } catch {error -> reportNetworkFailure(error)}
 }
 `;
 /** The same shape over a linear type. */
-const conn = `type linear Conn := Int
-fn finish(mut c) {match c {mut Conn.(fd) -> closeHandle(fd)}}
+const conn = `fn reportNetworkFailure(error) {
+    try {match error {
+        IoError({operation, resource, message}) -> print("\${operation} \${resource}: \${message}")
+        InvalidHandle({operation, handle}) -> print("\${operation}: invalid handle \${handle}")
+    }} catch {IoError(_) -> ()}
+}
+type linear Conn := Int
+fn finish(mut c) {match c {mut Conn.(fd) -> try {closeHandle(fd)} catch {_ -> ()}}}
 fn connection(listener) ~{
     lens c <- Conn.(accept(listener))
     finish(c)
 }
 fn peek(~c) {match ~c {Conn.(fd) -> recv(dup(~fd))}}
-fn end(mut ~c) {peek(~c)}
+fn end(mut ~c) {try {let _ = peek(~c)\n ()} catch {error -> reportNetworkFailure(error)}}
 `;
-const program = (body: string, prelude = net) => code(`${prelude}{${body}}`);
+// The fixture closes best effort and gives its fallible entry an explicit result boundary.
+const program = (body: string, prelude = net) => code(`${prelude}try {FixtureReturned({${body}})} catch {error -> FixtureFailed(error)}`);
 
 it('moves a produced lens into a task that ends it', () => {
     expect(program('let conn = ~connection(1)\n spawn(fn () { handle("hi", ~conn) })\n 0')).toBe('ok');
@@ -65,7 +80,7 @@ it('moves a produced lens into a task that ends it', () => {
 
 it('lets the new holder reborrow before moving or ending it', () => {
     expect(program('let conn = ~connection(1)\n let a = peek(~conn)\n handle(a, ~conn)\n 0')).toBe('ok');
-    expect(program('let conn = ~connection(1)\n spawn(fn () { let a = peek(~conn)\n let b = peek(~conn)\n () })\n 0')).toBe('ok');
+    expect(program('let conn = ~connection(1)\n spawn(fn () {try {let a = peek(~conn)\n let b = peek(~conn)\n ()} catch {error -> reportNetworkFailure(error)}})\n 0')).toBe('ok');
 });
 
 it('ends an owned lens that never moves at the end of its scope', () => {
@@ -111,7 +126,7 @@ it('keeps borrowed lenses where they are', () => {
     expect(program('let mut n = 1\n spawn(fn () { peek(~n)\n () })\n n')).toBe('borrowed-capture');
     expect(program('let mut pair = (1, 2)\n let first = ~fst(~pair)\n spawn(fn () { peek(~first)\n () })\n 0')).toBe('borrowed-capture');
     // a producer that borrows a lens returns a borrowed one
-    const through = 'fn through(~listener) ~{lens fd <- accept(dup(~listener))\n closeHandle(fd)}\n';
+    const through = 'fn through(~listener) ~{lens fd <- accept(dup(~listener))\n try {closeHandle(fd)} catch {_ -> ()}}\n';
     expect(program('let mut l = 1\n let c = ~through(~l)\n handle("a", ~c)\n 0', net + through)).toBe('borrowed-lens-move');
 });
 
@@ -351,8 +366,8 @@ fn each(${declaration ? 'mut listener' : 'listener'}, mut handler) {
     handler(~conn)
     ${after}
 }
-${use}
-0`);
+try {${use}
+0} catch {_ -> 0}`);
     // unannotated, the call borrows, so the connection is still here afterwards
     expect(each('', 'peek(~conn)\n ()')).toBe('ok');
     expect(each('', '()', 'each(1, drain)')).toBe('lens-ownership-mismatch');
@@ -402,7 +417,7 @@ it('runs a move on the reference evaluator', () => {
 it('verifies in typed IR that each owned lens ends exactly once', () => {
     const source = `// laminar: dual
 ${net}fn choose(flag, mut ~c) { if flag then handle("a", ~c) else () }
-{ choose(true, ~connection(1)) }`;
+{ try {choose(true, ~connection(1))} catch {_ -> ()} }`;
     const forged = (edit: (cleanup: { kind: string }[]) => void) => {
         const program = structuredClone(checkSource(source));
         const unit = program.units.find((u) => u.definition?.endsWith('/choose'))!;

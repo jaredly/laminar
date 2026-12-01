@@ -582,7 +582,7 @@ const checkedErrors: Partial<Record<string, RuntimeErrorName[]>> = {
     recv: ['InvalidHandle', 'IoError'],
     send: ['InvalidHandle', 'IoError'],
     closeHandle: ['InvalidHandle', 'IoError'],
-    array: ['InvalidArrayLength'],
+    array: ['InvalidArrayLength', 'ResourceLimit'],
     '[]': ['IndexOutOfBounds'],
     swapElements: ['IndexOutOfBounds'],
     slice: ['InvalidSlice'],

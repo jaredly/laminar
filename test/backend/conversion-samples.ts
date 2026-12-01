@@ -78,7 +78,7 @@ export const conversionSamples: { name: string; source: string; expected: unknow
         name: 'a reader takes a fresh boxed value apart',
         source: main(
             'give(first)',
-            'give :: ((mut Vector(String)) => mut String) => mut String\nfn give(f) { f([:"a", "b":]) }\n',
+            'give :: ((mut Vector(String)) ={[IndexOutOfBounds({index: Int, length: Int})]}> mut String) ={[IndexOutOfBounds({index: Int, length: Int})]}> mut String\nfn give(f) { f([:"a", "b":]) }\n',
         ),
         expected: 'a',
     },
@@ -102,7 +102,7 @@ export const conversionSamples: { name: string; source: string; expected: unknow
         name: 'an injected function with dependencies writes its own argument',
         source: main(
             'inject suffix = "!"\n inject shout = shout\n let mut kept = [:"a":]\n let sent = use(dup(~kept))\n (kept, sent)',
-            'fn shout(mut v) {\n v[0] := "${#suffix}"\n v\n }\nuse :: (mut Vector(String)) ={shout: (mut Vector(String)) => mut Vector(String)}> mut Vector(String)\nfn use(mut v) { #shout(v) }\n',
+            'fn shout(mut v) {\n v[0] := "${#suffix}"\n v\n }\nuse :: (mut Vector(String)) ={shout: (mut Vector(String)) ={[IndexOutOfBounds({index: Int, length: Int})]}> mut Vector(String), [IndexOutOfBounds({index: Int, length: Int})]}> mut Vector(String)\nfn use(mut v) { #shout(v) }\n',
         ),
         expected: [['a'], ['!']],
     },

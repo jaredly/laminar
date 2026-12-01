@@ -1,3 +1,4 @@
+import {successfulValue} from '../../src/entry-boundary.ts';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync, statSync } from 'node:fs';
@@ -12,6 +13,10 @@ import {
 } from './measure.ts';
 import { manifest } from './manifest.ts';
 import { fixtures, expected, input } from './fixtures.ts';
+const benchmarkResult = (text: string, implementation: string): unknown => {
+    const value = JSON.parse(text.trim().replace(/^\x1e/, ''));
+    return implementation.startsWith('laminar') ? successfulValue(value) : value;
+};
 const args = process.argv.slice(2);
 const quick = args.includes('--quick'),
     sanitize = args.includes('--sanitize');
@@ -215,7 +220,7 @@ for (const f of cases) {
                     else
                         try {
                             if (
-                                JSON.stringify(JSON.parse(r.stdout.trim().replace(/^\x1e/, ''))) !==
+                                JSON.stringify(benchmarkResult(r.stdout, b.implementation)) !==
                                 want
                             )
                                 status = 'wrong-result';
@@ -291,7 +296,7 @@ for (const f of cases) {
                         : 'crash';
             else {
                 try {
-                    if (JSON.stringify(JSON.parse(r.stdout.trim().replace(/^\x1e/, ''))) !== want)
+                    if (JSON.stringify(benchmarkResult(r.stdout, b.implementation)) !== want)
                         record.status = 'wrong-result';
                 } catch {
                     record.status = 'wrong-result';

@@ -19,7 +19,8 @@ const play = (file: string, keys: string, seed = 3, lines: string[] = []) => {
             seed,
         },
     );
-    return { result, output };
+    expect(result).toMatchObject({kind: 'variant', name: 'Completed'});
+    return { result: (result as {items: unknown[]}).items[0], output };
 };
 
 const frames = (output: string) => output.split('\x1b[H\x1b[2J').slice(1);
@@ -58,7 +59,7 @@ it('mandelbrot: writes a well-formed bmp', () => {
         .replace('fn width() { 150 }', 'fn width() { 10 }')
         .replace('fn height() { 120 }', 'fn height() { 8 }')
         .replace('"mandelbrot.bmp"', JSON.stringify(path));
-    executeTypedProgram(checkSource(source), { stdout: () => {}, writeFileSync });
+    expect(executeTypedProgram(checkSource(source), { stdout: () => {}, writeFileSync })).toMatchObject({name: 'Completed'});
     const bmp = readFileSync(path);
     expect(bmp.length).toBe(54 + 32 * 8);
     expect(bmp.subarray(0, 2).toString('latin1')).toBe('BM');

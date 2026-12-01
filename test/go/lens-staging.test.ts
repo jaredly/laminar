@@ -2,6 +2,7 @@ import { expect, it } from 'bun:test';
 import { compileSource } from '../../src/compiler.ts';
 import { goTarget } from '../../src/backend/target.ts';
 import { buildAndRunGo } from '../../src/backends/go/build.ts';
+import { checkedEntry, returned } from '../backend/checked-entry.ts';
 const emit = (source: string, specializeLenses?: readonly string[]) =>
     compileSource(source, { target: goTarget('test'), specializeLenses }).code;
 const execute = process.env.LAMINAR_EXEC ? it : it.skip;
@@ -118,7 +119,7 @@ for (const [name, source, expected, output] of [
     [
         'temporary restoration order',
         bump +
-            '{let x = 0\n bump(~{{lens finalFocus <- x\nx := finalFocus\n{print("cleanup")}}})\n bump(~x)\n x}',
+            '{let x = 0\n bump(~{{lens finalFocus <- x\nx := finalFocus\n{try {print("cleanup")} catch {IoError(_) -> ()}}}})\n bump(~x)\n x}',
         2,
         'cleanup\n',
     ],
@@ -132,7 +133,7 @@ for (const [name, source, expected, output] of [
     execute(
         `lens staging Go: ${name}`,
         async () => {
-            expect(await buildAndRunGo(emit(source), { output })).toEqual([expected]);
+            expect(await buildAndRunGo(emit(checkedEntry(source)), { output })).toEqual([returned(expected)]);
         },
         60000,
     );

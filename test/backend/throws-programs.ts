@@ -23,9 +23,9 @@ const payload: Record<Label, (n: number) => string> = {
     Odd: (n) => `Odd([:"odd ${n}", "more":])`,
 };
 const caught: Record<Label, string> = {
-    Bad: 'Bad(why) -> print("caught \\${why}")',
-    Worse: 'Worse(n) -> print("caught \\${n}")',
-    Odd: 'Odd(items) -> print("caught odd")',
+    Bad: 'Bad(why) -> recordOutput("caught \\${why}")',
+    Worse: 'Worse(n) -> recordOutput("caught \\${n}")',
+    Odd: 'Odd(items) -> recordOutput("caught odd")',
 };
 
 type Block = { statements: string[]; throws: Set<Label> };
@@ -128,10 +128,10 @@ export function throwsProgram(seed: number): string {
                             );
                         }
                     const rest = random(3);
-                    if (rest === 0 || !arms.length) arms.push('_ -> print("caught rest")');
+                    if (rest === 0 || !arms.length) arms.push('_ -> recordOutput("caught rest")');
                     else if (rest === 1 && left.size) {
                         arms.push(
-                            `...others -> ${text(['print("passing on")', 'throw others'])}`,
+                            `...others -> ${text(['recordOutput("passing on")', 'throw others'])}`,
                         );
                         add(throws, left);
                     } else add(throws, left);
@@ -157,7 +157,7 @@ export function throwsProgram(seed: number): string {
             }
         }
         for (const p of pending) out.push(p.call);
-        return { statements: [...out, `print("-${depth}")`], throws };
+        return { statements: [...out, `recordOutput("-${depth}")`], throws };
     };
 
     const main = block(new Set(), 0, 5 + random(8));
@@ -171,12 +171,14 @@ export function throwsProgram(seed: number): string {
         (of) => `fn fail${of}(now) { if now then throw ${payload[of](0)} else "no ${of}" }`,
     );
     return `// laminar: dual
+// Ordering probes are best effort; missing output fails the test oracle.
+fn recordOutput(text) {try {print(text)} catch {IoError(_) -> ()}}
 fn connection(mut n) ~{
     lens fd <- n
-    print("close \${dup(~fd)}")
+    recordOutput("close \${dup(~fd)}")
 }
-fn peek(~conn) { print("peek \${dup(~conn)}") }
-fn end(mut ~c) { print("end \${dup(~c)}") }
+fn peek(~conn) { recordOutput("peek \${dup(~conn)}") }
+fn end(mut ~c) { recordOutput("end \${dup(~c)}") }
 fn wrap(mut ~c) ~{
     c := "\${dup(~c)}w"
     c

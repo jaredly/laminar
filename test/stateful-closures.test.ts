@@ -1,3 +1,4 @@
+import {checkedEntry, returned, successfulValue} from './backend/checked-entry.ts';
 /**
  * A closure that captured a `mut` value may change it, so two holders of one closure would see
  * each other's writes. In dual mode it is called once, and is never shared or copied
@@ -17,7 +18,7 @@ type Job := () => Vector(Int)
 `;
 const code = (source: string) => {
     try {
-        checkSource(source);
+        checkSource(checkedEntry(source));
     } catch (e) {
         if (e instanceof CompileError) return e.code;
         throw e;
@@ -182,8 +183,8 @@ describe('pure mode: the only functions a dependency holds are top-level ones', 
         ['a union holding a definition', 'inject j = Job.(inc)\n match #j { Job.(f) -> f(1) }', 2],
         ['data from a call', 'inject n = inc(1)\n (#n, #n)', [2, 2]],
     ])('accepts %s', (_, statements, result) => {
-        const checked = checkSource(body(statements));
-        expect(executeTypedProgram(checked, { stdout: () => {} })).toEqual(result as never);
+        const checked = checkSource(checkedEntry(body(statements)));
+        expect(successfulValue(executeTypedProgram(checked, { stdout: () => {} }))).toEqual(result as never);
     });
 });
 
@@ -229,7 +230,7 @@ const programs: [name: string, source: string, result: unknown][] = [
     ],
     [
         'spawned',
-        go(`${counter}let out = chanNew()\n spawn(fn () { chanSend(out, m()) })\n chanRecv(out)`),
+        go(`${counter}let out = chanNew()\n spawn(fn () {chanSend(out, try {Some(m())} catch {IndexOutOfBounds(_) -> None})})\n match chanRecv(out) {Some(value) -> value\n None -> [:-1:]}`),
         [1],
     ],
     [
@@ -259,7 +260,7 @@ const programs: [name: string, source: string, result: unknown][] = [
 
 describe('stateful closures: allowed uses', () => {
     it.each(programs)('%s', (_, source, result) => {
-        expect(executeTypedProgram(checkSource(source), { stdout: () => {} })).toEqual(
+        expect(successfulValue(executeTypedProgram(checkSource(checkedEntry(source)), { stdout: () => {} }))).toEqual(
             result as never,
         );
     });
@@ -273,13 +274,13 @@ describe('stateful closures: native execution', () => {
             `${target}: %s`,
             (_, source, result) => {
                 const config = detectTarget(target);
-                const built = buildCompiled(compileSource(source, { target: config }), config, {
+                const built = buildCompiled(compileSource(checkedEntry(source), { target: config }), config, {
                     sanitize: target === 'native',
                 });
                 const run = spawnSync(built.command, built.args, { encoding: 'utf8' });
                 expect([run.status, run.stderr]).toEqual([0, '']);
                 const reported = run.stdout.slice(run.stdout.lastIndexOf('\u001e') + 1);
-                expect(JSON.parse(reported)).toEqual(result as never);
+                expect(JSON.parse(reported)).toEqual(returned(result));
                 rmSync(built.directory, { recursive: true, force: true });
             },
             60_000,

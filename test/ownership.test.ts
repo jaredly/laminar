@@ -1,3 +1,4 @@
+import {checkedEntry} from './backend/checked-entry.ts';
 import { expect, it } from 'bun:test';
 import { CompileError, checkSource } from '../src/compiler.ts';
 
@@ -41,7 +42,7 @@ it('keeps every position owned in pure mode', () => {
 
 const errorCode = (source: string): string => {
     try {
-        checkSource(source, { mode: 'dual' });
+        checkSource(checkedEntry(source), { mode: 'dual' });
     } catch (error) {
         if (error instanceof CompileError) return error.code;
         throw error;

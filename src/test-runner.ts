@@ -44,7 +44,7 @@ export const isRejection = (test: CheckedTest | CheckedRejection): test is Check
 
 /**
  * One report for each test and `rejects` block, in the order of the file.
- * Each test runs in an evaluator of its own, so a trap ends only that test. Input reads see
+ * Each test runs in an evaluator of its own, and escaping checked errors fail only that test. Input reads see
  * the end of input. A file that does not check throws a `CompileError`.
  */
 export function runTests(source: string, options: TestOptions = {}): TestReport[] {
@@ -56,15 +56,21 @@ export function runTests(source: string, options: TestOptions = {}): TestReport[
 
 export function runOnReference(source: string, test: CheckedTest, host: TestHost): TestReport {
     const { name, location, program } = test;
-    let output = '';
+    let output = '', raisedAt: string | undefined;
     try {
         const result = executeTypedProgram(program, {
             ...host,
             stdout: (text) => (output += text),
             stdin: () => '',
             key: () => '',
+            onRaise: origin => {raisedAt = origin;},
         });
-        return { name, location, output, ...testResult(result) };
+        const outcome = testResult(result);
+        if (outcome.failure && raisedAt) {
+            const diagnostic = backendError(new BackendDiagnostic(outcome.failure.code, outcome.failure.message, raisedAt), source, program);
+            Object.assign(outcome.failure, {location: diagnostic.location, ...marked(diagnostic.source, diagnostic.diagnostics[0]!)});
+        }
+        return { name, location, output, ...outcome };
     } catch (error) {
         const failure =
             error instanceof BackendDiagnostic
@@ -109,7 +115,11 @@ export function testResult(result: unknown): { failure?: TestFailure } {
             );
         return displayValue(value);
     };
-    return { failure: { code: 'uncaught-error', message: display(result.items[0]) } };
+    const error = result.items[0] as {name?: string; items?: unknown[]};
+    const message = error?.items?.[0];
+    if (typeof message === 'string' && (error.name === 'Panic' || error.name === 'AssertionFailed'))
+        return {failure: {code: error.name === 'Panic' ? 'panic' : message.startsWith('assertEqual failed') ? 'assert-equal' : 'assert', message}};
+    return { failure: { code: 'uncaught-error', message: display(error) } };
 }
 
 const marked = (source: string | undefined, diagnostic: Diagnostic) => {

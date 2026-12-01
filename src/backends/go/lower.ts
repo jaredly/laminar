@@ -1,3 +1,4 @@
+import { maxCollectionLength, maxCollectionBytes, arrayResourceMessage } from '../../resource-limits.ts';
 import { isScalarStorage } from '../../scalars.ts';
 import { goChar, goSyntax } from './syntax.ts';
 import { goWordHelper } from './words.ts';
@@ -1575,7 +1576,15 @@ ${joinCode(
         if (abi.error) {
             const check = (condition: string, label: string, payload?: Expr) =>
                 body.push({ head: goText`if ${condition}`, body: failure(label, payload) });
-            if (op === 'array') check('arg0 < 0', 'InvalidArrayLength', 'arg0');
+            if (op === 'array') {
+                check('arg0 < 0', 'InvalidArrayLength', 'arg0');
+                hostImports.add('unsafe');
+                body.push('elementBytes := uint64(unsafe.Sizeof(arg1))', {
+                    head: 'if elementBytes == 0', body: ['elementBytes = 1'],
+                });
+                check(goText`arg0 > ${maxCollectionLength} || uint64(arg0) > ${maxCollectionBytes} / elementBytes`,
+                    'ResourceLimit', JSON.stringify(arrayResourceMessage));
+            }
             if (op === '[]' || op === 'swapElements' || op === 'slice') {
                 const parameter = op === '[]' ? 1 : 2;
                 const v = endpoint(abi.arguments[parameter]!, 'read');
@@ -3636,13 +3645,22 @@ ${joinCode(
                         } else if (w?.kind === 'native' && w.definition === 'native/size') {
                             const lens = lenses.get(i.args[0]!)!,
                                 vector = endpoint(outputLayouts.get(i.args[0]!)!, 'read');
-                            declare(
-                                id,
-                                go`int64(len(${read(storage.get(lens.view), vector)}))`,
-                                body,
-                                name,
-                            );
-                            values.set(i.out.id, name);
+                            // The local exists only if something reads it: Go rejects unused
+                            // locals, and an unused length has no effect to preserve.
+                            // The read happens here, where the view has its current contents.
+                            const length = go`int64(len(${read(storage.get(lens.view), vector)}))`;
+                            const at: Statement[] = [];
+                            body.push(at);
+                            let materialized = false;
+                            values.set(i.out.id, () => {
+                                if (!materialized) {
+                                    materialized = true;
+                                    at.push(
+                                        locals.declaration(name, type(id), length, { pure: true }),
+                                    );
+                                }
+                                return name;
+                            });
                             lens.finish(body);
                             continue;
                         } else if (
@@ -3847,6 +3865,7 @@ ${joinCode(
                                                 name,
                                                 type(id),
                                                 goText`${raised}_value`,
+                                                { pure: true },
                                             ),
                                         );
                                         materialized = true;

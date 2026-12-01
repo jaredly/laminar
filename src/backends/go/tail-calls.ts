@@ -130,6 +130,12 @@ export function loopSelfTailCalls(fn: GoFunction): GoFunction {
         returned,
         statementCall: (statement) => statement,
         passedOn,
+        passedOnUnit: before => {
+            const call = before.at(-3);
+            if (call === undefined || !isExpr(call)) return undefined;
+            const raised = /^(\w+)_value,/.exec(String(call))?.[1];
+            return raised ? passedOn(before, `${raised}_value`) : undefined;
+        },
         reassign,
         jump: 'continue',
         loop: 'for',

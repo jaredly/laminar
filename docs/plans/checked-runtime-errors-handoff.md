@@ -1,8 +1,9 @@
 # Checked runtime errors: session handoff
 
 Written 2026-11-30. The user requested this handoff to continue in another session.
-Updated after phase 6 continuation. Work remains in phases 7–8; do not report the
-whole migration as finished.
+Updated after the phase 7 checkpoint. Phase 7 is partially implemented (see the
+log's "Phase 7" section); phase 8 has not started. Do not report the whole migration
+as finished.
 
 ## Objective and authorization
 
@@ -36,7 +37,8 @@ new user/repository/skill instructions explicitly authorize delegation.
 | 3 | `894d61e` | Checked scalar domain errors, panic/assertions, required native-error verification |
 | 4 | `84f594a` | Checked vector failures, fixed slice capabilities and their preservation through calls/specialization |
 | 5 | `9ab2f48` | Checked host errors, handle validation, synchronous Node output, caught errors inside cleanup |
-| 6 | Included with this update | Whole-pattern coverage, catch residuals, independent IR branch facts and restoration validation |
+| 6 | `6fb8406` | Whole-pattern coverage, catch residuals, independent IR branch facts and restoration validation |
+| 7 (partial) | Commit after this update | Array ResourceLimit, checked-entry boundary, compiled runner without reference replay, Go size-local pruning, migrated Go/C/owned-lens tests and one flow fixture |
 
 The log has detailed validation for each. Highlights:
 
@@ -114,7 +116,10 @@ contract has been implemented in this continuation.
 
 ## Remaining phases 7 and 8
 
-These are substantial and have **not** been implemented:
+Phase 7 checkpoint: targeted suites pass (see the log). The list below is what is
+still open.
+
+Still open (not implemented):
 
 - Checked capacity/byte-count overflow and ResourceLimit contracts, including
   backend representation limits. Managed allocation budgets/emergency error

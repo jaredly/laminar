@@ -19,6 +19,7 @@ it('prints complete selected-branch C', () => {
 #include <math.h>
 #include <stdint.h>
 #include <stdbool.h>
+#include <errno.h>
 typedef struct Tuple_Bool_Int Tuple_Bool_Int;
 typedef struct Unit Unit;
 struct Tuple_Bool_Int { bool item0; int64_t item1; };

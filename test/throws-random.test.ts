@@ -1,3 +1,4 @@
+import { checkedEntry, successfulValue } from './backend/checked-entry.ts';
 import { expect, it } from 'bun:test';
 import { checkSource } from '../src/compiler.ts';
 import { backendAvailable, expectRun, selectedBackends } from './backend/backends.ts';
@@ -21,7 +22,11 @@ function range(first: number, end: number): number[] {
     return Array.from({ length: end - first }, (_, i) => first + i);
 }
 
-const run = (source: string) => referenceRun(checkSource(source));
+const run = (source: string) => {
+    const outcome = referenceRun(checkSource(checkedEntry(source)));
+    successfulValue(outcome.result);
+    return outcome;
+};
 
 /** The program travels with the failure, so it can be read without rerunning the generator. */
 const explain = (seed: number, source: string, error: unknown) =>

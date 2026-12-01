@@ -36,6 +36,8 @@ export type TailDialect = {
         before: Statement[],
         value: string,
     ) => { rest: Statement[]; call: string } | undefined;
+    /** A discarded unit result can still have a checked-error pass-through edge. */
+    passedOnUnit?: (before: Statement[]) => {rest: Statement[]; call: string} | undefined;
     /**
      * The statements that give the parameters the arguments of the next call, evaluating every
      * argument before replacing any parameter; or undefined if this call has to stay a call.
@@ -144,6 +146,11 @@ export function loopTailCalls(statements: Statement[], dialect: TailDialect): Bl
         const end = flat[flat.length - 1];
         if (end === undefined) return all;
         const before = flat.slice(0, -1);
+        if ('unit' in result) {
+            const raising = dialect.passedOnUnit?.(flat);
+            const out = raising && jump(raising.call);
+            if (out) return [...raising!.rest, ...out];
+        }
         if (isExpr(end)) {
             const call = 'unit' in result ? dialect.statementCall(String(end)) : undefined;
             const out = call === undefined ? undefined : jump(call);

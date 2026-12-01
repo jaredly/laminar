@@ -175,6 +175,7 @@ export function lconcrete(program: ConcreteProgram, options: ConcretePrintOption
                         tuple([typed('env', ptr()), ...v.arguments.map((id) => name(id))]),
                         '->',
                         name(v.result),
+                        ...(v.error ? ['throws', name(v.error)] : []),
                     ),
                 ),
             ),
@@ -304,6 +305,9 @@ export function lconcrete(program: ConcreteProgram, options: ConcretePrintOption
                   : c.kind === 'end'
                     ? words('end', slot(c.slot))
                     : words('restored', slot(c.slot), ':', semantic(c.type));
+        const unwind = (steps: import('../typed-ir/typed-ir.ts').UnwindStep[]): Node =>
+            words('unwind', braces(steps.map(step => step.kind === 'discard'
+                ? words('discard', value(step.value)) : cleanup(step))));
         const instruction = (i: ConcreteInstruction): Node => {
             let expression: Node;
             switch (i.op) {
@@ -375,6 +379,7 @@ export function lconcrete(program: ConcreteProgram, options: ConcretePrintOption
                         ...(i.wrapper ? ['via', name(i.wrapper)] : []),
                         ':',
                         name(i.abi),
+                        ...(i.unwind ? [unwind(i.unwind)] : []),
                     );
                     break;
                 case 'aslens':
@@ -470,8 +475,11 @@ export function lconcrete(program: ConcreteProgram, options: ConcretePrintOption
                 case 'widen':
                     throw new Error('Specialization passes dependencies as arguments');
                 case 'throw':
+                    expression = words('throw', value(i.value), unwind(i.unwind));
+                    break;
                 case 'try':
-                    throw new Error('Throwing programs cannot be compiled yet');
+                    expression = words('try', block(i.body), 'catch', typed(value(i.caught.id), name(i.caught.layout)), block(i.handler));
+                    break;
                 default: {
                     const unknown: never = i;
                     throw new Error(`Unknown concrete operation: ${JSON.stringify(unknown)}`);

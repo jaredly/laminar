@@ -111,6 +111,9 @@ fn game() {
     score
 }
 
-{
+// The entry reports failures as data; it cannot propagate checked errors.
+try {Completed({
     game()
 }
+
+)} catch {error -> Failed(error)}

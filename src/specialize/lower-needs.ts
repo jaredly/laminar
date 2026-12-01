@@ -166,9 +166,14 @@ export function lowerNeeds(program: TypedProgram, imports: readonly IRScheme[]):
         ): ValueId => {
             const scheme = dup ?? fail('needs-lowering', 'The program has no `dup`', origin);
             usedDup = true;
-            const signature = mapSemantic(scheme.type, (v) =>
-                v === scheme.quantified[0] ? type : undefined,
-            );
+            const generic = functionType(scheme.type, origin);
+            const argument = generic.args[0];
+            if (argument?.tag !== 'flow' || argument.read.tag !== 'variable')
+                return fail('needs-lowering', 'Unexpected `dup` signature', origin);
+            const parameters = new Map<string, SemanticType>([[argument.read.id, type]]);
+            if (argument.replaceability?.tag === 'variable')
+                parameters.set(argument.replaceability.id, {tag: 'con', name: '$replaceable', args: []});
+            const signature = mapSemantic(scheme.type, v => parameters.get(v));
             const focus = emit(
                 into,
                 origin,
@@ -182,7 +187,10 @@ export function lowerNeeds(program: TypedProgram, imports: readonly IRScheme[]):
                     op: 'global',
                     instance: {
                         definition: scheme.definition,
-                        arguments: [{ parameter: scheme.quantified[0]!, type }],
+                        arguments: scheme.quantified.map(parameter => ({
+                            parameter,
+                            type: parameters.get(parameter) ?? fail('needs-lowering', 'Unexpected `dup` parameter', origin),
+                        })),
                         type: signature,
                     },
                 },

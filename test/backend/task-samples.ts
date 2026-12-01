@@ -2,7 +2,10 @@
  * Programs with tasks. Each one's result does not depend on the order tasks run in, so the
  * reference, which tries one order, and Go, which does not fix one, must agree.
  */
-const dual = (source: string) => `// laminar: dual\n${source}`;
+const dual = (source: string) => `// laminar: dual
+// Test logging is best effort. Missing output fails the host-side expectation.
+fn recordOutput(text) {try {print(text)} catch {IoError(_) -> ()}}
+${source.replaceAll('print(', 'recordOutput(')}`;
 
 /** Tasks finish in any order, so each cleanup reports on a channel instead of printing. */
 const reporting = `fn connection(n, closed) ~{

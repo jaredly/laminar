@@ -1,3 +1,4 @@
+import {checkedEntry, returned, successfulValue} from './backend/checked-entry.ts';
 import { isTypeDecl } from '../src/frontend/ast.ts';
 import { describe, expect, it } from 'bun:test';
 import { spawnSync } from 'node:child_process';
@@ -477,7 +478,8 @@ main()`,
         'dual: a callback that takes `mut`, written and stored',
         dual +
             `fn first(mut v) { v[0] := "changed"\n v }
-ap :: (mut (mut Vector(String)) => Vector(String)) ={step: (mut Vector(String)) => Vector(String)}> (Vector(String), Vector(String))
+type IndexError = [IndexOutOfBounds({index: Int, length: Int})]
+ap :: (mut (mut Vector(String)) ={IndexError}> Vector(String)) ={step: (mut Vector(String)) ={IndexError}> Vector(String), IndexError}> (Vector(String), Vector(String))
 fn ap(mut f) {
     let v = [:"a", "b":]
     (f(dup(v)), #step(dup(v)))
@@ -562,7 +564,7 @@ pick()`,
         dual +
             `fn conn() ~{
     lens fd <- #base + 1
-    print("done")
+    try {print("done")} catch {IoError(_) -> ()}
 }
 fn go() {
     inject base = 10
@@ -651,8 +653,8 @@ fn needy() { #a + 0 }
     [
         'spawn passes ambient entries',
         dual +
-            'fn report(replies) {\n    let v = #v\n    let mut own = dup(v)\n    chanSend(replies, "${#name}: ${dup(~own[1])}")\n}\nfn go() {\n    inject name = "task"\n    inject v = [:"a", "b":]\n    let replies = chanNew()\n    spawn(fn () { report(replies) })\n    spawn(fn () { report(replies) })\n    (chanRecv(replies), chanRecv(replies), #name, #v)\n}\ngo()',
-        ['task: b', 'task: b', 'task', ['a', 'b']],
+            'fn report(replies) {\n    let v = #v\n    let mut own = dup(v)\n    chanSend(replies, try {Some("${#name}: ${dup(~own[1])}")} catch {IndexOutOfBounds(_) -> None})\n}\nfn go() {\n    inject name = "task"\n    inject v = [:"a", "b":]\n    let replies = chanNew()\n    spawn(fn () { report(replies) })\n    spawn(fn () { report(replies) })\n    (chanRecv(replies), chanRecv(replies), #name, #v)\n}\ngo()',
+        [{kind: 'variant', name: 'Some', items: ['task: b']}, {kind: 'variant', name: 'Some', items: ['task: b']}, 'task', ['a', 'b']],
     ],
     [
         'dual: mut copy of a need',
@@ -669,8 +671,8 @@ fn needy() { #a + 0 }
 
 describe('dependencies: execution', () => {
     it.each(programs)('%s', (_, source, result) => {
-        const checked = checkSource(source);
-        expect(executeTypedProgram(checked, { stdout: () => {} })).toEqual(result as never);
+        const checked = checkSource(checkedEntry(source));
+        expect(successfulValue(executeTypedProgram(checked, { stdout: () => {} }))).toEqual(result as never);
         // Specialized, dependencies are ordinary parameters and records are tuples.
         if (source.includes('Job.Job(needy)')) return;
         const { program } = specializeProgram(checked, wasm32Emscripten('test'), [
@@ -680,11 +682,11 @@ describe('dependencies: execution', () => {
         expect(JSON.stringify(program.units)).not.toMatch(
             /"needs"|"op":"(need|inject|supply|widen)"/,
         );
-        expect(executeTypedProgram(program, { stdout: () => {} })).toEqual(result as never);
+        expect(successfulValue(executeTypedProgram(program, { stdout: () => {} }))).toEqual(result as never);
     });
     it('cannot yet compile a union holding a function with needs', () => {
         const source = programs.find(([, s]) => s.includes('Job.Job(needy)'))![1];
-        expect(() => compileSource(source, { target: wasm32Emscripten('test') })).toThrow(
+        expect(() => compileSource(checkedEntry(source), { target: wasm32Emscripten('test') })).toThrow(
             'cannot be compiled yet',
         );
     });
@@ -699,7 +701,7 @@ describe('dependencies: native execution', () => {
             `${target}: %s`,
             (_, source, result) => {
                 const config = detectTarget(target);
-                const built = buildCompiled(compileSource(source, { target: config }), config, {
+                const built = buildCompiled(compileSource(checkedEntry(source), { target: config }), config, {
                     // AddressSanitizer reports a dependency freed while another holder reads it.
                     sanitize: target === 'native',
                 });
@@ -707,7 +709,7 @@ describe('dependencies: native execution', () => {
                 expect([run.status, run.stderr]).toEqual([0, '']);
                 // The result follows anything the program printed, after a record separator.
                 const reported = run.stdout.slice(run.stdout.lastIndexOf('\u001e') + 1);
-                expect(JSON.parse(reported)).toEqual(result as never);
+                expect(JSON.parse(reported)).toEqual(returned(result));
                 rmSync(built.directory, { recursive: true, force: true });
             },
             60_000,
@@ -717,7 +719,7 @@ describe('dependencies: native execution', () => {
         () => {
             const [, source] = programs.find(([name]) => name === 'spawn passes ambient entries')!;
             const config = detectTarget('go');
-            const built = buildCompiled(compileSource(source, { target: config }), config);
+            const built = buildCompiled(compileSource(checkedEntry(source), { target: config }), config);
             const run = spawnSync('go', ['run', '-race', 'main.go'], {
                 cwd: built.directory,
                 encoding: 'utf8',

@@ -2,7 +2,10 @@
  * Programs that throw and catch (docs/done/exceptions-plan.md). Lens cleanups print, so the output
  * says in what order they ran on the way out. Every backend must print and return the same.
  */
-const dual = (source: string) => `// laminar: dual\n${source}`;
+const dual = (source: string) => `// laminar: dual
+// Fixture logging is best effort. The harness compares all emitted output.
+fn recordOutput(text) {try {print(text)} catch {IoError(_) -> ()}}
+${source}`;
 
 export const throwsSamples: { name: string; source: string }[] = [
     {
@@ -88,7 +91,7 @@ fn run(n) {
         name: 'cleanups run innermost first on the way out',
         source: dual(`fn noisy(label, mut n) ~{
     lens x <- n
-    print("end \${label} \${x}")
+    recordOutput("end \${label} \${x}")
 }
 fn deep(stop) {
     let a = ~noisy("a", 1)
@@ -185,7 +188,7 @@ fn run(n) {
         source: dual(`type linear Conn := [Conn(Int)]
 fn finish(mut c) {
     match c {
-        Conn(n) -> print("closed \${n}")
+        Conn(n) -> recordOutput("closed \${n}")
     }
 }
 fn check(n) { if n > 5 then throw Big else () }
@@ -193,11 +196,11 @@ fn run(n) {
     let mut c = Conn(n + 0)
     try {
         check(n)
-        print("passed")
+        recordOutput("passed")
         finish(c)
     } catch {
         Big -> {
-            print("failed")
+            recordOutput("failed")
             finish(c)
         }
     }
@@ -255,7 +258,7 @@ fn safe(f, n) {
         name: 'an owned lens captured by a closure that throws ends once',
         source: dual(`fn noisy(mut n) ~{
     lens x <- n
-    print("ended \${x}")
+    recordOutput("ended \${x}")
 }
 fn run(stop) {
     let a = ~noisy(5)
@@ -264,7 +267,7 @@ fn run(stop) {
         if stop then throw Stop else ()
     }
     try { task() } catch {
-        Stop -> print("caught")
+        Stop -> recordOutput("caught")
     }
 }
 {
@@ -277,7 +280,7 @@ fn run(stop) {
         name: 'a moved owned lens ends where it is taken',
         source: dual(`fn noisy(label) ~{
     lens x <- label
-    print("ended \${x}")
+    recordOutput("ended \${x}")
 }
 fn consume(mut ~h, stop) {
     if stop then throw Stop else ()
@@ -289,10 +292,10 @@ fn run(early, stop) {
         let h = ~noisy("h")
         if early then throw Early else ()
         consume(~h, stop)
-        print("done")
+        recordOutput("done")
     } catch {
-        Stop -> print("stopped")
-        Early -> print("early")
+        Stop -> recordOutput("stopped")
+        Early -> recordOutput("early")
     }
 }
 {
@@ -373,14 +376,14 @@ fn checked(n) {
 }
 fn opened(n) ~{
     lens x <- checked(n)
-    print("closed \${x}")
+    recordOutput("closed \${x}")
 }
 fn run(n) {
     try {
         let h = ~opened(n)
-        print("using \${dup(~h)}")
+        recordOutput("using \${dup(~h)}")
     } catch {
-        Big -> print("never opened \${n}")
+        Big -> recordOutput("never opened \${n}")
     }
 }
 {
@@ -653,7 +656,7 @@ fn run(job) {
 fn open(named) {
     match named {
         Named(job, name) -> {
-            print(dup(name))
+            recordOutput(dup(name))
             run(job)
         }
     }
@@ -662,7 +665,7 @@ fn wrap(f) { Job(f) }
 fn big() {
     try { run(Job(fn () { throw Big("big") })) } catch {
         Big(text) -> {
-            print(text)
+            recordOutput(text)
             1
         }
     }

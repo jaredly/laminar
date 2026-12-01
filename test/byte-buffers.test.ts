@@ -1,3 +1,4 @@
+import {checkedEntry, caughtEntry, successfulValue} from './backend/checked-entry.ts';
 import { describe, expect, it } from 'bun:test';
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -6,13 +7,13 @@ import { detectTarget } from '../src/backend/host.ts';
 import { checkSource, compileSource } from '../src/compiler.ts';
 import { executeTypedProgram } from '../src/eval-typed.ts';
 import { nodeHost } from '../src/node-host.ts';
-import { backendAvailable, expectRun, runTrap } from './backend/backends.ts';
+import { backendAvailable, expectRun } from './backend/backends.ts';
 
 const execution = (name: 'native' | 'go') =>
     process.env.LAMINAR_EXEC && backendAvailable(name) ? it : it.skip;
 const directory = mkdtempSync(join(tmpdir(), 'laminar-bytes-'));
 const path = (name: string) => join(directory, name);
-const run = (source: string) => executeTypedProgram(checkSource(source), nodeHost());
+const run = (source: string) => successfulValue(executeTypedProgram(checkSource(checkedEntry(source)), nodeHost()));
 const code = (source: string) => {
     try {
         checkSource(source);
@@ -128,7 +129,7 @@ const aggregatesOutput = [
 ];
 
 // Endian loads and stores need nothing built in.
-const endian = dual(`load32LE :: (Int, ~Vector(U8)) => U32
+const endian = dual(`// Infer fixed/storage permissions and checked errors so these also accept slices.
 fn load32LE(at, ~b) {
     let b0 = toU32(dup(~b[at]))
     let b1 = bitShiftLeft(toU32(dup(~b[at + 1])), 8)
@@ -136,7 +137,6 @@ fn load32LE(at, ~b) {
     let b3 = bitShiftLeft(toU32(dup(~b[at + 3])), 24)
     bitOr(bitOr(b0, b1), bitOr(b2, b3))
 }
-store32BE :: (Int, U32, ~Vector(U8)) => ()
 fn store32BE(at, value, ~b) {
     b[at] := toU8(bitShiftRight(value, 24))
     b[at + 1] := toU8(bitShiftRight(value, 16))
@@ -146,7 +146,7 @@ fn store32BE(at, value, ~b) {
 }
 {
     let mut b = array(8, toU8(0))
-    store32BE(4, 0x80ff0001, ~b)
+    store32BE(4, toU32(0x80ff0001), ~b)
     (load32LE(0, ~b), load32LE(4, ~b), load32LE(0, ~slice(4, 8, ~b)), b)
 }`);
 const endianOutput = [0, 0x0100ff80, 0x0100ff80, [0, 0, 0, 0, 128, 255, 0, 1]];
@@ -177,10 +177,6 @@ const traps = [
     bounds(-1, 2),
     bounds(0, 9),
     bounds(9, 9),
-    // A view cannot be replaced, whether or not the length changes.
-    replaced(3, 1, 4),
-    replaced(2, 1, 4),
-    replaced(2, 1, 1),
     `{readBytes("${path('missing')}")}`,
 ];
 
@@ -216,18 +212,17 @@ describe('byte buffer execution', () => {
         run(roundTrip);
         expect([...readFileSync(path('all'))]).toEqual(everyByte);
     });
-    it('traps in the reference evaluator', () => {
-        for (const source of traps) expect(() => run(source)).toThrow();
+    it('catches checked bounds and I/O failures in the reference evaluator', () => {
+        for (const [i, source] of traps.entries()) expect(run(caughtEntry(source, i < 4 ? 'InvalidSlice(_)' : 'IoError(_)'))).toBe(true);
+    });
+    it('rejects view replacement before execution', () => {
+        for (const source of [replaced(3, 1, 4), replaced(2, 1, 4), replaced(2, 1, 1)]) expect(['not-replaceable', 'replaceable-mismatch']).toContain(code(source));
     });
     for (const name of ['native', 'go'] as const)
         execution(name)(
-            `traps on ${name}`,
+            `catches checked bounds and I/O failures on ${name}`,
             async () => {
-                for (const source of traps)
-                    expect([source, await runTrap(name, source)]).toEqual([
-                        source,
-                        expect.any(String),
-                    ]);
+                for (const [i, source] of traps.entries()) await expectRun(name, caughtEntry(source, i < 4 ? 'InvalidSlice(_)' : 'IoError(_)'), {expected: true});
             },
             240000,
         );
@@ -237,7 +232,7 @@ describe('byte buffer layout', () => {
     it('packs one byte per element in C and Go', () => {
         const source = '{array(4, toU8(1))}';
         const emitted = (name: 'native' | 'go') =>
-            compileSource(source, { target: detectTarget(name) }).code;
+            compileSource(checkedEntry(source), { target: detectTarget(name) }).code;
         expect(emitted('native')).toContain('uint8_t *elements;');
         if (backendAvailable('go')) expect(emitted('go')).toMatch(/type Vector_U8 \[\]uint8/);
     });

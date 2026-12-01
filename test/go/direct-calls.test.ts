@@ -2,6 +2,7 @@ import { expect, it } from 'bun:test';
 import { compileSource } from '../../src/compiler.ts';
 import { goTarget } from '../../src/backend/target.ts';
 import { buildAndRunGo } from '../../src/backends/go/build.ts';
+import { checkedEntry, returned } from '../backend/checked-entry.ts';
 const emit = (source: string) => compileSource(source, { target: goTarget('test') }).code;
 const execute = process.env.LAMINAR_EXEC ? it : it.skip;
 
@@ -87,7 +88,7 @@ for (const [name, source, expected, output] of [
     execute(
         `direct-call Go: ${name}`,
         async () => {
-            expect(await buildAndRunGo(emit(source), { output })).toEqual([expected]);
+            expect(await buildAndRunGo(emit(checkedEntry(source)), { output })).toEqual([returned(expected)]);
         },
         60000,
     );

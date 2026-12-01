@@ -138,7 +138,7 @@ for (const sample of several) {
 const noisy = `// laminar: dual
 fn noisy(mut name) ~{
     lens v <- 0
-    write(name)
+    try {write(name)} catch {IoError(_) -> ()}
 }
 fn both(~a, ~b) { () }
 fn first(~a, ~b) ~a

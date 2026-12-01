@@ -1,7 +1,8 @@
+import {checkedEntry, caughtEntry, successfulValue} from './backend/checked-entry.ts';
 import { describe, expect, it } from 'bun:test';
 import { detectTarget } from '../src/backend/host.ts';
 import { checkSource, compileSource } from '../src/compiler.ts';
-import { backendAvailable, expectRun, runTrap } from './backend/backends.ts';
+import { backendAvailable, expectRun } from './backend/backends.ts';
 import { referenceRun } from './backend/reference-run.ts';
 
 const execution = (name: 'native' | 'go') =>
@@ -110,7 +111,7 @@ const traps = [outside(0, 2), outside(2, 0), outside(-1, 0), outside(0, -1), out
 describe('container operation execution', () => {
     for (const [label, source, expected] of programs) {
         it(`runs ${label} in the reference evaluator`, () => {
-            expect(referenceRun(checkSource(source)).result).toEqual(expected as never);
+            expect(successfulValue(referenceRun(checkSource(checkedEntry(source))).result)).toEqual(expected as never);
         });
         for (const name of ['native', 'go'] as const)
             execution(name)(
@@ -119,25 +120,22 @@ describe('container operation execution', () => {
                 120000,
             );
     }
-    it('traps in the reference evaluator', () => {
+    it('catches checked bounds failures in the reference evaluator', () => {
         for (const source of traps)
-            expect(() => referenceRun(checkSource(source))).toThrow('out of bounds');
+            expect(referenceRun(checkSource(caughtEntry(source, 'IndexOutOfBounds(_)'))).result).toBe(true);
     });
     for (const name of ['native', 'go'] as const)
         execution(name)(
-            `traps on ${name}`,
+            `catches checked bounds failures on ${name}`,
             async () => {
                 for (const source of traps)
-                    expect([source, await runTrap(name, source)]).toEqual([
-                        source,
-                        expect.any(String),
-                    ]);
+                    await expectRun(name, caughtEntry(source, 'IndexOutOfBounds(_)'), {expected: true});
             },
             180000,
         );
     it('moves owned elements without copying a buffer', () => {
         if (!backendAvailable('go')) return;
-        const emitted = compileSource(replacing, { target: detectTarget('go') }).code;
+        const emitted = compileSource(checkedEntry(replacing), { target: detectTarget('go') }).code;
         expect(emitted).not.toContain('vector_dup');
     });
 });

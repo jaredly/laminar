@@ -1,3 +1,4 @@
+import { checkedEntry, successfulValue } from '../backend/checked-entry.ts';
 /**
  * C control flow and dead values: matches take the simplest structure that keeps their
  * semantics, calls whose results nothing reads are plain statements, unread values
@@ -63,8 +64,9 @@ it('switches over complete constructors and rejects incomplete matches', () => {
 });
 
 it('runs a call whose result nothing reads as a statement', () => {
-    const code = body(compile(discarded), 'entry');
-    expect(code).toMatch(/^\s*host_print_Unit\(\w+\);$/m);
+    const code = body(compile(checkedEntry(discarded)), 'entry');
+    expect(code).toMatch(/Outcome\d+ raised\d+ = native\d+\(NULL,/);
+    expect(code).toContain('.failed');
     expect(code).not.toMatch(/Unit v\d+ = host_print_Unit/);
     expect(code).not.toMatch(/\(void\)v\d+;/);
 });
@@ -99,7 +101,7 @@ for (const [name, source] of [
         () =>
             expectRun('native', source, {
                 // What the reference prints is checked below, on the compiled program.
-                expected: executeTypedProgram(checkSource(source), { stdout: () => {} }),
+                expected: successfulValue(executeTypedProgram(checkSource(checkedEntry(source)), { stdout: () => {} })),
                 // The host's print appends a newline; the entry's result follows a separator.
                 ...(source === discarded ? { output: 'hi\n' } : {}),
             }),

@@ -137,8 +137,11 @@ fn game() {
     result
 }
 
-{
+// The entry reports failures as data; it cannot propagate checked errors.
+try {Completed({
     game()
 }
 
 // ir-> block{let _ = setInput(["1", "x", "1", "4", "2", "5", "3"])}{(game(), logs())}{}
+
+)} catch {error -> Failed(error)}

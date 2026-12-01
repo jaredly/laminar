@@ -1,8 +1,9 @@
+import {checkedEntry, returned} from './backend/checked-entry.ts';
 import { expect, it } from 'bun:test';
 import { checkSource } from '../src/frontend.ts';
 import { executeTypedProgram, startTypedProgram } from '../src/eval-typed.ts';
 
-const check = (source: string) => checkSource(`// laminar: dual\n${source}`);
+const check = (source: string) => checkSource(checkedEntry(`// laminar: dual\n${source}`));
 
 it('pauses at each input request and resumes with the answer', () => {
     let output = '';
@@ -21,7 +22,7 @@ it('pauses at each input request and resumes with the answer', () => {
         value: { op: 'key', milliseconds: 150 },
     });
     expect(output).toBe('name? ada\n');
-    expect(execution.next('w')).toEqual({ done: true, value: 'w' });
+    expect(execution.next('w')).toEqual({ done: true, value: returned('w') });
 });
 
 it('pauses inside nested calls', () => {
@@ -33,7 +34,7 @@ it('pauses inside nested calls', () => {
     );
     execution.next();
     execution.next('1');
-    expect(execution.next('2')).toEqual({ done: true, value: ['1', '2'] });
+    expect(execution.next('2')).toEqual({ done: true, value: returned(['1', '2']) });
 });
 
 it('reports a missing input service when run without pausing', () => {

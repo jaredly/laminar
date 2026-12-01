@@ -4,8 +4,9 @@ import { printGoStatements, type Statement } from '../../src/backends/go/syntax.
 import { compileSource } from '../../src/compiler.ts';
 import { goTarget } from '../../src/backend/target.ts';
 import { buildAndRunGo } from '../../src/backends/go/build.ts';
+import { checkedEntry, returned } from '../backend/checked-entry.ts';
 const print = (l: GoLocals, body: Statement[]) => printGoStatements(l.place(body)).join('\n');
-const emit = (source: string) => compileSource(source, { target: goTarget('test') }).code;
+const emit = (source: string) => compileSource(checkedEntry(source), { target: goTarget('test') }).code;
 const execute = process.env.LAMINAR_EXEC ? it : it.skip;
 
 it('collapses immutable copies while leaving the original load before effects', () => {
@@ -103,7 +104,7 @@ it('emits direct parameter references and mixed runtime arithmetic', () => {
 });
 it('folds literal arithmetic with double precision and omits dead operand locals', () => {
     const code = emit('9007199254740992.0 + 1.0 - 9007199254740992.0');
-    expect(code).toContain('return 0.0');
+    expect(code).toContain('v1: 0.0}');
     expect(code).not.toMatch(/v\d+ :=/);
 });
 
@@ -143,7 +144,7 @@ for (const [name, source, expected, output] of [
     execute(
         `simplified Go: ${name}`,
         async () => {
-            expect(await buildAndRunGo(emit(source), { output })).toEqual([expected]);
+            expect(await buildAndRunGo(emit(source), { output })).toEqual([returned(expected)]);
         },
         60000,
     );

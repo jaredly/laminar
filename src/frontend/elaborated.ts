@@ -417,27 +417,22 @@ export class ElaborationBuilder {
                     );
             }
         };
-        const flow = (f: FlowTy): SemanticFlow =>
-            f.tag === 'plain'
-                ? {
-                      tag: 'plain',
-                      value: type(f.value),
-                      ...(solver.ownership(f) === 'shared' ? { mode: 'shared' as const } : {}),
-                  }
-                : {
-                      tag: 'flow',
-                      read: type(f.read),
-                      write: type(f.write),
-                      ...(solver.replaceability(f) === 'fixed'
-                          ? { replaceable: false as const }
-                          : {}),
-                      ...(solver.replaceability(f) === 'unknown'
-                          ? { replaceability: type(solver.prune(f.replaceable)) }
-                          : {}),
-                      ...(solver.lensOwnership(f.owned) === 'owned'
-                          ? { owned: true as const }
-                          : {}),
-                  };
+        const flow = (f: FlowTy): SemanticFlow => {
+            if (f.tag === 'plain') return {
+                tag: 'plain', value: type(f.value),
+                ...(solver.ownership(f) === 'shared' ? {mode: 'shared' as const} : {}),
+            };
+            // Declaration checking can fill an otherwise unknown permission. Normalize
+            // after applying that substitution, just as semantic instantiation does.
+            const permission = type(solver.prune(f.replaceable));
+            const flag = permission.tag === 'con' ? permission.name : undefined;
+            return {
+                tag: 'flow', read: type(f.read), write: type(f.write),
+                ...(flag === '$fixed' ? {replaceable: false as const} : {}),
+                ...(flag !== '$fixed' && flag !== '$replaceable' ? {replaceability: permission} : {}),
+                ...(solver.lensOwnership(f.owned) === 'owned' ? {owned: true as const} : {}),
+            };
+        };
         const state = (s: RawState): PlaceState => ({ ...s, type: type(s.type) });
         const quantified = scheme.quantified.map(variable);
         const generic = new Set(quantified);

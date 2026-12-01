@@ -86,6 +86,9 @@ fn render() {
     print("wrote mandelbrot.bmp, ${width()} x ${height()}")
 }
 
-{
+// The entry reports failures as data; it cannot propagate checked errors.
+try {Completed({
     render()
 }
+
+)} catch {error -> Failed(error)}

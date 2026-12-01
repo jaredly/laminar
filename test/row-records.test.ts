@@ -1,3 +1,4 @@
+import { checkedEntry } from './backend/checked-entry.ts';
 import { isTypeDecl } from '../src/frontend/ast.ts';
 import { describe, expect, it } from 'bun:test';
 import { spawnSync } from 'node:child_process';
@@ -336,9 +337,9 @@ describe('row records: execution', () => {
     it('runs operands before taking a spread place', () => {
         const output: string[] = [];
         executeTypedProgram(
-            checkSource(
+            checkSource(checkedEntry(
                 'fn say(s) {\n print(dup(~s))\n s\n }\nfn make() {\n print("base")\n {a: "a"}\n }\n(({...make(), b: say("one")}), {...{...make()}, c: say("two")})',
-            ),
+            )),
             { stdout: (text) => output.push(text.trim()) },
         );
         // A base that is not a place runs where it is written.
