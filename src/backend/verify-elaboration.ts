@@ -150,6 +150,18 @@ export function verifyElaboration(e: Elaboration): void {
         Object.values(v).forEach(snapshot);
     };
     snapshot(e.source);
+    // Each arm that borrows what it matches lends a view of it, and says what it leaves.
+    for (const [id, source] of snapshotNodes) {
+        if (source.type !== 'case') continue;
+        for (const arm of source.cases) {
+            if (!arm.focus) continue;
+            const written = arm.focus.written.nodeId;
+            if (e.borrows.filter((b) => b.node === written && b.owners?.length === 1).length !== 1)
+                fail('Missing focus loan', id);
+            if (e.nodes.find((n) => n.id === written)?.type?.tag !== 'plain')
+                fail('Missing focus written type', id);
+        }
+    }
     const temporaryLenses = e.temporaryLenses ?? [];
     unique(
         temporaryLenses.map((m) => m.node),
@@ -162,18 +174,6 @@ export function verifyElaboration(e: Elaboration): void {
         node(m.node);
         node(m.initial);
         node(m.cleanup);
-        const selected = snapshotNodes.get(m.node)?.reconstructionPattern?.nodeId;
-        if (selected !== m.reconstruction)
-            fail('Missing constructor reconstruction metadata', m.node);
-        if (m.reconstruction) {
-            node(m.reconstruction);
-            const pattern = snapshotNodes.get(m.reconstruction);
-            if (
-                !pattern?.reconstructionOwner ||
-                e.nodes.find((n) => n.id === m.reconstruction)?.type?.tag !== 'plain'
-            )
-                fail('Invalid constructor reconstruction pattern', m.node);
-        }
         if (
             e.nodes.find((n) => n.id === m.node)!.kind !== 'aslens' ||
             e.nodes.find((n) => n.id === m.initial)!.type?.tag !== 'plain'

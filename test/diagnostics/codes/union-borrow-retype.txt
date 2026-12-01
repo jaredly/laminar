@@ -2,4 +2,4 @@ type error [union-borrow-retype]: A borrowed match cannot change the types a cas
   --> codes/union-borrow-retype.lm:3:9
     |
   3 |         A(n) -> {
-    |         ^
+    |         ^^^^

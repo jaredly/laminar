@@ -257,3 +257,147 @@ it('emits a library and header from the command line', () => {
     expect(missing.stderr).toStartWith('--export needs emit and --header');
     rmSync(directory, { recursive: true });
 });
+
+const members = `type Point := {x: Int, y: Int}
+const greeting = "hello"
+impl Point {
+    const origin = Point.{x: 0, y: 0}
+    make :: (Int, Int) => Point
+    fn make(x, y) { Point.{x: x, y: y} }
+    total :: (Point) => Int
+    fn total(p) {
+        let Point.{x, y} = p
+        x + y
+    }
+    type Names := List(String)
+    impl Names {
+        const usual = Names.(["a", "b"])
+        count :: (Point.Names) => Int
+        fn count(names) {
+            let Names.(items) = names
+            length(items)
+        }
+    }
+}
+fn length(items) {match items {[] -> 0; [_, ...rest] -> 1 + length(rest)}}`;
+const memberExports = [
+    'greeting',
+    'Point.origin',
+    'Point.make',
+    'Point.total',
+    'Point.Names.usual',
+    'Point.Names.count',
+].map((name) => ({ name }));
+const memberLibrary = () =>
+    compileLibrary(members, { target: wasm32Emscripten('test'), exports: memberExports });
+
+it('exports members and constants under symbols without dots', () => {
+    const { header, code } = memberLibrary();
+    for (const line of [
+        // A constant is a function of no arguments, whose every result is the host's own.
+        'laminar_string *laminar_greeting(void);',
+        'laminar_Point *laminar_Point_origin(void);',
+        'laminar_Point *laminar_Point_make(int64_t arg0, int64_t arg1);',
+        'int64_t laminar_Point_total(laminar_Point *arg0);',
+        'typedef struct laminar_Point_Names laminar_Point_Names;',
+        'void laminar_drop_Point_Names(laminar_Point_Names *handle);',
+        'laminar_Point_Names *laminar_Point_Names_usual(void);',
+        'int64_t laminar_Point_Names_count(laminar_Point_Names *arg0);',
+    ])
+        expect(header).toContain(line);
+    expect(header).not.toMatch(/laminar_\w*\./);
+    expect(code).not.toMatch(/\blaminar_\w*\.\w/);
+});
+
+it('refuses two exports that would take one default symbol', () => {
+    // A member's dot is written `_`, which a name of the user's own may already have.
+    const source = `type A := Int
+type A_b := Int
+impl A { fn b_c() { 1 } }
+impl A_b { fn c() { 2 } }`;
+    const target = wasm32Emscripten('test');
+    expect(
+        failure(() =>
+            compileLibrary(source, { target, exports: [{ name: 'A.b_c' }, { name: 'A_b.c' }] }),
+        ).message,
+    ).toBe('Duplicate host symbol laminar_A_b_c');
+    const { header } = compileLibrary(source, {
+        target,
+        exports: [{ name: 'A.b_c' }, { name: 'A_b.c', symbol: 'laminar_other' }],
+    });
+    expect(header).toContain('int64_t laminar_A_b_c(void);');
+    expect(header).toContain('int64_t laminar_other(void);');
+});
+
+it('refuses a nested type whose handle another type already names', () => {
+    const source = `type G := Int
+type G_R := {n: Int}
+impl G {
+    type R := {s: Int}
+    fn make() { R.{s: 1} }
+}
+fn other() { G_R.{n: 2} }`;
+    expect(
+        failure(() =>
+            compileLibrary(source, {
+                target: wasm32Emscripten('test'),
+                exports: [{ name: 'G.make' }, { name: 'other' }],
+            }),
+        ).message,
+    ).toBe('Duplicate host symbol laminar_G_R');
+});
+
+const memberHost = String.raw`#include <stdio.h>
+#include "laminar.h"
+static void show(laminar_string *s) {
+    fwrite(laminar_string_data(s), 1, laminar_string_length(s), stdout);
+    putchar('\n');
+    laminar_string_free(s);
+}
+int main(void) {
+    /* Each call of a constant builds a value of its own. */
+    show(laminar_greeting());
+    show(laminar_greeting());
+    printf("%lld\n", (long long)laminar_Point_total(laminar_Point_origin()));
+    printf("%lld\n", (long long)laminar_Point_total(laminar_Point_make(2, 3)));
+    printf("%lld\n", (long long)laminar_Point_Names_count(laminar_Point_Names_usual()));
+    laminar_drop_Point_Names(laminar_Point_Names_usual());
+    laminar_drop_Point(laminar_Point_origin());
+    printf("live %zu\n", laminar_live_allocations());
+    return laminar_live_allocations() != 0;
+}
+`;
+
+(process.env.LAMINAR_EXEC ? it : it.skip)(
+    'runs a native C host against exported members and constants',
+    () => {
+        const directory = mkdtempSync(join(tmpdir(), 'laminar-member-host-'));
+        const { code, header } = memberLibrary();
+        writeFileSync(join(directory, 'laminar.c'), code);
+        writeFileSync(join(directory, 'laminar.h'), header);
+        writeFileSync(join(directory, 'host.c'), memberHost);
+        const build = spawnSync(
+            'clang',
+            [
+                '-std=c11',
+                '-Wall',
+                '-Wextra',
+                '-Werror',
+                '-pedantic',
+                '-fsanitize=address,undefined',
+                '-fno-sanitize-recover=all',
+                'host.c',
+                'laminar.c',
+                '-o',
+                'host',
+                '-lm',
+            ],
+            { cwd: directory, encoding: 'utf8', env },
+        );
+        expect(build.stderr).toBe('');
+        const run = spawnSync(join(directory, 'host'), { encoding: 'utf8' });
+        expect([run.status, run.stdout]).toEqual([0, 'hello\nhello\n0\n5\n2\nlive 0\n']);
+        rmSync(directory, { recursive: true });
+    },
+    60000,
+);

@@ -3,15 +3,15 @@ import { describe, expect, it } from 'bun:test';
 import { syntaxDiagnostic } from '../src/frontend/syntax-errors.ts';
 import { readLines } from '../parser-generator/lexer.ts';
 import { grammar } from '../src/frontend/laminar-parser.ts';
-import type { Decl, FileItem } from '../src/frontend/ast.ts';
+import type { Decl, FlatItem } from '../src/frontend/ast.ts';
 import { Checker, checkTypedFile } from '../src/frontend/check.ts';
 import { TypeDiagnostic, printScheme } from '../src/frontend/types.ts';
 import { executeTypedProgram } from '../src/eval-typed.ts';
 import { dualMode } from '../src/frontend/mode.ts';
 
-const parseFile = (source: string): FileItem[] =>
+const parseFile = (source: string): FlatItem[] =>
     readLines(source).nodes.map((node) => {
-        const parsed = grammar.parse<FileItem>('FileItem', node);
+        const parsed = grammar.parse<FlatItem>('FileItem', node);
         if (parsed.type === 'failure') throw new Error(`Parse failed: ${source}`);
         return parsed.value;
     });
@@ -232,7 +232,7 @@ name(User({name: "x", age: 1}))`),
 
 describe('unions: signatures', () => {
     const parsed = (source: string) => {
-        const result = grammar.parse<FileItem>('FileItem', readLines(source).nodes[0]!);
+        const result = grammar.parse<FlatItem>('FileItem', readLines(source).nodes[0]!);
         if (result.type === 'failure')
             throw new Error(
                 `Parse failed: ${syntaxDiagnostic(readLines(source).nodes[0]!).message}`,

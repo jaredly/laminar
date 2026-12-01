@@ -3,8 +3,14 @@ import { checkedEntry } from '../../src/entry-boundary.ts';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { checkSource, compileProgram, buildCompiled } from '../../src/compiler.ts';
-import { detectTarget } from '../../src/backend/host.ts';
+import { pathToFileURL } from 'node:url';
+const compilerRoot = process.env.LAMINAR_BENCH_COMPILER_ROOT ?? resolve(import.meta.dir, '../..');
+const { checkSource, compileProgram, buildCompiled } = await import(
+    pathToFileURL(join(compilerRoot, 'src/compiler.ts')).href
+);
+const { detectTarget } = await import(
+    pathToFileURL(join(compilerRoot, 'src/backend/host.ts')).href
+);
 const [implementation, workload, output, profile = 'timing', sourceOverride] = process.argv.slice(
     2,
 ) as [string, string, string, string?, string?];
@@ -73,8 +79,16 @@ if (implementation.startsWith('laminar')) {
     writeFileSync(join(directory, 'target.json'), JSON.stringify(target, null, 2));
 } else {
     const go = implementation === 'go';
+    const nativeWorkload =
+        (
+            {
+                'heap-indexed': 'heap',
+                'heap-swap': 'heap',
+                'adler32-view': 'adler32-packed',
+            } as Record<string, string>
+        )[workload] ?? workload;
     const source = readFileSync(
-        sourceOverride ?? join(root, implementation, `${workload}.${go ? 'go' : 'c'}`),
+        sourceOverride ?? join(root, implementation, `${nativeWorkload}.${go ? 'go' : 'c'}`),
         'utf8',
     );
     const file = join(directory, go ? 'main.go' : 'program.c');

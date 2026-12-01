@@ -1,0 +1,6 @@
+type Id := Int
+impl Id {
+    fn clamp(n) { n }
+    fn twice(n) { clamp(clamp(n)) }
+}
+fn clamp(n) { n }

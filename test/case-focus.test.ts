@@ -1,4 +1,4 @@
-/** `case-focus`, the typed-IR form of a borrowed match (docs/plans/focus-spec.md). */
+/** `case-focus`, the typed-IR form of a borrowed match (docs/done/focus-spec.md). */
 import { describe, expect, it } from 'bun:test';
 import { typedProgram } from './backend/typed-program.ts';
 import { borrowedPatternSamples } from './backend/borrowed-pattern-samples.ts';

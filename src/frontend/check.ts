@@ -13,6 +13,8 @@ import type { Expr } from '../expr.ts';
 import {
     Group,
     Inferencer,
+    constructorKey,
+    tagOf,
     typeOf,
     type Inference,
     type TypeDefinition,
@@ -20,7 +22,7 @@ import {
     type TypeEnvironment,
 } from './infer.ts';
 import { builtinTypes, preludeConstructors, preludeTypes } from './builtins.ts';
-import { TypeDiagnostic, NOWHERE, mapType, type Scheme, type Ty } from './types.ts';
+import { TypeDiagnostic, NOWHERE, mapType, printType, type Scheme, type Ty } from './types.ts';
 import { desugarRecords } from './desugar-records.ts';
 import { verifyElaboration } from '../backend/verify-elaboration.ts';
 import { OPENED, UNWRAP, type Elaboration, type SemanticType, type Step } from './elaborated.ts';
@@ -38,6 +40,7 @@ import { desugarPlain } from './desugar-plain.ts';
 import { normalizeNeeds } from './normalize-needs.ts';
 import { normalizeAssignments } from './normalize-assignments.ts';
 import { checkingOrder, prepareFile } from './dependencies.ts';
+import type { Names } from './impls.ts';
 
 export type CheckedExpression = Inference & { readonly ast: Linear };
 /** A definition or expression to check, with its signature if it has one. */
@@ -53,6 +56,8 @@ export class Checker {
     private constructors = preludeConstructors();
     private types = new Map<string, TypeDefinition>(preludeTypes());
     private definitionIds = new Map<string, string>();
+    /** The types and members of the source, whether or not they have been checked. */
+    private declaredNames = { types: new Set<string>(), members: new Set<string>() };
     private nextExpression = 0;
     private checked = new WeakMap<
         CheckedExpression,
@@ -221,6 +226,12 @@ export class Checker {
         return structuredClone(this.types);
     }
 
+    /** Note what the source declares, so that errors can speak of it before it is checked. */
+    noteNames({ types, members }: Names): void {
+        for (const name of types.keys()) this.declaredNames.types.add(name);
+        for (const name of members.keys()) this.declaredNames.members.add(name);
+    }
+
     /** Declare a type alias or union. A failed declaration publishes nothing. */
     addType(node: TypeDecl): void {
         this.addTypes([node]);
@@ -252,6 +263,7 @@ export class Checker {
             },
         );
         const { definitions, constructors } = inferencer.typeDeclarations(nodes);
+        this.refuseCaseNamedTypes(nodes, definitions, constructors, inferencer.declarations);
         if (this.policy.linearTypes) {
             // A member of the group may hold one declared after it, so all flags count.
             const linear = (name: string) =>
@@ -276,6 +288,55 @@ export class Checker {
     }
 
     /**
+     * `T.N` is the case `N` of `T`, so `T` cannot have a nested type `N` too. A case may
+     * come from an alias, so this takes resolved types: those being added, which `nodes`
+     * declare, against each other and the earlier ones.
+     */
+    private refuseCaseNamedTypes(
+        nodes: readonly TypeDecl[],
+        definitions: ReadonlyMap<string, TypeDefinition>,
+        constructors: ReadonlyMap<string, Scheme>,
+        declarations: ReadonlyMap<string, { loc: number; end?: number }>,
+    ): void {
+        const refuse = (node: TypeDecl, type: string, tag: string, other: string) => {
+            const error = new TypeDiagnostic(
+                'member-type-case',
+                node.name.loc,
+                `\`${type}\` has both a case \`${tag}\` and a nested type \`${tag}\`, so \`${type}.${tag}\` would be ambiguous`,
+            );
+            const at = declarations.get(`type ${other}`);
+            if (at)
+                error.related.push({
+                    loc: at.loc,
+                    end: at.end,
+                    label:
+                        other === type ? 'the case is declared here' : 'the type is declared here',
+                });
+            error.help.push('rename one of them');
+            throw error;
+        };
+        for (const node of nodes) {
+            const name = node.name.text;
+            // As a nested type, against the cases of its parent.
+            const dot = name.lastIndexOf('.');
+            if (dot >= 0) {
+                const type = name.slice(0, dot),
+                    tag = name.slice(dot + 1),
+                    key = constructorKey(type, tag);
+                if (constructors.has(key) || this.constructors.has(key))
+                    refuse(node, type, tag, type);
+            }
+            // As a parent, against the nested types of its cases' names.
+            for (const key of constructors.keys()) {
+                if (typeOf(key) !== name) continue;
+                const nested = `${name}.${tagOf(key)}`;
+                if (definitions.has(nested) || this.types.has(nested))
+                    refuse(node, name, tagOf(key), nested);
+            }
+        }
+    }
+
+    /**
      * A copy that sees every definition so far, apart from the `hidden` ones and whatever
      * mentions a hidden type. Nothing checked by it is published here.
      */
@@ -286,6 +347,7 @@ export class Checker {
         copy.definitionIds = new Map(this.definitionIds);
         copy.declaredAt = new Map(this.declaredAt);
         copy.definedAt = new Map(this.definedAt);
+        copy.declaredNames = structuredClone(this.declaredNames);
         if (hidden) copy.forget(hidden);
         return copy;
     }
@@ -298,7 +360,9 @@ export class Checker {
             });
             return found;
         };
+        for (const name of values) this.declaredNames.members.delete(name);
         for (const name of types) {
+            this.declaredNames.types.delete(name);
             this.types.delete(name);
             this.declaredAt = new Map(
                 [...this.declaredAt].filter(([key]) => key !== `type ${name}`),
@@ -379,6 +443,7 @@ export class Checker {
                 ast.type === 'fn' && ast.name
                     ? `${this.unitId}/definition/${encodeURIComponent(ast.name)}`
                     : `${this.unitId}/expression/${this.nextExpression++}`;
+            declaration &&= this.statedFor(ast, declaration);
             ast = normalizeAssignments(normalizeNeeds(ast), this.policy.plainBindings);
             let plainBinders = new Set<number>();
             if (this.policy.plainBindings) ({ ast, plainBinders } = desugarPlain(ast));
@@ -392,12 +457,19 @@ export class Checker {
                 this.constructors,
                 { id, definitions: this.definitionIds },
                 this.types,
-                { linearTypes: this.policy.linearTypes, plainBinders },
+                {
+                    linearTypes: this.policy.linearTypes,
+                    plainBinders,
+                    declaredNames: this.declaredNames,
+                },
                 group,
             );
             return { inferencer, ast, declaration };
         });
         const inference = Inferencer.inferGroup(group, prepared);
+        inference.members.forEach(({ scheme }, i) =>
+            this.refuseLinearConstant(bodies[i]!.ast, scheme),
+        );
         const lost = inference.members.map(({ elaboration }) => {
             verifyElaboration(elaboration);
             return this.policy.linearTypes ? this.dropRequirements(elaboration) : new Set<string>();
@@ -438,6 +510,38 @@ export class Checker {
             });
         });
         return checked;
+    }
+    /**
+     * `declaration` as the checker takes it. Each use of a constant makes a new value, which
+     * is its user's own, so in dual mode the result of its function is not a shared one.
+     */
+    private statedFor(ast: Linear, declaration: Decl): Decl {
+        const { ann } = declaration;
+        if (!this.policy.linearTypes || ast.type !== 'fn' || !ast.constant || ann.type !== 'fn')
+            return declaration;
+        // A kind of function that cannot be shared says that it is owned by itself.
+        if (ann.body.type === 'fn' && ann.body.kind) return declaration;
+        return {
+            ...declaration,
+            ann: { ...ann, body: { type: 'mut', value: ann.body, loc: declaration.loc } },
+        };
+    }
+    /**
+     * Each use of a constant makes its value again, so the value cannot be one that has to be
+     * used exactly once. Only the finished type of its function says whether it is.
+     */
+    private refuseLinearConstant(ast: Linear, { body }: Scheme): void {
+        if (!this.policy.linearTypes || ast.type !== 'fn' || !ast.constant) return;
+        if (body.tag !== 'fn' || body.result.tag !== 'plain') return;
+        const value = body.result.value;
+        if (!isLinear(value, this.declaredLinear)) return;
+        const error = new TypeDiagnostic(
+            'linear-constant',
+            ast.loc,
+            `The constant \`${ast.name}\` has the linear type \`${printType(value, undefined, true)}\`. Each use of a constant makes its value again, so it cannot be linear`,
+        );
+        error.help.push('declare it as a function instead, with `fn`, and call that');
+        throw error;
     }
     private duplicate(name: string, loc: number): TypeDiagnostic {
         return new TypeDiagnostic('duplicate-definition', loc, `Definition ${name} already exists`);
@@ -512,13 +616,15 @@ export class Checker {
             this.types,
             { linearTypes: this.policy.linearTypes },
         );
-        const scheme = inferencer.recoverySignature(declaration);
+        const scheme = inferencer.recoverySignature(this.statedFor(item, declaration));
         if (scheme.body.tag !== 'fn' || scheme.body.args.length !== item.args.length)
             throw new TypeDiagnostic(
                 'annotation-mismatch',
                 declaration.loc,
                 'Signature and definition must have the same number of arguments',
             );
+        // A linear constant is refused whatever its signature says.
+        this.refuseLinearConstant(item, scheme);
         this.environment.set(item.name, structuredClone(scheme));
         this.definedAt.set(item.name, item.loc);
         this.definitionIds.set(
@@ -597,6 +703,8 @@ function checkItems(
             'Declaration has no implementation',
         );
     const prepared = prepareFile(file);
+    if (prepared.errors.length) throw prepared.errors[0]!.error;
+    checker.noteNames(prepared.names);
     for (const { item, pending } of prepared.items)
         if (pending && (item.type === 'decl' || item.type === 'test' || isTypeDecl(item)))
             throw orphaned(pending);

@@ -3,17 +3,22 @@
 import {
     isTypeDecl,
     type Decl,
+    type FlatTopItem,
     type Linear,
     type TopItem,
     type Type,
     type TypeDecl,
 } from './ast.ts';
 import { captureUses } from './captures.ts';
+import { expandImpls, type ImplError, type Names } from './impls.ts';
+import { stronglyConnected } from './strongly-connected.ts';
+
+export { stronglyConnected };
 
 type Function = Linear & { type: 'fn' };
 
 /** One item, with the signature that is waiting for a function when it is reached. */
-export type PreparedItem<Item extends TopItem = TopItem> = {
+export type PreparedItem<Item extends FlatTopItem = FlatTopItem> = {
     item: Item;
     /** Its position among the items, which stays the same in whatever order they check. */
     index: number;
@@ -49,8 +54,14 @@ export type FunctionNode = {
 export type UseNode = { index: number; functions: number[]; types: number[] };
 
 export type Prepared = {
-    /** Every item in source order. */
+    /** Every item in source order, with each `impl` replaced by its members. */
     items: PreparedItem[];
+    /** For each item, the position of the item it was written as, or in. */
+    sources: number[];
+    /** What is wrong with the `impl`s, in the order of the source. */
+    errors: ImplError[];
+    /** What these items declare, which a `rejects` block takes as its outer scope. */
+    names: Names;
     /** The signature still waiting at the end, which nothing implements. */
     orphan?: Decl;
     /** By item index. */
@@ -62,75 +73,6 @@ export type Prepared = {
     /** Functions that refer to each other, each group after the ones it refers to. */
     functionGroups: FunctionNode[][];
 };
-
-/**
- * The strongly connected components of a graph whose nodes are `0` to `size - 1`. A
- * component follows every component it has an edge to. Where that leaves a choice, the one
- * with the earliest node comes first, and the nodes of a component are in order.
- */
-export function stronglyConnected(
-    size: number,
-    edges: (node: number) => readonly number[],
-): number[][] {
-    // Tarjan's algorithm, with its own stack so that a long chain cannot overflow.
-    const order = new Array<number>(size).fill(-1),
-        low = new Array<number>(size).fill(0),
-        component = new Array<number>(size).fill(-1),
-        open: number[] = [],
-        components: number[][] = [];
-    let next = 0;
-    for (let start = 0; start < size; start++) {
-        if (order[start] >= 0) continue;
-        const stack: { node: number; edges: readonly number[]; at: number }[] = [];
-        const enter = (node: number) => {
-            order[node] = low[node] = next++;
-            open.push(node);
-            stack.push({ node, edges: edges(node), at: 0 });
-        };
-        enter(start);
-        while (stack.length) {
-            const frame = stack[stack.length - 1]!;
-            if (frame.at < frame.edges.length) {
-                const to = frame.edges[frame.at++]!;
-                if (order[to] < 0) enter(to);
-                else if (component[to] < 0)
-                    low[frame.node] = Math.min(low[frame.node]!, order[to]!);
-                continue;
-            }
-            stack.pop();
-            const parent = stack[stack.length - 1];
-            if (parent) low[parent.node] = Math.min(low[parent.node]!, low[frame.node]!);
-            if (low[frame.node] !== order[frame.node]) continue;
-            const members = open.splice(open.lastIndexOf(frame.node));
-            for (const node of members) component[node] = components.length;
-            components.push(members.sort((a, b) => a - b));
-        }
-    }
-    // Order the components again: source order wherever the edges allow either.
-    const waiting = components.map(() => new Set<number>()),
-        dependents = components.map(() => new Set<number>());
-    for (let node = 0; node < size; node++)
-        for (const to of edges(node)) {
-            const [a, b] = [component[node]!, component[to]!];
-            if (a === b) continue;
-            waiting[a]!.add(b);
-            dependents[b]!.add(a);
-        }
-    const ready = components.flatMap((_, i) => (waiting[i]!.size ? [] : [i]));
-    const result: number[][] = [];
-    while (ready.length) {
-        let best = 0;
-        for (let i = 1; i < ready.length; i++)
-            if (components[ready[i]!]![0]! < components[ready[best]!]![0]!) best = i;
-        const [done] = ready.splice(best, 1);
-        result.push(components[done!]!);
-        for (const dependent of dependents[done!]!) {
-            waiting[dependent]!.delete(done!);
-            if (!waiting[dependent]!.size) ready.push(dependent);
-        }
-    }
-    return result;
-}
 
 /** Every type name written in a type. Whether it is a type or a variable is not said. */
 export function typeNames(type: Type, found: string[]): void {
@@ -193,7 +135,7 @@ function expressionTypeNames(tree: unknown, found: string[]): void {
 }
 
 /** Pair each item with the signature waiting for it, by the rules the parser attaches them by. */
-export function attachSignatures<Item extends TopItem>(
+export function attachSignatures<Item extends FlatTopItem>(
     items: readonly Item[],
 ): { items: PreparedItem<Item>[]; orphan?: Decl } {
     let pending: Decl | undefined;
@@ -208,10 +150,13 @@ export function attachSignatures<Item extends TopItem>(
 
 /**
  * Collect what a file declares and refers to. A `rejects` block is a file of its own: it
- * gets no node here, and nothing in it is an edge of this graph.
+ * gets no node here, and nothing in it is an edge of this graph. `impl`s are expanded
+ * first, and every index is a position among the items that result. `outer` is what an
+ * enclosing scope declares.
  */
-export function prepareFile(source: readonly TopItem[]): Prepared {
-    const { items, orphan } = attachSignatures(source);
+export function prepareFile(source: readonly TopItem[], outer?: Names): Prepared {
+    const expanded = expandImpls(source, outer);
+    const { items, orphan } = attachSignatures(expanded.items);
     // A name is its first declaration. A later one is refused when it is checked.
     const typeIndex = new Map<string, number>(),
         functionIndex = new Map<string, number>();
@@ -302,6 +247,9 @@ export function prepareFile(source: readonly TopItem[]): Prepared {
     };
     return {
         items,
+        sources: expanded.sources,
+        errors: expanded.errors,
+        names: expanded.names,
         ...(orphan ? { orphan } : {}),
         types,
         functions,
@@ -368,6 +316,7 @@ export function checkingOrder(prepared: Prepared): Unit[] {
 /**
  * The definitions of a file that a `rejects` block at position `at` does not see: those
  * written after it under a name it declares for itself, and whatever refers to one of them.
+ * The members of a type go with it.
  * The ones above it are taken, as a name is anywhere else in the file.
  */
 export function hiddenFrom(
@@ -376,7 +325,12 @@ export function hiddenFrom(
     block: Prepared,
 ): { values: Set<string>; types: Set<string> } {
     const typeNames = new Set([...block.types.values()].map((t) => t.name)),
-        valueNames = new Set([...block.functions.values()].map((f) => f.name));
+        // Those at the top count even where they are refused, as a constant that is made
+        // of one of the file's is when the block is read on its own.
+        valueNames = new Set([
+            ...[...block.functions.values()].map((f) => f.name),
+            ...block.names.values.keys(),
+        ]);
     const hidden = new Set(
         [
             ...[...file.types.values()].filter((t) => typeNames.has(t.name)),
@@ -385,11 +339,19 @@ export function hiddenFrom(
             .filter((node) => node.index > at)
             .map((node) => node.index),
     );
+    const typeIndices = new Map([...file.types.values()].map((t) => [t.name, t.index]));
+    /** The type that a member such as `Point.add` or `Point.Bounds` is of. */
+    const owner = (name: string): number[] => {
+        const dot = name.lastIndexOf('.');
+        const index = dot < 0 ? undefined : typeIndices.get(name.slice(0, dot));
+        return index === undefined ? [] : [index];
+    };
     const nodes = [
-        ...[...file.types.values()].map((t) => ({ ...t, needs: t.types })),
+        // A nested type goes with its parent, and so do the types and members within it.
+        ...[...file.types.values()].map((t) => ({ ...t, needs: [...t.types, ...owner(t.name)] })),
         ...[...file.functions.values()].map((f) => ({
             ...f,
-            needs: [...f.functions, ...f.types],
+            needs: [...f.functions, ...f.types, ...owner(f.name)],
         })),
     ];
     for (let size = -1; size !== hidden.size;) {
@@ -400,4 +362,19 @@ export function hiddenFrom(
     const named = (table: ReadonlyMap<number, { name: string }>) =>
         new Set([...table].flatMap(([index, node]) => (hidden.has(index) ? [node.name] : [])));
     return { values: named(file.functions), types: named(file.types) };
+}
+
+/** What a `rejects` block sees of the names a file declares, without those it hides. */
+export function outerScope(
+    names: Names,
+    hidden: { values: Set<string>; types: Set<string> },
+): Names {
+    const without = (table: ReadonlyMap<string, number>, gone: Set<string>) =>
+        new Map([...table].filter(([name]) => !gone.has(name)));
+    return {
+        types: without(names.types, hidden.types),
+        values: without(names.values, hidden.values),
+        members: without(names.members, hidden.values),
+        constants: new Set([...names.constants].filter((name) => !hidden.values.has(name))),
+    };
 }

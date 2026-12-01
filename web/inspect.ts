@@ -1,17 +1,45 @@
-import { checkSource, compileProgram, CompileError } from '../src/compiler-core.ts';
+import {
+    checkSource,
+    compileProgram,
+    compileLinear,
+    resolvePolicy,
+    CompileError,
+} from '../src/compiler-core.ts';
 import { backends, type Backend } from './backends.ts';
+import { printTypedProgram } from '../src/typed-ir/print-typed.ts';
+import { printLinearProgram } from '../src/linear-ir/print-linear.ts';
 import { printConcreteProgram } from '../src/concrete-ir/print-concrete.ts';
 
-export type Inspection = { typed: string; concrete: string; code: string; error?: string };
+export type Inspection = {
+    typed: string;
+    linear: string;
+    linearError?: string;
+    concrete: string;
+    code: string;
+    error?: string;
+};
 export type InspectRequest = { id: number; source: string; backend: Backend };
 export type InspectResponse = Inspection & { id: number };
 
 /** Keep checked IR available even when a backend cannot lower the program. */
 export function inspectSource(source: string, backend: Backend): Inspection {
-    const result: Inspection = { typed: '', concrete: '', code: '' };
+    const result: Inspection = { typed: '', linear: '', concrete: '', code: '' };
     try {
         const program = checkSource(source);
-        result.typed = JSON.stringify(program, null, 2);
+        result.typed = printTypedProgram(program);
+        if (resolvePolicy(source).mode === 'pure') {
+            try {
+                result.linear = printLinearProgram(
+                    compileLinear(source, {
+                        onInvalid: (linear) => {
+                            result.linear = printLinearProgram(linear);
+                        },
+                    }),
+                );
+            } catch (error) {
+                result.linearError = error instanceof CompileError ? error.render() : String(error);
+            }
+        }
         const compiled = compileProgram(program, source, { target: backends[backend].target });
         result.concrete = printConcreteProgram(compiled.concrete);
         result.code = compiled.code;

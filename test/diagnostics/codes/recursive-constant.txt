@@ -1,0 +1,8 @@
+type error [recursive-constant]: The constant `first` is defined in terms of itself: `first` -> `second` -> `first`
+  --> codes/recursive-constant.lm:1:20
+    |
+  1 | const first = Some(second)
+    |                    ^^^^^^
+  2 | const second = [first]
+    |                 ----- `second` refers to `first` here
+  = help: write what has to refer to itself as a function, with `fn`

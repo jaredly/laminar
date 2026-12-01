@@ -2,7 +2,7 @@ import { isTypeDecl } from '../src/frontend/ast.ts';
 import { Checker } from '../src/frontend/check.ts';
 import { Solver, TypeDiagnostic } from '../src/frontend/types.ts';
 import { closeSync, existsSync, openSync, readFileSync, readSync, writeFileSync } from 'fs';
-import { Decl, FileItem, Linear } from '../src/frontend/ast.ts';
+import { Decl, FlatItem, Linear } from '../src/frontend/ast.ts';
 import { findDeepest, showDeepest, showFailure } from '../parser-generator/debugFailures.ts';
 import { lexpr, linearToExpr, Scope } from '../src/decompose.ts';
 import { Ctx, dupAt, evalExpr, Frame, LocError, Mem, Pointer } from '../src/eval.ts';
@@ -108,7 +108,7 @@ export const runSnapshot = (
             continue;
         }
 
-        const itemResult = grammar.parse<FileItem>('FileItem', lnode);
+        const itemResult = grammar.parse<FlatItem>('FileItem', lnode);
         if (itemResult.type === 'failure') {
             const locToPos = (loc: number) => {
                 const { line, char } = pos(loc);

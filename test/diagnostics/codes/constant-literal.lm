@@ -1,0 +1,5 @@
+fn double(n) { n * 2 }
+
+const limit = double(10)
+
+fn over(n) { n > limit }

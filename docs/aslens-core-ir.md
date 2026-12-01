@@ -35,12 +35,11 @@ backends implement the same lifecycle.
 
 ## Borrowed patterns
 
-A borrowed match is not an `aslens` in typed IR. The checker still checks it as one:
-source normalization moves the selected fields into a temporary whose cleanup rebuilds
-the owner. Typed lowering recognizes that expansion and emits `case-focus`, which
-lends each arm a view of the owner's fields and never empties the owner. See the
-[`case-focus` specification](plans/focus-spec.md). In typed and concrete IR, `aslens`
-comes only from user-written temporaries.
+A borrowed match is not an `aslens`. Source normalization marks its arms, the checker
+types each arm as a view of the owner's fields, and typed lowering emits `case-focus`,
+which never empties the owner. See the
+[`case-focus` specification](done/focus-spec.md). `aslens` comes only from
+user-written temporaries.
 
 ## Serialized compatibility
 

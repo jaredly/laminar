@@ -47,10 +47,14 @@ export function stringRuntime(): {
     const functions: RuntimeFunction[] = [
         {
             name: 'string_new',
-            uses: ['allocate_context'],
+            uses: ['allocate_context', 'laminar_out_of_memory'],
             signature: `${stringType} *string_new(const char *bytes, size_t length)`,
             body: [
                 { head: 'if (!length)', body: ['return NULL;'] },
+                {
+                    head: `if (length > SIZE_MAX - sizeof(${stringType}))`,
+                    body: ['laminar_out_of_memory("string construction");'],
+                },
                 `${stringType} *s = allocate_context(sizeof *s + length);`,
                 's->length = length;',
                 'memcpy(s->bytes, bytes, length);',
@@ -96,17 +100,29 @@ export function stringRuntime(): {
         },
         {
             name: 'builder_bytes',
-            uses: [],
+            uses: ['laminar_out_of_memory'],
             signature: 'void builder_bytes(string_builder *b, const char *bytes, size_t length)',
             body: [
                 { head: 'if (!length)', body: ['return;'] },
                 {
+                    head: 'if (length > SIZE_MAX - b->length)',
+                    body: ['laminar_out_of_memory("string building");'],
+                },
+                {
                     head: 'if (b->length + length > b->capacity)',
                     body: [
                         'size_t capacity = b->capacity ? b->capacity : 16;',
-                        { head: 'while (capacity < b->length + length)', body: ['capacity *= 2;'] },
+                        {
+                            head: 'while (capacity < b->length + length)',
+                            body: [
+                                'capacity = capacity > SIZE_MAX / 2 ? b->length + length : capacity * 2;',
+                            ],
+                        },
                         'unsigned char *grown = realloc(b->bytes, capacity);',
-                        { head: 'if (!grown)', body: ['abort();'] },
+                        {
+                            head: 'if (!grown)',
+                            body: ['laminar_out_of_memory("string building");'],
+                        },
                         'b->bytes = grown;',
                         'b->capacity = capacity;',
                     ],

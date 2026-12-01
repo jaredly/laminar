@@ -145,7 +145,7 @@ import { readLines } from '../parser-generator/lexer.ts';
 import { grammar } from '../src/frontend/laminar-parser.ts';
 import type { Linear, TypeDecl } from '../src/frontend/ast.ts';
 import { verifyElaboration } from '../src/backend/verify-elaboration.ts';
-it('retains and independently checks selected reconstruction elaboration', () => {
+it('retains and independently checks the elaboration of a focus', () => {
     const [type, body] = readLines(samples[0][1]).nodes;
     const declaration = grammar.parse<TypeDecl>('TypeDecl', type!);
     const parsed = grammar.parse<Linear>('Linear', body!);
@@ -156,10 +156,12 @@ it('retains and independently checks selected reconstruction elaboration', () =>
     const e = JSON.parse(JSON.stringify(checker.check(parsed.value).elaboration));
     expect(JSON.stringify(parsed.value)).toBe(original);
     verifyElaboration(e);
-    const m = e.temporaryLenses.find((m: any) => m.reconstruction);
-    expect(m).toBeDefined();
-    delete m.reconstruction;
-    expect(() => verifyElaboration(e)).toThrow('Missing constructor reconstruction metadata');
+    // A borrowed match is no temporary: each arm has a loan on its view.
+    expect(e.temporaryLenses).toEqual([]);
+    const loan = e.borrows.findIndex((b: any) => b.owners);
+    expect(loan).toBeGreaterThanOrEqual(0);
+    e.borrows.splice(loan, 1);
+    expect(() => verifyElaboration(e)).toThrow();
 });
 for (const source of [
     'fn update(~Row.Row(h, rest)) {h := h + 1}\n {let xs = Row.Row(1, 2)\n update(~xs)\n xs}',

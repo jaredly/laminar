@@ -1,0 +1,5 @@
+type Point := Int
+impl Point {
+    fn add(a, b) { a + b }
+}
+fn f() { Point.ad(1, 2) }

@@ -1,0 +1,175 @@
+{
+    "warmups": 3,
+    "iterations": 7,
+    "tscInvocations": 1,
+    "rows": [
+        {
+            "runtime": "bun",
+            "n": 10000,
+            "ints": "default",
+            "debug": false,
+            "medianMs": 16.553667000000004
+        },
+        {
+            "runtime": "node",
+            "n": 10000,
+            "ints": "default",
+            "debug": false,
+            "medianMs": 29.406457999999986
+        },
+        {
+            "runtime": "bun",
+            "n": 10000,
+            "ints": "default",
+            "debug": true,
+            "medianMs": 22.478916999999996
+        },
+        {
+            "runtime": "node",
+            "n": 10000,
+            "ints": "default",
+            "debug": true,
+            "medianMs": 21.713458000000003
+        },
+        {
+            "runtime": "bun",
+            "n": 10000,
+            "ints": "exact",
+            "debug": false,
+            "medianMs": 17.87745799999999
+        },
+        {
+            "runtime": "node",
+            "n": 10000,
+            "ints": "exact",
+            "debug": false,
+            "medianMs": 26.74487499999998
+        },
+        {
+            "runtime": "bun",
+            "n": 10000,
+            "ints": "exact",
+            "debug": true,
+            "medianMs": 23.207583
+        },
+        {
+            "runtime": "node",
+            "n": 10000,
+            "ints": "exact",
+            "debug": true,
+            "medianMs": 49.355624999999975
+        },
+        {
+            "runtime": "bun",
+            "n": 20000,
+            "ints": "default",
+            "debug": false,
+            "medianMs": 34.83979100000002
+        },
+        {
+            "runtime": "node",
+            "n": 20000,
+            "ints": "default",
+            "debug": false,
+            "medianMs": 58.09445799999992
+        },
+        {
+            "runtime": "bun",
+            "n": 20000,
+            "ints": "default",
+            "debug": true,
+            "medianMs": 44.912833000000035
+        },
+        {
+            "runtime": "node",
+            "n": 20000,
+            "ints": "default",
+            "debug": true,
+            "medianMs": 54.12258299999996
+        },
+        {
+            "runtime": "bun",
+            "n": 20000,
+            "ints": "exact",
+            "debug": false,
+            "medianMs": 33.92591700000003
+        },
+        {
+            "runtime": "node",
+            "n": 20000,
+            "ints": "exact",
+            "debug": false,
+            "medianMs": 54.168124999999975
+        },
+        {
+            "runtime": "bun",
+            "n": 20000,
+            "ints": "exact",
+            "debug": true,
+            "medianMs": 52.78483299999999
+        },
+        {
+            "runtime": "node",
+            "n": 20000,
+            "ints": "exact",
+            "debug": true,
+            "medianMs": 63.72841699999998
+        },
+        {
+            "runtime": "bun",
+            "n": 40000,
+            "ints": "default",
+            "debug": false,
+            "medianMs": 74.01687500000003
+        },
+        {
+            "runtime": "node",
+            "n": 40000,
+            "ints": "default",
+            "debug": false,
+            "medianMs": 102.34474999999998
+        },
+        {
+            "runtime": "bun",
+            "n": 40000,
+            "ints": "default",
+            "debug": true,
+            "medianMs": 100.616083
+        },
+        {
+            "runtime": "node",
+            "n": 40000,
+            "ints": "default",
+            "debug": true,
+            "medianMs": 113.87341700000002
+        },
+        {
+            "runtime": "bun",
+            "n": 40000,
+            "ints": "exact",
+            "debug": false,
+            "medianMs": 66.07883299999992
+        },
+        {
+            "runtime": "node",
+            "n": 40000,
+            "ints": "exact",
+            "debug": false,
+            "medianMs": 90.77858300000003
+        },
+        {
+            "runtime": "bun",
+            "n": 40000,
+            "ints": "exact",
+            "debug": true,
+            "medianMs": 106.10354200000006
+        },
+        {
+            "runtime": "node",
+            "n": 40000,
+            "ints": "exact",
+            "debug": true,
+            "medianMs": 187.97912500000007
+        }
+    ]
+}

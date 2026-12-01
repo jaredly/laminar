@@ -2,7 +2,7 @@ import { isTypeDecl } from '../src/frontend/ast.ts';
 import { expect, it } from 'bun:test';
 import { readLines } from '../parser-generator/lexer.ts';
 import { grammar } from '../src/frontend/laminar-parser.ts';
-import type { Decl, FileItem, Linear } from '../src/frontend/ast.ts';
+import type { Decl, FlatItem, Linear } from '../src/frontend/ast.ts';
 import { Checker } from '../src/frontend/check.ts';
 import type { Elaboration, SemanticType } from '../src/frontend/elaborated.ts';
 import { backendCorpus } from './backend/corpus.ts';
@@ -16,9 +16,9 @@ import {
 import { dupAt, evalExpr, type Ctx, type Pointer } from '../src/eval.ts';
 import { verifyElaboration } from '../src/backend/verify-elaboration.ts';
 
-function parse(source: string): FileItem[] {
+function parse(source: string): FlatItem[] {
     return readLines(source).nodes.map((node) => {
-        const result = grammar.parse<FileItem>('FileItem', node);
+        const result = grammar.parse<FlatItem>('FileItem', node);
         if (result.type === 'failure') throw new Error(`Invalid test source: ${source}`);
         return result.value;
     });

@@ -1,7 +1,7 @@
 import { checkingOrder, prepareFile } from '../../src/frontend/dependencies.ts';
 import { readLines } from '../../parser-generator/lexer.ts';
 import { grammar } from '../../src/frontend/laminar-parser.ts';
-import type { FileItem, Linear } from '../../src/frontend/ast.ts';
+import type { Linear, TopItem } from '../../src/frontend/ast.ts';
 import { Checker } from '../../src/frontend/check.ts';
 import { lowerTypedProgram } from '../../src/typed-ir/lower-typed.ts';
 import type { Elaboration } from '../../src/frontend/elaborated.ts';
@@ -15,11 +15,13 @@ import { declaredMode, policyFor } from '../../src/frontend/mode.ts';
 export function elaborateSource(source: string, checker: Checker): Elaboration[] {
     const prepared = prepareFile(
         readLines(source).nodes.map((node) => {
-            const parsed = grammar.parse<FileItem>('FileItem', node);
+            const parsed = grammar.parse<TopItem>('FileItem', node);
             if (parsed.type === 'failure') throw Error(`Parse failure in ${source}`);
             return parsed.value;
         }),
     );
+    if (prepared.errors.length) throw prepared.errors[0]!.error;
+    checker.noteNames(prepared.names);
     /** By the position of the item, whatever order they are checked in. */
     const checked: Elaboration[] = [];
     for (const unit of checkingOrder(prepared)) {

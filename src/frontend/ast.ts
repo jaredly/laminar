@@ -1,6 +1,12 @@
 // import { Patd } from '../expr1.ts';
 
-export type Id = { type: 'id'; text: string; loc: Loc };
+export type Id = {
+    type: 'id';
+    text: string;
+    loc: Loc;
+    /** A name the grammar wrote, such as the `dup` of `!x`, which always means the builtin. */
+    invented?: true;
+};
 
 export type Pat = (
     | Id
@@ -22,8 +28,8 @@ export type Pat = (
     | { type: 'constructor'; name: string; of?: Id; wrapper?: true; args: Pat[]; loc: Loc }
     /**
      * A record with at least these fields; field order is never significant. `rest` binds the
-     * others; without it an owned pattern drops them. `exact` is set by `normalizeBorrowed`,
-     * which rebuilds the record from the fields the pattern names.
+     * others; without it an owned pattern drops them. `exact` is set by `normalizeBorrowed`:
+     * a borrowed record is rebuilt from the fields the pattern names.
      */
     | {
           type: 'record';
@@ -40,9 +46,7 @@ export type Pat = (
      * union without the cases those arms handle.
      */
     | { type: 'others'; inner: Pat; loc: Loc }
-) & {
-    /** Internal link from a selected owned pattern to its reconstruction target. */ reconstructionOwner?: Id;
-};
+);
 
 export type Loc = number;
 
@@ -94,9 +98,19 @@ export const isTypeDecl = <T extends { type: string }>(item: T): item is T & Typ
 
 export type File = TopItem[];
 /** An item of a program. */
-export type FileItem = Linear | Decl | TypeDecl;
+export type FileItem = Linear | Decl | TypeDecl | ImplItem | ConstItem;
 /** Anything written at the top of a file. */
 export type TopItem = FileItem | TestItem | RejectsItem;
+/**
+ * An item once each `impl` is expanded to its members and each constant is a function, as
+ * everything after `prepareFile` sees them.
+ */
+export type FlatItem = Exclude<FileItem, ImplItem | ConstItem>;
+export type FlatTopItem = Exclude<TopItem, ImplItem | ConstItem>;
+/** `impl Name { items }`: the members of a type declared in the same scope. */
+export type ImplItem = { type: 'impl'; name: Id; items: FileItem[]; loc: Loc };
+/** `const name = value`, at the top of a file or in an `impl`. */
+export type ConstItem = { type: 'const'; name: Id; value: Linear; loc: Loc; end?: Loc };
 /** `test "name" { body }`, which only a test run executes. */
 export type TestItem = { type: 'test'; name: string; body: Linear; loc: Loc };
 /**
@@ -124,7 +138,6 @@ export type Lens =
           value: Linear;
           body: Linear;
           loc: Loc;
-          reconstructionPattern?: Pat;
       }
     | {
           type: 'let';
@@ -146,14 +159,20 @@ export type Lens =
      * type it is not replaceable as a whole (see docs/done/scattered-constructor-lenses.md).
      */
     | { type: 'constructor'; name: string; of?: Id; wrapper?: true; args: Lens[]; loc: Loc }
-    | { type: 'case'; value: Term; cases: { pat: Pat; body: Lens; mut?: boolean }[]; loc: Loc };
+    | { type: 'case'; value: Term; cases: LensCase[]; loc: Loc };
 
 export type Term = Linear | { type: 'lens'; lens: Lens };
 
-export type LinearCase = { pat: Pat; body: Linear; mut?: boolean };
+/**
+ * Set by `normalizeBorrowed` on an arm that borrows what it matches. The case's value is then
+ * the name of the borrowed lens, and `written` is the arm's pattern binding nothing, standing
+ * for what the arm leaves in it.
+ */
+export type Focus = { written: Pat };
+export type LinearCase = { pat: Pat; body: Linear; mut?: boolean; focus?: Focus };
 /** The arms of a `catch`. */
 export type CatchArms = LinearCase[];
-export type LensCase = { pat: Pat; body: Lens; mut?: boolean };
+export type LensCase = { pat: Pat; body: Lens; mut?: boolean; focus?: Focus };
 
 export type LinearOps = { loc: Loc; end?: Loc } & (
     | { type: 'index'; index: Term }
@@ -223,6 +242,8 @@ export type Linear =
           ann?: Type | null;
           body: Term;
           loc: Loc;
+          /** A constant, checked as a function of no arguments that gives its value. */
+          constant?: true;
       }
     | { type: 'index'; target: Linear; index: Term; loc: Loc }
     /** Move field `name` out of a variable's record: `r.x`, `r.a.b`. */
@@ -236,36 +257,29 @@ export type Linear =
           share?: boolean;
           detached?: boolean;
           loc: Loc;
+          /** A use of the constant of this full name, which is a call of its function. */
+          constant?: string;
       }
     | { type: 'tuple'; items: Linear[]; loc: Loc }
     | { type: 'vector'; items: Linear[]; loc: Loc }
-    /** `rebuilds` is set by `normalizeBorrowed`, as on a constructor. */
-    | {
-          type: 'record';
-          fields: { name: string; value: Linear; loc: Loc }[];
-          rebuilds?: Pat;
-          loc: Loc;
-      }
+    | { type: 'record'; fields: { name: string; value: Linear; loc: Loc }[]; loc: Loc }
     /** `#name`: the entry `name` of what the enclosing function needs. */
     | { type: 'need'; name: string; loc: Loc }
     /** `inject name = value`: `body` runs with that entry added or replaced. */
     | { type: 'inject'; name: string; value: Linear; body: Linear; loc: Loc }
     /** A record built from spreads and field operations, applied left to right. */
     | { type: 'update'; items: RecordItem[]; loc: Loc }
-    /**
-     * `rebuilds` is set by `normalizeBorrowed`, which puts a borrowed match's value back
-     * together: the pattern whose constructor this one restores.
-     */
+    /** `spread` marks the list written `[a, ...rest]`. */
     | {
           type: 'constructor';
           name: string;
           of?: Id;
           wrapper?: true;
           args: Linear[];
-          rebuilds?: Pat;
           loc: Loc;
+          spread?: true;
       }
-    | { type: 'case'; value: Term; cases: { pat: Pat; body: Linear; mut?: boolean }[]; loc: Loc }
+    | { type: 'case'; value: Term; cases: LinearCase[]; loc: Loc }
     /** `throw e`: leaves with the structural union `e`, caught by a `try` or by a caller. */
     | { type: 'throw'; value: Linear; loc: Loc }
     /** `try body catch {...}`: the arms match what `body` throws. The rest is thrown on. */
@@ -509,6 +523,33 @@ export type PatField = PatEntry | { rest: Pat; loc: Loc };
 export type RecordExtend = { kind: 'field'; op: 'extend'; name: string; value: Linear; loc: Loc };
 export type RecordField = RecordExtend;
 export type SoleRecordItem = RecordItem;
+
+/** A name after a dot, in the middle of a dotted type name. */
+export type PathPart = Id;
+/** A token of a dotted type such as `G.R(a)/G.S`, after its first two names. */
+export type TypePart = { loc: Loc; end?: Loc } & (
+    | { kind: 'segment' | 'word'; name: Id }
+    /** `/` or `/=`. */
+    | { kind: 'over'; fixed: boolean }
+    /** `~` or `=`. */
+    | { kind: 'borrow'; fixed: boolean }
+    | { kind: 'args'; args: Type[] }
+    | { kind: 'type'; type: Type }
+);
+/** A token of a dotted pattern such as `G.R.A(x)`, after its first two names. */
+export type PatPart = { loc: Loc; end?: Loc } & (
+    | { kind: 'name'; name: Id }
+    /** `.(...)` or `.{...}`: what the type wraps. */
+    | { kind: 'wraps'; args: Pat[] }
+    | { kind: 'args'; args: Pat[] }
+);
+/** A token of a dotted lens such as `G.R.first(~c)`, after its first two names. */
+export type LensPart = { loc: Loc; end?: Loc } & (
+    | { kind: 'name'; name: Id }
+    | { kind: 'call'; name: Id; args: Term[] }
+    | { kind: 'wraps'; args: Lens[] }
+    | { kind: 'args'; args: Lens[] }
+);
 
 /** A token of `if c then a else b`: the keywords, operators and operands in source order. */
 export type IfPart = { loc: Loc; end?: Loc } & (

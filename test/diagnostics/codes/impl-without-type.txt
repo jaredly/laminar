@@ -1,0 +1,11 @@
+type error [impl-without-type]: No type `Point` is declared here, so it cannot have an `impl`. Did you mean Pont?
+  --> codes/impl-without-type.lm:2:1
+    |
+  2 | impl Point {
+    | ^^^^^^^^^^
+
+type error [impl-without-type]: `List` is a type of the prelude, so it cannot have an `impl`
+  --> codes/impl-without-type.lm:5:1
+    |
+  5 | impl List {}
+    | ^^^^^^^^^

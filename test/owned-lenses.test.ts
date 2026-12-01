@@ -2,7 +2,7 @@ import { isTypeDecl } from '../src/frontend/ast.ts';
 import { expect, it } from 'bun:test';
 import { readLines } from '../parser-generator/lexer.ts';
 import { grammar } from '../src/frontend/laminar-parser.ts';
-import type { Decl, FileItem, Linear, TypeDecl } from '../src/frontend/ast.ts';
+import type { Decl, FlatItem, Linear, TypeDecl } from '../src/frontend/ast.ts';
 import { Checker } from '../src/frontend/check.ts';
 import { checkSource } from '../src/compiler.ts';
 import { dualMode } from '../src/frontend/mode.ts';
@@ -17,7 +17,7 @@ const code = (source: string) => {
     let declaration: Decl | undefined;
     try {
         for (const node of readLines(source).nodes) {
-            const parsed = grammar.parse<FileItem>('FileItem', node);
+            const parsed = grammar.parse<FlatItem>('FileItem', node);
             if (parsed.type === 'failure') return 'syntax';
             const item = parsed.value;
             if (item.type === 'decl') declaration = item;
@@ -322,7 +322,7 @@ fn keep(mut v) { v }
 
 it('keeps callback evidence on schemes imported by another checker', () => {
     const parse = (source: string) => {
-        const parsed = grammar.parse<FileItem>('FileItem', readLines(source).nodes[0]!);
+        const parsed = grammar.parse<FlatItem>('FileItem', readLines(source).nodes[0]!);
         if (parsed.type === 'failure') throw Error('Syntax');
         return parsed.value as Linear;
     };

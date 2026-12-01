@@ -29,6 +29,7 @@ const compiled = checkFile(file);
 
 - First-order unification with occurs checks, rank-1 top-level schemes, fresh instantiation, and stable type printing.
 - Literals, tuples, homogeneous lists, nominal types and their constructors, pattern destructuring, functions, higher-order calls, [mutual recursion](#mutual-recursion), monomorphic recursion, ordinary cases, and branch state joins.
+- [`impl` blocks](#impl-blocks) with functions, constants and nested types, and [constants](#constants) at the top of a file.
 - Declared signatures checked with rigid variables. A narrower declaration controls the exported scheme. Argument/return annotation syntax is supported, and `~A` means `A/A`.
 - Distinct value/lens modes and n-ary arity checks. Functions and calls take any number of lens arguments, in any position. Two arguments of one call may not borrow overlapping storage; elements of one vector count as overlapping.
 - Type-changing swaps, variable aliases, tuple aliases, tuple lenses, lens-returning functions, and computed lens assignments. Swaps return the previous value's type. Inference follows decomposition's lens setup order.
@@ -352,6 +353,201 @@ the refused group, which cannot be checked without it. The block sees the whole 
 that a definition written *after* the block under a name the block declares is hidden from it,
 along with what depends on that definition. A name defined above the block is still taken.
 
+## `impl` blocks
+
+`impl Name { ... }` gives a nominal type its **members**: named functions, [constants](#constants)
+and nested types. Outside the block a member is `Name.member`. Inside it, its plain name works
+too. Every member is public, and there are no method calls: `p.add(q)` reads a field.
+
+```laminar
+type Counter := {count: Int}
+
+impl Counter {
+    const zero = Counter.{count: 0}
+
+    bumped :: (Counter) => Counter
+    fn bumped(c) {
+        let Counter.{count} = c
+        Counter.{count: (count + 1)}
+    }
+
+    fn twice(c) { bumped(Counter.bumped(c)) }
+
+    fn value(c: Counter) {
+        let Counter.{count} = c
+        count
+    }
+}
+
+test "inside and outside" {
+    assertEqual(Counter.value(Counter.twice(Counter.zero)), 2)
+}
+```
+
+A field of a record literal is an expression like any other, but one with an operator in it needs
+parentheses, as `count: (count + 1)` has here. This is not particular to `impl`.
+
+### Where one may be
+
+- An `impl` goes in the same scope as its type: both at the top of the file, or both in the same
+  `impl`. Either may come first. A `rejects` block is a scope of its own.
+- A type has at most one. An alias, a builtin, a type of the prelude (`List` and `Option`) and a
+  type from an outer scope have none (`impl-alias`, `impl-without-type`, `duplicate-impl`).
+- `impl Stack` names no parameters. Each signature names its own.
+- It holds signatures, constants, named functions, types and `impl` items. An expression or an
+  unnamed function is `impl-item`, and a test or a `rejects` block is a syntax error.
+- A signature is for the function or constant right after it in the same block. One at the end of
+  an `impl`, or just before one, is `orphan-declaration`.
+- `impl` and `const` mean something only at the start of an item, so neither is a reserved word.
+
+### Names
+
+A plain name means, in order: a local, a member of this `impl`, a member of an enclosing one, a
+top-level definition, then a builtin. Order within a block does not matter, and references cross
+the block's edge in both directions, [recursion](#mutual-recursion) included. In printed types
+and diagnostics a member has its full name.
+
+- A member cannot have the name of a definition at the top of the file, or of a member of an
+  enclosing `impl`, since it would silently take over the plain name (`member-shadows`). It can
+  have a builtin's name, as in `Stack.size` or `Parser.print`, which then means the member inside
+  the block. Blocks beside each other may repeat names. `!x` always copies, whatever is called
+  `dup`.
+- `Name.member` is a member, never a field of the tag `Name`. A name that is none is
+  `unknown-member`. A plain name that is only some member's is `unbound-name`, which says what to
+  write.
+- A member can be called in lens position, as in `~Counter.first(~c)`.
+- Name a member in lowercase. A function whose name starts with a capital can be defined, but
+  `Name.Make` reads as a case or a type and a plain `Make` as a tag, so nothing refers to it.
+
+### Nested types
+
+An `impl` may declare types of any kind, and give each nominal one an `impl` of its own. A nested
+type's full name is dotted, to any depth. It works wherever a type's name does: in types, their
+lens forms (`~G.R`, `=G.R`, `A.B/C.D`) and spreads (`...G.R`), and before a case, `.{` or `.(`
+in expressions, patterns and lenses. Inside the block, and the blocks in it, the plain name works
+too.
+
+```laminar
+type Shapes := Int
+
+impl Shapes {
+    type Shape := [Dot, Group(List(Shapes.Shape))]
+    type Named := {name: String, shape: Shapes.Shape}
+
+    fn count(s) {
+        match s {
+            Shape.Dot -> 1
+            Shape.Group(items) -> counts(items)
+        }
+    }
+    fn counts(items) {
+        match items {
+            [] -> 0
+            [first, ...rest] -> count(first) + counts(rest)
+        }
+    }
+}
+
+type Drawing := Shapes.Named
+
+(
+    Shapes.count(Shapes.Shape.Group([Shapes.Shape.Dot, Shapes.Shape.Dot])),
+    Drawing.(Shapes.Named.{name: "dot", shape: Shapes.Shape.Dot}),
+)
+```
+
+- A type's backing type is outside its own `impl`, so it writes a nested type in full:
+  `type Tree := [Leaf(Tree.Info), Node(Tree, Tree)]`.
+- A nested type's name starts with a capital letter, an alias's too, so that `T.name` is always a
+  value and `T.Name` a type or a case. It cannot be the name of a builtin type or of `List` or
+  `Option` (`type-name-case`).
+- It cannot have the name of a type at the top of the file, or of one nested in an enclosing
+  `impl` (`member-shadows`).
+- A function's name, a member's or one at the top of a file, starts with a lowercase letter or `_`.
+  A capitalized name reads as a tag, a case or a type, so the function could never be used
+  (`function-name`).
+- `T` cannot have both a case `N` and a nested type `N` (`member-type-case`). Only the cases of
+  the type that the nested one is in count.
+- What wraps a nested type is tagged with the full name: the value of `G.Id.("a")` is a `G.Id`.
+  Results and diagnostics show it so.
+- A type with no backing value, such as `type Math := []`, is refused as ever
+  (`unsupported-backing`), so a type that only holds members still needs a case or a backing type.
+
+### In `rejects` blocks
+
+A block takes `impl` items for the types it declares itself, and sees the file's members. Where
+the last item is an `impl`, the whole of it is the last item: its own rules, or any group with one
+of its members, may be what is refused. A refusal found while checking an earlier type against
+the `impl` is still `early-rejection`. This happens where the parent's cases mention a nested
+type, as with `member-type-case`, or with `linear-field` for a linear nested type.
+
+### What happens to it
+
+An `impl` is name resolution alone. `src/frontend/impls.ts` replaces each with its members, as
+ordinary definitions named `Type.member`, before anything else reads the file. No source name has
+a dot in it, so these collide with nothing. Groups, inference, typed IR, specialization and the
+backends see nothing new. `Checker.check` and `define`, which take one item at a time, do not take
+`impl` or `const` items: expand them first, as `prepareFile` does.
+
+A [host export](compiler.md) may name a member, as in `--export Point.add`. Its default C symbol
+writes each dot as `_`, as in `laminar_Point_add`, and so do the names of a nested type's handle.
+This can give two things one symbol, such as `A.b_c` and `A_b.c`, which is refused
+(`Duplicate host symbol`). An export can be given a `symbol` of its own through `compileLibrary`.
+A handle's name cannot be chosen, so there one of the types has to be renamed.
+
+## Constants
+
+`const name = value` names a value, at the top of a file or in an `impl`.
+
+```laminar
+const greeting = "hello"
+const pair = (greeting, [1, 2])
+
+half :: Float
+const half = 1
+
+const none = []
+
+type Point := {x: Int, y: Int}
+impl Point {
+    const origin = Point.{x: 0, y: 0}
+    const corners = [:origin, Point.{x: 1, y: 1}:]
+}
+
+test "each use is a value of its own" {
+    let first = greeting
+    let second = greeting
+    assertEqual(first, second)
+}
+
+(pair, half, none, Point.corners)
+```
+
+- The value is **literal data**: numbers (`-1` too), booleans, characters, strings without
+  interpolation, tuples, records, vectors, lists, tags and constructors of these, and other
+  constants. Operators, calls, spreads, functions and `#needs` are not (`constant-literal`), nor
+  is a plain name that is no constant. Write a function for a computed value.
+- Constants may refer to each other in either order, but not round a cycle
+  (`recursive-constant`).
+- A signature `name :: T` states the type of the value. It cannot be a lens
+  (`annotation-mismatch`) or `mut` (`invalid-mut`). Without one, a number with no point is an
+  `Int`.
+- A constant can be generic, as `none` is.
+- Each use builds the value again. So in pure mode a constant can be used any number of times,
+  and in dual mode each use is owned, as if the result were `mut`: it can be bound with
+  `let mut` and changed, which leaves the next use as it was. Nothing is evaluated at compile
+  time.
+- A value that is linear is `linear-constant`.
+- A constant is not a place. It cannot be borrowed or assigned, whole or in part, and `!` of one
+  is refused as pointless (`constant-place`). Bind it with `let` first.
+- A field or element cannot be read straight from one yet, as in `Point.origin.x`
+  (`field-target`), and it is not called: `greeting()` is an error.
+- Its name starts with a lowercase letter or `_` (`constant-name`).
+
+Underneath, a constant is a function of no arguments and each reference a call of it, in typed IR
+and in every backend. Exported to a host, it is such a function: `laminar_Point_origin(void)`
+gives the host a new value of its own at each call.
+
 ## Ownership in function types
 
 In dual mode a written function type says what a definition would: an unmarked position is shared,
@@ -598,12 +794,19 @@ Field type changes must satisfy the constructor signature. Unnamed fields remain
 live and are preserved. Whole-owner replacement is allowed after the field scope,
 and whole-value identifier patterns may themselves expose a whole-value alias.
 
-Source normalization expands these forms into private owned matching and scoped
-`aslens` restoration before inference. The checked source snapshot is that
-expansion; the caller's AST is untouched. Elaboration retains selected-pattern and
-reconstruction-owner correspondence, and typed lowering turns the expansion into
-`case-focus` ([specification](plans/focus-spec.md)), which the typed IR verifier
-checks independently. Non-exhaustive patterns are rejected before execution.
+Source normalization gives all three forms one shape before inference: a `case` on
+a name for the borrowed lens, whose arms are marked as focus arms and keep the
+patterns the source wrote. The checked source snapshot is that form; the caller's
+AST is untouched. The checker lends each arm a view in the shape of its pattern, with
+the pattern's names as aliases into it. Where the arm's lens ends, it rebuilds the
+matched shape from the view, typing each constructor as construction, and puts the
+result in the owner. Meanwhile the checker holds the owner empty, which is how a
+`throw` out of the arm learns what the owner holds afterwards.
+
+The types the arm leaves behind are recorded on a copy of the pattern that binds
+nothing. Typed lowering reads the two patterns and emits `case-focus`
+([specification](done/focus-spec.md)), which the typed IR verifier checks
+independently. Non-exhaustive patterns are rejected before execution.
 
 Returning a field of an owned local list or tuple remains rejected, both by the
 checker and by the typed IR verifier.

@@ -2,6 +2,8 @@ import {
     maxCollectionLength,
     maxCollectionBytes,
     arrayResourceMessage,
+    isHostOutOfMemory,
+    outOfMemoryPrefix,
 } from './resource-limits.ts';
 import { displayChar, displayValue } from './frontend/display.ts';
 import { UNWRAP, type SemanticType, type Step } from './frontend/elaborated.ts';
@@ -232,6 +234,19 @@ export function executeTypedProgram(
 export function* startTypedProgram(
     program: TypedProgram,
     options: Omit<ReferenceOptions, 'stdin' | 'key'> = {},
+): Execution {
+    try {
+        return yield* runTypedProgram(program, options);
+    } catch (error) {
+        // Not a language error: no `catch` in the program sees it.
+        if (!isHostOutOfMemory(error)) throw error;
+        throw new BackendDiagnostic('out-of-memory', `${outOfMemoryPrefix}evaluation`);
+    }
+}
+
+function* runTypedProgram(
+    program: TypedProgram,
+    options: Omit<ReferenceOptions, 'stdin' | 'key'>,
 ): Execution {
     let rng = 0;
     program = freezeTree(structuredClone(program));

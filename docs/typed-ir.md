@@ -135,5 +135,5 @@ Borrowed matches, constructor aliases and constructor-pattern lens parameters us
 `case-focus`: a case over the owner's lens whose arms borrow a view of the matched
 fields. The owner is never emptied. The view is an ordinary borrowed loan, so field
 aliases require refill, a throw restores the owner on its way out, and a returned
-lens keeps the owner's escape restrictions. The [specification](plans/focus-spec.md)
+lens keeps the owner's escape restrictions. The [specification](done/focus-spec.md)
 gives the verifier rules.

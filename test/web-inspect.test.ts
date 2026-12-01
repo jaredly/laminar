@@ -8,7 +8,10 @@ it('inspects the same source across C, Go and Wasm32 emission profiles', () => {
     const wasm = inspectSource(source, 'wasm');
     for (const result of [c, go, wasm]) {
         expect(result.error).toBeUndefined();
-        expect(JSON.parse(result.typed).units).toHaveLength(2);
+        expect(result.typed).toStartWith('typed-ir 1');
+        expect(result.typed).toContain('unit unit/definition/identity');
+        expect(result.linear).toContain('identity');
+        expect(result.linearError).toBeUndefined();
         expect(result.concrete).toContain('concrete-ir 1');
     }
     expect(c.code).toContain('#include');
@@ -23,12 +26,14 @@ it('reports invalid source without retaining compiled output', () => {
     expect(result.error).toContain('type');
     expect(result.code).toBe('');
     expect(result.typed).toBe('');
+    expect(result.linear).toBe('');
 });
 
 it('retains checked IR when a backend has no entry to emit', () => {
     const result = inspectSource('fn identity(x) {x}', 'go');
     expect(result.error).toContain('No top-level expression');
-    expect(JSON.parse(result.typed).units).toHaveLength(1);
+    expect(result.typed).toContain('unit unit/definition/identity');
+    expect(result.linear).toContain('identity');
     expect(result.code).toBe('');
 });
 
@@ -48,6 +53,10 @@ it('honors pure, dual and default-pure source modes', () => {
         expect(inspectSource(source, 'c').error).toBeUndefined();
     }
     const dual = '// laminar: dual\n{let mut x = 1\nx := 2\nx}';
-    expect(inspectSource(dual, 'go').error).toBeUndefined();
+    const dualResult = inspectSource(dual, 'go');
+    expect(dualResult.error).toBeUndefined();
+    expect(dualResult.linear).toBe('');
+    expect(dualResult.linearError).toBeUndefined();
+    expect(dualResult.typed).toContain('typed-ir 1');
     expect(inspectSource('// laminar: unknown\n42', 'c').error).toContain('unknown-mode');
 });

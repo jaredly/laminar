@@ -96,6 +96,11 @@ export function lowerGo(program: ConcreteProgram): GoFile {
     };
     const field = (name: string) =>
         activeLocals ? activeLocals.literal(identifier(name)) : identifier(name);
+    /** A constructor's tag, as text of a string. A nested wrapper's has dots, as in `G.R`. */
+    const tagText = (name: string): Expr => {
+        const text = name.split('.').map(identifier).join('.');
+        return activeLocals ? activeLocals.literal(text) : text;
+    };
     /** `base.name` and `*operand`, parenthesizing only where binding requires it. */
     const dot = (base: Expr, name: string): Expr =>
         activeLocals
@@ -4577,7 +4582,7 @@ ${joinCode(
                     l.fields.forEach((f, n) => {
                         const v = variant(id, n);
                         const arm: Statement[] = [
-                            go`fmt.Print("{\\"kind\\":\\"variant\\",\\"name\\":\\"${field(f.name)}\\",\\"items\\":[")`,
+                            go`fmt.Print("{\\"kind\\":\\"variant\\",\\"name\\":\\"${tagText(f.name)}\\",\\"items\\":[")`,
                         ];
                         const arity = constructorArity(
                             program.semantic.generic.imports,

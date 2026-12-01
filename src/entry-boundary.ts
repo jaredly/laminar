@@ -15,7 +15,13 @@ export function checkedEntry(source: string): string {
         const parsed = grammar.parse<FileItem>('FileItem', node);
         if (parsed.type === 'failure') throw Error('Invalid corpus entry');
         const item = parsed.value;
-        if (isTypeDecl(item) || item.type === 'decl' || (item.type === 'fn' && item.name))
+        if (
+            isTypeDecl(item) ||
+            item.type === 'decl' ||
+            item.type === 'impl' ||
+            item.type === 'const' ||
+            (item.type === 'fn' && item.name)
+        )
             continue;
         const end = nodes[index + 1]?.loc ?? source.length;
         return `${source.slice(0, node.loc)}\ntry {CorpusReturned(${source.slice(node.loc, end)}\n)} catch {error -> CorpusFailed(error)}\n${source.slice(end)}`;

@@ -26,6 +26,7 @@ import {
     type Type,
     type Decl,
     type Id,
+    type Focus,
     type TypeDecl,
     type RecordItem,
     type NeedsItem,
@@ -68,6 +69,8 @@ import {
 } from './types.ts';
 import { Throws, type Later, type Sink, type Variable } from '../throws.ts';
 import { similarName } from './similar-name.ts';
+import { builtinTypeArity, isBuiltinTypeName } from './type-names.ts';
+export { isBuiltinTypeName };
 import {
     Matcher,
     argumentHint,
@@ -199,7 +202,18 @@ export type InferOptions = {
     plainBinders?: ReadonlySet<number>;
     /** Where the types of earlier items were declared. */
     declarations?: ReadonlyMap<string, { loc: number; end?: number }>;
+    /**
+     * Every type and member the source declares, whether or not it has been checked, for
+     * saying what an unbound name may have meant.
+     */
+    declaredNames?: DeclaredNames;
 };
+export type DeclaredNames = { types: ReadonlySet<string>; members: ReadonlySet<string> };
+/** The full name of a member, such as `Point.add`. */
+const memberName = /^[A-Z][\w']*(\.[\w']+)+$/;
+/** `a`, `a and b` or `a, b and c`. */
+const listed = (items: string[], joint: string): string =>
+    items.length < 2 ? items.join('') : `${items.slice(0, -1).join(', ')} ${joint} ${items.at(-1)}`;
 export type TypeEnvironment = ReadonlyMap<string, Scheme>;
 /** Declared type names. A \`:=\` type is a type of its own; an alias expands at each use. */
 export type TypeDefinition = NominalDefinition | { kind: 'alias'; params: string[]; body: Type };
@@ -234,21 +248,6 @@ const preludeDefaults: Record<string, string> = Object.assign(Object.create(null
 export const constructorKey = (type: string, tag: string): string => `${type}/${tag}`;
 export const tagOf = (key: string): string => key.slice(key.indexOf('/') + 1);
 export const typeOf = (key: string): string => key.slice(0, key.indexOf('/'));
-const builtinTypeArity: Record<string, number> = {
-    Int: 0,
-    Float: 0,
-    Char: 0,
-    U8: 0,
-    U32: 0,
-    U64: 0,
-    Bool: 0,
-    String: 0,
-    World: 0,
-    Handle: 0,
-    Chan: 1,
-    Vector: 1,
-};
-export const isBuiltinTypeName = (name: string) => Object.hasOwn(builtinTypeArity, name);
 export type Inference = {
     type: Ty;
     scheme: Scheme;
@@ -267,6 +266,11 @@ const writesFunction = (type: unknown): boolean =>
     typeof type === 'object' &&
     ((type as { type?: unknown }).type === 'fn' || Object.values(type).some(writesFunction));
 /** The expressions that yield a function themselves, rather than passing one along. */
+/** The constant whose value `n` is, or is a part of, if it is of one. */
+const constantUnder = (n: Linear | Lens): string | undefined => {
+    if (n.type === 'field' || n.type === 'index') return constantUnder(n.target);
+    return n.type === 'apply' && 'constant' in n ? n.constant : undefined;
+};
 /** What a body gives, which is what its last expression does. */
 const resultOf = (body: Term): Spot => {
     if (body.type === 'lens') return body.lens;
@@ -545,6 +549,14 @@ export class Inferencer {
         const name = n.fn.type === 'id' || n.fn.type === 'op' ? n.fn.text : undefined;
         const step = path[0],
             known = this.solver.prune(callee);
+        const constant = constantUnder(n.fn);
+        if (constant !== undefined && n.fn.type === 'apply' && known.tag !== 'fn')
+            return {
+                subject: 'what is called here',
+                expected: 1,
+                sentence: (_, found) =>
+                    `\`${constant}\` is a constant, whose value \`${found}\` is not a function, so it cannot be called; leave out the parentheses`,
+            };
         if (step?.kind !== 'parameter' || known.tag !== 'fn')
             return {
                 subject: 'what is called here',
@@ -932,6 +944,8 @@ export class Inferencer {
     /** The branches that always throw, which say nothing about what follows. */
     private divergent = new WeakSet<object>();
     private sharedPattern = false;
+    /** Set while matching the pattern of a focus arm, whose names are bound to its view. */
+    private matchingFocus = false;
     /** The expression being called, which is not used as a value of its own. */
     private callee?: object;
     /** The row of dependencies the code being checked may use. */
@@ -979,9 +993,21 @@ export class Inferencer {
         return explainMismatch(this.solver, error, ({ path }) => {
             const [a, b] = [this.solver.prune(inferred), this.solver.prune(stated)];
             const step = path[0];
+            const value = (t: FlowTy) => (t.tag === 'plain' ? t.value : t.read);
+            // What a constant's signature states is the type of its value.
+            if (ast.type === 'fn' && ast.constant && a.tag === 'fn' && b.tag === 'fn')
+                return {
+                    subject: `the constant ${name}`,
+                    expected: 1,
+                    at: resultOf(ast.body),
+                    within: {
+                        whole: [value(a.result), value(b.result)],
+                        steps: step?.kind === 'result' ? 1 : 0,
+                    },
+                    related,
+                };
             if (a.tag !== 'fn' || b.tag !== 'fn' || ast.type !== 'fn' || !step)
                 return { subject: name, expected: 1, related };
-            const value = (t: FlowTy) => (t.tag === 'plain' ? t.value : t.read);
             if (step.kind === 'result')
                 return {
                     subject: `the result of ${name}`,
@@ -1005,13 +1031,52 @@ export class Inferencer {
         });
     }
     private lookup(env: Env, name: string, loc: number, near: readonly string[] = []): Binding {
-        return (
-            env.get(name) ??
-            this.error(
-                'unbound-name',
-                loc,
-                `Unbound name ${name}${this.meant(name, [...near, ...env.keys()])}`,
+        return env.get(name) ?? this.unbound(env, name, loc, near);
+    }
+    private unbound(env: Env, name: string, loc: number, near: readonly string[]): never {
+        const members = new Set(
+            [...(this.options.declaredNames?.members ?? []), ...env.keys()].filter((v) =>
+                memberName.test(v),
+            ),
+        );
+        const dot = name.lastIndexOf('.');
+        if (memberName.test(name)) {
+            const type = name.slice(0, dot),
+                member = name.slice(dot + 1);
+            const declared =
+                isBuiltinTypeName(type) ||
+                this.typeDefinitions.has(type) ||
+                !!this.options.declaredNames?.types.has(type);
+            // `C.Red.x` reads the same as a member of a type `C.Red`, but `Red` is a case.
+            const last = type.lastIndexOf('.');
+            if (
+                !declared &&
+                last >= 0 &&
+                this.constructors.has(constructorKey(type.slice(0, last), type.slice(last + 1)))
             )
+                this.fieldTarget(loc);
+            this.error(
+                'unknown-member',
+                loc,
+                declared
+                    ? `\`${type}\` has no member \`${member}\`${this.meant(
+                          name,
+                          [...members].filter((v) => v.startsWith(`${type}.`)),
+                      )}`
+                    : `There is no type \`${type}\`, so \`${name}\` names no member`,
+            );
+        }
+        const found = [...members].filter((v) => v.slice(v.lastIndexOf('.') + 1) === name);
+        const owners = found.map((v) => `\`${v.slice(0, v.lastIndexOf('.'))}\``);
+        this.error(
+            'unbound-name',
+            loc,
+            found.length
+                ? `Unbound name ${name}. \`${name}\` is a member of ${listed(owners, 'and')}; write ${listed(
+                      found.map((v) => `\`${v}\``),
+                      'or',
+                  )}`
+                : `Unbound name ${name}${this.meant(name, [...near, ...env.keys()])}`,
         );
     }
     private overlaps(a: Step[], b: Step[]): boolean {
@@ -1821,8 +1886,31 @@ export class Inferencer {
         this.rootDeclaration = declaration;
         this.signature =
             declaration && ast.type === 'fn' && declaration.name.text === ast.name
-                ? this.statedType(declaration)
+                ? ast.constant
+                    ? this.constantType(ast.name!, declaration)
+                    : this.statedType(declaration)
                 : undefined;
+    }
+    /**
+     * The stated type of a constant's function. An alias can make the value's type a lens,
+     * which only the rules of a function's result would otherwise speak of.
+     */
+    private constantType(name: string, declaration: Decl): (Ty & { tag: 'fn' }) | undefined {
+        const written = declaration.ann.type === 'fn' ? declaration.ann.body : undefined;
+        const aliased = written?.type === 'mut' ? written.value : written;
+        const alias =
+            aliased?.type === 'id'
+                ? this.typeDefinitions.get(aliased.text)
+                : aliased?.type === 'constr'
+                  ? this.typeDefinitions.get(aliased.name.text)
+                  : undefined;
+        if (alias?.kind === 'alias' && alias.body.type === 'lens')
+            this.error(
+                'annotation-mismatch',
+                declaration.loc,
+                `The signature of the constant \`${name}\` is the type of its value, which cannot be a lens`,
+            );
+        return this.statedType(declaration);
     }
     /** Put every member of the group in scope, at its one type. */
     private bindMembers(): void {
@@ -2876,6 +2964,7 @@ export class Inferencer {
         this.record(p, plain(type));
         switch (p.type) {
             case 'id': {
+                if (this.matchingFocus) return;
                 if (seen.has(p.text))
                     this.error(
                         'duplicate-pattern',
@@ -3043,18 +3132,16 @@ export class Inferencer {
      * Without one it is a case of a structural union.
      */
     private constructorFor(
-        node: { of?: Id; rebuilds?: Pat; loc?: number },
+        node: { of?: Id; loc?: number },
         name: string,
         /** What is already known of the type the node builds or matches. */
         expected?: Hint,
     ): string | undefined {
         // The first to ask knows what is expected there, so what it decides stands.
         if (this.resolved.has(node)) return this.resolved.get(node);
-        const key = node.rebuilds
-            ? this.resolved.get(node.rebuilds)
-            : node.of
-              ? this.qualified(node.of, name, !!(node as { wrapper?: true }).wrapper)
-              : this.bare(node, name, expected);
+        const key = node.of
+            ? this.qualified(node.of, name, !!(node as { wrapper?: true }).wrapper)
+            : this.bare(node, name, expected);
         this.resolved.set(node, key);
         return key;
     }
@@ -3094,12 +3181,7 @@ export class Inferencer {
      * The \`:=\` type over a record that a record written at \`node\` belongs to, if it is
      * already expected there or another arm of the match names it.
      */
-    private recordType(node: object & { rebuilds?: Pat }, expected: Hint): string | undefined {
-        if (node.rebuilds) {
-            const key = this.resolved.get(node.rebuilds);
-            // A borrowed match rebuilds the record a wrapper holds as it does any other.
-            return node.rebuilds.type === 'record' && key ? typeOf(key) : undefined;
-        }
+    private recordType(node: object, expected: Hint): string | undefined {
         const context = knownHint(this.solver, expected);
         const name = context
             ? context.tag === 'con'
@@ -3173,18 +3255,27 @@ export class Inferencer {
         for (const name of new Set(records.flatMap((p) => p.fields.map((f) => f.name))))
             this.hintPatterns(records.map((p) => p.fields.find((f) => f.name === name)?.pat));
     }
+    /** How a value of the nominal type `type` is built and matched. */
+    private writtenAs(type: string, wraps: boolean): string {
+        return wraps
+            ? `${type} wraps one value, so it is written \`${type}.(x)\`, or \`${type}.{...}\` for a record`
+            : `${type} is built from its cases, as in \`${type}.${this.casesOf(type)[0]}\``;
+    }
     /** `Color.Red`: the case `Red` of the type `Color`. */
     private qualified(of: Id, name: string, wrapper: boolean): string {
+        // `G.Id(x)` reads as a case of `G`, where it has none, but `G.Id` may be a type.
+        const full = `${of.text}.${name}`;
+        const nested = this.typeDefinitions.get(full);
+        if (
+            !wrapper &&
+            nested?.kind === 'nominal' &&
+            !this.constructors.has(constructorKey(of.text, name))
+        )
+            this.error('wrapper-form', of.loc, this.writtenAs(full, !!nested.wraps));
         const definition = this.typeDefinitions.get(of.text);
         const wraps = definition?.kind === 'nominal' && !!definition.wraps;
         if (definition?.kind === 'nominal' && wrapper !== wraps)
-            this.error(
-                'wrapper-form',
-                of.loc,
-                wraps
-                    ? `${of.text} wraps one value, so it is written \`${of.text}.(x)\`, or \`${of.text}.{...}\` for a record`
-                    : `${of.text} is built from its cases, as in \`${of.text}.${this.casesOf(of.text)[0]}\``,
-            );
+            this.error('wrapper-form', of.loc, this.writtenAs(of.text, wraps));
         if (definition?.kind === 'alias')
             this.error(
                 'not-nominal',
@@ -3203,7 +3294,7 @@ export class Inferencer {
     }
     /** What each argument of the constructor is expected to be. */
     private payloadHints(
-        node: { of?: Id; rebuilds?: Pat },
+        node: { of?: Id },
         name: string,
         expected: Hint,
     ): (index: number, earlier: readonly Ty[]) => Hint {
@@ -3625,10 +3716,7 @@ export class Inferencer {
                 }
             }
             case 'constructor': {
-                const args = this.operands(n.args, env, this.payloadHints(n, n.name, expected)),
-                    matched = n.rebuilds && this.types.get(n.rebuilds);
-                if (matched?.tag === 'plain' && !this.constructorFor(n, n.name))
-                    return this.restoreCase(n.name, args, matched.value, n.loc);
+                const args = this.operands(n.args, env, this.payloadHints(n, n.name, expected));
                 const result = this.solver.fresh();
                 this.constructorType(
                     n.name,
@@ -3666,12 +3754,25 @@ export class Inferencer {
                 this.use(n, b, 'value');
                 return this.consume(b, n.loc);
             }
-            case 'index':
+            case 'index': {
+                const constant = constantUnder(n);
+                if (constant !== undefined) {
+                    const error = new TypeDiagnostic(
+                        'index-value',
+                        n.loc,
+                        `An element cannot be read straight from the constant \`${constant}\``,
+                    );
+                    error.help.push(
+                        'bind it with `let mut` first, then read it through a lens, as in `!v[i]`',
+                    );
+                    throw error;
+                }
                 return this.error(
                     'index-value',
                     n.loc,
                     'Vector elements are accessed through a lens, e.g. dup(~v[i]) or v[i] := x',
                 );
+            }
             case 'apply':
                 return this.call(n, env, false).read;
             case 'assign': {
@@ -4911,6 +5012,23 @@ export class Inferencer {
         });
         return accepted;
     }
+    private fieldTarget(loc: number, target?: Linear | Lens): never {
+        const constant = target && constantUnder(target);
+        if (constant !== undefined) {
+            const error = new TypeDiagnostic(
+                'field-target',
+                loc,
+                `A field cannot be read straight from the constant \`${constant}\` yet`,
+            );
+            error.help.push('bind it with `let` first, then take the field from that');
+            throw error;
+        }
+        return this.error(
+            'field-target',
+            loc,
+            'Fields can only be accessed on a variable or another field',
+        );
+    }
     /**
      * Resolve `r.a.b` (a variable followed by field names) to a binding at the field's
      * path. A value of unknown type becomes a record with at least that field.
@@ -4925,11 +5043,7 @@ export class Inferencer {
                 ? this.fieldPlace(target, env)
                 : target.type === 'id'
                   ? this.lookup(env, target.text, target.loc)
-                  : this.error(
-                        'field-target',
-                        n.loc,
-                        'Fields can only be accessed on a variable or another field',
-                    );
+                  : this.fieldTarget(n.loc, target);
         if (base.scheme)
             this.error(
                 'immutable-definition',
@@ -5217,6 +5331,194 @@ export class Inferencer {
         const result = this.linear(n.body as Linear, sub, expected);
         close();
         return result;
+    }
+    /** The name of the lens that a case with focus arms borrows. */
+    private focusOwner(n: (Linear | Lens) & { type: 'case' }, env: Env): Binding {
+        const value = n.value as Id;
+        return this.lookup(env, value.text, value.loc);
+    }
+    /** Check a focus arm's pattern against what it matches, binding nothing. */
+    private matchFocus(pat: Pat, scrutinee: Ty): void {
+        this.matchingFocus = true;
+        try {
+            this.pattern(pat, scrutinee, new Map());
+        } finally {
+            this.matchingFocus = false;
+        }
+    }
+    /**
+     * What a focus arm borrows: the parts its pattern binds or passes over, in the shape of
+     * the pattern. What a literal matches is not part of it.
+     */
+    private viewType(p: Pat): Ty {
+        switch (p.type) {
+            case 'id':
+            case 'drop':
+                return valueOf(this.types.get(p)!)!;
+            case 'constructor':
+                return p.args.length === 1
+                    ? this.viewType(p.args[0]!)
+                    : tuple(...p.args.map((v) => this.viewType(v)));
+            case 'tuple':
+                return tuple(...p.items.map((v) => this.viewType(v)));
+            case 'record':
+                return tuple(...p.fields.map((f) => this.viewType(f.pat)));
+            default:
+                return tuple();
+        }
+    }
+    /** Bind a focus pattern's names to their places in `view`. */
+    private bindView(p: Pat, view: Binding, env: Env, seen: Map<string, Spot>): void {
+        const each = (parts: Pat[]) =>
+            parts.forEach((v, i) =>
+                this.bindView(v, { ...view, path: [...view.path, i] }, env, seen),
+            );
+        switch (p.type) {
+            case 'id':
+                this.pattern(p, this.at(view.root.type, view.path, p.loc), env, view, seen);
+                return;
+            case 'constructor':
+                if (p.args.length === 1) this.bindView(p.args[0]!, view, env, seen);
+                else each(p.args);
+                return;
+            case 'tuple':
+                each(p.items);
+                return;
+            case 'record':
+                each(p.fields.map((f) => f.pat));
+                return;
+        }
+    }
+    /**
+     * The value an arm puts back: the shape `matched` matched, holding what `view` ends as.
+     * The types are recorded on `written`, the arm's pattern binding nothing.
+     */
+    private rebuilt(matched: Pat, written: Pat, view: Ty): Ty {
+        try {
+            const made = this.rebuiltInner(matched, written, view);
+            this.record(written, plain(made));
+            return made;
+        } catch (e) {
+            throw endingAt(e, matched);
+        }
+    }
+    private rebuiltInner(matched: Pat, written: Pat, view: Ty): Ty {
+        /** The parts of `view`, one for each of `parts`. */
+        const each = (parts: Pat[], of: Pat[]): Ty[] => {
+            const views = this.components(view, parts.length, matched.loc);
+            return parts.map((p, i) => this.rebuilt(p, of[i]!, views[i]!));
+        };
+        switch (matched.type) {
+            case 'bool':
+                return con('Bool');
+            case 'char':
+                return con('Char');
+            case 'string':
+                return con('String');
+            case 'number':
+                return this.numberLiteral(matched);
+            case 'tuple':
+                return tuple(...each(matched.items, (written as typeof matched).items));
+            case 'record': {
+                const fields = (written as typeof matched).fields;
+                const types = each(
+                    matched.fields.map((f) => f.pat),
+                    fields.map((f) => f.pat),
+                );
+                const made = record(
+                    matched.fields.map((f, i) => ({ name: f.name, type: types[i]! })),
+                );
+                // The record a `:=` type wraps goes back wrapped.
+                const key = this.resolved.get(matched);
+                if (!key) return made;
+                const result = this.solver.fresh();
+                this.resolved.set(written, key);
+                this.constructorType(typeOf(key), [made], result, matched.loc, written);
+                return result;
+            }
+            case 'constructor': {
+                const parts = (written as typeof matched).args;
+                const args =
+                    matched.args.length === 1
+                        ? [this.rebuilt(matched.args[0]!, parts[0]!, view)]
+                        : matched.args.length
+                          ? each(matched.args, parts)
+                          : [];
+                // It is built by the constructor that matched it.
+                const key = this.resolved.get(matched);
+                this.resolved.set(written, key);
+                const was = this.types.get(matched)!;
+                if (!key) return this.restoreCase(matched.name, args, valueOf(was)!, matched.loc);
+                const result = this.solver.fresh();
+                this.constructorType(matched.name, args, result, matched.loc, written);
+                return result;
+            }
+            default:
+                return view;
+        }
+    }
+    /**
+     * Lend a focus arm its view of the lens `owner`, binding the arm's names in `env`. The
+     * match has emptied the owner, as far as the checker can tell, though nothing moves: the
+     * returned action ends the focus, putting the rebuilt value there.
+     */
+    private openFocus(
+        arm: { pat: Pat; body: Linear | Lens; focus?: Focus },
+        owner: Binding,
+        env: Env,
+    ): () => void {
+        const { written } = arm.focus!;
+        const at = arm.body as Spot;
+        const view = this.freshBinding(this.viewType(arm.pat));
+        view.root.owners = [owner];
+        view.root.protectedOwners = [owner];
+        const loan: Borrow = { path: [], id: this.builder.borrow() };
+        this.accessible(owner, at.loc);
+        const protection: Borrow = { path: owner.path, parent: owner.permit, id: loan.id, at };
+        owner.root.borrows.add(protection);
+        this.builder.borrows.push({
+            id: loan.id,
+            node: this.builder.node(written),
+            place: view.root.place!,
+            path: [],
+            owners: [{ place: owner.root.place!, path: [...owner.path], permit: owner.permit?.id }],
+        });
+        view.root.borrows.add(loan);
+        const scope = this.inScope();
+        // The view is the lens's, which its end deals with.
+        const bound = names(arm.pat)[0];
+        const name = bound ? `\`${bound}\`` : 'a lens';
+        this.places.set(view.root, { name, kept: true });
+        this.bindView(arm.pat, { ...view, permit: loan }, env, new Map());
+        const end: Pending<Root> = { what: 'a lens', holds: { root: view.root, path: [], name } };
+        this.pending.push(end);
+        return () => {
+            view.root.borrows.delete(loan);
+            const final = this.ending(view, at.loc);
+            if (!view.root.moved) end.final = final;
+            owner.root.borrows.delete(protection);
+            // What the end puts back is checked here wherever the lens ends.
+            this.watch(end, () => this.put(owner, this.rebuilt(arm.pat, written, final), at.loc));
+            this.forget(scope);
+        };
+    }
+    /** The lens an arm of a lens-valued match gives while its focus is open. */
+    private focusLens(
+        arm: { pat: Pat; body: Lens; focus?: Focus },
+        owner: Binding,
+        env: Env,
+    ): View {
+        const close = this.openFocus(arm, owner, env);
+        const result = this.lens(arm.body, env);
+        return {
+            ...result,
+            owned: undefined,
+            holder: undefined,
+            put: (type) => {
+                result.put(type);
+                close();
+            },
+        };
     }
     private lens(n: Lens, env: Env): View {
         let v: View;
@@ -5858,7 +6160,6 @@ export class Inferencer {
         const record: (typeof this.builder.temporaryLenses)[number] = {
             node: this.builder.node(n),
             initial: this.builder.node(n.value),
-            reconstruction: n.reconstructionPattern && this.builder.node(n.reconstructionPattern),
             temporary: temporary.id!,
             cleanup: this.builder.node(n.body),
             dependencies: [temporary.id!, ...dependencies.map((b) => b.id!)],
@@ -5913,9 +6214,7 @@ export class Inferencer {
         return {
             read,
             targets: [temporary, ...dependencies],
-            provenance: n.reconstructionPattern
-                ? [this.lookup(env, n.reconstructionPattern.reconstructionOwner!.text, n.loc)]
-                : [],
+            provenance: [],
             put,
         };
     }
@@ -6014,9 +6313,12 @@ export class Inferencer {
         const arms = n.cases.map((arm, at) => {
             restore(initial);
             const sub = new Map(env);
-            this.armPattern(n.cases, at, scrutinee, sub);
+            if (arm.focus) this.matchFocus(arm.pat, scrutinee);
+            else this.armPattern(n.cases, at, scrutinee, sub);
             const start = this.builder.transitions.length;
-            const view = this.lens(arm.body, sub);
+            const view = arm.focus
+                ? this.focusLens(arm, this.focusOwner(n, env), sub)
+                : this.lens(arm.body, sub);
             this.expect(read, view.read, arm.body.loc, () => ({
                 subject: 'this arm of the `match`',
                 expected: 0,
@@ -6346,13 +6648,17 @@ export class Inferencer {
                 node: branch.body,
                 run: () => {
                     const sub = new Map(env);
-                    this.armPattern(n.cases, at, scrutinee, sub);
+                    if (branch.focus) this.matchFocus(branch.pat, scrutinee);
+                    else this.armPattern(n.cases, at, scrutinee, sub);
                     return () => {
+                        const close =
+                            branch.focus && this.openFocus(branch, this.focusOwner(n, env), sub);
                         const found = this.linear(
                             branch.body,
                             sub,
                             either(this.solver, expected, result),
                         );
+                        close?.();
                         this.expect(result, found, branch.body.loc, () => this.armReason(n, at));
                         this.bindingScope(branch, sub);
                     };

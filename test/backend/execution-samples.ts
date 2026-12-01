@@ -81,6 +81,19 @@ export const samples: ExecutionSample[] = [
             { kind: 'variant', name: 'Row', items: [3, true, 'x'] },
         ],
     },
+    {
+        name: 'focus: a boxed field that grows needs a larger box',
+        source: 'fn widen(~xs) {\n    match ~xs {\n        [] -> ()\n        [h, ...t] -> {\n            h := (dup(~h), dup(~h), h)\n            widen(~t)\n        }\n    }\n}\n{\n    let x = [1, 2]\n    widen(~x)\n    x\n}\n',
+        expected: [
+            [1, 1, 1],
+            [2, 2, 2],
+        ],
+    },
+    {
+        name: 'focus: a boxed field that shrinks keeps its box',
+        source: 'fn flags(~xs) {\n    match ~xs {\n        [] -> ()\n        [h, ...t] -> {\n            h := true\n            flags(~t)\n        }\n    }\n}\n{\n    let x = [(1, 2, 3), (0, 5, 6)]\n    flags(~x)\n    x\n}\n',
+        expected: [true, true],
+    },
     ...enabledMigrationSamples,
     ...demandSamples,
     ...deferredStorageSamples,

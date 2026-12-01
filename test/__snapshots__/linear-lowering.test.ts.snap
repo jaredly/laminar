@@ -3375,37 +3375,6 @@ entry =
 "
 `;
 
-exports[`natives that can fail runs a \`try\` that ends an entry as its body, with the reference's output 1`] = `
-"entry =
-    let t1 = match @print("a") {
-        Ok(r0) -> {
-            drop r0
-            match @/(7, 2) {
-                Ok(quotient0) -> match @write("b") {
-                    Ok(r1) -> {
-                        drop r1
-                        let t0 = @==(quotient0, 3)
-                        @assert(t0)
-                    }
-                    Raised(e0) -> {
-                        drop quotient0
-                        Raised(e0)
-                    }
-                }
-                Raised(e1) -> Raised(e1)
-            }
-        }
-        Raised(e2) -> Raised(e2)
-    }
-    match t1 {
-        Ok(r2) -> r2
-        Raised(e3) -> {
-            drop e3
-            ()
-        }
-    }"
-`;
-
 exports[`natives that can fail stops at the one that fails, with the reference's output 1`] = `
 "entry =
     let t1 = match @print("a") {

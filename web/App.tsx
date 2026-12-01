@@ -8,10 +8,11 @@ import './editor.css';
 import { declaredMode } from '../src/frontend/mode.ts';
 import { formatSource } from './format-source.ts';
 
-type View = 'code' | 'concrete' | 'typed';
+type View = 'code' | 'concrete' | 'linear' | 'typed';
 const views: { id: View; label: string }[] = [
     { id: 'code', label: 'Generated source' },
     { id: 'concrete', label: 'Concrete IR' },
+    { id: 'linear', label: 'Linear IR' },
     { id: 'typed', label: 'Typed IR' },
 ];
 
@@ -37,6 +38,10 @@ export function App() {
     const inspection = useInspection(code, backend);
     const screen = React.useRef<HTMLPreElement>(null);
     const text = inspection.result?.[view] ?? '';
+    const diagnostic =
+        view === 'linear' && inspection.result?.typed
+            ? inspection.result.linearError
+            : inspection.result?.error;
     React.useEffect(() => {
         if (status === 'key') screen.current?.focus();
     }, [status]);
@@ -266,17 +271,19 @@ export function App() {
                             <div className="empty-state">Compiling…</div>
                         ) : (
                             <>
-                                {inspection.result?.error && (
+                                {diagnostic && (
                                     <pre className="diagnostic" role="alert">
-                                        {inspection.result.error}
+                                        {diagnostic}
                                     </pre>
                                 )}
                                 {text ? (
                                     <pre className="generated-code">{text}</pre>
                                 ) : (
-                                    !inspection.result?.error && (
+                                    !diagnostic && (
                                         <div className="empty-state">
-                                            Add an expression to inspect its output.
+                                            {view === 'linear' && mode === 'dual'
+                                                ? 'Linear IR is available for pure mode programs.'
+                                                : 'Add an expression to inspect its output.'}
                                         </div>
                                     )
                                 )}
@@ -286,18 +293,20 @@ export function App() {
                     <footer className="panel-footer">
                         <span>
                             {view === 'typed'
-                                ? 'Typed IR · JSON'
-                                : view === 'concrete'
-                                  ? 'Specialized, target-specific IR'
-                                  : 'Emitted source · no native build required'}
+                                ? 'Generic, typed IR'
+                                : view === 'linear'
+                                  ? 'Target-independent linear IR · pure mode'
+                                  : view === 'concrete'
+                                    ? 'Specialized, target-specific IR'
+                                    : 'Emitted source · no native build required'}
                         </span>
                         <span
-                            className={inspection.result?.error ? 'error-status' : 'compile-status'}
+                            className={diagnostic ? 'error-status' : 'compile-status'}
                             role="status"
                         >
                             {inspection.pending
                                 ? 'Updating…'
-                                : inspection.result?.error
+                                : diagnostic
                                   ? 'Check diagnostics'
                                   : 'Up to date'}
                         </span>

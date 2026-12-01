@@ -5,4 +5,19 @@
  */
 export const maxCollectionLength = 0x7fffffff;
 export const maxCollectionBytes = 0x7fffffff;
+/**
+ * Host memory exhaustion is not a language error. A compiled program reports
+ * `laminar: out of memory during <operation>` on stderr and exits with this
+ * status (EX_OSERR), distinct from `abort` and from ordinary exit statuses.
+ */
+export const outOfMemoryExitStatus = 71;
+export const outOfMemoryPrefix = 'laminar: out of memory during ';
+/**
+ * The messages JavaScript engines give a RangeError for a failed allocation. A
+ * RangeError also reports stack overflow and invalid arguments, which are not these.
+ */
+const hostExhaustion = /^(Out of memory|Invalid string length|Array buffer allocation failed)$/;
+export const isHostOutOfMemory = (error: unknown): boolean =>
+    error instanceof RangeError && hostExhaustion.test(error.message);
+
 export const arrayResourceMessage = 'array exceeds the supported collection size';

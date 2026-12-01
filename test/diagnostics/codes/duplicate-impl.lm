@@ -1,0 +1,7 @@
+type Id := Int
+impl Id {
+    fn zero() 0
+}
+impl Id {
+    fn one() 1
+}

@@ -1,0 +1,464 @@
+/**
+ * Programs over `impl` blocks and constants, for every backend. A native build also fails
+ * if one leaves anything it allocated unreleased, which most of these allocate in order to
+ * show: each use of a constant builds its value again.
+ */
+export const implSamples: {
+    name: string;
+    source: string;
+    expected: unknown;
+    /** The untyped legacy lowering knows nothing of `impl`. */
+    legacy: false;
+}[] = (
+    [
+        [
+            'members and nested members',
+            `type Point := {x: Int, y: Int}
+impl Point {
+    add :: (Point, Point) => Point
+    fn add(a, b) {
+        let Point.{x, y} = a
+        let Point.{x: x2, y: y2} = b
+        Point.{x: (x + x2), y: (y + y2)}
+    }
+    fn shifted(p) { add(p, Point.{x: 1, y: 1}) }
+    type Bounds := {low: Point, high: Point}
+    impl Bounds {
+        fn at(p: Point) { Bounds.{low: shifted(dup(~p)), high: add(dup(~p), p)} }
+        fn width(b) {
+            let Bounds.{low: Point.{x, y: _}, high: Point.{x: x2, y: _}} = b
+            x2 - x
+        }
+    }
+}
+{
+    let Point.{x: _, y} = Point.shifted(Point.{x: 3, y: 4})
+    (Point.Bounds.width(Point.Bounds.at(Point.{x: 10, y: 2})), y)
+}`,
+            [9, 5],
+        ],
+        [
+            // The result holds the constructors of nested wrappers, whose tags have dots.
+            'values of nested types as the result',
+            `type G := Int
+impl G {
+    type R := {name: String, tail: G.U}
+    type U := [Stop, More(G.R)]
+    type Id := String
+    impl R {
+        type Deep := (String, G.Id)
+        fn deep(s) { Deep.((s, Id.("in"))) }
+    }
+    fn make(name) { R.{name: name, tail: U.More(R.{name: "second", tail: U.Stop})} }
+}
+(G.make("first"), G.R.deep("d"), [G.Id.("a"), G.Id.("b")], G.U.Stop)`,
+            [
+                {
+                    kind: 'variant',
+                    name: 'G.R',
+                    items: [
+                        [
+                            'first',
+                            {
+                                kind: 'variant',
+                                name: 'More',
+                                items: [
+                                    {
+                                        kind: 'variant',
+                                        name: 'G.R',
+                                        items: [
+                                            [
+                                                'second',
+                                                { kind: 'variant', name: 'Stop', items: [] },
+                                            ],
+                                        ],
+                                    },
+                                ],
+                            },
+                        ],
+                    ],
+                },
+                {
+                    kind: 'variant',
+                    name: 'G.R.Deep',
+                    items: [['d', { kind: 'variant', name: 'G.Id', items: ['in'] }]],
+                },
+                [
+                    { kind: 'variant', name: 'G.Id', items: ['a'] },
+                    { kind: 'variant', name: 'G.Id', items: ['b'] },
+                ],
+                { kind: 'variant', name: 'Stop', items: [] },
+            ],
+        ],
+        [
+            'recursion across the edge of the block',
+            `type Walk := Int
+fn odd(n, seen) { if dup(~n) == 0 then (false, seen) else Walk.even(n - 1, ["odd", ...seen]) }
+impl Walk {
+    fn even(n, seen) { if dup(~n) == 0 then (true, seen) else odd(n - 1, ["even", ...seen]) }
+    fn count(n) {
+        let (found, seen) = even(n, [])
+        (found, length(seen))
+    }
+}
+fn length(items) {
+    match items {
+        [] -> 0
+        [_, ...rest] -> 1 + length(rest)
+    }
+}
+(Walk.count(100), Walk.count(7))`,
+            [
+                [true, 100],
+                [false, 7],
+            ],
+        ],
+        [
+            'members as closure values',
+            `type Math := Int
+impl Math {
+    const unit = "!"
+    fn shout(s) { "\${s}\${unit}" }
+    fn both(f, g, v) { g(f(v)) }
+    fn table() { [shout, fn (s) { shout(shout(s)) }, Math.shout] }
+    fn each(fs, v) {
+        match fs {
+            [] -> v
+            [f, ...rest] -> each(rest, f(v))
+        }
+    }
+    fn captured(prefix) {
+        let f = shout
+        fn (s) { f("\${prefix}\${s}") }
+    }
+}
+{
+    let f = Math.shout
+    let g = Math.captured("held ")
+    let unused = Math.captured("never called ")
+    (f("a"), Math.both(Math.shout, Math.shout, "b"), Math.each(Math.table(), "c"), g("d"))
+}`,
+            ['a!', 'b!!', 'c!!!!', 'held d!'],
+        ],
+        [
+            'a member that returns a lens',
+            `type Cell := {name: String, count: Int}
+impl Cell {
+    fn first(~(a, b)) ~a
+    fn pick(~(a, b), left) ~{match left {true -> a; false -> b}}
+    fn again(~pair, left) ~pick(~pair, left)
+    fn rename(~c) { c := "renamed \${!c}" }
+}
+{
+    let pair = ("one", "two")
+    Cell.rename(~Cell.first(~pair))
+    Cell.rename(~Cell.again(~pair, false))
+    Cell.again(~pair, true) := "kept"
+    pair
+}`,
+            ['kept', 'renamed two'],
+        ],
+        [
+            'nested recursive types and functions',
+            `type Ast := Int
+impl Ast {
+    type Expr := [Num(Int), Block(List(Ast.Stmt)), Named(Ast.Name, Ast.Expr)]
+    type Stmt := [Bind(String, Ast.Expr), Run(Ast.Expr)]
+    type Name := String
+    fn expr(e) {
+        match e {
+            Expr.Num(n) -> n
+            Expr.Block(items) -> stmts(items)
+            Expr.Named(_, inner) -> expr(inner)
+        }
+    }
+    fn stmts(items) {
+        match items {
+            [] -> 0
+            [s, ...rest] -> stmt(s) + stmts(rest)
+        }
+    }
+    fn stmt(s) {
+        match s {
+            Stmt.Bind(_, e) -> expr(e)
+            Stmt.Run(e) -> expr(e)
+        }
+    }
+    fn strip(e) {
+        match e {
+            Expr.Named(_, inner) -> strip(inner)
+            other -> other
+        }
+    }
+    type Tree(a) := [Leaf, Node(Tree.Branch(a))]
+    impl Tree {
+        type Branch(a) := {left: Ast.Tree(a), value: a, right: Ast.Tree(a)}
+        fn one(v) { Ast.Tree.Node(Branch.{left: Leaf, value: v, right: Leaf}) }
+        fn size(t) {
+            match t {
+                Ast.Tree.Leaf -> 0
+                Ast.Tree.Node(Branch.{left, value: _, right}) -> size(left) + 1 + size(right)
+            }
+        }
+    }
+}
+(
+    Ast.expr(Ast.strip(Ast.Expr.Named(Ast.Name.("all"), Ast.Expr.Block([
+        Ast.Stmt.Bind("x", Ast.Expr.Num(1)),
+        Ast.Stmt.Run(Ast.Expr.Block([Ast.Stmt.Run(Ast.Expr.Named(Ast.Name.("two"), Ast.Expr.Num(2)))])),
+    ])))),
+    Ast.Tree.size(Ast.Tree.one("leaf")),
+    Ast.Tree.size(Ast.Tree.one([1, 2])),
+)`,
+            [3, 1, 1],
+        ],
+        [
+            'constants of each kind that allocates',
+            `type Entry := {key: String, tags: List(String)}
+type Shape := [Dot, Pair(Shape, Shape), Label(String)]
+type Id := String
+const word = "word"
+const empty = ""
+const vector = [:"a", "b":]
+const grid = [:[:1, 2:], [:3:]:]
+const list = ["x", "y"]
+const none = []
+const bare = [::]
+const record = {name: word, parts: vector}
+const pair = (word, [:word:])
+const entry = Entry.{key: "k", tags: list}
+const shape = Shape.Pair(Shape.Label(word), Shape.Pair(Dot, Shape.Label("deep")))
+const id = Id.("an id")
+const maybe = Some(record)
+const everything = (entry, shape, [shape, shape], id, maybe)
+(word, empty, vector, grid, list, none, bare, record, pair, entry, shape, id, maybe, everything)`,
+            (() => {
+                const variant = (name: string, ...items: unknown[]) => ({
+                    kind: 'variant',
+                    name,
+                    items,
+                });
+                // A record is in the order of its field names.
+                const record = ['word', ['a', 'b']];
+                const entry = variant('Entry', ['k', ['x', 'y']]);
+                const shape = variant(
+                    'Pair',
+                    variant('Label', 'word'),
+                    variant('Pair', variant('Dot'), variant('Label', 'deep')),
+                );
+                const id = variant('Id', 'an id');
+                const maybe = variant('Some', record);
+                return [
+                    'word',
+                    '',
+                    ['a', 'b'],
+                    [[1, 2], [3]],
+                    ['x', 'y'],
+                    [],
+                    [],
+                    record,
+                    ['word', ['word']],
+                    entry,
+                    shape,
+                    id,
+                    maybe,
+                    [entry, shape, [shape, shape], id, maybe],
+                ];
+            })(),
+        ],
+        [
+            // Nothing keeps these, so each has to be released where it is dropped.
+            'constants that are used and dropped',
+            `type N := Int
+impl N {
+    const names = [:"one", "two", "three":]
+    const chain = ["a", "b"]
+    const label = "label"
+    fn ignore(_) { 1 }
+    fn spin(n, total) {
+        if dup(~n) == 0 then total else {
+            let _ = names
+            let counted = names
+            let kept = chain
+            let more = [label, ...chain]
+            spin(n - 1, total + ignore(kept) + ignore(more) + size(~counted))
+        }
+    }
+}
+N.spin(50, 0)`,
+            250,
+        ],
+        [
+            'constants held by closures, and passed to a throw',
+            `const message = "boom \\"quoted\\""
+const items = [:"held":]
+fn fail(n) {
+    let kept = items
+    if dup(~n) == 0 then throw Failed(message) else {
+        let r = fail(n - 1)
+        let _ = kept
+        r
+    }
+}
+fn holder() {
+    let held = items
+    fn () {
+        let copy = items
+        let _ = held
+        size(~copy)
+    }
+}
+fn attempt() {
+    try { fail(3) } catch { Failed(why) -> why }
+}
+{
+    let f = holder()
+    let unused = holder()
+    (attempt(), f(), holder()())
+}`,
+            ['boom "quoted"', 1, 1],
+        ],
+        [
+            'a constant changed through a copy leaves the next use as it was',
+            `const items = [:1, 2:]
+const config = {names: [:"a":], count: 1}
+fn bump(~v) {
+    try {
+        v[0] := 100
+        ()
+    } catch { _ -> () }
+}
+{
+    let mine = items
+    bump(~mine)
+    let other = config
+    other.count := 5
+    try {
+        other.names[0] := "z"
+        ()
+    } catch { _ -> () }
+    (mine, items, other, config)
+}`,
+            [
+                [100, 2],
+                [1, 2],
+                [5, ['z']],
+                [1, ['a']],
+            ],
+        ],
+        [
+            'constants in dual mode, owned by each use',
+            `// laminar: dual
+type Box := Vector(Int)
+impl Box {
+    start :: Vector(Int)
+    const start = [:1, 2:]
+    const word = "shared"
+    const wrapped = Box.([:5:])
+    fn bump(~v) {
+        v[0] := 9
+        ()
+    }
+}
+{
+    let mut a = Box.start
+    Box.bump(~a)
+    let mut b = Box.start
+    let w = Box.wrapped
+    (a, b, Box.word, w, Box.wrapped)
+}`,
+            [
+                [9, 2],
+                [1, 2],
+                'shared',
+                { kind: 'variant', name: 'Box', items: [[5]] },
+                { kind: 'variant', name: 'Box', items: [[5]] },
+            ],
+        ],
+        [
+            'allocating constants dropped, matched and thrown in dual mode',
+            `// laminar: dual
+type Shape := [Dot, Pair(Shape, Shape), Label(String)]
+type Store := Int
+impl Store {
+    const shape = Shape.Pair(Shape.Label("a"), Shape.Pair(Dot, Shape.Label("bb")))
+    const names = [:"x", "y":]
+    const list = ["l", "m"]
+    const all = {shape: shape, names: names, list: list}
+    type linear Ticket := Vector(Int)
+    fn punch(mut t) {
+        match t {
+            mut Store.Ticket.(stubs) -> size(~stubs)
+        }
+    }
+    fn depth(s) {
+        match s {
+            Shape.Dot -> 1
+            Shape.Label(_) -> 1
+            Shape.Pair(a, b) -> depth(a) + depth(b)
+        }
+    }
+    fn spin(n) {
+        if n == 0 then { 0 } else {
+            let _ = all
+            let mut kept = names
+            kept[0] := "changed"
+            let mut gone = list
+            spin(n - 1) + depth(shape) + punch(Ticket.([:1:]))
+        }
+    }
+    fn fail(n) {
+        let mut held = all
+        if n == 0 then { throw Failed(names) } else { fail(n - 1) }
+    }
+}
+{
+    let mut caught = try {
+        Store.fail(3)
+        0
+    } catch {
+        Failed(why) -> {
+            let mut held = dup(why)
+            size(~held)
+        }
+    }
+    (Store.spin(20), caught, Store.names)
+}`,
+            [80, 2, ['x', 'y']],
+        ],
+        [
+            'cases and fields spliced from nested types',
+            `type G := Int
+impl G {
+    type Colors = [Red, Named(String)]
+    type Fields = {name: String}
+}
+type More := [Blue, ...G.Colors]
+type Wide := {size: Int, ...G.Fields}
+fn show(c) {
+    match c {
+        More.Blue -> "blue"
+        More.Red -> "red"
+        More.Named(name) -> name
+    }
+}
+({
+    let Wide.{name, size: _} = Wide.{name: "wide", size: 1}
+    name
+}, show(More.Named("green")), [More.Blue, More.Named("kept")])`,
+            [
+                'wide',
+                'green',
+                [
+                    { kind: 'variant', name: 'Blue', items: [] },
+                    { kind: 'variant', name: 'Named', items: ['kept'] },
+                ],
+            ],
+        ],
+    ] as const
+).map(([name, source, expected]) => ({
+    name: `impl: ${name}`,
+    source,
+    expected,
+    legacy: false,
+}));

@@ -211,6 +211,7 @@ struct Tuple_Bool_Tuple_Int_Int { bool item0; Tuple_Int_Int item1; };
 typedef struct { Scattered_Lens_int64_t_to_bool_Lens_int64_t_to_Tuple_Int_Int x_y; int64_t focus_0; bool focus_0out; int64_t focus_1; Tuple_Int_Int focus_1out; } Restore0;
 typedef struct { int64_t read0; bool write0; int64_t read2; Tuple_Int_Int write2; } Backing_int64_t_bool_int64_t_Tuple_Int_Int;
 static size_t live_contexts = 0;
+void laminar_out_of_memory(const char *operation);
 void *allocate_context(size_t size);
 void release_context(void *context);
 Scattered_Lens_int64_t_to_bool_Lens_int64_t_to_Tuple_Int_Int both(void *environment, Scattered_Lens_int64_t_to_bool_Lens_int64_t_to_Tuple_Int_Int x_y);
@@ -220,9 +221,6 @@ void print_int(int64_t value);
 Scattered_Lens_int64_t_to_bool_Lens_int64_t_to_Tuple_Int_Int both(void *environment, Scattered_Lens_int64_t_to_bool_Lens_int64_t_to_Tuple_Int_Int x_y) {
     (void)environment;
     Restore0 *ctx = allocate_context(sizeof *ctx);
-    if (!ctx) {
-        abort();
-    }
     ctx->x_y = x_y;
     ctx->focus_0 = *x_y.item0.read;
     ctx->focus_1 = *x_y.item1.read;
@@ -234,9 +232,6 @@ Scattered_Lens_int64_t_to_bool_Lens_int64_t_to_Tuple_Int_Int both(void *environm
 Tuple_Bool_Tuple_Int_Int entry(void *environment) {
     (void)environment;
     Backing_int64_t_bool_int64_t_Tuple_Int_Int *back1 = allocate_context(sizeof *back1);
-    if (!back1) {
-        abort();
-    }
     back1->read0 = 1;
     back1->write0 = (bool){0};
     back1->read2 = 2;
@@ -267,10 +262,18 @@ Unit restore0(void *opaque, Tuple_Bool_Tuple_Int_Int replacement) {
     release_context(ctx);
     return (Unit){0};
 }
+void laminar_out_of_memory(const char *operation) {
+    fflush(stdout);
+    fprintf(stderr, "laminar: out of memory during %s\\n", operation);
+    exit(71);
+}
 void *allocate_context(size_t size) {
+    if (size > SIZE_MAX - 2 * sizeof(size_t)) {
+        laminar_out_of_memory("a heap allocation");
+    }
     size_t *context = malloc(size + 2 * sizeof *context);
     if (!context) {
-        abort();
+        laminar_out_of_memory("a heap allocation");
     }
     ++live_contexts;
     *context = 1;
@@ -337,6 +340,7 @@ struct Lens_Tuple_Int_Int_to_Tuple_Bool_Int { Tuple_Int_Int *read; Tuple_Bool_In
 typedef struct { Lens_Tuple_Int_Int_to_Tuple_Bool_Int x_y; int64_t focus; bool focusout; } Restore0;
 typedef struct { Tuple_Int_Int read0; Tuple_Bool_Int write0; } Backing_Tuple_Int_Int_Tuple_Bool_Int;
 static size_t live_contexts = 0;
+void laminar_out_of_memory(const char *operation);
 void *allocate_context(size_t size);
 void release_context(void *context);
 Lens_int64_t_to_bool first(void *environment, Lens_Tuple_Int_Int_to_Tuple_Bool_Int x_y);
@@ -346,9 +350,6 @@ void print_int(int64_t value);
 Lens_int64_t_to_bool first(void *environment, Lens_Tuple_Int_Int_to_Tuple_Bool_Int x_y) {
     (void)environment;
     Restore0 *ctx = allocate_context(sizeof *ctx);
-    if (!ctx) {
-        abort();
-    }
     ctx->x_y = x_y;
     ctx->focus = (*x_y.read).item0;
     Lens_int64_t_to_bool v1 = (Lens_int64_t_to_bool){.read=&ctx->focus, .replacement=&ctx->focusout};
@@ -360,9 +361,6 @@ Tuple_Bool_Int entry(void *environment) {
     (void)environment;
     Tuple_Int_Int x = (Tuple_Int_Int){1, 2};
     Backing_Tuple_Int_Int_Tuple_Bool_Int *back1 = allocate_context(sizeof *back1);
-    if (!back1) {
-        abort();
-    }
     back1->read0 = x;
     back1->write0 = (Tuple_Bool_Int){0};
     Lens_Tuple_Int_Int_to_Tuple_Bool_Int v6 = (Lens_Tuple_Int_Int_to_Tuple_Bool_Int){.read=&back1->read0, .replacement=&back1->write0};
@@ -385,10 +383,18 @@ Unit restore0(void *opaque, bool replacement) {
     release_context(ctx);
     return (Unit){0};
 }
+void laminar_out_of_memory(const char *operation) {
+    fflush(stdout);
+    fprintf(stderr, "laminar: out of memory during %s\\n", operation);
+    exit(71);
+}
 void *allocate_context(size_t size) {
+    if (size > SIZE_MAX - 2 * sizeof(size_t)) {
+        laminar_out_of_memory("a heap allocation");
+    }
     size_t *context = malloc(size + 2 * sizeof *context);
     if (!context) {
-        abort();
+        laminar_out_of_memory("a heap allocation");
     }
     ++live_contexts;
     *context = 1;

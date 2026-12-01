@@ -204,9 +204,47 @@ Not done in this checkpoint:
   sites still need classification in the ledger. Language, backend, and dependent-type
   docs still describe the old trap contract.
 
+## Phase 7 — out-of-memory reporting and migration follow-ups (partial)
+
+- C implicit allocation failures go through `laminar_out_of_memory`: message on
+  stderr, stdout flushed, exit status 71. Covers the allocator, string builder
+  growth and the `charList` scratch buffer, and guards size arithmetic that could
+  wrap. `test/c/out-of-memory.test.ts` forces both paths by compiling the output
+  against an allocator that refuses large requests (needs `LAMINAR_EXEC=1`).
+- Deleted raw C helpers that ran only for a native without an error ABI, which
+  the registry's throws rows rule out: print, write, getInput, waitKey,
+  readBytes, writeFile, writeBytes, and the direct `[]`, `swapElements` and
+  `slice` focus paths with `vectorUnsliced`.
+- The reference reports an allocation `RangeError` as `out-of-memory`. Only the
+  classifier is tested; no test drives a real exhaustion through the evaluator.
+- Capacity audit: no new `ResourceLimit` site (see the ledger's implicit paths).
+- Migrated `examples/guess-my-number.lm`, which phase 7 had missed, and the
+  partial match in `test/testing-execution.test.ts`. All 14 examples check; the
+  eight non-interactive-or-scripted ones run on native and Go; the four servers
+  and two games build for Go but were not run there. Benchmark sources check as
+  `build.ts` assembles them.
+
+Still failing: the two `laminar test: <backend> > reports what the reference
+evaluator does` cases in `test/testing-execution.test.ts`. With the fixture
+migrated, they now fail only on compiled assertion diagnostics (below).
+
+Assertion diagnostics, investigated but not implemented:
+
+- Location: the reference reports the origin passed to `onRaise`. Compiled
+  programs need only record that origin ID (set at a `throw`, cleared by a
+  failing native and then set by its invoke); the runner already holds the typed
+  program and can map it with `backendError`.
+- Values: record erasure turns records into tuples, so concrete layouts have no
+  field names. Matching the reference's rendering needs a display shape carried
+  from before erasure through specialization, erasure, concrete lowering and the
+  verifiers. This is an IR contract change that needs a design decision.
+
+Not checked: test files outside the targeted lists have not been run since the
+signature change. A per-file sweep was blocked by the session's permission mode.
+
 ## Remaining work
 
-Phases 7–8 remain: checked capacity and managed allocation accounting, migration
-of callers/tests/examples/cleanups, uniform rich assertion/source diagnostics,
-legacy trap-contract removal, and final ledger/corpus reconciliation. The overall
-no-language-traps migration is incomplete.
+Phase 7: finish checking the corpus, and compiled assertion diagnostics. Phase 8:
+classify the remaining C/Go invariant guards, update the remaining trap wording
+in the language, dependent-type and backend plan docs, and reconcile the ledger.
+The overall no-language-traps migration is incomplete.

@@ -17,7 +17,7 @@ Empty places are not unit values. A move marks a place/path unavailable; a write
 - A moved lens is ended by its new holder, so it ends before the caller restores the lenses that call only borrowed. A function ends the owned lens parameters it still holds at exit from last to first.
 - For assignment, set up the target lens before evaluating the RHS. Evaluate the RHS once, then swap: return the currently stored value, or unit if the RHS consumed it, and install the replacement. Do not reload a value consumed by the RHS.
 - For a let, finish evaluating its value before adding its pattern bindings. Pattern destructuring does not reevaluate the value. Persistent aliases borrow their owner through the body and release the borrow only after verifying restoration at scope exit.
-- Evaluate the case scrutinee once, choose the first matching arm, and execute only that arm. Unmatched cases trap. Join types and availability; a path moved in any arm cannot be read afterward without replenishment.
+- Evaluate the case scrutinee once, choose the first matching arm, and execute only that arm. Checking rejects incomplete ordinary matches, so an unmatched-case guard is a compiler invariant, not a language failure. Join types and availability; a path moved in any arm cannot be read afterward without replenishment.
 - Construct closures by moving free values into a distinct environment in deterministic capture-list order. Capture analysis distinguishes ordinary callees inside lens expressions from borrowed outer variables. Borrowing outer storage inside a closure is invalid.
 - Local values are affine, including first-class functions and local copies of top-level functions. An unused owned value is dropped at its scope exit. Borrowed storage must be full at lifetime end; unused full lens contents are restored, not dropped as an owned local.
 
@@ -27,7 +27,7 @@ The C emitter must express sequencing through statements and temporaries. It mus
 
 The baseline uses C11, `int64_t` for `Int`, `double` for `Float`, `uint32_t` for `Char`, `_Bool` booleans, aggregate structs, and an inhabited unit value where a value is required. Do not use an empty C struct. `src/scalars.ts` is the table of scalar types. Channel and connection handles are stored as `Int`s.
 
-`Int` `+`, `-`, `*` and negation wrap; C does them through `uint64_t`, because signed overflow is undefined there. `Int` `/` and `%` truncate toward zero, trap on a zero divisor, and give the least `Int` and `0` for the least `Int` over `-1`. A backend must treat them as operations that can trap: never fold, drop or reorder them. Conversions from `Float` trap when there is no such `Int`. In Go, anything built only from constants is evaluated by the Go compiler, which rejects overflow and division by zero, so folding or a function call must come between.
+`Int` `+`, `-`, `*` and negation wrap; C does them through `uint64_t`, because signed overflow is undefined there. `Int` `/` and `%` truncate toward zero, throw `DivisionByZero` on a zero divisor, and give the least `Int` and `0` for the least `Int` over `-1`. A backend must treat them as operations that can throw: never fold, drop or reorder them. Conversions from `Float` throw `IntConversion` when there is no such `Int`. In Go, anything built only from constants is evaluated by the Go compiler, which rejects overflow and division by zero, so folding or a function call must come between.
 
 Semantic types remain target-independent. Physical layouts and concrete callable ABIs are target-specific. `src/backend/target.ts` validates explicit target configurations and supplies canonical cache keys. A native target must specify its actual compiler identity, triple, address width, and byte order. Layouts must not be calculated from the TypeScript build host. Defer offsets and sizes to the target C compiler wherever possible.
 
@@ -41,7 +41,7 @@ The locally available Wasm toolchain is Emscripten, so the initial executable pr
 
 Tools observed when establishing the baseline: Apple Clang 21.0.0 (`clang-2100.0.123.102`), Emscripten 6.0.5-git from the Homebrew 6.0.5 installation (bundled Clang 24.0.0git), and Node v24.13.1. These are local observations, not a reproducible CI artifact pin. Before enabling required backend CI, provision an immutable Emscripten SDK/container build and Node version and record their identities. A `-git` version string alone must not be described as an immutable artifact pin.
 
-Revision 1 starts with explicit allocation/disposal in linear memory and native C; Wasm GC is not assumed. Printing, files, clocks, allocation, and traps use profile-specific imports. Initial host exports are scalars, length-delimited buffers, and opaque owned handles. Borrowed lenses do not escape across the host boundary. Host reentry is initially disallowed while a borrowed operation is in progress. Public exports must define ownership transfer and disposal independently of internal struct layout.
+Revision 1 starts with explicit allocation/disposal in linear memory and native C; Wasm GC is not assumed. Printing, files, clocks, allocation, and execution-failure reporting use profile-specific imports. Initial host exports are scalars, length-delimited buffers, and opaque owned handles. Borrowed lenses do not escape across the host boundary. Host reentry is initially disallowed while a borrowed operation is in progress. Public exports must define ownership transfer and disposal independently of internal struct layout.
 
 ## Execution milestones and failures
 
@@ -60,3 +60,15 @@ Restoration stages final contents into the backing before the deferred block
 moves them into owned cleanup bindings. The block disposes remaining owned
 locals, its result is discarded, and the backing lifetime ends. The C/Wasm
 and Go adapters follow this same contract for supported physical layouts.
+
+## Resource limits and memory exhaustion
+
+A request a backend cannot represent, where the operation declares it (a length or byte count beyond the supported collection size in `src/resource-limits.ts`), throws `ResourceLimit(String)` before allocating. `array` is currently the only such operation.
+
+Implicit allocations (strings, string building, copies, lists, boxes, closure environments, vector growth and runtime buffers) are not language errors, and there is no managed allocation budget or emergency error reserve. Host memory exhaustion is an external execution failure that no `catch` sees:
+
+- C writes `laminar: out of memory during <operation>` to stderr, flushes stdout and exits with status 71 (`EX_OSERR`). Size arithmetic that would wrap `size_t` during an implicit allocation reports the same way, since no such request could be satisfied.
+- The typed-IR reference reports the engine's allocation `RangeError` as the `out-of-memory` diagnostic with the message `laminar: out of memory during evaluation`. Other `RangeError`s, such as stack overflow, pass through unchanged.
+- Go's allocation failure is fatal to the process and keeps the Go runtime's own report. It cannot be recovered through the language ABI. JavaScript host-wide exhaustion likewise cannot always be intercepted.
+
+So the intended end claim is that no source-reachable domain or representation failure traps; host memory exhaustion is an external execution failure with a diagnostic message (Go's and, where the engine gives no catchable error, JavaScript's are their runtimes' own).

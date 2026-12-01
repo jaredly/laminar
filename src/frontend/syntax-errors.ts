@@ -71,12 +71,12 @@ function operator(node: Node, op: string): Node | undefined {
 
 /** Words from other languages, and what to write here instead. */
 const foreign: Record<string, string> = {
-    const: 'write `let name = value`',
     var: 'write `let name = value`, or `let mut name = value` to change it later',
     function: 'write `fn name(a, b) { ... }`',
     func: 'write `fn name(a, b) { ... }`',
     def: 'write `fn name(a, b) { ... }`',
     return: 'leave out `return`: a block has the value of its last expression',
+    pub: 'every member is public, so leave out `pub`',
     while: 'there are no loops: write a function that calls itself',
     for: 'there are no loops: write a function that calls itself',
 };
@@ -93,6 +93,115 @@ function isArm(path: Node[]): boolean {
         return parts.slice(0, at).some((p) => ['match', 'catch'].includes(text(p) ?? ''));
     }
     return false;
+}
+
+/** The words that an item may start with, where an expression does not. */
+const itemWords = ['fn', 'const', 'impl', 'type', 'test', 'rejects'];
+
+/**
+ * Whether the part at fault is an item of an `impl` or of a `rejects` block: either the whole
+ * of what is in its braces, or one of what is separated there. Returns the keyword of the
+ * block, with the separator.
+ */
+function itemOfBlock(path: Node[]): { of: 'impl' | 'rejects'; separator?: string } | undefined {
+    let at = path.length - 2;
+    const list = path[at];
+    const separator =
+        list?.type === 'list' && ['\n', ';', ','].includes(list.kind) ? list.kind : undefined;
+    if (separator !== undefined) at--;
+    const block = path[at],
+        item = path[at - 1];
+    if (block?.type !== 'wrapper' || block.kind !== '{' || !item) return undefined;
+    const keyword = text(words(item)[0]);
+    return keyword === 'impl' || keyword === 'rejects' ? { of: keyword, separator } : undefined;
+}
+
+/** An `impl` whose name or block is not as it has to be. */
+function implHeader(parts: Node[]): Explanation | undefined {
+    const [keyword, name, block, extra] = parts;
+    // Anything else that starts with this word is an expression, which may use it as a name.
+    if (text(keyword) !== 'impl' || !name || name.type === 'op') return undefined;
+    const isBlock = (node: Node | undefined) => node?.type === 'wrapper' && node.kind === '{';
+    if (name.type === 'id' && isBlock(block) && !extra) return undefined;
+    // `S(a)` is lexed as the name with its parentheses right after it.
+    const [first, parameters] = name.type === 'list' && name.kind === '' ? name.children : [];
+    if (text(first) && parameters?.type === 'wrapper' && parameters.kind === '(')
+        return {
+            message: 'an `impl` names its type without parameters',
+            at: span(name),
+            help: [`write \`impl ${text(first)}\`, and name the parameters in each signature`],
+        };
+    return {
+        message: 'an `impl` is the name of one type, followed by its members in `{ }`',
+        at: span(name),
+        help: ['write `impl Name { ... }`'],
+    };
+}
+
+/** A `;` between two items, which are separated by line breaks alone. */
+function semicolon(part: Node): Explanation | undefined {
+    if (part.type !== 'list' || part.kind !== ';') return undefined;
+    if (!part.children.some((c) => itemWords.includes(firstWord(c) ?? ''))) return undefined;
+    const after = part.children[0]!.end;
+    if (after === undefined) return undefined;
+    return {
+        message: 'items go on lines of their own, with no `;`',
+        at: { start: after, end: after + 1 },
+        help: ['leave out the `;`, and start the next item on a new line'],
+    };
+}
+
+/** The type of a constant written beside its name, which a signature is for. */
+function typedConstant(path: Node[]): Explanation | undefined {
+    const part = path.at(-1)!;
+    // `name: Type` is what is at fault, or the whole item is, with its `::`.
+    const parent = path.at(-2),
+        around = parent && words(parent);
+    const beside =
+        part.type === 'list' && part.kind === ':' && text(around?.[0]) === 'const'
+            ? around![1] === part
+                ? part
+                : undefined
+            : text(words(part)[0]) === 'const' && text(words(part)[2]) === '::'
+              ? words(part)[1]
+              : undefined;
+    if (!beside) return undefined;
+    return {
+        message: 'the type of a constant is written as a signature on the line before',
+        at: span(beside),
+        help: ['write `name :: Type`, then `const name = value` on the next line'],
+    };
+}
+
+/** What is wrong with a part that is written as an item of the file or of a block. */
+function item(path: Node[]): Explanation | undefined {
+    const part = path.at(-1)!,
+        parts = words(part),
+        keyword = text(parts[0]),
+        around = itemOfBlock(path);
+    if (path.length > 1 && !around) return undefined;
+    const joined = semicolon(part);
+    if (joined) return joined;
+    if (around?.of === 'impl' && around.separator === ',')
+        return {
+            message: 'the members of an `impl` go on lines of their own, with no `,`',
+            at: span(firstToken(part)),
+            help: ['leave out the `,` between them'],
+        };
+    if (part.type !== 'list' || part.kind !== ' ') return undefined;
+    if ((keyword === 'test' || keyword === 'rejects') && around)
+        return {
+            message: `\`${keyword}\` only works at the top of a file`,
+            at: span(parts[0]!),
+            help: [`move the \`${keyword}\` block out of the \`${around.of}\``],
+        };
+    if (keyword === 'let' && around?.of === 'impl' && !binding(parts, keyword))
+        return {
+            message: 'an `impl` cannot hold a `let`',
+            at: span(parts[0]!),
+            help: ['for a value that belongs to the type, write `const name = value`'],
+        };
+    return keyword === 'impl' ? implHeader(parts) : undefined;
 }
 
 /** A `let` or an `inject` that lacks one of its pieces. */
@@ -147,6 +256,9 @@ function explain(path: Node[], trace: Trace): Explanation {
         isItem = path.length === 1,
         fault = chooseFault(trace.faults, part);
 
+    const misplaced = typedConstant(path) ?? item(path);
+    if (misplaced) return misplaced;
+
     if (head && Object.hasOwn(foreign, head) && part.type === 'list')
         return {
             message: `Laminar has no \`${head}\``,
@@ -177,6 +289,17 @@ function explain(path: Node[], trace: Trace): Explanation {
                 message: `\`${head}\` only works inside a block`,
                 at: span(parts[0]!),
                 help: ['put it between the `{ }` of a function or a test'],
+            };
+    }
+    if (head === 'const' && text(parts[0]) === 'const') {
+        const missing = binding(parts, head);
+        if (missing) return missing;
+        // All of it is right, apart from where it is.
+        if (!isItem && grammar.parse('FileItem', part).type === 'success')
+            return {
+                message: '`const` only works at the top of a file or in an `impl`',
+                at: span(parts[0]!),
+                help: ['in a block, write `let name = value`'],
             };
     }
     if (isArm(path) && !operator(part, '->'))

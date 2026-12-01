@@ -1,0 +1,26 @@
+fn readBytesValues(i, ~v) {
+    if i == size(~v) then () else {
+        v[i] := toU8(readInt())
+        readBytesValues(i + 1, ~v)
+    }
+}
+fn byteDigest(i, ~v, acc) {
+    if i == size(~v) then acc else byteDigest(i + 1, ~v, (acc * 131 + toInt(dup(~v[i])) + 3) % 1000000007)
+}
+// Packed U8 input; Int accumulators, same arithmetic as the control.
+fn checksum(i, a, b, ~bytes) {
+    if i == size(~bytes) then b * 65536 + a else {
+        let next = (a + toInt(dup(~bytes[i]))) % 65521
+        checksum(i + 1, next, (b + next) % 65521, ~bytes)
+    }
+}
+fn batch(b, ~bytes, acc) {
+    let d = checksum(0, 1, 0, ~bytes)
+    let total = (acc + d) % 1000000007
+    if b == 1 then (d, total) else batch(b - 1, ~bytes, total)
+}
+{ let n = readInt()
+  let b = readInt()
+  let mut bytes = array(n, toU8(0))
+  readBytesValues(0, ~bytes)
+  batch(b, ~bytes, 0) }

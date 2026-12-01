@@ -1,0 +1,6 @@
+type error [function-name]: The name of a function starts with a lowercase letter or `_`, since `Make` would be read as a tag, a case or a type, and could never be used
+  --> codes/function-name.lm:1:1
+    |
+  1 | fn Make(x) { x }
+    | ^^^^^^^
+  = help: rename it, as to `make`

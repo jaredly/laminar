@@ -1,0 +1,5 @@
+const scores = [:1, 2:]
+
+fn raise() {
+    scores[0] := 10
+}

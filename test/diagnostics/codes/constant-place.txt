@@ -1,0 +1,6 @@
+type error [constant-place]: `scores` is a constant, not a place, so it cannot be borrowed or assigned
+  --> codes/constant-place.lm:4:5
+    |
+  4 |     scores[0] := 10
+    |     ^^^^^^
+  = help: bind it with `let` first (`let mut` in dual mode), and use that

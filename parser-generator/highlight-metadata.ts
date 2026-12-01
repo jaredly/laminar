@@ -33,6 +33,9 @@ export const laminarCaptures: CaptureSpec[] = [
         },
     },
     { rule: 'TypeDecl', bindings: { name: 'type', args: 'type', alias: 'type', backing: 'type' } },
+    { rule: 'ImplItem', bindings: { name: 'type' } },
+    // Like `fn` above, so that an unfinished constant is still taken for one.
+    { rule: 'FileItem', when: 'const', bindings: { name: 'identifier' } },
     { rule: 'Type', bindings: { text: 'type', name: 'type' } },
     { rule: 'TypeField', bindings: { name: 'field' } },
     { rule: 'PatField', bindings: { name: 'field' } },
@@ -43,6 +46,8 @@ export const laminarCaptures: CaptureSpec[] = [
 export const laminarKeywords = [
     'fn',
     'type',
+    'impl',
+    'const',
     'test',
     'rejects',
     'match',

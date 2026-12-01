@@ -1,0 +1,6 @@
+type error [impl-item]: An expression cannot be written in an `impl`
+  --> codes/impl-item.lm:4:5
+    |
+  4 |     zero()
+    |     ^^^^
+  = help: an `impl` holds signatures, constants, named functions, types and `impl`s
