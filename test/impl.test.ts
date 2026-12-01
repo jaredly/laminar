@@ -2910,7 +2910,7 @@ describe('the examples in the documentation', () => {
         return found;
     };
     for (const [file, heading] of [
-        ['plans/impl-blocks-plan.md', '## Goal'],
+        ['done/impl-blocks-plan.md', '## Goal'],
         ['nominal-types-and-type-modules.md', '## `impl` blocks and associated items'],
         ['type-inference.md', '## `impl` blocks'],
         ['type-inference.md', '## Constants'],
@@ -2924,7 +2924,7 @@ describe('the examples in the documentation', () => {
         });
 
     it.each([...modes])('give what the plan says they do (%s)', (mode) => {
-        const [source] = examples('plans/impl-blocks-plan.md', '## Goal');
+        const [source] = examples('done/impl-blocks-plan.md', '## Goal');
         // The point at `(1, 1)` and the origin.
         expect(executeTypedProgram(checkSource(source!, { mode })) as unknown).toEqual({
             kind: 'variant',

@@ -130,12 +130,8 @@ describe('what may happen before a lens is used', () => {
 });
 
 /**
- * One read is legal that the lowering cannot place. An arm of a lens-valued `case` may
- * leave a computed loan open, in a scope whose lens focuses something else. The loan's
- * storage is put back with the lens, but typed IR protects only what the lens focuses, so
- * it may be used in between. The joined `back` is made at the `case`, and holds that
- * storage already. Making it later would take a second `match`, so such a program is
- * rejected. One that leaves the storage alone runs.
+ * An arm's loans stay open until the joined lens is used. Their owners cannot be
+ * accessed in between, even when the loan is direct or another arm is selected.
  */
 describe('storage held only by a loan that an arm of a joined lens leaves open', () => {
     const program = (held: string, rhs: string) => `{
@@ -156,23 +152,25 @@ describe('storage held only by a loan that an arm of a joined lens leaves open',
     for (const [name, source] of Object.entries({
         'reading a place of a loan over places': program(places, 'dup(~a)'),
         'writing a place of a loan over places': program(places, '{a := 100\n 5}'),
+        'reading the owner of a direct loan': program('a', 'dup(~a)'),
+        'writing the owner of a direct loan': program('a', '{a := 100\n 5}'),
         'reading what the cleanup of a loaned temporary lens holds': program(temporary, 'dup(~a)'),
         'writing what the cleanup of a loaned temporary lens holds': program(
             temporary,
             '{a := 100\n 5}',
         ),
     }))
-        it(`is legal, and rejected: ${name}`, () => {
-            expect(() => executeTypedProgram(checkSource(source))).not.toThrow();
-            expect(() => compileLinear(source)).toThrow(
-                'does not support early access to what an open loan',
-            );
+        it(`rejects ${name} until the joined lens is used`, () => {
+            for (const selected of ['true', 'false']) {
+                const branch = source.replace('match true', `match ${selected}`);
+                expect(rejection(branch)).toBe('use-while-borrowed');
+            }
         });
 
     for (const [name, source] of Object.entries({
         'a loan over places': program(places, '10'),
         'a loaned temporary lens': program(temporary, '10'),
-        'a direct loan, which holds nothing': program('a', '{a := 100\n 5}'),
+        'a direct loan': program('a', '5'),
     }))
         it(`runs when nothing uses it early: ${name}`, () => {
             expect(normalize(runJs(compileLinear(source)))).toEqual(
