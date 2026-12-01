@@ -14,7 +14,7 @@ button:focus-visible, select:focus-visible, input:focus-visible, [tabindex]:focu
 h1 { font-size: 20px; letter-spacing: -.6px; margin: 0; } .brand p { margin: 3px 0 0; color: #8596ac; font-size: 11px; letter-spacing: .6px; }
 .shortcut { color: #8596ac; font-size: 11px; margin-right: 8px; }
 button.primary { background: #a5e5c8; color: #102b24; border-color: #a5e5c8; padding: 8px 18px; } button.primary:hover { background: #c1f5df; }
-.editor-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr); gap: 18px; flex: 1; min-height: 0; }
+.editor-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr); grid-template-areas: "source inspect" "source console"; grid-template-rows: minmax(0, 1fr) minmax(170px, .38fr); gap: 18px; flex: 1; min-height: 0; }
 .panel { border: 1px solid #2a3545; border-radius: 10px; background: #111a26; overflow: hidden; min-height: 0; display: flex; flex-direction: column; }
 .panel-toolbar { display: flex; justify-content: space-between; align-items: center; padding: 17px 18px; gap: 12px; border-bottom: 1px solid #283344; }
 h2 { font-size: 13px; font-weight: 600; margin: 5px 0 0; }
@@ -24,7 +24,10 @@ select { font-size: 11px; max-width: 190px; padding: 5px 25px 5px 9px; }
 .source-editor { flex: 1; overflow: auto !important; padding: 22px; outline: none; tab-size: 4; white-space: pre; font: 13px/1.75 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; caret-color: #a5e5c8; }
 .source-editor:focus-visible { box-shadow: inset 2px 0 #83cfb1; }
 .panel-footer { display: flex; justify-content: space-between; gap: 8px; padding: 9px 15px; border-top: 1px solid #283344; color: #8c9cb0; font-size: 10px; }
-.results-column { min-height: 0; display: grid; grid-template-rows: minmax(0, 1fr) minmax(170px, .38fr); gap: 18px; }
+.source-panel { grid-area: source; }
+.compiler-panel { grid-area: inspect; }
+.console-panel { grid-area: console; }
+.source-actions { display: flex; justify-content: flex-end; padding: 7px 18px; border-bottom: 1px solid #283344; }
 .output-toolbar { display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid #283344; padding: 0 12px 0 8px; gap: 4px; }
 .tabs { display: flex; } .tabs button { background: transparent; border: 0; border-radius: 0; border-bottom: 2px solid transparent; color: #93a4b8; padding: 13px 10px 11px; font-size: 11px; }
 .tabs button[aria-selected=true] { color: #b5ecd4; border-bottom-color: #a5e5c8; } .copy-button { padding: 4px 8px; font-size: 10px; }
@@ -39,5 +42,5 @@ pre { margin: 0; font: 12px/1.7 ui-monospace, SFMono-Regular, Menlo, Consolas, m
 .console-output { flex: 1; min-height: 0; padding: 14px 16px; overflow: auto; color: #c3d4cb; }
 .run-result { padding: 8px 16px; border-top: 1px solid #283344; color: #a5e5c8; max-height: 100px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
 .console-input { display: flex; gap: 8px; padding: 8px 16px; } .console-input input { min-width: 0; flex: 1; background: #0b1018; color: #e0e7ef; border: 1px solid #344154; border-radius: 4px; padding: 5px; }
-@media (max-width: 850px) { .workspace { height: auto; min-height: 100dvh; padding: 0 12px 12px; } .editor-grid { grid-template-columns: minmax(0, 1fr); } .source-panel { height: 55dvh; min-height: 300px; } .results-column { grid-template-rows: 65dvh 240px; } .shortcut { display: none; } .app-header { padding: 17px 2px; } }
+@media (max-width: 850px) { .workspace { height: auto; min-height: 100dvh; padding: 0 12px 12px; } .editor-grid { grid-template-columns: minmax(0, 1fr); grid-template-areas: "source" "console" "inspect"; grid-template-rows: minmax(300px, 55dvh) 240px 65dvh; }  .shortcut { display: none; } .app-header { padding: 17px 2px; } }
 @media (max-width: 420px) { .panel-toolbar { padding: 12px; } .tabs button { padding-inline: 7px; font-size: 10px; } .panel-footer { font-size: 9px; } .header-actions { gap: 6px; } }

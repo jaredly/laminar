@@ -10,7 +10,7 @@ export type InspectResponse = Inspection & { id: number };
 export function inspectSource(source: string, backend: Backend): Inspection {
     const result: Inspection = { typed: '', concrete: '', code: '' };
     try {
-        const program = checkSource(source, { mode: 'dual' });
+        const program = checkSource(source);
         result.typed = JSON.stringify(program, null, 2);
         const compiled = compileProgram(program, source, { target: backends[backend].target });
         result.concrete = printConcreteProgram(compiled.concrete);
