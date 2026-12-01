@@ -21,6 +21,18 @@ const refused = (source: string) => {
 };
 
 describe('test items', () => {
+    it('reports a checked error after cleanup and continues with the next test', () => {
+        expect(outcomes('test "error" { throw Bad(3) }\ntest "next" { () }')).toEqual([
+            'error: uncaught-error: Bad(3)',
+            'next: ok',
+        ]);
+    });
+
+    it('allows a test to handle its own checked error', () => {
+        expect(outcomes('test "caught" { try { throw Bad(3) } catch { Bad(_) -> () } }')).toEqual([
+            'caught: ok',
+        ]);
+    });
     it('runs every test, whether or not an earlier one fails', () => {
         const source = `fn double(x) { x * 2 }
 test "passes" { if double(2) == 4 then () else panic("wrong") }
@@ -29,7 +41,7 @@ test "still runs" { () }`;
         expect(outcomes(source)).toEqual(['passes: ok', 'fails: panic: boom 2', 'still runs: ok']);
     });
 
-    it('says where a test trapped, and what it had printed', () => {
+    it('reports the checked failure origin and what the test printed', () => {
         const source = 'test "a" {\n    print("before")\n    panic("here")\n}';
         const reports = runTests(source);
         expect(reports[0]).toMatchObject({
@@ -48,12 +60,12 @@ test "still runs" { () }`;
         expect(runTests(source, { filter: 'two' }).map((r) => r.name)).toEqual(['two: b']);
     });
 
-    it('lets a test use only the definitions above it', () => {
-        expect(refused('test "a" { later() }\nfn later() { () }')).toBe('unbound-name');
+    it('lets a test use a definition written after it', () => {
+        expect(outcomes('test "a" { later() }\nfn later() { () }')).toEqual(['a: ok']);
     });
 
     it('runs no other top-level expression', () => {
-        const [report] = runTests('{ print("program") }\ntest "a" { () }\n{ panic("program") }');
+        const [report] = runTests('{try {print("program")} catch {IoError(_) -> ()}}\ntest "a" { () }\n{try {panic("program")} catch {Panic(_) -> ()}}');
         expect(report).toMatchObject({ output: '' });
         expect(report!.failure).toBeUndefined();
     });
@@ -62,7 +74,6 @@ test "still runs" { () }`;
         ['test "a" { 1 }', 'type-mismatch'],
         ['test "a" { () }\ntest "a" { () }', 'duplicate-test'],
         ['f :: () => ()\ntest "a" { () }', 'orphan-declaration'],
-        ['test "a" { throw Bad }', 'uncaught-error'],
         ['test "a" { #log("x") }', 'missing-dependency'],
     ])('refuses %s', (source, code) => expect(refused(source)).toBe(code));
 
@@ -94,7 +105,9 @@ test "waits" {
     });
 
     it('still type checks a test that is left out', () => {
-        expect(() => checkSource('test "a" { 1 + "b" }')).toThrow('must be `Int`, but it is `String`');
+        expect(() => checkSource('test "a" { 1 + "b" }')).toThrow(
+            'must be `Int`, but it is `String`',
+        );
     });
 
     it('does not reserve the word', () => {
@@ -118,7 +131,7 @@ test "b" {
         expect(outcomes(source)).toEqual(['a: ok', 'b: panic: empty']);
     });
 
-    it('may be called while a lens is empty and a linear value is live', () => {
+    it('rejects throwing panic while a linear value is live', () => {
         const source = `// laminar: dual
 type linear Conn := Int
 fn close(mut c) { match c { Conn.(_) -> () } }
@@ -131,7 +144,7 @@ test "a" {
     panic("with a connection")
     close(c)
 }`;
-        expect(outcomes(source)).toEqual(['a: panic: with a connection']);
+        expect(refused(source)).toBe('linear-live-at-throw');
     });
 });
 
@@ -246,7 +259,10 @@ describe('rejects', () => {
     f :: () => Float
 }`,
         ],
-        ['a message', 'rejects "type-mismatch" "must be `Int`, but it is `String`" { { 1 + "a" } }'],
+        [
+            'a message',
+            'rejects "type-mismatch" "must be `Int`, but it is `String`" { { 1 + "a" } }',
+        ],
         ['a name that is taken', 'rejects "duplicate-definition" {\n    fn bad() { 1 }\n}'],
     ])('passes with %s', (_, block) => {
         const [report] = runTests(bad + block);
@@ -290,8 +306,18 @@ test "a" { assertEqual(hidden(), "mine") }`;
         expect(outcomes(source)).toEqual(['rejects unbound-name (line 1): ok', 'a: ok']);
     });
 
-    it('sees only the definitions above it', () => {
-        const source = 'rejects "unbound-name" { { later() } }\nfn later() { 1 }';
+    it('sees the definitions written after it', () => {
+        const source = 'rejects "type-mismatch" { { later() + "a" } }\nfn later() { 1 }';
+        expect(outcomes(source)).toEqual(['rejects type-mismatch (line 1): ok']);
+    });
+
+    it('does not see what depends on a later definition it declares again', () => {
+        const source = `rejects "unbound-name" {
+    fn base() { 1 }
+    { built() }
+}
+fn base() { 2 }
+fn built() { base() }`;
         expect(outcomes(source)).toEqual(['rejects unbound-name (line 1): ok']);
     });
 
@@ -309,4 +335,18 @@ test "a" { assertEqual(hidden(), "mine") }`;
     it('needs the file to parse', () => {
         expect(() => runTests('rejects "syntax" { 1 + }')).toThrow();
     });
+});
+
+
+it('keeps the escaping failure origin after a cleanup handles another error', () => {
+    const source = `fn hold(n) ~{
+    lens value <- n
+    try {assert(false)} catch {AssertionFailed(_) -> ()}
+}
+test "original" {
+    let h = ~hold(1)
+    panic("original")
+}`;
+    const [report] = runTests(source);
+    expect(report!.failure).toMatchObject({code: 'panic', message: 'original', location: {line: 7, column: 5}});
 });

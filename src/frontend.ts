@@ -12,7 +12,7 @@ import {
     type Diagnostic,
     type SourceLocation,
 } from './diagnostics.ts';
-import { Failed, signatureOnly } from './frontend/recovery.ts';
+import { Failed } from './frontend/recovery.ts';
 import { helpFor } from './frontend/help.ts';
 import {
     isTypeDecl,
@@ -22,6 +22,7 @@ import {
     type TopItem,
 } from './frontend/ast.ts';
 import { Checker } from './frontend/check.ts';
+import { checkingOrder, hiddenFrom, prepareFile, type Unit } from './frontend/dependencies.ts';
 import { lowerTypedProgram } from './typed-ir/lower-typed.ts';
 import type { Elaboration } from './frontend/elaborated.ts';
 import type { TypedProgram } from './typed-ir/typed-ir.ts';
@@ -161,7 +162,7 @@ export function resolvePolicy(source: string, requested?: Mode): Policy {
 export type CheckedTest = {
     name: string;
     location: SourceLocation;
-    /** The definitions above the test, then its body as the entry. */
+    /** The file's definitions, then the test's body as the entry. */
     program: TypedProgram;
 };
 
@@ -214,7 +215,7 @@ export function checkTests(
     });
 }
 
-/** Check a block's items on the copy of the checker made where the block is. */
+/** Check a block's items on a copy of the checker that has the file's definitions. */
 function settleRejection(source: string, block: RejectsItem, checker: Checker): CheckedRejection {
     const location = locate(source, block.loc),
         name = `rejects ${block.code} (line ${location.line})`;
@@ -233,51 +234,87 @@ function settleRejection(source: string, block: RejectsItem, checker: Checker): 
             ...(marked ? { excerpt: excerpt(source, marked) } : {}),
         },
     });
-    // A signature is one item with the function after it.
-    let last = block.items.length - 1;
-    while (last > 0 && block.items[last - 1]!.type === 'decl') last--;
-    let declaration: Decl | undefined;
-    for (const [index, item] of block.items.entries()) {
+    /** Do `work`, and say what it was refused for, if it was. */
+    const refusal = (work: () => void): TypeDiagnostic | CheckedRejection | undefined => {
         try {
-            if (declaration && (item.type === 'decl' || isTypeDecl(item)))
-                throw orphaned(declaration);
-            if (item.type === 'decl') {
-                declaration = item;
-                if (index === block.items.length - 1) throw orphaned(declaration);
-                continue;
-            }
-            checkItem(checker, item, declaration);
-            declaration = undefined;
+            work();
         } catch (error) {
             // Anything else is a fault in the compiler, which no block expects.
             if (!(error instanceof TypeDiagnostic))
                 return fail('internal', (error as Error).message);
-            const at = error.loc < 0 ? location : locate(source, error.loc),
-                diagnostic = typeDiagnostic(source, error),
-                found = `${error.code}: ${error.message}`;
-            if (index < last)
-                return fail(
-                    'early-rejection',
-                    `Only the last item may be refused, but an earlier one was\n${found}`,
-                    at,
-                    diagnostic,
-                );
-            if (error.code !== block.code)
-                return fail(
-                    'wrong-code',
-                    `Expected ${block.code}, but the checker said\n${found}`,
-                    at,
-                    diagnostic,
-                );
-            if (block.message !== undefined && !error.message.includes(block.message))
-                return fail(
-                    'wrong-message',
-                    `Expected a message with "${block.message}", but the checker said\n${found}`,
-                    at,
-                    diagnostic,
-                );
-            return { name, location };
+            return error;
         }
+        return undefined;
+    };
+    const said = (error: TypeDiagnostic) => ({
+        at: error.loc < 0 ? location : locate(source, error.loc),
+        diagnostic: typeDiagnostic(source, error),
+        found: `${error.code}: ${error.message}`,
+    });
+    const early = (error: TypeDiagnostic): CheckedRejection => {
+        const { at, diagnostic, found } = said(error);
+        return fail(
+            'early-rejection',
+            `Only the last item may be refused, but an earlier one was\n${found}`,
+            at,
+            diagnostic,
+        );
+    };
+    const expected = (error: TypeDiagnostic): CheckedRejection => {
+        const { at, diagnostic, found } = said(error);
+        if (error.code !== block.code)
+            return fail(
+                'wrong-code',
+                `Expected ${block.code}, but the checker said\n${found}`,
+                at,
+                diagnostic,
+            );
+        if (block.message !== undefined && !error.message.includes(block.message))
+            return fail(
+                'wrong-message',
+                `Expected a message with "${block.message}", but the checker said\n${found}`,
+                at,
+                diagnostic,
+            );
+        return { name, location };
+    };
+
+    // The block has a graph of its own. A signature is one item with the function after it,
+    // so the last logical item is the last one, whatever it is.
+    const prepared = prepareFile(block.items);
+    const last = block.items.length - 1;
+    // A signature that nothing implements is found at what interrupts it, or at the end.
+    const interrupting = prepared.items.find(
+        ({ item, pending }) => pending && (item.type === 'decl' || isTypeDecl(item)),
+    );
+    const orphan = interrupting?.pending ?? prepared.orphan;
+    if (orphan) {
+        const at = interrupting?.index ?? last;
+        if (at < last) return early(orphaned(orphan));
+    }
+
+    const units = checkingOrder(prepared);
+    const final = units.find((unit) => unit.indices.includes(last));
+    /** What cannot be checked unless the last item's group has been. */
+    const after = new Set<number>(final?.indices);
+    const dependents = new Set<Unit>();
+    for (const unit of units)
+        if (unit !== final && unit.needs.some((index) => after.has(index))) {
+            dependents.add(unit);
+            unit.indices.forEach((index) => after.add(index));
+        }
+    // Everything else has to check, what the last group needs first among it.
+    for (const unit of units) {
+        if (unit === final || dependents.has(unit)) continue;
+        const refused = refusal(() => checkUnit(checker, unit));
+        if (refused) return refused instanceof TypeDiagnostic ? early(refused) : refused;
+    }
+    if (orphan) return expected(orphaned(orphan));
+    const refused = final && refusal(() => checkUnit(checker, final));
+    if (refused) return refused instanceof TypeDiagnostic ? expected(refused) : refused;
+    for (const unit of dependents) {
+        const refused = refusal(() => checkUnit(checker, unit));
+        if (refused) return refused instanceof TypeDiagnostic ? early(refused) : refused;
     }
     return fail('accepted', `Every item was accepted; expected the last to be ${block.code}`);
 }
@@ -285,19 +322,24 @@ function settleRejection(source: string, block: RejectsItem, checker: Checker): 
 const orphaned = (declaration: Decl) =>
     new TypeDiagnostic('orphan-declaration', declaration.loc, 'Declaration has no implementation');
 
-/** Check one item of a program, and make what it declares visible to the items after it. */
-function checkItem(
-    checker: Checker,
-    item: Exclude<TopItem, { type: 'decl' | 'test' | 'rejects' }>,
-    declaration: Decl | undefined,
-): Elaboration | undefined {
-    if (isTypeDecl(item)) {
-        checker.addType(item);
-        return undefined;
+/**
+ * Check one step of a program, and make what it declares visible to the steps after it.
+ * Returns the elaboration of each of its items that has one.
+ */
+function checkUnit(checker: Checker, unit: Unit): [number, Elaboration][] {
+    if (unit.kind === 'types') {
+        checker.addTypes(unit.types.map((t) => t.item));
+        return [];
     }
-    const checked = checker.check(item, declaration);
-    if (item.type === 'fn' && item.name) checker.publish(checked);
-    return checked.elaboration;
+    if (unit.kind === 'functions') {
+        const members = checker.checkGroup(
+            unit.functions.map((f) => ({ ast: f.item, declaration: f.declaration })),
+        );
+        checker.publishGroup(members);
+        return members.map((member, i) => [unit.indices[i]!, member.elaboration]);
+    }
+    const item = unit.entry.item as Linear;
+    return [[unit.entry.index, checker.check(item, unit.entry.pending).elaboration]];
 }
 
 function analyze(source: string, options: { mode?: Mode }) {
@@ -305,20 +347,22 @@ function analyze(source: string, options: { mode?: Mode }) {
     const report = parseSource(source);
     if (report.diagnostics.length || !report.complete)
         throw CompileError.of(source, report.diagnostics);
-    const checker = new Checker(undefined, undefined, policy),
-        elaborations: Elaboration[] = [],
-        definitions: Elaboration[] = [];
-    const tests: (
-        | (Omit<CheckedTest, 'program'> & {
-              elaborations: Elaboration[];
-              imports: Checker['imports'];
-          })
-        | { rejects: RejectsItem; checker: Checker }
-    )[] = [];
-    const names = new Map<string, number>();
+    const checker = new Checker(undefined, undefined, policy);
+    const prepared = prepareFile(
+        report.items.map((parsed) => {
+            if (parsed.kind !== 'valid') throw new Error('invalid item passed the parse gate');
+            return parsed.value;
+        }),
+    );
     // A mistake in one item is no reason to say nothing about the others.
     const problems: Diagnostic[] = [],
         failed = new Failed();
+    const reportProblem = (error: unknown, loc: number) =>
+        problems.push(
+            error instanceof TypeDiagnostic
+                ? typeDiagnostic(source, error)
+                : internalDiagnostic(source, loc, error),
+        );
     /** Go on without what `item` defines, though not without its signature if that holds. */
     const abandon = (item: TopItem, signature: Decl | undefined) => {
         if (
@@ -328,41 +372,61 @@ function analyze(source: string, options: { mode?: Mode }) {
             !failed.usedBy({ ...item, body: unitBody(item.loc) }, signature)
         )
             try {
-                checkItem(checker, signatureOnly(item) as typeof item, signature);
+                checker.recoverSignature(item, signature);
                 return;
             } catch (error) {
                 if (!(error instanceof TypeDiagnostic)) throw error;
             }
         failed.add(item);
     };
-    let declaration: Decl | undefined;
-    for (const parsed of report.items) {
-        if (parsed.kind !== 'valid') throw new Error('invalid item passed the parse gate');
-        const item = parsed.value;
-        if (item.type === 'decl') {
-            declaration = item;
-            continue;
-        }
-        if (item.type === 'rejects') {
-            tests.push({ rejects: item, checker: checker.fork(`unit/rejects/${item.loc}`) });
-            continue;
-        }
-        // A type leaves a signature waiting for its function.
-        const isType = isTypeDecl(item);
-        const signature = isType ? undefined : declaration;
-        if (failed.usedBy(item, signature)) {
-            abandon(item, signature);
-            if (!isType) declaration = undefined;
+    /** By the position of the item, whatever order they are checked in. */
+    const checked = new Map<number, Elaboration>();
+    const units = checkingOrder(prepared);
+    // Types and functions first, so that everything after may use any of them.
+    for (const unit of units) {
+        if (unit.kind === 'use') continue;
+        const members: { item: TopItem; signature?: Decl }[] =
+            unit.kind === 'types'
+                ? unit.types.map((t) => ({ item: t.item }))
+                : unit.functions.map((f) => ({ item: f.item, signature: f.declaration }));
+        // A group that fails defines none of its members.
+        if (members.some((m) => failed.usedBy(m.item, m.signature))) {
+            members.forEach((m) => abandon(m.item, m.signature));
             continue;
         }
         try {
+            for (const [index, elaboration] of checkUnit(checker, unit))
+                checked.set(index, elaboration);
+        } catch (error) {
+            reportProblem(error, (members[0]!.item as { loc: number }).loc);
+            members.forEach((m) => abandon(m.item, m.signature));
+        }
+    }
+    const inOrder = () =>
+        [...checked].sort(([a], [b]) => a - b).map(([, elaboration]) => elaboration);
+    const definitions = inOrder();
+    const tests: (
+        | (Omit<CheckedTest, 'program'> & {
+              elaborations: Elaboration[];
+              imports: Checker['imports'];
+          })
+        | { rejects: RejectsItem; checker: Checker }
+    )[] = [];
+    const names = new Map<string, number>();
+    for (const { item, pending, index } of prepared.items) {
+        if (item.type === 'rejects') {
+            const hidden = hiddenFrom(prepared, index, prepareFile(item.items));
+            tests.push({
+                rejects: item,
+                checker: checker.fork(`unit/rejects/${item.loc}`, hidden),
+            });
+            continue;
+        }
+        if (!prepared.uses.has(index)) continue;
+        if (failed.usedBy(item, pending)) continue;
+        try {
             if (item.type === 'test') {
-                if (declaration)
-                    throw new TypeDiagnostic(
-                        'orphan-declaration',
-                        declaration.loc,
-                        'Declaration has no implementation',
-                    );
+                if (pending) throw orphaned(pending);
                 const first = names.get(item.name);
                 if (first !== undefined) {
                     const error = new TypeDiagnostic(
@@ -374,38 +438,30 @@ function analyze(source: string, options: { mode?: Mode }) {
                     throw error;
                 }
                 names.set(item.name, item.loc);
-                const { checked, imports } = checker.checkTest(item);
+                const { checked: test, imports } = checker.checkTest(item);
                 tests.push({
                     name: item.name,
                     location: locate(source, item.loc),
-                    elaborations: [...definitions, checked.elaboration],
+                    elaborations: [...definitions, test.elaboration],
                     imports,
                 });
                 continue;
             }
-            const elaboration = checkItem(checker, item, declaration);
-            if (!elaboration) continue;
-            elaborations.push(elaboration);
-            if (item.type === 'fn' && item.name) definitions.push(elaboration);
+            const unit = units.find((u) => u.kind === 'use' && u.entry.index === index)!;
+            for (const [at, elaboration] of checkUnit(checker, unit)) checked.set(at, elaboration);
         } catch (error) {
-            problems.push(
-                error instanceof TypeDiagnostic
-                    ? typeDiagnostic(source, error)
-                    : internalDiagnostic(source, item.loc, error),
-            );
-            abandon(item, signature);
+            reportProblem(error, (item as { loc: number }).loc);
         }
-        if (!isType) declaration = undefined;
     }
     if (problems.length) {
-        // Some are found only after a later item has been read.
+        // Items are not checked in the order they are written.
         const at = (d: Diagnostic) => d.primary?.span.start ?? 0;
         throw CompileError.of(
             source,
             problems.sort((a, b) => at(a) - at(b)),
         );
     }
-    return { elaborations, tests, imports: checker.imports };
+    return { elaborations: inOrder(), tests, imports: checker.imports };
 }
 
 const unitBody = (loc: number): Linear => ({ type: 'tuple', items: [], loc });

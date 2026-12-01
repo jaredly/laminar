@@ -1,3 +1,4 @@
+import { maxCollectionLength, maxCollectionBytes, arrayResourceMessage } from '../../resource-limits.ts';
 import { constructorArity, spellNominal } from '../../concrete-ir/layout-definitions.ts';
 import {
     Declaration,
@@ -36,13 +37,7 @@ import { isIntegerStorage, isWordStorage } from '../../scalars.ts';
 import { cChar, cScalar, cWord } from './syntax.ts';
 import { loopSelfTailCalls } from './tail-calls.ts';
 import { isScalarStorage } from '../../scalars.ts';
-import {
-    importName,
-    infixImports,
-    requireImport,
-    trapLine,
-    usesHost,
-} from '../../runtime-imports.ts';
+import { importName, infixImports, requireImport, usesHost } from '../../runtime-imports.ts';
 import { functionNames } from '../../backend/names.ts';
 import { localNames, takesName } from '../../backend/local-names.ts';
 import { layoutNames, unionTagNames } from '../../backend/type-names.ts';
@@ -428,6 +423,7 @@ export function lowerC(
         '#include <math.h>',
         '#include <stdint.h>',
         '#include <stdbool.h>',
+        '#include <errno.h>',
         ...(usesImport('waitKey')
             ? ['#include <poll.h>', '#include <termios.h>', '#include <unistd.h>']
             : []),
@@ -1222,68 +1218,6 @@ export function lowerC(
         if (op === 'round' || op === 'floor' || op === 'ceil' || op === 'trunc')
             return cc`${use(`float_${op}`)}(${args[0]})`;
         if (op === 'not') return cc`(!${args[0]})`;
-        // Output so far must survive the abort, which flushes nothing.
-        if (op === 'panic')
-            return cc`${unionHelper(
-                'panic',
-                result,
-                type(result),
-                (body) =>
-                    body.push(
-                        'fflush(stdout);',
-                        cText`fputs("${trapLine('panic')}", stderr);`,
-                        {
-                            head: 'if (value)',
-                            body: ['fwrite(value->bytes, 1, value->length, stderr);'],
-                        },
-                        "fputc('\\n', stderr);",
-                        'abort();',
-                        cc`return ${zero(result)};`,
-                    ),
-                type(parameters[0]!),
-            )}(${args[0]})`;
-        if (op === 'assert')
-            return cc`${unionHelper(
-                'assert',
-                result,
-                type(result),
-                (body) =>
-                    body.push(
-                        {
-                            head: 'if (!value)',
-                            body: [
-                                'fflush(stdout);',
-                                cText`fputs("${trapLine('assert')}The condition is false\\n", stderr);`,
-                                'abort();',
-                            ],
-                        },
-                        cc`return ${zero(result)};`,
-                    ),
-                type(parameters[0]!),
-            )}(${args[0]})`;
-        if (op === 'assertEqual') {
-            const id = parameters[0]!;
-            // Like `==`, this consumes both operands.
-            return cc`${vectorHelper(
-                'assert_equal',
-                id,
-                type(result),
-                cText`${type(id)} left, ${type(id)} right`,
-                (body) => {
-                    body.push('(void)left;', '(void)right;', {
-                        head: cc`if (!${equalValues('left', 'right', id)})`,
-                        body: [
-                            'fflush(stdout);',
-                            cText`fputs("${trapLine('assert-equal')}assertEqual failed\\n", stderr);`,
-                            'abort();',
-                        ],
-                    });
-                    drop({ expression: 'left', layout: id }, body);
-                    drop({ expression: 'right', layout: id }, body);
-                    body.push(cc`return ${zero(result)};`);
-                },
-            )}(${args[0]}, ${args[1]})`;
-        }
         if (op === '%') return cc`fmod(${args[0]}, ${args[1]})`;
         if (op === 'charList') return cc`${charList(result)}(${args[0]})`;
         if (op === 'heapsize') return constant(0n);
@@ -1538,6 +1472,9 @@ export function lowerC(
     // Native values fill their type's ABI entries; direct intrinsics retain the
     // explicit storage lowering below.
     const nativeEntries = new Set([
+        ...program.wrappers
+            .filter((w) => w.kind === 'native' && program.abis.find((a) => a.id === w.abi)?.error)
+            .map((w) => w.id),
         ...program.callables
             .filter((c) => c.descriptor.kind === 'native')
             .flatMap((c) => c.entries.map((e) => e.wrapper)),
@@ -1555,7 +1492,7 @@ export function lowerC(
         const name = cText`native${nativeCodes.size}`;
         nativeCodes.set(w.id, name);
         refs.within(name, () => {
-            const signature = cText`${type(abi.result)} ${name}(void *environment${abi.arguments.map((id, i) => cText`, ${type(id)} arg${i}`).join('')})`;
+            const signature = cText`${returns(abi)} ${name}(void *environment${abi.arguments.map((id, i) => cText`, ${type(id)} arg${i}`).join('')})`;
             declarations.push(new Declaration(name, signature + ';'));
             const body: Statement[] = [
                 '(void)environment;',
@@ -1563,6 +1500,356 @@ export function lowerC(
             ];
             let result: Expr;
             const op = requireImport(w.definition, 'c').name;
+            const failure = (label: string, payload?: Expr): Statement[] => {
+                if (!abi.error) return unsupported('A checked native requires an error ABI');
+                const statements: Statement[] = [];
+                const n = tagOf(abi.error, label);
+                const v = variant(abi.error, n);
+                let contents: Expr = payload ?? zero(v.layout);
+                if (v.boxed) {
+                    statements.push(
+                        cc`${type(v.layout)} *failurePayload = ${use('allocate_context')}(sizeof *failurePayload);`,
+                        cc`*failurePayload = ${contents};`,
+                    );
+                    contents = 'failurePayload';
+                }
+                statements.push(
+                    cc`return (${returns(abi)}){.failed=true, .as.error=(${type(abi.error)}){.tag=${tagValue(abi.error, n)}, .as.v${n}=${contents}}};`,
+                );
+                return statements;
+            };
+            const string = (text: string): Expr => {
+                const bytes = cBytes(text);
+                return cc`${use('string_new')}(${bytes.literal}, ${bytes.length})`;
+            };
+            const recordPayload = (label: string, items: Expr[]): Expr => {
+                const payload = variant(abi.error!, tagOf(abi.error!, label)).layout;
+                return cc`(${type(payload)}){${joinCode(
+                    layout(payload).fields.map((f, n) => cc`.${f.name}=${items[n]}`),
+                    ', ',
+                )}}`;
+            };
+            if (
+                abi.error &&
+                [
+                    'print',
+                    'write',
+                    'getInput',
+                    'waitKey',
+                    'readBytes',
+                    'writeFile',
+                    'writeBytes',
+                ].includes(op)
+            ) {
+                const io = (resource: Expr, message: Expr): Statement[] =>
+                    failure('IoError', recordPayload('IoError', [message, string(op), resource]));
+                const errnoMessage = cc`${use('string_new')}(strerror(savedError), strlen(strerror(savedError)))`;
+                const ioErrno = (resource: Expr): Statement[] => io(resource, errnoMessage);
+                const savedError = 'int savedError = errno ? errno : EIO;';
+                if (op === 'print' || op === 'write' || op === 'getInput') {
+                    body.push('int outputFailed = 0;', {
+                        head: 'if (arg0 && fwrite(arg0->bytes, 1, arg0->length, stdout) != arg0->length)',
+                        body: ['outputFailed = 1;'],
+                    });
+                    if (op === 'print')
+                        body.push({
+                            head: "if (fputc('\\n', stdout) == EOF)",
+                            body: ['outputFailed = 1;'],
+                        });
+                    body.push(
+                        'if (fflush(stdout) != 0) outputFailed = 1;',
+                        cc`${use('string_drop')}(arg0);`,
+                        {
+                            head: 'if (outputFailed)',
+                            body: [savedError, ...ioErrno(string('stdout'))],
+                        },
+                    );
+                    if (op === 'getInput') {
+                        body.push(
+                            'string_builder line = {0};',
+                            'int input;',
+                            {
+                                head: 'while ((input = getchar()) != EOF && input != 10)',
+                                body: [
+                                    'char byte = (char)input;',
+                                    cc`${use('builder_bytes')}(&line, &byte, 1);`,
+                                ],
+                            },
+                            {
+                                head: 'if (ferror(stdin))',
+                                body: [
+                                    savedError,
+                                    'free(line.bytes);',
+                                    ...ioErrno(string('stdin')),
+                                ],
+                            },
+                            cc`return ${returning(abi, cc`${use('builder_finish')}(&line)`)};`,
+                        );
+                    } else body.push(cc`return ${returning(abi, zero(abi.result))};`);
+                } else if (op === 'waitKey') {
+                    body.push(
+                        {
+                            head: 'if (fflush(stdout) != 0)',
+                            body: [savedError, ...ioErrno(string('stdout'))],
+                        },
+                        'struct termios saved;',
+                        'int raw = 0, savedError = 0;',
+                        {
+                            head: 'if (isatty(0))',
+                            body: [
+                                {
+                                    head: 'if (tcgetattr(0, &saved) != 0)',
+                                    body: ['savedError = errno ? errno : EIO;'],
+                                },
+                                {
+                                    head: 'else',
+                                    body: [
+                                        'struct termios unbuffered = saved;',
+                                        'unbuffered.c_lflag &= (tcflag_t)~(ICANON | ECHO);',
+                                        'unbuffered.c_cc[VMIN] = 1;',
+                                        'unbuffered.c_cc[VTIME] = 0;',
+                                        {
+                                            head: 'if (tcsetattr(0, TCSANOW, &unbuffered) != 0)',
+                                            body: ['savedError = errno ? errno : EIO;'],
+                                        },
+                                        { head: 'else', body: ['raw = 1;'] },
+                                    ],
+                                },
+                            ],
+                        },
+                        'char byte = 0;',
+                        'ssize_t count = 0;',
+                        {
+                            head: 'if (!savedError)',
+                            body: [
+                                'int timeout = arg0 < 0 ? 0 : arg0 > 2147483647 ? 2147483647 : (int)arg0;',
+                                'struct pollfd ready = {0, POLLIN, 0};',
+                                'int readyCount = poll(&ready, 1, timeout);',
+                                {
+                                    head: 'if (readyCount < 0 || (ready.revents & (POLLERR | POLLNVAL)))',
+                                    body: ['savedError = errno ? errno : EIO;'],
+                                },
+                                {
+                                    head: 'else if (readyCount > 0)',
+                                    body: [
+                                        'count = read(0, &byte, 1);',
+                                        {
+                                            head: 'if (count < 0)',
+                                            body: ['savedError = errno ? errno : EIO;'],
+                                        },
+                                    ],
+                                },
+                            ],
+                        },
+                        {
+                            head: 'if (raw && tcsetattr(0, TCSANOW, &saved) != 0 && !savedError)',
+                            body: ['savedError = errno ? errno : EIO;'],
+                        },
+                        { head: 'if (savedError)', body: ioErrno(string('stdin')) },
+                        cc`return ${returning(abi, cc`${use('string_new')}(&byte, count == 1 ? 1 : 0)`)};`,
+                    );
+                } else {
+                    const ownedVector: Statement[] = [];
+                    if (op === 'writeFile')
+                        drop({ expression: 'arg1', layout: abi.arguments[1]! }, ownedVector);
+                    if (op === 'writeFile') {
+                        const invalid = recordPayload('InvalidByte', ['(int64_t)index', 'invalid']);
+                        body.push({
+                            head: 'for (size_t index = 0; index < arg1.length; index++)',
+                            body: [
+                                'int64_t invalid = arg1.elements[index];',
+                                {
+                                    head: 'if (invalid < 0 || invalid >= 256)',
+                                    body: [
+                                        cc`${use('string_drop')}(arg0);`,
+                                        ...ownedVector,
+                                        ...failure('InvalidByte', invalid),
+                                    ],
+                                },
+                            ],
+                        });
+                    }
+                    body.push(
+                        'char path[4096];',
+                        {
+                            head: 'if (arg0 && (arg0->length >= sizeof path || memchr(arg0->bytes, 0, arg0->length)))',
+                            body: [
+                                ...ownedVector,
+                                ...io('arg0', string('Invalid or unsupported path')),
+                            ],
+                        },
+                        'size_t pathLength = arg0 ? arg0->length : 0;',
+                        'if (pathLength) memcpy(path, arg0->bytes, pathLength);',
+                        'path[pathLength] = 0;',
+                    );
+                    if (op === 'readBytes') {
+                        body.push(
+                            'FILE *file = fopen(path, "rb");',
+                            { head: 'if (!file)', body: [savedError, ...ioErrno('arg0')] },
+                            'string_builder contents = {0};',
+                            'char chunk[4096];',
+                            'size_t count;',
+                            {
+                                head: 'while ((count = fread(chunk, 1, sizeof chunk, file)) != 0)',
+                                body: [cc`${use('builder_bytes')}(&contents, chunk, count);`],
+                            },
+                            'int savedError = ferror(file) ? (errno ? errno : EIO) : 0;',
+                            'if (fclose(file) != 0 && !savedError) savedError = errno ? errno : EIO;',
+                            {
+                                head: 'if (savedError)',
+                                body: ['free(contents.bytes);', ...ioErrno('arg0')],
+                            },
+                            cc`${type(abi.result)} result = {0};`,
+                            {
+                                head: 'if (contents.length)',
+                                body: [
+                                    'result.length = result.capacity = contents.length;',
+                                    cc`result.elements = ${use('allocate_context')}(contents.length);`,
+                                    'memcpy(result.elements, contents.bytes, contents.length);',
+                                ],
+                            },
+                            'free(contents.bytes);',
+                            cc`${use('string_drop')}(arg0);`,
+                            cc`return ${returning(abi, 'result')};`,
+                        );
+                    } else {
+                        const vector =
+                            op === 'writeFile'
+                                ? abi.arguments[1]!
+                                : endpoint(abi.arguments[1]!, 'read');
+                        const source =
+                            op === 'writeFile'
+                                ? 'arg1'
+                                : read(storage.get(incoming('arg1', abi.arguments[1]!)), vector);
+                        body.push(cc`${type(vector)} bytes = ${source};`);
+                        const packedCleanup: Statement[] =
+                            op === 'writeFile'
+                                ? [
+                                      {
+                                          head: 'if (packed)',
+                                          body: [cc`${use('release_context')}(packed);`],
+                                      },
+                                  ]
+                                : [];
+                        if (op === 'writeFile')
+                            body.push(
+                                cc`unsigned char *packed = bytes.length ? ${use('allocate_context')}(bytes.length) : NULL;`,
+                                {
+                                    head: 'for (size_t index = 0; index < bytes.length; index++)',
+                                    body: ['packed[index] = (unsigned char)bytes.elements[index];'],
+                                },
+                            );
+                        body.push(
+                            'FILE *file = fopen(path, "wb");',
+                            {
+                                head: 'if (!file)',
+                                body: [
+                                    savedError,
+                                    ...packedCleanup,
+                                    ...ownedVector,
+                                    ...ioErrno('arg0'),
+                                ],
+                            },
+                            cText`size_t written = bytes.length ? fwrite(${op === 'writeFile' ? 'packed' : 'bytes.elements'}, 1, bytes.length, file) : 0;`,
+                            'int savedError = written != bytes.length ? (errno ? errno : EIO) : 0;',
+                            'if (fclose(file) != 0 && !savedError) savedError = errno ? errno : EIO;',
+                            ...packedCleanup,
+                            ...ownedVector,
+                            { head: 'if (savedError)', body: ioErrno('arg0') },
+                            cc`${use('string_drop')}(arg0);`,
+                            cc`return ${returning(abi, zero(abi.result))};`,
+                        );
+                    }
+                }
+                helpers.push({ name, signature, body });
+                return;
+            }
+            if (abi.error && op === 'panic') {
+                body.push(...failure('Panic', 'arg0'));
+                helpers.push({ name, signature, body });
+                return;
+            }
+            if (abi.error) {
+                const check = (condition: string, label: string, payload?: Expr) =>
+                    body.push({ head: cText`if (${condition})`, body: failure(label, payload) });
+                if (op === 'array') {
+                    const discard: Statement[] = [];
+                    drop({ expression: 'arg1', layout: abi.arguments[1]! }, discard);
+                    body.push({
+                        head: 'if (arg0 < 0)',
+                        body: [...discard, ...failure('InvalidArrayLength', 'arg0')],
+                    });
+                    body.push({
+                        // Check division before multiplication, including the allocation
+                        // header. This works on both native and wasm32 size_t.
+                        head: cText`if ((uint64_t)arg0 > ${maxCollectionLength} || (uint64_t)arg0 > (${maxCollectionBytes} - 2 * sizeof(size_t)) / sizeof arg1)`,
+                        body: [...discard, ...failure('ResourceLimit', string(arrayResourceMessage))],
+                    });
+                }
+                if (op === '[]' || op === 'swapElements' || op === 'slice') {
+                    const parameter = op === '[]' ? 1 : 2;
+                    const v = endpoint(abi.arguments[parameter]!, 'read');
+                    const source = read(
+                        storage.get(incoming(cText`arg${parameter}`, abi.arguments[parameter]!)),
+                        v,
+                    );
+                    const length = cc`(int64_t)${dot(source, 'length')}`;
+                    if (op === 'slice')
+                        check(
+                            cText`arg0 < 0 || arg1 < arg0 || arg1 > ${length}`,
+                            'InvalidSlice',
+                            recordPayload('InvalidSlice', ['arg1', length, 'arg0']),
+                        );
+                    else
+                        for (const index of op === '[]' ? ['arg0'] : ['arg0', 'arg1'])
+                            check(
+                                cText`${index} < 0 || ${index} >= ${length}`,
+                                'IndexOutOfBounds',
+                                recordPayload('IndexOutOfBounds', [index, length]),
+                            );
+                }
+                if (['/', '%'].includes(op) && isIntegerStorage(layout(abi.arguments[0]!).kind))
+                    check('arg1 == 0', 'DivisionByZero');
+                if (['bitShiftLeft', 'bitShiftRight'].includes(op))
+                    check('arg1 < 0', 'NegativeShift', 'arg1');
+                if (op === 'charFromCode')
+                    check(
+                        'arg0 < 0 || arg0 > 0x10FFFF || (arg0 >= 0xD800 && arg0 <= 0xDFFF)',
+                        'InvalidCharCode',
+                        'arg0',
+                    );
+                if (['round', 'floor', 'ceil', 'trunc'].includes(op))
+                    check(
+                        '!(arg0 >= -9223372036854775808.0 && arg0 < 9223372036854775808.0)',
+                        'IntConversion',
+                        'arg0',
+                    );
+                if (op === 'random')
+                    check('arg0 < 1 || arg0 >= INT64_C(4294967296)', 'InvalidRandomBound', 'arg0');
+                if (op === 'assert') {
+                    check('!arg0', 'AssertionFailed', string('The condition is false'));
+                    body.push(cc`return ${returning(abi, zero(abi.result))};`);
+                    helpers.push({ name, signature, body });
+                    return;
+                }
+                if (op === 'assertEqual') {
+                    const bad = failure('AssertionFailed', string('assertEqual failed'));
+                    const dropped: Statement[] = [];
+                    abi.arguments.forEach((id, n) =>
+                        drop({ expression: cText`arg${n}`, layout: id }, dropped),
+                    );
+                    body.push(
+                        {
+                            head: cc`if (!${equalValues('arg0', 'arg1', abi.arguments[0]!)})`,
+                            body: [...dropped, ...bad],
+                        },
+                        ...dropped,
+                        cc`return ${returning(abi, zero(abi.result))};`,
+                    );
+                    helpers.push({ name, signature, body });
+                    return;
+                }
+            }
             const simple = simpleNative(
                 op,
                 abi.arguments.map((_, i) => `arg${i}`),
@@ -1570,7 +1857,35 @@ export function lowerC(
                 abi.arguments,
             );
             if (simple !== undefined) result = simple;
-            else if (op === 'swapElements') {
+            else if (op === '[]') {
+                const vector = endpoint(abi.arguments[1]!, 'read');
+                const source = read(storage.get(incoming('arg1', abi.arguments[1]!)), vector);
+                body.push(cc`${type(element(vector))} *at = ${vectorAt(vector)}(${source}, arg0);`);
+                result = cc`(${type(abi.result)}){.read=at${layout(abi.result).fields.some((f) => f.name === 'replacement') ? ', .replacement=at' : ''}}`;
+            } else if (op === 'slice') {
+                const vector = endpoint(abi.arguments[2]!, 'read');
+                const source = read(storage.get(incoming('arg2', abi.arguments[2]!)), vector);
+                const restore = cText`restore_${name}`;
+                const restoreSignature = cText`${type(unit.id)} ${restore}(void *opaque, ${type(vector)} replacement)`;
+                declarations.push(new Declaration(restore, restoreSignature + ';'));
+                refs.within(restore, () =>
+                    helpers.push({
+                        name: restore,
+                        signature: restoreSignature,
+                        body: [
+                            '(void)replacement;',
+                            cc`${use('release_context')}(opaque);`,
+                            cc`return ${zero(unit.id)};`,
+                        ],
+                    }),
+                );
+                use(restore);
+                body.push(
+                    cc`${type(vector)} *header = ${use('allocate_context')}(sizeof *header);`,
+                    cc`*header = ${vectorSlice(vector)}(${source}, arg0, arg1);`,
+                );
+                result = cc`(${type(abi.result)}){.read=header, .restore=${restore}, .context=header${layout(abi.result).fields.some((f) => f.name === 'replacement') ? ', .replacement=header' : ''}}`;
+            } else if (op === 'swapElements') {
                 const vector = endpoint(abi.arguments[2]!, 'read');
                 result = cc`${swapElements(vector, abi.result)}(${read(storage.get(incoming('arg2', abi.arguments[2]!)), vector)}, arg0, arg1)`;
             } else if (op === 'writeBytes') {
@@ -1611,7 +1926,7 @@ export function lowerC(
                     result = cc`(${type(abi.result)}){.read=&arg0.read->item0${output.fields.some((f) => f.name === 'replacement') ? cc`, .replacement=&arg0.${replacement ? 'replacement' : 'read'}->item0` : ''}}`;
                 } else result = 'arg0.item0';
             } else return unsupported(cText`Native import ${w.definition}`);
-            body.push(cc`return ${result};`);
+            body.push(cc`return ${returning(abi, result)};`);
             helpers.push({ name, signature, body });
         });
     }
@@ -2686,22 +3001,22 @@ export function lowerC(
                       : isEncodedWord(v)
                         ? cWord(v.word, v.type)
                         : isEncodedInt(v)
-                        ? cScalar(BigInt(v.int))
-                        : isEncodedChar(v)
-                          ? cChar(v.char)
-                          : typeof v === 'number'
-                            ? // Integral literals beyond the safe range exceed every C integer type.
-                              Number.isSafeInteger(v) || /[.e]/.test(String(v))
-                                ? String(v)
-                                : cc`${v}.0`
-                            : v && typeof v === 'object' && 'number' in v
-                              ? {
-                                    NaN: 'NAN',
-                                    Infinity: 'INFINITY',
-                                    '-Infinity': '(-INFINITY)',
-                                    '-0': '(-0.0)',
-                                }[String(v.number)]!
-                              : unsupported('Literal');
+                          ? cScalar(BigInt(v.int))
+                          : isEncodedChar(v)
+                            ? cChar(v.char)
+                            : typeof v === 'number'
+                              ? // Integral literals beyond the safe range exceed every C integer type.
+                                Number.isSafeInteger(v) || /[.e]/.test(String(v))
+                                  ? String(v)
+                                  : cc`${v}.0`
+                              : v && typeof v === 'object' && 'number' in v
+                                ? {
+                                      NaN: 'NAN',
+                                      Infinity: 'INFINITY',
+                                      '-Infinity': '(-INFINITY)',
+                                      '-0': '(-0.0)',
+                                  }[String(v.number)]!
+                                : unsupported('Literal');
             const matches = (p: IRPattern, expr: Expr, id: string): Expr => {
                 if (p.kind === 'literal') {
                     if (layout(id).kind !== 'string')
@@ -3813,7 +4128,8 @@ export function lowerC(
                                 adapters.push({ finish: lens.finish });
                             } else if (
                                 w?.kind === 'native' &&
-                                w.definition === 'native/writeBytes'
+                                w.definition === 'native/writeBytes' &&
+                                !abi.error
                             ) {
                                 const lens = lenses.get(i.args[1]!)!,
                                     vector = endpoint(outputLayouts.get(i.args[1]!)!, 'read');
@@ -3822,14 +4138,19 @@ export function lowerC(
                                 adapters.push({ finish: lens.finish });
                             } else if (
                                 w?.kind === 'native' &&
-                                w.definition === 'native/swapElements'
+                                w.definition === 'native/swapElements' &&
+                                !abi.error
                             ) {
                                 const lens = lenses.get(i.args[2]!)!,
                                     vector = endpoint(outputLayouts.get(i.args[2]!)!, 'read');
                                 expr = cc`${swapElements(vector, id)}(${read(storage.get(lens.view), vector)}, ${value(i.args[0]!)}, ${value(i.args[1]!)})`;
                                 effect = true;
                                 adapters.push({ finish: lens.finish });
-                            } else if (w?.kind === 'native' && w.definition === 'native/slice') {
+                            } else if (
+                                w?.kind === 'native' &&
+                                w.definition === 'native/slice' &&
+                                !abi.error
+                            ) {
                                 // The view is a vector header of its own over the parent's
                                 // buffer, so writes through it need no write-back.
                                 const parent = lenses.get(i.args[2]!)!,
@@ -3869,7 +4190,11 @@ export function lowerC(
                                     },
                                 });
                                 continue;
-                            } else if (w?.kind === 'native' && w.definition === 'native/[]') {
+                            } else if (
+                                w?.kind === 'native' &&
+                                w.definition === 'native/[]' &&
+                                !abi.error
+                            ) {
                                 // The element lives in the heap buffer, so writing through its
                                 // address updates the vector without changing the vector struct.
                                 const parent = lenses.get(i.args[1]!)!,
@@ -3946,28 +4271,35 @@ export function lowerC(
                                                   '',
                                               )})`;
                                 else if (w?.kind === 'native') {
-                                    const op = requireImport(w.definition, 'c').name;
-                                    const kind = abi.arguments.length
-                                        ? layout(abi.arguments[0]!).kind
-                                        : undefined;
-                                    pure =
-                                        // Dividing an Int can trap, so it is neither moved
-                                        // nor dropped.
-                                        (((infixImports.includes(op) &&
-                                            (!['==', '!='].includes(op) || isDirect(kind!))) ||
-                                            op === '%') &&
-                                            !(
-                                                isIntegerStorage(kind) &&
-                                                (op === '/' || op === '%')
-                                            )) ||
-                                        op === '~-' ||
-                                        op === 'toFloat' ||
-                                        op === 'charCode' ||
-                                        op === 'not';
-                                    effect = !pure && op !== 'heapsize' && op !== '[::]';
-                                    expr =
-                                        simpleNative(op, args, id, abi.arguments) ??
-                                        unsupported(cText`Native import ${w.definition}`);
+                                    if (abi.error) {
+                                        expr = cc`${wrapperFunction(w.id)}(NULL${joinCode(
+                                            args.map((a) => cc`, ${a}`),
+                                            '',
+                                        )})`;
+                                    } else {
+                                        const op = requireImport(w.definition, 'c').name;
+                                        const kind = abi.arguments.length
+                                            ? layout(abi.arguments[0]!).kind
+                                            : undefined;
+                                        pure =
+                                            // Dividing an Int can trap, so it is neither moved
+                                            // nor dropped.
+                                            (((infixImports.includes(op) &&
+                                                (!['==', '!='].includes(op) || isDirect(kind!))) ||
+                                                op === '%') &&
+                                                !(
+                                                    isIntegerStorage(kind) &&
+                                                    (op === '/' || op === '%')
+                                                )) ||
+                                            op === '~-' ||
+                                            op === 'toFloat' ||
+                                            op === 'charCode' ||
+                                            op === 'not';
+                                        effect = !pure && op !== 'heapsize' && op !== '[::]';
+                                        expr =
+                                            simpleNative(op, args, id, abi.arguments) ??
+                                            unsupported(cText`Native import ${w.definition}`);
+                                    }
                                 } else return unsupported('Disposer invocation');
                             }
                             if (abi.error) {
@@ -3988,7 +4320,7 @@ export function lowerC(
                                     failure,
                                     finishAdapters,
                                 );
-                                declare(id, cc`${raised}.as.ok`, body, name);
+                                declare(id, cc`${raised}.as.ok`, body, name, { pure: true });
                             } else
                                 declare(id, expr, body, name, {
                                     pure: pure || removable,
@@ -4316,6 +4648,7 @@ export function lowerC(
         const header = [
             '#include <stddef.h>',
             '#include <stdbool.h>',
+            '#include <errno.h>',
             '#include <stdint.h>',
             '/* Live Laminar heap cells; zero once every result has been released. */',
             'size_t laminar_live_allocations(void);',

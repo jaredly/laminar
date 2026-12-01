@@ -1,3 +1,4 @@
+import { checkedEntry } from './backend/checked-entry.ts';
 import { lensResultSamples } from './backend/lens-result-samples.ts';
 import { callableResultSamples } from './backend/callable-result-samples.ts';
 import { nativeJoinSamples } from './backend/native-join-samples.ts';
@@ -113,11 +114,11 @@ for (const mutation of ['target', 'import', 'ownership', 'abi'] as const)
         expect(() => emitC(c)).toThrow();
     });
 it('reifies registered natives such as round through runtime joins', () => {
-    const p = typedProgram('{let f = match false {true -> fn (x) {floor(x) + 1}; false -> round}\n f(2.5)}');
+    const p = typedProgram(checkedEntry('{let f = match false {true -> fn (x) {floor(x) + 1}; false -> round}\n f(2.5)}'));
     const c = compileConcreteProgram(p, wasm32Emscripten('test'), [
         { unit: p.units.at(-1)!.id, arguments: [] },
     ]);
-    expect(emitC(c)).toMatch(/\.invoke0=native0[\s\S]*return float_round\(arg0\);/);
+    expect(emitC(c)).toMatch(/\.invoke0=native\d+[\s\S]*float_round\(arg0\)/);
 });
 
 it('normalizes differing dynamic lens result shapes', () => {

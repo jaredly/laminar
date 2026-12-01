@@ -1,10 +1,11 @@
+import {checkedEntry, caughtEntry, successfulValue} from './backend/checked-entry.ts';
 import { describe, expect, it } from 'bun:test';
 import { checkSource } from '../src/compiler.ts';
 import { executeTypedProgram } from '../src/eval-typed.ts';
 import { goTarget, wasm32Emscripten } from '../src/backend/target.ts';
 import { specializeProgram } from '../src/specialize/specialize.ts';
 
-const run = (source: string) => executeTypedProgram(checkSource(source));
+const run = (source: string) => successfulValue(executeTypedProgram(checkSource(checkedEntry(source))));
 
 const code = (source: string): string | undefined => {
     try {
@@ -38,7 +39,7 @@ describe('numeric types', () => {
 
     it('lets an operand, a signature, a pattern or a later use decide a literal', () => {
         expect(run('fn half(x) { x / 2.0 }\n{half(3)}')).toBe(1.5);
-        expect(run('half :: (Float) => Float\nfn half(x) { x / 2 }\n{half(3)}')).toBe(1.5);
+        expect(run('half :: (Float) ={[DivisionByZero]}> Float\nfn half(x) { x / 2 }\n{half(3)}')).toBe(1.5);
         expect(run('two :: () => Float\nfn two() { 2 }\n{two() / 4}')).toBe(0.5);
         expect(run('{let x = 2.0\n match x { 2 -> true\n _ -> false }}')).toBe(true);
         expect(run('{let h = 1 / 2\n h * 3.0}')).toBe(1.5);
@@ -68,17 +69,17 @@ describe('numeric types', () => {
             run(`fn negate(x) { -x }\n{(${least} / -1, ${least} % -1, negate(${least}))}`),
         ).toEqual([-(2n ** 63n), 0, -(2n ** 63n)]);
         expect(run('{(-7 / 2, -7 % 2, 7 / -2, 7 % -2)}')).toEqual([-3, -1, -3, 1]);
-        expect(() => run('{1 / 0}')).toThrow('division by zero');
-        expect(() => run('{1 % 0}')).toThrow('division by zero');
+        expect(run(caughtEntry('{1 / 0}', 'DivisionByZero'))).toBe(true);
+        expect(run(caughtEntry('{1 % 0}', 'DivisionByZero'))).toBe(true);
         expect(run('{(1.0 / 0.0, -7.5 % 2)}')).toEqual([Infinity, -1.5]);
     });
 
-    it('converts explicitly, trapping when there is no Int', () => {
+    it('converts explicitly and throws IntConversion when there is no Int', () => {
         expect(run('{(round(2.5), round(-2.5), floor(-1.5), ceil(-1.5), trunc(-1.5))}')).toEqual([
             3, -2, -2, -1, -1,
         ]);
         for (const bad of ['1.0 / 0.0', '0.0 / 0.0', '9223372036854775807.0'])
-            expect(() => run(`{trunc(${bad})}`)).toThrow('No Int');
+            expect(run(caughtEntry(`{trunc(${bad})}`, 'IntConversion(_)'))).toBe(true);
     });
 
     it('makes a number nothing decides an Int, so specialization can still bound it', () => {

@@ -1,6 +1,6 @@
 # Close the pattern-matching exhaustiveness gap
 
-Status: proposed. Written 2026-11-29 after auditing the typed reference evaluator.
+Status: implemented in checked-runtime-errors phase 6; see [implementation log](checked-runtime-errors-log.md). Written 2026-11-29 after auditing the typed reference evaluator.
 Related: [dependent predicates and no-traps](dependent-types.md).
 
 ## Goal

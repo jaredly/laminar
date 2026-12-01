@@ -146,6 +146,13 @@ describe('verifying constructor lenses independently', () => {
         (find1(p, 'lens-construct') as { name: string }).name = 'None';
         expect(() => verifyTypedProgram(p)).toThrow('Constructor lens tag/signature mismatch');
     });
+    it('rejects a forged replaceable multi-constructor lens', () => {
+        const p = clone();
+        const i = find1(p, 'lens-construct') as Extract<Instruction, { op: 'lens-construct' }>;
+        if (i.out.type.tag !== 'flow') throw Error('Expected lens');
+        delete i.out.type.replaceable;
+        expect(() => verifyTypedProgram(p)).toThrow('A multi-constructor lens cannot be replaced');
+    });
     it('rejects a field count that disagrees with the constructor', () => {
         const p = clone();
         (find1(p, 'lens-construct') as { items: string[] }).items = [];

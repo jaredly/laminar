@@ -118,7 +118,7 @@ describe('unions: matching', () => {
         expect(typeOf(source)).toBe('([Empty, ...a]) => Bool');
         expect(typeOf(`${source}\nisEmpty(Full(1))`)).toBe('Bool');
     });
-    it('judges nested positions apart', () => {
+    it('checks whole nested patterns', () => {
         expect(
             typeOf(`fn f(p) {
     match p {
@@ -129,13 +129,13 @@ describe('unions: matching', () => {
 }`),
         ).toBe('([Pair([A, ...a], [B, ...b])]) => Int');
         expect(
-            typeOf(`fn f(p) {
+            code(`fn f(p) {
     match p {
         (A, C) -> 1
         (B, D) -> 2
     }
 }`),
-        ).toBe('(([A, B], [C, D])) => Int');
+        ).toBe('non-exhaustive-match');
         expect(
             typeOf(`fn f(p) {
     match p {
@@ -149,15 +149,16 @@ describe('unions: matching', () => {
         expect(
             typeOf(`fn f(p) {
     match p {
-        {x: A, y: C} -> 1
-        {x: B} -> 2
+        {x: A} -> 1
+        {x: B, y: C} -> 2
+        {x: B} -> 3
     }
 }`),
         ).toBe('({x: [A, B], y: [C, ...a], ...b}) => Int');
     });
-    it('closes a constructor with a literal payload', () => {
-        expect(typeOf('fn f(x) {\n    match x {\n        A(1) -> 1\n    }\n}')).toBe(
-            '([A(Int)]) => Int',
+    it('rejects a constructor with only a literal payload', () => {
+        expect(code('fn f(x) {\n    match x {\n        A(1) -> 1\n    }\n}')).toBe(
+            'non-exhaustive-match',
         );
     });
     it('closes a destructuring binding and parameter', () => {
@@ -214,8 +215,8 @@ describe('unions: reference evaluator', () => {
             { kind: 'variant', name: 'C', items: [1] },
         ]);
     });
-    it('traps on an unmatched payload', () => {
-        expect(() => run('match A(2) {\n    A(1) -> 1\n}')).toThrow('No case arm matched');
+    it('rejects an unmatched payload', () => {
+        expect(code('match A(2) {\n    A(1) -> 1\n}')).toBe('non-exhaustive-match');
     });
     it('keeps records inside a case', () => {
         expect(

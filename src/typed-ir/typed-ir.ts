@@ -43,10 +43,10 @@ export const decodeLiteral = (value: EncodedLiteral): number | bigint | CharValu
     isEncodedWord(value)
         ? { kind: 'word', type: value.type, value: BigInt(value.word) }
         : isEncodedChar(value)
-        ? { kind: 'char', code: value.char.codePointAt(0)! }
-        : isEncodedInt(value)
-          ? BigInt(value.int)
-          : decodeNumber(value);
+          ? { kind: 'char', code: value.char.codePointAt(0)! }
+          : isEncodedInt(value)
+            ? BigInt(value.int)
+            : decodeNumber(value);
 export function encodeNumber(value: number): EncodedNumber {
     return Number.isNaN(value)
         ? { number: 'NaN' }
@@ -414,13 +414,23 @@ export function mapSemanticFlow(
     type: SemanticFlow,
     variable: (id: string) => SemanticType | undefined,
 ): SemanticFlow {
+    const permission =
+        type.tag === 'flow' && type.replaceability
+            ? mapSemantic(type.replaceability, variable)
+            : undefined;
+    const flag = permission?.tag === 'con' ? permission.name : undefined;
     return type.tag === 'plain'
         ? { ...type, value: mapSemantic(type.value, variable) }
         : {
               tag: 'flow',
               read: mapSemantic(type.read, variable),
               write: mapSemantic(type.write, variable),
-              ...(type.replaceable === false ? { replaceable: false as const } : {}),
+              ...(type.replaceable === false || flag === '$fixed'
+                  ? { replaceable: false as const }
+                  : {}),
+              ...(permission && flag !== '$fixed' && flag !== '$replaceable'
+                  ? { replaceability: permission }
+                  : {}),
               ...(type.owned ? { owned: true as const } : {}),
           };
 }
@@ -460,7 +470,7 @@ export function typeKey(type: SemanticType): string {
 export const flowKey = (type: SemanticFlow): string =>
     type.tag === 'plain'
         ? `value:${typeKey(type.value)}`
-        : `lens${type.replaceable === false ? '!' : ''}${type.owned ? 'own' : ''}:${typeKey(type.read)}:${typeKey(type.write)}`;
+        : `lens${type.replaceable === false ? '!' : ''}${type.replaceability ? '?' + typeKey(type.replaceability) : ''}${type.owned ? 'own' : ''}:${typeKey(type.read)}:${typeKey(type.write)}`;
 /** `typeKey`, but telling apart which positions inside function types are shared. */
 export function ownershipKey(type: SemanticType): string {
     const flows = (f: SemanticFlow) =>

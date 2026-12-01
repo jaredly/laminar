@@ -1,7 +1,8 @@
+import {checkedEntry, caughtEntry, successfulValue} from './backend/checked-entry.ts';
 import { describe, expect, it } from 'bun:test';
 import { checkSource } from '../src/compiler.ts';
 import { executeTypedProgram } from '../src/eval-typed.ts';
-import { backendAvailable, expectRun, runTrap } from './backend/backends.ts';
+import { backendAvailable, expectRun } from './backend/backends.ts';
 import { referenceRun } from './backend/reference-run.ts';
 
 const execution = (name: 'native' | 'go') =>
@@ -117,8 +118,8 @@ const late = dual(`fn trace(mut value) {
 describe('indexed assignment execution', () => {
     for (const [label, source, expected, output] of programs) {
         it(`runs ${label} in the reference evaluator`, () => {
-            const run = referenceRun(checkSource(source));
-            expect(run.result).toEqual(expected as never);
+            const run = referenceRun(checkSource(checkedEntry(source)));
+            expect(successfulValue(run.result)).toEqual(expected as never);
             expect(run.output).toBe(output);
         });
         for (const name of ['native', 'go'] as const)
@@ -130,24 +131,19 @@ describe('indexed assignment execution', () => {
     }
     it('reads the value before it checks the destination', () => {
         let output = '';
-        expect(() =>
-            executeTypedProgram(checkSource(late), { stdout: (text) => (output += text) }),
-        ).toThrow('out of bounds');
+        expect(executeTypedProgram(checkSource(caughtEntry(late, 'IndexOutOfBounds(_)')), { stdout: (text) => (output += text) })).toBe(true);
         expect(output).toBe('value\n');
     });
-    it('traps in the reference evaluator', () => {
+    it('catches checked bounds failures in the reference evaluator', () => {
         for (const source of [...traps, late])
-            expect(() => referenceRun(checkSource(source))).toThrow('out of bounds');
+            expect(referenceRun(checkSource(caughtEntry(source, 'IndexOutOfBounds(_)'))).result).toBe(true);
     });
     for (const name of ['native', 'go'] as const)
         execution(name)(
-            `traps on ${name}`,
+            `catches checked bounds failures on ${name}`,
             async () => {
                 for (const source of [...traps, late])
-                    expect([source, await runTrap(name, source)]).toEqual([
-                        source,
-                        expect.any(String),
-                    ]);
+                    await expectRun(name, caughtEntry(source, 'IndexOutOfBounds(_)'), {expected: true});
             },
             180000,
         );

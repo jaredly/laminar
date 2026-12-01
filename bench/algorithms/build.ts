@@ -1,3 +1,4 @@
+import { checkedEntry } from '../../src/entry-boundary.ts';
 // Invoked in a fresh Bun process by the runner. Never part of execution samples.
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -16,11 +17,12 @@ let command: string,
 const phases: Record<string, number> = {};
 if (implementation.startsWith('laminar')) {
     const target = detectTarget(implementation === 'laminar-c' ? 'native' : 'go');
-    const source = sourceOverride
+    const rawSource = sourceOverride
         ? readFileSync(sourceOverride, 'utf8')
         : readFileSync(join(root, 'laminar/io.lm'), 'utf8') +
           '\n' +
           readFileSync(join(root, `laminar/${workload}.lm`), 'utf8');
+    const source = checkedEntry(rawSource);
     writeFileSync(join(directory, 'source.lm'), source);
     let at = now();
     const program = checkSource(source);

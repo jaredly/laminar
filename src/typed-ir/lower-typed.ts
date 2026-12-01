@@ -1,3 +1,5 @@
+import { coveredConstructors } from '../pattern-coverage.ts';
+import { semanticDomain, irPattern } from './pattern-coverage.ts';
 import { isWordType } from '../scalars.ts';
 import type { Linear, Lens, Pat } from '../frontend/ast.ts';
 import type {
@@ -109,6 +111,12 @@ export function importScheme(definition: string, scheme: Scheme): IRScheme {
                   tag: 'flow',
                   read: type(f.read),
                   write: type(f.write),
+                  ...(new Solver().replaceability(f) === 'fixed'
+                      ? { replaceable: false as const }
+                      : {}),
+                  ...(new Solver().replaceability(f) === 'unknown'
+                      ? { replaceability: type(f.replaceable) }
+                      : {}),
                   ...(new Solver().lensOwnership(f.owned) === 'owned'
                       ? { owned: true as const }
                       : {}),
@@ -130,13 +138,6 @@ export function defaultIRImports(): IRScheme[] {
 }
 
 /** The cases a structural union lists. */
-/** Whether a pattern takes every value of its type. */
-const takesAll = (p: Pat): boolean =>
-    p.type === 'id' ||
-    p.type === 'drop' ||
-    (p.type === 'tuple' && p.items.every(takesAll)) ||
-    (p.type === 'record' && p.fields.every((f) => takesAll(f.pat))) ||
-    (p.type === 'constructor' && !!p.wrapper && p.args.every(takesAll));
 const caseNames = (type: SemanticType): string[] =>
     type.tag === 'union' && type.row.tag === 'record' ? type.row.fields.map((f) => f.name) : [];
 
@@ -1008,10 +1009,9 @@ export function lowerTypedUnit(e: Elaboration, imports: readonly IRScheme[]): IR
     };
     /** The arm a `catch` without a catch-all has anyway: it throws on what is left. */
     const rethrown = (n: Linear & { type: 'try' }, thrown: SemanticType & { tag: 'union' }) => {
-        const handled = new Set(
-            n.cases.flatMap((c) =>
-                c.pat.type === 'constructor' && c.pat.args.every(takesAll) ? [c.pat.name] : [],
-            ),
+        const handled = coveredConstructors(
+            semanticDomain(thrown, imports),
+            n.cases.map((c) => irPattern(pattern(c.pat))),
         );
         const row = thrown.row;
         const left = row.tag === 'record' ? row.fields.filter((f) => !handled.has(f.name)) : [];
@@ -1021,14 +1021,14 @@ export function lowerTypedUnit(e: Elaboration, imports: readonly IRScheme[]): IR
         );
         const slot: SlotRef = { place: `${e.id}/rethrown${next++}`, path: [] };
         const arm = block(n);
-        const pattern: IRPattern = {
+        const remainingPattern: IRPattern = {
             kind: 'others',
             type: thrown,
             excluded: caseNames(thrown).filter((name) => handled.has(name)),
             inner: { kind: 'bind', type: remainder, slot },
         };
         return {
-            pattern,
+            pattern: remainingPattern,
             body: arm,
             lower: () => {
                 const value = emit(arm, n, { op: 'move', slot }, irPlain(remainder));

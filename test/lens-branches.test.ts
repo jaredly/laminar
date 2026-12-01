@@ -111,9 +111,10 @@ it('independently rejects missing setup normalization and deferred cleanup', () 
     expect(() => verifyTypedProgram(owned)).toThrow(BackendDiagnostic);
 });
 
-it('keeps ordinary unmatched cases trapping and applies the same policy to lens branches', () => {
-    const p = typedProgram('{let x = 1\n {let f = ~{match false {true -> x}}\n f := true}\n x}');
-    expect(() => executeTypedProgram(JSON.parse(JSON.stringify(p)))).toThrow('No case arm matched');
+it('rejects incomplete lens branches before execution', () => {
+    expect(() =>
+        typedProgram('{let x = 1\n {let f = ~{match false {true -> x}}\n f := true}\n x}'),
+    ).toThrow('These patterns do not cover every value');
 });
 
 it('joins setup availability independently of the selected runtime branch', () => {
@@ -163,7 +164,10 @@ it('independently rejects missing or corrupted selected-branch adapters', () => 
         const visit = (
             b: import('../src/concrete-ir/concrete-ir.ts').ConcreteBlock,
         ):
-            | Extract<import('../src/concrete-ir/concrete-ir.ts').ConcreteInstruction, { op: 'case' }>
+            | Extract<
+                  import('../src/concrete-ir/concrete-ir.ts').ConcreteInstruction,
+                  { op: 'case' }
+              >
             | undefined => {
             for (const i of b.instructions) {
                 if (i.op === 'case' && i.lensJoin) return i;
@@ -224,7 +228,9 @@ it('rejects lost normalization at the concrete boundary', () => {
         return false;
     };
     expect(
-        c.code.some((code: import('../src/concrete-ir/concrete-ir.ts').ConcreteCode) => visit(code.body)),
+        c.code.some((code: import('../src/concrete-ir/concrete-ir.ts').ConcreteCode) =>
+            visit(code.body),
+        ),
     ).toBe(true);
     expect(() => verifyConcreteProgram(c)).toThrow('Case setup normalization changed');
 });

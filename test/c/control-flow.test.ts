@@ -1,3 +1,4 @@
+import { checkedEntry, successfulValue } from '../backend/checked-entry.ts';
 /**
  * C control flow and dead values: matches take the simplest structure that keeps their
  * semantics, calls whose results nothing reads are plain statements, unread values
@@ -38,10 +39,10 @@ it('makes a catch-all the else, with no trap after it', () => {
     expect(code).not.toContain('else if (1)');
 });
 
-it('emits a leading catch-all directly, and keeps a trap only where a match can fall through', () => {
+it('emits a leading catch-all directly and rejects partial matches', () => {
     const code = body(compile(leadingCatchAll), 'only');
     expect(code).not.toMatch(/\bif\b|abort/);
-    expect(body(compile(partial), 'pick')).toContain('abort();');
+    expect(() => compile(partial)).toThrow('These patterns do not cover every value');
 });
 
 it('tests a Bool once', () => {
@@ -53,19 +54,19 @@ it('tests a Bool once', () => {
     }
 });
 
-it('switches over a complete set of constructors, and only then drops the trap', () => {
+it('switches over complete constructors and rejects incomplete matches', () => {
     const done = body(compile(complete), 't');
     expect(done).toMatch(/switch \(o\.tag\)/);
     expect(done).toMatch(/case \w+_Some:/);
     expect(done).toMatch(/case \w+_None:/);
     expect(done).not.toMatch(/abort|default:/);
-    const partialCode = body(compile(incomplete), 't');
-    expect(partialCode).toContain('abort();');
+    expect(() => compile(incomplete)).toThrow('These patterns do not cover every value');
 });
 
 it('runs a call whose result nothing reads as a statement', () => {
-    const code = body(compile(discarded), 'entry');
-    expect(code).toMatch(/^\s*host_print_Unit\(\w+\);$/m);
+    const code = body(compile(checkedEntry(discarded)), 'entry');
+    expect(code).toMatch(/Outcome\d+ raised\d+ = native\d+\(NULL,/);
+    expect(code).toContain('.failed');
     expect(code).not.toMatch(/Unit v\d+ = host_print_Unit/);
     expect(code).not.toMatch(/\(void\)v\d+;/);
 });
@@ -87,7 +88,6 @@ it('passes NULL when the callee has no captures, and its environment when it doe
 for (const [name, source] of [
     ['catch-all arm', catchAll],
     ['leading catch-all', leadingCatchAll],
-    ['partial match', partial],
     ['Bool match', bool],
     ['Bool match, false first', boolFirstFalse],
     ['complete constructor match', complete],
@@ -101,7 +101,7 @@ for (const [name, source] of [
         () =>
             expectRun('native', source, {
                 // What the reference prints is checked below, on the compiled program.
-                expected: executeTypedProgram(checkSource(source), { stdout: () => {} }),
+                expected: successfulValue(executeTypedProgram(checkSource(checkedEntry(source)), { stdout: () => {} })),
                 // The host's print appends a newline; the entry's result follows a separator.
                 ...(source === discarded ? { output: 'hi\n' } : {}),
             }),

@@ -1,3 +1,4 @@
+import { maxCollectionLength, maxCollectionBytes, arrayResourceMessage } from '../../resource-limits.ts';
 import { isScalarStorage } from '../../scalars.ts';
 import { goChar, goSyntax } from './syntax.ts';
 import { goWordHelper } from './words.ts';
@@ -42,7 +43,7 @@ import {
     type GoFunction,
 } from './syntax.ts';
 import { goBytes, goPart, goStringRuntime } from './strings.ts';
-import { infixImports, requireImport, trapLine, usesHost } from '../../runtime-imports.ts';
+import { infixImports, requireImport, usesHost } from '../../runtime-imports.ts';
 import { GoNames, functionNames } from './names.ts';
 import { localNames, takesName } from '../../backend/local-names.ts';
 import { GoLocals } from './locals.ts';
@@ -573,6 +574,9 @@ ${joinCode(
     const payload = (expr: Expr, id: string, n: number): Expr =>
         variant(id, n).boxed ? star(dot(expr, `v${n}`)) : dot(expr, `v${n}`);
     const nativeEntries = new Set([
+        ...program.wrappers
+            .filter((w) => w.kind === 'native' && program.abis.find((a) => a.id === w.abi)?.error)
+            .map((w) => w.id),
         ...program.callables
             .filter((c) => c.descriptor.kind === 'native')
             .flatMap((c) => c.entries.map((e) => e.wrapper)),
@@ -841,6 +845,39 @@ ${joinCode(
             ],
         }));
     const hostHelpers = new Map<string, string>();
+    // The lowering of a call site runs once per call, so package state is declared once.
+    const declareOnce = (name: string, text: string) => {
+        if (!hostHelpers.has(`var ${name}`)) {
+            hostHelpers.set(`var ${name}`, name);
+            declarePackage(name, text, []);
+        }
+    };
+    const hostFunction = (name: string, signature: string, body: Statement[]) => {
+        if (!hostHelpers.has(name)) {
+            hostHelpers.set(name, name);
+            helpers.push({ signature, body });
+        }
+    };
+    // Handles name host objects (channels, listeners, connections) in one locked table, so
+    // the program only ever holds numbers and the host decides what they mean.
+    const table = () => {
+        hostImports.add('sync');
+        declareOnce('hostMu', 'var hostMu sync.Mutex');
+        declareOnce('hostObjects', 'var hostObjects = map[int64]any{}');
+        declareOnce('hostNext', 'var hostNext int64');
+        hostFunction('hostRegister', 'func hostRegister(object any) int64', [
+            'hostMu.Lock()',
+            'defer hostMu.Unlock()',
+            'hostNext++',
+            'hostObjects[hostNext] = object',
+            'return hostNext',
+        ]);
+        hostFunction('hostLookup', 'func hostLookup(handle int64) any', [
+            'hostMu.Lock()',
+            'defer hostMu.Unlock()',
+            'return hostObjects[handle]',
+        ]);
+    };
     /** Natives that take and return plain data, by registered name. Lens natives are separate. */
     const simpleNative = (
         op: string,
@@ -1005,19 +1042,6 @@ ${joinCode(
         if (op === '[::]') return zero(result);
         if (op === '[:push:]') return go`append(${args[0]}, ${args[1]})`;
         if (op === 'array') return go`${vectorArray(result)}(${args[0]}, ${args[1]})`;
-        // The lowering of a call site runs once per call, so package state is declared once.
-        const declareOnce = (name: string, text: string) => {
-            if (!hostHelpers.has(`var ${name}`)) {
-                hostHelpers.set(`var ${name}`, name);
-                declarePackage(name, text, []);
-            }
-        };
-        const hostFunction = (name: string, signature: string, body: Statement[]) => {
-            if (!hostHelpers.has(name)) {
-                hostHelpers.set(name, name);
-                helpers.push({ signature, body });
-            }
-        };
         const helper = (name: string, fn: GoFunction, declaration?: string) => {
             if (!hostHelpers.has(name)) {
                 const actual = /^host(Print|Write)_/.test(name) ? packageNames.unique(name) : name;
@@ -1030,38 +1054,6 @@ ${joinCode(
             }
             return go`${hostHelpers.get(name)!}(${args[0]})`;
         };
-        // A trap is a line on stderr and a failing exit, with no Go stack trace after it.
-        const trap = (code: Parameters<typeof trapLine>[0], message: string): Statement[] => {
-            hostImports.add('os');
-            return [goText`fmt.Fprintln(os.Stderr, "${trapLine(code)}"+${message})`, 'os.Exit(2)'];
-        };
-        if (op === 'panic')
-            return helper(goText`hostPanic_${type(result)}`, {
-                signature: goText`func hostPanic_${type(result)}(value string) ${type(result)}`,
-                body: [...trap('panic', 'value'), go`return ${zero(result)}`],
-            });
-        if (op === 'assert')
-            return helper(goText`hostAssert_${type(result)}`, {
-                signature: goText`func hostAssert_${type(result)}(value bool) ${type(result)}`,
-                body: [
-                    { head: 'if !value', body: trap('assert', '"The condition is false"') },
-                    go`return ${zero(result)}`,
-                ],
-            });
-        if (op === 'assertEqual') {
-            const id = parameters[0]!;
-            const check = vectorHelper('assertEqual', id, (name) => ({
-                signature: goText`func ${name}(left ${type(id)}, right ${type(id)}) ${type(result)}`,
-                body: [
-                    {
-                        head: go`if !${equalValues('left', 'right', id)}`,
-                        body: trap('assert-equal', '"assertEqual failed"'),
-                    },
-                    go`return ${zero(result)}`,
-                ],
-            }));
-            return go`${check}(${args[0]}, ${args[1]})`;
-        }
         if (op === 'print')
             return helper(goText`hostPrint_${type(result)}`, {
                 signature: goText`func hostPrint_${type(result)}(value string) ${type(result)}`,
@@ -1074,26 +1066,6 @@ ${joinCode(
             });
         if (op === 'spawn')
             return unsupported('spawn runs a task detached, which only dual mode can express');
-        // Handles name host objects (channels, listeners, connections) in one locked table, so
-        // the program only ever holds numbers and the host decides what they mean.
-        const table = () => {
-            hostImports.add('sync');
-            declareOnce('hostMu', 'var hostMu sync.Mutex');
-            declareOnce('hostObjects', 'var hostObjects = map[int64]any{}');
-            declareOnce('hostNext', 'var hostNext int64');
-            hostFunction('hostRegister', 'func hostRegister(object any) int64', [
-                'hostMu.Lock()',
-                'defer hostMu.Unlock()',
-                'hostNext++',
-                'hostObjects[hostNext] = object',
-                'return hostNext',
-            ]);
-            hostFunction('hostLookup', 'func hostLookup(handle int64) any', [
-                'hostMu.Lock()',
-                'defer hostMu.Unlock()',
-                'return hostObjects[handle]',
-            ]);
-        };
         const unit = go`return ${zero(result)}`;
         if (op === 'sleep') {
             hostImports.add('time');
@@ -1367,10 +1339,309 @@ ${joinCode(
             abi.arguments.map((id, i) => go`, arg${i} ${type(id)}`),
             '',
         );
-        const signature = goText`func ${name}(environment any${args}) ${type(abi.result)}`;
+        const signature = goText`func ${name}(environment any${args}) ${returns(abi)}`;
         const body: Statement[] = [];
         let result: Expr;
         const op = requireImport(w.definition, 'go').name;
+        const failure = (label: string, payload?: Expr): Statement[] => {
+            if (!abi.error) return unsupported('A checked native requires an error ABI');
+            const statements: Statement[] = [];
+            const n = tagOf(abi.error, label);
+            const v = variant(abi.error, n);
+            const contents = v.boxed ? '&failurePayload' : (payload ?? zero(v.layout));
+            if (v.boxed) statements.push(go`failurePayload := ${payload ?? zero(v.layout)}`);
+            statements.push(
+                go`return ${zero(abi.result)}, ${type(abi.error)}{tag: ${tagValue(abi.error, n)}, v${n}: ${contents}}, true`,
+            );
+            return statements;
+        };
+        const recordPayload = (label: string, items: Expr[]): Expr => {
+            const payload = variant(abi.error!, tagOf(abi.error!, label)).layout;
+            return go`${type(payload)}{${joinCode(
+                layout(payload).fields.map((f, n) => go`${field(f.name)}: ${items[n]}`),
+                ', ',
+            )}}`;
+        };
+        if (
+            abi.error &&
+            [
+                'print',
+                'write',
+                'getInput',
+                'waitKey',
+                'readBytes',
+                'writeFile',
+                'writeBytes',
+                'listen',
+                'accept',
+                'recv',
+                'send',
+                'closeHandle',
+            ].includes(op)
+        ) {
+            const io = (resource: Expr, message: Expr): Statement[] =>
+                failure('IoError', recordPayload('IoError', [message, goBytes(op), resource]));
+            hostImports.add('os').add('io');
+            const finish = (result: Expr = zero(abi.result)) =>
+                body.push(go`return ${returning(abi, result)}`);
+            const error = (resource: Expr) => ({
+                head: 'if err != nil',
+                body: io(resource, 'err.Error()'),
+            });
+            if (op === 'print' || op === 'write' || op === 'getInput') {
+                body.push(
+                    go`outputText := arg0${op === 'print' ? ' + "\\n"' : ''}`,
+                    'written, err := io.WriteString(os.Stdout, outputText)',
+                    {
+                        head: 'if err == nil && written != len(outputText)',
+                        body: ['err = io.ErrShortWrite'],
+                    },
+                    error('"stdout"'),
+                );
+                if (op === 'getInput') {
+                    hostImports.add('bufio');
+                    declareOnce('checkedStdin', 'var checkedStdin *bufio.Reader');
+                    body.push(
+                        {
+                            head: 'if checkedStdin == nil',
+                            body: ['checkedStdin = bufio.NewReader(os.Stdin)'],
+                        },
+                        "line, err := checkedStdin.ReadString('\\n')",
+                        {
+                            head: 'if err != nil && err != io.EOF',
+                            body: io('"stdin"', 'err.Error()'),
+                        },
+                        {
+                            head: "if len(line) > 0 && line[len(line)-1] == '\\n'",
+                            body: ['line = line[:len(line)-1]'],
+                        },
+                    );
+                    finish('line');
+                } else finish();
+            } else if (op === 'readBytes') {
+                body.push('contents, err := os.ReadFile(arg0)', error('arg0'));
+                finish(go`${type(abi.result)}(contents)`);
+            } else if (op === 'writeBytes' || op === 'writeFile') {
+                if (op === 'writeFile') {
+                    body.push('contents := make([]byte, len(arg1))', {
+                        head: 'for index, value := range arg1',
+                        body: [
+                            {
+                                head: 'if value < 0 || value > 255',
+                                body: failure(
+                                    'InvalidByte',
+                                    recordPayload('InvalidByte', ['int64(index)', 'value']),
+                                ),
+                            },
+                            'contents[index] = byte(value)',
+                        ],
+                    });
+                } else {
+                    const vector = endpoint(abi.arguments[1]!, 'read');
+                    body.push(
+                        go`contents := []byte(${read(storage.get(incoming('arg1', abi.arguments[1]!)), vector)})`,
+                    );
+                }
+                body.push('err := os.WriteFile(arg0, contents, 0o644)', error('arg0'));
+                finish();
+            } else if (op === 'waitKey') {
+                hostImports.add('sync').add('time').add('os/exec').add('strings');
+                declareOnce('checkedKeys', 'var checkedKeys = make(chan byte, 1)');
+                declareOnce('checkedKeysOnce', 'var checkedKeysOnce sync.Once');
+                declareOnce('checkedKeyFailure', 'var checkedKeyFailure error');
+                hostFunction(
+                    'checkedWaitKey',
+                    'func checkedWaitKey(milliseconds int64) (value string, failure error)',
+                    [
+                        'info, err := os.Stdin.Stat()',
+                        { head: 'if err != nil', body: ['return "", err'] },
+                        {
+                            head: 'if info.Mode()&os.ModeCharDevice != 0',
+                            body: [
+                                'query := exec.Command("stty", "-g")',
+                                'query.Stdin = os.Stdin',
+                                'saved, err := query.Output()',
+                                { head: 'if err != nil', body: ['return "", err'] },
+                                'raw := exec.Command("stty", "-icanon", "-echo")',
+                                'raw.Stdin = os.Stdin',
+                                {
+                                    head: 'if err := raw.Run(); err != nil',
+                                    body: ['return "", err'],
+                                },
+                                'defer func() { back := exec.Command("stty", strings.TrimSpace(string(saved))); back.Stdin = os.Stdin; if err := back.Run(); failure == nil { failure = err } }()',
+                            ],
+                        },
+                        'checkedKeysOnce.Do(func() { go func() { defer close(checkedKeys); buffer := make([]byte, 1); for { n, err := os.Stdin.Read(buffer); if n > 0 { checkedKeys <- buffer[0] }; if err != nil { if err != io.EOF { checkedKeyFailure = err }; return } } }() })',
+                        { head: 'if milliseconds < 0', body: ['milliseconds = 0'] },
+                        {
+                            head: 'if milliseconds > 9223372036854',
+                            body: ['milliseconds = 9223372036854'],
+                        },
+                        'select {',
+                        'case keyByte, ok := <-checkedKeys:',
+                        '\tif !ok { return "", checkedKeyFailure }',
+                        '\treturn string([]byte{keyByte}), nil',
+                        'case <-time.After(time.Duration(milliseconds) * time.Millisecond):',
+                        '\treturn "", nil',
+                        '}',
+                    ],
+                );
+                body.push('key, err := checkedWaitKey(arg0)', error('"stdin"'));
+                finish('key');
+            } else {
+                table();
+                hostImports.add('net').add('strconv');
+                const invalid = (): Statement[] =>
+                    failure('InvalidHandle', recordPayload('InvalidHandle', ['arg0', goBytes(op)]));
+                if (op === 'listen') {
+                    body.push(
+                        {
+                            head: 'if arg0 < 0 || arg0 >= 65536',
+                            body: failure('InvalidPort', 'arg0'),
+                        },
+                        'listener, err := net.Listen("tcp", ":"+strconv.FormatInt(arg0, 10))',
+                        error('strconv.FormatInt(arg0, 10)'),
+                    );
+                    finish('hostRegister(listener)');
+                } else if (op === 'accept') {
+                    body.push(
+                        'listener, valid := hostLookup(arg0).(net.Listener)',
+                        { head: 'if !valid', body: invalid() },
+                        'connection, err := listener.Accept()',
+                        error('strconv.FormatInt(arg0, 10)'),
+                    );
+                    finish('hostRegister(connection)');
+                } else if (op === 'closeHandle') {
+                    body.push(
+                        'hostMu.Lock()',
+                        'object := hostObjects[arg0]',
+                        {
+                            head: 'if object == nil',
+                            body: [
+                                'hostMu.Unlock()',
+                                go`return ${returning(abi, zero(abi.result))}`,
+                            ],
+                        },
+                        'closer, valid := object.(interface { Close() error })',
+                        { head: 'if !valid', body: ['hostMu.Unlock()', ...invalid()] },
+                        'delete(hostObjects, arg0)',
+                        'hostMu.Unlock()',
+                        'err := closer.Close()',
+                        error('strconv.FormatInt(arg0, 10)'),
+                    );
+                    finish();
+                } else {
+                    body.push('connection, valid := hostLookup(arg0).(net.Conn)', {
+                        head: 'if !valid',
+                        body: invalid(),
+                    });
+                    if (op === 'recv') {
+                        body.push(
+                            'buffer := make([]byte, 8192)',
+                            'n, err := connection.Read(buffer)',
+                            {
+                                head: 'if n == 0 && err != nil && err != io.EOF',
+                                body: io('strconv.FormatInt(arg0, 10)', 'err.Error()'),
+                            },
+                        );
+                        finish('string(buffer[:n])');
+                    } else {
+                        body.push('remaining := []byte(arg1)', {
+                            head: 'for len(remaining) > 0',
+                            body: [
+                                'n, err := connection.Write(remaining)',
+                                error('strconv.FormatInt(arg0, 10)'),
+                                {
+                                    head: 'if n == 0',
+                                    body: io(
+                                        'strconv.FormatInt(arg0, 10)',
+                                        'io.ErrNoProgress.Error()',
+                                    ),
+                                },
+                                'remaining = remaining[n:]',
+                            ],
+                        });
+                        finish();
+                    }
+                }
+            }
+            helpers.push({ signature, body });
+            continue;
+        }
+        if (abi.error && op === 'panic') {
+            body.push(...failure('Panic', 'arg0'));
+            helpers.push({ signature, body });
+            continue;
+        }
+        if (abi.error) {
+            const check = (condition: string, label: string, payload?: Expr) =>
+                body.push({ head: goText`if ${condition}`, body: failure(label, payload) });
+            if (op === 'array') {
+                check('arg0 < 0', 'InvalidArrayLength', 'arg0');
+                hostImports.add('unsafe');
+                body.push('elementBytes := uint64(unsafe.Sizeof(arg1))', {
+                    head: 'if elementBytes == 0', body: ['elementBytes = 1'],
+                });
+                check(goText`arg0 > ${maxCollectionLength} || uint64(arg0) > ${maxCollectionBytes} / elementBytes`,
+                    'ResourceLimit', JSON.stringify(arrayResourceMessage));
+            }
+            if (op === '[]' || op === 'swapElements' || op === 'slice') {
+                const parameter = op === '[]' ? 1 : 2;
+                const v = endpoint(abi.arguments[parameter]!, 'read');
+                const source = read(
+                    storage.get(incoming(goText`arg${parameter}`, abi.arguments[parameter]!)),
+                    v,
+                );
+                const length = go`int64(len(${source}))`;
+                if (op === 'slice')
+                    check(
+                        goText`arg0 < 0 || arg1 < arg0 || arg1 > ${length}`,
+                        'InvalidSlice',
+                        recordPayload('InvalidSlice', ['arg1', length, 'arg0']),
+                    );
+                else
+                    for (const index of op === '[]' ? ['arg0'] : ['arg0', 'arg1'])
+                        check(
+                            goText`${index} < 0 || ${index} >= ${length}`,
+                            'IndexOutOfBounds',
+                            recordPayload('IndexOutOfBounds', [index, length]),
+                        );
+            }
+            if (['/', '%'].includes(op) && isIntegerStorage(layout(abi.arguments[0]!).kind))
+                check('arg1 == 0', 'DivisionByZero');
+            if (['bitShiftLeft', 'bitShiftRight'].includes(op))
+                check('arg1 < 0', 'NegativeShift', 'arg1');
+            if (op === 'charFromCode')
+                check(
+                    'arg0 < 0 || arg0 > 0x10FFFF || (arg0 >= 0xD800 && arg0 <= 0xDFFF)',
+                    'InvalidCharCode',
+                    'arg0',
+                );
+            if (['round', 'floor', 'ceil', 'trunc'].includes(op))
+                check(
+                    '!(arg0 >= -9223372036854775808.0 && arg0 < 9223372036854775808.0)',
+                    'IntConversion',
+                    'arg0',
+                );
+            if (op === 'random')
+                check('arg0 < 1 || arg0 >= 4294967296', 'InvalidRandomBound', 'arg0');
+            if (op === 'assert') {
+                check('!arg0', 'AssertionFailed', '"The condition is false"');
+                body.push(go`return ${returning(abi, zero(abi.result))}`);
+                helpers.push({ signature, body });
+                continue;
+            }
+            if (op === 'assertEqual') {
+                check(
+                    goText`!${equalValues('arg0', 'arg1', abi.arguments[0]!)}`,
+                    'AssertionFailed',
+                    '"assertEqual failed"',
+                );
+                body.push(go`return ${returning(abi, zero(abi.result))}`);
+                helpers.push({ signature, body });
+                continue;
+            }
+        }
         const simple = simpleNative(
             op,
             abi.arguments.map((_, i) => go`arg${i}`),
@@ -1378,7 +1649,17 @@ ${joinCode(
             abi.arguments,
         );
         if (simple !== undefined) result = simple;
-        else if (op === 'swapElements') {
+        else if (op === '[]') {
+            const vector = endpoint(abi.arguments[1]!, 'read');
+            const source = read(storage.get(incoming('arg1', abi.arguments[1]!)), vector);
+            body.push(go`at := &(${source})[arg0]`);
+            result = go`${type(abi.result)}{read: at${layout(abi.result).fields.some((f) => f.name === 'replacement') ? ', replacement: at' : ''}}`;
+        } else if (op === 'slice') {
+            const vector = endpoint(abi.arguments[2]!, 'read');
+            const source = read(storage.get(incoming('arg2', abi.arguments[2]!)), vector);
+            body.push(go`header := ${vectorSlice(vector)}(${source}, arg0, arg1)`);
+            result = go`${type(abi.result)}{read: &header${layout(abi.result).fields.some((f) => f.name === 'replacement') ? ', replacement: &header' : ''}}`;
+        } else if (op === 'swapElements') {
             const vector = endpoint(abi.arguments[2]!, 'read');
             body.push(
                 go`${swapElements(vector)}(${read(storage.get(incoming('arg2', abi.arguments[2]!)), vector)}, arg0, arg1)`,
@@ -1416,7 +1697,7 @@ ${joinCode(
                 result = go`${type(abi.result)}{read: &arg0.read.item0${output.fields.some((f) => f.name === 'replacement') ? go`, replacement: &arg0.${replacement ? 'replacement' : 'read'}.item0` : ''}}`;
             } else result = 'arg0.item0';
         } else return unsupported(goText`Native import ${w.definition}`);
-        body.push(go`return ${result}`);
+        body.push(go`return ${returning(abi, result)}`);
         helpers.push({ signature, body });
     }
 
@@ -3364,18 +3645,28 @@ ${joinCode(
                         } else if (w?.kind === 'native' && w.definition === 'native/size') {
                             const lens = lenses.get(i.args[0]!)!,
                                 vector = endpoint(outputLayouts.get(i.args[0]!)!, 'read');
-                            declare(
-                                id,
-                                go`int64(len(${read(storage.get(lens.view), vector)}))`,
-                                body,
-                                name,
-                            );
-                            values.set(i.out.id, name);
+                            // The local exists only if something reads it: Go rejects unused
+                            // locals, and an unused length has no effect to preserve.
+                            // The read happens here, where the view has its current contents.
+                            const length = go`int64(len(${read(storage.get(lens.view), vector)}))`;
+                            const at: Statement[] = [];
+                            body.push(at);
+                            let materialized = false;
+                            values.set(i.out.id, () => {
+                                if (!materialized) {
+                                    materialized = true;
+                                    at.push(
+                                        locals.declaration(name, type(id), length, { pure: true }),
+                                    );
+                                }
+                                return name;
+                            });
                             lens.finish(body);
                             continue;
                         } else if (
                             w?.kind === 'native' &&
-                            w.definition === 'native/swapElements'
+                            w.definition === 'native/swapElements' &&
+                            !abi.error
                         ) {
                             const lens = lenses.get(i.args[2]!)!,
                                 vector = endpoint(outputLayouts.get(i.args[2]!)!, 'read');
@@ -3385,7 +3676,11 @@ ${joinCode(
                             values.set(i.out.id, zero(id));
                             lens.finish(body);
                             continue;
-                        } else if (w?.kind === 'native' && w.definition === 'native/writeBytes') {
+                        } else if (
+                            w?.kind === 'native' &&
+                            w.definition === 'native/writeBytes' &&
+                            !abi.error
+                        ) {
                             const lens = lenses.get(i.args[1]!)!,
                                 vector = endpoint(outputLayouts.get(i.args[1]!)!, 'read');
                             body.push(
@@ -3394,7 +3689,11 @@ ${joinCode(
                             values.set(i.out.id, zero(id));
                             lens.finish(body);
                             continue;
-                        } else if (w?.kind === 'native' && w.definition === 'native/slice') {
+                        } else if (
+                            w?.kind === 'native' &&
+                            w.definition === 'native/slice' &&
+                            !abi.error
+                        ) {
                             // The view is a slice of its own over the parent's array, so
                             // writes through it need no write-back.
                             const parent = lenses.get(i.args[2]!)!,
@@ -3431,7 +3730,11 @@ ${joinCode(
                                 },
                             });
                             continue;
-                        } else if (w?.kind === 'native' && w.definition === 'native/[]') {
+                        } else if (
+                            w?.kind === 'native' &&
+                            w.definition === 'native/[]' &&
+                            !abi.error
+                        ) {
                             // The element lives in the slice's backing array, so writing
                             // through its address updates the vector in place.
                             const parent = lenses.get(i.args[1]!)!,
@@ -3514,13 +3817,17 @@ ${joinCode(
                                                 '',
                                             )})`;
                             } else if (w?.kind === 'native') {
-                                expr =
-                                    simpleNative(
-                                        requireImport(w.definition, 'go').name,
-                                        args,
-                                        id,
-                                        nativeParameters(w),
-                                    ) ?? unsupported(goText`Native import ${w.definition}`);
+                                expr = abi.error
+                                    ? go`${nativeCodes.get(w.id)!}(nil${joinCode(
+                                          args.map((a) => go`, ${a}`),
+                                          '',
+                                      )})`
+                                    : (simpleNative(
+                                          requireImport(w.definition, 'go').name,
+                                          args,
+                                          id,
+                                          nativeParameters(w),
+                                      ) ?? unsupported(goText`Native import ${w.definition}`));
                             } else {
                                 return unsupported(goText`Wrapper kind ${w?.kind}`);
                             }
@@ -3558,6 +3865,7 @@ ${joinCode(
                                                 name,
                                                 type(id),
                                                 goText`${raised}_value`,
+                                                { pure: true },
                                             ),
                                         );
                                         materialized = true;

@@ -1,0 +1,82 @@
+import { expect, it } from 'bun:test';
+import { checkSource, compileSource, CompileError } from '../src/compiler.ts';
+import { executeTypedProgram } from '../src/eval-typed.ts';
+import { expectRun, selectedBackends } from './backend/backends.ts';
+import { goTarget, wasm32Emscripten } from '../src/backend/target.ts';
+
+const samples = [
+    ['array', 'try { let _ = array(-1, "owned")\n 0 } catch { InvalidArrayLength(n) -> n }', -1],
+    [
+        'index',
+        '{let mut v = [:1,2:]\ntry { v[3] := 4\n () } catch { IndexOutOfBounds({index, length}) -> assertEqual((index, length), (3, 2)) }\n v}',
+        [1, 2],
+    ],
+    [
+        'swap',
+        '{let mut v = [:1,2:]\ntry { swapElements(0, 2, ~v) } catch { IndexOutOfBounds(_) -> () }\n v}',
+        [1, 2],
+    ],
+    [
+        'slice bounds',
+        '{let mut v = [:1,2:]\ntry {let s = ~slice(0, 3, ~v)\n size(~s)} catch { InvalidSlice({end, length, start}) -> end + length + start }}',
+        5,
+    ],
+    [
+        'slice writes',
+        '{let mut v = [:1,2,3:]\n{let s = ~slice(1, 3, ~v)\n s[0] := 4\n swapElements(0, 1, ~s)\n ()}\n v}',
+        [1, 3, 4],
+    ],
+    [
+        'slice unwind',
+        '{let mut v = [:1,2,3:]\ntry {let s = ~slice(1, 3, ~v)\n s[0] := 4\n throw Stop } catch { Stop -> () }\n v}',
+        [1, 4, 3],
+    ],
+    [
+        'nested slice',
+        '{let mut v = [:1,2,3:]\n{let s = ~slice(0, 3, ~v)\n let t = ~slice(1, 2, ~s)\n t[0] := 9\n ()}\n v}',
+        [1, 9, 3],
+    ],
+] as const;
+for (const [name, body, expected] of samples) {
+    // Errors not central to a sample are propagated by this function, then handled at
+    // the harness boundary. A failure is observable as a distinct value.
+    // Keep the entry total without swallowing failures as success.
+    const total = `// laminar: dual\nfn run() { ${body} }\ntry { Some(run()) } catch { _ -> None }`;
+    const result = { kind: 'variant', name: 'Some', items: [expected] };
+    it(`checks and executes vector ${name}`, () => {
+        expect<unknown>(executeTypedProgram(checkSource(total))).toEqual(result);
+        for (const target of [goTarget('test'), wasm32Emscripten('test')])
+            expect(compileSource(total, { target }).code.length).toBeGreaterThan(0);
+    });
+    for (const backend of selectedBackends().filter((b) => b !== 'reference'))
+        it(
+            `${backend} executes vector ${name}`,
+            () => expectRun(backend, total, { expected: result }),
+            60000,
+        );
+}
+
+for (const body of ['s := [:9:]', 'replace(~s)', 'let moved = s\n s := moved'])
+    it(`rejects changing fixed view identity: ${body}`, () => {
+        const source = `// laminar: dual\nfn replace(~x) { x := [:9:] }\nfn invalid() {let mut v = [:1,2:]\n let s = ~slice(0,1,~v)\n ${body}\n ()}`;
+        try {
+            checkSource(source);
+            throw Error('accepted');
+        } catch (error) {
+            expect(error).toBeInstanceOf(CompileError);
+            expect(['not-replaceable', 'replaceable-mismatch']).toContain(
+                (error as CompileError).code,
+            );
+        }
+    });
+
+it('preserves fixed permissions through a higher-order view consumer', () => {
+    const source = `// laminar: dual
+fn apply(f, ~s) { f(~s) }
+{ let mut v = [:1,2:]
+ try { let s = ~slice(0, 2, ~v)
+ apply(size, ~s) } catch { InvalidSlice(_) -> -1 } }`;
+    expect(executeTypedProgram(checkSource(source))).toBe(2);
+    for (const target of [goTarget('test'), wasm32Emscripten('test')])
+        expect(compileSource(source, { target }).code.length).toBeGreaterThan(0);
+});

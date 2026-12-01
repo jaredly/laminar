@@ -1,3 +1,4 @@
+import { checkedEntry, successfulValue } from './backend/checked-entry.ts';
 import { describe, test, expect } from 'bun:test';
 import { readFileSync, mkdtempSync, rmSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
@@ -23,7 +24,7 @@ describe('algorithm fixtures on typed-IR reference', () => {
                     readFileSync(join(root, 'laminar/io.lm'), 'utf8') +
                     '\n' +
                     readFileSync(join(root, `laminar/${workload}.lm`), 'utf8');
-                const checked = checkSource(source);
+                const checked = checkSource(checkedEntry(source));
                 for (const f of fixtures([0, 1, 16], 1729).filter((f) => f.workload === workload)) {
                     const lines = input(f, 2).trim().split('\n');
                     let at = 0;
@@ -32,7 +33,7 @@ describe('algorithm fixtures on typed-IR reference', () => {
                         stdout: () => {},
                         maxSteps: 10_000_000,
                     });
-                    expect(result).toEqual(expected(f, 2));
+                    expect(successfulValue(result)).toEqual(expected(f, 2));
                 }
             },
             120000,
@@ -49,22 +50,22 @@ describe('algorithm fixtures on typed-IR reference', () => {
             readFileSync(join(root, 'laminar/io.lm'), 'utf8') +
             '\n' +
             readFileSync(join(root, 'laminar/zlib-stored.lm'), 'utf8').split('// BENCH_ENTRY')[0];
-        const decoder = checkSource(
+        const decoder = checkSource(checkedEntry(
             source +
                 `\n{ let n = readInt()
  let mut stream = array(n, 0)
  readValues(0, ~stream)
  match decode(~stream) { Some(bytes) -> bytes
  None -> [: -1 :] } }`,
-        );
+        ));
         const decode = (stream: number[]) => {
             const lines = [stream.length, ...stream].map(String);
             let at = 0;
-            return executeTypedProgram(decoder, {
+            return successfulValue(executeTypedProgram(decoder, {
                 stdin: () => lines[at++] ?? '',
                 stdout: () => {},
                 maxSteps: 10_000_000,
-            });
+            }));
         };
         for (const bytes of [
             [],
@@ -120,13 +121,13 @@ describe('algorithm fixtures on typed-IR reference', () => {
         expect(decode([])).toEqual([-1]);
     }, 120000);
     test('capability probes remain honest', () => {
-        expect(
-            executeTypedProgram(
-                checkSource(readFileSync(join(root, 'probes/integers.lm'), 'utf8')),
-            ),
+        expect<unknown>(
+            successfulValue(executeTypedProgram(
+                checkSource(checkedEntry(readFileSync(join(root, 'probes/integers.lm'), 'utf8'))),
+            )),
         ).toEqual([[2147483648, 4294836225], -1]);
-        expect(
-            executeTypedProgram(checkSource(readFileSync(join(root, 'probes/bitwise.lm'), 'utf8'))),
+        expect<unknown>(
+            successfulValue(executeTypedProgram(checkSource(checkedEntry(readFileSync(join(root, 'probes/bitwise.lm'), 'utf8'))))),
         ).toBe(2147483648);
     });
     test('distribution and ratio arithmetic', () => {

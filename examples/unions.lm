@@ -50,7 +50,7 @@ fn leaf(n) {
     Tree.Leaf(n)
 }
 
-{
+try {Completed({
     let rect = rectOr(Rect(2, 5), area)
     let circle = rectOr(grow(Circle(1)), area)
     let side = Square(3)
@@ -58,3 +58,5 @@ fn leaf(n) {
     let tree = Tree.Node(leaf(1), Node(leaf(2), leaf(3)))
     (rect, circle, side, total(tree))
 }
+
+)} catch {error -> Failed(error)}

@@ -19,11 +19,12 @@ const check = (source: string) => {
 const P = `// laminar: dual
 fn connection(n) ~{
     lens fd <- n + 0
-    print("close \${dup(~fd)}")
+    try {print("close \${dup(~fd)}")} catch {IoError(_) -> ()}
 }
 fn handle(mut ~conn) { () }
 type linear Conn := Int
-fn finish(mut c) { match c { mut Conn.(fd) -> closeHandle(fd) } }
+fn finish(mut c) { match c { mut Conn.(fd) -> try {closeHandle(fd)} catch {IoError(_) -> ()
+ InvalidHandle(_) -> ()} } }
 type Box(a) := [Box(a)]
 `;
 /** A body that has queued one connection-owning job on `jobs`. */
@@ -228,7 +229,7 @@ const cases: [name: string, expected: string, body: string][] = [
     [
         'send a plain vector, and keep it',
         'ok',
-        '{let ch = chanNew()\n let v = [:1:]\n spawn(fn () { chanSend(ch, v) })\n let mut got = chanRecv(ch)\n got[0] := 2\n (dup(~got[0]), v)}',
+        'try {let ch = chanNew()\n let v = [:1:]\n spawn(fn () { chanSend(ch, v) })\n let mut got = chanRecv(ch)\n got[0] := 2\n Some((dup(~got[0]), v))} catch {IndexOutOfBounds(_) -> None}',
     ],
     ['send a plain value of unknown type', 'ok', 'fn f(ch, v) { chanSend(ch, v) }\n0'],
     [

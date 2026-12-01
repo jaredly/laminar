@@ -1,3 +1,4 @@
+import { maxCollectionLength, maxCollectionBytes, arrayResourceMessage } from './resource-limits.ts';
 import { displayChar, displayValue } from './frontend/display.ts';
 import { UNWRAP, type SemanticType, type Step } from './frontend/elaborated.ts';
 import { freezeTree } from './frontend/elaborated.ts';
@@ -28,6 +29,7 @@ import {
     schedule,
     type Channel,
     type HostRequest,
+    type HostReply,
     type Run,
 } from './eval-tasks.ts';
 import { requireImport } from './runtime-imports.ts';
@@ -46,7 +48,7 @@ type FunctionValue = {
     /** Dependencies supplied where it was injected; otherwise its caller's. */
     supplied?: ReadonlyMap<string, Data>;
 };
-type NativeValue = { kind: 'native'; name: string };
+type NativeValue = { kind: 'native'; name: string; throws?: SemanticType };
 /**
  * Elements are always initialized: index lenses keep every element full. `view` marks the
  * focus of one `slice`, which must be what is there when that focus ends.
@@ -92,7 +94,7 @@ type Argument = Data | Lens;
  * What code that threw gives instead of a result. By then it has done its unwinding, so each
  * caller only has to do its own and pass this on, up to a `try`.
  */
-type Raised = { kind: 'raised'; error: Data };
+type Raised = { kind: 'raised'; error: Data; origin?: string };
 type Frame = {
     places: Map<string, Lens>;
     values: Map<string, Argument>;
@@ -112,6 +114,8 @@ const frame = (): Frame => ({
 export type ReferenceOptions = {
     /** Execution trace is useful for checking sequencing and diagnosing reference failures. */
     onStep?: (origin: string, operation: Instruction['op']) => void;
+    /** Reporting metadata after a checked error's unwind; never changes its source payload. */
+    onRaise?: (origin: string) => void;
     /** An unused affine environment is disposed; invocation transfers its captures instead. */
     onDisposeClosure?: () => void;
     /** Deterministic test guard, not a semantic recursion restriction. */
@@ -191,10 +195,10 @@ const wraps = (v: Data, step: Step) =>
         ? v
         : undefined;
 
-export type { HostRequest } from './eval-tasks.ts';
+export type { HostRequest, HostReply } from './eval-tasks.ts';
 
 /** A paused or running program. Pass `next` the answer to the request it last yielded. */
-export type Execution = Generator<HostRequest, ReferenceValue, string>;
+export type Execution = Generator<HostRequest, ReferenceValue, HostReply>;
 
 /** Run to completion, answering input requests immediately from `stdin` and `key`. */
 export function executeTypedProgram(
@@ -211,11 +215,18 @@ export function executeTypedProgram(
                 `The host does not provide \`${service}\``,
             );
         };
-        step = execution.next(
-            request.op === 'input'
-                ? (options.stdin ?? (() => missing('stdin')))()
-                : (options.key ?? (() => missing('key')))(request.milliseconds),
-        );
+        if (request.op === 'input' ? !options.stdin : !options.key)
+            missing(request.op === 'input' ? 'stdin' : 'key');
+        let reply: HostReply;
+        try {
+            reply = request.op === 'input' ? options.stdin!() : options.key!(request.milliseconds);
+        } catch (error) {
+            reply = {
+                kind: 'host-error',
+                message: error instanceof Error ? error.message : String(error),
+            };
+        }
+        step = execution.next(reply);
     }
     return step.value;
 }
@@ -716,8 +727,25 @@ export function* startTypedProgram(
             ? v
             : error('Expected a vector');
     /** The natives that may have to wait for another task or for the host. */
+    const ioFailure = (operation: string, resource: string, failure: unknown): Raised => ({
+        kind: 'raised',
+        error: construct('IoError', [
+            named(
+                [failure instanceof Error ? failure.message : String(failure), operation, resource],
+                ['message', 'operation', 'resource'],
+            ),
+        ]),
+    });
+    const hostCall = <T>(operation: string, resource: string, call: () => T): T | Raised => {
+        try {
+            return call();
+        } catch (failure) {
+            if (failure instanceof BackendDiagnostic) throw failure;
+            return ioFailure(operation, resource, failure);
+        }
+    };
     const waits = new Set(['chanSend', 'chanRecv', 'sleep', 'getInput', 'waitKey']);
-    const wait = function* (name: string, args: Argument[]): Run<Argument> {
+    const wait = function* (name: string, args: Argument[]): Run<Argument | Raised> {
         const number = (n: number) => data(args[n]) as number;
         const milliseconds = () => Number(data(args[0]) as bigint);
         switch (name) {
@@ -726,11 +754,37 @@ export function* startTypedProgram(
                 return null;
             case 'chanRecv':
                 return (yield { op: 'receive', channel: channelAt(number(0)) }) as Data;
-            case 'getInput':
-                host('stdout')(data(args[0]!) as string);
-                return (yield { op: 'input' }) as string;
-            case 'waitKey':
-                return (yield { op: 'key', milliseconds: milliseconds() }) as string;
+            case 'getInput': {
+                const stdout = host('stdout');
+                const printed = hostCall(name, 'stdout', () => stdout(data(args[0]!) as string));
+                if (printed && isRaised(printed)) return printed;
+                const reply = (yield { op: 'input' }) as HostReply;
+                return typeof reply === 'string'
+                    ? reply
+                    : {
+                          kind: 'raised',
+                          error: construct('IoError', [
+                              named(
+                                  [reply.message, name, 'stdin'],
+                                  ['message', 'operation', 'resource'],
+                              ),
+                          ]),
+                      };
+            }
+            case 'waitKey': {
+                const reply = (yield { op: 'key', milliseconds: milliseconds() }) as HostReply;
+                return typeof reply === 'string'
+                    ? reply
+                    : {
+                          kind: 'raised',
+                          error: construct('IoError', [
+                              named(
+                                  [reply.message, name, 'stdin'],
+                                  ['message', 'operation', 'resource'],
+                              ),
+                          ]),
+                      };
+            }
             default:
                 yield { op: 'sleep', milliseconds: milliseconds() };
                 return null;
@@ -744,7 +798,7 @@ export function* startTypedProgram(
         callee: Data,
         args: Argument[],
         needs: ReadonlyMap<string, Data>,
-    ): { run: Run<Argument | Raised> } | { value: Argument } => {
+    ): { run: Run<Argument | Raised> } | { value: Argument | Raised } => {
         if (
             !callee ||
             typeof callee !== 'object' ||
@@ -755,6 +809,128 @@ export function* startTypedProgram(
         if (callee.kind === 'function')
             return { run: call(callee, args, callee.supplied ?? needs) };
         if (waits.has(callee.name)) return { run: wait(callee.name, args) };
+        const raised = (label: string, payload: Data[] = []): { value: Raised } => ({
+            value: { kind: 'raised', error: construct(label, payload) },
+        });
+        const first = args[0] === undefined || isLens(args[0]) ? null : data(args[0]);
+        const second = args[1] === undefined || isLens(args[1]) ? null : data(args[1]);
+        const word = (v: Data): bigint | undefined =>
+            v && typeof v === 'object' && !Array.isArray(v) && v.kind === 'word'
+                ? v.value
+                : undefined;
+        if (
+            ['/', '%'].includes(callee.name) &&
+            (typeof second === 'bigint' ? second === 0n : word(second) === 0n)
+        )
+            return raised('DivisionByZero');
+        if (['bitShiftLeft', 'bitShiftRight'].includes(callee.name) && (second as bigint) < 0n)
+            return raised('NegativeShift', [second]);
+        if (
+            callee.name === 'charFromCode' &&
+            ((first as bigint) < 0n ||
+                (first as bigint) > 0x10ffffn ||
+                ((first as bigint) >= 0xd800n && (first as bigint) <= 0xdfffn))
+        )
+            return raised('InvalidCharCode', [first]);
+        if (
+            ['round', 'floor', 'ceil', 'trunc'].includes(callee.name) &&
+            !((first as number) >= -(2 ** 63) && (first as number) < 2 ** 63)
+        )
+            return raised('IntConversion', [first]);
+        if (callee.name === 'random' && ((first as bigint) < 1n || (first as bigint) >= 2n ** 32n))
+            return raised('InvalidRandomBound', [first]);
+        if (callee.name === 'panic') return raised('Panic', [owned(first)]);
+        if (callee.name === 'array' && (first as bigint) < 0n) {
+            dispose(second);
+            return raised('InvalidArrayLength', [first]);
+        }
+        // A reference vector stores host references (one eight-byte logical slot per
+        // element). Payload copies and process-wide OOM remain separate accounting.
+        if (callee.name === 'array' &&
+            ((first as bigint) > BigInt(maxCollectionLength) ||
+             (first as bigint) > BigInt(Math.floor(maxCollectionBytes / 8)))) {
+            dispose(second);
+            return raised('ResourceLimit', [arrayResourceMessage]);
+        }
+        if (callee.name === '[]' || callee.name === 'swapElements') {
+            const parent = lens(args[callee.name === '[]' ? 1 : 2]!);
+            const length = BigInt(vector(parent.peek()).items.length);
+            for (const index of (callee.name === '[]' ? [first] : [first, second]) as Data[])
+                if ((index as bigint) < 0n || (index as bigint) >= length)
+                    return raised('IndexOutOfBounds', [
+                        named([index, length], ['index', 'length']),
+                    ]);
+        }
+        if (callee.name === 'slice') {
+            const length = BigInt(vector(lens(args[2]!).peek()).items.length);
+            if (
+                (first as bigint) < 0n ||
+                (second as bigint) < (first as bigint) ||
+                (second as bigint) > length
+            )
+                return raised('InvalidSlice', [
+                    named([second, length, first], ['end', 'length', 'start']),
+                ]);
+        }
+        if (callee.name === 'assert')
+            return first ? { value: null } : raised('AssertionFailed', ['The condition is false']);
+        if (callee.name === 'assertEqual') {
+            const same = equal(first, second);
+            const message = same
+                ? ''
+                : `assertEqual failed\n  actual:   ${describe(first)}\n  expected: ${describe(second)}`;
+            dispose(first);
+            dispose(second);
+            return same ? { value: null } : raised('AssertionFailed', [message]);
+        }
+        if (callee.name === 'print' || callee.name === 'write') {
+            const stdout = host('stdout');
+            const printed = hostCall(callee.name, 'stdout', () => {
+                stdout(String(first) + (callee.name === 'print' ? '\n' : ''));
+                return null;
+            });
+            return { value: printed };
+        }
+        if (callee.name === 'writeFile' || callee.name === 'writeBytes') {
+            const write = host('writeFileSync');
+            const items = vector(
+                callee.name === 'writeFile' ? owned(second) : lens(args[1]!).peek(),
+            ).items;
+            if (callee.name === 'writeFile') {
+                const bad = items.findIndex(
+                    (item) => (item as bigint) < 0n || (item as bigint) >= 256n,
+                );
+                if (bad >= 0) {
+                    const value = items[bad]!;
+                    dispose(second);
+                    return raised('InvalidByte', [named([BigInt(bad), value], ['index', 'value'])]);
+                }
+            }
+            const bytes = Uint8Array.from(
+                items.map((item) => Number(callee.name === 'writeFile' ? item : word(item))),
+            );
+            const written = hostCall(callee.name, first as string, () => {
+                write(first as string, bytes);
+                return null;
+            });
+            if (callee.name === 'writeFile') dispose(second);
+            return { value: written };
+        }
+        if (callee.name === 'readBytes') {
+            const read = host('readFileSync');
+            const bytes = hostCall(callee.name, first as string, () => read(first as string));
+            if (!(bytes instanceof Uint8Array)) return { value: bytes };
+            return {
+                value: {
+                    kind: 'vector',
+                    items: Array.from(bytes, (b): WordValue => ({
+                        kind: 'word',
+                        type: 'U8',
+                        value: BigInt(b),
+                    })),
+                },
+            };
+        }
         return { value: native(callee.name, args) };
     };
     const native = (name: string, args: Argument[]): Argument => {
@@ -903,20 +1079,6 @@ export function* startTypedProgram(
                 return whole(Math.trunc(float(0)));
             case 'dup':
                 return copy(owned(lens(args[0]).peek()));
-            case 'assert':
-                if (data(args[0])) return null;
-                throw new BackendDiagnostic('assert', 'The condition is false');
-            case 'assertEqual': {
-                const actual = data(args[0]),
-                    expected = data(args[1]);
-                if (equal(actual, expected)) return null;
-                throw new BackendDiagnostic(
-                    'assert-equal',
-                    `assertEqual failed\n  actual:   ${describe(actual)}\n  expected: ${describe(expected)}`,
-                );
-            }
-            case 'panic':
-                throw new BackendDiagnostic('panic', data(args[0]) as string);
             case 'chanNew': {
                 const handle = channels.size + 1;
                 channels.set(handle, channel());
@@ -1216,6 +1378,10 @@ export function* startTypedProgram(
                         ? {
                               kind: 'native',
                               name: requireImport(i.instance.definition, 'reference').name,
+                              throws:
+                                  i.out.type.tag === 'plain' && i.out.type.value.tag === 'fn'
+                                      ? i.out.type.value.throws
+                                      : undefined,
                           }
                         : (definitions.get(i.instance.definition) ??
                           error('Unavailable definition', i.origin));
@@ -1346,6 +1512,8 @@ export function* startTypedProgram(
                         // A callee that threw left its lenses as a return would have.
                         yield* enter(finish());
                         yield* enter(unwind(f, i.unwind ?? error('Unexpected throw', i.origin)));
+                        returned.origin ??= i.origin;
+                        options.onRaise?.(returned.origin);
                         return returned;
                     }
                     result = returned;
@@ -1374,7 +1542,8 @@ export function* startTypedProgram(
                 case 'throw': {
                     const thrown = owned(data(take(f, i.value)));
                     yield* enter(unwind(f, i.unwind));
-                    return { kind: 'raised', error: thrown };
+                    options.onRaise?.(i.origin);
+                    return { kind: 'raised', error: thrown, origin: i.origin };
                 }
                 case 'try': {
                     const before = new Set(f.places.keys());
@@ -1484,29 +1653,41 @@ export function* startTypedProgram(
         retire();
         return result;
     };
-    /** The program's units run in order on the main task. */
+    /**
+     * The program's units run on the main task: first every definition, which only makes its
+     * function, so that any code may name any of them, and then the expressions in order.
+     */
     const main = function* (): Run<Argument> {
-        let result: Argument = null;
+        function* run(u: IRUnit): Run<Argument> {
+            const ran: Argument | Raised = yield* enter(executeBlock(u, u.entry, frame()));
+            if (isRaised(ran)) return error('An error nothing caught');
+            return ran;
+        }
         for (const u of program.units) {
+            if (!u.definition) continue;
+            const value = data(yield* run(u));
+            if (
+                !value ||
+                typeof value !== 'object' ||
+                Array.isArray(value) ||
+                value.kind !== 'function' ||
+                value.captures.size
+            )
+                return error('A reusable definition must be a closed function');
+            value.reusable = true;
+            definitions.set(u.definition, value);
+        }
+        // The result is the last expression's, which is the entry a compiled program runs,
+        // or in a file with none, the last definition.
+        const expressions = program.units.filter((u) => !u.definition);
+        const last = program.units.at(-1);
+        let result: Argument =
+            !expressions.length && last ? definitions.get(last.definition!)! : null;
+        for (const u of expressions) {
             // Earlier expression roots are affine results discarded by this last-result test runner.
             // Reusable definitions own no captures and are not disposed here.
             dispose(data(result));
-            const ran: Argument | Raised = yield* enter(executeBlock(u, u.entry, frame()));
-            if (isRaised(ran)) return error('An error nothing caught');
-            result = ran;
-            if (u.definition) {
-                const value = data(result);
-                if (
-                    !value ||
-                    typeof value !== 'object' ||
-                    Array.isArray(value) ||
-                    value.kind !== 'function' ||
-                    value.captures.size
-                )
-                    return error('A reusable definition must be a closed function');
-                value.reusable = true;
-                definitions.set(u.definition, value);
-            }
+            result = yield* run(u);
         }
         return result;
     };

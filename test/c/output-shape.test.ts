@@ -1,3 +1,4 @@
+import { checkedEntry } from '../backend/checked-entry.ts';
 /**
  * Shape of the generated C: zero initializers and Bool constants are spelled for their
  * type, struct types generated for lens backing and restoration are printed with the
@@ -62,8 +63,9 @@ const fill =
     'fn fillRange(n, end, ~arr) {match (dup(~n) >= dup(~end)) {true -> (); false -> {arr[dup(~n)] := dup(~n)\n fillRange(n + 1, end, ~arr)}}}\n{let arr = array(3, 0)\n fillRange(0, 3, ~arr)\n arr}';
 
 it('attaches the * of a pointer declarator to its name', () => {
-    const code = compile(fill);
-    expect(code).toMatch(/^\s+int64_t \*v\d+ = vector_at_/m);
+    const code = compile(checkedEntry(fill));
+    // The focus of `arr[i]` is a lens; its unwrapped result is declared by name.
+    expect(code).toMatch(/^\s+Lens_int64_t v\d+ = raised\d+\.as\.ok/m);
     expect(code).toMatch(/^int64_t \*vector_at_\w+\(/m);
     expect(code).not.toMatch(/\* v\d+ =|\*\s+vector_at/);
 });

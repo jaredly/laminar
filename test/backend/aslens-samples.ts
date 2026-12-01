@@ -81,23 +81,23 @@ export const aslensSamples = [
         expected: 1,
     },
     {
-        name: 'numeric final pattern',
-        source: '{let seen = 0\n {let f = ~{lens 4 <- 1\n seen := true}\n f := 4}\n seen}',
+        name: 'numeric final value',
+        source: '{let seen = 0\n {let f = ~{lens final <- 1\n seen := final == 4}\n f := 4}\n seen}',
         expected: true,
     },
     {
-        name: 'boolean final pattern',
-        source: '{let f = ~{lens true <- 1\n ()}\n f := true}',
+        name: 'boolean replacement',
+        source: '{let f = ~{lens _ <- 1\n ()}\n f := true}',
         expected: 1,
     },
     {
-        name: 'nested literal final pattern',
-        source: '{let seen = 0\n {let f = ~{lens (true, (4, v)) <- 1\n seen := v}\n f := (true, (4, false))}\n seen}',
+        name: 'nested final values',
+        source: '{let seen = 0\n {let f = ~{lens (flag, (number, v)) <- 1\n seen := {if flag && number == 4 then v else true}}\n f := (true, (4, false))}\n seen}',
         expected: false,
     },
     {
-        name: 'unused literal temporary',
-        source: '{let count = 0\n {let _ = ~{lens 4 <- 4\n count := count + 1}\n ()}\n count}',
+        name: 'unused numeric temporary',
+        source: '{let count = 0\n {let _ = ~{lens _ <- 4\n count := count + 1}\n ()}\n count}',
         expected: 1,
     },
 ];

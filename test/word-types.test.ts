@@ -1,8 +1,9 @@
+import { checkedEntry, caughtEntry, successfulValue } from './backend/checked-entry.ts';
 import { describe, expect, it } from 'bun:test';
 import { createHash } from 'node:crypto';
 import { checkSource } from '../src/compiler.ts';
 import { executeTypedProgram } from '../src/eval-typed.ts';
-import { backendAvailable, expectRun, runTrap } from './backend/backends.ts';
+import { backendAvailable, expectRun } from './backend/backends.ts';
 
 const execution = (name: 'native' | 'go') =>
     process.env.LAMINAR_EXEC && backendAvailable(name) ? it : it.skip;
@@ -13,7 +14,7 @@ const printed = (value: unknown): string =>
         : typeof value === 'string'
           ? JSON.stringify(value)
           : String(value);
-const reference = (source: string) => printed(executeTypedProgram(checkSource(source)));
+const reference = (source: string) => printed(successfulValue(executeTypedProgram(checkSource(checkedEntry(source)))));
 const code = (source: string) => {
     try {
         checkSource(source);
@@ -66,11 +67,11 @@ const cases = (Object.keys(widths) as (keyof typeof widths)[]).flatMap((type) =>
             definitions: [
                 ...binary.map(
                     ([name, body, holds]) =>
-                        `${name}${type} :: (${type}, ${type}) => ${typeof holds(1n, 1n) === 'boolean' ? 'Bool' : type}\nfn ${name}${type}(a, b) { ${body} }`,
+                        `${name}${type} :: (${type}, ${type}) ${/[/%]/.test(body) ? '={[DivisionByZero]}>' : '=>'} ${typeof holds(1n, 1n) === 'boolean' ? 'Bool' : type}\nfn ${name}${type}(a, b) { ${body} }`,
                 ),
                 ...shifts.map(
                     ([name, body]) =>
-                        `${name}${type} :: (${type}, Int) => ${type}\nfn ${name}${type}(a, n) { ${body} }`,
+                        `${name}${type} :: (${type}, Int) ${name === 'shl' || name === 'shr' ? '={[NegativeShift(Int)]}>' : '=>'} ${type}\nfn ${name}${type}(a, n) { ${body} }`,
                 ),
                 `not${type} :: (${type}) => ${type}\nfn not${type}(a) { bitNot(a) }`,
                 `neg${type} :: (${type}) => ${type}\nfn neg${type}(a) { -a }`,
@@ -244,18 +245,14 @@ describe('unsigned word execution', () => {
                 120000,
             );
     }
-    it('traps in the reference evaluator', () => {
-        for (const source of traps) expect(() => reference(source)).toThrow();
+    it('catches checked word failures in the reference evaluator', () => {
+        for (const [i, source] of traps.entries()) expect(reference(caughtEntry(source, i < 3 ? 'DivisionByZero' : 'NegativeShift(_)'))).toBe('true');
     });
     for (const name of ['native', 'go'] as const)
         execution(name)(
-            `traps on ${name}`,
+            `catches checked word failures on ${name}`,
             async () => {
-                for (const source of traps)
-                    expect([source, await runTrap(name, source)]).toEqual([
-                        source,
-                        expect.any(String),
-                    ]);
+                for (const [i, source] of traps.entries()) await expectRun(name, caughtEntry(source, i < 3 ? 'DivisionByZero' : 'NegativeShift(_)'), {expected: true});
             },
             180000,
         );

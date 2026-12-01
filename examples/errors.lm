@@ -61,7 +61,12 @@ fn describe(text) {
 // a lens producer's cleanup runs however the lens ends, so it does the job of `defer`
 fn log(mut lines) ~{
     lens open <- lines
-    print("closing the log, ${dup(~open[0])}")
+    // Cleanup logging is best effort: neither a missing slot nor failed output
+    // may prevent restoration while another error is already unwinding.
+    try {print("closing the log, ${dup(~open[0])}")} catch {
+        IoError(_) -> ()
+        IndexOutOfBounds(_) -> ()
+    }
 }
 
 fn record(text, ~out) {
@@ -99,7 +104,8 @@ fn halve(n) {
     if n % 2 != 0 then throw Odd(n * 1) else n / 2
 }
 
-{
+// The entry reports failures as data; it cannot propagate checked errors.
+try {Completed({
     print(describe("42"))
     print(describe(""))
     print(describe("4x2"))
@@ -113,3 +119,5 @@ fn halve(n) {
         Odd(n) -> print("${n} is odd")
     }
 }
+
+)} catch {error -> Failed(error)}

@@ -1,3 +1,5 @@
+import { coversPatterns, coveredConstructors } from '../pattern-coverage.ts';
+import { sourceDomain, sourcePattern } from './pattern-coverage.ts';
 import { isScalarType, isWordType, maxInt, maxWord, minInt } from '../scalars.ts';
 import { comparableUnions, type Capture } from './constraints.ts';
 import {
@@ -11,6 +13,7 @@ import {
     UNWRAP,
 } from './elaborated.ts';
 import { captureUses } from './captures.ts';
+import { stronglyConnected, typeNames } from './dependencies.ts';
 import { explainMismatch, type Reason, type Spot } from './mismatch.ts';
 import { isLinear } from './linear.ts';
 import {
@@ -63,7 +66,7 @@ import {
     type RecordTy,
     NO_THROWS,
 } from './types.ts';
-import { Throws, type Sink } from '../throws.ts';
+import { Throws, type Later, type Sink, type Variable } from '../throws.ts';
 import { similarName } from './similar-name.ts';
 import {
     Matcher,
@@ -208,6 +211,11 @@ export type NominalDefinition = {
     wraps?: true;
 };
 export type TypeDefinitions = ReadonlyMap<string, TypeDefinition>;
+/**
+ * A type whose declaration has not resolved yet. Only its name, arity and flags are known,
+ * so that nothing can take it for a type with a backing or with cases.
+ */
+type TypeHeader = { kind: 'header'; params: string[]; linear?: boolean };
 /** A constructor is identified by its type and its tag: `Color/Red`. */
 /** The tags that mean a case of a builtin type where nothing says what they are. */
 const preludeDefaults: Record<string, string> = Object.assign(Object.create(null), {
@@ -275,14 +283,59 @@ const miscounted = (error: unknown, n: (Linear | Lens) & { type: 'apply' }, call
     return error;
 };
 
-const makesFunctionValue = (n: Linear, self: string | undefined): boolean =>
+const makesFunctionValue = (n: Linear, member: boolean): boolean =>
     n.type === 'op' || n.type === 'id'
-        ? n.text !== self
+        ? !member
         : n.type === 'fn' || n.type === 'field' || n.type === 'need' || n.type === 'apply';
 
-/** One solver per checked expression/definition; environments contain finalized schemes. */
-export class Inferencer {
+/**
+ * What the bodies of one recursion group share while they are checked. A definition that
+ * refers to nothing in a cycle with it, and every expression, is a group of one.
+ */
+export class Group {
     readonly solver = new Solver();
+    readonly members: Inferencer[] = [];
+    /** The named members, whose uses of each other have one type each. */
+    readonly byName = new Map<string, Inferencer>();
+    /** What a `catch` around a use of a member names, and which use that was first. */
+    readonly caught = new Map<string, { caller: string; callee: string }>();
+    /** Why rows that something outside could have filled were required to be empty. */
+    readonly silenced = new Set<string>();
+    /** Everything in the row `from` is also thrown into `into`: see `Later`. */
+    readonly throwEdges: { into: Sink; from: Variable; loc: number }[] = [];
+    /** The rows of the bodies that `throwEdges` has yet to fill. */
+    readonly openRows: Ty[] = [];
+    /** Rows in `throwEdges` that something outside the group has a say in. */
+    readonly outsideRows: Ty[] = [];
+    /** Spawned calls of members, judged once every member's errors are known. */
+    readonly silentTasks: (() => void)[] = [];
+    /** Restricted closures given to a member, which has to be shown to call them once. */
+    readonly restricted: {
+        target: Inferencer;
+        index: number;
+        node: Linear;
+        capture: Capture;
+    }[] = [];
+    /** Whether there is more than one member, so that something waits for all of them. */
+    get mutual(): boolean {
+        return this.members.length > 1;
+    }
+}
+/** One body of a group, as it is given to be checked. */
+export type GroupBody = { inferencer: Inferencer; ast: Linear; declaration?: Decl };
+export type GroupInference = {
+    members: Inference[];
+    /**
+     * Given the type variables that each member's elaboration discards, the parameters of
+     * each member's scheme that must therefore be `Droppable`: a value one member drops may
+     * be one that another was given.
+     */
+    droppable: (lost: readonly ReadonlySet<string>[]) => number[][];
+};
+
+/** One body's checker. The bodies of a group share a solver; environments hold finished schemes. */
+export class Inferencer {
+    readonly solver: Solver;
     private types = new Map<object, FlowTy>();
     /** The ownership of each expression: shared if it is a plain read or holds one. */
     private modes = new Map<object, Ty>();
@@ -304,6 +357,9 @@ export class Inferencer {
     /** The literals written without a point, whose types are checked once they are settled. */
     private integerLiterals: { digits: string; type: Ty; loc: number }[] = [];
     private globalParameters = new Map<string, { local: number; parameter: string }[]>();
+    private typeDefinitions: ReadonlyMap<string, TypeDefinition | TypeHeader>;
+    /** The finished definitions, for what reads whole types. */
+    private declared: TypeDefinitions;
     /** Every constructor of every nominal type, by its type and tag. */
     private constructors: Map<string, Scheme>;
     /**
@@ -320,9 +376,16 @@ export class Inferencer {
         private globals: TypeEnvironment = new Map(),
         constructors: TypeEnvironment = new Map(),
         context: ElaborationContext = { id: 'unit/expression' },
-        private typeDefinitions: TypeDefinitions = new Map(),
+        /** As given; a header joins them only while the group it is in resolves. */
+        typeDefinitions: TypeDefinitions = new Map(),
         private options: InferOptions = {},
+        readonly group: Group = new Group(),
     ) {
+        this.solver = group.solver;
+        this.throws = new Throws(this.solver);
+        this.silenced = group.silenced;
+        this.typeDefinitions = typeDefinitions;
+        this.declared = typeDefinitions;
         this.builder = new ElaborationBuilder(context);
         this.declarations = new Map(options.declarations);
         this.solver.plainEntries = !!options.linearTypes;
@@ -345,7 +408,13 @@ export class Inferencer {
                             0,
                             `External signature ${name} contains unquantified variables`,
                         );
-                    const replacements = new Map(vars.map((id) => [id, this.solver.fresh()]));
+                    // A parameter may be no part of the type: see `retainArguments`.
+                    const replacements = new Map(
+                        [...new Set([...vars, ...scheme.quantified])].map((id) => [
+                            id,
+                            this.solver.fresh(),
+                        ]),
+                    );
                     const body = this.replace(scheme.body, replacements);
                     const quantified = scheme.quantified.map(
                         (id) => (replacements.get(id) as Ty & { tag: 'meta' }).id,
@@ -747,10 +816,12 @@ export class Inferencer {
             false,
             (node as { loc: number }).loc,
         );
-        const recursive = !constructor && name === this.selfName;
-        if (recursive) this.selfUses++;
+        const target = constructor ? undefined : this.group.byName.get(name);
+        const recursive = !!target;
+        if (target) this.recursiveUses.push(target);
         for (const [label, from] of Object.entries(scheme.loopedErrors ?? {}))
             this.loopedErrors.set(label, from);
+        // A use within the group is completed once every member's scheme is known.
         const parameters = recursive
             ? []
             : (this.globalParameters.get((constructor ? 'constructor:' : 'value:') + name) ?? []);
@@ -758,9 +829,10 @@ export class Inferencer {
             node: this.builder.node(node),
             definition: constructor
                 ? `constructor/${name}`
-                : recursive
-                  ? this.builder.context.id
+                : target
+                  ? target.builder.context.id
                   : (this.builder.context.definitions?.get(name) ?? `native/${name}`),
+            ...(target ? { recursive: true } : {}),
             type: result.type,
             arguments: parameters.map((p) => ({
                 parameter: p.parameter,
@@ -799,18 +871,31 @@ export class Inferencer {
         });
         return data;
     }
-    private selfUses = 0;
-    /** What a `catch` around such a use names. */
-    private caughtAroundSelf = new Set<string>();
+    /** The uses of members of the group that have been checked, in order. */
+    private recursiveUses: Inferencer[] = [];
+    /** The member of the group that `node`, a name already looked up, refers to. */
+    private memberAt(node: object): Inferencer | undefined {
+        const name = (node as { text?: string }).text;
+        return name !== undefined && this.bindings.get(node)?.scheme
+            ? this.group.byName.get(name)
+            : undefined;
+    }
+    /** For each use of a name passed to a parameter of a member, which one it is. */
+    private forwards = new Map<string, { target: Inferencer; index: number }>();
+    /** The parameters shown so far to be called exactly once, in a group of several. */
+    private proven = new Set<number>();
+    private rootAccepting?: () => number[];
+    /** The types of the definition's own parameters, which a caller has a say in. */
+    private parameterTypes: Ty[] = [];
     /** What the definition's own body throws, as against what only its row lists. */
     private ownErrors: ReadonlyMap<string, number> = new Map();
-    /** Why rows that something outside could have filled were required to be empty. */
-    private silenced = new Set<string>();
+    /** The group's, so that a member's scheme says why, whichever body required it. */
+    private readonly silenced: Set<string>;
     /** The `silenced` of what the item uses. */
     private inherited = new Set<string>();
     /** The `loopedErrors` of what the item uses. */
     private loopedErrors = new Map<string, string>();
-    private readonly throws = new Throws(this.solver);
+    private readonly throws: Throws;
     /** Where what is thrown by the code being checked goes. */
     private sink!: Sink;
     /** What the item itself throws: what a call of itself does. */
@@ -833,8 +918,8 @@ export class Inferencer {
     private handlers: Handler<Root>[] = [];
     /** What would go wrong if rows turn out to throw, judged once every type is known. */
     private hazards: Hazard[] = [];
-    /** Places a throw could leave still holding something. */
-    private liveAtThrow = new Set<Root>();
+    /** Places a throw could leave still holding something, if its row can throw. */
+    private liveAtThrow: { root: Root; row: Ty }[] = [];
     /** The branches that always throw, which say nothing about what follows. */
     private divergent = new WeakSet<object>();
     private sharedPattern = false;
@@ -1137,7 +1222,7 @@ export class Inferencer {
             erase: (type, empty) => this.erase(type, empty),
         });
         this.hazards.push(...result.hazards);
-        result.lost.forEach((root) => this.liveAtThrow.add(root));
+        result.lost.forEach((root) => this.liveAtThrow.push({ root, row: point.row }));
         return result;
     }
     /**
@@ -1145,10 +1230,10 @@ export class Inferencer {
      * still be anything, such as a callback's, the first resort is to require that it throw
      * nothing.
      */
-    private resolveHazards(item: Ty): void {
-        // A row the item's type does not mention is one nothing can add to any more. A
-        // recursive call in a function that throws nothing is such a case.
-        const mentioned = this.solver.free(item);
+    private resolveHazards(items: readonly Ty[]): void {
+        // A row no member's type mentions is one nothing can add to any more. A recursive
+        // call in a function that throws nothing is such a case.
+        const mentioned = new Set(items.flatMap((t) => [...this.solver.free(t)]));
         for (const { row } of this.hazards) {
             const tail = this.throws.tail(row);
             if (tail && !mentioned.has(tail.id)) this.solver.closeRow(tail, NOWHERE);
@@ -1238,13 +1323,83 @@ export class Inferencer {
         this.builder.record(node, t);
     }
 
-    /** Validate a type declaration against the definitions already in scope. */
-    typeDeclaration(node: TypeDecl): {
-        definition: TypeDefinition;
+    /**
+     * Validate declarations that may refer to each other, against themselves and the
+     * definitions already in scope. Each is known by its header while the others resolve,
+     * and nothing is returned unless all of them hold.
+     */
+    typeDeclarations(nodes: readonly TypeDecl[]): {
+        definitions: Map<string, TypeDefinition>;
         constructors: Map<string, Scheme>;
     } {
+        const previous = this.typeDefinitions;
+        const reserved = new Map(previous);
+        const headers = nodes.map((node) => {
+            const header = this.reserveType(node, reserved);
+            reserved.set(
+                node.name.text,
+                node.type === 'nominal'
+                    ? {
+                          kind: 'header',
+                          params: [...header.params.keys()],
+                          ...(node.linear ? { linear: true } : {}),
+                      }
+                    : { kind: 'alias', params: [...header.params.keys()], body: node.alias },
+            );
+            return header;
+        });
+        // Every expansion below then ends: at a type of its own, or at a type with no alias.
+        this.refuseRecursiveAliases(nodes);
+        this.typeDefinitions = reserved;
+        try {
+            const definitions = new Map<string, TypeDefinition>();
+            const nominals: {
+                node: TypeDecl & { type: 'nominal' };
+                params: Map<string, Ty>;
+                backing: Ty;
+                loc: number;
+            }[] = [];
+            for (const { node, params } of headers) {
+                if (node.type !== 'nominal') {
+                    this.annotation(node.alias, params, true);
+                    definitions.set(node.name.text, {
+                        kind: 'alias',
+                        params: [...params.keys()],
+                        body: node.alias,
+                    });
+                    continue;
+                }
+                // Nothing here has needs to infer, so a bare arrow needs nothing.
+                this.inferOmitted = false;
+                const loc = node.backing.loc ?? node.loc;
+                const backing = this.valueAnnotation(node.backing, params, true);
+                this.requireClosed(backing, loc, 'A `:=` type');
+                nominals.push({ node, params, backing, loc });
+                this.inferOmitted = true;
+            }
+            this.requireUniform(nominals);
+            const constructors = new Map<string, Scheme>();
+            for (const { node, params, backing, loc } of nominals) {
+                const name = node.name.text;
+                definitions.set(
+                    name,
+                    this.nominalDefinition(node, params, backing, loc, constructors),
+                );
+            }
+            this.refuseLinearResults(constructors);
+            return { definitions, constructors };
+        } finally {
+            this.typeDefinitions = previous;
+            this.inferOmitted = true;
+        }
+    }
+    /** Check what a declaration says of itself, before anything it refers to is read. */
+    private reserveType(
+        node: TypeDecl,
+        reserved: ReadonlyMap<string, unknown>,
+    ): { node: TypeDecl; params: Map<string, Ty> } {
         const name = node.name.text;
-        if (isBuiltinTypeName(name) || this.typeDefinitions.has(name))
+        if (isBuiltinTypeName(name) || reserved.has(name))
             this.error(
                 'duplicate-type',
                 node.name.loc,
@@ -1266,15 +1421,49 @@ export class Inferencer {
                 );
             params.set(arg.text, this.solver.fresh());
         }
-        const constructors = new Map<string, Scheme>();
-        if (node.type === 'nominal') return this.nominalDeclaration(node, params);
-        // The alias is not yet registered, so a self-reference is an unknown type.
-        this.annotation(node.alias, params, true);
-        this.refuseLinearResults(constructors);
-        return {
-            definition: { kind: 'alias', params: [...params.keys()], body: node.alias },
-            constructors,
-        };
+        if (node.type === 'nominal' && !/^[A-Z]/.test(name))
+            this.error(
+                'type-name-case',
+                node.name.loc,
+                `The name of a \`:=\` type starts with a capital letter, since \`${name}.\` would be read as a field of \`${name}\``,
+            );
+        return { node, params };
+    }
+    /** An alias stands for what it is written as, so it cannot be written in terms of itself. */
+    private refuseRecursiveAliases(nodes: readonly TypeDecl[]): void {
+        const aliases = nodes.flatMap((n) => (n.type === 'type-alias' ? [n] : []));
+        const index = new Map(aliases.map((n, i) => [n.name.text, i]));
+        const edges = aliases.map((node) => {
+            const written: string[] = [];
+            typeNames(node.alias, written);
+            return written.flatMap((name) => (index.has(name) ? [index.get(name)!] : []));
+        });
+        for (const members of stronglyConnected(aliases.length, (i) => edges[i]!)) {
+            const [first] = members;
+            if (members.length === 1 && !edges[first!]!.includes(first!)) continue;
+            // The shortest way from the first member back to itself.
+            const from = new Map<number, number>();
+            const queue = [first!];
+            for (let at = 0; at < queue.length && !from.has(first!); at++)
+                for (const to of edges[queue[at]!]!)
+                    if (!from.has(to)) {
+                        from.set(to, queue[at]!);
+                        queue.push(to);
+                    }
+            const cycle = [first!];
+            for (let at = from.get(first!)!; at !== first; at = from.get(at)!) cycle.unshift(at);
+            cycle.unshift(first!);
+            const shown = cycle.map((i) => aliases[i]!.name.text).join(' -> ');
+            this.error(
+                'recursive-alias',
+                aliases[first!]!.name.loc,
+                `A type alias cannot expand to itself: ${shown}. Declare one of them with \`:=\``,
+                ...cycle.slice(1, -1).map((i) => ({
+                    at: aliases[i]!.name as Spot,
+                    label: 'which goes through this',
+                })),
+            );
+        }
     }
 
     /** Nothing a declaration holds may be open: every value of it must have one layout. */
@@ -1309,90 +1498,96 @@ export class Inferencer {
         });
     }
 
-    /** `type Name := Backing`. The backing type may mention `Name`. */
-    private nominalDeclaration(
+    /** \`type Name := Backing\`, once every type in its backing type is known. */
+    private nominalDefinition(
         node: TypeDecl & { type: 'nominal' },
         params: Map<string, Ty>,
-    ): { definition: TypeDefinition; constructors: Map<string, Scheme> } {
+        backing: Ty,
+        loc: number,
+        constructors: Map<string, Scheme>,
+    ): NominalDefinition {
         const name = node.name.text;
-        if (!/^[A-Z]/.test(name))
-            this.error(
-                'type-name-case',
-                node.name.loc,
-                `The name of a \`:=\` type starts with a capital letter, since \`${name}.\` would be read as a field of \`${name}\``,
-            );
-        const quantified = [...params.values()].map((t) => (t as Ty & { tag: 'meta' }).id);
         const definition: NominalDefinition = {
             kind: 'nominal',
             params: [...params.keys()],
             ...(node.linear ? { linear: true } : {}),
-            quantified,
-            // Known by name alone while the backing type is resolved, as a self-reference is.
-            backing: tuple(),
+            quantified: [...params.values()].map((t) => (t as Ty & { tag: 'meta' }).id),
+            backing: this.solver.resolve(backing),
             cases: [],
         };
-        const constructors = new Map<string, Scheme>();
-        const previous = this.typeDefinitions;
-        this.typeDefinitions = new Map(previous).set(name, definition);
-        // Nothing here has needs to infer, so a bare arrow needs nothing.
-        this.inferOmitted = false;
-        try {
-            const loc = node.backing.loc ?? node.loc;
-            const backing = this.valueAnnotation(node.backing, params, true);
-            this.requireClosed(backing, loc, 'A `:=` type');
-            this.requireUniform(name, backing, quantified, loc);
-            definition.backing = this.solver.resolve(backing);
-            const found = this.solver.prune(backing);
-            const result = plain(con(name, ...params.values()));
-            const declare = (tag: string, args: Ty[]) =>
-                constructors.set(
-                    constructorKey(name, tag),
-                    this.solver.generalize(fn(args.map(reads), result), []),
+        const found = this.solver.prune(backing);
+        const result = plain(con(name, ...params.values()));
+        const declare = (tag: string, args: Ty[]) =>
+            constructors.set(
+                constructorKey(name, tag),
+                this.solver.generalize(fn(args.map(reads), result), []),
+            );
+        if (found.tag !== 'union') {
+            definition.wraps = true;
+            definition.cases = [name];
+            declare(name, [backing]);
+        } else {
+            const row = this.solver.prune(found.row);
+            if (row.tag !== 'record' || !row.fields.length)
+                this.error(
+                    'unsupported-backing',
+                    loc,
+                    `\`${name}\` cannot wrap the union with no cases yet`,
                 );
-            if (found.tag !== 'union') {
-                definition.wraps = true;
-                definition.cases = [name];
-                declare(name, [backing]);
-            } else {
-                const row = this.solver.prune(found.row);
-                if (row.tag !== 'record' || !row.fields.length)
-                    this.error(
-                        'unsupported-backing',
-                        loc,
-                        `\`${name}\` cannot wrap the union with no cases yet`,
-                    );
-                definition.cases = this.declaredOrder(node.backing);
-                for (const tag of definition.cases) {
-                    const payload = this.solver.prune(row.fields.find((f) => f.name === tag)!.type);
-                    if (payload.tag !== 'tuple') throw new Error(`Case ${tag} lacks its arguments`);
-                    declare(tag, payload.items);
-                }
+            definition.cases = this.declaredOrder(node.backing);
+            for (const tag of definition.cases) {
+                const payload = this.solver.prune(row.fields.find((f) => f.name === tag)!.type);
+                if (payload.tag !== 'tuple') throw new Error(`Case ${tag} lacks its arguments`);
+                declare(tag, payload.items);
             }
-            this.refuseLinearResults(constructors);
-        } finally {
-            this.typeDefinitions = previous;
-            this.inferOmitted = true;
         }
-        return { definition, constructors };
+        return definition;
     }
 
     /**
-     * A type refers to itself with its own parameters, unchanged and in order: otherwise it
-     * would need a new layout at every depth.
+     * Types that refer back to each other, once aliases are expanded, pass their parameters
+     * on unchanged and in order: otherwise one would need a new layout at every depth.
      */
-    private requireUniform(name: string, backing: Ty, quantified: number[], loc: number): void {
-        mapType(this.solver.resolve(backing), (t) => {
-            if (
-                t.tag === 'con' &&
-                t.name === name &&
-                !t.args.every((a, i) => a.tag === 'meta' && a.id === quantified[i])
-            )
+    private requireUniform(
+        nominals: readonly {
+            node: TypeDecl;
+            params: Map<string, Ty>;
+            backing: Ty;
+            loc: number;
+        }[],
+    ): void {
+        const index = new Map(nominals.map((n, i) => [n.node.name.text, i]));
+        const mentions = nominals.map(({ backing }) => {
+            const found: (Ty & { tag: 'con' })[] = [];
+            mapType(this.solver.resolve(backing), (t) => {
+                if (t.tag === 'con' && index.has(t.name)) found.push(t);
+                return undefined;
+            });
+            return found;
+        });
+        const components = stronglyConnected(nominals.length, (i) =>
+            mentions[i]!.map((t) => index.get(t.name)!),
+        );
+        const component = new Map(components.flatMap((c, at) => c.map((i) => [i, at] as const)));
+        nominals.forEach(({ node, params, loc }, source) => {
+            const quantified = [...params.values()].map((t) => (t as Ty & { tag: 'meta' }).id);
+            for (const t of mentions[source]!) {
+                const target = index.get(t.name)!;
+                if (component.get(target) !== component.get(source)) continue;
+                if (
+                    t.args.length === quantified.length &&
+                    t.args.every((a, i) => a.tag === 'meta' && a.id === quantified[i])
+                )
+                    continue;
+                const name = node.name.text;
                 this.error(
                     'changing-type-recursion',
                     loc,
-                    `${name} can only mention itself with its own parameters, unchanged and in order`,
+                    target === source
+                        ? `${name} can only mention itself with its own parameters, unchanged and in order`
+                        : `${name} and ${t.name} refer to each other, so ${name} can only mention ${t.name} with its own parameters, all of them, unchanged and in order`,
                 );
-            return undefined;
+            }
         });
     }
 
@@ -1430,39 +1625,59 @@ export class Inferencer {
     }
 
     infer(ast: Linear, declaration?: Decl): Inference {
-        this.selfName = undefined;
-        this.caughtAroundSelf = new Set();
-        this.ownErrors = new Map();
-        this.loopedErrors = new Map();
-        this.silenced = new Set();
-        this.inherited = new Set();
+        return Inferencer.inferGroup(this.group, [{ inferencer: this, ast, declaration }])
+            .members[0]!;
+    }
+    /**
+     * Check the bodies of one group against one type for each, and generalize them only once
+     * all of them, and everything that follows from them together, holds.
+     */
+    static inferGroup(group: Group, bodies: readonly GroupBody[]): GroupInference {
+        for (const { inferencer } of bodies) {
+            if (inferencer.group !== group) throw new Error('A body of another group');
+            group.members.push(inferencer);
+        }
+        let current: Inferencer | undefined;
         try {
-            return this.inferItem(ast, declaration);
+            // Every member has its type, and its declared contract, before any body is read.
+            for (const { inferencer, ast, declaration } of bodies)
+                (current = inferencer).prepare(ast, declaration);
+            for (const m of group.members) (current = m).bindMembers();
+            if (group.mutual) for (const m of group.members) (current = m).seedShape();
+            for (const m of group.members) (current = m).checkBody();
+            current = undefined;
+            return Inferencer.finishGroup(group);
         } catch (e) {
-            if (e instanceof TypeDiagnostic) this.hintRecursion(e, declaration);
+            if (e instanceof TypeDiagnostic)
+                Inferencer.hintRecursion(group, e, current?.declaration);
             throw e;
         }
     }
     /**
-     * A call of the definition being checked has the one type the definition does, so a
-     * `catch` around it can leave what it names among the definition's errors.
+     * A use of a member has the one type the member does, so a `catch` around it can leave
+     * what it names among the errors the group throws.
      */
-    private hintRecursion(e: TypeDiagnostic, declaration?: Decl): void {
+    private static hintRecursion(group: Group, e: TypeDiagnostic, declaration?: Decl): void {
         const fix = (name: string) =>
             `a signature that lists what \`${name}\` throws fixes that (\`={[]}>\` for nothing)`;
+        const [around] = group.caught.values();
         if (
             e.code === 'throws-lacks' &&
-            this.selfName &&
-            this.caughtAroundSelf.size &&
-            !(declaration && this.statedThrows(declaration))
+            around &&
+            !group.members.some((m) => m.declaration && m.statedThrows(m.declaration))
         )
-            e.message += `. \`${this.selfName}\` calls itself inside a \`try\`, which can mix what it catches into what it throws; ${fix(this.selfName)}`;
+            e.message +=
+                around.caller === around.callee
+                    ? `. \`${around.caller}\` calls itself inside a \`try\`, which can mix what it catches into what it throws; ${fix(around.caller)}`
+                    : `. \`${around.caller}\` calls \`${around.callee}\`, which calls back, inside a \`try\`, which can mix what it catches into what they throw; ${fix(around.callee)}`;
         if (!['uncaught-error', 'undeclared-throw', 'throws-mismatch'].includes(e.code)) return;
-        for (const [label, name] of this.loopedErrors)
-            if (new RegExp(`\\b${label}\\b`).test(e.message)) {
-                e.message += `. ${label} may be listed only because \`${name}\` catches it around a call of itself; ${fix(name)}`;
-                return;
-            }
+        for (const m of group.members)
+            for (const [label, name] of m.loopedErrors)
+                if (new RegExp(`\\b${label}\\b`).test(e.message)) {
+                    const around = group.mutual ? 'a recursive call' : 'a call of itself';
+                    e.message += `. ${label} may be listed only because \`${name}\` catches it around ${around}; ${fix(name)}`;
+                    return;
+                }
     }
     /**
      * Require that an unknown row hold nothing. If something outside has a say in it, a
@@ -1519,20 +1734,48 @@ export class Inferencer {
         const thrown = type.tag === 'fn' && type.throws && this.solver.prune(type.throws);
         if (!thrown || thrown.tag !== 'record') return undefined;
         const looped = thrown.fields.flatMap(({ name }) => {
-            const own = this.caughtAroundSelf.has(name) && !this.ownErrors.has(name);
-            const from = own ? this.selfName : this.loopedErrors.get(name);
+            const own = !this.ownErrors.has(name) && this.group.caught.get(name)?.caller;
+            const from = own || this.loopedErrors.get(name);
             return from ? [[name, from] as const] : [];
         });
         return looped.length ? Object.fromEntries(looped) : undefined;
     }
-    private inferItem(ast: Linear, declaration?: Decl): Inference {
+    /** Validate a failed definition's stated contract without inferring a fabricated body. */
+    recoverySignature(declaration: Decl): Scheme {
+        const type = this.annotation(declaration.ann, new Map());
+        if (type.tag !== 'plain' || type.value.tag !== 'fn')
+            this.error(
+                'annotation-mismatch',
+                declaration.loc,
+                'Definition signature must be a function type',
+            );
+        this.closeOwnVariable(type.value, []);
+        return this.solver.generalize(type.value, []);
+    }
+
+    private ast!: Linear;
+    private declaration?: Decl;
+    private scope!: Env;
+    /** The one type every use of this definition within the group has. */
+    private monotype?: Ty;
+    /** The type the body turned out to have. */
+    private type?: Ty;
+    private rootNeeds!: Ty;
+    private itemSink!: Sink;
+    /** A stated list of errors, which is the definition's own word. */
+    private statedLimit?: Ty;
+    /** What stands for each variable of the inferred type in a stated contract. */
+    private bodyVariables = new Map<number, Ty>();
+    private scheme!: Scheme;
+
+    /** Set up what one body is checked with. */
+    private prepare(ast: Linear, declaration?: Decl): void {
         const prepared = this.builder.prepare(ast, declaration);
-        ast = prepared.ast;
-        declaration = prepared.declaration;
-        const env = this.env();
-        const bodyVariables = new Map<number, Ty>();
+        this.ast = ast = prepared.ast;
+        this.declaration = declaration = prepared.declaration;
+        this.scope = this.env();
         // Evaluating a top-level item can use no dependency but those it injects itself.
-        const root = (this.ambient = this.solver.fresh());
+        this.rootNeeds = this.ambient = this.solver.fresh();
         this.limit = undefined;
         if (
             declaration?.ann.type === 'fn' &&
@@ -1555,150 +1798,480 @@ export class Inferencer {
                 type: entries.length ? needs(entries, rest) : NO_NEEDS,
             };
         }
-        const limit = declaration && ast.type === 'fn' ? this.statedThrows(declaration) : undefined;
-        this.selfThrows = limit ?? this.throws.freshRow(ast.loc);
-        let self: Ty | undefined;
+        this.statedLimit =
+            declaration && ast.type === 'fn' ? this.statedThrows(declaration) : undefined;
+        this.selfThrows = this.statedLimit ?? this.throws.freshRow(ast.loc);
         if (ast.type === 'fn' && ast.name) {
             this.reserved(ast.name, ast.loc);
-            self = this.solver.fresh();
             // Recursion is reusable at runtime, but monomorphic during inference.
             this.selfName = ast.name;
-            const binding = { ...this.freshBinding(self), scheme: mono(self) };
-            this.declare(binding, ast.name, ast, 'global', this.builder.context.id);
-            env.set(ast.name, binding);
-            this.seedOwnership(ast, self);
+            this.monotype = this.solver.fresh();
+            this.group.byName.set(ast.name, this);
         }
         this.rootFunction = ast;
         this.rootDeclaration = declaration;
         this.signature =
-            declaration && ast.type === 'fn' ? this.statedType(declaration) : undefined;
-        const item = (this.sink = this.throws.sink());
+            declaration && ast.type === 'fn' && declaration.name.text === ast.name
+                ? this.statedType(declaration)
+                : undefined;
+    }
+    /** Put every member of the group in scope, at its one type. */
+    private bindMembers(): void {
+        for (const member of this.group.members) {
+            const name = member.selfName,
+                type = member.monotype;
+            if (name === undefined || !type) continue;
+            const binding = { ...this.freshBinding(type), scheme: mono(type) };
+            this.declare(
+                binding,
+                name,
+                member === this ? this.ast : undefined,
+                'global',
+                member.builder.context.id,
+            );
+            this.scope.set(name, binding);
+        }
+        if (this.ast.type === 'fn' && this.monotype && !this.group.mutual)
+            this.seedOwnership(this.ast, this.monotype);
+    }
+    /**
+     * Give a member's type everything the definition and its signature say before any body
+     * is read, so that no body decides it for another: an unknown callee borrows.
+     */
+    private seedShape(): void {
+        const n = this.ast;
+        if (n.type !== 'fn' || !this.monotype) return;
+        const lens = (owned: Ty) =>
+            flow(this.solver.fresh(), this.solver.fresh(), this.solver.fresh(), owned);
+        const args = n.args.map((a): FlowTy =>
+            a.pat.type === 'lens'
+                ? lens(a.ownedLens ? OWNED_LENS : BORROWED_LENS)
+                : plain(
+                      this.solver.fresh(),
+                      a.shared === undefined ? this.solver.freshMode() : a.shared ? SHARED : OWNED,
+                  ),
+        );
+        const result =
+            n.body.type === 'lens'
+                ? lens(this.resultOwnership(n))
+                : plain(this.solver.fresh(), this.solver.freshMode());
+        this.expect(
+            this.monotype,
+            fn(args, result, undefined, this.limit?.type ?? this.solver.fresh(), this.selfThrows),
+            n.loc,
+            () => ({ subject: `\`${n.name}\``, expected: 0 }),
+        );
+        const vars = new Map<string, Ty>();
+        const value = (t: FlowTy) => (t.tag === 'plain' ? t.value : t.read);
+        n.args.forEach((a, i) => {
+            const written =
+                this.rootDeclaration?.ann.type === 'fn'
+                    ? this.rootDeclaration.ann.args[i]
+                    : undefined;
+            if (this.signature)
+                this.seed(value(args[i]!), valueOf(this.signature.args[i]), written);
+            if (a.typ) this.seed(value(args[i]!), valueOf(this.annotation(a.typ, vars)), a.typ);
+        });
+        if (this.signature) this.seed(value(result), valueOf(this.signature.result));
+        if (n.ann) this.seed(value(result), valueOf(this.annotation(n.ann, vars)), n.ann);
+    }
+    /** What the member's one type says of parameter `index`, as far as it says anything. */
+    private sharedParameter(index: number): Ty | undefined {
+        const type = this.monotype && this.solver.prune(this.monotype);
+        return type?.tag === 'fn' ? valueOf(type.args[index]) : undefined;
+    }
+    private checkBody(): void {
+        const ast = this.ast;
+        const item = (this.sink = this.itemSink = this.throws.sink());
         // Nothing catches what the item itself throws, so nothing needs to be left in order.
         this.newHandler(new Set());
-        const type = this.linear(ast, env);
+        const type = (this.type = this.linear(ast, this.scope));
         this.handlers.pop();
-        if (self)
-            this.expect(self, type, ast.loc, () => ({
-                subject: `\`${this.selfName}\`, as it calls itself,`,
+        if (this.sink !== item) throw new Error('Unbalanced throw sinks');
+        if (this.monotype)
+            this.expect(this.monotype, type, ast.loc, () => ({
+                subject: this.group.mutual
+                    ? `\`${this.selfName}\`, as its group calls it,`
+                    : `\`${this.selfName}\`, as it calls itself,`,
                 expected: 0,
             }));
-        this.deferred.forEach((check) => check());
-        this.requireNoNeeds(root, ast.loc);
-        this.requireNoThrows(item);
-        this.closeOwnNeeds(type);
-        this.closeOwnThrows(type, declaration?.ann);
-        this.resolveHazards(type);
-        const omitted: number[] = (this.omitted = []);
-        const declared = declaration && this.annotation(declaration.ann, new Map());
-        this.omitted = undefined;
-        if (declared?.tag === 'plain') this.closeOwnVariable(declared.value, omitted);
-        if (declared?.tag === 'plain') this.statedModes(declared.value, type);
-        this.settleConversions();
-        this.findAbandoned();
-        this.solver.settleOpenKinds();
-        this.defaultLiterals(declared ? this.solver.free(type) : undefined);
-        if (!declared) this.checkLiterals();
-        let scheme = this.solver.generalize(type, [...this.globals.values()]);
-        if (declaration && declared) {
-            if (ast.type !== 'fn' || ast.name !== declaration.name.text)
-                this.error(
-                    'declaration-name',
-                    declaration.loc,
-                    'Declaration must name its implementation',
-                );
-            const signature =
-                declared.tag === 'plain'
-                    ? declared.value
-                    : this.error(
-                          'annotation-mismatch',
-                          declaration.loc,
-                          'Definition signature must be a value type',
-                      );
-            const stated =
-                this.limit && signature.tag === 'fn'
-                    ? { ...signature, needs: this.limit.type }
-                    : signature;
-            const inferredInstance = this.solver.instantiateWithArguments(scheme);
-            const written = this.solver.generalize(stated, []);
-            // Needs the signature does not state are inferred, so they stay open.
-            const contractInstance = this.solver.instantiateWithArguments(
-                written,
-                true,
-                declaration.loc,
-                new Set(omitted),
+    }
+
+    /** Everything the members decide together, and then each one's scheme. */
+    private static finishGroup(group: Group): GroupInference {
+        const members = group.members,
+            solver = group.solver,
+            first = members[0]!;
+        const types = () => members.map((m) => m.type!);
+        const given = () =>
+            new Set(
+                [...members.flatMap((m) => m.parameterTypes), ...group.outsideRows].flatMap((t) => [
+                    ...solver.free(t),
+                ]),
             );
-            try {
-                this.solver.unify(
-                    this.asDeclared(inferredInstance.type, stated, type, declaration.loc),
-                    contractInstance.type,
-                    declaration.loc,
-                );
-            } catch (e) {
-                throw this.againstSignature(
-                    e,
-                    ast,
-                    declaration,
-                    inferredInstance.type,
-                    contractInstance.type,
-                );
-            }
-            const rigid = [...contractInstance.arguments].flatMap(([id, t]) =>
-                t.tag === 'rigid' ? [[t.id, id] as const] : [],
-            );
-            const contractVariables = new Map(
-                rigid.map(([from, id]) => [from, { tag: 'meta' as const, id }]),
-            );
-            const named = (t: Ty) =>
-                mapType(this.solver.resolve(t), (v) =>
-                    v.tag === 'rigid' ? contractVariables.get(v.id) : undefined,
-                );
-            // What the body needs a row to lack is part of the contract, as its bounds are.
-            for (const [from, id] of rigid) {
-                const kind = this.solver.rowKind(from);
-                if (!kind) continue;
-                const row = { tag: 'meta' as const, id };
-                this.solver.markRow(row, kind, declaration.loc);
-                for (const label of this.solver.rowLacks(from)!)
-                    this.solver.requireLacks(row, label, declaration.loc, kind);
-            }
-            this.solver.frozen.clear();
-            this.checkLiterals((id) => inferredInstance.arguments.get(id));
-            const contract = this.solver.generalize(named(contractInstance.type), []);
-            for (const [id, instance] of inferredInstance.arguments) {
-                bodyVariables.set(
-                    id,
-                    mapType(this.solver.resolve(instance), (t) =>
-                        t.tag === 'rigid' ? contractVariables.get(t.id) : undefined,
-                    ),
-                );
-            }
-            scheme = contract;
+        if (group.mutual) Inferencer.settleGroupThrows(group, given);
+        for (const m of members) {
+            m.deferred.forEach((check) => check());
+            m.requireNoNeeds(m.rootNeeds, m.ast.loc);
+            m.requireNoThrows(m.itemSink);
         }
-        this.solver.finishBounds(
-            scheme,
-            bodyVariables,
-            comparableUnions(
-                [...this.constructors].map(([name, s]) => ({
-                    definition: `constructor/${name}`,
-                    type: s.body,
-                })),
-            ),
-            this.declaredLinear,
+        group.silentTasks.forEach((check) => check());
+        if (group.mutual) Inferencer.settleGroupCallbacks(group);
+        for (const m of members) {
+            const protect = given();
+            m.closeOwnNeeds(m.type!, protect);
+            m.closeOwnThrows(m.type!, m.declaration?.ann, protect);
+        }
+        // A throw found by any body is judged against what every row has turned out to be.
+        first.hazards = members.flatMap((m) => {
+            const found = m.hazards;
+            m.hazards = [];
+            return found;
+        });
+        first.resolveHazards(types());
+        const stated = members.map((m) => {
+            const omitted: number[] = (m.omitted = []);
+            const declared = m.declaration && m.annotation(m.declaration.ann, new Map());
+            m.omitted = undefined;
+            if (declared?.tag === 'plain') m.closeOwnVariable(declared.value, omitted);
+            if (declared?.tag === 'plain') m.statedModes(declared.value, m.type!);
+            return { declared, omitted };
+        });
+        for (const m of members) m.settleConversions();
+        for (const m of members) m.findAbandoned();
+        solver.settleOpenKinds();
+        const signed = members.filter((_, i) => stated[i]!.declared);
+        /** What a signature may yet decide a literal's type to be. */
+        const waiting = new Set(signed.flatMap((m) => [...solver.free(m.type!)]));
+        for (const m of members) m.defaultLiterals(signed.length ? waiting : undefined);
+        if (!signed.length) for (const m of members) m.checkLiterals();
+        for (const m of members) m.scheme = solver.generalize(m.type!, [...m.globals.values()]);
+        const contracts = members.map((m, i) => {
+            const { declared, omitted } = stated[i]!;
+            return declared && m.checkContract(declared, omitted);
+        });
+        solver.frozen.clear();
+        if (signed.length) {
+            const instance = (id: number) =>
+                contracts.find((c) => c?.instance.has(id))?.instance.get(id);
+            for (const m of members) m.checkLiterals(instance);
+        }
+        members.forEach((m, i) => {
+            if (contracts[i]) m.scheme = contracts[i]!.finish();
+        });
+        if (group.mutual) Inferencer.retainArguments(group);
+        const unions = comparableUnions(
+            [...first.constructors].map(([name, s]) => ({
+                definition: `constructor/${name}`,
+                type: s.body,
+            })),
         );
+        solver.defaultNumbers(members.map((m) => [m.scheme, m.bodyVariables]));
+        for (const m of members)
+            solver.finishBounds(m.scheme, m.bodyVariables, unions, m.declaredLinear);
+        solver.clearBounds();
+        const results = members.map((m) => m.publish());
+        return {
+            members: results,
+            droppable: (lost) => Inferencer.droppable(group, lost),
+        };
+    }
+    /**
+     * Include each row that was left until now, until nothing new arrives. Rows stay
+     * distinct: a body throws what its calls can, not what the whole group does.
+     */
+    private static settleGroupThrows(group: Group, given: () => Set<number>): void {
+        const solver = group.solver,
+            first = group.members[0]!,
+            throws = first.throws;
+        const listed = (row: Ty) => {
+            const t = solver.prune(row);
+            return t.tag === 'record' ? t.fields : [];
+        };
+        for (let changed = true; changed;) {
+            changed = false;
+            for (const { into, from, loc } of group.throwEdges) {
+                const cases = listed(from);
+                if (!cases.length) continue;
+                const have = new Set(listed(into.row).map((f) => f.name));
+                if (cases.some((f) => !have.has(f.name))) changed = true;
+                throws.include(into, record([...cases]), loc);
+            }
+            if (changed) continue;
+            // Then what is still unknown, where something outside could fill it. One at a
+            // time, since it can bring cases that have to arrive before the next.
+            const outside = given();
+            for (const { into, from, loc } of group.throwEdges) {
+                const tail = throws.tail(from);
+                if (!tail || (throws.bindable(tail) && !outside.has(tail.id))) continue;
+                if (throws.tail(into.row)?.id === tail.id) continue;
+                if (into.caught) first.nameCaught(into, tail, loc);
+                const rest = throws.tail(from)!;
+                throws.include(into, rest, loc);
+                throws.settle(into, new Set([...outside, rest.id]));
+                changed = true;
+                break;
+            }
+        }
+        // Nothing else can add to what is left.
+        const outside = given();
+        for (const row of [
+            ...group.members.map((m) => m.selfThrows),
+            ...group.openRows,
+            ...group.throwEdges.map((e) => e.from),
+        ]) {
+            const tail = throws.tail(row);
+            if (tail && !outside.has(tail.id)) solver.closeRow(tail, NOWHERE);
+        }
+    }
+    /**
+     * A case that only an arm of a `catch` names is one that `from`, which something
+     * outside fills, may hold. Where its `try` is settled as it ends, `from` is joined
+     * before the arms name anything, so they say so by naming it.
+     */
+    private nameCaught(into: Sink, from: Variable, loc: number): void {
+        const row = this.solver.prune(into.row);
+        if (row.tag !== 'record') return;
+        for (const { name, type } of row.fields) {
+            const tail = this.throws.tail(from);
+            if (!tail || !this.throws.bindable(tail)) return;
+            if (into.origins.has(name) || this.solver.rowLacks(tail.id)?.has(name)) continue;
+            const t = this.solver.prune(from);
+            if (t.tag === 'record' && t.fields.some((f) => f.name === name)) continue;
+            this.solver.markRow(tail, 'union', loc);
+            const rest = this.throws.freshRow(loc);
+            this.solver.unify(tail, this.solver.row([{ name, type }], rest, loc, 'union'), loc);
+        }
+    }
+    /**
+     * Which parameters of the members are called exactly once on every path. A parameter
+     * handed to another member counts once that one is shown to, so a cycle that only
+     * passes a closure around is never taken to call it.
+     */
+    private static settleGroupCallbacks(group: Group): void {
+        for (let changed = true; changed;) {
+            changed = false;
+            for (const m of group.members)
+                for (const index of m.rootAccepting?.() ?? [])
+                    if (!m.proven.has(index)) {
+                        m.proven.add(index);
+                        changed = true;
+                    }
+        }
+        for (const m of group.members)
+            if (m.rootAccepting)
+                m.callsOnce.set(
+                    m.ast,
+                    [...m.proven].sort((a, b) => a - b),
+                );
+        for (const { target, index, node, capture } of group.restricted)
+            if (!target.proven.has(index)) target.unaccepted(node, capture);
+    }
+    /**
+     * Compare what a signature states with what was inferred, rigidly. Returns what each
+     * inferred variable became, and how to make the published scheme once every signature of
+     * the group has been compared.
+     */
+    private checkContract(
+        declared: FlowTy,
+        omitted: readonly number[],
+    ): { instance: ReadonlyMap<number, Ty>; finish: () => Scheme } {
+        const ast = this.ast,
+            declaration = this.declaration!,
+            type = this.type!;
+        if (ast.type !== 'fn' || ast.name !== declaration.name.text)
+            this.error(
+                'declaration-name',
+                declaration.loc,
+                'Declaration must name its implementation',
+            );
+        const signature =
+            declared.tag === 'plain'
+                ? declared.value
+                : this.error(
+                      'annotation-mismatch',
+                      declaration.loc,
+                      'Definition signature must be a value type',
+                  );
+        const stated =
+            this.limit && signature.tag === 'fn'
+                ? { ...signature, needs: this.limit.type }
+                : signature;
+        const inferredInstance = this.solver.instantiateWithArguments(this.scheme);
+        const written = this.solver.generalize(stated, []);
+        // Needs the signature does not state are inferred, so they stay open.
+        const contractInstance = this.solver.instantiateWithArguments(
+            written,
+            true,
+            declaration.loc,
+            new Set(omitted),
+        );
+        try {
+            this.solver.unify(
+                this.asDeclared(inferredInstance.type, stated, type, declaration.loc),
+                contractInstance.type,
+                declaration.loc,
+            );
+        } catch (e) {
+            throw this.againstSignature(
+                e,
+                ast,
+                declaration,
+                inferredInstance.type,
+                contractInstance.type,
+            );
+        }
+        const rigid = [...contractInstance.arguments].flatMap(([id, t]) =>
+            t.tag === 'rigid' ? [[t.id, id] as const] : [],
+        );
+        const contractVariables = new Map(
+            rigid.map(([from, id]) => [from, { tag: 'meta' as const, id }]),
+        );
+        const named = (t: Ty) =>
+            mapType(this.solver.resolve(t), (v) =>
+                v.tag === 'rigid' ? contractVariables.get(v.id) : undefined,
+            );
+        // What the body needs a row to lack is part of the contract, as its bounds are.
+        for (const [from, id] of rigid) {
+            const kind = this.solver.rowKind(from);
+            if (!kind) continue;
+            const row = { tag: 'meta' as const, id };
+            this.solver.markRow(row, kind, declaration.loc);
+            for (const label of this.solver.rowLacks(from)!)
+                this.solver.requireLacks(row, label, declaration.loc, kind);
+        }
+        return {
+            instance: inferredInstance.arguments,
+            finish: () => {
+                const contract = this.solver.generalize(named(contractInstance.type), []);
+                for (const [id, instance] of inferredInstance.arguments)
+                    this.bodyVariables.set(
+                        id,
+                        mapType(this.solver.resolve(instance), (t) =>
+                            t.tag === 'rigid' ? contractVariables.get(t.id) : undefined,
+                        ),
+                    );
+                return contract;
+            },
+        };
+    }
+    /** `t` in the variables this member's elaboration is written in. */
+    private ownTerms(t: Ty): Ty {
+        return mapType(this.solver.resolve(t), (v) =>
+            v.tag === 'meta' ? this.bodyVariables.get(v.id) : undefined,
+        );
+    }
+    /**
+     * The variable of the shared types that parameter `variable` of this member's scheme
+     * stands for: the one its contract renames, or else itself.
+     */
+    private sharedVariable(variable: number): number {
+        let nested = false;
+        for (const [inferred, contract] of this.bodyVariables) {
+            if (contract.tag === 'meta' && contract.id === variable) return inferred;
+            if (this.solver.free(contract).has(variable)) nested = true;
+        }
+        if (nested) throw new Error('A type parameter of a contract stands for no variable');
+        return variable;
+    }
+    /** What a use of `target` in this body gives each of its type parameters. */
+    private argumentsOf(target: Inferencer): Ty[] {
+        return target.scheme.quantified.map((q) =>
+            this.ownTerms({ tag: 'meta', id: target.sharedVariable(q) }),
+        );
+    }
+    /**
+     * A member that calls another has to say what the other's type parameters are, even
+     * ones that are no part of its own type. Those become parameters of its own, and so on
+     * through everything that calls it, so that no use leaves one out.
+     */
+    private static retainArguments(group: Group): void {
+        for (let changed = true; changed;) {
+            changed = false;
+            for (const member of group.members)
+                for (const target of new Set(member.recursiveUses))
+                    for (const argument of member.argumentsOf(target))
+                        // An ownership mode nothing decided takes its default here too, and
+                        // is then no parameter.
+                        for (const id of group.solver.generalize(argument, []).quantified)
+                            if (!member.scheme.quantified.includes(id)) {
+                                member.scheme.quantified.push(id);
+                                changed = true;
+                            }
+        }
+        for (const member of group.members) {
+            const rows = group.solver.rowConstraints(member.scheme.quantified);
+            if (rows.length) member.scheme.rows = rows;
+        }
+    }
+    private static droppable(group: Group, lost: readonly ReadonlySet<string>[]): number[][] {
+        const solver = group.solver;
+        /** The shared variables that parameter `q` of `member` is made of. */
+        const shared = (member: Inferencer, q: number): number[] => {
+            const found = [...member.bodyVariables].flatMap(([inferred, contract]) =>
+                solver.free(contract).has(q) ? [inferred] : [],
+            );
+            return found.length ? found : [q];
+        };
+        const parameter = (member: Inferencer, id: string): number | undefined => {
+            const prefix = `${member.builder.context.id}/q`;
+            const index = id.startsWith(prefix) ? Number(id.slice(prefix.length)) : -1;
+            return index < 0 ? undefined : index;
+        };
+        const dropped = new Set<number>();
+        group.members.forEach((member, i) => {
+            for (const id of lost[i]!) {
+                const index = parameter(member, id);
+                if (index !== undefined)
+                    for (const v of shared(member, member.scheme.quantified[index]!))
+                        dropped.add(v);
+                else {
+                    const local = `${member.builder.context.id}/t`;
+                    if (id.startsWith(local)) dropped.add(Number(id.slice(local.length)));
+                }
+            }
+        });
+        return group.members.map((member, i) =>
+            member.scheme.quantified.flatMap((q, index) =>
+                lost[i]!.has(`${member.builder.context.id}/q${index}`) ||
+                (group.mutual && shared(member, q).some((v) => dropped.has(v)))
+                    ? [index]
+                    : [],
+            ),
+        );
+    }
+    /** The finished scheme and the elaboration that goes with it. */
+    private publish(): Inference {
+        const ast = this.ast,
+            scheme = this.scheme,
+            type = this.type!;
         const callsOnce = this.callsOnce.get(ast);
         if (callsOnce?.length) scheme.callsOnce = callsOnce;
         // A stated list is the definition's own word.
-        const looped = limit ? undefined : this.loopedBy(scheme);
+        const looped = this.statedLimit ? undefined : this.loopedBy(scheme);
         if (looped) scheme.loopedErrors = looped;
         const silenced = this.silencedBy(scheme);
         if (silenced) scheme.silenced = silenced;
+        const uses = new Map(
+            [...new Set(this.recursiveUses)].map((target) => {
+                const id = target.builder.context.id;
+                return [
+                    id,
+                    this.argumentsOf(target).map((type, index) => ({
+                        parameter: `${id}/q${index}`,
+                        type,
+                    })),
+                ];
+            }),
+        );
         const elaboration = this.builder.finish(
             ast,
-            declaration,
+            this.declaration,
             this.solver,
             scheme,
             type,
-            bodyVariables,
+            this.bodyVariables,
+            uses,
         );
         const bindingRecords = new Map(elaboration.bindings.map((b) => [b.id, b]));
         return {
@@ -1755,7 +2328,12 @@ export class Inferencer {
      * An arrow the definition answers with throws only what its body does: a remainder that
      * nothing else mentions is empty. It can still go where more may be thrown: see `widen`.
      */
-    private closeOwnThrows(type: Ty, written: Type | undefined): void {
+    private closeOwnThrows(
+        type: Ty,
+        written: Type | undefined,
+        /** What a parameter of some member mentions, so a caller has a say in. */
+        given: ReadonlySet<number>,
+    ): void {
         const uses = new Map<number, number>();
         mapType(this.solver.resolve(type), (v) => {
             if (v.tag === 'meta') uses.set(v.id, (uses.get(v.id) ?? 0) + 1);
@@ -1772,13 +2350,20 @@ export class Inferencer {
             if (t.tag !== 'fn') return;
             const arrow = written?.type === 'fn' ? written : undefined;
             const tail = t.throws && this.throws.tail(t.throws);
-            if (tail && uses.get(tail.id) === 1 && arrow?.needs === undefined)
+            if (
+                tail &&
+                uses.get(tail.id) === 1 &&
+                !given.has(tail.id) &&
+                arrow?.needs === undefined
+            )
                 this.solver.closeRow(tail, NOWHERE);
             if (t.result.tag === 'plain') visit(t.result.value, arrow?.body);
         };
         visit(type, written);
-        // What `widen` opened and no use filled, and the item's type does not mention.
-        const mentioned = this.solver.free(type);
+        // What `widen` opened and no use filled, and no member's type mentions.
+        const mentioned = new Set(
+            this.group.members.flatMap((m) => [...this.solver.free(m.type!)]),
+        );
         for (const row of this.widenedThrows) {
             const tail = this.throws.tail(row);
             if (tail && !mentioned.has(tail.id)) this.solver.closeRow(tail, NOWHERE);
@@ -1787,8 +2372,13 @@ export class Inferencer {
     }
     /** The variables that something outside the code being checked has a say in. */
     private externalVariables(): Set<number> {
+        // What any member throws stays open while another body can still add to it.
         return new Set(
-            [...this.external, this.selfThrows].flatMap((t) => [...this.solver.free(t)]),
+            [
+                ...this.external,
+                ...this.group.members.map((m) => m.selfThrows),
+                ...this.group.openRows,
+            ].flatMap((t) => [...this.solver.free(t)]),
         );
     }
     /**
@@ -2578,7 +3168,7 @@ export class Inferencer {
     private qualified(of: Id, name: string, wrapper: boolean): string {
         const definition = this.typeDefinitions.get(of.text);
         const wraps = definition?.kind === 'nominal' && !!definition.wraps;
-        if (definition && definition.kind !== 'alias' && wrapper !== wraps)
+        if (definition?.kind === 'nominal' && wrapper !== wraps)
             this.error(
                 'wrapper-form',
                 of.loc,
@@ -2697,13 +3287,37 @@ export class Inferencer {
         }
         return true;
     }
-    /**
-     * Close the structural unions a match leaves nothing else for. `patterns` are those at one
-     * position, one for each arm that says something about it; `undefined` stands for an arm
-     * that matches anything there. A position is judged apart from the others, except that a
-     * catch-all covers everything below it.
-     */
+    /** Close inferred union shapes, then independently validate whole-pattern coverage. */
     private closeMatch(patterns: (Pat | undefined)[], loc: number, caught = false): void {
+        this.closeShape(patterns, loc, caught);
+        if (caught) return;
+        const first = patterns.find((p) => p !== undefined);
+        const root = first?.type === 'lens' ? first.inner : first;
+        const type = root && this.types.get(root);
+        if (!type) return;
+        const value = type.tag === 'plain' ? type.value : type.read;
+        this.deferred.push(() => {
+            if (
+                !coversPatterns(
+                    sourceDomain(value, (t) => this.solver.resolve(t), this.declared),
+                    patterns.map(sourcePattern),
+                )
+            )
+                this.error(
+                    'non-exhaustive-match',
+                    loc,
+                    'These patterns do not cover every value; add a catch-all or use an irrefutable binding',
+                );
+        });
+    }
+    private coveredCases(type: Ty, patterns: Pat[]): Set<string> {
+        return coveredConstructors(
+            sourceDomain(type, (t) => this.solver.resolve(t), this.declared),
+            patterns.map(sourcePattern),
+        );
+    }
+    /** Infer each union position's accepted tags without treating that as a coverage proof. */
+    private closeShape(patterns: (Pat | undefined)[], loc: number, caught = false): void {
         // What a wrapper holds is judged as the whole of its position: there is one shape.
         const at = patterns.map((p) => this.wrappedPattern(p?.type === 'lens' ? p.inner : p));
         const open =
@@ -2721,7 +3335,7 @@ export class Inferencer {
             for (const name of new Set(constructors.map((p) => p.name))) {
                 const named = constructors.filter((p) => p.name === name);
                 named[0]!.args.forEach((_, i) =>
-                    this.closeMatch(
+                    this.closeShape(
                         named.map((p) => p.args[i]),
                         loc,
                         open,
@@ -2731,7 +3345,7 @@ export class Inferencer {
         }
         const tuples = at.flatMap((p) => (p?.type === 'tuple' ? [p] : []));
         tuples[0]?.items.forEach((_, i) =>
-            this.closeMatch(
+            this.closeShape(
                 tuples.map((p) => p.items[i]),
                 loc,
                 open,
@@ -2739,7 +3353,7 @@ export class Inferencer {
         );
         const records = at.flatMap((p) => (p?.type === 'record' ? [p] : []));
         for (const name of new Set(records.flatMap((p) => p.fields.map((f) => f.name))))
-            this.closeMatch(
+            this.closeShape(
                 // A record pattern that does not name a field matches anything there.
                 records.map((p) => p.fields.find((f) => f.name === name)?.pat),
                 loc,
@@ -2760,14 +3374,9 @@ export class Inferencer {
             this.error('invalid-rest', pat.loc, '`...` takes a name or `_`');
         this.record(pat, plain(scrutinee));
         // A case is handled if an arm takes it whatever it holds.
-        const handled = new Set(
-            arms
-                .slice(0, at)
-                .flatMap((arm) =>
-                    arm.pat.type === 'constructor' && arm.pat.args.every(irrefutable)
-                        ? [arm.pat.name]
-                        : [],
-                ),
+        const handled = this.coveredCases(
+            scrutinee,
+            arms.slice(0, at).map((arm) => arm.pat),
         );
         this.pattern(pat.inner, this.otherCases(scrutinee, handled, pat.loc), env);
     }
@@ -2916,7 +3525,7 @@ export class Inferencer {
             const found = this.linearInner(n, env, expected);
             // The definition being checked is published as it is, not used.
             const t =
-                !called && n !== this.rootFunction && makesFunctionValue(n, this.selfName)
+                !called && n !== this.rootFunction && makesFunctionValue(n, !!this.memberAt(n))
                     ? this.convert(found, n.loc)
                     : found;
             if (n.type === 'let') this.callsOnce.set(n, this.callsOnce.get(n.body));
@@ -2946,9 +3555,7 @@ export class Inferencer {
                 );
                 if (!b.scheme) return this.consume(b, n.loc);
                 const instance = this.instantiate(n.text, b.scheme, n);
-                return n === this.callee || n.text === this.selfName
-                    ? instance
-                    : this.widen(instance);
+                return n === this.callee || this.memberAt(n) ? instance : this.widen(instance);
             }
             case 'number':
                 return this.numberLiteral(n);
@@ -3152,7 +3759,7 @@ export class Inferencer {
     /** `try body catch {...}`: the arms match a union of everything the body can throw. */
     private tryBody(n: Linear & { type: 'try' }, env: Env, expected?: Hint): Ty {
         const surrounding = this.sink,
-            thrown = this.throws.sink(),
+            thrown: Sink = { ...this.throws.sink(), caught: true },
             result = this.solver.fresh(),
             caught = union(thrown.row);
         if (!n.cases.length) this.error('empty-case', n.loc, '`catch` requires at least one arm');
@@ -3165,12 +3772,17 @@ export class Inferencer {
                 run: () => {
                     this.sink = thrown;
                     const handler = this.newHandler(this.inScope());
-                    const uses = this.selfUses;
+                    const uses = this.recursiveUses.length;
                     try {
                         this.solver.unify(result, this.linear(n.body, env, expected), n.body.loc);
-                        if (this.selfUses > uses)
+                        const callee = this.recursiveUses[uses];
+                        if (callee)
                             for (const { pat } of n.cases)
-                                if (pat.type === 'constructor') this.caughtAroundSelf.add(pat.name);
+                                if (pat.type === 'constructor' && !this.group.caught.has(pat.name))
+                                    this.group.caught.set(pat.name, {
+                                        caller: this.selfName!,
+                                        callee: callee.selfName!,
+                                    });
                     } finally {
                         this.sink = surrounding;
                         this.handlers.pop();
@@ -3279,9 +3891,46 @@ export class Inferencer {
     /** The `try` body is done: close the part of what it throws that nothing can add to. */
     private settleTry(thrown: Sink): void {
         const external = this.externalVariables();
-        this.throws.settle(thrown, external);
+        this.throws.settle(thrown, external, this.later());
         const tail = this.throws.tail(thrown.row);
-        if (tail?.tag === 'meta' && !external.has(tail.id)) this.solver.closeRow(tail, NOWHERE);
+        // Still open if what the group's other bodies throw is yet to arrive.
+        if (tail?.tag === 'meta' && !this.externalVariables().has(tail.id))
+            this.solver.closeRow(tail, NOWHERE);
+    }
+    /**
+     * In a group of several, the way to leave a row to be included once every body is
+     * checked. A definition alone settles each of its own sinks as it ends.
+     */
+    private later(): Later | undefined {
+        const group = this.group;
+        if (!group.mutual) return undefined;
+        // What is in scope as a parameter here, before any result is added.
+        const parameters = [...this.external];
+        return {
+            unfinished: (row) => this.isUnfinished(row.id, parameters),
+            include: (into, from, loc, outside) => {
+                group.throwEdges.push({ into, from, loc });
+                group.openRows.push(into.row);
+                if (outside) group.outsideRows.push(from);
+            },
+        };
+    }
+    /** Whether the row variable `id` is one that another body may still add to. */
+    private isUnfinished(id: number, parameters: readonly Ty[]): boolean {
+        const rows = [...this.group.members.map((m) => m.selfThrows), ...this.group.openRows];
+        if (rows.some((row) => this.throws.tail(row)?.id === id)) return true;
+        // A function that a member not yet checked returns throws what its body will.
+        const results: Ty[] = [],
+            given = [...parameters];
+        for (const member of this.group.members) {
+            const type = member.monotype && this.solver.prune(member.monotype);
+            if (type?.tag !== 'fn') continue;
+            const parts = (f: FlowTy) => (f.tag === 'plain' ? [f.value] : [f.read, f.write]);
+            given.push(...type.args.flatMap(parts));
+            if (!member.type) results.push(...parts(type.result));
+        }
+        const free = (types: Ty[]) => types.some((t) => this.solver.free(t).has(id));
+        return free(results) && !free(given);
     }
     /** An arm for something that is never thrown is most likely a misspelled case. */
     private requireCatchable(pat: Pat, thrown: Sink): void {
@@ -3300,10 +3949,9 @@ export class Inferencer {
     private rethrow(n: Linear & { type: 'try' }, thrown: Sink, into: Sink): void {
         if (n.cases.some((c) => ['id', 'drop', 'others'].includes(c.pat.type))) return;
         // A case is caught if an arm takes it whatever it holds.
-        const handled = new Set(
-            n.cases.flatMap((c) =>
-                c.pat.type === 'constructor' && c.pat.args.every(irrefutable) ? [c.pat.name] : [],
-            ),
+        const handled = this.coveredCases(
+            union(thrown.row),
+            n.cases.map((c) => c.pat),
         );
         const row = this.solver.prune(thrown.row);
         const rest =
@@ -3397,13 +4045,13 @@ export class Inferencer {
      * What a call's callee needs. A callee whose needs are a closed list takes just those from
      * the caller; otherwise the two rows are one, and the caller's record is passed on.
      */
-    private calleeNeeds(callee: Ty, self: boolean, loc: number): Ty | undefined {
+    private calleeNeeds(callee: Ty, member: Inferencer | undefined, loc: number): Ty | undefined {
         if (this.solver.isDependency(callee)) return undefined;
-        // A recursive call is held to the declared list.
-        if (self && this.limit) {
-            const row = this.solver.prune(this.limit.body);
+        // A recursive call is held to the list its target declares.
+        if (member?.limit) {
+            const row = this.solver.prune(member.limit.body);
             if (row.tag === 'needs') this.requireEntries(row.entries, loc);
-            return this.limit.type;
+            return member.limit.type;
         }
         const known = this.solver.prune(callee);
         if (known.tag !== 'fn') return this.ambient;
@@ -3437,10 +4085,11 @@ export class Inferencer {
      * A function whose own needs nothing else mentions needs nothing. It can still go where a
      * function with needs is expected: see `widen`.
      */
-    private closeOwnNeeds(type: Ty): void {
+    private closeOwnNeeds(type: Ty, given: ReadonlySet<number>): void {
         const t = this.solver.prune(type);
         const row = t.tag === 'fn' && t.needs && this.solver.prune(t.needs);
-        if (!row || row.tag !== 'meta' || this.solver.frozen.has(row.id)) return;
+        if (!row || row.tag !== 'meta' || this.solver.frozen.has(row.id) || given.has(row.id))
+            return;
         let uses = 0;
         mapType(this.solver.resolve(t), (v) => {
             if (v.tag === 'meta' && v.id === row.id) uses++;
@@ -4015,10 +4664,17 @@ export class Inferencer {
                 ? undefined
                 : knownHint(this.solver, parameterHint(this.solver, expected, i));
             if (passed && this.isData(passed)) this.seed(read, passed);
+            // What other members have already said their calls pass here, likewise.
+            const shared =
+                n === this.rootFunction && this.group.mutual ? this.sharedParameter(i) : undefined;
+            if (shared && this.solver.prune(shared).tag !== 'meta' && this.isData(shared))
+                this.seed(read, shared);
             let type: FlowTy;
             if (a.pat.type === 'lens') {
                 const root = this.freshBinding(read),
-                    write = this.solver.fresh();
+                    write = this.solver.fresh(),
+                    permission = this.solver.fresh();
+                root.replaceable = permission;
                 if (a.ownedLens) root.root.ownedLens = {};
                 // The caller's storage, which a throw has rules of its own for.
                 this.places.set(root.root, {
@@ -4028,7 +4684,7 @@ export class Inferencer {
                 this.pattern(a.pat.inner, read, sub, root, seen);
                 this.closeMatch([a.pat], n.loc);
                 exits.push({ root, read, write });
-                type = flow(read, write, REPLACEABLE, a.ownedLens ? OWNED_LENS : BORROWED_LENS);
+                type = flow(read, write, permission, a.ownedLens ? OWNED_LENS : BORROWED_LENS);
             } else {
                 // A plain parameter's value is not the function's to drop.
                 this.sharedPattern = !!a.shared;
@@ -4135,8 +4791,12 @@ export class Inferencer {
             entry: functionEntry,
             exit: functionRoots.map((r) => this.state(r)),
         });
-        if (this.options.linearTypes)
-            this.callsOnce.set(n, this.acceptingParameters(n, args, parameters, sub, branchStart));
+        if (this.options.linearTypes) {
+            const accepting = () => this.acceptingParameters(n, args, parameters, sub, branchStart);
+            // What a member hands another counts once that one is shown to take it.
+            if (n === this.rootFunction && this.group.mutual) this.rootAccepting = accepting;
+            else this.callsOnce.set(n, accepting());
+        }
         const capture: Capture | undefined = !this.options.linearTypes
             ? undefined
             : lensEnds.length > 0 ||
@@ -4146,13 +4806,15 @@ export class Inferencer {
                 ? 'state'
                 : undefined;
         this.ambient = surrounding;
+        if (own) this.parameterTypes = this.external.slice(outside);
+        const later = this.later();
         this.external.push(
             ...(result.tag === 'plain' ? [result.value] : [result.read, result.write]),
         );
         const variables = this.externalVariables();
         // What the definition itself throws is settled by its own body.
         if (own) variables.delete(this.throws.tail(this.selfThrows)?.id ?? -1);
-        this.throws.settle(thrown, variables);
+        this.throws.settle(thrown, variables, later);
         if (own) this.ownErrors = thrown.origins;
         this.external.length = outside;
         this.sink = surroundingSink;
@@ -4200,12 +4862,19 @@ export class Inferencer {
                 root = sub.get(a.pat.text)!.root;
             const consumed = (s: RawState) => s.empty.some((path) => !path.length);
             if (
-                !this.liveAtThrow.has(root) &&
+                !this.liveAtThrow.some((l) => l.root === root && !this.neverThrows(l.row)) &&
                 consumed(this.state(root)) &&
                 !this.builder.captures.some((c) => c.from === id) &&
                 this.builder.uses
                     .filter((u) => u.binding === id)
-                    .every((u) => u.mode === 'value' && this.consumingUses.has(u.node)) &&
+                    .every((u) => {
+                        const forwarded = this.forwards.get(u.node);
+                        return (
+                            u.mode === 'value' &&
+                            (this.consumingUses.has(u.node) ||
+                                !!forwarded?.target.proven.has(forwarded.index))
+                        );
+                    }) &&
                 this.builder.branches.slice(branchStart).every((branch) => {
                     const agrees = (joined: RawState[], arms: RawState[][]) => {
                         const after = joined.find((s) => s.place === root.place);
@@ -4768,7 +5437,10 @@ export class Inferencer {
         if (n.fn.type === 'id') this.consumingUses.add(this.builder.node(n.fn));
         const global =
             n.fn.type === 'id' && this.bindings.get(n.fn)?.scheme ? n.fn.text : undefined;
-        const recursive = global !== undefined && global === this.selfName;
+        const target = global === undefined ? undefined : this.group.byName.get(global);
+        const recursive = !!target;
+        /** Another member, whose own metadata is not finished. */
+        const other = target && target !== this ? target : undefined;
         const scheme = global === undefined ? undefined : this.bindings.get(n.fn)?.scheme;
         const accepts = this.callsOnce.get(n.fn);
         // A copy of a callable has the same callback contract as its source.
@@ -4778,8 +5450,10 @@ export class Inferencer {
         /** What the channel being sent on carries, as far as it is known. */
         let carriedBy: Ty | undefined;
         // A call of the definition itself sees only a variable, but its signature says more.
-        const declaredHere = n.fn.type === 'id' && n.fn.text === this.selfName && recursive;
-        const parameters = declaredHere ? this.signature : signature;
+        // An unsigned member of a larger group still has its shape.
+        const parameters = target
+            ? (target.signature ?? (this.group.mutual ? signature : undefined))
+            : signature;
         const matcher = new Matcher(this.solver, () => true),
             passedTypes: Ty[] = [];
         const wanted = (i: number): Hint => {
@@ -4805,12 +5479,18 @@ export class Inferencer {
             }
             if (accepts?.includes(i) && a.type === 'id')
                 this.consumingUses.add(this.builder.node(a));
-            const passed = this.fitting(global, scheme, () => {
-                this.recheckArgument(callee, i, value, accepts, a);
-                return global === 'chanSend' && i === 1
-                    ? this.sent(value, carriedBy)
-                    : this.argumentType(callee, i, value, accepts, a);
-            });
+            const forwarded =
+                target && this.group.mutual
+                    ? this.forwardTo(target, i, callee, value, a)
+                    : undefined;
+            const passed =
+                forwarded ??
+                this.fitting(global, scheme, () => {
+                    this.recheckArgument(callee, i, value, accepts, a);
+                    return global === 'chanSend' && i === 1
+                        ? this.sent(value, carriedBy)
+                        : this.argumentType(callee, i, value, accepts, a);
+                });
             this.hold(a, value);
             return plain(passed, this.solver.freshMode());
         });
@@ -4834,13 +5514,13 @@ export class Inferencer {
             replaceable = this.solver.fresh(),
             resultMode = this.solver.freshMode(),
             resultOwned = this.solver.fresh();
-        if (declaredHere && !lensResult && this.signature?.result.tag === 'plain')
-            this.seed(read, this.signature.result.value);
-        const needed = this.calleeNeeds(callee, recursive, n.loc);
+        if (!lensResult && target?.signature?.result.tag === 'plain')
+            this.seed(read, target.signature.result.value);
+        const needed = this.calleeNeeds(callee, target, n.loc);
         const known = this.solver.prune(callee);
-        // A call of the definition throws what the definition does.
-        const thrown = recursive
-            ? this.selfThrows
+        // A call of a member throws what that member does.
+        const thrown = target
+            ? target.selfThrows
             : known.tag === 'fn'
               ? (known.throws ?? NO_THROWS)
               : this.throws.freshRow(n.loc);
@@ -4865,8 +5545,10 @@ export class Inferencer {
                 throw miscounted(e, n, given);
             }
         });
-        if ((n as { detached?: boolean }).detached) this.requireSilentTask(thrown, n.loc);
-        else this.throws.include(this.sink, thrown, n.loc);
+        if ((n as { detached?: boolean }).detached) {
+            if (other) this.group.silentTasks.push(() => this.requireSilentTask(thrown, n.loc));
+            else this.requireSilentTask(thrown, n.loc);
+        } else this.throws.include(this.sink, thrown, n.loc);
         const what = n.fn.type === 'id' || n.fn.type === 'op' ? `\`${n.fn.text}\`` : 'this call';
         // A callee that says nothing borrows.
         for (const flag of [
@@ -4887,7 +5569,15 @@ export class Inferencer {
             [...borrowed]
                 .reverse()
                 .forEach((l) => this.watch(l.end, () => l.view.put(l.replacement)));
-        this.resultModes.set(n, (n as { share?: boolean }).share ? SHARED : resultMode);
+        // What a member's signature publishes as shared, its callers in the group get so too.
+        const published =
+            other?.signature?.result.tag === 'plain' &&
+            this.options.linearTypes &&
+            this.solver.modeOf(other.signature.result.mode) === 'shared';
+        this.resultModes.set(
+            n,
+            (n as { share?: boolean }).share || published ? SHARED : resultMode,
+        );
         n.args.forEach((a, i) => {
             const param = args[i];
             if (a.type === 'lens' || param.tag !== 'plain') return;
@@ -4926,6 +5616,41 @@ export class Inferencer {
                 restore();
             },
         };
+    }
+    /**
+     * Argument `index` of a call to a member. Whether the member calls a closure exactly
+     * once is not known until every body is, so a name passed on is noted, and what a
+     * restricted closure is passed as is returned: one that leaves the parameter's kind to
+     * the member, which is then required to take it.
+     */
+    private forwardTo(
+        target: Inferencer,
+        index: number,
+        callee: Ty,
+        value: Ty,
+        node: Linear,
+    ): Ty | undefined {
+        if (node.type === 'id') this.forwards.set(this.builder.node(node), { target, index });
+        const argument = this.solver.prune(value),
+            known = this.solver.prune(callee);
+        if (argument.tag !== 'fn' || !argument.capture || argument.open) return undefined;
+        const parameter = known.tag === 'fn' ? valueOf(known.args[index]) : undefined;
+        const expected = parameter && this.solver.prune(parameter);
+        // A parameter typed to take it needs nothing shown of the body that has it.
+        if (expected?.tag === 'fn') {
+            if (expected.capture === 'linear' || expected.open) return undefined;
+            if (argument.capture === expected.capture) return undefined;
+        } else if (expected && expected.tag !== 'meta') return undefined;
+        this.group.restricted.push({ target, index, node, capture: argument.capture });
+        const passed = fn(
+            argument.args,
+            argument.result,
+            expected?.tag === 'fn' ? expected.capture : undefined,
+            argument.needs,
+            argument.throws,
+        ) as Ty & { tag: 'fn' };
+        if (expected?.tag !== 'fn') passed.unstated = true;
+        return passed;
     }
     /** Nothing waits for a spawned task, so nothing could catch what it threw. */
     private requireSilentTask(thrown: Ty, loc: number): void {
@@ -5151,7 +5876,7 @@ export class Inferencer {
             this.newHandler(scope);
             try {
                 this.linear(n.body, sub);
-                this.throws.settle(cleanupThrows, this.externalVariables());
+                this.throws.settle(cleanupThrows, this.externalVariables(), this.later());
                 this.requireNoCleanupThrows(cleanupThrows, n.loc);
             } catch (e) {
                 if (e instanceof TypeDiagnostic && e.code === 'missing-dependency')

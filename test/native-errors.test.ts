@@ -1,0 +1,94 @@
+import { expect, it } from 'bun:test';
+import { builtinTypes } from '../src/frontend/builtins.ts';
+import { runtimeErrorRow } from '../src/runtime-errors.ts';
+import { typedProgram } from './backend/typed-program.ts';
+import { executeTypedProgram } from '../src/eval-typed.ts';
+import { compileConcreteProgram } from '../src/concrete-ir/lower-concrete.ts';
+import { goTarget, wasm32Emscripten } from '../src/backend/target.ts';
+import { detectTarget } from '../src/backend/host.ts';
+import { emitC } from '../src/backends/c/emit.ts';
+import { emitGo } from '../src/backends/go/emit.ts';
+import { buildAndRun } from '../src/backends/c/build.ts';
+import { buildAndRunGo } from '../src/backends/go/build.ts';
+
+/** Exercise throwing imports before migrating the public registry. */
+const program = (source: string) => {
+    const environment = builtinTypes();
+    const signature = environment.get('panic')!;
+    if (signature.body.tag !== 'fn') throw Error('Expected a native function');
+    environment.set('panic', {
+        ...signature,
+        body: { ...signature.body, throws: runtimeErrorRow('Panic') },
+    });
+    return typedProgram(source, { environment });
+};
+
+const sources = [
+    'try { panic("boom") } catch { Panic(message) -> message }',
+    'fn apply(f) { f("boom") }\ntry { apply(panic) } catch { Panic(message) -> message }',
+    'try { let f = panic\n f("boom") } catch { Panic(message) -> message }',
+    '// laminar: dual\nfn hold(mut n) ~{ lens x <- n\n try { print("closed") } catch { IoError(_) -> () } }\ntry { let x = ~hold(1)\n panic("boom") } catch { Panic(message) -> message }',
+];
+
+for (const [index, source] of sources.entries()) {
+    const expected = 'boom';
+    const output = index === 3 ? 'closed\n' : '';
+    it(`propagates a native error through entry path ${index}`, () => {
+        const p = program(source);
+        let printed = '';
+        expect(executeTypedProgram(p, { stdout: (text) => (printed += text) })).toBe(expected);
+        expect(printed).toBe(output);
+        for (const target of [goTarget('test'), wasm32Emscripten('test')]) {
+            const concrete = compileConcreteProgram(p, target, [
+                { unit: p.units.at(-1)!.id, arguments: [] },
+            ]);
+            expect(
+                (target.abi === 'go' ? emitGo(concrete) : emitC(concrete)).length,
+            ).toBeGreaterThan(0);
+        }
+    });
+    (process.env.LAMINAR_EXEC ? it : it.skip)(
+        `executes native error entry path ${index} on C and Go`,
+        async () => {
+            const p = program(source);
+            for (const name of ['native', 'go'] as const) {
+                const concrete = compileConcreteProgram(p, detectTarget(name), [
+                    { unit: p.units.at(-1)!.id, arguments: [] },
+                ]);
+                if (name === 'go')
+                    await buildAndRunGo(emitGo(concrete), { expected: [expected], output });
+                else
+                    await buildAndRun(emitC(concrete), {
+                        compiler: 'clang',
+                        sanitize: true,
+                        expected: [expected],
+                        output,
+                    });
+            }
+        },
+        60000,
+    );
+}
+
+it('delivers a suspended host error through the checked invoke edge', () => {
+    const environment = builtinTypes();
+    const signature = environment.get('getInput')!;
+    if (signature.body.tag !== 'fn') throw Error('Expected a native function');
+    environment.set('getInput', {
+        ...signature,
+        body: { ...signature.body, throws: runtimeErrorRow('IoError') },
+    });
+    const p = typedProgram('try { getInput("prompt") } catch { IoError({message}) -> message }', {
+        environment,
+    });
+    let output = '';
+    expect(
+        executeTypedProgram(p, {
+            stdout: (text) => (output += text),
+            stdin: () => {
+                throw Error('read failed');
+            },
+        }),
+    ).toBe('read failed');
+    expect(output).toBe('prompt');
+});

@@ -50,7 +50,9 @@ describe('Zig readable output', () => {
     });
 
     it('types literal-only arithmetic so it is not comptime_int division', () => {
-        expect(functionsOf('1.0 / 0.0')).toContain('return @as(f64, 1) / 0;');
+        const text = functionsOf('try {1.0 / 0.0} catch {DivisionByZero -> 0.0}');
+        expect(text).toContain('arg0: f64');
+        expect(text).toContain('arg0 / arg1');
     });
 });
 

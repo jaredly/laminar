@@ -1,3 +1,4 @@
+import {checkedEntry, returned} from '../backend/checked-entry.ts';
 import { describe, it, expect } from 'bun:test';
 import { spawnSync } from 'node:child_process';
 import { typedProgram } from '../backend/typed-program.ts';
@@ -38,7 +39,7 @@ const normalize = (v: unknown): unknown =>
                 : v
         : Array.isArray(v)
           ? v.map(normalize)
-          : v;
+          : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, value]) => [k, normalize(value)])) : v;
 
 const emit = (source: string) => {
     const p = typedProgram(source);
@@ -100,11 +101,11 @@ describe('Zig Backend Phase 1: Scalars, Records, and Direct Calls', () => {
             `Zig: ${sample.name}`,
             () =>
                 withBuildSlot(async () => {
-                    const { p, zig } = emit(sample.source);
-                    expect(normalize(executeTypedProgram(p))).toEqual(sample.expected);
-                    expect(await buildAndRunZig(zig, { expected: [sample.expected] })).toEqual([
-                        sample.expected,
-                    ]);
+                    const boundary = /[/%]/.test(sample.source);
+                    const expected = boundary ? returned(sample.expected) : sample.expected;
+                    const { p, zig } = emit(boundary ? checkedEntry(sample.source) : sample.source);
+                    expect(normalize(executeTypedProgram(p))).toEqual(expected);
+                    expect(await buildAndRunZig(zig, { expected: [expected] })).toEqual([expected]);
                 }),
             120000,
         );

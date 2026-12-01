@@ -102,6 +102,8 @@ export type SemanticFlow =
           read: SemanticType;
           write: SemanticType;
           replaceable?: false;
+          /** A quantified lens permission, retained until instantiation chooses fixed/storage. */
+          replaceability?: SemanticType;
           owned?: true;
       };
 /**
@@ -269,6 +271,8 @@ export class ElaborationBuilder {
         definition: DefinitionId;
         type: Ty;
         arguments: { parameter: TypeVariableId; type: Ty }[];
+        /** A use within the recursion group, whose arguments `finish` is given. */
+        recursive?: true;
     }[] = [];
     readonly captures: { node: NodeId; from: BindingId; to: BindingId; type: Ty }[] = [];
     readonly lensMoves: { node: NodeId; binding: BindingId; write?: Ty }[] = [];
@@ -363,6 +367,8 @@ export class ElaborationBuilder {
         scheme: Scheme,
         bodyType: Ty,
         bodyVariables: Map<number, Ty>,
+        /** For each member of the group used here, what its type parameters are given. */
+        recursive: ReadonlyMap<DefinitionId, { parameter: TypeVariableId; type: Ty }[]>,
     ): Elaboration {
         const variable = (id: number) => {
             const index = scheme.quantified.indexOf(id);
@@ -415,24 +421,22 @@ export class ElaborationBuilder {
                     );
             }
         };
-        const flow = (f: FlowTy): SemanticFlow =>
-            f.tag === 'plain'
-                ? {
-                      tag: 'plain',
-                      value: type(f.value),
-                      ...(solver.ownership(f) === 'shared' ? { mode: 'shared' as const } : {}),
-                  }
-                : {
-                      tag: 'flow',
-                      read: type(f.read),
-                      write: type(f.write),
-                      ...(solver.replaceability(f) === 'fixed'
-                          ? { replaceable: false as const }
-                          : {}),
-                      ...(solver.lensOwnership(f.owned) === 'owned'
-                          ? { owned: true as const }
-                          : {}),
-                  };
+        const flow = (f: FlowTy): SemanticFlow => {
+            if (f.tag === 'plain') return {
+                tag: 'plain', value: type(f.value),
+                ...(solver.ownership(f) === 'shared' ? {mode: 'shared' as const} : {}),
+            };
+            // Declaration checking can fill an otherwise unknown permission. Normalize
+            // after applying that substitution, just as semantic instantiation does.
+            const permission = type(solver.prune(f.replaceable));
+            const flag = permission.tag === 'con' ? permission.name : undefined;
+            return {
+                tag: 'flow', read: type(f.read), write: type(f.write),
+                ...(flag === '$fixed' ? {replaceable: false as const} : {}),
+                ...(flag !== '$fixed' && flag !== '$replaceable' ? {replaceability: permission} : {}),
+                ...(solver.lensOwnership(f.owned) === 'owned' ? {owned: true as const} : {}),
+            };
+        };
         const state = (s: RawState): PlaceState => ({ ...s, type: type(s.type) });
         const quantified = scheme.quantified.map(variable);
         const generic = new Set(quantified);
@@ -476,16 +480,13 @@ export class ElaborationBuilder {
                 staged: m.staged.map(state),
                 cleaned: m.cleaned.map(state),
             })),
-            instantiations: this.instantiations.map((i) => ({
+            instantiations: this.instantiations.map(({ recursive: within, ...i }) => ({
                 ...i,
                 type: type(i.type),
-                arguments: (i.definition === this.context.id && i.arguments.length === 0
-                    ? scheme.quantified.map((id, index) => ({
-                          parameter: `${this.context.id}/q${index}`,
-                          type: { tag: 'meta' as const, id },
-                      }))
-                    : i.arguments
-                ).map((a) => ({ ...a, type: type(a.type) })),
+                // These are already in this definition's own terms.
+                arguments: within
+                    ? recursive.get(i.definition)!.map((a) => ({ ...a, type: convert(a.type) }))
+                    : i.arguments.map((a) => ({ ...a, type: type(a.type) })),
             })),
             captures: this.captures.map((c) => ({ ...c, type: type(c.type) })),
             discards: this.discards,

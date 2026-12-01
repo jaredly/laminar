@@ -1,3 +1,4 @@
+import {checkedEntry} from './backend/checked-entry.ts';
 import { expect, it } from 'bun:test';
 import { spawnSync } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -43,7 +44,7 @@ it('evaluates the sugar in the reference evaluator', () => {
 });
 
 it('short-circuits && and || and only runs the chosen branch', () => {
-    const run = (source: string) => referenceRun(typedProgram(source), '').output;
+    const run = (source: string) => referenceRun(typedProgram(checkedEntry(source)), '').output;
     const say = 'fn say(b) {print("ran")\n b}\n';
     expect(run(`${say}{false && say(true)}`)).toBe('');
     expect(run(`${say}{true && say(true)}`)).toBe('ran\n');
@@ -90,7 +91,7 @@ for (const name of ['native', 'go'] as const)
     );
 
 it('runs a block without `else` only when its condition holds', () => {
-    const run = (source: string) => referenceRun(typedProgram(source), '').output;
+    const run = (source: string) => referenceRun(typedProgram(checkedEntry(source)), '').output;
     expect(run('{if true {print("yes")}\n 1}')).toBe('yes\n');
     expect(run('{if false {print("no")}\n 1}')).toBe('');
 });

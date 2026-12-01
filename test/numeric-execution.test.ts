@@ -1,3 +1,4 @@
+import {checkedEntry, caughtEntry, successfulValue} from './backend/checked-entry.ts';
 import { describe, expect, it } from 'bun:test';
 import { spawnSync } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -86,7 +87,7 @@ const traps = [
 
 const execute = (source: string, name: 'native' | 'go') => {
     const target = detectTarget(name);
-    const compiled = compileSource(source, { target });
+    const compiled = compileSource(checkedEntry(source), { target });
     const directory = mkdtempSync(join(tmpdir(), 'laminar-int-'));
     try {
         const { command, args } = buildCompiled(compiled, target, {
@@ -113,7 +114,7 @@ describe('Int execution', () => {
     for (const [label, source] of Object.entries(programs)) {
         const expected = outputs[label as keyof typeof outputs];
         it(`runs ${label} arithmetic in the reference evaluator`, () => {
-            expect(printed(executeTypedProgram(checkSource(source)))).toBe(expected);
+            expect(printed(successfulValue(executeTypedProgram(checkSource(checkedEntry(source)))))).toBe(expected);
         });
         for (const name of ['native', 'go'] as const)
             (process.env.LAMINAR_EXEC ? it : it.skip)(
@@ -121,21 +122,24 @@ describe('Int execution', () => {
                 () => {
                     const run = execute(source, name);
                     expect(run.stderr).toBe('');
-                    expect(run.stdout.trim()).toBe(expected);
+                    expect(run.stdout.trim()).toBe(`{"kind":"variant","name":"CorpusReturned","items":[${expected}]}`);
                 },
                 60000,
             );
     }
 
-    it('traps in the reference evaluator', () => {
-        for (const source of traps) expect(() => executeTypedProgram(checkSource(source))).toThrow();
+    it('catches numeric domain failures in the reference evaluator', () => {
+        for (const [i, source] of traps.entries()) expect(executeTypedProgram(checkSource(caughtEntry(source, i < 4 ? 'DivisionByZero' : i < 8 ? 'IntConversion(_)' : i === 8 ? 'IndexOutOfBounds(_)' : 'InvalidArrayLength(_)')))).toBe(true);
     });
     for (const name of ['native', 'go'] as const)
         (process.env.LAMINAR_EXEC ? it : it.skip)(
-            `traps on ${name}`,
+            `catches numeric domain failures on ${name}`,
             () => {
-                for (const source of traps)
-                    expect([source, execute(source, name).status === 0]).toEqual([source, false]);
+                for (const [i, source] of traps.entries()) {
+                    const run = execute(caughtEntry(source, i < 4 ? 'DivisionByZero' : i < 8 ? 'IntConversion(_)' : i === 8 ? 'IndexOutOfBounds(_)' : 'InvalidArrayLength(_)'), name);
+                    expect(run.status).toBe(0);
+                    expect(run.stdout.trim()).toBe('{"kind":"variant","name":"CorpusReturned","items":[true]}');
+                }
             },
             180000,
         );
@@ -190,9 +194,9 @@ const badCodes = ['-1', '55296', '57343', '1114112'].map(
 
 describe('Char execution', () => {
     it('runs in the reference evaluator', () => {
-        expect(printed(executeTypedProgram(checkSource(characters)))).toBe(charactersOutput);
+        expect(printed(successfulValue(executeTypedProgram(checkSource(checkedEntry(characters)))))).toBe(charactersOutput);
         for (const source of badCodes)
-            expect(() => executeTypedProgram(checkSource(source))).toThrow('No Char');
+            expect(executeTypedProgram(checkSource(caughtEntry(source, 'InvalidCharCode(_)')))).toBe(true);
     });
     for (const name of ['native', 'go'] as const) {
         (process.env.LAMINAR_EXEC ? it : it.skip)(
@@ -200,15 +204,18 @@ describe('Char execution', () => {
             () => {
                 const run = execute(characters, name);
                 expect(run.stderr).toBe('');
-                expect(JSON.parse(run.stdout)).toEqual(JSON.parse(charactersOutput));
+                expect(successfulValue(JSON.parse(run.stdout))).toEqual(JSON.parse(charactersOutput));
             },
             60000,
         );
         (process.env.LAMINAR_EXEC ? it : it.skip)(
-            `traps for a code with no Char on ${name}`,
+            `catches invalid character codes on ${name}`,
             () => {
-                for (const source of badCodes)
-                    expect([source, execute(source, name).status === 0]).toEqual([source, false]);
+                for (const source of badCodes) {
+                    const run = execute(caughtEntry(source, 'InvalidCharCode(_)'), name);
+                    expect(run.status).toBe(0);
+                    expect(successfulValue(JSON.parse(run.stdout))).toBe(true);
+                }
             },
             120000,
         );

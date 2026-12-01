@@ -84,20 +84,3 @@ const wordsOf = (node: Node): string[] =>
           : node.type === 'wrapper' && node.child
             ? wordsOf(node.child)
             : [];
-
-/**
- * A definition that says nothing but its signature, which its callers can be checked against
- * when its own body cannot be. `panic` has whatever type is asked of it.
- */
-export function signatureOnly(item: Linear & { type: 'fn' }): Linear {
-    const { loc } = item;
-    return {
-        ...item,
-        body: {
-            type: 'apply',
-            fn: { type: 'id', text: 'panic', loc },
-            args: [{ type: 'string', head: '', interp: [], loc }],
-            loc,
-        },
-    };
-}

@@ -1,4 +1,5 @@
 import { expect, it } from 'bun:test';
+import { checkedEntry, caughtEntry, returned } from '../backend/checked-entry.ts';
 import { compileSource } from '../../src/compiler.ts';
 import { goTarget } from '../../src/backend/target.ts';
 import { buildAndRunGo } from '../../src/backends/go/build.ts';
@@ -7,11 +8,11 @@ const emit = (source: string) => compileSource(source, { target: goTarget('test'
 const execute = process.env.LAMINAR_EXEC ? it : it.skip;
 
 it('does not materialize unused pure values or their dependencies', () => {
-    const code = emit('{let dead = (12345, 6.0 / 0.0)\n 7}');
+    const code = emit('{let dead = (12345, 6.0 * 2.0)\n 7}');
     expect(code).not.toContain('12345');
     expect(code).not.toContain(' / ');
     expect(code).not.toMatch(/(?:\bvar v\d+\b|\bv\d+ :=)/);
-    expect(code).not.toMatch(/^\s*_ = /m);
+    expect(code).not.toMatch(/^\s*_ = (?!v1$)/m);
 });
 
 it('does not demand a discarded match scrutinee or constructor payload', () => {
@@ -19,14 +20,14 @@ it('does not demand a discarded match scrutinee or constructor payload', () => {
     expect(code).not.toContain('12345');
     expect(code).not.toContain('67890');
     expect(code).not.toContain(' = new(');
-    expect(code).not.toMatch(/^\s*_ = /m);
+    expect(code).not.toMatch(/^\s*_ = (?!v1$)/m);
 });
 
 it('keeps unused calls as statements without result locals, including unit entries', () => {
-    const code = emit(
+    const code = emit(checkedEntry(
         'fn effect() {print("before")\n 8}\n{let unused = effect()\n print("after")}',
-    );
-    expect(code).not.toMatch(/^\s*_ = /m);
+    ));
+    expect(code).toMatch(/if raised\d+_failed/);
     expect(code).not.toMatch(/\bunused(?:_\d+)? (?:=|:=) effect\(/);
     expect(code).not.toMatch(/\bvar result\d+\b/);
     expect(code).toContain('"before"');
@@ -40,7 +41,7 @@ it('reborrows compatible incoming storage without private backing or copy-back c
     // Only the owned entry value needs call backing. Both calls inside twice
     // reborrow the incoming address, rather than staging another private copy.
     expect(code.match(/^type Backing_[A-Za-z_0-9]+ struct/gm)).toHaveLength(1);
-    expect(code).not.toMatch(/^\s*_ = /m);
+    expect(code).not.toMatch(/^\s*_ = (?!v1$)/m);
 });
 
 for (const [name, source, expected, output] of [
@@ -78,19 +79,19 @@ for (const [name, source, expected, output] of [
     execute(
         `demand-driven Go: ${name}`,
         async () => {
-            const code = emit(source);
-            expect(code).not.toMatch(/^\s*_ = /m);
-            expect(await buildAndRunGo(code, { output })).toEqual([expected]);
+            const code = emit(checkedEntry(source));
+            expect(code).not.toMatch(/^\s*_ = (?!v1$)/m);
+            expect(await buildAndRunGo(code, { output })).toEqual([returned(expected)]);
         },
         60000,
     );
 }
 
 execute(
-    'preserves a trap in a call whose result is discarded',
+    'preserves a checked error in a call whose result is discarded',
     async () => {
-        const source = 'fn fail(x) {match x {2 -> 3}}\n{let unused = fail(1)\n 7}';
-        await expect(buildAndRunGo(emit(source))).rejects.toMatchObject({ code: 'go-runtime' });
+        const source = 'fn fail(x) {1 / x}\n{let unused = fail(0)\n 7}';
+        expect(await buildAndRunGo(emit(caughtEntry(source, 'DivisionByZero')))).toEqual([true]);
     },
     60000,
 );

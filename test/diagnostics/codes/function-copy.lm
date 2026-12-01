@@ -7,6 +7,6 @@ fn mk() {
 }
 fn inc(x) { x + 1 }
 {
- let a = array(2, inc)
+ let a = try {array(2, inc)} catch {_ -> [:inc:]}
  0
 }

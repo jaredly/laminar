@@ -147,7 +147,7 @@ ${inner}
         expect(typeOf(scoped('        ()'))).toBe('List(Int)');
         expect(code(scoped('        r := None'))).toBe('not-replaceable');
         expect(code(scoped('        let y = r\n        ()'))).toBe('not-replaceable');
-        expect(code(scoped('        dup(~r)'))).toBe('replaceable-mismatch');
+        expect(typeOf(scoped('        dup(~r)'))).toBe('List(Int)');
         // An alias of the binding is restricted too.
         expect(code(scoped('        let q = ~r\n        q := None'))).toBe('not-replaceable');
     });
@@ -170,21 +170,17 @@ ${inner}
     it('keeps the owner borrowed while the binding is live', () => {
         expect(code(using('    let r = ~find(2, ~x)'))).toBe('use-while-borrowed');
     });
-    it('cannot be passed where a stored lens is expected', () => {
-        expect(code('fn pick(~a) ~{Some(a)}\n{\n    let x = 1\n    dup(~pick(~x))\n}')).toBe(
-            'replaceable-mismatch',
-        );
-        expect(
-            code('fn pick(~a) ~{Some(a)}\nfn id2(~b) ~b\n{\n    let x = 1\n    id2(~pick(~x))\n    x\n}'),
-        ).toBe('replaceable-mismatch');
+    it('can be read and forwarded through permission-polymorphic functions', () => {
+        expect(typeOf('fn pick(~a) ~{Some(a)}\n{\n let x = 1\n dup(~pick(~x))\n}')).toBe('Option(Int)');
+        expect(typeOf('fn pick(~a) ~{Some(a)}\nfn id2(~b) ~b\n{\n let x = 1\n {let r = ~id2(~pick(~x))\n ()}\n x\n}')).toBe('Int');
+        expect(code('fn pick(~a) ~{Some(a)}\nfn replace(~b) {b := None}\n{let x = 1\n replace(~pick(~x))}')).toBe('replaceable-mismatch');
     });
     it('cannot be a tuple item or a constructor field', () => {
         expect(code('fn f(~a) ~{Some(Some(a))}')).toBe('not-replaceable');
         expect(code('fn f(~a) ~(Some(a), None)')).toBe('not-replaceable');
     });
-    it('cannot join with a stored lens in a branch', () => {
-        expect(
-            code(`fn mix(c, ~o) ~{
+    it('joins a stored lens and a constructor lens with a fixed result', () => {
+        expect(() => typeOf(`fn mix(c, ~o) ~{
     match c {
         true -> {
             None
@@ -193,8 +189,7 @@ ${inner}
             o
         }
     }
-}`),
-        ).toBe('replaceable-mismatch');
+}`)).not.toThrow();
     });
     it('joins two constructor lenses', () => {
         expect(

@@ -441,6 +441,20 @@ export class UnionEraser {
             })),
         });
         const units = typed.units.map(unit);
-        return { ...typed, imports: [...typed.imports, ...this.constructors()], units };
+        // This eraser also visits detached generic declarations. Only attach the
+        // structural families referenced by this program, so unused native error
+        // contracts do not introduce generic imports or unrelated layouts.
+        const used = new Set<string>();
+        const visit = (value: unknown): void => {
+            if (!value || typeof value !== 'object') return;
+            const node = value as Record<string, unknown>;
+            if (node.tag === 'con' && typeof node.name === 'string') used.add(node.name);
+            Object.values(node).forEach(visit);
+        };
+        visit([typed.imports, units]);
+        const constructors = this.constructors().filter((s) =>
+            used.has(s.definition.split('/')[1]!),
+        );
+        return { ...typed, imports: [...typed.imports, ...constructors], units };
     }
 }

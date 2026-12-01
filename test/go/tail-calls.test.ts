@@ -1,3 +1,4 @@
+import { checkedEntry } from '../backend/checked-entry.ts';
 import { expect, it } from 'bun:test';
 import { compileSource } from '../../src/compiler.ts';
 import { goTarget } from '../../src/backend/target.ts';
@@ -24,7 +25,7 @@ it('assigns every parameter at once', () => {
     expect(code).toContain('a, b, n = b, a + b, n - int64(1)');
 });
 it('loops a statement call in a function that returns unit', () => {
-    const code = emit('fn count(n) {if n >= 3 then () else {print("x")\n count(n + 1)}}\ncount(0)');
+    const code = emit(checkedEntry('fn count(n) {if n >= 3 then () else {print("x")\n count(n + 1)}}\ncount(0)'));
     expect(code).toContain('for {');
     expect(code).toContain('n = n + int64(1)');
 });

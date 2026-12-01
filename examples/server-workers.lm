@@ -103,6 +103,15 @@ fn page(path, requests) {
 
 // ---- serving ----
 
+// Logging is best effort, including during cleanup. Failure to report cannot
+// replace the original request error or make restoration throw.
+fn report(error) {
+    try {match error {
+        IoError({operation, resource, message}) -> print("${operation} ${resource}: ${message}")
+        InvalidHandle({operation, handle}) -> print("${operation}: invalid handle ${handle}")
+    }} catch {IoError(_) -> ()}
+}
+
 // a connection cannot be copied: dup(~conn) is a type error
 type linear Conn := Int
 
@@ -123,7 +132,7 @@ fn sendTo(text, ~conn) {
 fn connection(listener) ~{
     lens conn <- Conn.(accept(listener))
     match conn {
-        Conn.(fd) -> closeHandle(fd)
+        Conn.(fd) -> try {closeHandle(fd)} catch {error -> report(error)}
     }
 }
 
@@ -150,11 +159,11 @@ fn startWorkers(count, jobs) {
 // the send returns once a worker has taken the job, and the connection with it
 fn serve(listener, requests, jobs) {
     let conn = ~connection(listener)
-    chanSend(jobs, fn () { handle(requests, ~conn) })
+    chanSend(jobs, fn () {try {handle(requests, ~conn)} catch {error -> report(error)}})
     serve(listener, requests, jobs)
 }
 
-{
+try {Completed({
     let listener = listen(8080)
     let requests = chanNew()
     let jobs = chanNew()
@@ -163,3 +172,5 @@ fn serve(listener, requests, jobs) {
     startWorkers(8, jobs)
     serve(listener, requests, jobs)
 }
+
+)} catch {error -> Failed(error)}

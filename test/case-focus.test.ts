@@ -218,8 +218,9 @@ describe('generated code', () => {
         expect(c).toMatch(/\.read=&\(\*v\d+\)\.item1/);
         expect(go).toMatch(/\(\*v\d+\)\.item0 = h \+ int64\(1\)/);
         expect(go).toMatch(/read: &\(\*v\d+\)\.item1/);
-        // The write happens where the source writes it, before the recursive call.
-        expect(c.indexOf('.item0 = int_add(h, 1)')).toBeLessThan(c.indexOf('bump(NULL'));
+        // The write happens where the source writes it, before the recursive call,
+        // which is a loop back edge in both.
+        expect(c.indexOf('.item0 = int_add(h, 1)')).toBeLessThan(c.indexOf('continue'));
         expect(go.indexOf('.item0 = h + int64(1)')).toBeLessThan(go.indexOf('continue'));
     });
 

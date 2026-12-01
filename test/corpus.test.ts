@@ -1,3 +1,4 @@
+import {checkedEntry, caughtEntry} from './backend/checked-entry.ts';
 /**
  * The accepted corpus on every selected backend: the shared execution samples and
  * the test cases of the `.test.lm` snapshot files. Select backends with
@@ -6,12 +7,11 @@
  */
 import { describe, expect, it } from 'bun:test';
 import { samples } from './backend/execution-samples.ts';
-import { vectorTraps } from './backend/vector-samples.ts';
+import { vectorFailures } from './backend/vector-samples.ts';
 import { corpusCases, corpusFiles, rejection } from './backend/lm-corpus.ts';
 import {
     backendAvailable,
     expectRun,
-    runTrap,
     selectedBackends,
     type Expectation,
 } from './backend/backends.ts';
@@ -60,22 +60,10 @@ for (const backend of selectedBackends()) {
                 () => withSlot(() => expectRun(backend, c.source, c)),
                 60000,
             );
-        if (backend !== 'reference')
-            for (const [name, source] of [
-                ['unmatched case', 'match 1 {2 -> 3}'],
-                ['unmatched temporary cleanup', '{let f = ~{lens 4 <- 1\n ()}\n f := 3}'],
-                ...vectorTraps,
-            ] as const)
-                test(
-                    `${backend}: ${name} traps`,
-                    () =>
-                        withSlot(async () =>
-                            expect(await runTrap(backend, source)).toBe(
-                                backend === 'go' ? 'go-runtime' : 'c-runtime',
-                            ),
-                        ),
-                    60000,
-                );
+        for (const [name, source, pattern] of vectorFailures)
+            test(`${backend}: ${name} is catchable`,
+                () => withSlot(() => expectRun(backend, caughtEntry(source, pattern), {expected: true})),
+                60000);
     });
 }
 
@@ -85,8 +73,8 @@ describe('emission', () => {
     for (const c of corpus)
         it(`emits C and Go: ${c.name}`, () => {
             if (!selected.includes('native'))
-                compileSource(c.source, { target: wasm32Emscripten('test') });
-            if (!selected.includes('go')) compileSource(c.source, { target: goTarget('test') });
+                compileSource(checkedEntry(c.source), { target: wasm32Emscripten('test') });
+            if (!selected.includes('go')) compileSource(checkedEntry(c.source), { target: goTarget('test') });
         });
 });
 
@@ -142,7 +130,7 @@ describe('backend restrictions', () => {
         });
     it('rejects missing host capabilities per target', () => {
         expect(() =>
-            compileSource('getInput("> ")', {
+            compileSource(checkedEntry('getInput("> ")'), {
                 target: wasm32Emscripten('test', 'emscripten-browser'),
             }),
         ).toThrow('needs stdin');

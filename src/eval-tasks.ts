@@ -16,6 +16,8 @@
 
 /** Input only the host has: one line, or one key within a time limit. */
 export type HostRequest = { op: 'input' } | { op: 'key'; milliseconds: number };
+/** A host may resume a suspended request with a declared I/O failure. */
+export type HostReply = string | { kind: 'host-error'; message: string };
 
 /** What a task asks of the scheduler. */
 export type Request =
@@ -53,7 +55,7 @@ export const channel = (): Channel => ({ senders: [], receivers: [] });
 export function* schedule<T>(
     main: Run<T>,
     deadlock: () => never,
-): Generator<HostRequest, T, string> {
+): Generator<HostRequest, T, HostReply> {
     const first: Task = { stack: [main] };
     const ready: { task: Task; received: unknown }[] = [{ task: first, received: undefined }];
     let sleeping: { task: Task; until: number }[] = [];

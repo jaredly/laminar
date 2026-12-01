@@ -1,3 +1,4 @@
+import { checkedEntry, successfulValue } from './backend/checked-entry.ts';
 import { describe, expect, it } from 'bun:test';
 import { checkSource } from '../src/frontend.ts';
 import { compileLibrary, compileSource } from '../src/compiler.ts';
@@ -10,9 +11,9 @@ import { throwsSamples } from './backend/throws-samples.ts';
 
 export const reference = (source: string) => {
     let output = '';
-    const value = executeTypedProgram(checkSource(source, { mode: 'dual' }), {
+    const value = successfulValue(executeTypedProgram(checkSource(checkedEntry(source), { mode: 'dual' }), {
         stdout: (text) => (output += text),
-    });
+    }));
     return { output, value };
 };
 
@@ -39,7 +40,7 @@ for (const backend of selectedBackends().filter((b) => b !== 'reference'))
 for (const sample of throwsSamples)
     it(`emits C for wasm: ${sample.name}`, () => {
         expect(() =>
-            compileSource(sample.source, { target: wasm32Emscripten('test') }),
+            compileSource(checkedEntry(sample.source), { target: wasm32Emscripten('test') }),
         ).not.toThrow();
     });
 
@@ -47,7 +48,7 @@ it('adds nothing to the instance of a function whose callback cannot throw', () 
     const sample = throwsSamples.find(
         (s) => s.name === 'one higher-order function with a pure and a throwing callback',
     )!;
-    const { code } = compileSource(sample.source, { target: wasm32Emscripten('test') });
+    const { code } = compileSource(checkedEntry(sample.source), { target: wasm32Emscripten('test') });
     const instances = [...code.matchAll(/^(\w+) (twice\w*)\(.*\) \{\n([\s\S]*?)^\}/gm)].map(
         ([, result, , body]) => ({ result: result!, body: body! }),
     );
@@ -87,7 +88,7 @@ describe('throwing programs in the IR verifier', () => {
     /** The first instruction that unwinds through something, in a copy of the program. */
     const tampered = (name: string, change: (steps: UnwindStep[]) => void) => {
         const sample = throwsSamples.find((s) => s.name === name)!;
-        const program = structuredClone(checkSource(sample.source, { mode: 'dual' }));
+        const program = structuredClone(checkSource(checkedEntry(sample.source), { mode: 'dual' }));
         const found: UnwindStep[][] = [];
         const visit = (b: IRBlock): void =>
             b.instructions.forEach((i) => {

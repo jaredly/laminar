@@ -1,7 +1,7 @@
 // laminar: dual
 fn connection(listener) ~{
     lens fd <- accept(listener)
-    closeHandle(fd)
+    try {closeHandle(fd)} catch {IoError(_) -> (); InvalidHandle(_) -> ()}
 }
 fn peek(~conn) { recv(dup(~conn)) }
 fn handle(text, mut ~conn) {

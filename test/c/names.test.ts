@@ -1,3 +1,4 @@
+import { checkedEntry } from '../backend/checked-entry.ts';
 import { expect, it } from 'bun:test';
 import { compileSource } from '../../src/compiler.ts';
 import { wasm32Emscripten } from '../../src/backend/target.ts';
@@ -119,7 +120,7 @@ it('reserves the POSIX names an import needs only when the program calls it', ()
     const named = 'fn read(x) {x}\nread("a")';
     expect(compile(named).code).toMatch(/\bread\(void \*environment/);
     const waiting = 'fn read(x) {x}\nread(waitKey(0))';
-    const { code } = compile(waiting);
+    const { code } = compile(checkedEntry(waiting));
     expect(code).toMatch(/\bread_2\(void \*environment/);
     expect(code).toContain('read(0, &byte, 1)');
 });

@@ -372,7 +372,6 @@ export class Solver {
     ): void {
         const bounds: Bound[] = [],
             held = new Set<number>();
-        this.defaultNumbers(scheme, bodyVariables);
         for (const { predicate, type, loc, diagnostic } of this.obligations) {
             const resolved = mapType(this.resolve(type), (t) =>
                 t.tag === 'meta' ? bodyVariables.get(t.id) : undefined,
@@ -416,22 +415,39 @@ export class Solver {
         }
         if (bounds.length) scheme.bounds = bounds;
         if (held.size) scheme.heldAcrossThrow = [...held];
+    }
+    /** Every scheme that the obligations so far bear on has had its bounds. */
+    clearBounds(): void {
         this.obligations = [];
     }
     /**
-     * A type that must be a number and is no part of the scheme, such as that of a parameter
-     * of a closure nothing calls, is `Int`: no caller is left to choose it.
+     * A type that must be a number and is part of no scheme, such as that of a parameter of a
+     * closure nothing calls, is `Int`: no caller is left to choose it. Each of `schemes` is
+     * given with what its contract made of the inferred variables.
      */
-    private defaultNumbers(scheme: Scheme, bodyVariables: Map<number, Ty>): void {
+    defaultNumbers(schemes: readonly (readonly [Scheme, Map<number, Ty>])[]): void {
         // Words first: `Int` would not satisfy a variable that must be one.
         for (const words of [true, false])
             for (const { predicate, type, loc } of this.obligations) {
                 if (!isNumberPredicate(predicate) || (predicate === 'Word') !== words) continue;
-                const resolved = mapType(this.resolve(type), (t) =>
-                    t.tag === 'meta' ? bodyVariables.get(t.id) : undefined,
+                const seen = schemes.map(
+                    ([scheme, bodyVariables]) =>
+                        [
+                            scheme,
+                            mapType(this.resolve(type), (t) =>
+                                t.tag === 'meta' ? bodyVariables.get(t.id) : undefined,
+                            ),
+                        ] as const,
                 );
-                if (resolved.tag === 'meta' && !scheme.quantified.includes(resolved.id))
-                    this.unify(resolved, con(words ? 'U32' : 'Int'), loc);
+                if (
+                    seen.some(([scheme, t]) => t.tag === 'meta' && scheme.quantified.includes(t.id))
+                )
+                    continue;
+                for (const [, resolved] of seen)
+                    if (resolved.tag === 'meta') {
+                        this.unify(resolved, con(words ? 'U32' : 'Int'), loc);
+                        break;
+                    }
             }
     }
     /** Whether `t` is a variable that can only turn out to be a number or the like. */

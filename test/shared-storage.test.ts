@@ -1,3 +1,4 @@
+import { checkedEntry } from './backend/checked-entry.ts';
 import { expect, it } from 'bun:test';
 import { spawnSync } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -11,7 +12,7 @@ import { verifyConcreteProgram } from '../src/concrete-ir/verify-concrete.ts';
 import type { ConcreteProgram } from '../src/concrete-ir/concrete-ir.ts';
 
 const compile = (source: string): ConcreteProgram => {
-    const p = checkSource(source, { mode: 'dual' });
+    const p = checkSource(checkedEntry(source), { mode: 'dual' });
     return compileConcreteProgram(p, wasm32Emscripten('test'), [
         { unit: p.units.at(-1)!.id, arguments: [] },
     ]);
@@ -73,7 +74,7 @@ it('rejects an owned aggregate that holds a shared value', () => {
 it('rejects assigning a shared value into mut storage in the checker', () => {
     const code = (source: string) => {
         try {
-            checkSource(source, { mode: 'dual' });
+            checkSource(checkedEntry(source), { mode: 'dual' });
         } catch (e) {
             if (e instanceof CompileError) return e.code;
             throw e;
@@ -170,14 +171,14 @@ for (const name of ['native', 'go'] as const)
 it('reads an element of a plain vector as a shared value', () => {
     const code = (source: string) => {
         try {
-            checkSource(source, { mode: 'dual' });
+            checkSource(checkedEntry(source), { mode: 'dual' });
             return 'ok';
         } catch (error) {
             if (error instanceof CompileError) return error.code;
             throw error;
         }
     };
-    const c = compile('{let p = [:1, 2:]\n (p[0], p[1])}');
+    const c = compile(checkedEntry('{let p = [:1, 2:]\n (p[0], p[1])}'));
     verifyConcreteProgram(clone(c));
     expect(sharedOutputs(c).filter((n) => n.op === 'invoke' && n.share === true)).not.toEqual([]);
     expect(code('{let p = [:1, 2:]\n let mut m = p[0]\n m}')).toBe('shared-into-mut');

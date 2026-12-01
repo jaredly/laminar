@@ -1,38 +1,51 @@
-import { isTypeDecl } from '../../src/frontend/ast.ts';
+import { checkingOrder, prepareFile } from '../../src/frontend/dependencies.ts';
 import { readLines } from '../../parser-generator/lexer.ts';
 import { grammar } from '../../src/frontend/laminar-parser.ts';
-import type { Decl, FileItem } from '../../src/frontend/ast.ts';
+import type { FileItem, Linear } from '../../src/frontend/ast.ts';
 import { Checker } from '../../src/frontend/check.ts';
 import { lowerTypedProgram } from '../../src/typed-ir/lower-typed.ts';
 import type { Elaboration } from '../../src/frontend/elaborated.ts';
 import type { TypeEnvironment } from '../../src/frontend/infer.ts';
 import { declaredMode, policyFor } from '../../src/frontend/mode.ts';
+
+/**
+ * Check a source on `checker`, in dependency order. The elaborations are in the order of
+ * the source.
+ */
+export function elaborateSource(source: string, checker: Checker): Elaboration[] {
+    const prepared = prepareFile(
+        readLines(source).nodes.map((node) => {
+            const parsed = grammar.parse<FileItem>('FileItem', node);
+            if (parsed.type === 'failure') throw Error(`Parse failure in ${source}`);
+            return parsed.value;
+        }),
+    );
+    /** By the position of the item, whatever order they are checked in. */
+    const checked: Elaboration[] = [];
+    for (const unit of checkingOrder(prepared)) {
+        if (unit.kind === 'types') checker.addTypes(unit.types.map((t) => t.item));
+        else if (unit.kind === 'functions') {
+            const members = checker.checkGroup(
+                unit.functions.map((f) => ({ ast: f.item, declaration: f.declaration })),
+            );
+            checker.publishGroup(members);
+            members.forEach((m, i) => (checked[unit.indices[i]!] = m.elaboration));
+        } else {
+            const { item, pending, index } = unit.entry;
+            checked[index] = checker.check(item as Linear, pending).elaboration;
+        }
+    }
+    return checked.filter(() => true);
+}
+
 export function typedProgram(source: string, opts?: { environment?: TypeEnvironment }) {
     // A `// laminar: dual` pragma selects the dual language, as it does for the compiler.
     const declared = declaredMode(source);
     const checker = new Checker(
-            opts?.environment,
-            undefined,
-            typeof declared === 'string' ? policyFor(declared) : undefined,
-        ),
-        elaborations: Elaboration[] = [];
-    let declaration: Decl | undefined;
-    for (const node of readLines(source).nodes) {
-        const parsed = grammar.parse<FileItem>('FileItem', node);
-        if (parsed.type === 'failure') throw Error('Parse failure');
-        const item = parsed.value;
-        if (item.type === 'decl') {
-            declaration = item;
-            continue;
-        }
-        if (isTypeDecl(item)) {
-            checker.addType(item);
-            continue;
-        }
-        const checked = checker.check(item, declaration);
-        elaborations.push(checked.elaboration);
-        if (item.type === 'fn' && item.name) checker.publish(checked);
-        declaration = undefined;
-    }
+        opts?.environment,
+        undefined,
+        typeof declared === 'string' ? policyFor(declared) : undefined,
+    );
+    const elaborations = elaborateSource(source, checker);
     return lowerTypedProgram(elaborations, checker.imports);
 }

@@ -85,7 +85,7 @@ export function loopSelfTailCalls(
     visit(flat, (s) => {
         const texts = isLocal(s) ? [String(s.value ?? '')] : isExpr(s) ? [String(s)] : [];
         environment ||= texts.some(
-            (text) => text !== '(void)environment;' && /\benvironment\b(?!\s*[=.])/.test(text),
+            (text) => text !== '(void)environment;' && /(?<![.>])\benvironment\b(?!\s*[=.])/.test(text),
         );
     });
     if (environment) return body;

@@ -547,6 +547,7 @@ ir-> block{
     match x {
         "One" -> 5
         "Hello" -> 10
+        _ -> 0
     }
 }
 
@@ -557,6 +558,7 @@ ir-> block{let *x0 = "Hello"}{
         match *x0 {
             *"One" -> 5
             *"Hello" -> 10
+            *_1 -> 0
         }
     )
 }{}

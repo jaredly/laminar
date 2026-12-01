@@ -1,7 +1,9 @@
+import { runtimeErrorRow, type RuntimeErrorName } from './runtime-errors.ts';
 import { BackendDiagnostic, type TargetConfig } from './backend/target.ts';
 import type { NumberPredicate } from './frontend/constraints.ts';
 import {
     Solver,
+    FIXED,
     SHARED,
     CHANNEL,
     con,
@@ -121,19 +123,23 @@ const equality = (name: string, semantics: string): RuntimeImport => ({
     semantics,
 });
 
-export const runtimeImports: readonly RuntimeImport[] = [
+const importDefinitions: readonly RuntimeImport[] = [
     operator('+', 'Numeric', 'Addition: an Int wraps; a Float is IEEE-754 double addition'),
     operator('-', 'Numeric', 'Subtraction: an Int wraps; a Float is IEEE-754 double subtraction'),
-    operator('*', 'Numeric', 'Multiplication: an Int wraps; a Float is IEEE-754 double multiplication'),
+    operator(
+        '*',
+        'Numeric',
+        'Multiplication: an Int wraps; a Float is IEEE-754 double multiplication',
+    ),
     operator(
         '/',
         'Numeric',
-        'Division: an Int truncates toward zero, wraps for the least Int over -1 and traps on a zero divisor; a Float is IEEE-754 double division',
+        'Division: an Int truncates toward zero, wraps for the least Int over -1 and throws DivisionByZero on a zero divisor; a Float is IEEE-754 double division',
     ),
     operator(
         '%',
         'Numeric',
-        'ECMAScript remainder: truncated division, the result has the dividend sign. An Int traps on a zero divisor',
+        'ECMAScript remainder: truncated division, the result has the dividend sign. An Int throws DivisionByZero on a zero divisor',
     ),
     {
         name: '~-',
@@ -164,11 +170,11 @@ export const runtimeImports: readonly RuntimeImport[] = [
     },
     shifting(
         'bitShiftLeft',
-        'Shifts a word left, discarding high bits. A count of its width or more gives 0; a negative count traps',
+        'Shifts a word left, discarding high bits. A count of its width or more gives 0; a negative count throws NegativeShift',
     ),
     shifting(
         'bitShiftRight',
-        'Shifts a word right, filling with zeros. A count of its width or more gives 0; a negative count traps',
+        'Shifts a word right, filling with zeros. A count of its width or more gives 0; a negative count throws NegativeShift',
     ),
     shifting(
         'bitRotateLeft',
@@ -205,19 +211,39 @@ export const runtimeImports: readonly RuntimeImport[] = [
         'charFromCode',
         int,
         char,
-        'The Char with a Unicode scalar value; traps for a surrogate or a value outside Unicode',
+        'The Char with a Unicode scalar value; throws InvalidCharCode for a surrogate or a value outside Unicode',
     ),
-    scalar('round', float, int, 'The nearest Int, halves toward +Infinity; traps if that is no Int'),
-    scalar('floor', float, int, 'The greatest Int no more than the Float; traps if there is none'),
-    scalar('ceil', float, int, 'The least Int no less than the Float; traps if there is none'),
-    scalar('trunc', float, int, 'The Float without its fraction; traps if that is no Int'),
+    scalar(
+        'round',
+        float,
+        int,
+        'The nearest Int, halves toward +Infinity; throws IntConversion if that is no Int',
+    ),
+    scalar(
+        'floor',
+        float,
+        int,
+        'The greatest Int no more than the Float; throws IntConversion if there is none',
+    ),
+    scalar(
+        'ceil',
+        float,
+        int,
+        'The least Int no less than the Float; throws IntConversion if there is none',
+    ),
+    scalar(
+        'trunc',
+        float,
+        int,
+        'The Float without its fraction; throws IntConversion if that is no Int',
+    ),
     {
         name: 'panic',
         signature: (s) => fn([reads(string)], plain(s.fresh())),
         arguments: ['owned'],
         result: 'owned',
         backends: all,
-        semantics: 'Never returns: traps with the consumed string as the message',
+        semantics: 'Never returns: throws Panic with the consumed string as the message',
     },
     {
         name: 'assert',
@@ -225,13 +251,13 @@ export const runtimeImports: readonly RuntimeImport[] = [
         arguments: ['owned'],
         result: 'owned',
         backends: all,
-        semantics: 'Traps if the consumed condition is false',
+        semantics: 'Throws AssertionFailed if the consumed condition is false',
     },
     {
         // Operands and bounds are those of `==`; see `builtinTypes`.
         ...equality(
             'assertEqual',
-            'Traps unless the operands are equal as `==` compares them. Only the reference evaluator shows their values',
+            'Throws AssertionFailed unless the operands are equal as `==` compares them',
         ),
         signature: (s) => {
             const a = s.fresh();
@@ -263,7 +289,7 @@ export const runtimeImports: readonly RuntimeImport[] = [
         name: 'dup',
         signature: (s) => {
             const a = s.fresh();
-            return fn([flow(a, a)], plain(a));
+            return fn([flow(a, a, s.fresh())], plain(a));
         },
         arguments: ['lens'],
         result: 'owned',
@@ -280,13 +306,13 @@ export const runtimeImports: readonly RuntimeImport[] = [
         result: 'owned',
         backends: all,
         semantics:
-            'A vector of the given length (a non-negative integer, else trap), each element a deep copy of the consumed value',
+            'A vector of the given length (a non-negative integer, else throws InvalidArrayLength), each element a deep copy of the consumed value',
     },
     {
         name: 'size',
         signature: (s) => {
             const v = con('Vector', s.fresh());
-            return fn([flow(v, v)], plain(int));
+            return fn([flow(v, v, s.fresh())], plain(int));
         },
         arguments: ['lens'],
         result: 'owned',
@@ -298,37 +324,37 @@ export const runtimeImports: readonly RuntimeImport[] = [
         signature: (s) => {
             const a = s.fresh(),
                 v = con('Vector', a);
-            return fn([reads(int), flow(v, v)], flow(a, a));
+            return fn([reads(int), flow(v, v, s.fresh())], flow(a, a));
         },
         arguments: ['owned', 'lens'],
         result: 'lens',
         backends: all,
         semantics:
-            'Source `v[i]`: focuses element i of the vector focus; traps unless i is an integer in [0, length)',
+            'Source `v[i]`: focuses element i of the vector focus; throws IndexOutOfBounds unless i is in [0, length)',
     },
     {
         name: 'swapElements',
         signature: (s) => {
             const v = con('Vector', s.fresh());
-            return fn([reads(int), reads(int), flow(v, v)], plain(tuple()));
+            return fn([reads(int), reads(int), flow(v, v, s.fresh())], plain(tuple()));
         },
         arguments: ['owned', 'owned', 'lens'],
         result: 'owned',
         backends: all,
         semantics:
-            'Exchanges elements i and j of the vector focus by moving them, so nothing is copied; traps unless both are in [0, length). Equal indexes leave the vector as it was',
+            'Exchanges elements i and j of the vector focus by moving them, so nothing is copied; throws IndexOutOfBounds unless both are in [0, length). Equal indexes leave the vector as it was',
     },
     {
         name: 'slice',
         signature: (s) => {
             const v = con('Vector', s.fresh());
-            return fn([reads(int), reads(int), flow(v, v)], flow(v, v));
+            return fn([reads(int), reads(int), flow(v, v, s.fresh())], flow(v, v, FIXED));
         },
         arguments: ['owned', 'owned', 'lens'],
         result: 'lens',
         backends: all,
         semantics:
-            'Focuses elements [start, end) of the vector focus as a vector over the same storage, without copying; traps unless 0 <= start <= end <= size. Elements can be read and written. Replacing or resizing the view itself traps no later than the end of its focus',
+            'Focuses elements [start, end) of the vector focus as a vector over the same storage, without copying; throws InvalidSlice unless 0 <= start <= end <= size. Elements can be read and written. The fixed view cannot be replaced or resized',
     },
     {
         name: '[::]',
@@ -394,7 +420,7 @@ export const runtimeImports: readonly RuntimeImport[] = [
         capability: 'files',
         backends: all,
         semantics:
-            'Consumes a path and a vector of byte values and writes the bytes to that file, replacing it. Every element must be an integer in [0, 255] and the file must be writable, else trap',
+            'Consumes a path and a vector of byte values and writes the bytes to that file, replacing it. Every element must be an integer in [0, 255] and the file must be writable; invalid bytes throw InvalidByte and host failures throw IoError',
     },
     {
         name: 'readBytes',
@@ -404,20 +430,20 @@ export const runtimeImports: readonly RuntimeImport[] = [
         capability: 'files',
         backends: all,
         semantics:
-            'Consumes a path and gives the bytes of that file, packed. Nothing is decoded. Traps unless the file can be read',
+            'Consumes a path and gives the bytes of that file, packed. Nothing is decoded. Throws IoError unless the file can be read',
     },
     {
         name: 'writeBytes',
-        signature: () => {
+        signature: (s) => {
             const v = con('Vector', byte);
-            return fn([reads(string), flow(v, v)], plain(tuple()));
+            return fn([reads(string), flow(v, v, s.fresh())], plain(tuple()));
         },
         arguments: ['owned', 'lens'],
         result: 'owned',
         capability: 'files',
         backends: all,
         semantics:
-            'Consumes a path and writes the bytes of the focused vector or view to that file, replacing it; the vector is restored unchanged. Traps unless the file is writable',
+            'Consumes a path and writes the bytes of the focused vector or view to that file, replacing it; the vector is restored unchanged. Throws IoError unless the file is writable',
     },
     {
         name: 'spawn',
@@ -481,7 +507,7 @@ export const runtimeImports: readonly RuntimeImport[] = [
         capability: 'network',
         backends: ['go'],
         semantics:
-            'Listens for TCP connections on the port and returns a handle; traps if the port cannot be bound',
+            'Listens for TCP connections on the port and returns a handle; throws InvalidPort for an invalid port or IoError if the port cannot be bound',
     },
     {
         name: 'accept',
@@ -500,7 +526,7 @@ export const runtimeImports: readonly RuntimeImport[] = [
         capability: 'network',
         backends: ['go'],
         semantics:
-            'Reads what one read of the connection returns, up to 8192 bytes, as text; "" at end of input or on an error',
+            'Reads what one read of the connection returns, up to 8192 bytes, as text; "" at end of input; InvalidHandle or IoError on failure when no bytes were read',
     },
     {
         name: 'send',
@@ -509,7 +535,8 @@ export const runtimeImports: readonly RuntimeImport[] = [
         result: 'owned',
         capability: 'network',
         backends: ['go'],
-        semantics: 'Writes the text to the connection; errors are ignored',
+        semantics:
+            'Writes all text to the connection; throws InvalidHandle or IoError on failure (partial writes may remain)',
     },
     {
         name: 'closeHandle',
@@ -537,16 +564,58 @@ export const runtimeImports: readonly RuntimeImport[] = [
         result: 'owned',
         backends: all,
         semantics:
-            'A pseudo-random integer in [0, n) for an integer n in [1, 2^32), else trap. xorshift32 (13, 17, 5) over a seed taken from LAMINAR_SEED when set (read as an unsigned integer; 0 becomes 2463534242), else from the clock, so a fixed seed gives the same sequence on every backend',
+            'A pseudo-random integer in [0, n) for an integer n in [1, 2^32), else throws InvalidRandomBound. xorshift32 (13, 17, 5) over a seed taken from LAMINAR_SEED when set (read as an unsigned integer; 0 becomes 2463534242), else from the clock, so a fixed seed gives the same sequence on every backend',
     },
 ];
 
-/**
- * What a compiled program writes to stderr, followed by a message and a newline, when one of
- * the assertion natives traps. The trap's code is the one the reference evaluator uses.
- */
-export const trapLine = (code: TrapCode): string => `laminar trap [${code}]: `;
-export type TrapCode = 'panic' | 'assert' | 'assert-equal';
+/** Each contract becomes part of the registry signature before inference/generalization. */
+const checkedErrors: Partial<Record<string, RuntimeErrorName[]>> = {
+    print: ['IoError'],
+    write: ['IoError'],
+    getInput: ['IoError'],
+    waitKey: ['IoError'],
+    readBytes: ['IoError'],
+    writeBytes: ['IoError'],
+    writeFile: ['IoError', 'InvalidByte'],
+    listen: ['InvalidPort', 'IoError'],
+    accept: ['InvalidHandle', 'IoError'],
+    recv: ['InvalidHandle', 'IoError'],
+    send: ['InvalidHandle', 'IoError'],
+    closeHandle: ['InvalidHandle', 'IoError'],
+    array: ['InvalidArrayLength', 'ResourceLimit'],
+    '[]': ['IndexOutOfBounds'],
+    swapElements: ['IndexOutOfBounds'],
+    slice: ['InvalidSlice'],
+    '/': ['DivisionByZero'],
+    '%': ['DivisionByZero'],
+    bitShiftLeft: ['NegativeShift'],
+    bitShiftRight: ['NegativeShift'],
+    charFromCode: ['InvalidCharCode'],
+    round: ['IntConversion'],
+    floor: ['IntConversion'],
+    ceil: ['IntConversion'],
+    trunc: ['IntConversion'],
+    random: ['InvalidRandomBound'],
+    panic: ['Panic'],
+    assert: ['AssertionFailed'],
+    assertEqual: ['AssertionFailed'],
+};
+/** Verifiers use the same contract that builds source signatures. */
+export const runtimeImportErrors = (definition: string): readonly RuntimeErrorName[] =>
+    checkedErrors[importName(definition)] ?? [];
+export const runtimeImports: readonly RuntimeImport[] = importDefinitions.map((entry) => {
+    const errors = checkedErrors[entry.name];
+    return errors
+        ? {
+              ...entry,
+              signature: (s) => {
+                  const type = entry.signature(s);
+                  if (type.tag !== 'fn') throw Error('A runtime import must be a function');
+                  return { ...type, throws: runtimeErrorRow(...errors) };
+              },
+          }
+        : entry;
+});
 
 /** Natives a backend may spell as an infix operator: scalar operands, no effects, no traps. */
 export const infixImports: readonly string[] = [

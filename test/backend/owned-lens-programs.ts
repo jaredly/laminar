@@ -105,7 +105,7 @@ export function ownedLensProgram(seed: number, { tasks = false } = {}): string {
                 out.push(`let ${y} = ~wrap(~${x})`);
             } else if (choice === 10) out.push(`end(${connect(runs)})`);
         }
-        return [...out, ...pending, ...(tasks ? [] : [`print("-${depth}")`])];
+        return [...out, ...pending, ...(tasks ? [] : [`recordOutput("-${depth}")`])];
     };
 
     const main = block(new Set(), 0, 4 + random(7));
@@ -121,10 +121,10 @@ fn peek(~conn) { () }
 fn end(mut ~c) { () }`
         : `fn connection(mut n) ~{
     lens fd <- n
-    print("close \${dup(~fd)}")
+    recordOutput("close \${dup(~fd)}")
 }
-fn peek(~conn) { print("peek \${dup(~conn)}") }
-fn end(mut ~c) { print("end \${dup(~c)}") }`;
+fn peek(~conn) { recordOutput("peek \${dup(~conn)}") }
+fn end(mut ~c) { recordOutput("end \${dup(~c)}") }`;
     const program = tasks
         ? [
               'let closed = chanNew()',
@@ -136,11 +136,13 @@ fn end(mut ~c) { print("end \${dup(~c)}") }`;
           ]
         : [...main, '()'];
     return `// laminar: dual
+// Ordering probes are best effort; missing output fails the test oracle.
+fn recordOutput(text) {try {print(text)} catch {IoError(_) -> ()}}
 ${functions}
 fn drain(n, mut ~c) { if n == 0 then end(~c) else { peek(~c)
     drain(n - 1, ~c) } }
 fn wrap(mut ~c) ~c
-fn run(mut task) { ${tasks ? '' : 'print("run")\n    '}task() }
+fn run(mut task) { ${tasks ? '' : 'recordOutput("run")\n    '}task() }
 ${helpers.join('\n')}
 {
 ${program.join('\n')}

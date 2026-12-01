@@ -185,9 +185,9 @@ export const vectorSamples = [
     },
 ];
 
-/** Programs that check but trap at runtime on every backend. */
-export const vectorTraps = [
-    ['index past the end', '{let v = [:1:]\n v[1] := 2}'],
-    ['negative index', '{let v = [:1:]\n dup(~v[0 - 1])}'],
-    ['negative array length', 'array(0 - 1, 0)'],
+/** Runtime domain failures, caught by the named structural label on every backend. */
+export const vectorFailures = [
+    ['index past the end', '{let v = [:1:]\n v[1] := 2}', 'IndexOutOfBounds(_)'],
+    ['negative index', '{let v = [:1:]\n dup(~v[0 - 1])}', 'IndexOutOfBounds(_)'],
+    ['negative array length', 'array(0 - 1, 0)', 'InvalidArrayLength(_)'],
 ] as const;

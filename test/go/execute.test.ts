@@ -1,3 +1,4 @@
+import {checkedEntry, returned} from '../backend/checked-entry.ts';
 import { describe, it, expect } from 'bun:test';
 import { spawnSync } from 'node:child_process';
 import { rm } from 'node:fs/promises';
@@ -43,7 +44,7 @@ const normalize = (v: unknown): unknown =>
                 : v
         : Array.isArray(v)
           ? v.map(normalize)
-          : v;
+          : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, value]) => [k, normalize(value)])) : v;
 
 // Phase 1 samples: scalars, records, tuples, direct calls, and arithmetic
 const phase1Corpus = backendCorpus.filter((s) =>
@@ -114,16 +115,18 @@ describe('Go Backend Phase 1: Scalars, Records, and Direct Calls', () => {
             `Go: ${sample.name}`,
             () =>
                 withBuildSlot(async () => {
-                    const p = typedProgram(sample.source);
+                    const boundary = /[/%]/.test(sample.source);
+                    const expected = boundary ? returned(sample.expected) : sample.expected;
+                    const p = typedProgram(boundary ? checkedEntry(sample.source) : sample.source);
                     const c = compileConcreteProgram(p, goNativeTarget!, [
                         { unit: p.units.at(-1)!.id, arguments: [] },
                     ]);
                     const source = emitGo(c);
-                    expect(normalize(executeTypedProgram(p))).toEqual(sample.expected);
+                    expect(normalize(executeTypedProgram(p))).toEqual(expected);
                     const results = await buildAndRunGo(source, {
-                        expected: [sample.expected],
+                        expected: [expected],
                     });
-                    expect(results).toEqual([sample.expected]);
+                    expect(results).toEqual([expected]);
                 }),
             30000,
         );

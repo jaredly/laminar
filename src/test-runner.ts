@@ -1,5 +1,6 @@
 /** Runs a file's tests on the reference evaluator. Platform neutral, as the front end is. */
 import { executeTypedProgram, type ReferenceOptions } from './eval-typed.ts';
+import { displayValue } from './frontend/display.ts';
 import { excerpt } from './diagnostics.ts';
 import {
     CompileError,
@@ -43,7 +44,7 @@ export const isRejection = (test: CheckedTest | CheckedRejection): test is Check
 
 /**
  * One report for each test and `rejects` block, in the order of the file.
- * Each test runs in an evaluator of its own, so a trap ends only that test. Input reads see
+ * Each test runs in an evaluator of its own, and escaping checked errors fail only that test. Input reads see
  * the end of input. A file that does not check throws a `CompileError`.
  */
 export function runTests(source: string, options: TestOptions = {}): TestReport[] {
@@ -55,15 +56,21 @@ export function runTests(source: string, options: TestOptions = {}): TestReport[
 
 export function runOnReference(source: string, test: CheckedTest, host: TestHost): TestReport {
     const { name, location, program } = test;
-    let output = '';
+    let output = '', raisedAt: string | undefined;
     try {
-        executeTypedProgram(program, {
+        const result = executeTypedProgram(program, {
             ...host,
             stdout: (text) => (output += text),
             stdin: () => '',
             key: () => '',
+            onRaise: origin => {raisedAt = origin;},
         });
-        return { name, location, output };
+        const outcome = testResult(result);
+        if (outcome.failure && raisedAt) {
+            const diagnostic = backendError(new BackendDiagnostic(outcome.failure.code, outcome.failure.message, raisedAt), source, program);
+            Object.assign(outcome.failure, {location: diagnostic.location, ...marked(diagnostic.source, diagnostic.diagnostics[0]!)});
+        }
+        return { name, location, output, ...outcome };
     } catch (error) {
         const failure =
             error instanceof BackendDiagnostic
@@ -83,6 +90,36 @@ export function runOnReference(source: string, test: CheckedTest, host: TestHost
             },
         };
     }
+}
+
+/** The typed test boundary's value, shared by reference and compiled runners. */
+export function testResult(result: unknown): { failure?: TestFailure } {
+    if (!result || typeof result !== 'object' || !('name' in result))
+        throw new Error('Invalid test boundary result');
+    if (result.name === 'TestPassed') return {};
+    if (result.name !== 'TestFailed' || !('items' in result) || !Array.isArray(result.items))
+        throw new Error('Invalid test boundary result');
+    const display = (value: unknown): string => {
+        if (
+            value &&
+            typeof value === 'object' &&
+            'kind' in value &&
+            value.kind === 'variant' &&
+            'name' in value &&
+            'items' in value &&
+            Array.isArray(value.items)
+        )
+            return (
+                String(value.name) +
+                (value.items.length ? `(${value.items.map(display).join(', ')})` : '')
+            );
+        return displayValue(value);
+    };
+    const error = result.items[0] as {name?: string; items?: unknown[]};
+    const message = error?.items?.[0];
+    if (typeof message === 'string' && (error.name === 'Panic' || error.name === 'AssertionFailed'))
+        return {failure: {code: error.name === 'Panic' ? 'panic' : message.startsWith('assertEqual failed') ? 'assert-equal' : 'assert', message}};
+    return { failure: { code: 'uncaught-error', message: display(error) } };
 }
 
 const marked = (source: string | undefined, diagnostic: Diagnostic) => {

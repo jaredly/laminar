@@ -707,23 +707,23 @@ it('prints all concrete instructions: scattered-update', () => {
       wrappers {
           wrap0 : abi5 env L3 = dispose () drop-captures-and-free
           wrap1 : abi5 env L3 = dispose () drop-captures-and-free
-          wrap2 : abi4 env L3 = native "native/+" no-environment
+          wrap2 : abi2 env L3 = invoke inc0 transfer-captures-and-free
           wrap3 : abi5 env L3 = dispose () drop-captures-and-free
-          wrap4 : abi2 env L3 = invoke inc0 transfer-captures-and-free
+          wrap4 : abi4 env L3 = native "native/+" no-environment
           wrap5 : abi5 env L3 = dispose () drop-captures-and-free
       }
       callables {
           callable0 : L7 env L3 {dispose wrap5}
-          callable1 : L7 env L3 {dispose wrap3}
-          callable2 : L7 env L3 {dispose wrap1}
+          callable1 : L7 env L3 {dispose wrap1}
+          callable2 : L7 env L3 {dispose wrap3}
           callable3 : L7 env L3 {dispose wrap0}
       }
       fn inc0(lens $p0 ($p0.0, $p0.1): L1) : abi2 env L3 {
           %0: L4 = acquire $p0.0
-          %1: L7 = make-callable callable2 {}
+          %1: L7 = make-callable callable1 {}
           %2: L5 = move $p0.0
           %3: L5 = 1
-          %4: L5 = %1(%2, %3) via wrap2 : abi4
+          %4: L5 = %1(%2, %3) via wrap4 : abi4
           %5: L2 = swap(%0, %4)
           return %5 : L2
           cleanup {restored $p0 : (Int, Int)}
@@ -738,8 +738,8 @@ it('prints all concrete instructions: scattered-update', () => {
                   %4: L0 = acquire $a
                   %5: L0 = acquire $b
                   %6: L1 = lens-tuple(%4, %5)
-                  %7: L7 = make-callable callable1 {}
-                  %8: L2 = %7(%6) via wrap4 : abi2
+                  %7: L7 = make-callable callable2 {}
+                  %8: L2 = %7(%6) via wrap2 : abi2
                   %9: L6 = scope {
                       bind _ = %8
                       %10: L5 = move $a
@@ -817,23 +817,23 @@ it('prints all concrete instructions: thin-pair-update', () => {
       wrappers {
           wrap0 : abi5 env L3 = dispose () drop-captures-and-free
           wrap1 : abi5 env L3 = dispose () drop-captures-and-free
-          wrap2 : abi4 env L3 = native "native/+" no-environment
+          wrap2 : abi2 env L3 = invoke inc0 transfer-captures-and-free
           wrap3 : abi5 env L3 = dispose () drop-captures-and-free
-          wrap4 : abi2 env L3 = invoke inc0 transfer-captures-and-free
+          wrap4 : abi4 env L3 = native "native/+" no-environment
           wrap5 : abi5 env L3 = dispose () drop-captures-and-free
       }
       callables {
           callable0 : L7 env L3 {dispose wrap5}
-          callable1 : L7 env L3 {dispose wrap3}
-          callable2 : L7 env L3 {dispose wrap1}
+          callable1 : L7 env L3 {dispose wrap1}
+          callable2 : L7 env L3 {dispose wrap3}
           callable3 : L7 env L3 {dispose wrap0}
       }
       fn inc0(lens $p0 ($p0.0, $p0.1): L1) : abi2 env L3 {
           %0: L4 = acquire $p0.0
-          %1: L7 = make-callable callable2 {}
+          %1: L7 = make-callable callable1 {}
           %2: L5 = move $p0.0
           %3: L5 = 1
-          %4: L5 = %1(%2, %3) via wrap2 : abi4
+          %4: L5 = %1(%2, %3) via wrap4 : abi4
           %5: L2 = swap(%0, %4)
           return %5 : L2
           cleanup {restored $p0 : (Int, Int)}
@@ -845,8 +845,8 @@ it('prints all concrete instructions: thin-pair-update', () => {
           %3: L6 = scope {
               bind $x = %2
               %4: L8 = acquire $x
-              %5: L7 = make-callable callable1 {}
-              %6: L2 = %5(%4) via wrap4 : abi2
+              %5: L7 = make-callable callable2 {}
+              %6: L2 = %5(%4) via wrap2 : abi2
               %7: L6 = scope {
                   bind _ = %6
                   %8: L6 = move $x
@@ -1183,13 +1183,13 @@ it('prints all concrete instructions: nested-shape', () => {
           abi5 = (env: ptr<void>, L0) -> L3
       }
       wrappers {
-          wrap0 : abi1 env L7 = invoke set0 transfer-captures-and-free
+          wrap0 : abi3 env L7 = dispose () drop-captures-and-free
           wrap1 : abi3 env L7 = dispose () drop-captures-and-free
-          wrap2 : abi3 env L7 = dispose () drop-captures-and-free
+          wrap2 : abi1 env L7 = invoke set0 transfer-captures-and-free
       }
       callables {
-          callable0 : L9 env L7 {dispose wrap2}
-          callable1 : L9 env L7 {dispose wrap1}
+          callable0 : L9 env L7 {dispose wrap1}
+          callable1 : L9 env L7 {dispose wrap0}
       }
       fn set0(lens $p0 ($p0.0, $p0.1): L6) : abi1 env L7 {
           %0: L4 = acquire $p0.0
@@ -1211,7 +1211,7 @@ it('prints all concrete instructions: nested-shape', () => {
                   %7: L5 = acquire $b
                   %8: L6 = lens-tuple(%6, %7)
                   %9: L9 = make-callable callable1 {}
-                  %10: L8 = %9(%8) via wrap0 : abi1
+                  %10: L8 = %9(%8) via wrap2 : abi1
                   %11: L2 = scope {
                       bind _ = %10
                       %12: L0 = move $a
@@ -1460,11 +1460,11 @@ it('can show original identities and source origins for debugging', () => {
           }
       }
       fn code_a6edbaeda7d034a010589a2a88a2171d56a3205b2166ff8d0ba09b585cce7d61(
-          unit/definition/id/p49: layout_9ca2e3b3f4f09159d42e97aafd0fe36e7930b1478c9d342ad5809481884d5f88
+          unit/definition/id/p65: layout_9ca2e3b3f4f09159d42e97aafd0fe36e7930b1478c9d342ad5809481884d5f88
       ) : abi_8a03734e26602542f85affc4b038683ad29c46ccb6457bc9919566ffe6cedb76 env layout_6db1d02aec1cc65d90f5d6656a50ee58b5631a7b539f2b11b9c73b2b85457630 source "spec_75a124b434aaa6c9b673eca8be2e9b2b12e6e7fad058c7d703f6ad60e381bf7f" "unit/definition/id/n0/function" {
-          unit/definition/id/v0: layout_9ca2e3b3f4f09159d42e97aafd0fe36e7930b1478c9d342ad5809481884d5f88 = move unit/definition/id/p49 @ "unit/definition/id/n2"
+          unit/definition/id/v0: layout_9ca2e3b3f4f09159d42e97aafd0fe36e7930b1478c9d342ad5809481884d5f88 = move unit/definition/id/p65 @ "unit/definition/id/n2"
           return unit/definition/id/v0 : layout_9ca2e3b3f4f09159d42e97aafd0fe36e7930b1478c9d342ad5809481884d5f88
-          cleanup {drop unit/definition/id/p49}
+          cleanup {drop unit/definition/id/p65}
       }
       fn entry_efc8b4b533b6c7c9050331a98ad2f5c700a33404f91638a30c977d8f2583ca66() : abi_d0778489cce8a2f36fdb4f796f475d8286aae592625c238a257c7db98f273ab7 env layout_54e87936ddd855ff180315156315fc921450e51b98e0d46cf360ab9ec1d5d689 source "spec_3bc84350fdb5ea443a5bdc1ea3eb9d8eff9afa2f0506c0534811199c08f3821b" {
           unit/expression/0/v0: layout_d6f73c1cdebbfa4611cc66982a17c2177dc898a537cf0ce826a7280eb869398e = make-callable callable_285adab64e7f04ff83dabd9d35ce8e420a42712c617c3e98259374c56359489e {} @ "unit/expression/0/n2"
@@ -1654,4 +1654,16 @@ it('keeps shadowed and already suffixed source place names distinct', () => {
           return %1 : L2
       }"
     `);
+});
+
+
+it('prints checked-error ABIs, handlers, and unwind edges', () => {
+    const program = compile('fn fail(n) {throw Bad(n)}\ntry {fail(1)} catch {Bad(n) -> n}');
+    expect(program.abis.some(a => a.error)).toBe(true);
+    const text = printConcreteProgram(program);
+    expect(text).toMatch(/throws L[0-9]+/);
+    expect(text).toContain('try {');
+    expect(text).toContain('catch ');
+    expect(text).toContain('throw ');
+    expect(text).toContain('unwind {');
 });
