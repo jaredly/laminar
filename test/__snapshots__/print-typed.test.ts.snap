@@ -1,0 +1,42 @@
+// Bun Snapshot v1, https://bun.sh/docs/test/snapshots
+
+exports[`prints generic functions, lens parameters and cleanup as readable typed IR 1`] = `
+"typed-ir 1
+unit unit/definition/bump : (Int / Int) -> Int {
+    fn lambda0 : (Int / Int) -> Int captures () parameters (lens $p0 $p0: Int) {
+        %1: Int / Int = acquire $p0
+        %2: (shared Int, shared Int) -> Int = global native/+ <native/+/q0: Int>
+        %3: Int / Int = acquire $p0
+        %4: (Int / Int) -> Int = global native/dup <native/dup/q0: Int, native/dup/q1: $replaceable>
+        %5: Int = call %4(%3)
+        %6: Int = 1: Int
+        %7: Int = call %2(%5, %6)
+        %8: Int = swap(%1, %7)
+        return %8
+        cleanup {restored $p0 : Int}
+    }
+    entry {
+        %0: (Int / Int) -> Int = closure lambda0 {}
+        return %0
+    }
+}
+unit entry1 : Int {
+    entry {
+        %0: Int = 1: Int
+        %1: Int = scope {
+            bind $p0: Int = %0
+            %2: Int / Int = acquire $p0
+            %3: (Int / Int) -> Int = global unit/definition/bump
+            %4: Int = call %3(%2)
+            %5: Int = scope {
+                bind _: Int = %4
+                %6: Int = move $p0
+                return %6
+            }
+            return %5
+            cleanup {drop $p0}
+        }
+        return %1
+    }
+}"
+`;
