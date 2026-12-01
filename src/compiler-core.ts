@@ -15,7 +15,6 @@ import { emitGo } from './backends/go/emit.ts';
 import type { Mode } from './frontend/mode.ts';
 
 export { CompileError, checkSource, resolvePolicy } from './frontend.ts';
-// export { buildCompiled } from './build.ts';
 export type { CompileStage, SourceLocation } from './frontend.ts';
 
 export type CompileOptions = {

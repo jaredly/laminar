@@ -22,14 +22,20 @@ export function useInspection(source: string, backend: Backend): Pick<State, 'pe
                     publish(event.data);
                     worker?.terminate();
                 };
-                worker.onerror = (err) => {
-                    console.log(`Worker error`, err);
+                worker.onerror = (event) => {
+                    console.log(`Worker error`, event);
+                    const location = event.filename
+                        ? ` (${event.filename}:${event.lineno}:${event.colno})`
+                        : '';
+                    const detail =
+                        event.message || 'No error details were provided by the browser.';
+                    console.error('Compiler worker failed:', event.error ?? detail, location);
                     publish({
                         typed: '',
                         linear: '',
                         concrete: '',
                         code: '',
-                        error: 'Compiler worker failed. Edit the source or change the backend to retry.',
+                        error: `Compiler worker failed: ${detail}${location}`,
                     });
                     worker?.terminate();
                 };
