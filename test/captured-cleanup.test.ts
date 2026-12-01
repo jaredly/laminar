@@ -72,6 +72,7 @@ it('prints the complete captured callable environment lifecycle', () => {
       #include <math.h>
       #include <stdint.h>
       #include <stdbool.h>
+      #include <errno.h>
       typedef struct Environment_int64_t_393b4a74b8 Environment_int64_t_393b4a74b8;
       typedef struct Unit Unit;
       typedef struct Callable_Value_d6f73c1cde Callable_Value_d6f73c1cde;

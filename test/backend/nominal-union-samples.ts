@@ -355,9 +355,10 @@ fn work(jobs, out) {
         name: 'an owned lens over a linear wrapper',
         source: `// laminar: dual
 type linear Conn := Int
+fn recordOutput(text) {try {print(text)} catch {IoError(_) -> ()}}
 fn finish(mut c) {
     match c {
-        mut Conn.(fd) -> print("shut \${fd}")
+        mut Conn.(fd) -> recordOutput("shut \${fd}")
     }
 }
 fn open(n) ~{

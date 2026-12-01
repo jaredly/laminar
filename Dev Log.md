@@ -3,7 +3,7 @@ Plans in motion
 
 - [-] no traps thx
 - [ ] modules and impl
-    - [ ] mutual recursion
+    - [x] mutual recursion
     - [ ] impl
     - [ ] other stuff prolly
 - [ ] ... a stdlib, string, list, vector, map, set

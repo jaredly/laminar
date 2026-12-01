@@ -8,14 +8,19 @@ import { isTypeDecl, type FileItem } from './frontend/ast.ts';
  * source checking, rejection tests, and production entry points remain unchanged unless their caller requests this adapter.
  */
 export function checkedEntry(source: string): string {
-    const node = readLines(source).nodes.at(-1);
-    if (!node) throw Error('Expected a corpus entry');
-    const parsed = grammar.parse<FileItem>('FileItem', node);
-    if (parsed.type === 'failure') throw Error('Invalid corpus entry');
-    const item = parsed.value;
-    if (isTypeDecl(item) || item.type === 'decl' || (item.type === 'fn' && item.name))
-        return source; // A definition-only input has no expression to adapt.
-    return `${source.slice(0, node.loc)}\ntry {CorpusReturned(${source.slice(node.loc)}\n)} catch {error -> CorpusFailed(error)}`;
+    const { nodes } = readLines(source);
+    // The entry is the last expression, which definitions may follow.
+    for (let index = nodes.length - 1; index >= 0; index--) {
+        const node = nodes[index]!;
+        const parsed = grammar.parse<FileItem>('FileItem', node);
+        if (parsed.type === 'failure') throw Error('Invalid corpus entry');
+        const item = parsed.value;
+        if (isTypeDecl(item) || item.type === 'decl' || (item.type === 'fn' && item.name))
+            continue;
+        const end = nodes[index + 1]?.loc ?? source.length;
+        return `${source.slice(0, node.loc)}\ntry {CorpusReturned(${source.slice(node.loc, end)}\n)} catch {error -> CorpusFailed(error)}\n${source.slice(end)}`;
+    }
+    return source; // A definition-only input has no expression to adapt.
 }
 
 export const returned = <T>(value: T): {kind: 'variant'; name: 'CorpusReturned'; items: [T]} => ({kind: 'variant', name: 'CorpusReturned', items: [value]});
