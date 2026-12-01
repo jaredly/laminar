@@ -2938,3 +2938,42 @@ describe('the examples in the documentation', () => {
         });
     });
 });
+
+describe('capitalized function names', () => {
+    it.each(['Make', 'M', 'MAKE_ONE'])('refuses %s at the top of a file', (name) => {
+        const source = `fn ${name}(x) { x }\nfn f() { 1 }`;
+        const found = only(source);
+        expect(found.code).toBe('function-name');
+        expect(found.message).toContain(name);
+        expect(fileCode(source)).toBe('function-name');
+    });
+
+    it('refuses a member, and nothing more', () => {
+        const source = 'type P := Int\nimpl P { fn Make(x) { x }\n fn ok() { 1 } }\nfn f() { P.ok() }';
+        expect(codes(source)).toEqual(['function-name']);
+        expect(
+            codes('type P := Int\nimpl P { type Q := Int\n impl Q { fn Make(x) { x } } }'),
+        ).toEqual(['function-name']);
+    });
+
+    it('takes its signature along, so that it is not an orphan', () => {
+        expect(codes('Make :: (Int) => Int\nfn Make(x) { x }\nfn f() { 1 }')).toEqual([
+            'function-name',
+        ]);
+        expect(
+            codes('type P := Int\nimpl P { Make :: (Int) => Int\n fn Make(x) { x } }'),
+        ).toEqual(['function-name']);
+    });
+
+    it('still takes lowercase and underscore names', () => {
+        expect(codes('fn _Make(x) { x }\nfn make(x) { x }\nfn f() { make(_Make(1)) }')).toEqual(
+            [],
+        );
+    });
+
+    it('is refused in a rejects block as its last item', () => {
+        expect(outcomes('rejects "function-name" {\n fn Make(x) { x }\n }')).toEqual([
+            'rejects function-name (line 1): ok',
+        ]);
+    });
+});

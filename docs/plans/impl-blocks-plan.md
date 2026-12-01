@@ -325,9 +325,11 @@ All four phases are built (2026-12-01). The shipped rules are in
 - **`rejects` and P2.** Where an earlier type's cases mention a nested type, a refusal found while
   checking that type against the last-item `impl` is `early-rejection`. This was seen with
   `member-type-case` and `linear-field`.
-- **Capitalized members.** A function whose name starts with a capital can be written in an
-  `impl`, but nothing can refer to it: the name reads as a tag, a case or a type, in lens position
-  too. A top-level `fn Make` was already unusable in the same way.
+- **Capitalized function names.** A function whose name starts with a capital could be written, in
+  an `impl` or at the top of a file, but nothing could refer to it: the name reads as a tag, a case
+  or a type, in lens position too. It is now refused as `function-name`, the counterpart of
+  `constant-name`. This also covers top-level functions, which were accepted before. Local named
+  functions are not checked.
 - **Syntax errors.** Removing the `const` hint left `const x = 1;` before another item with a
   generic message. Phase 4 gave it, and the common mistakes around `impl`, messages of their own.
 

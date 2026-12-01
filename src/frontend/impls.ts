@@ -127,10 +127,23 @@ function constantName(item: ConstItem, full: string): TypeDiagnostic {
     return error;
 }
 
+function functionName(item: Linear & { type: 'fn' }, full: string): TypeDiagnostic {
+    const name = item.name!;
+    const error = new TypeDiagnostic(
+        'function-name',
+        item.loc,
+        `The name of a function starts with a lowercase letter or \`_\`, since \`${full}\` would be read as a tag, a case or a type, and could never be used`,
+    );
+    error.help.push(`rename it, as to \`${name[0]!.toLowerCase()}${name.slice(1)}\``);
+    return error;
+}
+
 /** The name `item` defines a value under, if it defines one. */
 const definedName = (item: TopItem): string | undefined =>
     item.type === 'fn' && item.name
-        ? item.name
+        ? isTagName(item.name)
+            ? undefined
+            : item.name
         : item.type === 'const' && !isTagName(item.name.text)
           ? item.name.text
           : undefined;
@@ -403,6 +416,11 @@ export function expandImpls(source: readonly TopItem[], outer: Names = noNames):
             } else {
                 const plain = item.type === 'const' ? item.name.text : item.name!;
                 const name = block.prefix + plain;
+                if (item.type === 'fn' && isTagName(plain)) {
+                    pending = undefined;
+                    refuse(functionName(item, name), source, { values: [name] });
+                    continue;
+                }
                 if (item.type === 'const' && isTagName(plain)) {
                     pending = undefined;
                     refuse(constantName(item, plain), source, {
@@ -471,6 +489,11 @@ export function expandImpls(source: readonly TopItem[], outer: Names = noNames):
             output = output.filter((entry) => entry !== signature);
             const name = item.name.text;
             refuse(constantName(item, name), at, { values: [name], types: [name] });
+            return;
+        }
+        if (item.type === 'fn' && item.name && isTagName(item.name)) {
+            output = output.filter((entry) => entry !== signature);
+            refuse(functionName(item, item.name), at, { values: [item.name] });
             return;
         }
         const name = definedName(item);

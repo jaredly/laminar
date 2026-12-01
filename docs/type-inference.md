@@ -463,6 +463,9 @@ type Drawing := Shapes.Named
   `Option` (`type-name-case`).
 - It cannot have the name of a type at the top of the file, or of one nested in an enclosing
   `impl` (`member-shadows`).
+- A function's name, a member's or one at the top of a file, starts with a lowercase letter or `_`.
+  A capitalized name reads as a tag, a case or a type, so the function could never be used
+  (`function-name`).
 - `T` cannot have both a case `N` and a nested type `N` (`member-type-case`). Only the cases of
   the type that the nested one is in count.
 - What wraps a nested type is tagged with the full name: the value of `G.Id.("a")` is a `G.Id`.

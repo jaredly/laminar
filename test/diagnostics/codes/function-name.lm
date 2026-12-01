@@ -1,0 +1,3 @@
+fn Make(x) { x }
+
+fn f() { 1 }
