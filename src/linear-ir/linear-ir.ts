@@ -1,0 +1,126 @@
+/**
+ * The linear IR of the value-passing backend: a first-order-looking functional language in
+ * A-normal form, with no assignment, borrow, scope, cleanup or lens form. The contract is in
+ * docs/linear-ir.md.
+ */
+import type { CharValue, WordValue } from '../typed-ir/typed-ir.ts';
+
+/**
+ * `id` is the identity, unique within one top-level function or unit entry, lambdas
+ * included. `hint` is what the printer names it after. A `must` variable cannot be dropped.
+ * Only the binding occurrence's `must` counts.
+ */
+export type Var = { id: string; hint: string; must?: true };
+/** An `Int` is a `bigint` and a `Float` a `number`. Unit is the empty tuple, not a literal. */
+export type Literal = bigint | number | boolean | string | CharValue | WordValue;
+export type Block = { statements: Statement[]; result: Var };
+export type Statement =
+    /** Traps if the pattern does not match. */
+    { op: 'let'; pattern: Pattern; value: Expr } | { op: 'drop'; value: Var };
+export type Arm = { pattern: Pattern; body: Block };
+export type Expr =
+    | { op: 'constant'; value: Literal }
+    /** A variable as it is, which is what a pattern takes apart: `let (a, b) = p`. */
+    | { op: 'use'; value: Var }
+    | { op: 'string'; head: string; parts: { value: Var; tail: string }[] }
+    | { op: 'tuple'; items: Var[] }
+    | { op: 'record'; fields: { name: string; value: Var }[] }
+    | { op: 'construct'; name: string; items: Var[] }
+    /** A definition or a native, which may be used as often as needed. */
+    | { op: 'global'; name: string }
+    /** Moves its free variables in. */
+    | { op: 'lambda'; params: Var[]; body: Block }
+    /** Consumes the callee and the arguments. */
+    | { op: 'call'; callee: Var; args: Var[] }
+    | { op: 'match'; value: Var; arms: Arm[] };
+export type Pattern =
+    | { kind: 'bind'; var: Var }
+    | { kind: 'literal'; value: Literal }
+    | { kind: 'tuple'; items: Pattern[] }
+    /** Without `rest`, it matches only a record with exactly these fields. */
+    | { kind: 'record'; fields: { name: string; pattern: Pattern }[]; rest?: Pattern }
+    | { kind: 'construct'; name: string; items: Pattern[] };
+
+export type LinearFunction = { name: string; params: Var[]; body: Block };
+/**
+ * The entry block of one unit. With a `name`, its result is the value of that global;
+ * the unit without one is the program's entry.
+ */
+export type LinearUnit = { name?: string; entry: Block };
+export type LinearProgram = { functions: LinearFunction[]; units: LinearUnit[] };
+
+/** The variables a pattern binds, left to right. */
+export function patternVars(pattern: Pattern): Var[] {
+    switch (pattern.kind) {
+        case 'bind':
+            return [pattern.var];
+        case 'literal':
+            return [];
+        case 'tuple':
+        case 'construct':
+            return pattern.items.flatMap(patternVars);
+        case 'record':
+            return [
+                ...pattern.fields.flatMap((f) => patternVars(f.pattern)),
+                ...(pattern.rest ? patternVars(pattern.rest) : []),
+            ];
+    }
+}
+
+/** The variables an expression names itself, not counting those in blocks it holds. */
+export function operands(expr: Expr): Var[] {
+    switch (expr.op) {
+        case 'constant':
+        case 'global':
+        case 'lambda':
+            return [];
+        case 'string':
+            return expr.parts.map((p) => p.value);
+        case 'tuple':
+        case 'construct':
+            return expr.items;
+        case 'record':
+            return expr.fields.map((f) => f.value);
+        case 'call':
+            return [expr.callee, ...expr.args];
+        case 'use':
+        case 'match':
+            return [expr.value];
+    }
+}
+
+/** Calls `use` for every place a variable is named other than where it is bound. */
+export function forEachUse(block: Block, use: (v: Var) => void): void {
+    for (const s of block.statements)
+        if (s.op === 'drop') use(s.value);
+        else {
+            operands(s.value).forEach(use);
+            if (s.value.op === 'lambda') forEachUse(s.value.body, use);
+            if (s.value.op === 'match') s.value.arms.forEach((a) => forEachUse(a.body, use));
+        }
+    use(block.result);
+}
+
+/** The variables bound anywhere inside a block. */
+export function boundVars(block: Block): Var[] {
+    return block.statements.flatMap((s) => {
+        if (s.op === 'drop') return [];
+        const nested =
+            s.value.op === 'lambda'
+                ? [...s.value.params, ...boundVars(s.value.body)]
+                : s.value.op === 'match'
+                  ? s.value.arms.flatMap((a) => [...patternVars(a.pattern), ...boundVars(a.body)])
+                  : [];
+        return [...patternVars(s.pattern), ...nested];
+    });
+}
+
+/** What a lambda moves in: the variables its body names and does not bind, each listed once. */
+export function freeVars(lambda: Expr & { op: 'lambda' }): Var[] {
+    const inside = new Set([...lambda.params, ...boundVars(lambda.body)].map((v) => v.id));
+    const free = new Map<string, Var>();
+    forEachUse(lambda.body, (v) => {
+        if (!inside.has(v.id)) free.set(v.id, v);
+    });
+    return [...free.values()];
+}

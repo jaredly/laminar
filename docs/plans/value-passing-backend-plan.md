@@ -1,6 +1,6 @@
 # Plan: a value-passing backend
 
-Status: proposed (2026-11-30).
+Status: proposed (2026-11-30). Phase 1 is done; the contract is in [linear-ir.md](../linear-ir.md).
 
 ## Goal
 
@@ -59,6 +59,7 @@ type Statement =
     | { op: 'drop'; value: Var };
 type Expr =
     | { op: 'constant'; value: Literal }
+    | { op: 'use'; value: Var } // a variable as it is, for a pattern to take apart
     | { op: 'string'; head: string; parts: { value: Var; tail: string }[] }
     | { op: 'tuple'; items: Var[] }
     | { op: 'record'; fields: { name: string; value: Var }[] }
