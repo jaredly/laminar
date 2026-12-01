@@ -316,7 +316,10 @@ the group each member has one type at every use. All members check, or none is d
 - **Signatures** are a member's contract. They do not remove it from its group or let others use
   it at a second type.
 - **Effects** are each member's own. One member's `catch` can remove an error that another
-  throws. What members call, they need, so members that call each other need the same things.
+  throws. Errors pass from member to member the same way through a direct call, a closure or a
+  `try`, whichever member is written first. As elsewhere, the errors a callback may throw are
+  those a signature or row leaves to it: it cannot throw one that the same row of errors also
+  lists. What members call, they need, so members that call each other need the same things.
 - **Ownership, bounds and cleanup** are settled over the whole group. What one member copies,
   drops or compares is required of every member that can hand it the value. Lens restoration and
   live values at a throw are judged once every member's errors are known.
@@ -329,10 +332,15 @@ the group each member has one type at every use. All members check, or none is d
 
 Limits:
 
-- A `catch` or a closure around a use of another member mixes that member's errors with its own,
-  as for a function that calls itself. This can list an error that is never thrown, or refuse
-  with `throws-lacks`. With a closure, whether it is refused can depend on which member is
-  written first. A signature that lists what the called member throws avoids it.
+- A program that is refused can get a different code or message depending on which member is
+  written first. This was seen where a spawned task or a lens cleanup calls a member that
+  throws, where a `match` on a caught value misses a case, and where a `catch` arm and a
+  thrower disagree on what a case holds.
+- A closure inside a body does not count on a member throwing nothing until every body is
+  checked, so a callback it holds across such a call is not taken to be called on every path.
+- A function that calls itself, in no larger group, still mixes what it catches around that
+  call with what it throws: this can list an error that is never thrown, or refuse with
+  `throws-lacks`.
 - A group cannot change what it needs under an `inject`, as one recursive function cannot.
 - Only a function's calls to itself in tail position become loops in compiled code. Mutual tail
   calls are real calls, so how deep they go is up to the target's stack, which is small on Wasm.

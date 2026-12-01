@@ -790,7 +790,9 @@ fn b(y, n) { a(y, n - 1) }`,
             'fn a(f, n) { if dup(~n) == 0 then f() else b(f, n - 1) }',
             'fn b(g, n) { if dup(~n) == 0 then throw Stop else a(g, n - 1) }',
             pureMode,
-            { a: '(() ={a, [Stop, ...b]}> c, Int) ={a, [Stop, ...b]}> c' },
+            // As for a function that calls one that throws `Stop`, or throws it itself:
+            // the callback's row is the rest of the errors.
+            { a: '(() ={a, [...b]}> c, Int) ={a, [Stop, ...b]}> c' },
         );
     });
 
@@ -816,16 +818,6 @@ fn b(y, n) { a(y, n - 1) }`,
             pureMode,
             'needs-mismatch',
         );
-    });
-
-    it('explains an error that a catch around a recursive call lists', () => {
-        const error = groupFailure(
-            `fn a(f, n) { if dup(~n) == 0 then f() else {
- try { b(f, n - 1) } catch { Bad -> throw Other } } }
-fn b(g, n) { if dup(~n) == 0 then throw Bad else a(g, n - 1) }`,
-        );
-        expect(error.code).toBe('throws-lacks');
-        expect(error.message).toContain('`a` calls `b`, which calls back, inside a `try`');
     });
 
     it('judges cleanup once it knows what a later body throws', () => {
@@ -1423,4 +1415,229 @@ describe('mutual recursion on the backends', () => {
             120_000,
         );
     }
+});
+
+/**
+ * Errors that reach a body by way of a closure or a `try`, from a member that may not have
+ * been checked yet. Each member's errors must be its own, whichever body is written first.
+ */
+describe('errors through closures and `try` in a group', () => {
+    const test = (n: string) => `if dup(~n) == 0`.replace('n', n);
+    /** `a` throws `first` at zero and otherwise does `rest`. */
+    const a = (first: string, rest: string) =>
+        `fn a(n) { ${test('n')} then ${first} else { ${rest} } }`;
+    /** `b` throws each of `errors` at some count, and otherwise calls `a`. */
+    const b = (...errors: string[]) =>
+        `fn b(n) { ${errors.reduceRight(
+            (rest, error, i) => `if dup(~n) == ${i} then throw ${error} else { ${rest} }`,
+            'a(n - 1)',
+        )} }`;
+    const closure = (body: string) => `let f = fn (x) { ${body} }\n f(n - 1)`;
+    const throwing = (errors: string, result = 'Int') => `(Int) ={[${errors}]}> ${result}`;
+
+    it.each<[string, string, string, Record<string, string>]>([
+        [
+            'a closure, with the same error on both sides',
+            a('throw Mine', closure('b(x)')),
+            b('Mine'),
+            { a: throwing('Mine', 'a'), b: throwing('Mine', 'a') },
+        ],
+        [
+            'a closure, with different errors',
+            a('throw Left', closure('b(x)')),
+            b('Right(1)'),
+            { a: throwing('Left, Right(Int)', 'a'), b: throwing('Left, Right(Int)', 'a') },
+        ],
+        [
+            'a closure in a closure',
+            a('throw Mine', closure('let g = fn (y) { b(y) }\n g(x)')),
+            b('Mine'),
+            { a: throwing('Mine', 'a'), b: throwing('Mine', 'a') },
+        ],
+        [
+            'a member used as a value',
+            a('throw Mine', 'let f = b\n f(n - 1)'),
+            b('Mine'),
+            { a: throwing('Mine', 'a'), b: throwing('Mine', 'a') },
+        ],
+        [
+            'a closure that catches',
+            a('throw Mine', closure('try { b(x) } catch { Theirs -> 0 }')),
+            b('Theirs', 'Mine'),
+            { a: throwing('Mine'), b: throwing('Mine, Theirs') },
+        ],
+        [
+            'a catch that throws another error',
+            a('0', 'try { b(n - 1) } catch { Bad -> throw Other }'),
+            b('Bad'),
+            { a: throwing('Other'), b: throwing('Bad, Other') },
+        ],
+        [
+            'a catch that throws another, in a closure',
+            a('throw Mine', closure('try { b(x) } catch { Bad -> throw Other }')),
+            b('Bad', 'Mine'),
+            { a: throwing('Mine, Other', 'a'), b: throwing('Bad, Mine, Other', 'a') },
+        ],
+        [
+            'a catch of what `a` throws too',
+            a('throw Mine', 'try { b(n - 1) } catch { Bad -> 0 }'),
+            b('Mine', 'Bad'),
+            { a: throwing('Mine'), b: throwing('Bad, Mine') },
+        ],
+        [
+            'a catch of what nothing throws',
+            a('0', 'try { b(n - 1) } catch { Bad -> 0 }'),
+            'fn b(n) { a(n) }',
+            { a: '(Int) => Int', b: '(Int) => Int' },
+        ],
+        [
+            'a caught value thrown on',
+            a('throw Mine', 'try { b(n - 1) } catch { e -> throw e }'),
+            b('Mine'),
+            { a: throwing('Mine', 'a'), b: throwing('Mine', 'a') },
+        ],
+        [
+            'what a `...rest` arm throws on',
+            a('throw Mine', 'try { b(n - 1) } catch {\n Bad -> 0\n ...rest -> throw rest }'),
+            b('Mine', 'Bad'),
+            { a: throwing('Mine'), b: throwing('Bad, Mine') },
+        ],
+        [
+            'a closure that a member returns',
+            'fn a(n) { fn (x) { b(x) } }',
+            `fn b(n) { ${test('n')} then throw Mine else {\n let f = a(0)\n f(n - 1) } }`,
+            { a: '(Int) => (Int) ={[Mine]}> a', b: throwing('Mine', 'a') },
+        ],
+        [
+            'a closure over a callback',
+            `fn a(h, n) { ${test('n')} then h() else {\n let f = fn (x) { b(h, x) }\n f(n - 1) } }`,
+            `fn b(g, n) { ${test('n')} then throw Mine else a(g, n - 1) }`,
+            {
+                a: '(() ={a, [...b]}> c, Int) ={a, [Mine, ...b]}> c',
+                b: '(() ={a, [...b]}> c, Int) ={a, [Mine, ...b]}> c',
+            },
+        ],
+    ])('gives the same types in either order through %s', (_, first, second, expected) => {
+        bothGive(first, second, pureMode, expected);
+        for (const source of orders(first, second)) {
+            const { checker, checked } = schedule(source);
+            verifyTypedProgram(
+                lowerTypedProgram(
+                    [...checked.values()].map((c) => c.elaboration),
+                    checker.imports,
+                ),
+            );
+        }
+    });
+
+    it('passes errors round three members, one of them through a closure', () => {
+        const members = [
+            a('throw Mine', closure('b(x)')),
+            'fn b(n) { try { c(n) } catch { Cee -> 0 } }',
+            'fn c(n) { if dup(~n) == 0 then throw Cee else { if dup(~n) == 1 then throw Mine else a(n - 1) } }',
+        ];
+        for (const order of [
+            [0, 1, 2],
+            [0, 2, 1],
+            [1, 0, 2],
+            [1, 2, 0],
+            [2, 0, 1],
+            [2, 1, 0],
+        ])
+            expect(schemes(order.map((i) => members[i]).join('\n'))).toEqual({
+                a: throwing('Mine'),
+                b: throwing('Mine'),
+                c: throwing('Cee, Mine'),
+            });
+    });
+
+    it('runs what it accepts', () => {
+        for (const source of orders(
+            a('0', 'try { b(n - 1) } catch { Bad -> throw Other }'),
+            b('Bad'),
+        ))
+            expect(
+                evaluate(
+                    lowered(
+                        `${source}\n(try { a(1) } catch { Other -> 7 }, try { b(0) } catch {\n Bad -> 8\n Other -> 9 })`,
+                    ),
+                ),
+            ).toEqual([7, 8]);
+    });
+
+    it('still finds an error that comes by a closure or a `try` where none may', () => {
+        // Nothing catches it at the top.
+        for (const source of orders(a('0', closure('b(x)')), b('Mine')))
+            expect(sourceCodes(`${source}\na(1)`)).toEqual(['uncaught-error']);
+        // A stated list is exceeded.
+        bothSay(
+            `a :: (Int) ={[Mine]}> Int\n${a('throw Mine', closure('b(x)'))}`,
+            b('More'),
+            pureMode,
+            'undeclared-throw',
+        );
+        // A case that only a later body throws is not handled.
+        for (const source of orders(
+            a('0', 'try { b(n - 1) } catch { e -> match e { Bad -> 1 } }'),
+            b('Bad', 'Other'),
+        ))
+            expect(['non-exhaustive-match', 'undeclared-throw']).toContain(
+                groupFailure(source).code,
+            );
+        // An arm and a later body disagree on what a case holds.
+        bothSay(
+            a('0', 'try { b(n - 1) } catch { Bad(k) -> k + 1 }'),
+            b('Bad("x")'),
+            pureMode,
+            'type-mismatch',
+        );
+        // Nothing waits for a spawned task, and a cleanup cannot throw.
+        for (const source of orders(
+            a('()', 'spawn(fn () { b(0) })\n ()'),
+            `fn b(n) { ${test('n')} then throw Bad else a(n - 1) }`,
+        ))
+            expect(['undeclared-throw', 'throws-mismatch']).toContain(groupFailure(source).code);
+        for (const source of orders(
+            a('0', 'let x = 1\n {let f = ~{lens v <- x\n let k = b(n - 1)\n x := v}\n ()}\n x'),
+            b('Mine'),
+        ))
+            expect(['undeclared-throw', 'throw-in-cleanup']).toContain(groupFailure(source).code);
+    });
+
+    it('judges cleanup against what arrives by a closure or a `try`', () => {
+        const caller = (end: string) =>
+            `fn b(n) { if n == 0 then ${end} else {\n let mut x = [:1:]\n a(~x, n - 1) } }`;
+        const held = (call: string) => `fn a(~v, n) {\n let mut old = v\n ${call}\n v := old\n k }`;
+        for (const call of [
+            'let mut f = fn () { b(n) }\n let mut k = f()',
+            'let mut k = try { b(n) } catch { Other -> 1 }',
+        ]) {
+            bothSay(held(call), caller('throw Stop'), dualMode, 'unrestored-lens-on-throw');
+            bothGive(held(call), caller('0'), dualMode, {});
+        }
+        // What the `try` catches never leaves the lens empty.
+        bothGive(
+            held('let mut k = try { b(n) } catch { Other -> 1 }'),
+            caller('throw Other'),
+            dualMode,
+            {},
+        );
+
+        const linear = `type linear T := Int
+fn done(mut t) { match t { mut T.(n) -> n } }
+fn a(n) {
+ let mut t = T.(1)
+ let mut f = fn () { b(n) }
+ let mut k = f()
+ done(t) + k }`;
+        const other = (end: string) => `fn b(n) { if n == 0 then ${end} else a(n - 1) }`;
+        bothSay(linear, other('throw Stop'), dualMode, 'linear-live-at-throw');
+        bothGive(linear, other('0'), dualMode, {});
+    });
+
+    it('verifies a row variable thrown where it is one part of the errors', () => {
+        const source = `fn run(g, again) { if again then throw Mine else g() }
+try { run(fn () { 5 }, false) } catch { Mine -> 1 }`;
+        expect(evaluate(lowered(source))).toBe(5);
+    });
 });

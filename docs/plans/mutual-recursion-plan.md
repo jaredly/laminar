@@ -359,17 +359,25 @@ Where the work differs from the plan above:
 
 - The `even`/`odd` examples check as written in dual mode. Pure mode uses a value once, so there
   they compare `dup(~n) == 0`.
-- Direct calls between members pass errors on by inclusion, to a fixed point. A `catch` or a
-  closure around a member that is not yet checked still shares its row, as self-recursion does.
-  The `catch` cases tried gave the same answer in either order. With a closure, **one order can
-  be refused with `throws-lacks` while the other is accepted**, so the order-independence goal is
-  not met there. A signature listing the errors avoids it. Fixing it needs inclusion
-  constraints for nested bodies too.
+- Errors pass between members by inclusion, to a fixed point, through direct calls, closures
+  and `try` bodies. In a group of several, a body or `try` that receives errors another body has
+  yet to decide is left open and solved with the rest. A first version shared those rows, so
+  with a closure one order could be refused and the other accepted. A group of one is solved as
+  before. A callback's inferred errors now match what the same code gives without recursion;
+  the first version let it list an error that the function also throws itself.
+- Fixing that exposed two gaps in the IR verifier, both also reachable without mutual
+  recursion at the starting commit. It did not see that a row variable is within a row that ends in it, and it
+  compared the state after a `catch` that no throw can reach.
 - Callback contracts are a least fixed point, so mutual forwarding is refused even when each
   member also calls the callback on another path.
-- Rejected programs can get a different one of two codes by body order: a closed needs list
-  that is exceeded (`needs-mismatch` or `missing-dependency`), and a spawned call of a member
-  that throws (`undeclared-throw` or `throws-mismatch`).
+- Rejected programs can get a different code or message by body order: a closed needs list
+  that is exceeded (`needs-mismatch` or `missing-dependency`), a spawned task that calls a
+  member that throws (`undeclared-throw` or `throws-mismatch`), a lens cleanup that does
+  (`undeclared-throw` or `throw-in-cleanup`), a `match` on a caught value that misses a later
+  case (`non-exhaustive-match` or `undeclared-throw`), and a `catch` arm that disagrees with a
+  thrower (`type-mismatch`, worded differently).
+- A closure nested in a body decides which callbacks it calls on every path while some rows
+  are still open, so it can be more cautious than the finished group needs.
 - A `rejects` block hides later file definitions of the names it declares, which the plan did
   not cover. It does not check items that refer to a group that was refused as expected.
 - The reference evaluator's result is the last expression's, so that it agrees with the compiled

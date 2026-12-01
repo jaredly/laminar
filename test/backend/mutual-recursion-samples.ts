@@ -257,6 +257,30 @@ fn attempt(term) {
 )`,
             [6, 109],
         ],
+        [
+            'errors through a closure and a catch that throws another',
+            `fn a(n) {
+    if dup(~n) == 0 then 0 else {
+        let f = fn (x) {
+            try { b(x) } catch { Bad -> throw Other([:"two", "errors":]) }
+        }
+        f(n - 1)
+    }
+}
+fn b(n) { if dup(~n) == 0 then throw Bad else a(n - 1) }
+fn attempt(n) {
+    try { a(n) } catch { Other(why) -> size(~why) }
+}
+(attempt(1), attempt(2), attempt(5))`,
+            [2, 0, 2],
+        ],
+        [
+            'a catch of what nothing in the cycle throws',
+            `fn a(n) { if dup(~n) == 0 then 3 else { try { b(n - 1) } catch { _ -> 0 } } }
+fn b(n) { a(n) }
+a(4)`,
+            3,
+        ],
     ] as const
 ).map(([name, source, expected]) => ({
     name: `mutual recursion: ${name}`,

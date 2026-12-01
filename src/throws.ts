@@ -13,9 +13,23 @@ export type Sink = {
     pending: { from: Ty; loc: number }[];
     /** Where each case first arose, for diagnostics. */
     origins: Map<string, number>;
+    /** The body of a `try`, whose row the arms of its `catch` also name cases in. */
+    caught?: true;
 };
 
-type Variable = Ty & { tag: 'meta' | 'rigid' };
+export type Variable = Ty & { tag: 'meta' | 'rigid' };
+
+/**
+ * Rows that are included in a sink once every body of a recursion group has been checked.
+ * Joining one before then would make the sink and a row that other bodies still add to one
+ * row, so that what could be thrown would depend on which body came first.
+ */
+export type Later = {
+    /** Whether another body may still decide what `row` holds. */
+    unfinished: (row: Variable) => boolean;
+    /** `outside`: something outside the group has a say in `from` too. */
+    include: (into: Sink, from: Variable, loc: number, outside: boolean) => void;
+};
 
 export class Throws {
     constructor(private solver: Solver) {}
@@ -36,7 +50,7 @@ export class Throws {
         if (t.tag !== 'record' || !t.rest) return undefined;
         return this.tail(t.rest);
     }
-    private bindable(v: Variable): v is Ty & { tag: 'meta' } {
+    bindable(v: Variable): v is Ty & { tag: 'meta' } {
         return v.tag === 'meta' && !this.solver.frozen.has(v.id);
     }
     /** Everything in the row `from` can be thrown into `sink`. */
@@ -78,8 +92,12 @@ export class Throws {
      * The body that `sink` collects is done. Each row still unknown is either one something
      * outside can still add to, one of the `external` variables, so it becomes part of the
      * sink's own remainder, or nothing can, so it is empty.
+     *
+     * A sink that has a row another body of the group may still add to is left open, and
+     * `later` is told what to include in it. That goes for the rows something outside can
+     * add to as well: they are joined only after every case has arrived.
      */
-    settle(sink: Sink, external: ReadonlySet<number>): void {
+    settle(sink: Sink, external: ReadonlySet<number>, later?: Later): void {
         // First everything that is known, so that remainders are joined after their cases.
         for (;;) {
             const at = sink.pending.findIndex((p) => this.solver.prune(p.from).tag === 'record');
@@ -87,12 +105,31 @@ export class Throws {
             const [{ from, loc }] = sink.pending.splice(at, 1);
             this.include(sink, from, loc);
         }
+        if (later && this.postpone(sink, external, later)) return;
         const next = sink.pending.shift();
         if (!next) return;
         const { from, loc } = next;
         const t = this.solver.prune(from);
         if (t.tag === 'meta' || t.tag === 'rigid') this.join(sink, t, external, loc);
-        this.settle(sink, external);
+        this.settle(sink, external, later);
+    }
+    /** If anything pending is unfinished, hand over all that `sink` still waits for. */
+    private postpone(sink: Sink, external: ReadonlySet<number>, later: Later): boolean {
+        const waiting = sink.pending.flatMap(({ from, loc }) => {
+            const t = this.solver.prune(from);
+            return (t.tag === 'meta' || t.tag === 'rigid') && this.tail(sink.row)?.id !== t.id
+                ? [{ from: t as Variable, loc, unfinished: later.unfinished(t) }]
+                : [];
+        });
+        if (!waiting.some((w) => w.unfinished)) return false;
+        sink.pending = [];
+        for (const { from, loc, unfinished } of waiting) {
+            const outside = !this.bindable(from) || external.has(from.id);
+            if (unfinished || outside) later.include(sink, from, loc, !unfinished);
+            // Nothing can add to it, so it is empty.
+            else this.join(sink, from, external, loc);
+        }
+        return true;
     }
     private join(sink: Sink, from: Variable, external: ReadonlySet<number>, loc: number): void {
         const into = this.tail(sink.row);
@@ -119,7 +156,8 @@ export class Throws {
                 this.solver.unify(from, record(fields), loc);
             }
         } catch (e) {
-            if (e instanceof TypeDiagnostic && e.code === 'row-lacks') this.collision(undefined, loc);
+            if (e instanceof TypeDiagnostic && e.code === 'row-lacks')
+                this.collision(undefined, loc);
             throw e;
         }
     }

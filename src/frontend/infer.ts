@@ -66,7 +66,7 @@ import {
     type RecordTy,
     NO_THROWS,
 } from './types.ts';
-import { Throws, type Sink } from '../throws.ts';
+import { Throws, type Later, type Sink, type Variable } from '../throws.ts';
 import { similarName } from './similar-name.ts';
 import {
     Matcher,
@@ -301,8 +301,12 @@ export class Group {
     readonly caught = new Map<string, { caller: string; callee: string }>();
     /** Why rows that something outside could have filled were required to be empty. */
     readonly silenced = new Set<string>();
-    /** What a member's own body throws it also throws whenever `into` calls `from`. */
-    readonly throwEdges: { into: Inferencer; from: Inferencer; loc: number }[] = [];
+    /** Everything in the row `from` is also thrown into `into`: see `Later`. */
+    readonly throwEdges: { into: Sink; from: Variable; loc: number }[] = [];
+    /** The rows of the bodies that `throwEdges` has yet to fill. */
+    readonly openRows: Ty[] = [];
+    /** Rows in `throwEdges` that something outside the group has a say in. */
+    readonly outsideRows: Ty[] = [];
     /** Spawned calls of members, judged once every member's errors are known. */
     readonly silentTasks: (() => void)[] = [];
     /** Restricted closures given to a member, which has to be shown to call them once. */
@@ -876,8 +880,6 @@ export class Inferencer {
             ? this.group.byName.get(name)
             : undefined;
     }
-    /** Where what the definition's own body throws is collected. */
-    private ownSink?: Sink;
     /** For each use of a name passed to a parameter of a member, which one it is. */
     private forwards = new Map<string, { target: Inferencer; index: number }>();
     /** The parameters shown so far to be called exactly once, in a group of several. */
@@ -1902,7 +1904,11 @@ export class Inferencer {
             first = members[0]!;
         const types = () => members.map((m) => m.type!);
         const given = () =>
-            new Set(members.flatMap((m) => m.parameterTypes.flatMap((t) => [...solver.free(t)])));
+            new Set(
+                [...members.flatMap((m) => m.parameterTypes), ...group.outsideRows].flatMap((t) => [
+                    ...solver.free(t),
+                ]),
+            );
         if (group.mutual) Inferencer.settleGroupThrows(group, given);
         for (const m of members) {
             m.deferred.forEach((check) => check());
@@ -1971,11 +1977,13 @@ export class Inferencer {
         };
     }
     /**
-     * Pass each member's errors to the members that call it, until nothing new arrives. Rows
-     * stay distinct: a member throws what its calls can, not what the whole group does.
+     * Include each row that was left until now, until nothing new arrives. Rows stay
+     * distinct: a body throws what its calls can, not what the whole group does.
      */
     private static settleGroupThrows(group: Group, given: () => Set<number>): void {
-        const solver = group.solver;
+        const solver = group.solver,
+            first = group.members[0]!,
+            throws = first.throws;
         const listed = (row: Ty) => {
             const t = solver.prune(row);
             return t.tag === 'record' ? t.fields : [];
@@ -1983,29 +1991,56 @@ export class Inferencer {
         for (let changed = true; changed;) {
             changed = false;
             for (const { into, from, loc } of group.throwEdges) {
-                const have = new Set(listed(into.selfThrows).map((f) => f.name));
-                const cases = listed(from.selfThrows);
+                const cases = listed(from);
                 if (!cases.length) continue;
+                const have = new Set(listed(into.row).map((f) => f.name));
                 if (cases.some((f) => !have.has(f.name))) changed = true;
-                into.throws.include(into.ownSink!, record([...cases]), loc);
+                throws.include(into, record([...cases]), loc);
             }
             if (changed) continue;
-            // Then what is still unknown, where a caller of some member could fill it.
+            // Then what is still unknown, where something outside could fill it. One at a
+            // time, since it can bring cases that have to arrive before the next.
             const outside = given();
             for (const { into, from, loc } of group.throwEdges) {
-                const tail = from.throws.tail(from.selfThrows);
-                if (!tail || !outside.has(tail.id)) continue;
-                if (into.throws.tail(into.selfThrows)?.id === tail.id) continue;
-                into.throws.include(into.ownSink!, tail, loc);
-                into.throws.settle(into.ownSink!, into.externalVariables());
+                const tail = throws.tail(from);
+                if (!tail || (throws.bindable(tail) && !outside.has(tail.id))) continue;
+                if (throws.tail(into.row)?.id === tail.id) continue;
+                if (into.caught) first.nameCaught(into, tail, loc);
+                const rest = throws.tail(from)!;
+                throws.include(into, rest, loc);
+                throws.settle(into, new Set([...outside, rest.id]));
                 changed = true;
+                break;
             }
         }
         // Nothing else can add to what is left.
         const outside = given();
-        for (const m of group.members) {
-            const tail = m.throws.tail(m.selfThrows);
+        for (const row of [
+            ...group.members.map((m) => m.selfThrows),
+            ...group.openRows,
+            ...group.throwEdges.map((e) => e.from),
+        ]) {
+            const tail = throws.tail(row);
             if (tail && !outside.has(tail.id)) solver.closeRow(tail, NOWHERE);
+        }
+    }
+    /**
+     * A case that only an arm of a `catch` names is one that `from`, which something
+     * outside fills, may hold. Where its `try` is settled as it ends, `from` is joined
+     * before the arms name anything, so they say so by naming it.
+     */
+    private nameCaught(into: Sink, from: Variable, loc: number): void {
+        const row = this.solver.prune(into.row);
+        if (row.tag !== 'record') return;
+        for (const { name, type } of row.fields) {
+            const tail = this.throws.tail(from);
+            if (!tail || !this.throws.bindable(tail)) return;
+            if (into.origins.has(name) || this.solver.rowLacks(tail.id)?.has(name)) continue;
+            const t = this.solver.prune(from);
+            if (t.tag === 'record' && t.fields.some((f) => f.name === name)) continue;
+            this.solver.markRow(tail, 'union', loc);
+            const rest = this.throws.freshRow(loc);
+            this.solver.unify(tail, this.solver.row([{ name, type }], rest, loc, 'union'), loc);
         }
     }
     /**
@@ -2339,9 +2374,11 @@ export class Inferencer {
     private externalVariables(): Set<number> {
         // What any member throws stays open while another body can still add to it.
         return new Set(
-            [...this.external, ...this.group.members.map((m) => m.selfThrows)].flatMap((t) => [
-                ...this.solver.free(t),
-            ]),
+            [
+                ...this.external,
+                ...this.group.members.map((m) => m.selfThrows),
+                ...this.group.openRows,
+            ].flatMap((t) => [...this.solver.free(t)]),
         );
     }
     /**
@@ -3722,7 +3759,7 @@ export class Inferencer {
     /** `try body catch {...}`: the arms match a union of everything the body can throw. */
     private tryBody(n: Linear & { type: 'try' }, env: Env, expected?: Hint): Ty {
         const surrounding = this.sink,
-            thrown = this.throws.sink(),
+            thrown: Sink = { ...this.throws.sink(), caught: true },
             result = this.solver.fresh(),
             caught = union(thrown.row);
         if (!n.cases.length) this.error('empty-case', n.loc, '`catch` requires at least one arm');
@@ -3854,9 +3891,46 @@ export class Inferencer {
     /** The `try` body is done: close the part of what it throws that nothing can add to. */
     private settleTry(thrown: Sink): void {
         const external = this.externalVariables();
-        this.throws.settle(thrown, external);
+        this.throws.settle(thrown, external, this.later());
         const tail = this.throws.tail(thrown.row);
-        if (tail?.tag === 'meta' && !external.has(tail.id)) this.solver.closeRow(tail, NOWHERE);
+        // Still open if what the group's other bodies throw is yet to arrive.
+        if (tail?.tag === 'meta' && !this.externalVariables().has(tail.id))
+            this.solver.closeRow(tail, NOWHERE);
+    }
+    /**
+     * In a group of several, the way to leave a row to be included once every body is
+     * checked. A definition alone settles each of its own sinks as it ends.
+     */
+    private later(): Later | undefined {
+        const group = this.group;
+        if (!group.mutual) return undefined;
+        // What is in scope as a parameter here, before any result is added.
+        const parameters = [...this.external];
+        return {
+            unfinished: (row) => this.isUnfinished(row.id, parameters),
+            include: (into, from, loc, outside) => {
+                group.throwEdges.push({ into, from, loc });
+                group.openRows.push(into.row);
+                if (outside) group.outsideRows.push(from);
+            },
+        };
+    }
+    /** Whether the row variable `id` is one that another body may still add to. */
+    private isUnfinished(id: number, parameters: readonly Ty[]): boolean {
+        const rows = [...this.group.members.map((m) => m.selfThrows), ...this.group.openRows];
+        if (rows.some((row) => this.throws.tail(row)?.id === id)) return true;
+        // A function that a member not yet checked returns throws what its body will.
+        const results: Ty[] = [],
+            given = [...parameters];
+        for (const member of this.group.members) {
+            const type = member.monotype && this.solver.prune(member.monotype);
+            if (type?.tag !== 'fn') continue;
+            const parts = (f: FlowTy) => (f.tag === 'plain' ? [f.value] : [f.read, f.write]);
+            given.push(...type.args.flatMap(parts));
+            if (!member.type) results.push(...parts(type.result));
+        }
+        const free = (types: Ty[]) => types.some((t) => this.solver.free(t).has(id));
+        return free(results) && !free(given);
     }
     /** An arm for something that is never thrown is most likely a misspelled case. */
     private requireCatchable(pat: Pat, thrown: Sink): void {
@@ -4569,7 +4643,6 @@ export class Inferencer {
             own = n === this.rootFunction,
             thrown = (this.sink = this.throws.sink(own ? this.selfThrows : undefined)),
             outside = this.external.length;
-        if (own) this.ownSink = thrown;
         const exits: { root: Binding; read: Ty; write: Ty }[] = [];
         const seen = new Map<string, Spot>();
         const parameters: string[][] = [],
@@ -4734,13 +4807,14 @@ export class Inferencer {
                 : undefined;
         this.ambient = surrounding;
         if (own) this.parameterTypes = this.external.slice(outside);
+        const later = this.later();
         this.external.push(
             ...(result.tag === 'plain' ? [result.value] : [result.read, result.write]),
         );
         const variables = this.externalVariables();
         // What the definition itself throws is settled by its own body.
         if (own) variables.delete(this.throws.tail(this.selfThrows)?.id ?? -1);
-        this.throws.settle(thrown, variables);
+        this.throws.settle(thrown, variables, later);
         if (own) this.ownErrors = thrown.origins;
         this.external.length = outside;
         this.sink = surroundingSink;
@@ -5474,10 +5548,7 @@ export class Inferencer {
         if ((n as { detached?: boolean }).detached) {
             if (other) this.group.silentTasks.push(() => this.requireSilentTask(thrown, n.loc));
             else this.requireSilentTask(thrown, n.loc);
-        } else if (other && this.sink === this.ownSink)
-            // Not yet all of what it throws, and it need not throw all that this does.
-            this.group.throwEdges.push({ into: this, from: other, loc: n.loc });
-        else this.throws.include(this.sink, thrown, n.loc);
+        } else this.throws.include(this.sink, thrown, n.loc);
         const what = n.fn.type === 'id' || n.fn.type === 'op' ? `\`${n.fn.text}\`` : 'this call';
         // A callee that says nothing borrows.
         for (const flag of [
@@ -5805,7 +5876,7 @@ export class Inferencer {
             this.newHandler(scope);
             try {
                 this.linear(n.body, sub);
-                this.throws.settle(cleanupThrows, this.externalVariables());
+                this.throws.settle(cleanupThrows, this.externalVariables(), this.later());
                 this.requireNoCleanupThrows(cleanupThrows, n.loc);
             } catch (e) {
                 if (e instanceof TypeDiagnostic && e.code === 'missing-dependency')

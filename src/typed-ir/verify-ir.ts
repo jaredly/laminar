@@ -184,12 +184,19 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
                     holds.every((t, i) => typeKey(t) === typeKey(there[i]!))
                 );
             });
-        if (inner.tag !== 'record' || outer.tag !== 'record') return false;
+        // A row variable on its own lists no case and has itself as the rest.
+        const [fields, rest] =
+            inner.tag === 'variable'
+                ? [[], inner]
+                : inner.tag === 'record'
+                  ? [inner.fields, inner.rest]
+                  : [undefined, undefined];
+        if (!fields || outer.tag !== 'record') return false;
         return (
-            inner.fields.every((f) =>
+            fields.every((f) =>
                 outer.fields.some((g) => g.name === f.name && typeKey(g.type) === typeKey(f.type)),
             ) &&
-            (!inner.rest || (!!outer.rest && typeKey(inner.rest) === typeKey(outer.rest)))
+            (!rest || (!!outer.rest && typeKey(rest) === typeKey(outer.rest)))
         );
     };
     const valueType = (t: SemanticFlow): SemanticType =>
@@ -1814,9 +1821,10 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
                         const handled = verifyBlock(i.handler, caught);
                         if (!i.body.diverges) feq(body.type, i.out.type);
                         if (!i.handler.diverges) feq(handled.type, i.out.type);
+                        // Nor does it say what holds afterwards: nothing leaves by it.
                         const reached = [
                             ...(i.body.diverges ? [] : [succeeded]),
-                            ...(i.handler.diverges ? [] : [caught]),
+                            ...(!first || i.handler.diverges ? [] : [caught]),
                         ];
                         const [joined = succeeded, ...others] = reached;
                         agree(joined, others, places);
