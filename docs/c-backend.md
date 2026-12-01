@@ -56,7 +56,9 @@ lens functions execute real calls and typed restoration routines. Lexical alias
 release uses the same cleanup path.
 
 The entry adapter checks the number of live restoration/backing allocations is
-zero. Allocation failure traps. Native sanitizers additionally detect invalid
+zero. Allocation failure reports `laminar: out of memory during <operation>` and
+exits with status 71 (see the [backend contract](backend-contract.md#resource-limits-and-memory-exhaustion)).
+Native sanitizers additionally detect invalid
 access and double disposal, with stack-use-after-return detection enabled and
 undefined behavior configured to stop execution.
 

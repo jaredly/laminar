@@ -3,7 +3,7 @@ import { checkSource, compileSource, CompileError } from '../src/compiler.ts';
 import { executeTypedProgram } from '../src/eval-typed.ts';
 import { expectRun, selectedBackends } from './backend/backends.ts';
 import { goTarget, wasm32Emscripten } from '../src/backend/target.ts';
-import { arrayResourceMessage } from '../src/resource-limits.ts';
+import { arrayResourceMessage, isHostOutOfMemory } from '../src/resource-limits.ts';
 
 const failures = [
     'array(9223372036854775807, "owned initializer")',
@@ -38,4 +38,18 @@ it('keeps negative lengths distinct from resource capacity and preserves small a
     const source = 'try {let _ = array(-1, "owned")\n 0} catch {InvalidArrayLength(n) -> n\n ResourceLimit(_) -> -2}';
     expect(executeTypedProgram(checkSource(source))).toBe(-1);
     expect(executeTypedProgram(checkSource('try {let v = array(3, 7)\n size(~v)} catch {_ -> -1}'))).toBe(3);
+});
+
+it('tells allocation failures from other host range errors', () => {
+    const thrown = (f: () => unknown): unknown => {
+        try {
+            f();
+        } catch (error) {
+            return error;
+        }
+        throw Error('did not throw');
+    };
+    expect(isHostOutOfMemory(thrown(() => 'a'.repeat(2 ** 31)))).toBe(true);
+    expect(isHostOutOfMemory(thrown(() => new Array(-1)))).toBe(false);
+    expect(isHostOutOfMemory(new RangeError('Maximum call stack size exceeded.'))).toBe(false);
 });

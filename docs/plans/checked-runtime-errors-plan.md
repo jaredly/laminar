@@ -182,7 +182,7 @@ allocation exhaustion. Checked lengths/sizes use `ResourceLimit(String)` when a
 backend cannot represent an otherwise valid request, before allocating/mutating.
 Check arithmetic overflow in byte counts and capacity growth too.
 
-For an eventual recoverable allocation contract, start with an explicit managed
+*Superseded by the phase 7 decision below; kept as history.* For an eventual recoverable allocation contract, start with an explicit managed
 allocation budget and preallocated emergency error representation. Account for
 arrays, vector growth, string building/interpolation, lists, deep copies, boxes,
 and closure environments, including implicit allocations. Reserve cleanup/error
@@ -297,9 +297,15 @@ IR that violates coverage, error rows, or restoration contracts is rejected.
 
 ### 7. Complete resource accounting and migrate users
 
-Implement checked capacity/size limits and the managed-budget contract needed for
-recoverable allocation failures. Keep any backend unable to provide that guarantee
-listed explicitly. Migrate examples, benchmarks, library code, web/CLI callers,
+**Decision (2026-11-30, supersedes the managed-budget text here and in the
+resources section above):** implicit allocations are not checked language errors,
+and there is no managed allocation budget or emergency error reserve. Host
+exhaustion stops the program with a message naming the operation. Representation
+limits still raise `ResourceLimit` before allocating. See the
+[decision record](checked-runtime-errors-remaining-handoff.md#decision-implicit-allocation-failure-aborts-with-a-message)
+and the [backend contract](../backend-contract.md#resource-limits-and-memory-exhaustion).
+
+Implement checked capacity/size limits. Migrate examples, benchmarks, library code, web/CLI callers,
 tests, task bodies, and host exports to handle or propagate the new errors.
 
 Expect formerly valid in-place updates such as `x := f(x)` to fail when `f` now
@@ -307,8 +313,7 @@ throws. Use a safe borrowed read/copy, compute, then replace where appropriate;
 otherwise restructure ownership. Do not weaken cleanup rules or add blanket
 catches that discard failures just to restore the test baseline.
 
-**Done when:** the supported corpus checks under the new signatures, implicit
-allocation effects cannot disappear across abstraction boundaries, and resource
+**Done when:** the supported corpus checks under the new signatures, and resource
 claims state precisely which host failures remain external.
 
 ### 8. Remove the legacy trap contract
@@ -322,6 +327,10 @@ Update the current backend contract, compiler/runtime docs, type inference docs,
 and the dependent-types, TS, Wasm, Zig, and thread plans. Supersede the proposed
 separate trap effect in `dependent-types.md` with ordinary checked errors and
 future proof-based elimination; leave completed historical plans marked as history.
+
+The end claim is that no source-reachable domain or representation failure traps;
+host memory exhaustion is an external execution failure with a diagnostic
+message.
 
 **Done when:** the ledger has no unexplained source failure, every supported
 backend passes the checked-error corpus, and no source domain failure is emitted
@@ -345,8 +354,8 @@ ownership, test-runner, and backend suites. Add focused regression coverage for:
   retained source locations/values, test isolation, and checker signature recovery.
 - Deterministic injected host failures, missing/denied paths, invalid byte vectors,
   stale/wrong-kind network handles, port conflicts, partial writes, EOF, and timeout.
-- Injected allocation/budget failures at each allocation site; cleanup/reporting
-  without further allocation, overflow-sized requests, and preserved container state.
+- A forced allocation failure reporting the out-of-memory message and status, and
+  overflow-sized requests rejected before allocation with container state preserved.
 - Forged IR omitting an error/unwind edge, native error ABI mismatches, incomplete
   matches, and attempts to erase view restrictions across calls or wrappers.
 - Optimized and unoptimized execution with discarded results and observable
