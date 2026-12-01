@@ -1,7 +1,7 @@
 # Plan: faster test feedback and reusable backend builds
 
-Status: proposed; investigation completed on 2026-11-30 at `9f83eb3`.
-No test-runner, compiler, or CI changes have been implemented by this plan.
+Phase 1 is complete. The initial investigation completed on 2026-11-30 at
+`9f83eb3`.
 
 ## Outcome
 
@@ -115,14 +115,14 @@ construction in this harness.
 
 ## Phase 1: enable file workers and retain timing evidence
 
-- [ ] Make the normal package test script use `bun test --parallel=4`, preserving
+- [x] Make the normal package test script use `bun test --parallel=4`, preserving
   argument forwarding and an explicit serial command for diagnosis.
-- [ ] Add the same bounded file parallelism to the regression CI step; choose a
+- [x] Add the same bounded file parallelism to the regression CI step; choose a
   smaller worker count if runner CPU or memory measurements justify it.
-- [ ] Record per-file timing JSON as a CI artifact. Use `--timings` to improve
+- [x] Record per-file timing JSON as a CI artifact. Use `--timings` to improve
   scheduling when a previous compatible timing file is available; missing or
   stale timing data must affect scheduling only, never test inclusion.
-- [ ] Compare repeated serial and parallel runs without overlapping benchmarks.
+- [x] Compare repeated serial and parallel runs without overlapping benchmarks.
   Record medians, runner configuration, test/skip counts, and peak memory.
 
 Exit criteria: full regression coverage passes with isolated workers, counts and
@@ -130,6 +130,41 @@ snapshot results match serial execution, and representative runs show a material
 wall-time reduction. Keep `--no-isolate` optional until ordering and state leakage
 have been assessed. Do not globally enable `--concurrent` as a substitute for CPU
 parallelism.
+
+### Phase 1 measurements
+
+On 2026-12-01 at `7bb9c6c` with the Phase 1 changes, the package scripts ran
+alternating serial and parallel regressions with fresh timing files and JUnit
+reports. The runs did not overlap. The local runner was arm64 macOS 26.6.2 with
+18 available CPUs, 48 GiB RAM, Bun 1.4.2, Go 1.26.3, and Apple clang 21.
+
+| Mode | Wall times | Median | Sampled peak RSS |
+| --- | ---: | ---: | ---: |
+| `bun run test:serial` | 174.42 s, 162.52 s | 168.47 s | 1,586 MiB, 1,705 MiB |
+| `bun run test` with four isolated workers | 61.15 s, 60.59 s | 60.87 s | unavailable, 4,624 MiB |
+
+Four isolated workers reduced median wall time by 64% (2.77x faster). Peak RSS
+sums the processes' resident memory at 100 ms sample intervals, including
+compiler subprocesses in scope. The serial sampler used the command's process
+group. For parallel runs the sampler used the descendant process tree because
+Bun moves processes outside the original group. The first parallel run lacked
+that sampler.
+
+One additional four-worker run loaded the first parallel run's timing file.
+It finished in 53.39 s with a sampled peak RSS of 4,011 MiB.
+
+Each run reported 5,154 passes, 569 skips, zero failures, and 33,986 assertions
+across 143 files. The JUnit reports agreed on each test's file, name, and
+outcome, and all 143 file paths appeared in the timing JSON. Serial reported
+62 snapshot comparisons and the tracked snapshot files retained their hashes.
+A two-file fixture ran the CI regression command with missing, stale,
+malformed, and incompatible timing history. It covered both files and produced
+fresh timing JSON in every case, including an intentional snapshot mismatch
+that returned a failing status.
+
+The backend workflow targets `ubuntu-24.04` with four isolated workers,
+Bun 1.4.2, and Go 1.26.x. These measurements cover local regression runs.
+GitHub Actions elapsed time and memory remain unmeasured.
 
 ## Phase 2: partition expensive tests and define coverage tiers
 

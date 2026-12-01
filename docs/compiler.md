@@ -318,11 +318,19 @@ opaque owned handles with explicit disposal. See
 
 ## Testing
 
-- `bun test`: all regression tests. The corpus runs on the typed-IR reference and
-  every case's C and Go emission is checked.
+- `bun run test` runs all regression tests with four isolated Bun file workers.
+  The corpus runs on the typed-IR reference and every case's C and Go emission is
+  checked. Pass a file or Bun flag after the script name to narrow or configure
+  the run, for example `bun run test test/linear-ir.test.ts`.
+- `bun run test:serial` runs the same suite in one process for diagnosis. A direct
+  `bun test` invocation uses Bun's own defaults.
 - `LAMINAR_EXEC=1 bun test test/corpus.test.ts`: the corpus also built and run
   natively (sanitized `-O0` and plain `-O2`) and on Go.
   `LAMINAR_BACKENDS=reference,native,go` selects backends explicitly.
 - `LAMINAR_EXEC=1 bun test test/host-exports.test.ts test/compiler.test.ts`:
   native and Wasm host programs, and command-line builds.
 - `bunx tsc --noEmit`: TypeScript.
+
+The backend workflow uploads per-file regression durations as the
+`backend-regression-timings-<attempt>` artifact. Compatible timings from a previous
+successful regression run help Bun schedule the same set of files.

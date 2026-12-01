@@ -3,11 +3,13 @@ on: [push, pull_request]
 jobs:
   backend:
     runs-on: ubuntu-24.04
+    env:
+      CI_BUN_VERSION: '1.4.2'
     steps:
       - uses: actions/checkout@v4
       - uses: oven-sh/setup-bun@v2
         with:
-          bun-version: 1.4.2
+          bun-version: ${{ env.CI_BUN_VERSION }}
       # The Go backend's execution corpus; clang ships with the runner image.
       - uses: actions/setup-go@v5
         with:
@@ -15,8 +17,48 @@ jobs:
       - run: bun install
       - name: TypeScript
         run: bunx tsc --noEmit
+      - name: Restore regression timings
+        id: regression-timings
+        uses: actions/cache/restore@v4
+        continue-on-error: true
+        with:
+          path: ${{ runner.temp }}/backend-regression-timings.json
+          key: backend-regression-timings-v1-ubuntu-24.04-${{ runner.arch }}-bun-${{ env.CI_BUN_VERSION }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: backend-regression-timings-v1-ubuntu-24.04-${{ runner.arch }}-bun-${{ env.CI_BUN_VERSION }}-
       - name: Regression tests (reference corpus and emission)
-        run: bun test
+        id: regression
+        run: |
+          timings="$RUNNER_TEMP/backend-regression-timings.json"
+          previous="$RUNNER_TEMP/backend-regression-timings-previous.json"
+          timing_args=(--timings="$timings" --update-timings)
+          if [[ -f "$timings" ]]; then
+            mv "$timings" "$previous"
+            # Bun rejects malformed timing files before running any tests.
+            if bun -e '
+              const { version, files } = await Bun.file(process.argv[1]).json();
+              const valid = version === 1 && files && typeof files === "object" &&
+                !Array.isArray(files) &&
+                Object.values(files).every(ms => Number.isSafeInteger(ms) && ms >= 0);
+              process.exit(valid ? 0 : 1);
+            ' "$previous" 2>/dev/null; then
+              timing_args+=(--timings="$previous")
+            fi
+          fi
+          bun run test "${timing_args[@]}"
+      - name: Upload regression timings
+        if: ${{ !cancelled() && (steps.regression.outcome == 'success' || steps.regression.outcome == 'failure') }}
+        uses: actions/upload-artifact@v4
+        continue-on-error: true
+        with:
+          name: backend-regression-timings-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/backend-regression-timings.json
+      - name: Save regression timings for future runs
+        if: ${{ !cancelled() && steps.regression.outcome == 'success' }}
+        uses: actions/cache/save@v4
+        continue-on-error: true
+        with:
+          path: ${{ runner.temp }}/backend-regression-timings.json
+          key: ${{ steps.regression-timings.outputs.cache-primary-key }}
       # Phase-7 exit gate: strict C11 at -O0 under ASan/UBSan and at -O2, and Go,
       # over the whole accepted corpus, plus host-export, command-line and Go lowering tests.
       # CI=true makes a missing toolchain a failure rather than a skip.

@@ -8,7 +8,8 @@
   "type": "module",
   "main": "index.js",
   "scripts": {
-    "test": "bun test",
+    "test": "bun test --parallel=4",
+    "test:serial": "bun test",
     "self": "bun parser-generator/make.ts parser-generator/self.cst parser-generator/self-lexer.ts ./grammar-lexer.ts ./grammar-lexer.ts && oxfmt parser-generator/self-lexer.ts",
     "laminar-parser": "bun parser-generator/make.ts src/frontend/laminar.cst src/frontend/laminar-parser.ts ./ast.ts ../../parser-generator/grammar-lexer.ts src/frontend/laminar-syntax.ts && oxfmt src/frontend/laminar-parser.ts src/frontend/laminar-syntax.ts",
     "irp": "bun parser-generator/make.ts src/ir.cst src/ir-parser.ts ./expr.ts ../parser-generator/grammar-lexer.ts && oxfmt src/ir-parser.ts",
