@@ -128,3 +128,32 @@ test('recognized boolean spellings get grammar labels without coloring names con
     expect(roles(source)).toContainEqual(['then', 'keyword']);
     expect(roles(source)).toContainEqual(['else', 'keyword']);
 });
+
+test('`impl` and `const` are keywords where they start an item, and nowhere else', () => {
+    const source =
+        'type N := Int\nimpl N {\n    const one = 1\n    type R := {n: N.R}\n    impl R {}\n}\nconst two = 2';
+    const found = roles(source);
+    expect(highlightSource(source).grammarComplete).toBe(true);
+    expect(found.filter(([text]) => text === 'impl')).toEqual([
+        ['impl', 'keyword'],
+        ['impl', 'keyword'],
+    ]);
+    expect(found.filter(([text]) => text === 'const')).toEqual([
+        ['const', 'keyword'],
+        ['const', 'keyword'],
+    ]);
+    // What an `impl` names is a type.
+    expect(found[found.findIndex(([text]) => text === 'impl') + 1]).toEqual(['N', 'type']);
+    expect(found).toContainEqual(['one', 'identifier']);
+    for (const names of ['fn impl(const) { impl(const) }', 'impl(1) + const'])
+        expect(
+            roles(names).filter(([text, role]) => /impl|const/.test(text!) && role === 'keyword'),
+        ).toEqual([]);
+});
+
+test('an unfinished `impl` or constant keeps its keywords', () => {
+    expect(roles('impl N {\n    const b =')).toContainEqual(['const', 'keyword']);
+    expect(roles('impl N {\n    fn a(x) { x +')).toContainEqual(['impl', 'keyword']);
+    expect(roles('const a =')[0]).toEqual(['const', 'keyword']);
+    bounded('impl N {\n    const a = [:"x":]\n    fn f(~p) { ~N.first(~p) }\n}');
+});

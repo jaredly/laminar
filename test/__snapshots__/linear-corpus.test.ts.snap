@@ -29,8 +29,8 @@ exports[`linear corpus rejects only what the snapshot lists 1`] = `
     "shared closure: copies that are all dropped: dual mode",
     "shared closure: a closure that captures a closure, called twice: dual mode",
   ],
-  "running": 797,
-  "samples": 814,
+  "running": 808,
+  "samples": 825,
 }
 `;
 

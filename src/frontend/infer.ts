@@ -210,7 +210,7 @@ export type InferOptions = {
 };
 export type DeclaredNames = { types: ReadonlySet<string>; members: ReadonlySet<string> };
 /** The full name of a member, such as `Point.add`. */
-const memberName = /^[A-Z]\w*(\.\w+)+$/;
+const memberName = /^[A-Z][\w']*(\.[\w']+)+$/;
 /** `a`, `a and b` or `a, b and c`. */
 const listed = (items: string[], joint: string): string =>
     items.length < 2 ? items.join('') : `${items.slice(0, -1).join(', ')} ${joint} ${items.at(-1)}`;
@@ -3255,18 +3255,27 @@ export class Inferencer {
         for (const name of new Set(records.flatMap((p) => p.fields.map((f) => f.name))))
             this.hintPatterns(records.map((p) => p.fields.find((f) => f.name === name)?.pat));
     }
+    /** How a value of the nominal type `type` is built and matched. */
+    private writtenAs(type: string, wraps: boolean): string {
+        return wraps
+            ? `${type} wraps one value, so it is written \`${type}.(x)\`, or \`${type}.{...}\` for a record`
+            : `${type} is built from its cases, as in \`${type}.${this.casesOf(type)[0]}\``;
+    }
     /** `Color.Red`: the case `Red` of the type `Color`. */
     private qualified(of: Id, name: string, wrapper: boolean): string {
+        // `G.Id(x)` reads as a case of `G`, where it has none, but `G.Id` may be a type.
+        const full = `${of.text}.${name}`;
+        const nested = this.typeDefinitions.get(full);
+        if (
+            !wrapper &&
+            nested?.kind === 'nominal' &&
+            !this.constructors.has(constructorKey(of.text, name))
+        )
+            this.error('wrapper-form', of.loc, this.writtenAs(full, !!nested.wraps));
         const definition = this.typeDefinitions.get(of.text);
         const wraps = definition?.kind === 'nominal' && !!definition.wraps;
         if (definition?.kind === 'nominal' && wrapper !== wraps)
-            this.error(
-                'wrapper-form',
-                of.loc,
-                wraps
-                    ? `${of.text} wraps one value, so it is written \`${of.text}.(x)\`, or \`${of.text}.{...}\` for a record`
-                    : `${of.text} is built from its cases, as in \`${of.text}.${this.casesOf(of.text)[0]}\``,
-            );
+            this.error('wrapper-form', of.loc, this.writtenAs(of.text, wraps));
         if (definition?.kind === 'alias')
             this.error(
                 'not-nominal',

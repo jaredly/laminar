@@ -1,6 +1,6 @@
 # Plan: `impl` blocks and associated items
 
-Status: ready to implement; not started (2026-11-30). Implements phase 4 of the
+Status: complete (2026-12-01); see [results](#results). Implements phase 4 of the
 [nominal types and type modules design](../nominal-types-and-type-modules.md#impl-blocks-and-associated-items),
 after the completed [union plan](one-kind-of-union-plan.md) and
 [mutual recursion plan](mutual-recursion-plan.md).
@@ -20,7 +20,7 @@ impl Point {
     fn add(a, b) {
         let Point.{x, y} = a
         let Point.{x: x2, y: y2} = b
-        Point.{x: x + x2, y: y + y2}
+        Point.{x: (x + x2), y: (y + y2)}
     }
 
     fn shifted(p) { add(p, Point.{x: 1, y: 1}) }
@@ -35,8 +35,10 @@ impl Point {
 Point.Bounds.at(Point.shifted(Point.origin))
 ```
 
-Constants also work at the top of a file. The examples in this plan show intended behavior and have
-not been run. Implementation must turn them into tests in both pure and dual modes.
+Constants also work at the top of a file. The example above runs, and `test/impl.test.ts` runs it
+in both pure and dual modes. It was first written with `x: x + x2`, which is a syntax error in any
+record literal, with or without `impl`. The rest of this plan is as it was written before the
+work; [results](#results) says where what shipped differs.
 
 ## Decisions
 
@@ -305,3 +307,69 @@ Namespaces such as `type Math := []` are also left out. The design lists `[]` as
 but its check was of an alias; the nominal form is refused today. Allowing it belongs with type
 modules, which need it. Until then, mutually recursive nested types need a parent type with at
 least one case or a backing value.
+
+## Results
+
+All four phases are built (2026-12-01). The shipped rules are in
+[type inference](../type-inference.md#impl-blocks) and [constants](../type-inference.md#constants).
+
+### Where it differs from the plan
+
+- **Dual-mode signatures.** A constant's signature `name :: T` is not plain `() => T` there. The
+  checker takes the result as `mut T`, so that each use is owned (`Checker.statedFor`). A written
+  `mut` is refused (`invalid-mut`), and so is a lens (`annotation-mismatch`).
+- **Unknown names in values.** A plain name that is no constant is `constant-literal`, not
+  `unbound-name`. An unknown qualified name is `unknown-member`.
+- **P3** counts only the cases of the type that the nested one is declared in.
+- **P4** covers the prelude's `List` and `Option` as well as builtins. Neither can have an `impl`.
+- **`rejects` and P2.** Where an earlier type's cases mention a nested type, a refusal found while
+  checking that type against the last-item `impl` is `early-rejection`. This was seen with
+  `member-type-case` and `linear-field`.
+- **Capitalized members.** A function whose name starts with a capital can be written in an
+  `impl`, but nothing can refer to it: the name reads as a tag, a case or a type, in lens position
+  too. A top-level `fn Make` was already unusable in the same way.
+- **Syntax errors.** Removing the `const` hint left `const x = 1;` before another item with a
+  generic message. Phase 4 gave it, and the common mistakes around `impl`, messages of their own.
+
+### Phase 4
+
+Runtime samples are in [`impl-samples.ts`](../../test/backend/impl-samples.ts). The pure ones are
+part of `backendCorpus`, and so of the shared accepted corpus.
+[`impl-execution.test.ts`](../../test/impl-execution.test.ts) runs all 13 on the typed
+reference, C (clang, with ASan and UBSan at `-O0`, then at `-O2`), Go 1.26.3 and Wasm through
+Emscripten, and the 11 pure ones on the value-passing `linear` backend, which takes no dual
+mode. The C and Wasm test programs abort if anything they allocated is still live at the end. All
+passed. **Zig was not run:** the backend was removed in commit `2df5b69` before this work was
+finished.
+
+The samples and the host tests found these faults, now fixed:
+
+- C and Go refused to emit a program whose result holds a nested wrapper (`Invalid C identifier:
+  G.R`): the result printer took the dotted tag for an identifier.
+- A host export of a member, or one whose type is nested, made a C symbol with a dot in it. The
+  default symbol and the handle names now write `_`. Two things that this gives one symbol are
+  refused as `Duplicate host symbol`; an export can be given its own `symbol`, but a handle cannot.
+- `checkedEntry` wrapped a trailing `impl` or constant as if it were the entry.
+- A member whose name has a `'` got `unbound-name` instead of `unknown-member`.
+- A nested type written as a case, as in `G.Id("a")`, was said to be written `G.(x)`.
+
+`typeDiagnostic` now marks `impl Name` and `const name`, which changed four diagnostic snapshots.
+`impl` and `const` are highlighted as keywords. A `const` with no value yet keeps that color at the
+top of a file and as the only item of an `impl`, but not after other items in one.
+`stronglyConnected` moved to its own module, which ends an import cycle between `impls.ts` and
+`dependencies.ts`.
+
+Exported constants need nothing of their own: each is a function of no arguments, and each call
+returns a new value that the host owns. A native host test releases them all and checks that
+nothing stays live.
+
+### Checks
+
+`bunx tsc --noEmit` passed. The full suite was not run. A run of the targeted files for the
+parts touched ran 5874 tests: 5518 passed, 349 were skipped (mostly compiled backends that were
+not selected) and 7 failed. All 7 also fail at commit `833edf6`, before this work: one in
+`compiler.test.ts`, five in `linear-lens-reads.test.ts` and one in `linear-corpus.test.ts`. The
+last compares totals that were already 2 off; this work adds its 11 samples to both the totals and
+the snapshot. After that update, `linear-corpus.test.ts`, the new samples in `corpus.test.ts` on
+all four backends, and, with `LAMINAR_EXEC=1`, the union, mutual recursion, host export and
+`impl` execution tests were run again.

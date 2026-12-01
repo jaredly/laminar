@@ -1,11 +1,12 @@
 # Design exploration: nominal types, associated items and type modules
 
-Status: nominal types and mutual recursion built; associated items and type modules remain a
-design exploration (updated 2026-11-30). The [union plan](plans/one-kind-of-union-plan.md) was completed on
-2026-11-29, with nominal record field access added afterwards. It implements the nominal types
-below, without `impl`, constants, opaque types, modules or method calls.
-[Mutual recursion](type-inference.md#mutual-recursion) was built after it. The current language
-rules are in [type inference](type-inference.md#nominal-types).
+Status: nominal types, mutual recursion, `impl` blocks and constants built; type modules, opaque
+types and method calls remain a design exploration (updated 2026-12-01). The
+[union plan](plans/one-kind-of-union-plan.md) was completed on 2026-11-29, with nominal record
+field access added afterwards. [Mutual recursion](type-inference.md#mutual-recursion) was built
+after it, and then [`impl` blocks](type-inference.md#impl-blocks) with
+[constants](type-inference.md#constants), by the [`impl` blocks plan](plans/impl-blocks-plan.md).
+The current language rules are in [type inference](type-inference.md#nominal-types).
 
 This design follows [the module system investigation](module-system-options.md) and takes up its
 design 4, "type modules in the style of Roc".
@@ -22,20 +23,22 @@ Implemented:
   of the remaining cases; a plain catch-all keeps the nominal type.
 - `List` and `Option` are nominal. Tags belong to their type, rather than a global constructor table.
 
+- Members go in a separate `impl Name { ... }` item, in the same scope as the type, before or
+  after it. There is one per type, and none for an alias, a builtin, a prelude type or a type from
+  another scope. Members see each other by plain name, and an `impl` may declare types with their
+  own `impl` blocks. Constants may be members or sit at the top of a file.
+
 Decided for the remaining design, but not implemented:
 
 - Mutual recursion is allowed within a module. Import cycles are not.
-- Members go in a separate `impl Name { ... }` item, in the same scope as the type, before or
-  after it. There is one per type for now, and none for an alias, a builtin or an imported type.
-- Members of an `impl` see each other by plain name. An `impl` may declare types with their own
-  `impl` blocks.
-- An `impl` member may not take the name of a module top-level definition. It may take a builtin's.
 - An opaque type is spelled `type opaque Name := ...`.
 
-The [remaining decisions](#decisions-to-make) are still open. Examples using `impl`, `opaque`,
-imports, constants or method calls are **proposed syntax**, not implemented
-examples. Statements marked **ran** record checks from the original 2026-11-28 exploration
-(commit `3797e47` plus uncommitted changes); they are historical evidence, not fresh checks.
+The [remaining decisions](#decisions-to-make) are still open. Examples using `opaque`, imports or
+method calls are **proposed syntax**, not implemented examples. Blocks marked `laminar` in the
+[`impl` section](#impl-blocks-and-associated-items) are run by `test/impl.test.ts`. Statements
+marked **ran** record checks from the original 2026-11-28 exploration (commit `3797e47` plus
+uncommitted changes); they are historical evidence, not fresh checks. Where a later change has
+made one out of date, the text says so.
 
 ## Contents
 
@@ -343,37 +346,51 @@ and is not covered here.
 
 ## `impl` blocks and associated items
 
-This section is proposed; `impl` blocks and associated items are not implemented.
+**Built**, as of 2026-12-01: see [`impl` blocks](type-inference.md#impl-blocks) and
+[constants](type-inference.md#constants) for the exact rules, and the
+[plan](plans/impl-blocks-plan.md#results) for what was done and what differs from it. The
+discussion below gives the reasons. Method calls, type modules and opaque types are not built.
 
 ### The shape
 
-```
+```laminar
 type Point := {x: Float, y: Float}
 
 impl Point {
     const origin = Point.{x: 0.0, y: 0.0}
 
     add :: (Point, Point) => Point
-    fn add(a, b) { Point.{x: a.x + b.x, y: a.y + b.y} }
+    fn add(a, b) {
+        let Point.{x, y} = a
+        let Point.{x: x2, y: y2} = b
+        Point.{x: (x + x2), y: (y + y2)}
+    }
 
     fn shifted(p) { add(p, Point.{x: 1.0, y: 1.0}) }
 
     type Bounds := {low: Point, high: Point}
 
     impl Bounds {
-        fn contains(b, p) { inside(b.low.x, b.high.x, p.x) }
+        width :: (Point.Bounds) => Float
+        fn width(b) {
+            let Point.Bounds.{low: Point.{x: low, y: _}, high: Point.{x: high, y: _}} = b
+            distance(low, high)
+        }
     }
 }
 
-fn inside(low, high, v) { low <= v && v <= high }
+distance :: (Float, Float) => Float
+fn distance(low, high) { high - low }
+
+Point.Bounds.width(Point.Bounds.{low: Point.origin, high: Point.shifted(Point.origin)})
 ```
 
-This example shows scoping, and is not checked for ownership. In pure mode in particular, reading
-two fields of one value twice would need `!`.
+This example shows scoping.
 
 Allowed in an `impl`: signatures, functions, constants, type declarations of all kinds, and `impl`
-items for those types. Not allowed: expressions and tests. An `impl` with members of these kinds
-lexes as one item, and only the grammar rejects it (**ran**).
+items for those types. Not allowed: expressions and tests. The grammar takes expressions and
+unnamed functions there, so that the checker can refuse them by a code that a `rejects` block can
+name (`impl-item`). A test there is a syntax error.
 
 Compared with Roc's attached `.{ }` block:
 
@@ -386,41 +403,43 @@ Compared with Roc's attached `.{ }` block:
 
 ### Rules for `impl`
 
-| Question | Rule (decided) | Why |
+| Question | Rule (built) | Why |
 | --- | --- | --- |
 | Where may it be? | In the same scope as its `type`: both at top level, or both in the same `impl`. Either may come first. | Only the declaring module can add methods, so there is [only one `T.m`](#generic-code-and-where). One rule covers nesting. |
 | Several for one type? | One at first. | The members are all in one place. Allowing more later breaks nothing. |
-| For an alias, a builtin or an imported type? | An error. | An alias is not a type of its own, and foreign types cannot be extended. |
+| For an alias, a builtin, a prelude type or a type from another scope? | An error. An imported type will be the same. | An alias is not a type of its own, and foreign types cannot be extended. |
 | How are type parameters written? | `impl Stack`, with parameters named in each signature, as now. | A header such as `impl Stack(a)` would need a rule for how `a` scopes over members, and whether they share it. |
 | May it declare types? | Yes. | Nested types are how a type module exports [more than one type](#rules-to-settle). Rust does not allow this, so it may surprise. |
 
-`impl` only has meaning at the start of an item, so like `test` it need not be a reserved word.
+`impl` only has meaning at the start of an item, so like `test` it is not a reserved word. The same
+goes for `const`.
 
 ### Scoping
 
 Inside an `impl`, names resolve from the inside out: locals, then members of this `impl`, then members
-of enclosing ones, then the module's top level, then imports and builtins. Order within a block
-does not matter. Outside, a member is `Point.add`.
+of enclosing ones, then the file's top level, then builtins (and later imports). Order within a
+block does not matter. Outside, a member is `Point.add`.
 
 This keeps Roc's rule that a member is visible by its plain name. Rust instead requires
 `Self::add` or `Point::add`, so readers who know Rust may expect to write `Point.add` here. That
 works too, and plain names are shorter.
 
-Roc warns when a member shadows an outer name. Laminar has no warnings, so it must choose.
-**Decided:**
+Roc warns when a member shadows an outer name. Laminar has no warnings, so it must choose:
 
 - A member that has the name of a **module top-level** definition is an error. In the example, a
-  member called `inside` would silently capture the call.
-- A member may take the name of a builtin. `Stack.size` and `List.map` have to be possible. Today a
-  top-level `fn print` is `duplicate-definition` (**ran**), so this is a new allowance.
+  member called `distance` would silently capture the call. The same goes for the name of a member
+  of an enclosing `impl`.
+- A member may take the name of a builtin. `Stack.size` and `List.map` have to be possible. A
+  top-level `fn print` is still `duplicate-definition`, so this is an allowance of its own. A
+  nested **type** may not take a builtin's name, or `List` or `Option`.
 
 ### Constants
 
-Laminar has no top-level value bindings: `let x = 1` alone is a syntax error. Associated values
-need a new feature, and it should apply at module top level too.
+Laminar had no top-level value bindings: `let x = 1` alone is a syntax error. Associated values
+needed a new feature, `const`, which works at module top level too.
 
-I recommend that a constant be **literal data**: numbers, strings, booleans, tuples, records,
-vectors, constructors and other constants. No calls and no operators at first.
+A constant is **literal data**: numbers, strings, booleans, characters, tuples, records,
+vectors, lists, constructors and other constants. No calls and no operators.
 
 - It has no effects, needs, throws or traps, so there is **no initialization order**.
 - Each use makes a fresh copy. This fits affine values in pure mode: using a constant twice is not a
@@ -430,17 +449,17 @@ vectors, constructors and other constants. No calls and no operators at first.
 - A constant such as an empty list can be generic, since it is a plain value. Roc generalizes only
   functions, so this is a departure.
 
-The simplest implementation turns each constant into a hidden function with no parameters and a
-call at each use, which needs nothing new in the backends. Evaluating at compile time can come
-later.
+Each constant is a hidden function with no parameters, with a call at each use, which needs nothing
+new in the backends. Evaluating at compile time can come later.
 
 A computed value is written as a function: `fn table() { ... }`.
 
 ### Visibility
 
 Every member is public to whoever can see the type. A private helper is a top-level definition
-outside any `impl`. It can see opaque representations, but it cannot be called as a method. Roc has
-the same shape. If private methods turn out to matter, a modifier can be added later.
+outside any `impl`. It will be able to see opaque representations, but it will not be callable as
+a method. Roc has the same shape. If private methods turn out to matter, a modifier can be added
+later.
 
 ## Method calls
 
@@ -600,7 +619,8 @@ define-before-use rule, so this needs the order independence of
 
 - **A namespace module** holds functions with no type of its own. It declares an empty type,
   `type Math := []`, and puts the functions in `impl Math`. No value of it can be made. `[]` is
-  already a valid type (**ran**, as an alias).
+  already a valid type (**ran**, as an alias). The nominal form shown here is refused today, with
+  `unsupported-backing`, even with `impl` built; allowing it belongs with type modules.
 - **A program** is a lowercase file such as `main.lm`. It may hold top-level expressions and cannot
   be imported. Every current single-file program stays valid.
 
@@ -828,22 +848,22 @@ last item must fail, and the others check. See [type inference](type-inference.m
 
 ## Phases
 
-Phases 1 to 3 are complete. The rest remain an outline; sizes are relative guesses.
+Phases 1 to 4 are complete. The rest remain an outline; sizes are relative guesses.
 
 | # | Phase | Status | Size | Needs |
 | --- | --- | --- | --- | --- |
 | 1 | **Signatures reach the body.** | built | medium | nothing |
 | 2 | **Nominal types**: any closed backing type, qualified construction and patterns, contextual bare forms, nominal records. Declared unions removed. | built | large | 1 |
 | 3 | **Mutual recursion**: types, then values. | built | medium | nothing, ordered after 2 by choice |
-| 4 | **`impl` blocks and constants**, with qualified calls only. | proposed | medium | 2, 3 |
+| 4 | **`impl` blocks and constants**, with qualified calls only. | built | medium | 2, 3 |
 | 5 | **Type modules**: loading, scopes, unique identity, file names in diagnostics. | proposed | medium to large | 4 |
 | 6 | **Opaque types.** | proposed | medium | 5 |
 | 7 | **Builtins as type modules.** | proposed | medium, plus migration | 5 |
 | 8 | **Method calls** on receivers of known type, not through lenses. | proposed | medium | 4 |
 | 9 | **Explicit `where` clauses.** | proposed | large | 8 |
 
-Phase 3 was delivered by the [mutual recursion plan](plans/mutual-recursion-plan.md). Phase 4,
-`impl` blocks, is next.
+Phase 3 was delivered by the [mutual recursion plan](plans/mutual-recursion-plan.md), and phase 4
+by the [`impl` blocks plan](plans/impl-blocks-plan.md#results). Type modules, phase 5, are next.
 
 Phases 1 and 2 were delivered by the [union plan](plans/one-kind-of-union-plan.md#phases),
 including its seven steps and the nominal record field support added afterwards. The union plan's
@@ -865,14 +885,14 @@ a complete module system without any method syntax.
 | 3 | When is a bare tag or record nominal? | **Built:** when the expected type is already known, or another arm is qualified. |
 | 4 | Equality on nominal types? | **Built:** derived if transparent. **Proposed:** on request if opaque. |
 | 5 | Where is the opaque boundary? | The module. |
-| 6 | Associated constants? | Literal data, copied at each use, also at top level. |
-| 7 | A member shadowing a module definition? | **Decided:** an error. Shadowing a builtin is allowed. |
+| 6 | Associated constants? | **Built:** literal data, copied at each use, also at top level. |
+| 7 | A member shadowing a module definition? | **Built:** an error. Shadowing a builtin is allowed. |
 | 8 | Method calls at all, at first? | No. Ship qualified calls and judge. |
 | 9 | When they come: unknown receiver? | A field, as now. |
 | 10 | When they come: lens receivers? | Qualified call only. |
 | 11 | Which definitions does `.name(` depend on? | Every member of that name in the module. |
-| 12 | One `impl` per type, in the type's own scope? | **Decided:** yes. More can be allowed later. |
-| 13 | Plain member names inside an `impl`? | **Decided:** yes, unlike Rust. |
+| 12 | One `impl` per type, in the type's own scope? | **Built:** yes. More can be allowed later. |
+| 13 | Plain member names inside an `impl`? | **Built:** yes, unlike Rust. |
 | 14 | The empty-type idiom for namespaces, or a keyword? | Start with the idiom. |
 
 Decision 3 was tested by the union plan's [gate](plans/one-kind-of-union-plan.md#gate-after-phase-3)
@@ -905,6 +925,7 @@ and the
 compiler tests.
 
 Historical parsing and checking claims marked **ran** used `readLines`, `grammar.parse` and
-`checkSource` in the original exploration. The remaining mutual-recursion, `impl`, method and
-module analysis is design work, not implementation evidence; its backend assessments and sizes
-still need verification when those phases are built.
+`checkSource` in the original exploration. For what was run when `impl` blocks and constants were
+built, see the [plan's results](plans/impl-blocks-plan.md#results). The method and module
+analysis, and the original discussion of mutual recursion, is design work, not implementation
+evidence; its backend assessments and sizes still need verification when those phases are built.

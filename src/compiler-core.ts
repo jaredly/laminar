@@ -301,7 +301,10 @@ export function compileLinear(
     }
 }
 
-/** A top-level definition exported to the host; generic ones need type arguments. */
+/**
+ * A top-level definition or member, as in `Point.add`, exported to the host; generic ones
+ * need type arguments. A constant is exported as a function of no arguments.
+ */
 export type HostExport = { name: string; symbol?: string; typeArguments?: SemanticType[] };
 export type CompiledLibrary = {
     program: TypedProgram;
@@ -423,7 +426,9 @@ export function compileLibrary(
         });
         const unit = lowerC(concrete, {
             exports: options.exports.map((e, entry) => ({
-                symbol: e.symbol ?? `laminar_${e.name}`,
+                // A member's dot is no part of a C name. Two exports that this gives one
+                // symbol are refused, and either can be given a `symbol` of its own.
+                symbol: e.symbol ?? `laminar_${e.name.replaceAll('.', '_')}`,
                 entry,
             })),
         });

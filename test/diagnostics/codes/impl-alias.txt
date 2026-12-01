@@ -4,5 +4,5 @@ type error [impl-alias]: `Id` is an alias, which is not a type of its own, so it
   1 | type Id = Int
     | ---- the alias is declared here
   2 | impl Id {
-    | ^^^^
+    | ^^^^^^^
   = help: declare it with `:=` to make it a type of its own

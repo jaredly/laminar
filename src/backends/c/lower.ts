@@ -149,6 +149,11 @@ export function lowerC(
     // Member names are syntax, even when a source local has the same spelling.
     const member = (name: string): Expr =>
         activeLocals ? activeLocals.literal(identifier(name)) : identifier(name);
+    /** A constructor's tag, as text of a string. A nested wrapper's has dots, as in `G.R`. */
+    const tagText = (name: string): Expr => {
+        const text = name.split('.').map(identifier).join('.');
+        return activeLocals ? activeLocals.literal(text) : text;
+    };
     /** `base.name` and `*operand`, parenthesizing only where binding requires it. */
     const dot = (base: Expr, name: string): Expr =>
         activeLocals
@@ -4640,7 +4645,7 @@ export function lowerC(
                 l.fields.forEach((f, n) => {
                     const v = variant(id, n);
                     const arm: Statement[] = [
-                        `fputs("{\\"kind\\":\\"variant\\",\\"name\\":\\"${member(f.name)}\\",\\"items\\":[", stdout);`,
+                        `fputs("{\\"kind\\":\\"variant\\",\\"name\\":\\"${tagText(f.name)}\\",\\"items\\":[", stdout);`,
                     ];
                     const contents = payload('value', id, n);
                     const arity = constructorArity(program.semantic.generic.imports, l.key, f.name);
@@ -4737,9 +4742,11 @@ export function lowerC(
             };
             const readable =
                 key[2] === 'data' && typeof key[3] === 'string' ? describe(key[3]) : type(id);
-            const name = claim(`laminar_${readable}`);
+            // A nested type has dots in its name, as in `G.R`.
+            const spelled = readable.replaceAll('.', '_');
+            const name = claim(`laminar_${spelled}`);
             handles.set(id, name);
-            const drop_ = claim(`laminar_drop_${readable}`);
+            const drop_ = claim(`laminar_drop_${spelled}`);
             header.push(`typedef struct ${name} ${name};`, `void ${drop_}(${name} *handle);`);
             const body: Statement[] = [`${type(id)} *cell = (${type(id)} *)(void *)handle;`];
             drop({ expression: '*cell', layout: id }, body);

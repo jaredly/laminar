@@ -24,8 +24,8 @@ import {
     type Type,
     type TypeDecl,
 } from './ast.ts';
-import { stronglyConnected } from './dependencies.ts';
 import { similarName } from './similar-name.ts';
+import { stronglyConnected } from './strongly-connected.ts';
 import { isBuiltinTypeName, isPreludeTypeName } from './type-names.ts';
 import { TypeDiagnostic } from './types.ts';
 

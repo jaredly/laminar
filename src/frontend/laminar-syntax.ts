@@ -34,6 +34,8 @@ export const syntax: SyntaxDescription = {
     keywords: [
         'fn',
         'type',
+        'impl',
+        'const',
         'test',
         'rejects',
         'match',
@@ -67,6 +69,8 @@ export const syntax: SyntaxDescription = {
             rule: 'TypeDecl',
             bindings: { name: 'type', args: 'type', alias: 'type', backing: 'type' },
         },
+        { rule: 'ImplItem', bindings: { name: 'type' } },
+        { rule: 'FileItem', when: 'const', bindings: { name: 'identifier' } },
         { rule: 'Type', bindings: { text: 'type', name: 'type' } },
         { rule: 'TypeField', bindings: { name: 'field' } },
         { rule: 'PatField', bindings: { name: 'field' } },

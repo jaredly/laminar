@@ -292,6 +292,12 @@ Unicode scalar value), `U8`, `U32`, `U64` and `Bool` pass by value, strings as l
 opaque owned handles with explicit disposal. See
 [the C backend](c-backend.md#phase-7-host-exports) for the ABI.
 
+An export may name a [member](type-inference.md#impl-blocks), as in `Point.add`. Its default
+symbol is `laminar_Point_add`: each dot becomes `_`, here and in the handle names of nested types.
+Two things that this gives one symbol are refused. An exported
+[constant](type-inference.md#constants) is a function of no arguments that returns a new value at
+each call.
+
 ## Inspecting artifacts
 
 - `emit` writes the generated C or Go to stdout or `-o`. Symbol names are

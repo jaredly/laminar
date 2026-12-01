@@ -2,5 +2,5 @@ type error [linear-constant]: The constant `ticket` has the linear type `Ticket`
   --> codes/linear-constant.lm:4:1
     |
   4 | const ticket = Ticket.(1)
-    | ^^^^^
+    | ^^^^^^^^^^^^
   = help: declare it as a function instead, with `fn`, and call that

@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'bun:test';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { parseSource } from '../src/parse.ts';
 import { checkSource, CompileError } from '../src/frontend.ts';
+import { executeTypedProgram } from '../src/eval-typed.ts';
 import { checkTypedFile } from '../src/frontend/check.ts';
 import { formatReports, runTests } from '../src/test-runner.ts';
 import { captureUses } from '../src/frontend/captures.ts';
@@ -356,6 +359,15 @@ describe('unknown members', () => {
         expect(found.code).toBe('unknown-member');
         expect(found.message).toContain('`Point` has no member `ad`');
         expect(found.message).toContain('Did you mean Point.add?');
+    });
+
+    it('takes a primed name for a member too', () => {
+        const prime = "type T := Int\nimpl T { fn step'(a) a }\n";
+        expect(only(`${prime}T.step''(1)`).message).toContain("Did you mean T.step'?");
+        expect(only(`${prime}T.other'(1)`).code).toBe('unknown-member');
+        expect(only(`${prime}fn f() { step'(1) }`).message).toContain('is a member of `T`');
+        const nested = "type T' := Int\nT'.x";
+        expect(only(nested).code).toBe('unknown-member');
     });
 
     it('says when there is no such type', () => {
@@ -1182,6 +1194,34 @@ impl G {
         const [found] = errors(source, 'dual');
         expect(found!.code).toBe('linear-field');
         expect(found!.message).toContain(`type linear ${name}\``);
+    });
+});
+
+describe('a nested type written as if it were a case', () => {
+    const types = `type G := Int
+type Holder := [Empty]
+impl G {
+    type Id := String
+    type Shape := [Dot, Line(Int)]
+}
+impl Holder { type Id := String }
+`;
+
+    it.each([
+        ['G.Id("a")', 'G.Id wraps one value, so it is written `G.Id.(x)`'],
+        ['G.Id.A', 'G.Id wraps one value, so it is written `G.Id.(x)`'],
+        ['G.Shape(1)', 'G.Shape is built from its cases, as in `G.Shape.Dot`'],
+        ['Holder.Id("a")', 'Holder.Id wraps one value, so it is written `Holder.Id.(x)`'],
+        ['{ let G.Id("a") = G.Id.("a")\n 1 }', 'G.Id wraps one value'],
+    ])('says how the type is written: %s', (use, said) => {
+        const found = only(types + use);
+        expect(found.code).toBe('wrapper-form');
+        expect(found.message).toContain(said);
+    });
+
+    it('still says what a type has where the name is no type either', () => {
+        expect(only(`${types}G.Other("a")`).message).toContain('G wraps one value');
+        expect(only(`${types}Holder.Other`).code).toBe('unknown-constructor');
     });
 });
 
@@ -2737,5 +2777,164 @@ describe('linear values inside the data of a constant', () => {
         const found = errors(`type linear Ticket := Int\nconst h = ${value}`, 'dual');
         expect(found).toHaveLength(1);
         speaksOfAConstant(found[0]!);
+    });
+});
+
+describe('what a diagnostic about an impl or a constant marks', () => {
+    const underlined = (source: string, mode?: Mode) =>
+        errors(source, mode).map((d) => source.slice(d.primary!.span.start, d.primary!.span.end));
+
+    it('takes the name of an `impl` with its keyword', () => {
+        expect(underlined('type N = Int\nimpl   N {}')).toEqual(['impl   N']);
+        expect(underlined('impl Missing {}')).toEqual(['impl Missing']);
+        expect(underlined('type N := Int\nimpl N {}\nimpl N {}')).toEqual(['impl N']);
+    });
+
+    it('takes the name of a constant with its keyword', () => {
+        expect(underlined('type linear T := Int\nconst ticket = T.(1)', 'dual')).toEqual([
+            'const ticket',
+        ]);
+        expect(underlined("type linear T := Int\nconst ticket' = T.(1)", 'dual')).toEqual([
+            "const ticket'",
+        ]);
+        expect(underlined('const a = 1\nconst a = 2')).toEqual(['const a']);
+    });
+});
+
+describe('syntax errors for mistakes in and around an impl', () => {
+    /** The one syntax error of `source`: what it says and offers, and what it marks. */
+    const syntax = (source: string) => {
+        const found = parseSource(source).diagnostics;
+        expect(found.map((d) => `${d.code}: ${d.message}`)).toHaveLength(1);
+        const { message, help, primary } = found[0]!;
+        return {
+            said: [message, ...help].join(' | '),
+            at: source.slice(primary!.span.start, primary!.span.end),
+        };
+    };
+    const inside = (member: string) => `type S := Int\nimpl S {\n    ${member}\n}\n1`;
+
+    it.each([
+        ['impl S(a) {\n    fn a() 1\n}', 'S(a)'],
+        ['impl S(a) {}', 'S(a)'],
+    ])('says that an impl takes no parameters: %s', (source, at) => {
+        const found = syntax(source);
+        expect(found.said).toContain('an `impl` names its type without parameters');
+        expect(found.said).toContain('write `impl S`');
+        expect(found.at).toBe(at);
+    });
+
+    it.each([
+        'impl Show for S {\n    fn a() 1\n}',
+        'impl S\n1',
+        'impl {\n    fn a() 1\n}',
+        'impl S = {\n    fn a() 1\n}',
+    ])('says how an impl is written: %s', (source) => {
+        expect(syntax(source).said).toContain('write `impl Name { ... }`');
+    });
+
+    it.each(['let x = 1', 'fn a() 1\n    let x = 1'])('offers a constant for %s', (member) => {
+        const found = syntax(inside(member));
+        expect(found.said).toContain('an `impl` cannot hold a `let`');
+        expect(found.said).toContain('const name = value');
+    });
+
+    it.each(['test', 'rejects'])('says where a %s block goes', (word) => {
+        const found = syntax(inside(`fn a() 1\n    ${word} "x" { 1 }`));
+        expect(found.said).toContain(`\`${word}\` only works at the top of a file`);
+        expect(found.at).toBe(word);
+    });
+
+    it('says that every member is public', () => {
+        expect(syntax(inside('pub fn a() 1')).said).toContain('leave out `pub`');
+    });
+
+    it('says that members are not separated by commas', () => {
+        const found = syntax(inside('fn a() { 1 },\n    fn b() { 2 }'));
+        expect(found.said).toContain('with no `,`');
+    });
+
+    it.each([
+        'const x = 1;\nx',
+        'const x = 1; const y = 2',
+        inside('const a = 1;\n    fn b() { a }'),
+    ])('says that items are not separated by `;`: %s', (source) => {
+        const found = syntax(source);
+        expect(found.said).toContain('with no `;`');
+        expect(found.at).toBe(';');
+    });
+
+    it.each(['const x: Int = 1\nx', 'const x :: Int = 1\nx', inside('const x: Int = 1')])(
+        'says where the type of a constant goes: %s',
+        (source) => {
+            expect(syntax(source).said).toContain('signature on the line before');
+        },
+    );
+
+    it.each([
+        ['fn a() {\n        let b 2\n        b\n    }', 'expected `=`'],
+        ['fn a() { 1 + }', 'an operand is missing after `+`'],
+        ['a :: (Int) -> Int\n    fn a(x) x', 'function types use `=>`'],
+        ['impl Q {\n        const z =\n    }', 'expected a value after `=`'],
+        ['type Q := [a, B]', 'starts with a capital letter'],
+        ['def a() { 1 }', 'Laminar has no `def`'],
+    ])('narrows a mistake down inside a member: %s', (member, said) => {
+        expect(syntax(inside(member)).said).toContain(said);
+    });
+
+    it('leaves a `;` that separates statements alone', () => {
+        expect(parseSource('fn f(n) { match n { 0 -> 1; _ -> 2 } }').diagnostics).toEqual([]);
+        expect(parseSource('impl(1)\nconst(2)').diagnostics).toEqual([]);
+    });
+});
+
+describe('the examples in the documentation', () => {
+    /** The `laminar` blocks of the section of `file` under the heading `heading`. */
+    const examples = (file: string, heading: string): string[] => {
+        const lines = readFileSync(join(import.meta.dir, '../docs', file), 'utf8').split('\n');
+        const start = lines.indexOf(heading);
+        expect(start).toBeGreaterThanOrEqual(0);
+        const level = heading.indexOf(' ');
+        const found: string[] = [];
+        let block: string[] | undefined;
+        for (const line of lines.slice(start + 1)) {
+            const above = /^(#+) /.exec(line);
+            if (!block && above && above[1]!.length <= level) break;
+            if (line === '```laminar') block = [];
+            else if (block && line === '```') {
+                found.push(block.join('\n'));
+                block = undefined;
+            } else block?.push(line);
+        }
+        expect(found.length).toBeGreaterThan(0);
+        return found;
+    };
+    for (const [file, heading] of [
+        ['plans/impl-blocks-plan.md', '## Goal'],
+        ['nominal-types-and-type-modules.md', '## `impl` blocks and associated items'],
+        ['type-inference.md', '## `impl` blocks'],
+        ['type-inference.md', '## Constants'],
+    ] as const)
+        it.each([...modes])(`run: ${file}, ${heading} (%s)`, (mode) => {
+            for (const source of examples(file, heading)) {
+                // A block of tests alone has nothing to give, but each of them has to pass.
+                if (/^(test|rejects) /m.test(source)) passes(source, mode);
+                else expect(() => executeTypedProgram(checkSource(source, { mode }))).not.toThrow();
+            }
+        });
+
+    it.each([...modes])('give what the plan says they do (%s)', (mode) => {
+        const [source] = examples('plans/impl-blocks-plan.md', '## Goal');
+        // The point at `(1, 1)` and the origin.
+        expect(executeTypedProgram(checkSource(source!, { mode })) as unknown).toEqual({
+            kind: 'variant',
+            name: 'Point.Bounds',
+            items: [
+                [
+                    { kind: 'variant', name: 'Point', items: [[0, 0]] },
+                    { kind: 'variant', name: 'Point', items: [[1, 1]] },
+                ],
+            ],
+        });
     });
 });
