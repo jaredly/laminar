@@ -13,11 +13,8 @@ import { printC } from './backends/c/syntax.ts';
 import type { SemanticType } from './frontend/elaborated.ts';
 import { emitGo } from './backends/go/emit.ts';
 import type { Mode } from './frontend/mode.ts';
-import { lowerTs } from './backends/ts/lower.ts';
-import { runtimeSource } from './backends/ts/build.ts';
 
 export { CompileError, checkSource, resolvePolicy } from './frontend.ts';
-export { buildCompiled } from './build.ts';
 export type { CompileStage, SourceLocation } from './frontend.ts';
 
 export type CompileOptions = {
@@ -241,18 +238,4 @@ export function compileLibrary(
     } catch (error) {
         throw backendError(error, source, program);
     }
-}
-
-/** Compile generic TypedProgram directly to standalone TypeScript. */
-export function compileTs(
-    program: TypedProgram,
-    options: import('./backends/ts/lower.ts').TsOptions = {},
-) {
-    const lowered = lowerTs(program, options);
-    return {
-        program,
-        language: 'ts' as const,
-        code: runtimeSource() + '\n' + lowered.code,
-        castCount: lowered.castCount,
-    };
 }

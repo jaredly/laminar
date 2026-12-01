@@ -1,3 +1,21 @@
 // Browser-safe compilation is also available without the native build helpers.
 export * from './compiler-core.ts';
 export { buildCompiled } from './build.ts';
+
+import type { TypedProgram } from './typed-ir/typed-ir.ts';
+import { lowerTs } from './backends/ts/lower.ts';
+import { runtimeSource } from './backends/ts/build.ts';
+
+/** Compile generic TypedProgram directly to standalone TypeScript. */
+export function compileTs(
+    program: TypedProgram,
+    options: import('./backends/ts/lower.ts').TsOptions = {},
+) {
+    const lowered = lowerTs(program, options);
+    return {
+        program,
+        language: 'ts' as const,
+        code: runtimeSource() + '\n' + lowered.code,
+        castCount: lowered.castCount,
+    };
+}
