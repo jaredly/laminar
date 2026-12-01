@@ -1,0 +1,118 @@
+import type { SemanticType, SemanticFlow } from '../../frontend/elaborated.ts';
+import type { Instance, EncodedLiteral } from '../../typed-ir/typed-ir.ts';
+import { BackendDiagnostic } from '../../backend/target.ts';
+import { requireImport } from '../../runtime-imports.ts';
+const q = JSON.stringify;
+const fail = (message: string): never => {
+    throw new BackendDiagnostic('ts-unsupported', message);
+};
+const arithmetic = new Set(['+', '-', '*', '/', '%', '~-']);
+export function scalarLowering(
+    exact: boolean,
+    flow: (t: SemanticFlow) => string,
+    dictionary: (t: SemanticType) => string,
+    cast: (value: string, type: string) => string,
+) {
+    const literal = (v: EncodedLiteral | boolean | string | null): string => {
+        if (v === null || typeof v !== 'object') return q(v);
+        if ('int' in v) {
+            if (!exact && !Number.isSafeInteger(Number(v.int)))
+                throw new BackendDiagnostic(
+                    'int-range',
+                    'Int literal exceeds the safe range; use exact integers',
+                );
+            return v.int + (exact ? 'n' : '');
+        }
+        if ('word' in v) return v.word + (v.type === 'U64' ? 'n' : '');
+        if ('char' in v) return `new Char(${v.char.codePointAt(0)})`;
+        return v.number === '-0' ? '-0' : v.number;
+    };
+    const native = (instance: Instance): string => {
+        requireImport(instance.definition, 'ts');
+        const n = instance.definition.slice(7),
+            t = instance.type;
+        if (t.tag !== 'fn') return fail('Native is not callable');
+        const args = t.args.map((a, i) => `a${i}: ${flow(a)}`),
+            a = 'a0',
+            b = 'a1';
+        const operand = t.args[0];
+        const ot = operand?.tag === 'plain' ? operand.value : undefined;
+        let e = '';
+        if (arithmetic.has(n))
+            e =
+                n === '~-'
+                    ? `${dictionary(ot!)}.neg(${a})`
+                    : `${dictionary(ot!)}.binary(${q(n)},${a},${b})`;
+        if (arithmetic.has(n) && ot?.tag === 'con') {
+            const big = ot.name === 'U64' || (ot.name === 'Int' && exact),
+                word = ['U8', 'U32', 'U64'].includes(ot.name);
+            const left = word && !big ? `BigInt(${a})` : a,
+                right = word && !big ? `BigInt(${b})` : b;
+            const raw = n === '~-' ? `(-${left})` : `(${left} ${n} ${right})`;
+            let result =
+                ot.name === 'Float'
+                    ? raw
+                    : ot.name === 'Int' && !exact
+                      ? `checkedInt(${n === '/' ? `Math.trunc(${raw})` : raw})`
+                      : word
+                        ? `BigInt.asUintN(${ot.name === 'U8' ? 8 : ot.name === 'U32' ? 32 : 64},${raw})`
+                        : `BigInt.asIntN(64,${raw})`;
+            if (word && !big) result = `Number(${result})`;
+            e =
+                (n === '/' || n === '%') && ot.name !== 'Float'
+                    ? `(${b} === ${big ? '0n' : '0'} ? scalarError('DivisionByZero') : ${result})`
+                    : result;
+        } else if (arithmetic.has(n)) {
+        } else if (['==', '!=', 'assertEqual'].includes(n))
+            e =
+                n === 'assertEqual'
+                    ? `(scalarEqual(${a},${b}) ? null : scalarError('AssertionFailed', 'assertEqual failed\\n  actual:   ' + scalarDescribe(a0,${q(ot)}) + '\\n  expected: ' + scalarDescribe(a1,${q(ot)})))`
+                    : `${n === '!=' ? '!' : ''}scalarEqual(${a},${b})`;
+        else if (['<', '>', '<=', '>='].includes(n) && ot?.tag === 'variable')
+            e = `scalarOrder(${q(n)},a0,a1)`;
+        else if (['<', '>', '<=', '>='].includes(n))
+            e = `(${a}${ot?.tag === 'con' && ot.name === 'Char' ? '.code' : ''} ${n} ${b}${ot?.tag === 'con' && ot.name === 'Char' ? '.code' : ''})`;
+        else if (n === 'not') e = `!${a}`;
+        else if (n === 'assert')
+            e = `(${a} ? null : scalarError('AssertionFailed','The condition is false'))`;
+        else if (n === 'panic') e = `scalarError('Panic',a0)`;
+        else if (n === 'toFloat') e = `Number(${a})`;
+        else if (n === 'heapsize') e = exact ? '0n' : '0';
+        else if (['round', 'floor', 'ceil', 'trunc'].includes(n))
+            e = cast(`roundInt(${q(n)},${a},${exact})`, exact ? 'bigint' : 'number');
+        else if (n === 'charCode') e = exact ? `BigInt(${a}.code)` : `${a}.code`;
+        else if (n === 'charFromCode')
+            e = `((Number(${a}) < 0 || Number(${a}) > 1114111 || (Number(${a}) >= 55296 && Number(${a}) <= 57343)) ? scalarError('InvalidCharCode',a0) : new Char(Number(${a})))`;
+        else if (['toU8', 'toU32', 'toU64', 'toInt'].includes(n)) {
+            const bits = n === 'toU8' ? 8 : n === 'toU32' ? 32 : 64;
+            const integer =
+                ot?.tag === 'variable' ? `${dictionary(ot)}.integer(${a})` : `BigInt(${a})`;
+            e =
+                n === 'toInt'
+                    ? exact
+                        ? `BigInt.asIntN(64,${integer})`
+                        : `checkedInt(Number(${integer}))`
+                    : `${n === 'toU64' ? '' : 'Number('}BigInt.asUintN(${bits},${integer})${n === 'toU64' ? '' : ')'}`;
+        } else if (n.startsWith('bit')) {
+            if (ot?.tag === 'variable')
+                e = `${dictionary(ot)}.bits(${q(n)},${a},${t.args.length > 1 ? b : '0'})`;
+            else {
+                if (ot?.tag !== 'con') return fail('Word type');
+                e = `wordBits(${q(n)},${a},${t.args.length > 1 ? b : '0'},${ot.name === 'U8' ? 8 : ot.name === 'U32' ? 32 : 64})`;
+            }
+        } else if (n === 'fst' || n === 'snd')
+            e = `rt.project(rt.ref(()=>a0.peek(),v=>{a0.replace(v)}),[${n === 'fst' ? 0 : 1}])`;
+        else if (n === 'charList') e = 'stringChars(a0)';
+        else if (n === 'dup') e = `rt.read(a0)`;
+        else return fail(`Native ${n} is not supported in Phase 1`);
+        const reference = `((${args.join(',')}): ${flow(t.result)} => ${e})`;
+        const usesDictionary =
+            arithmetic.has(n) ||
+            n.startsWith('bit') ||
+            ['toU8', 'toU32', 'toU64', 'toInt'].includes(n);
+        return usesDictionary && ot?.tag === 'variable'
+            ? `((${dictionary(ot)}: Num<${flow({ tag: 'plain', value: ot })}>)=>${reference})(${dictionary(ot)})`
+            : reference;
+    };
+    return { literal, native };
+}

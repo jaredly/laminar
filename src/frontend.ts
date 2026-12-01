@@ -28,7 +28,14 @@ import type { Elaboration } from './frontend/elaborated.ts';
 import type { TypedProgram } from './typed-ir/typed-ir.ts';
 import { BackendDiagnostic } from './backend/target.ts';
 import { TypeDiagnostic } from './frontend/types.ts';
-import { declaredMode, modes, policyFor, type Mode, type Policy } from './frontend/mode.ts';
+import {
+    declaredInts,
+    declaredMode,
+    modes,
+    policyFor,
+    type Mode,
+    type Policy,
+} from './frontend/mode.ts';
 
 export type { CompileStage, Diagnostic, SourceLocation } from './diagnostics.ts';
 
@@ -189,7 +196,11 @@ export type CheckedRejection = {
 export function checkSource(source: string, options: { mode?: Mode } = {}): TypedProgram {
     const { elaborations, imports } = analyze(source, options);
     try {
-        return lowerTypedProgram(elaborations, imports);
+        const program = lowerTypedProgram(elaborations, imports);
+        const ints = declaredInts(source);
+        if (typeof ints === 'object')
+            throw new CompileError('usage', 'unknown-ints', `Unknown integer mode ${ints.invalid}`);
+        return ints ? { ...program, ints } : program;
     } catch (error) {
         throw backendError(error, source);
     }
@@ -204,11 +215,15 @@ export function checkTests(
     options: { mode?: Mode } = {},
 ): (CheckedTest | CheckedRejection)[] {
     const { tests } = analyze(source, options);
+    const ints = declaredInts(source);
+    if (typeof ints === 'object')
+        throw new CompileError('usage', 'unknown-ints', `Unknown integer mode ${ints.invalid}`);
     return tests.map((test) => {
         if ('rejects' in test) return settleRejection(source, test.rejects, test.checker);
         const { name, location, elaborations, imports } = test;
         try {
-            return { name, location, program: lowerTypedProgram(elaborations, imports) };
+            const program = lowerTypedProgram(elaborations, imports);
+            return { name, location, program: ints ? { ...program, ints } : program };
         } catch (error) {
             throw backendError(error, source);
         }

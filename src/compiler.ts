@@ -1,3 +1,5 @@
+import { lowerTs } from './backends/ts/lower.ts';
+import { runtimeSource } from './backends/ts/build.ts';
 import { CompileError, backendError, checkSource } from './frontend.ts';
 import type { TypedProgram } from './typed-ir/typed-ir.ts';
 import type { ConcreteProgram } from './concrete-ir/concrete-ir.ts';
@@ -201,4 +203,18 @@ export function compileLibrary(
     } catch (error) {
         throw backendError(error, source, program);
     }
+}
+
+/** Compile generic TypedProgram directly to standalone TypeScript. */
+export function compileTs(
+    program: TypedProgram,
+    options: import('./backends/ts/lower.ts').TsOptions = {},
+) {
+    const lowered = lowerTs(program, options);
+    return {
+        program,
+        language: 'ts' as const,
+        code: runtimeSource() + '\n' + lowered.code,
+        castCount: lowered.castCount,
+    };
 }

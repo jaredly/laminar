@@ -20,7 +20,7 @@ import {
 export type ImportConvention = 'owned' | 'lens';
 /** Host services an import needs beyond the backend's own allocation and traps. */
 export type HostCapability = 'stdout' | 'stdin' | 'files' | 'threads' | 'network';
-export type ImportBackend = 'reference' | 'c' | 'go';
+export type ImportBackend = 'reference' | 'c' | 'go' | 'ts';
 
 /**
  * One runtime import. The source signature is the only typing authority; the
@@ -603,7 +603,51 @@ const checkedErrors: Partial<Record<string, RuntimeErrorName[]>> = {
 /** Verifiers use the same contract that builds source signatures. */
 export const runtimeImportErrors = (definition: string): readonly RuntimeErrorName[] =>
     checkedErrors[importName(definition)] ?? [];
-export const runtimeImports: readonly RuntimeImport[] = importDefinitions.map((entry) => {
+const tsImports = new Set([
+    '+',
+    '-',
+    '*',
+    '/',
+    '%',
+    '~-',
+    'bitAnd',
+    'bitOr',
+    'bitXor',
+    'bitNot',
+    'bitShiftLeft',
+    'bitShiftRight',
+    'bitRotateLeft',
+    'bitRotateRight',
+    'toU8',
+    'toU32',
+    'toU64',
+    'toInt',
+    '==',
+    '!=',
+    '<',
+    '>',
+    '<=',
+    '>=',
+    'not',
+    'toFloat',
+    'charCode',
+    'charFromCode',
+    'round',
+    'floor',
+    'ceil',
+    'trunc',
+    'panic',
+    'assert',
+    'assertEqual',
+    'heapsize',
+    'dup',
+    'fst',
+    'charList',
+]);
+export const runtimeImports: readonly RuntimeImport[] = importDefinitions.map((original) => {
+    const entry: RuntimeImport = tsImports.has(original.name)
+        ? { ...original, backends: [...original.backends, 'ts'] }
+        : original;
     const errors = checkedErrors[entry.name];
     return errors
         ? {
