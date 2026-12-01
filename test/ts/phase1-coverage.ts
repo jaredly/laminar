@@ -1,4 +1,4 @@
-/** Explicit coverage after Phase 5. Deferred cases must still reject compilation. */
+/** Explicit coverage after Phase 6; only task/channel cases remain deferred. */
 export const phase1Coverage = {
     string: {
         claimed: [
@@ -58,13 +58,11 @@ export const phase1Coverage = {
             'a reader hands back what it was given',
             'a plain closure holding heap data is called again, then passed on',
             'a function parameter is called again',
+            'an entry that reads takes ownership',
+            'an entry freezes an owned result',
+            'an injected function with dependencies writes its own argument',
         ],
-        deferred: {
-            'an entry that reads takes ownership': 'Instruction need not supported in Phase 1',
-            'an entry freezes an owned result': 'Instruction need not supported in Phase 1',
-            'an injected function with dependencies writes its own argument':
-                'Instruction need not supported in Phase 1',
-        },
+        deferred: {},
     },
     corpus: {
         claimed: [
@@ -104,16 +102,11 @@ export const phase1Coverage = {
             'closure',
             'capture-restore',
             'mutual recursion: a pair that returns closures',
+            'mutual recursion: cleanup of a throw across the cycle',
+            'mutual recursion: a lens restored when a member throws',
+            'mutual recursion: a `...rest` arm that takes a recursive type apart, and a throw',
+            'mutual recursion: errors through a closure and a catch that throws another',
         ],
-        deferred: {
-            'mutual recursion: cleanup of a throw across the cycle':
-                'Instruction throw not supported in Phase 1',
-            'mutual recursion: a lens restored when a member throws':
-                'Instruction throw not supported in Phase 1',
-            'mutual recursion: a `...rest` arm that takes a recursive type apart, and a throw':
-                'Instruction throw not supported in Phase 1',
-            'mutual recursion: errors through a closure and a catch that throws another':
-                'Instruction throw not supported in Phase 1',
-        },
+        deferred: {},
     },
 } as const;

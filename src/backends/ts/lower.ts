@@ -18,6 +18,7 @@ import {
 } from '../../typed-ir/typed-ir.ts';
 import { UNWRAP, type SemanticType, type SemanticFlow } from '../../frontend/elaborated.ts';
 import { BackendDiagnostic } from '../../backend/target.ts';
+import { requireImport } from '../../runtime-imports.ts';
 import { identifier } from './syntax.ts';
 export type TsOptions = { ints?: 'default' | 'exact'; debug?: boolean };
 export type TsLowered = { code: string; castCount: number };
@@ -68,6 +69,17 @@ export function lowerTs(program: TypedProgram, options: TsOptions = {}): TsLower
     };
     program.units.filter((u) => !u.definition).forEach(visit);
     for (const id of units.keys()) if (!reached.has(id)) units.delete(id);
+    // Diagnose unsupported services before rendering their channel/socket types.
+    for (const u of program.units.filter((u) => !u.definition || units.has(u.definition)))
+        for (const i of [...walk(u.entry), ...u.functions.flatMap((f) => walk(f.body))]) {
+            if (i.op === 'call' && i.detached)
+                throw new BackendDiagnostic(
+                    'unsupported-import',
+                    'Detached calls require suspending mode',
+                );
+            if (i.op === 'global' && i.instance.definition.startsWith('native/'))
+                requireImport(i.instance.definition, 'ts');
+        }
     const required = new Map<string, Set<string>>([...units].map(([id]) => [id, new Set()]));
 
     // Propagate only actual dictionary uses; a numeric bound alone adds no parameter.
@@ -258,6 +270,12 @@ export function lowerTs(program: TypedProgram, options: TsOptions = {}): TsLower
                 }
                 values.set(i.out.id, i.out.type);
                 if (tail && b.result === i.out.id) {
+                    if (i.op === 'inject' && declaration) {
+                        // Keep the injected context across a loop iteration; its continuation
+                        // restores/disposes only on normal return or a checked throw.
+                        code += `{const closeNeed=rt.enterNeed(${q(i.name)},${name(i.value)});pending.push({ok:()=>{closeNeed();${cleanup(b) + after.plain}},lens:()=>{${cleanup(b) + after.lens}},prepare:()=>{closeNeed();${after.prepare}},raised:()=>{closeNeed();}});`;
+                        return code + block(i.body, true) + '}';
+                    }
                     if (i.op === 'scope') {
                         code += block(i.body, true, {
                             plain: cleanup(b) + after.plain,
@@ -350,6 +368,18 @@ export function lowerTs(program: TypedProgram, options: TsOptions = {}): TsLower
                     }
                     case 'global':
                         e = global(i.instance);
+                        break;
+                    case 'need':
+                        e = `rt.need<${flow(i.out.type)}>(${q(i.name)})`;
+                        break;
+                    case 'supply':
+                        e = `rt.supply(${name(i.value)})`;
+                        break;
+                    case 'inject':
+                        e = `rt.inject(${q(i.name)},${name(i.value)},()=>{${block(i.body)}})`;
+                        break;
+                    case 'throw':
+                        e = `(()=>{${unwindActions(i.unwind)}throw new LaminarThrow(${name(i.value)});})()`;
                         break;
                     case 'widen':
                         e = name(i.value);
@@ -470,7 +500,7 @@ export function lowerTs(program: TypedProgram, options: TsOptions = {}): TsLower
                         break;
                     }
                     default:
-                        return fail(`Instruction ${i.op} not supported in Phase 1`);
+                        return fail('Unknown instruction');
                 }
                 code += `const ${name(i.out.id)}: ${flow(i.out.type)} = ${e};\n`;
             }
@@ -513,7 +543,7 @@ export function lowerTs(program: TypedProgram, options: TsOptions = {}): TsLower
         // Place cells live inside each loop iteration: deferred continuations must
         // retain that iteration's storage rather than observe the next parameters.
         // Only LaminarThrow drains raised continuations; traps bypass all cleanup.
-        return `${declaration ? `function ${name(declaration)}${generic}` : ''}(${args}): ${flow(f.type.result)} ${declaration ? '' : '=>'}{${declaration ? `const pending: {ok:()=>void;lens:()=>void;prepare:()=>void;raised:()=>void}[]=[]; const drain=(raised:boolean,lens=false)=>{while(pending.length){const step=pending.pop()!;if(raised)step.raised();else if(lens)step.lens();else step.ok();}};const settle=(result:${flow(f.type.result)}):${flow(f.type.result)}=>{${f.type.result.tag === 'flow' ? 'for(let k=pending.length-1;k>=0;k--)pending[k]!.prepare();return rt.scoped(result,()=>drain(false,true));' : 'drain(false);return result;'}};try {tail: while(true) {` : ''}${[...locals].map((p) => `let ${name(p)}: unknown;`).join('\n')}const ownedState=rt.ownedLenses();${captures}${params}${body}${declaration ? '} }catch(error){if(error instanceof LaminarThrow)drain(true);throw error;}' : ''}}`;
+        return `${declaration ? `function ${name(declaration)}${generic}` : ''}(${args}): ${flow(f.type.result)} ${declaration ? '' : '=>'}{${declaration ? `const entryContext=rt.context();const pending: {ok:()=>void;lens:()=>void;prepare:()=>void;raised:()=>void}[]=[]; const drain=(raised:boolean,lens=false)=>{while(pending.length){const step=pending.pop()!;if(raised)step.raised();else if(lens)step.lens();else step.ok();}};const settle=(result:${flow(f.type.result)}):${flow(f.type.result)}=>{${f.type.result.tag === 'flow' ? 'for(let k=pending.length-1;k>=0;k--)pending[k]!.prepare();return rt.scoped(result,()=>drain(false,true));' : 'drain(false);return result;'}};try {tail: while(true) {` : ''}${[...locals].map((p) => `let ${name(p)}: unknown;`).join('\n')}const ownedState=rt.ownedLenses();${captures}${params}${body}${declaration ? '} }catch(error){if(error instanceof LaminarThrow)drain(true);throw error;}finally{rt.restoreContext(entryContext);}' : ''}}`;
     };
     const definitions = [...units.values()]
         .map((u) => {

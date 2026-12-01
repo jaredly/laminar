@@ -79,7 +79,7 @@ export function tsTypes(
                 if (f.tag !== 'fn' || f.result.tag !== 'plain' || f.result.value.tag !== 'con')
                     return fail('Constructor scheme');
                 const t = f.result.value;
-                return `type N_${identifier(n)}${t.args.length ? `<${t.args.map(type)}>` : ''} = ${constructorsOfType(
+                return `type N_${identifier(n)}${t.args.length ? `<${t.args.map((a) => type(a.tag === 'union' ? a.row : a))}>` : ''} = ${constructorsOfType(
                     imports,
                     n,
                 )

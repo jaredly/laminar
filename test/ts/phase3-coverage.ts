@@ -1,4 +1,4 @@
-/** Explicit coverage after Phase 5. Deferred cases must still reject compilation. */
+/** Explicit coverage after Phase 6; only task/channel cases remain deferred. */
 export const phase3Coverage = {
     nominalSamples: {
         claimed: [
@@ -114,13 +114,10 @@ export const phase3Coverage = {
             'a parameterized record at two instances, holding structural unions',
             'a plain record is spread while it is still in use',
             'linear fields are moved out, refilled and spread',
+            'a throw while a field is moved out, caught and refilled',
+            'a throw that drops a record partly moved out of',
         ],
-        deferred: {
-            'a throw while a field is moved out, caught and refilled':
-                'Instruction throw not supported in Phase 1',
-            'a throw that drops a record partly moved out of':
-                'Instruction throw not supported in Phase 1',
-        },
+        deferred: {},
     },
     nominalRestSamples: {
         claimed: [
@@ -135,7 +132,7 @@ export const phase3Coverage = {
         claimed: ['an owned lens over a linear wrapper'],
         deferred: {
             'a channel of jobs held in a wrapper':
-                'Runtime import chanRecv has no ts implementation',
+                'unsupported-import: channel runtime requires Phase 9',
         },
     },
     borrowedPatternSamples: {

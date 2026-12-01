@@ -1,11 +1,10 @@
 # TypeScript backend progress and clean-context handoff
 
-Updated 2026-12-01. **Phases 0–4 core implemented; later-family gate cases are explicitly deferred.**
-Phases 0–3 are checkpointed in commit `6194b77` on `codex/ts-codegen`.
-Phase 4 changes are ready for the parent's separate phase commit. Work remains
-in the isolated worktree `/Users/jared/.codex/worktrees/ts-codegen/ts`.
-Earlier per-phase statements about commits and unsupported features are historical;
-the Phase 4 section below is the current handoff.
+Updated 2026-12-01. **Phases 0–6 implemented; only task/channel corpus cases remain deferred.**
+Checkpoints on `codex/ts-codegen`: `6194b77` (Phases 0–3), `668bd74` (Phase 4),
+`d1b38ae` (Phase 5). Phase 6 is ready for the parent's review and separate commit.
+Work stays in `/Users/jared/.codex/worktrees/ts-codegen/ts`. Earlier per-phase
+status and rejection statements are historical; the Phase 6 section is current.
 
 ## Phase 0 implementation
 
@@ -438,3 +437,88 @@ per write. Non-self recursion still retains JavaScript stack limits.
 - Repository `tsc --noEmit`, oxfmt and `git diff --check` pass. No evaluator
   fallback, ConcreteProgram path, dependencies, commit, or Phase 6 implementation
   was added.
+
+## Phase 6 implementation and handoff
+
+Explicit `throw` now runs its verified unwind steps before raising `LaminarThrow`.
+The existing invocation-only catch, partial catches/rethrows, borrowed focus
+restoration, owned-lens ending and affine temporary disposal apply to explicit
+language errors as well as native checked failures. A trap bypasses language
+cleanup and handlers. A generated instrumentation witness raises from the actual
+normal scoped cleanup to prove that the invocation catch does not finish it
+again; checked errors cannot be declared by verified source cleanup itself. A
+second instrumentation fixture turns a checked native failure into a genuine
+`LaminarTrap`, confirming that pending cleanup and checked handlers are bypassed
+in both integer/debug modes. Ordinary native arithmetic, bounds, assert and panic
+failures keep their checked union payloads, matching the evaluator.
+
+Dependency lowering implements `need`, `inject`, `supply` and erased `widen`.
+The runtime copies dependency reads, snapshots the ambient map for supplied
+functions, and restores ambient context in `finally`, including on traps and
+host failures. Only normal completion or `LaminarThrow` disposes an injected
+entry. Supplied affine wrappers share their underlying consumed state, while
+copies rebuild independent captures and preserve the saved context. Generated
+fixtures exercise all four call/dispose misuse combinations and context restoration
+through both error classes. An escaping supplied closure snapshots vector entries;
+mutating a copied dependency leaves its saved value intact, and disposal counts
+match the evaluator.
+
+Tail-position injection adds context/disposal continuations to the existing
+iterative self-tail stack. A declaration's `finally` restores only ambient state;
+it never runs language cleanup. Dedicated 30,000-iteration injection and checked
+throw/borrowed-continuation witnesses run in both Int and debug modes against a
+30-iteration evaluator oracle with the same fixed result, stdout and disposal
+count. The current source grammar rejects injection in lens-valued blocks. An
+independently verified generic-IR fixture covers that contract with a 20,000-step
+injected lens-returning tail loop, both Int/debug modes, a 30-step evaluator
+oracle, and an empty ambient context after final restoration. Existing deep
+borrowed, nominal focus and owned-tail lens tests remain required. Recursion through a `try` handler
+or another non-tail expression retains the documented JavaScript stack limit.
+
+### Coverage and scope
+
+`test/backend/di-samples.ts` now shares the unchanged execution fixtures with
+`test/di.test.ts` and the TS gate. `phase6-coverage.json` inventories all 44
+sample-array/single-sample exports, including every backend execution family,
+full backend corpus, ABI migration fixture and entry-first mutual recursion.
+It claims **1,665 named entries**; repeated source texts are executed once as
+**935 distinct programs**. Its only 18 deferrals are all 15 task samples, two
+DI channel/spawn samples and the channel-wrapper sample. Enumeration tests fail
+on any new, missing or stale name. Unsupported task/channel/network services are
+preflighted before type rendering and produce stable `unsupported-import`.
+
+Earlier manifests now fully claim Phase 1 **94/94** and Phase 2 **95/95**;
+Phase 3 claims **227/228**, deferring only the channel wrapper to Phase 9.
+No earlier non-task deferral remains. No numeric-range exclusion is needed:
+every claimed named corpus source passes in both default and exact Int modes.
+Existing Phase 1 exact-only numeric and default `int-range` fixtures remain
+explicit and separate.
+
+`phase6-lm-coverage.json` additionally inventories the legacy `.lm` corpora:
+all **63 checker-accepted bodies** run generated code; **19 rejected bodies**
+and **17 rejected definitions** retain their exact frontend diagnostic codes.
+These frontend rejections are recorded rather than presented as backend claims.
+The differential harness compares the result protocol (including checked errors),
+exact stdout, all virtual file bytes and affine disposal counts. Strict tsc runs
+once per batch of at most 200 modules and retains artifacts on failure. Every
+claimed generated module executes under both Bun and Node, in both Int modes.
+
+### Validation
+
+- Phase 6 named/corpus/legacy gates together with `test/di.test.ts` and
+  `test/throws-execution.test.ts`: **212 passed, 108 existing optional native
+  skips, zero failures**, 30 snapshots and 4,719 assertions. The subsequently
+  added verified-IR injected lens-tail fixture separately passed with 10
+  assertions and is included in the full regression.
+- New generated Phase 6 gates cover **2,161 modules / 4,322 Bun/Node runs** in
+  **16 strict tsc batches**: the 935-source corpus contributes 1,870 modules /
+  3,740 runs in ten batches; 63 legacy bodies contribute 126 modules / 252 runs;
+  named throw/DI and focused witnesses contribute 165 modules / 330 runs in five
+  batches. Both Int modes run for every claimed language program; targeted
+  continuation/trap witnesses also cover debug and release.
+- Repository `tsc --noEmit`, oxfmt `--check` on the changed TS/manifest files,
+  and `git diff --check` pass.
+- The complete `bun test` regression is running; final results follow below.
+No evaluator fallback, ConcreteProgram path, dependencies, source-checkout edit,
+commit or Phase 7 implementation was added. Stage 1 task/channel services remain
+Phase 9; sockets remain out of scope under the plan's §9 contract.

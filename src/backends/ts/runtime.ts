@@ -136,12 +136,13 @@ export function createRuntime(options: RuntimeOptions = {}) {
     };
     // Keep ordinary callable signatures; ownership metadata never appears in the ABI.
     const closures = new WeakMap<Function, ClosureState>();
+    const suppliedCopies = new WeakMap<Function, () => unknown>();
     const copy = <T>(value: T): T => {
         if (typeof value === 'function') {
             const state = closures.get(value);
             if (state) {
                 if (state.linear) trap('owned-lens-copy');
-                return state.clone() as T;
+                return (suppliedCopies.get(value)?.() ?? state.clone()) as T;
             }
         }
         if (value instanceof Vector) return new Vector(value.items.map(copy)) as T;
@@ -184,6 +185,29 @@ export function createRuntime(options: RuntimeOptions = {}) {
             return fn(...args);
         };
         closures.set(result, state);
+        return result;
+    };
+    // Context restoration is host state restoration, never language unwinding.
+    let needs: ReadonlyMap<string, unknown> = new Map();
+    const under = <R>(context: ReadonlyMap<string, unknown>, body: () => R): R => {
+        const before = needs;
+        needs = context;
+        try {
+            return body();
+        } finally {
+            needs = before;
+        }
+    };
+    const supply = <A extends unknown[], R>(
+        fn: (...args: A) => R,
+        context = new Map(needs),
+    ): ((...args: A) => R) => {
+        const result = (...args: A): R => under(context, () => fn(...args));
+        const state = closures.get(fn);
+        if (state) {
+            closures.set(result, state);
+            suppliedCopies.set(result, () => supply(copy(fn), context));
+        }
         return result;
     };
     const checkFull = <T>(value: T | Empty, code = 'empty-place'): T => {
@@ -460,6 +484,34 @@ export function createRuntime(options: RuntimeOptions = {}) {
         });
     let rng = 0;
     return {
+        need: <T>(name: string): T => {
+            if (!needs.has(name)) return trap('missing-dependency', name);
+            return copy(needs.get(name)) as T;
+        },
+        supply,
+        context: () => needs,
+        restoreContext: (context: ReadonlyMap<string, unknown>) => {
+            needs = context;
+        },
+        enterNeed: (name: string, value: unknown): (() => void) => {
+            const before = needs;
+            needs = new Map(needs).set(name, value);
+            return () => {
+                needs = before;
+                dispose(value);
+            };
+        },
+        inject: <R>(name: string, value: unknown, body: () => R): R => {
+            let result: R;
+            try {
+                result = under(new Map(needs).set(name, value), body);
+            } catch (error) {
+                if (error instanceof LaminarThrow) dispose(value);
+                throw error;
+            }
+            dispose(value);
+            return result;
+        },
         element,
         slice,
         array: <T>(length: number | bigint, value: T): Vector<T> => {

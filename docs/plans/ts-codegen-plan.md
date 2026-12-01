@@ -1,6 +1,6 @@
 # Plan: TypeScript Backend for Laminar
 
-Status: **Phases 0–5 implemented with explicitly deferred throw/DI/task gate cases.** See
+Status: **Phases 0–6 implemented; task/channel gates remain Phase 9.** See
 [the progress and handoff log](ts-codegen-progress.md). Revised 2026-11-30 for the current typed IR,
 which since the first draft has gained records and structural unions, sized
 integers, thrown errors, dependency injection, borrowed matches, owned lenses,
@@ -165,7 +165,7 @@ evaluator remains the test oracle.
 - `+`, `-`, and `*` check the result with `Number.isSafeInteger`. The check is
   sound for `*`: a true product outside the range can't round back into it.
 - `/` is `Math.trunc(a / b)`, which is exact for in-range operands. `/` and `%`
-  trap on a zero divisor.
+  raise the checked `DivisionByZero` error on a zero divisor.
 - No operation may leave `-0` in an `Int`, so normalize after `*`, `/`, `%`,
   negation, and rounding.
 - Float-to-`Int` and `U64`-to-`Int` conversions trap outside the range.
@@ -383,7 +383,7 @@ scope.
 | Affine closure used or disposed twice                                                                    | yes   | no      |
 | `restored` place is full                                                                                 | yes   | no      |
 | Function ends holding an owned lens                                                                      | yes   | no      |
-| Unmatched case, arithmetic, conversion and `int-range` traps, bounds, slice integrity, `assert`, `panic` | yes   | yes     |
+| Unmatched-case, `int-range` and slice-integrity traps; checked arithmetic, conversion, bounds, assert and panic failures | yes   | yes     |
 
 Tests use debug mode. The first group catches backend bugs that verified IR
 rules out; the last row is program behaviour.
@@ -441,21 +441,31 @@ must also pass in whole-program exact mode.
 | 9     | Suspending mode (§9)                                                                                                                                                             | `taskSamples`, channel and deadlock tests; the playground can run compiled output                                                                                                                                                                                                                                                                 |
 | 10    | Performance, guided by profiles                                                                                                                                                  | Recorded comparison with the evaluator, Go, and C on `bench/algorithms`, noting each program's `Int` mode                                                                                                                                                                                                                                         |
 
-**Current gate qualification after Phase 5:** Phase 1 claims 87 names and defers 7;
-Phase 2 claims 91 and defers 4; Phase 3 claims 225 and defers 3. Phase 4 claims
-all 349 names. Phase 5 claims all 29 `vectorSamples`, all 3 `vectorFailures`
-(the plan's `vectorTraps`), and all 23 `runtimeImportSamples`.
-Vectors, synchronous host natives and byte I/O now close every vector-only prior
-gap. Remaining prior gaps require explicit throw/DI (Phase 6) or the channel
-wrapper (Phase 9). The literal full earlier named-family wording is not yet
-claimed. Manifests require complete family enumeration, and tests compare generated
-strict TypeScript under Bun/Node in both Int modes with the evaluator, including
-exact stdout, file bytes and affine-disposal counts. Indexed writes mutate owned
-vector storage and have recorded linear scaling in both Int/debug modes. Node
-and browser host adapters remain separate from the platform-neutral core;
-browser input must be supplied synchronously. See the progress log for exact
-validation and the existing frontend restriction on owned moves in lens-valued
-branches. All non-task deferred names must close by Phase 6.
+**Current gate qualification after Phase 6:** Phase 1 claims all 94 names;
+Phase 2 claims all 95; Phase 3 claims 227/228, with only the channel wrapper
+explicitly deferred to Phase 9. Phase 4 claims all 349; Phase 5 claims all
+29 vector samples, 3 vector failures (the plan's `vectorTraps`) and 23
+runtime-import samples. Every earlier non-task deferral now passes.
+
+The Phase 6 inventory audits all exported sample families in `test/backend`,
+including the full execution corpus, all ABI migration samples, the DI execution
+fixtures and the mutual-recursion entry-first fixture: 44 inventories containing
+1,665 claimed names and 18 explicit task/channel deferrals. The differential gate
+deduplicates identical source texts into 935 programs, strictly checks batches
+of at most 200 generated modules (one tsc invocation per batch), and executes all
+of them under Bun and Node in both Int modes. Results, exact stdout, files,
+affine disposal counts and checked-error union payloads match the evaluator.
+No named corpus program requires an exact-only exclusion. The 63 checker-accepted
+legacy `.lm` corpus bodies also pass; a separate manifest accounts for all 19
+frontend-rejected bodies and 17 rejected definitions.
+
+Task, channel and network services fail early with `unsupported-import`, before
+unsupported channel/socket types can obscure that diagnostic. Direct style is
+synchronous; suspending mode remains Phase 9, and sockets remain out of scope
+as described in §9. Native optional-toolchain skips do not skip any TS gate.
+Per-definition integer boundaries, public exports, packaging and CLI/CI routing
+remain Phases 7–8. See the progress log for final checks and the existing frontend
+restrictions on lens-valued branches and lens-block injection syntax.
 
 The evaluator defaults to a limit of 1,000,000 steps; long-running samples need
 a higher `maxSteps` when used as the oracle.

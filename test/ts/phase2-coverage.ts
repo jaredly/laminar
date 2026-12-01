@@ -1,4 +1,4 @@
-/** Explicit coverage after Phase 5. Deferred cases must still reject compilation. */
+/** Explicit coverage after Phase 6; only task/channel cases remain deferred. */
 export const phase2Coverage = {
     computedAliases: {
         claimed: [
@@ -93,17 +93,12 @@ export const phase2Coverage = {
             'closure',
             'capture-restore',
             'mutual recursion: a pair that returns closures',
+            'mutual recursion: cleanup of a throw across the cycle',
+            'mutual recursion: a lens restored when a member throws',
+            'mutual recursion: a `...rest` arm that takes a recursive type apart, and a throw',
+            'mutual recursion: errors through a closure and a catch that throws another',
         ],
-        deferred: {
-            'mutual recursion: cleanup of a throw across the cycle':
-                'Instruction throw not supported in Phase 1',
-            'mutual recursion: a lens restored when a member throws':
-                'Instruction throw not supported in Phase 1',
-            'mutual recursion: a `...rest` arm that takes a recursive type apart, and a throw':
-                'Instruction throw not supported in Phase 1',
-            'mutual recursion: errors through a closure and a catch that throws another':
-                'Instruction throw not supported in Phase 1',
-        },
+        deferred: {},
     },
     string: {
         claimed: [
