@@ -1,10 +1,12 @@
 import React from 'react';
-import { playgroundExamples as samples } from './examples.ts';
+import { playgroundExamples as samples, exampleGroups } from './examples.ts';
 import { useProgram } from './useProgram.ts';
 import { SourceEditor } from './SourceEditor.tsx';
 import { backends, type Backend } from './backends.ts';
 import { useInspection } from './useInspection.ts';
 import './editor.css';
+import { declaredMode } from '../src/frontend/mode.ts';
+import { formatSource } from './format-source.ts';
 
 type View = 'code' | 'concrete' | 'typed';
 const views: { id: View; label: string }[] = [
@@ -20,6 +22,17 @@ export function App() {
     const [backend, setBackend] = React.useState<Backend>('c');
     const [view, setView] = React.useState<View>('code');
     const [copied, setCopied] = React.useState(false);
+    const [formatError, setFormatError] = React.useState('');
+    const mode = declaredMode(code) ?? 'pure';
+    React.useEffect(() => setFormatError(''), [code]);
+    const autoformat = () => {
+        try {
+            setCode(formatSource(code));
+            setFormatError('');
+        } catch (error) {
+            setFormatError(error instanceof Error ? error.message : String(error));
+        }
+    };
     const { output, result, status, start, stop, reset, sendLine, sendKey } = useProgram();
     const inspection = useInspection(code, backend);
     const screen = React.useRef<HTMLPreElement>(null);
@@ -73,7 +86,7 @@ export function App() {
                     <div className="panel-toolbar">
                         <div>
                             <span className="eyebrow">01 / SOURCE</span>
-                            <h2>main.lm</h2>
+                            <h2>{samples[sample]?.filename ?? 'main.lm'}</h2>
                         </div>
                         <label className="select-label">
                             Example
@@ -90,14 +103,28 @@ export function App() {
                                 <option value="custom" disabled>
                                     Custom source
                                 </option>
-                                {Object.entries(samples).map(([key, value]) => (
-                                    <option key={key} value={key}>
-                                        {value.name}
-                                    </option>
+                                {exampleGroups.map((group) => (
+                                    <optgroup key={group} label={group}>
+                                        {Object.entries(samples)
+                                            .filter(([, value]) => value.group === group)
+                                            .map(([key, value]) => (
+                                                <option key={key} value={key}>
+                                                    {value.name}
+                                                </option>
+                                            ))}
+                                    </optgroup>
                                 ))}
                             </select>
                         </label>
                     </div>
+                    <div className="source-actions">
+                        <button onClick={autoformat}>Autoformat</button>
+                    </div>
+                    {formatError && (
+                        <div className="diagnostic" role="alert">
+                            {formatError}
+                        </div>
+                    )}
                     <SourceEditor
                         value={code}
                         onChange={(source) => {
@@ -106,185 +133,176 @@ export function App() {
                         }}
                     />
                     <footer className="panel-footer">
-                        <span>Laminar · dual mode</span>
+                        <span>
+                            Laminar · {typeof mode === 'string' ? `${mode} mode` : 'Unknown mode'}
+                        </span>
                         <span>{code.split('\n').length} lines</span>
                     </footer>
                 </section>
-                <div className="results-column">
-                    <section className="panel compiler-panel" aria-label="Compiler output">
-                        <div className="panel-toolbar">
-                            <div>
-                                <span className="eyebrow">02 / INSPECT</span>
-                                <h2>Inside the compiler</h2>
-                            </div>
-                            <label className="select-label">
-                                Backend
-                                <select
-                                    value={backend}
-                                    onChange={(event) => setBackend(event.target.value as Backend)}
-                                >
-                                    {Object.entries(backends).map(([key, value]) => (
-                                        <option key={key} value={key}>
-                                            {value.label}
-                                        </option>
-                                    ))}
-                                </select>
-                            </label>
-                        </div>
-                        <div className="output-toolbar">
-                            <div className="tabs" role="tablist" aria-label="Compiler views">
-                                {views.map((tab, index) => (
-                                    <button
-                                        key={tab.id}
-                                        id={`tab-${tab.id}`}
-                                        role="tab"
-                                        aria-selected={view === tab.id}
-                                        aria-controls="compiler-view"
-                                        tabIndex={view === tab.id ? 0 : -1}
-                                        onClick={() => setView(tab.id)}
-                                        onKeyDown={(event) => {
-                                            const next =
-                                                event.key === 'ArrowRight'
-                                                    ? (index + 1) % views.length
-                                                    : event.key === 'ArrowLeft'
-                                                      ? (index + views.length - 1) % views.length
-                                                      : event.key === 'Home'
-                                                        ? 0
-                                                        : event.key === 'End'
-                                                          ? views.length - 1
-                                                          : -1;
-                                            if (next >= 0) {
-                                                event.preventDefault();
-                                                setView(views[next].id);
-                                                document
-                                                    .getElementById(`tab-${views[next].id}`)
-                                                    ?.focus();
-                                            }
-                                        }}
-                                    >
-                                        {tab.label}
-                                    </button>
-                                ))}
-                            </div>
-                            <button
-                                className="copy-button"
-                                disabled={!text || inspection.pending}
-                                onClick={copy}
-                            >
-                                {copied ? 'Copied' : 'Copy'}
-                            </button>
-                        </div>
-                        <div
-                            className="compiler-content"
-                            id="compiler-view"
-                            role="tabpanel"
-                            aria-labelledby={`tab-${view}`}
-                            tabIndex={0}
-                            aria-busy={inspection.pending}
-                        >
-                            {inspection.pending ? (
-                                <div className="empty-state">Compiling…</div>
-                            ) : (
-                                <>
-                                    {inspection.result?.error && (
-                                        <pre className="diagnostic" role="alert">
-                                            {inspection.result.error}
-                                        </pre>
-                                    )}
-                                    {text ? (
-                                        <pre className="generated-code">{text}</pre>
-                                    ) : (
-                                        !inspection.result?.error && (
-                                            <div className="empty-state">
-                                                Add an expression to inspect its output.
-                                            </div>
-                                        )
-                                    )}
-                                </>
-                            )}
-                        </div>
-                        <footer className="panel-footer">
-                            <span>
-                                {view === 'typed'
-                                    ? 'Typed IR · JSON'
-                                    : view === 'concrete'
-                                      ? 'Specialized, target-specific IR'
-                                      : 'Emitted source · no native build required'}
-                            </span>
-                            <span
-                                className={
-                                    inspection.result?.error ? 'error-status' : 'compile-status'
-                                }
-                                role="status"
-                            >
-                                {inspection.pending
-                                    ? 'Updating…'
-                                    : inspection.result?.error
-                                      ? 'Check diagnostics'
-                                      : 'Up to date'}
-                            </span>
-                        </footer>
-                    </section>
-                    <section className="panel console-panel" aria-label="Program console">
-                        <div className="console-heading">
-                            <h2>
-                                <span
-                                    className={`status-dot ${status !== 'idle' ? 'active' : ''}`}
-                                />
-                                Console
-                            </h2>
-                            <span className="console-status">
-                                {status === 'key'
-                                    ? 'Waiting for keys · focus console'
-                                    : status === 'input'
-                                      ? 'Waiting for input'
-                                      : status === 'running'
-                                        ? 'Running'
-                                        : 'Reference interpreter'}
-                            </span>
-                        </div>
-                        <pre
-                            className="console-output"
-                            ref={screen}
-                            tabIndex={0}
-                            aria-label="Program output"
-                            onKeyDown={(event) => {
-                                if (
-                                    status === 'idle' ||
-                                    event.metaKey ||
-                                    event.ctrlKey ||
-                                    event.altKey
-                                )
-                                    return;
-                                const key = event.key === 'Enter' ? '\n' : event.key;
-                                if (key.length !== 1 || key.charCodeAt(0) > 127) return;
+                <section className="panel console-panel" aria-label="Program console">
+                    <div className="console-heading">
+                        <h2>
+                            <span className={`status-dot ${status !== 'idle' ? 'active' : ''}`} />
+                            Console
+                        </h2>
+                        <span className="console-status">
+                            {status === 'key'
+                                ? 'Waiting for keys · focus console'
+                                : status === 'input'
+                                  ? 'Waiting for input'
+                                  : status === 'running'
+                                    ? 'Running'
+                                    : 'Reference interpreter'}
+                        </span>
+                    </div>
+                    <pre
+                        className="console-output"
+                        ref={screen}
+                        tabIndex={0}
+                        aria-label="Program output"
+                        onKeyDown={(event) => {
+                            if (status === 'idle' || event.metaKey || event.ctrlKey || event.altKey)
+                                return;
+                            const key = event.key === 'Enter' ? '\n' : event.key;
+                            if (key.length !== 1 || key.charCodeAt(0) > 127) return;
+                            event.preventDefault();
+                            sendKey(key);
+                        }}
+                    >
+                        {output || (!result ? 'Run your code to see its output here.' : '')}
+                    </pre>
+                    {status === 'input' && (
+                        <form
+                            className="console-input"
+                            onSubmit={(event) => {
                                 event.preventDefault();
-                                sendKey(key);
+                                sendLine(line);
+                                setLine('');
                             }}
                         >
-                            {output || (!result ? 'Run your code to see its output here.' : '')}
-                        </pre>
-                        {status === 'input' && (
-                            <form
-                                className="console-input"
-                                onSubmit={(event) => {
-                                    event.preventDefault();
-                                    sendLine(line);
-                                    setLine('');
-                                }}
+                            <input
+                                autoFocus
+                                aria-label="Program input"
+                                value={line}
+                                onChange={(event) => setLine(event.target.value)}
+                            />
+                            <button type="submit">Send ↵</button>
+                        </form>
+                    )}
+                    {result && <pre className="run-result">{result}</pre>}
+                </section>
+                <section className="panel compiler-panel" aria-label="Compiler output">
+                    <div className="panel-toolbar">
+                        <div>
+                            <span className="eyebrow">02 / INSPECT</span>
+                            <h2>Inside the compiler</h2>
+                        </div>
+                        <label className="select-label">
+                            Backend
+                            <select
+                                value={backend}
+                                onChange={(event) => setBackend(event.target.value as Backend)}
                             >
-                                <input
-                                    autoFocus
-                                    aria-label="Program input"
-                                    value={line}
-                                    onChange={(event) => setLine(event.target.value)}
-                                />
-                                <button type="submit">Send ↵</button>
-                            </form>
+                                {Object.entries(backends).map(([key, value]) => (
+                                    <option key={key} value={key}>
+                                        {value.label}
+                                    </option>
+                                ))}
+                            </select>
+                        </label>
+                    </div>
+                    <div className="output-toolbar">
+                        <div className="tabs" role="tablist" aria-label="Compiler views">
+                            {views.map((tab, index) => (
+                                <button
+                                    key={tab.id}
+                                    id={`tab-${tab.id}`}
+                                    role="tab"
+                                    aria-selected={view === tab.id}
+                                    aria-controls="compiler-view"
+                                    tabIndex={view === tab.id ? 0 : -1}
+                                    onClick={() => setView(tab.id)}
+                                    onKeyDown={(event) => {
+                                        const next =
+                                            event.key === 'ArrowRight'
+                                                ? (index + 1) % views.length
+                                                : event.key === 'ArrowLeft'
+                                                  ? (index + views.length - 1) % views.length
+                                                  : event.key === 'Home'
+                                                    ? 0
+                                                    : event.key === 'End'
+                                                      ? views.length - 1
+                                                      : -1;
+                                        if (next >= 0) {
+                                            event.preventDefault();
+                                            setView(views[next].id);
+                                            document
+                                                .getElementById(`tab-${views[next].id}`)
+                                                ?.focus();
+                                        }
+                                    }}
+                                >
+                                    {tab.label}
+                                </button>
+                            ))}
+                        </div>
+                        <button
+                            className="copy-button"
+                            disabled={!text || inspection.pending}
+                            onClick={copy}
+                        >
+                            {copied ? 'Copied' : 'Copy'}
+                        </button>
+                    </div>
+                    <div
+                        className="compiler-content"
+                        id="compiler-view"
+                        role="tabpanel"
+                        aria-labelledby={`tab-${view}`}
+                        tabIndex={0}
+                        aria-busy={inspection.pending}
+                    >
+                        {inspection.pending ? (
+                            <div className="empty-state">Compiling…</div>
+                        ) : (
+                            <>
+                                {inspection.result?.error && (
+                                    <pre className="diagnostic" role="alert">
+                                        {inspection.result.error}
+                                    </pre>
+                                )}
+                                {text ? (
+                                    <pre className="generated-code">{text}</pre>
+                                ) : (
+                                    !inspection.result?.error && (
+                                        <div className="empty-state">
+                                            Add an expression to inspect its output.
+                                        </div>
+                                    )
+                                )}
+                            </>
                         )}
-                        {result && <pre className="run-result">{result}</pre>}
-                    </section>
-                </div>
+                    </div>
+                    <footer className="panel-footer">
+                        <span>
+                            {view === 'typed'
+                                ? 'Typed IR · JSON'
+                                : view === 'concrete'
+                                  ? 'Specialized, target-specific IR'
+                                  : 'Emitted source · no native build required'}
+                        </span>
+                        <span
+                            className={inspection.result?.error ? 'error-status' : 'compile-status'}
+                            role="status"
+                        >
+                            {inspection.pending
+                                ? 'Updating…'
+                                : inspection.result?.error
+                                  ? 'Check diagnostics'
+                                  : 'Up to date'}
+                        </span>
+                    </footer>
+                </section>
             </div>
         </main>
     );

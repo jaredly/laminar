@@ -32,18 +32,22 @@ it('retains checked IR when a backend has no entry to emit', () => {
     expect(result.code).toBe('');
 });
 
-import { playgroundExamples } from '../web/examples.ts';
+import { starterExamples as playgroundExamples } from '../web/starter-examples.ts';
 for (const [name, sample] of Object.entries(playgroundExamples)) {
     it(`checks the ${name} playground example under every backend`, () => {
         for (const backend of ['c', 'go', 'wasm'] as const) {
             const result = inspectSource(sample.source, backend);
-            if (name === 'snake' && backend === 'wasm') {
-                expect(result.error).toContain('unavailable-capability');
-                expect(result.error).toContain('waitKey');
-                expect(result.typed).not.toBe('');
-            } else {
-                expect(result.error).toBeUndefined();
-            }
+            expect(result.error).toBeUndefined();
         }
     });
 }
+
+it('honors pure, dual and default-pure source modes', () => {
+    const pure = 'fn bump(~x) {x := dup(~x) + 1}\n{let x = 1\nbump(~x)\nx}';
+    for (const source of [pure, `// laminar: pure\n${pure}`]) {
+        expect(inspectSource(source, 'c').error).toBeUndefined();
+    }
+    const dual = '// laminar: dual\n{let mut x = 1\nx := 2\nx}';
+    expect(inspectSource(dual, 'go').error).toBeUndefined();
+    expect(inspectSource('// laminar: unknown\n42', 'c').error).toContain('unknown-mode');
+});

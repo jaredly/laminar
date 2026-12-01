@@ -95,7 +95,7 @@ export function useProgram() {
                 screen: '',
                 steps: 0,
                 keys: [],
-                execution: startTypedProgram(checkSource(source, { mode: 'dual' }), {
+                execution: startTypedProgram(checkSource(source), {
                     stdout: (text) => write(run, text),
                     maxSteps: Infinity,
                     onStep: () => {
