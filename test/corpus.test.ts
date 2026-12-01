@@ -48,7 +48,7 @@ for (const backend of corpusBackends()) {
                 () => withSlot(() => expectRun(backend, c.source, c)),
                 60000,
             );
-        for (const [name, source, pattern] of backend === 'linear' ? [] : vectorFailures)
+        for (const [name, source, pattern] of vectorFailures)
             test(
                 `${backend}: ${name} is catchable`,
                 () =>

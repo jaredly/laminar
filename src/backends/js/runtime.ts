@@ -1,7 +1,8 @@
 /**
  * What emitted JavaScript calls `$`: the natives, in the linear IR's calling convention, and
  * the helpers that patterns need. A native that borrows a lens returns, as any function does,
- * its result and then what the lens holds in the end.
+ * its result and then what the lens holds in the end. One whose type says that it may throw
+ * returns `Ok` of that, or `Raised` of the error and what the lens holds.
  *
  * Values are the reference evaluator's: `null` for unit, arrays for tuples and lists, an
  * `Int` as a wrapping `bigint`, a `Float` as a `number`, and tagged objects for the rest.
@@ -13,6 +14,7 @@ import {
     maxCollectionLength,
 } from '../../resource-limits.ts';
 import type { LinearNative } from '../../linear-ir/lower-linear.ts';
+import { runtimeImportErrors } from '../../runtime-imports.ts';
 import {
     charList,
     construct,
@@ -21,6 +23,7 @@ import {
     interpolated,
     mapItems,
     named,
+    scalarFailure,
     scalarNative,
     scalarNativeNames,
     type ScalarNativeName,
@@ -70,25 +73,51 @@ export function createRuntime(host: JsHost = {}) {
     const trap = (message: string): never => {
         throw new BackendDiagnostic('linear-runtime', message);
     };
-    /** A failure the source could catch, which here ends the run. */
-    const fail = (message: string): never =>
-        trap(`${message}. The linear backend cannot catch errors yet`);
-    const output = (text: string): null => {
+    /**
+     * What a native that may throw gives: what it returns, or the error, each followed by
+     * what its lens parameter holds at the end.
+     */
+    const ok = (...results: unknown[]) => construct('Ok', results);
+    const raised = (label: string, payload: unknown[], ...left: unknown[]) =>
+        construct('Raised', [construct(label, payload), ...left]);
+    const output = (operation: string, text: string): unknown => {
         if (!host.stdout) return trap('The host does not provide `stdout`');
         try {
             host.stdout(text);
         } catch (error) {
-            return fail((error as Error).message);
+            if (error instanceof BackendDiagnostic) throw error;
+            const message = error instanceof Error ? error.message : String(error);
+            return raised('IoError', [
+                recordOf([
+                    ['message', message],
+                    ['operation', operation],
+                    ['resource', 'stdout'],
+                ]),
+            ]);
         }
-        return null;
+        return ok(null);
     };
-    /** An index into `length` elements. */
-    const within = (index: bigint, length: number): number =>
-        index >= 0n && index < BigInt(length)
-            ? Number(index)
-            : fail(`IndexOutOfBounds: ${index} of ${length} elements`);
+    const outside = (index: bigint, length: number): boolean =>
+        index < 0n || index >= BigInt(length);
+    const noElement = (index: bigint, length: number, vector: Vector) =>
+        raised(
+            'IndexOutOfBounds',
+            [
+                recordOf([
+                    ['index', index],
+                    ['length', BigInt(length)],
+                ]),
+            ],
+            vector,
+        );
+    /** Whether the source can catch an error from this native, which its type says. */
     const scalar = (name: ScalarNativeName): Native => {
-        return (...args) => scalarNative(name, (n) => args[n], fail);
+        const value = (args: unknown[]) => scalarNative(name, (n) => args[n], trap);
+        if (!runtimeImportErrors(`native/${name}`).length) return (...args) => value(args);
+        return (...args) => {
+            const failed = scalarFailure(name, (n) => args[n]);
+            return failed ? raised(failed.label, failed.payload) : ok(value(args));
+        };
     };
     const natives: Record<LinearNative, Native> = {
         ...(Object.fromEntries(scalarNativeNames.map((name) => [name, scalar(name)])) as Record<
@@ -97,10 +126,11 @@ export function createRuntime(host: JsHost = {}) {
         >),
         dup: (focus) => [copy(focus), focus],
         charList: (text) => charList(text as string),
-        panic: (message) => fail(`Panic: ${message as string}`),
-        assert: (condition) => (condition ? null : fail('AssertionFailed: The condition is false')),
-        print: (text) => output(`${text as string}\n`),
-        write: (text) => output(text as string),
+        panic: (message) => raised('Panic', [message]),
+        assert: (condition) =>
+            condition ? ok(null) : raised('AssertionFailed', ['The condition is false']),
+        print: (text) => output('print', `${text as string}\n`),
+        write: (text) => output('write', text as string),
         // A native whose result is a lens gives the focus and what puts it back. The
         // program is linear, so nothing else holds a vector, and each is changed in place.
         fst: (pair) => {
@@ -109,51 +139,60 @@ export function createRuntime(host: JsHost = {}) {
         },
         '[]': (index, vector) => {
             const { items } = vector as Vector;
-            const at = within(index as bigint, items.length);
-            return [
-                items[at],
-                (value: unknown) => {
-                    items[at] = value;
-                    return vector;
-                },
-            ];
+            if (outside(index as bigint, items.length))
+                return noElement(index as bigint, items.length, vector as Vector);
+            const at = Number(index);
+            return ok(items[at], (value: unknown) => {
+                items[at] = value;
+                return vector;
+            });
         },
         slice: (from, to, vector) => {
             const { items } = vector as Vector;
             const start = from as bigint,
                 end = to as bigint;
             if (start < 0n || end < start || end > BigInt(items.length))
-                return fail(`InvalidSlice: ${start} to ${end} of ${items.length} elements`);
+                return raised(
+                    'InvalidSlice',
+                    [
+                        recordOf([
+                            ['start', start],
+                            ['end', end],
+                            ['length', BigInt(items.length)],
+                        ]),
+                    ],
+                    vector,
+                );
             // The elements, which go back when the view does.
             const view = vectorOf(items.slice(Number(start), Number(end)));
             const { length } = view.items;
-            return [
-                view,
-                (value: unknown) => {
-                    if (value !== view || view.items.length !== length)
-                        trap('A slice view was replaced or resized');
-                    view.items.forEach((item, n) => (items[Number(start) + n] = item));
-                    return vector;
-                },
-            ];
+            return ok(view, (value: unknown) => {
+                if (value !== view || view.items.length !== length)
+                    trap('A slice view was replaced or resized');
+                view.items.forEach((item, n) => (items[Number(start) + n] = item));
+                return vector;
+            });
         },
         size: (vector) => [BigInt((vector as Vector).items.length), vector],
         swapElements: (first, second, vector) => {
             const { items } = vector as Vector;
-            const i = within(first as bigint, items.length),
-                j = within(second as bigint, items.length);
+            for (const index of [first, second] as bigint[])
+                if (outside(index, items.length))
+                    return noElement(index, items.length, vector as Vector);
+            const i = Number(first),
+                j = Number(second);
             [items[i], items[j]] = [items[j], items[i]];
-            return [null, vector];
+            return ok(null, vector);
         },
         array: (count, value) => {
             const length = count as bigint;
-            if (length < 0n) return fail(`InvalidArrayLength: ${length}`);
+            if (length < 0n) return raised('InvalidArrayLength', [length]);
             if (
                 length > BigInt(maxCollectionLength) ||
                 length > BigInt(Math.floor(maxCollectionBytes / 8))
             )
-                return fail(`ResourceLimit: ${arrayResourceMessage}`);
-            return vectorOf(Array.from({ length: Number(length) }, () => copy(value)));
+                return raised('ResourceLimit', [arrayResourceMessage]);
+            return ok(vectorOf(Array.from({ length: Number(length) }, () => copy(value))));
         },
         '[::]': () => vectorOf([]),
         '[:push:]': (vector, value) => {

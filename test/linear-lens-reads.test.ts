@@ -181,10 +181,7 @@ describe('storage held only by a loan that an arm of a joined lens leaves open',
         });
 });
 
-/**
- * A cleanup cannot throw, so one that prints catches the error. Nothing can catch yet: a
- * `try` that ends a cleanup is lowered as its body, as one that ends an entry is.
- */
+/** A cleanup cannot throw, so one that prints catches the error. */
 describe('a temporary lens whose cleanup prints', () => {
     const logged = (name: string) => `{lens v <- ${name}
  try { print("done \${v}") } catch { _ -> () }}`;

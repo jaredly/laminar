@@ -123,6 +123,19 @@ class Printer {
             });
             return found;
         };
+        // A call whose outcome is matched at once is written as what is matched.
+        for (const [id, { statement, at }] of here) {
+            const next = block.statements[at + 1];
+            if (
+                statement.value.op === 'call' &&
+                statement.pattern.var.hint === 't' &&
+                next?.op === 'let' &&
+                next.value.op === 'match' &&
+                next.value.value.id === id &&
+                single(id)
+            )
+                take(statement);
+        }
         for (const [id, { statement, at }] of here) {
             const op = statement.value.op;
             // A `must` variable stays, so that its mark can be seen.

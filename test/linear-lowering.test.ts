@@ -1025,7 +1025,7 @@ describe('printed linear IR', () => {
 describe('natives that can fail', () => {
     const caught = (body: string) => `try {\n${body}\n} catch {\n    _ -> ()\n}`;
 
-    it("runs a `try` that ends an entry as its body, with the reference's output", () => {
+    it("stops at the one that fails, with the reference's output", () => {
         const source = caught(`    print("a")
     let quotient = 7 / 2
     write("b")
@@ -1037,24 +1037,64 @@ describe('natives that can fail', () => {
         expect(written).toBe(referenceRun(checkSource(source)).output);
     });
 
-    it('aborts the run, and does not give what the handler would have', () => {
-        for (const [body, message] of [
-            ['    let q = 1 / 0\n    ()', /division by zero.*cannot catch/],
-            ['    panic("no")', /Panic: no/],
-            ['    assert(false)', /AssertionFailed/],
-        ] as const)
-            expect(() => runJs(compileLinear(caught(body)))).toThrow(message);
+    /** Each caught by name, and what the handler is given shown, as the reference shows it. */
+    const failures: [name: string, expression: string, label: string, shown: string][] = [
+        ['division by zero', '1 / 0', 'DivisionByZero', ''],
+        ['a remainder by zero', '1 % 0', 'DivisionByZero', ''],
+        ['a negative shift', 'bitShiftLeft(toU8(1), 0 - 1)', 'NegativeShift(n)', '${n}'],
+        ['a code that no Char has', 'charFromCode(0 - 1)', 'InvalidCharCode(n)', '${n}'],
+        ['a Float with no Int', 'round(toFloat(9000000000000000000) * 4.0)', 'IntConversion(f)', '${f}'], // prettier-ignore
+        ['a panic', 'panic("no")', 'Panic(text)', '${text}'],
+        ['a failed assertion', 'assert(false)', 'AssertionFailed(text)', '${text}'],
+        ['a negative array length', 'array(0 - 1, 0)', 'InvalidArrayLength(n)', '${n}'],
+        ['an array too large', 'array(3000000000, 0)', 'ResourceLimit(text)', '${text}'],
+        ['an index past the end', '{let v = [:1:]\n v[1] := 2}', 'IndexOutOfBounds(e)', '${e.index} of ${e.length}'], // prettier-ignore
+        ['a swap past the end', '{let v = [:1:]\n swapElements(0, 5, ~v)}', 'IndexOutOfBounds(e)', '${e.index} of ${e.length}'], // prettier-ignore
+        ['a slice that is not one', '{let v = [:1:]\n let s = ~slice(1, 0, ~v)\n ()}', 'InvalidSlice(e)', '${e.start} ${e.end} ${e.length}'], // prettier-ignore
+    ];
+    for (const [name, expression, label, shown] of failures)
+        it(`gives the handler the error of ${name}`, () => {
+            // `array` throws two errors, and a `catch` that names every one has no other arm.
+            const other = expression.startsWith('array') ? '\n    _ -> "another"' : '';
+            const source = `try {
+    let _ = ${expression}
+    "none"
+} catch {
+    ${label} -> "caught ${shown}"${other}
+}`;
+            const result = runJs(compileLinear(source));
+            const reference = referenceRun(checkSource(source));
+            expect(String(reference.result)).toStartWith('caught');
+            expect(normalize(result)).toEqual(normalize(reference.result));
+        });
+
+    it('gives the handler the error of a host that cannot write', () => {
+        const source = `try {
+    print("a")
+    "wrote"
+} catch {
+    IoError(e) -> "\${e.operation} \${e.resource}: \${e.message}"
+}`;
+        const stdout = () => {
+            throw Error('closed');
+        };
+        const result = runJs(compileLinear(source), { stdout });
+        expect(result).toBe('print stdout: closed');
+        expect(executeTypedProgram(checkSource(source), { stdout })).toBe('print stdout: closed');
+    });
+
+    it('ends the run if the host provides no output', () => {
+        expect(() => runJs(compileLinear(caught('    print("a")')))).toThrow(
+            'The host does not provide `stdout`',
+        );
     });
 });
 
 describe('what is not supported yet', () => {
     const cases: [construct: string, source: string][] = [
         ['the native `heapsize`', 'heapsize()'],
-        ['`throw`', 'try {\n    throw Bad(1)\n} catch {\n    _ -> ()\n}'],
-        [
-            '`try`',
-            '{\n    let x = try {\n        1 / 0\n    } catch {\n        _ -> 2\n    }\n    x\n}',
-        ],
+        ['dependencies', 'fn answer() { 42 }\n{\n    inject value = answer\n    #value()\n}'],
+        ['the native `random`', 'try {\n    random(3)\n} catch {\n    _ -> 0\n}'],
         ['dual mode', '// laminar: dual\n1'],
     ];
     for (const [construct, source] of cases)

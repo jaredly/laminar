@@ -3,8 +3,6 @@
 exports[`linear corpus rejects only what the snapshot lists 1`] = `
 {
   "reasons": {
-    "\`throw\`": 3,
-    "\`try\`": 2,
     "dual mode": 6,
     "the native \`getInput\`": 4,
     "the native \`heapsize\`": 1,
@@ -13,11 +11,6 @@ exports[`linear corpus rejects only what the snapshot lists 1`] = `
     "the native \`writeFile\`": 2,
   },
   "rejected": [
-    "mutual recursion: cleanup of a throw across the cycle: \`throw\`",
-    "mutual recursion: a lens restored when a member throws: \`throw\`",
-    "mutual recursion: a \`...rest\` arm that takes a recursive type apart, and a throw: \`throw\`",
-    "mutual recursion: errors through a closure and a catch that throws another: \`try\`",
-    "mutual recursion: a catch of what nothing in the cycle throws: \`try\`",
     "import: heapsize: the native \`heapsize\`",
     "import: getInput: the native \`getInput\`",
     "import: getInput at end of input: the native \`getInput\`",
@@ -36,7 +29,7 @@ exports[`linear corpus rejects only what the snapshot lists 1`] = `
     "shared closure: copies that are all dropped: dual mode",
     "shared closure: a closure that captures a closure, called twice: dual mode",
   ],
-  "running": 792,
+  "running": 797,
   "samples": 814,
 }
 `;
@@ -44,20 +37,17 @@ exports[`linear corpus rejects only what the snapshot lists 1`] = `
 exports[`linear records, wrappers and unions rejects only what the snapshot lists 1`] = `
 {
   "reasons": {
-    "\`throw\`": 2,
     "dual mode": 6,
   },
   "rejected": [
     "a borrowed match leaves the other fields of a record usable: dual mode",
     "an alias of a field of a nominal record leaves its siblings usable: dual mode",
-    "a throw while a field is moved out, caught and refilled: \`throw\`",
-    "a throw that drops a record partly moved out of: \`throw\`",
     "a plain record is spread while it is still in use: dual mode",
     "linear fields are moved out, refilled and spread: dual mode",
     "dual mode: reading and rebuilding strings in a case: dual mode",
     "dual mode: the rest of a plain value: dual mode",
   ],
-  "running": 62,
+  "running": 64,
   "samples": 70,
 }
 `;

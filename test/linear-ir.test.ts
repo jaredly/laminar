@@ -496,6 +496,34 @@ describe('verification', () => {
         ).not.toThrow();
     });
 
+    const constructed = (name: string, items: Var[]): Expr => ({ op: 'construct', name, items });
+
+    it('7: accepts such a lambda in an `Ok` that is returned, as a lens result is', () => {
+        expect(
+            verifies(capturing((wrapped, out) => [set(out, constructed('Ok', [wrapped]))])),
+        ).not.toThrow();
+    });
+
+    it('7: rejects such a lambda in any other constructor', () => {
+        for (const name of ['Some', 'Raised'])
+            rejects(
+                capturing((wrapped, out) => [set(out, constructed(name, [wrapped]))]),
+                /a lambda captures back0, which must be used/,
+            );
+    });
+
+    it('7: rejects such a lambda in an `Ok` that is dropped', () => {
+        const held = v('t');
+        rejects(
+            capturing((wrapped, out) => [
+                set(held, constructed('Ok', [wrapped])),
+                drop(held),
+                set(out, tuple()),
+            ]),
+            /a lambda captures back0, which must be used/,
+        );
+    });
+
     type Result = (out: Var) => Statement[];
     const twoArms = (first: Result, second: Result) => {
         const c = v('c'),

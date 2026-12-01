@@ -1,8 +1,9 @@
 /**
- * Mutation tests of the linear verifier on IR lowered from the corpus and from programs over
- * owned lenses: each way of damaging a verified program must be rejected. That includes
- * losing a put-back: a call of a `back` or of a closure that holds one deleted, any `must`
- * variable dropped, or the mark taken off such a closure.
+ * Mutation tests of the linear verifier on IR lowered from the corpus, from programs over
+ * owned lenses and from programs that throw: each way of damaging a verified program must be
+ * rejected. That includes losing a put-back: a call of a `back` or of a closure that holds
+ * one deleted, any `must` variable dropped, or the mark taken off such a closure. The way
+ * out of a throw is held to the same, and is damaged on its own too.
  */
 import { describe, expect, it } from 'bun:test';
 import { compileLinear } from '../src/compiler.ts';
@@ -33,6 +34,10 @@ import {
     linearOwnedLensSamples,
     lowerOwned,
 } from './backend/linear-owned-lens-programs.ts';
+import { linearThrowsProgram } from './backend/linear-throws-random.ts';
+import { lowerDual, throwingHeader, throwingPrograms } from './backend/linear-throws-samples.ts';
+import { throwsProgram } from './backend/throws-programs.ts';
+import { throwsSamples } from './backend/throws-samples.ts';
 
 /** Every block of a program: bodies, entries, arms and lambdas. */
 function blocks(program: LinearProgram): Block[] {
@@ -47,6 +52,28 @@ function blocks(program: LinearProgram): Block[] {
     return [
         ...program.functions.flatMap((f) => within(f.body)),
         ...program.units.flatMap((u) => within(u.entry)),
+    ];
+}
+
+/** For each block of `blocks(program)`, whether only a path that has thrown reaches it. */
+function onTheWayOut(program: LinearProgram): boolean[] {
+    const within = (block: Block, thrown: boolean): boolean[] => [
+        thrown,
+        ...block.statements.flatMap((s) => {
+            if (s.op !== 'let') return [];
+            if (s.value.op === 'lambda') return within(s.value.body, false);
+            if (s.value.op !== 'match') return [];
+            return s.value.arms.flatMap((a) =>
+                within(
+                    a.body,
+                    thrown || (a.pattern.kind === 'construct' && a.pattern.name === 'Raised'),
+                ),
+            );
+        }),
+    ];
+    return [
+        ...program.functions.flatMap((f) => within(f.body, false)),
+        ...program.units.flatMap((u) => within(u.entry, false)),
     ];
 }
 
@@ -280,9 +307,20 @@ const unmarked: Sites = (block, must) =>
     );
 backKinds['a closure that holds a put-back left unmarked'] = unmarked;
 
+/** Damage that is also tried where only a path that has thrown goes. */
+const unwinding: Record<string, Sites> = {
+    'a drop deleted on the way out of a throw': kinds['a drop deleted']!,
+    'a call of a put-back deleted on the way out of a throw':
+        backKinds['a call of a put-back deleted']!,
+    'a call of a put-back replaced by drops on the way out of a throw':
+        backKinds['a call of a put-back replaced by drops']!,
+    'a value left out of what a throw carries': kinds['a part left out of a value']!,
+};
+
 /** The damage that is well formed but for a must variable. */
 const onlyMust = new Set([
     'a call of a put-back replaced by drops',
+    'a call of a put-back replaced by drops on the way out of a throw',
     'a must variable dropped',
     'a closure that holds a put-back left unmarked',
 ]);
@@ -299,16 +337,34 @@ const lowered = [
         .filter((c) => linearRejection(c.source) === undefined)
         .map((c) => ({ name: c.name, program: compileLinear(checkedEntry(c.source)) })),
     ...owned.map((c) => ({ name: c.name, program: lowerOwned(c.source) })),
+    ...Object.entries(throwingPrograms).map(([name, body]) => ({
+        name,
+        program: compileLinear(throwingHeader + body),
+    })),
+    // The two that use dependencies are not lowered.
+    ...throwsSamples
+        .filter((c) => !c.name.includes('dependenc'))
+        .map((c) => ({ name: c.name, program: lowerDual(checkedEntry(c.source)) })),
+    ...Array.from({ length: 40 }, (_, seed) => ({
+        name: `throws, seed ${seed}`,
+        program: lowerDual(checkedEntry(throwsProgram(seed))),
+    })),
+    ...Array.from({ length: 40 }, (_, seed) => ({
+        name: `throws through computed lenses, seed ${seed}`,
+        program: compileLinear(linearThrowsProgram(seed)),
+    })),
 ];
 
 describe('mutated linear IR', () => {
-    for (const [kind, sites] of Object.entries({ ...kinds, ...backKinds }))
+    for (const [kind, sites] of Object.entries({ ...kinds, ...backKinds, ...unwinding }))
         it(`rejects ${kind}`, () => {
             let tried = 0;
             const accepted: string[] = [];
             for (const { name, program } of lowered) {
                 const must = mustVars(program);
+                const thrown = kind in unwinding ? onTheWayOut(program) : undefined;
                 blocks(program).forEach((block, n) => {
+                    if (thrown && !thrown[n]) return;
                     for (const mutate of sites(block, must[n]!)) {
                         const copy = structuredClone(program);
                         mutate(blocks(copy)[n]!);

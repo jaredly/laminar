@@ -1,15 +1,15 @@
 # Plan: a value-passing backend
 
-Status: proposed (2026-11-30). Phases 1 to 5 are done; the contract is in
-[linear-ir.md](../linear-ir.md). Phase 3 added an optional `rest` to the `record`
+Status: done (proposed 2026-11-30, finished 2026-12-01). All six phases have landed; the
+contract is in [linear-ir.md](../linear-ir.md). What the corpus still rejects is what this
+plan leaves out: dual mode, and host natives that are not implemented (`getInput`,
+`waitKey`, `random`, `writeFile`, `heapsize`). Dependencies and tasks are left out too. Phase 3 added an optional `rest` to the `record`
 expression, which the types below did not have: a generic function updates records whose
 other fields it does not know. It also took in the native `charList`. One other change from
 the plan: rejecting every `try` would have put every failing native out of reach, because
-the checker requires errors to be caught. So a `try` that ends an entry is lowered as its
-body, and a failure there aborts the run. Phase 4 did the same for a `try` that ends the
-cleanup of a temporary lens, without which no put-back could have an effect. The vector
-natives can fail, and the corpus's `vectorFailures` expect to catch, so they stay skipped on
-`linear` until phase 6.
+the checker requires errors to be caught. So until phase 6 a `try` that ended an entry, or
+the cleanup of a temporary lens, was lowered as its body, and a failure there aborted the
+run. Phase 6 removed that.
 
 Phase 4 settled the first risk below. Typed IR guards what a computed or joined lens
 focuses, so its `back` can be made at once. The exception is storage that only a loan left
@@ -25,6 +25,30 @@ all the same, but `compileLinear` still rejects dual mode, so only tests that ha
 lowering dual-mode typed IR without shared reads reach them. Verifier rule 7 was enough as
 it stood. `linear` is now a default backend of `corpus.test.ts`, which it adds about 7
 seconds to; the other tests that run on selected backends have it only when asked.
+
+Phase 6 differs from the plan in these ways.
+
+- **Not quite only the generic program.** A row variable can stand for what a function
+  throws, and an instance can make it empty, so the type alone does not say how a generic
+  definition's function values are called. A definition is lowered again for each set of
+  rows that its instances make empty (`throws-rows.ts`). Only the programs that mix the two
+  get two copies.
+- **No jump.** The linear IR cannot leave a `match` early. So a `match` with a throw inside
+  gives `Ok` or `Raised` and is matched again, with the unwinding of what lies outside it
+  done once, after it.
+- **Put-backs are places.** A `back` that came from elsewhere was held in a lowering
+  closure, where a join could not see it. A path that throws before a loan is given away, in
+  a `match` whose other paths give it away, has to carry the loan's `back` out. Random
+  programs found this as IR that the verifier rejected. Every such `back` is now kept in a
+  place.
+- **Verifier rule 7** counts an `Ok` as it does a tuple, since a function that may throw
+  returns its lens result as `Ok(focus, back)`.
+
+Two faults in typed IR turned up, which this plan did not fix. The checker accepts these
+programs and the typed IR verifier then rejects them, for every backend: a temporary lens
+whose cleanup has a `try`, made and used in a function or `try` where a later call may throw
+(`Duplicate temporary identity`); and a `try` that catches something, inside a borrowed
+`match` (`Use while exclusively borrowed`).
 
 ## Goal
 

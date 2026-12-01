@@ -5,8 +5,7 @@
  * that has no such read, and skip that one check.
  *
  * To have none, every parameter of the shared fixtures is made `mut` and copied where it is
- * read twice. A line is printed from the cleanup of a temporary lens, which is the one place
- * inside a function where the linear backend takes the `try` around a print so far.
+ * read twice.
  */
 import { checkSource } from '../../src/compiler.ts';
 import { lowerLinearProgram } from '../../src/linear-ir/lower-linear.ts';
@@ -28,13 +27,6 @@ const rewrite = (source: string, changes: [from: string, to: string][]): string 
         if (!text.includes(from)) throw Error(`A fixture no longer contains ${from}`);
         return text.replaceAll(from, to);
     }, source);
-
-const printer = `fn recordOutput(mut text) {
-    let _ = ~{lens line <- text
-        try {print("\${dup(~line)}")} catch {_ -> ()}}
-    ()
-}`;
-const printing = (source: string): string => source.replace(/^fn recordOutput.*$/m, () => printer);
 
 /** Makes each plain parameter of a function declared at the start of a line `mut`. */
 const ownedParameters = (source: string): string =>
@@ -62,7 +54,7 @@ const special: Record<string, [string, string][]> = {
 
 /** The shared ordering fixtures, whose expected output says when each lens ended. */
 export const linearOwnedLensSamples = ownedLensSamples.map(({ name, source, output }) => {
-    let text = ownedParameters(printing(source));
+    let text = ownedParameters(source);
     // Reading an owned value moves it, so what a string only shows is copied.
     text = text.replace(/\$\{(label|v|a|b)\}/g, '${dup(~$1)}');
     return { name, output, source: rewrite(text, special[name] ?? []) };
@@ -70,7 +62,11 @@ export const linearOwnedLensSamples = ownedLensSamples.map(({ name, source, outp
 
 /** A random program over owned lenses, which `ownedLensProgram` describes. */
 export function linearOwnedLensProgram(seed: number): string {
-    const source = printing(ownedLensProgram(seed));
+    // Its line is printed from a parameter, which it may then move.
+    const source = ownedLensProgram(seed).replace(
+        'fn recordOutput(text)',
+        'fn recordOutput(mut text)',
+    );
     return source.replace(
         'fn drain(n, mut ~c) { if n == 0',
         'fn drain(mut n, mut ~c) { if dup(~n) == 0',

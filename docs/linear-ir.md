@@ -4,9 +4,9 @@ The IR of the value-passing backend ([plan](plans/value-passing-backend-plan.md)
 first-order-looking functional language in A-normal form, with no assignment, borrow, scope,
 cleanup or lens form. It exists to be read and to check the compiler.
 
-This is the contract. It is written as the plan's phases land. So far there are the types,
-the printer, the verifier, a lowering of part of pure mode, and a JavaScript backend that runs
-what is lowered.
+This is the contract: the types, the printer, the verifier, the lowering of pure mode and the
+JavaScript backend that runs what is lowered. All the plan's phases have landed. What it
+leaves out is listed under [what is supported](#what-is-supported).
 
 ```
 laminar emit <file> --target linear      print the verified linear IR
@@ -68,7 +68,8 @@ no lowering state and no types. The IR is strictly linear, with discards written
 5. `global` is not a variable and may be used any number of times.
 6. A `must` variable cannot be dropped.
 7. A `lambda` that captures a `must` variable must itself be bound to a `must` variable or be
-   the result of its block, directly or in a tuple.
+   the result of its block, directly or in tuples and `Ok`s. An `Ok` counts as a tuple does,
+   since it is how a function that may throw returns what it returns.
 
 It also checks that:
 
@@ -220,7 +221,8 @@ as unsupported. (The same read of a loan outside a `case` is rejected by the che
 this may be a gap in the typed verifier.)
 
 **`must`.** Every `back` that the lowering gets from elsewhere, from a call, a joined
-`match` or an owned lens, is bound `!back`: it must be called. A `back` may run effects,
+`match` or an owned lens, is bound `!back`: it must be called. So is a variable that a join
+binds to what any path gives as a `must` one. A `back` may run effects,
 such as the cleanup of a temporary lens, so dropping one would change what the program does.
 Rule 7 covers every `lambda` that holds one. The put-back of a lens result or of a joined
 `match` is in its block's result, so it needs no mark. A closure that captured an owned lens,
@@ -232,6 +234,11 @@ since a linear pattern without `rest` matches no record that has more. A record 
 each spread source apart, drops what a later part removes or replaces, and builds the result
 from what is left. Where only the others of an open record are left, they are the result.
 
+**Put-backs are places.** A `back` that came from elsewhere is kept in a place of its own
+until it is called, as the focus and `back` of an owned lens are. So a join sees which paths
+have called it, as it does for any other value: where one path calls it and another leaves
+it for later, the other gives it back.
+
 **Joins of places.** Each arm of a `match` is lowered from the same places. It then returns, after its
 result, every outer place that some arm rebound, and the `match` binds them once. A place that
 is empty after some arm is dropped in the arms that still hold it. A place taken apart in one
@@ -240,6 +247,10 @@ parts, and each part is joined on its own.
 
 In a `match` that gives a lens, where every arm first takes the same variable apart, that is
 done once, before the `match`.
+
+A `match` with one arm that takes anything, as `catch { _ -> ... }` and
+`catch { error -> ... }` are, is no choice: what it takes is bound or discarded, and the
+arm's body follows.
 
 **Readability.** A variable is named after the source binding it first goes into. A unit that
 is known to be one gets no variable until something names it, so `x := x + 1` binds and drops
@@ -303,6 +314,91 @@ source reaches `give`, `end` or an owned parameter through it. The tests lower d
 typed IR that has no shared read, which is what the dual-mode rejection is there for; a
 `call` marked `share` is still rejected.
 
+## Errors
+
+A function whose type says that it may throw returns `Ok` or `Raised`. `Ok` carries what it
+would otherwise return, and `Raised` the error and then the final values of its lens
+parameters, in order. Those go back where the lenses came from on both sides.
+
+| A function | `Ok` | `Raised` |
+| --- | --- | --- |
+| `fn f(x)` | `Ok(r)` | `Raised(e)` |
+| `fn f(~x, ~y)` | `Ok(r, x, y)` | `Raised(e, x, y)` |
+| `fn f(~x) ~x` | `Ok(focus, back)`; `back` gives `x` | `Raised(e, x)` |
+
+One that cannot throw returns what it did before, so code that cannot throw is no noisier
+for this. `Ok` and `Raised` are ordinary constructors. A value that a program calls `Ok` is
+never taken for one, since what a function that may throw returns is always wrapped.
+
+A call of such a function divides the path. What follows it is written in its `Ok` arm, and
+its `Raised` arm puts the lenses back, as after a return, and then does what typed IR says
+the way out has to do: drop places and temporaries, release loans, which runs their
+cleanups, and end owned lenses, newest first. A `throw` is the same without the call.
+
+```
+fn @deep(n0) =
+    let (a0, !back0) = @logged("a", 1)
+    let (b0, !back1) = @logged("b", 2)
+    match @check(n0) {
+        Ok(r0) -> {
+            drop r0
+            ...
+        }
+        Raised(e0) -> {
+            let () = back1(b0)
+            let () = back0(a0)
+            Raised(e0)
+        }
+    }
+```
+
+A `match` on an outcome that would give it back as it is goes unwritten, so
+`fn apply(f, x) f(x)` is `f0(x0)`.
+
+**Inside a `match`.** The IR has no jump, so an error leaves a `match` as part of what the
+`match` gives. If anything in an arm may throw, every arm gives `Ok` of its result and the
+places it rebound, or `Raised` of the error and of those, and the `match` is followed by one
+on that. An arm does only the unwinding of what was made inside it. What was made outside
+is left for the second `match`, whose `Raised` arm is a throw there, so it is undone once,
+however many places in the arms throw. Where the arms that get through use something up,
+such as a loan from outside that they give away, a path that throws before that does it
+itself, or gives it back in `Raised` for later, like any place.
+
+**`try`.** Where one place in its body can throw to it, the handler is written right there,
+as that `Raised` arm. Where several can, the body gives `Ok` or `Raised`, and the handler is
+the `Raised` arm of a `match` on that. A `try` whose body cannot throw is its body.
+
+**A function's lens result** may be given by a `match`, and then each arm ends the function,
+with its own `Ok(focus, back)` or `Raised`.
+
+### Rows that throw nothing
+
+The lowering runs on the generic program, where a row variable can stand for what a function
+throws. The type decides how a function is called, so the two sides of a call must agree on
+whether it throws. An instance may make a row empty: its caller's types then say that
+nothing is thrown, and the definition's own still say that something may be. So a definition
+is lowered again for each set of its rows that its instances make empty, with those rows
+filled in ([`throws-rows.ts`](../src/linear-ir/throws-rows.ts)). This is the only way in
+which it is specialized. One variant keeps the definition's name, and one that throws less
+is named `_nothrow` where both are used. A definition that nothing uses is lowered as it is
+declared.
+
+```
+fn @apply(f0, n0) =
+    f0(n0)
+
+fn @apply_nothrow(f0, n0) =
+    f0(n0)
+```
+
+The two bodies print alike where the function does nothing but pass the outcome on; the
+second's `f0` returns a bare value. A row that a unit does not quantify, which nothing can
+fill, throws nothing, as the concrete backends have it. In a variant that throws nothing, an
+arm such as `...rest -> throw rest` takes a value that cannot exist, and is left out.
+
+Where typed IR widens a function that cannot throw to a type that may, the lowering wraps it
+in a `lambda` that calls it and gives `Ok`.
+
 ## What is supported
 
 Constants, string literals and interpolation, tuples, records and record updates,
@@ -313,23 +409,18 @@ constructor lenses and temporary lenses), closures and named local functions, ca
 function value, owned lenses (in the typed IR; see above), and these natives: the scalar ones
 (`scalarNativeNames` in [`runtime-values.ts`](../src/runtime-values.ts)), `dup`, `charList`,
 `panic`, `assert`, `print`, `write`, `fst`, and the vector ones: `[::]`, `[:push:]`, `[]`,
-`array`, `size`, `swapElements` and `slice`.
+`array`, `size`, `swapElements` and `slice`. Also `throw` and `try`, and so every error
+that these natives throw.
 
 Anything else raises `unsupported-linear`, naming the construct. Nothing falls back to another
-evaluator. Dual mode is rejected before checking. Not yet supported are `throw`, `try` (but
-see below), dependencies, tasks and every other native, and the early access described under
-joined lenses.
+evaluator. The plan leaves out dual mode, which is rejected before checking, dependencies,
+and tasks and channels. Also not supported are every other native (`heapsize`, those that
+read input, `random`, files and the network), the early access described under joined
+lenses, a `try` that gives a lens, a `match` of a value of no cases, and widening what a
+function with lenses throws. No program in the tests reaches the last three; the checker
+refused every way tried of writing the last.
 
 Every definition is lowered, so one that the entry never calls can still be rejected.
-
-**Errors.** Nothing can catch yet: a failing native ends the run with `linear-runtime`. The
-checker requires every error to be caught, so by itself that would put `/`, `print` and
-`assert` out of reach, along with any sample run through `checkedEntry`, which puts the entry
-in a `try`. So a `try` that is the last thing an entry does is lowered as its body, and its
-handler is left out. Only the host would see what the handler gave. The same goes for a
-`try` that is the last thing the cleanup of a temporary lens does: a cleanup cannot throw, so
-one with any effect needs a `try`. A run therefore gives what the reference gives, or fails;
-it never goes on after a failure. Every other `try` is rejected.
 
 ## JavaScript
 
@@ -341,7 +432,11 @@ a trap, and `drop` emits nothing. A pattern that does not match traps.
 
 [`runtime.ts`](../src/backends/js/runtime.ts) implements the natives in the same calling
 convention: one with a lens parameter returns its result and then what the lens holds in the
-end, and one whose result is a lens, `fst`, `[]` and `slice`, returns `[focus, back]`.
+end, and one whose result is a lens, `fst`, `[]` and `slice`, returns `[focus, back]`. One
+whose type says that it may throw returns `Ok` or `Raised` as above. What the errors hold is
+the reference's. The scalar natives' failures are decided in `runtime-values.ts`, for both.
+A host whose `stdout` fails gives `IoError`. What is left to end a run with `linear-runtime`
+is a pattern that does not match and a host that provides no `stdout`.
 Because the program is linear, vectors are **changed in place**. Were the IR not really
 linear, that would show through an alias and change a result, so the comparison with the
 reference tests the IR a second way. A slice is a vector of its own, whose elements `back`
@@ -355,24 +450,32 @@ no corpus sample that lowers exceeds it.
 - `linear` is a default backend of [`corpus.test.ts`](../test/corpus.test.ts), which skips
   what it rejects; it needs no toolchain. `LAMINAR_BACKENDS` replaces the defaults. Other
   tests that run on selected backends have it only when `LAMINAR_BACKENDS` names it, since
-  many of their programs use dual mode, tasks or errors.
+  many of their programs use dual mode or tasks.
 - [`linear-corpus.test.ts`](../test/linear-corpus.test.ts) runs the whole corpus on it. Its
   snapshot is the coverage ratchet: the samples rejected as `unsupported-linear`, and why.
   Any other failure fails the test. It holds a second set to the same, with its own
   snapshot: samples of records, wrappers and unions that the corpus does not include.
-  The corpus's `vectorFailures` expect to catch, so `linear` skips them for now.
 - [`linear-owned-lens.test.ts`](../test/linear-owned-lens.test.ts) runs the owned-lens
   fixtures, whose output says when each lens ends, and random programs over owned lenses,
   and holds snapshots of their IR.
   [`linear-owned-lens-programs.ts`](../test/backend/linear-owned-lens-programs.ts) rewrites
   them so that they have no shared read.
+- [`linear-throws.test.ts`](../test/linear-throws.test.ts) is about errors. It holds
+  snapshots of printed IR, with the output that shows the order of the cleanups on the way
+  out; runs the dual-mode fixtures of `throws-samples.ts`, all but the two that use
+  dependencies; and runs random programs that throw through owned lenses (those of
+  `throws-programs.ts`) and, in pure mode, through computed lenses
+  ([`linear-throws-random.ts`](../test/backend/linear-throws-random.ts)). Owned lenses need
+  dual mode, so [`linear-throws-samples.ts`](../test/backend/linear-throws-samples.ts)
+  lowers dual-mode typed IR with each shared read as the `dup` that it still is.
 - [`linear-lens-reads.test.ts`](../test/linear-lens-reads.test.ts) says what may happen
   between making a lens and using it, and that a cleanup which prints prints as the
   reference's does.
 - [`linear-lowering.test.ts`](../test/linear-lowering.test.ts) holds snapshots of printed IR.
   Read a change to them.
 - [`linear-mutation.test.ts`](../test/linear-mutation.test.ts) damages the IR lowered from the
-  corpus, from the record and wrapper samples and from the owned-lens programs, and requires
-  the verifier to reject each result. The damage includes a call of a `back`, or of a closure
+  corpus, from the record and wrapper samples, from the owned-lens programs and from the
+  programs that throw, and requires the verifier to reject each result. Some damage is also
+  tried only where a path that has thrown goes. The damage includes a call of a `back`, or of a closure
   that holds one, deleted or replaced by drops, any `must` variable dropped, the mark taken
   off such a closure, and a capture used again or left behind.

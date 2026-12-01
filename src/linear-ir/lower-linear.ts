@@ -1,7 +1,8 @@
 /**
  * Typed IR to linear IR. For each typed-IR place it keeps a tree of what the place holds, so
  * every mutation becomes a new binding. A lens is only a description here: it takes nothing
- * until it is used. The program must be verified typed IR, and the result is not yet
+ * until it is used. A call that may throw divides what is being written into the paths that
+ * return and that threw. The program must be verified typed IR, and the result is not yet
  * verified. The contract is in docs/linear-ir.md.
  */
 import { BackendDiagnostic } from '../backend/target.ts';
@@ -31,13 +32,16 @@ import {
     type RecordPart,
     type SlotRef,
     type TypedProgram,
+    type UnwindStep,
     type ValueId,
 } from '../typed-ir/typed-ir.ts';
+import { isNoThrows, throwsParameters, unfilledRows, withNoThrows } from './throws-rows.ts';
 import {
     boundVars,
     freeVars,
     patternVars,
     type Arm,
+    type Block,
     type Expr,
     type LinearFunction,
     type LinearProgram,
@@ -150,6 +154,8 @@ type Argument = { value: Owned } | LensArgument | { moved: LensArgument };
  * arms and put-back functions track it as they do any other. The focus is in `place`.
  */
 const backOf = (place: string): SlotRef => ({ place: `${place} back`, path: [] });
+/** Whether a place is one the lowering made to keep a put-back in. */
+const isBackPlace = (place: string): boolean => place.endsWith(' back');
 const EMPTY: Held = { kind: 'empty' };
 const LENT: Held = { kind: 'empty', lent: true };
 /** A slot of nothing, which is named only `t`. */
@@ -182,15 +188,77 @@ const isSame = (a: Held, b: Held): boolean =>
             a.items.every((item, n) => isSame(item, b.items[n]!))
           : b.kind === 'empty';
 
-/** A block being written and what the places hold at its end. */
-type Context = { statements: Statement[]; places: Map<string, Held> };
-/** A context whose places are being joined with those of others. */
-type Joining = Context & {
-    /** What it gives back: any result, and the places that it or another rebound. */
+type Loan = { owners: SlotRef[]; close: () => void };
+
+/**
+ * One path of what is being written: the block at its end, and what holds there. A call that
+ * may throw moves the path into its `Ok` arm, so `block` is not always where the path began.
+ */
+type Context = {
+    block: Block;
+    places: Map<string, Held>;
+    values: Map<ValueId, Value>;
+    /**
+     * How each computed loan is put back, and each `case-focus` arm's loan on its view,
+     * with the storage that putting it back writes.
+     */
+    loans: Map<string, Loan>;
+    /** What it gives back when it is joined: any result, and the places that were rebound. */
     returns: Var[];
+    /** Set once the path has thrown: nothing more is written on it. */
+    dead?: true;
+    /** The pattern that `block` is the arm of, which can take what it binds apart. */
+    opened?: Pattern;
 };
-/** One arm of a `match` while it is open. */
-type OpenArm<T> = Joining & { pattern: Pattern; made: T };
+/** The result of a block that is still being written. */
+const OPEN: Var = { id: 'open', hint: 'open' };
+const emptyBlock = (): Block => ({ statements: [], result: OPEN });
+const emptyContext = (places = new Map<string, Held>()): Context => ({
+    block: emptyBlock(),
+    places,
+    values: new Map(),
+    loans: new Map(),
+    returns: [],
+});
+
+/**
+ * A path that has thrown. It has done what is its own to undo, and `deferred` is what is
+ * left for where the error goes next, newest first.
+ */
+type Raised = { context: Context; error: Var; deferred: UnwindStep[] };
+/** Where a call that may throw, or a construct that may, divides the path in two. */
+type Division = {
+    /** The block that the `match` on the outcome ends. */
+    parent: Block;
+    /** What the places held just before it, of what neither side has used up. */
+    places: Map<string, Held>;
+    raised: Context;
+};
+/**
+ * What one error handler, or one construct inside it with several paths, is lowered under.
+ * An error leaves such a construct as part of what the construct gives.
+ */
+type Frame = {
+    /** What there was when it was opened, which is not its own to undo. */
+    floor: { places: Set<string>; values: Set<ValueId>; loans: Set<string> };
+    raised: Raised[];
+    divisions: Division[];
+    /** Whether this is a function that may throw, whose lens result is wrapped in `Ok`. */
+    throws?: boolean;
+};
+const newFrame = (context?: Context, throws?: boolean): Frame => ({
+    floor: {
+        places: new Set(context?.places.keys()),
+        values: new Set(context?.values.keys()),
+        loans: new Set(context?.loans.keys()),
+    },
+    raised: [],
+    divisions: [],
+    ...(throws ? { throws } : {}),
+});
+
+/** One arm of a `match` while it is open. Its path starts at `root`. */
+type OpenArm<T> = { pattern: Pattern; root: Block; context: Context; made: T };
 /**
  * An arm of a `match` before it is lowered: its pattern, which also binds the places it
  * introduces, and its body.
@@ -201,9 +269,10 @@ type Branching = Instruction & { op: 'case' | 'case-focus' };
 
 /** Lowers one top-level function or unit entry. */
 class Lowering {
-    private statements: Statement[] = [];
-    private places = new Map<string, Held>();
-    private readonly values = new Map<ValueId, Value>();
+    private at = emptyContext();
+    private frame = newFrame();
+    /** The `match`es on the outcomes of what may throw, which may turn out to do nothing. */
+    private readonly outcomes: WeakSet<Expr>;
     /** The types typed IR gives its temporaries, by id. */
     private readonly types = new Map<ValueId, SemanticType>();
     private readonly flows = new Map<ValueId, SemanticFlow & { tag: 'flow' }>();
@@ -211,11 +280,6 @@ class Lowering {
     private readonly unnamed = new WeakSet<Var>();
     /** The statements that take a variable apart, with the parts each makes. */
     private readonly splits = new WeakMap<Statement, Held & { kind: 'parts' }>();
-    /**
-     * How each computed loan is put back, and each `case-focus` arm's loan on its view,
-     * with the storage that putting it back writes.
-     */
-    private readonly loans = new Map<string, { owners: SlotRef[]; close: () => void }>();
     /** The storage behind the focus of such a loan, by the focus's place. */
     private readonly loanOwners = new Map<string, SlotRef[]>();
     private next = 0;
@@ -224,12 +288,16 @@ class Lowering {
         /** The constructors, which say what a wrapper holds. */
         private readonly imports: readonly IRScheme[],
         private readonly unit: IRUnit,
-        /** The linear name of each definition. */
-        private readonly definitions: ReadonlyMap<string, string>,
+        /** The linear name of the definition that an instance refers to. */
+        private readonly definition: (i: Instruction & { op: 'global' }) => string,
+        outcomes: WeakSet<Expr>,
         body: IRBlock,
     ) {
+        this.outcomes = outcomes;
         const index = (block: IRBlock): void =>
             block.instructions.forEach((i) => {
+                if (i.op === 'try' && i.caught.type.tag === 'plain')
+                    this.types.set(i.caught.id, i.caught.type.value);
                 if ('out' in i && i.out.type.tag === 'plain')
                     this.types.set(i.out.id, i.out.type.value);
                 if ('out' in i && i.out.type.tag === 'flow') this.flows.set(i.out.id, i.out.type);
@@ -239,28 +307,51 @@ class Lowering {
         unit.functions.forEach((fn) => index(fn.body));
     }
 
+    private get statements(): Statement[] {
+        return this.at.block.statements;
+    }
+    private get places(): Map<string, Held> {
+        return this.at.places;
+    }
+    private set places(places: Map<string, Held>) {
+        this.at.places = places;
+    }
+    private get values(): Map<ValueId, Value> {
+        return this.at.values;
+    }
+    private get loans(): Map<string, Loan> {
+        return this.at.loans;
+    }
+
     private flowOf(id: ValueId): SemanticFlow & { tag: 'flow' } {
         return this.flows.get(id) ?? broken(`${id} is not a lens`);
     }
 
     /** The entry block of a unit. */
     entry(): LinearUnit {
-        const result = this.var(this.block(boundary(this.unit.entry)));
-        return { entry: { statements: this.statements, result } };
+        const root = this.at.block;
+        const made = this.block(this.unit.entry) ?? broken('an entry that always throws');
+        this.at.block.result = this.var(made);
+        if (this.frame.raised.length) broken('an entry that throws');
+        return { entry: root };
     }
 
     /** A definition, which captures nothing. */
     function(name: string, fn: IRFunction): LinearFunction {
-        const { params, result } = this.functionBody(fn);
-        return { name, params, body: { statements: this.statements, result } };
+        const { params, body } = this.functionBody(fn);
+        return { name, params, body };
     }
 
     /**
      * Writes the body of a definition or a closure, whose captures are already in their
      * places, and gives its parameters and result. Every function value has the one calling
-     * convention, which its type alone decides.
+     * convention, which its type alone decides. One that may throw gives `Ok` of what it
+     * returns, or `Raised` of the error and the lens parameters' final values.
      */
-    private functionBody(fn: IRFunction): { params: Var[]; result: Var } {
+    private functionBody(fn: IRFunction): { params: Var[]; body: Block } {
+        const root = this.at.block;
+        const surrounding = this.frame;
+        const frame = (this.frame = newFrame(undefined, !!fn.type.throws));
         /** The places of the borrowed lens parameters, in order: their values are returned. */
         const lenses: string[] = [];
         /** What takes a parameter apart, once all of them are named. */
@@ -317,20 +408,43 @@ class Lowering {
             lenses.map((place) =>
                 this.var(restored.get(place) ?? broken('a lens parameter is not restored')),
             );
-        let returned: Var;
+        let returned: Var | undefined;
         if (fn.type.result.tag === 'flow') returned = this.lensTail(fn.body, finals, []);
         else {
             const restored = new Map<string, Owned>();
             const result = this.block(fn.body, restored);
-            returned = lenses.length
-                ? this.let('t', {
-                      op: 'tuple',
-                      items: [this.var(result), ...finals(restored)],
-                  })
-                : this.var(result);
+            if (result) {
+                const values = lenses.length || frame.throws;
+                const items = values ? [this.var(result), ...finals(restored)] : [];
+                returned = frame.throws
+                    ? this.let('t', { op: 'construct', name: 'Ok', items })
+                    : lenses.length
+                      ? this.let('t', { op: 'tuple', items })
+                      : this.var(result);
+            }
         }
-        this.returnDirectly(returned);
-        return { params, result: returned };
+        if (returned) {
+            this.returnDirectly(returned);
+            this.at.block.result = returned;
+        }
+        if (!frame.throws && (frame.raised.length || this.at.dead))
+            broken('a function that throws, though its type says it cannot');
+        // What each path that threw gives: the error, and what the lens parameters hold.
+        for (const { context, error, deferred } of frame.raised)
+            this.within(context, () => {
+                this.unwind(deferred);
+                const left = lenses.map((place) => {
+                    const slot = { place, path: [] };
+                    return this.var(this.assemble(this.exchange(slot, EMPTY), slot));
+                });
+                this.at.block.result = this.let('t', {
+                    op: 'construct',
+                    name: 'Raised',
+                    items: [error, ...left],
+                });
+            });
+        this.frame = surrounding;
+        return { params, body: root };
     }
 
     /**
@@ -345,7 +459,7 @@ class Lowering {
         finals: (restored: Map<string, Owned>) => Var[],
         after: Close[],
         made: (() => void)[] = [],
-    ): Var {
+    ): Var | undefined {
         const last = block.instructions.at(-1);
         const nested =
             last &&
@@ -355,8 +469,7 @@ class Lowering {
             (last.op === 'scope' || last.op === 'case' || last.op === 'case-focus')
                 ? last
                 : undefined;
-        for (const i of nested ? block.instructions.slice(0, -1) : block.instructions)
-            this.instruction(i);
+        if (!this.run(nested ? block.instructions.slice(0, -1) : block.instructions)) return;
         const close: Close = (restored) => this.cleanups(block.cleanup, restored);
         const chain = [close, ...after];
         if (nested?.op === 'scope') return this.lensTail(nested.body, finals, chain, made);
@@ -368,7 +481,11 @@ class Lowering {
             chain.forEach((c) => c(restored));
             return this.together(finals(restored));
         });
-        return this.let('t', { op: 'tuple', items: [focus, back] });
+        const items = [focus, back];
+        return this.let(
+            't',
+            this.frame.throws ? { op: 'construct', name: 'Ok', items } : { op: 'tuple', items },
+        );
     }
 
     /**
@@ -383,7 +500,7 @@ class Lowering {
     ): { focus: Var; back: Var; context: Context } {
         const focus = this.var(this.takeFocus(lens));
         const param = this.fresh('v', false);
-        const context: Context = { statements: [], places: new Map(this.places) };
+        const context = this.fork();
         const result = this.within(context, () => {
             this.putFocus(lens, { kind: 'var', var: param, type: write });
             const result = end();
@@ -425,7 +542,8 @@ class Lowering {
         if (held.kind !== 'whole') return broken('a place without an owned lens to end');
         const slot = { place, path: [] };
         const focus = this.assemble(this.exchange(slot, EMPTY), slot);
-        const back = (value: Owned) => this.callBack(held.var, value, []);
+        const kept = this.keepBack(held.var);
+        const back = (value: Owned) => this.callBack(this.takeBack(kept), value, []);
         return { kind: 'computed', focus, owners: [], back };
     }
 
@@ -453,7 +571,7 @@ class Lowering {
             this.unit.functions.find((f) => f.id === i.function) ?? broken('a missing function');
         const type = i.out.type.tag === 'plain' ? i.out.type.value : broken('a lens as a closure');
         // The body sees only what it captures, in the places it knows them by.
-        const inner: Context = { statements: [], places: new Map() };
+        const inner = emptyContext();
         const entering: (() => void)[] = [];
         for (const [n, capture] of i.captures.entries()) {
             const declared = fn.captures[n] ?? broken('a capture the function does not take');
@@ -467,19 +585,43 @@ class Lowering {
             const held = this.holding(this.owned(capture.value), this.nameOf({ place, path: [] }));
             entering.push(() => this.places.set(place, held));
         }
-        const { params, result } = this.within(inner, () => {
+        const { params, body } = this.within(inner, () => {
             entering.forEach((enter) => enter());
             return this.functionBody(fn);
         });
-        const lambda: Expr & { op: 'lambda' } = {
-            op: 'lambda',
-            params,
-            body: { statements: inner.statements, result },
-        };
+        return { kind: 'var', var: this.functionValue(params, body), type };
+    }
+
+    private functionValue(params: Var[], body: Block): Var {
+        const lambda: Expr & { op: 'lambda' } = { op: 'lambda', params, body };
         const made = this.let('t', lambda);
         // One that holds a put-back has to be called, as the put-back does.
         if (freeVars(lambda).some((v) => v.must)) made.must = true;
-        return { kind: 'var', var: made, type };
+        return made;
+    }
+
+    /**
+     * A function that cannot throw where one that may is expected. How it is called has to
+     * change, so this calls it and gives what it returns as `Ok`.
+     */
+    private widen(i: Instruction & { op: 'widen' }): Value {
+        const from = this.types.get(i.value);
+        const to = i.out.type.tag === 'plain' ? i.out.type.value : undefined;
+        if (from?.tag !== 'fn' || to?.tag !== 'fn' || !!from.throws === !!to.throws)
+            return this.take(i.value);
+        if (from.throws) return broken('a widening that loses what a function throws');
+        // The checker gives no such conversion to a function with lenses.
+        if (from.result.tag === 'flow' || from.args.some((a) => a.tag === 'flow'))
+            return unsupported('widening what a function with lenses throws', i.origin);
+        const callee = this.var(this.owned(i.value));
+        const inner = emptyContext();
+        const params = from.args.map(() => this.fresh('x', false));
+        const body = inner.block;
+        this.within(inner, () => {
+            const returned = this.let('r', { op: 'call', callee, args: params });
+            body.result = this.let('t', { op: 'construct', name: 'Ok', items: [returned] });
+        });
+        return { kind: 'var', var: this.functionValue(params, body), type: to };
     }
 
     /** A function's last `match`, which gives its lens: each arm ends the function. */
@@ -496,15 +638,14 @@ class Lowering {
             return this.lensTail(arm.body, finals, [close, ...after], [setup, ...made]);
         });
         this.hoistSplits(arms, this.places);
-        const closed: Arm[] = arms.map((arm) =>
-            this.within(arm, () => {
-                this.returnDirectly(arm.made);
-                return {
-                    pattern: arm.pattern,
-                    body: { statements: arm.statements, result: arm.made },
-                };
-            }),
-        );
+        for (const { context, made: result } of arms) {
+            if (!result) continue;
+            this.within(context, () => {
+                this.returnDirectly(result);
+                this.at.block.result = result;
+            });
+        }
+        const closed = arms.map((arm): Arm => ({ pattern: arm.pattern, body: arm.root }));
         return this.let('t', { op: 'match', value: scrutinee, arms: closed });
     }
 
@@ -605,7 +746,9 @@ class Lowering {
      */
     private destructure(v: Var, pattern: Pattern): void {
         const last = this.statements.at(-1);
-        if (this.unnamed.has(v) && last?.op === 'let') {
+        // What binds it is the last statement, or the pattern of the arm just opened.
+        const binder = last ? (last.op === 'let' ? last.pattern : undefined) : this.at.opened;
+        if (this.unnamed.has(v) && binder) {
             let found = false;
             const substitute = (p: Pattern): Pattern => {
                 if (p.kind === 'bind') {
@@ -623,9 +766,12 @@ class Lowering {
                     };
                 return p;
             };
-            const replaced = substitute(last.pattern);
+            const replaced = substitute(binder);
             if (found) {
-                this.statements[this.statements.length - 1] = { ...last, pattern: replaced };
+                if (last?.op === 'let')
+                    this.statements[this.statements.length - 1] = { ...last, pattern: replaced };
+                // The arm holds this object, so it is changed where it is.
+                else Object.assign(binder, replaced);
                 return;
             }
         }
@@ -636,6 +782,7 @@ class Lowering {
 
     /** What the source calls the storage at `slot`, or failing that what holds it. */
     private nameOf(slot: SlotRef): string {
+        if (isBackPlace(slot.place)) return 'back';
         const here = this.unit.bindings.filter(
             (b) =>
                 b.place === slot.place &&
@@ -716,8 +863,8 @@ class Lowering {
                 items.map((item) => item.var),
             ),
         );
-        const made = this.statements.at(-1)!;
-        if (made.op === 'let' && made.value.op === 'use') this.splits.set(made, parts);
+        const made = this.statements.at(-1);
+        if (made?.op === 'let' && made.value.op === 'use') this.splits.set(made, parts);
         return parts;
     }
 
@@ -1042,19 +1189,26 @@ class Lowering {
 
     // Put-back functions.
 
-    /** Writes code somewhere else, leaving what is being written here as it was. */
+    /** Writes on another path, leaving this one as it was. */
     private within<T>(context: Context, work: () => T): T {
-        const { statements, places } = this;
-        this.statements = context.statements;
-        this.places = context.places;
+        const surrounding = this.at;
+        this.at = context;
         try {
             return work();
         } finally {
-            context.statements = this.statements;
-            context.places = this.places;
-            this.statements = statements;
-            this.places = places;
+            this.at = surrounding;
         }
+    }
+
+    /** A new path that starts from what holds here. */
+    private fork(places = this.places): Context {
+        return {
+            block: emptyBlock(),
+            places: new Map(places),
+            values: new Map(this.values),
+            loans: new Map(this.loans),
+            returns: [],
+        };
     }
 
     /**
@@ -1063,10 +1217,12 @@ class Lowering {
      * only calls another put-back function is that function.
      */
     private lambda(param: Var, context: Context, result: Var): Var {
+        // Nothing a put-back function does can throw, so its path is the one block.
+        const written = context.block.statements;
         const inside = new Set(
-            [param, ...boundVars({ statements: context.statements, result })].map((v) => v.id),
+            [param, ...boundVars({ statements: written, result })].map((v) => v.id),
         );
-        const statements = context.statements.filter((s) => {
+        const statements = written.filter((s) => {
             if (s.op !== 'drop' || inside.has(s.value.id)) return true;
             this.statements.push(s);
             return false;
@@ -1092,6 +1248,22 @@ class Lowering {
     /** One value of these: unit if there are none, and a tuple if there are several. */
     private together(values: Var[]): Var {
         return values.length === 1 ? values[0]! : this.let('t', { op: 'tuple', items: values });
+    }
+
+    /**
+     * Keeps a put-back function until it is called. It is held in a place of its own, so
+     * that joins see which paths have called it: one that some paths call, and others
+     * leave for later, the others give back.
+     */
+    private keepBack(back: Var): SlotRef {
+        const slot = backOf(back.id);
+        this.places.set(slot.place, { kind: 'whole', var: back, type: irUnit() });
+        return slot;
+    }
+
+    private takeBack(slot: SlotRef): Var {
+        const held = this.exchange(slot, EMPTY);
+        return held.kind === 'whole' ? held.var : broken('a put-back that is not there');
     }
 
     /** `let (...results) = back(value)`. */
@@ -1237,9 +1409,21 @@ class Lowering {
 
     // Blocks.
 
-    /** A block's result, taken before its cleanup runs. */
-    private block(block: IRBlock, restored?: Map<string, Owned>): Owned {
-        for (const instruction of block.instructions) this.instruction(instruction);
+    /** Lowers instructions in order, and says whether the path gets past them. */
+    private run(instructions: Instruction[]): boolean {
+        for (const instruction of instructions) {
+            if (this.at.dead) break;
+            this.instruction(instruction);
+        }
+        return !this.at.dead;
+    }
+
+    /**
+     * A block's result, taken before its cleanup runs. A block that throws has none: what
+     * leaving it has to do is part of the throw.
+     */
+    private block(block: IRBlock, restored?: Map<string, Owned>): Owned | undefined {
+        if (!this.run(block.instructions)) return undefined;
         const result = this.owned(block.result);
         this.cleanups(block.cleanup, restored);
         return result;
@@ -1285,7 +1469,7 @@ class Lowering {
             return;
         }
         const result = this.produce(i);
-        this.values.set(i.out.id, result);
+        if (!this.at.dead) this.values.set(i.out.id, result);
     }
 
     private produce(i: Exclude<Instruction, { op: 'bind' | 'borrow' }>): Value {
@@ -1330,10 +1514,10 @@ class Lowering {
                 return made({ op: 'construct', name: i.name, items: this.vars(i.items) });
             case 'global':
                 return { kind: 'global', name: this.global(i), type: type() };
-            // It only changes a type: what a function may throw, or needs of nothing. A real
-            // dependency is read by `need`, which is rejected.
+            // What a function needs of nothing changes only its type. A real dependency is
+            // read by `need`, which is rejected.
             case 'widen':
-                return this.take(i.value);
+                return this.widen(i);
             case 'move': {
                 this.available(i.slot, i.origin);
                 if (!this.reaches(i.slot)) return broken('a move out of an empty place');
@@ -1361,8 +1545,8 @@ class Lowering {
             case 'call':
                 return this.call(i);
             case 'scope': {
-                if (i.out.type.tag !== 'flow') return this.block(i.body);
-                for (const instruction of i.body.instructions) this.instruction(instruction);
+                if (i.out.type.tag !== 'flow') return this.block(i.body) ?? UNIT;
+                if (!this.run(i.body.instructions)) return UNIT;
                 const inner = this.lens(i.body.result);
                 const close = () => this.cleanups(i.body.cleanup);
                 const releases = released(i.body.cleanup);
@@ -1393,9 +1577,10 @@ class Lowering {
             case 'record':
                 return this.update(i);
             case 'throw':
-                return unsupported('`throw`', i.origin);
+                this.throwPoint(this.var(this.owned(i.value), 'e'), i.unwind);
+                return UNIT;
             case 'try':
-                return unsupported('`try`', i.origin);
+                return this.attempt(i);
             case 'need':
             case 'inject':
             case 'supply':
@@ -1409,11 +1594,14 @@ class Lowering {
      */
     private temporaryLens(i: Instruction & { op: 'aslens' }): Value {
         const focus = this.owned(i.initial);
-        const cleanup = boundary(i.cleanup);
         const back = (value: Owned): void => {
             const name = this.nameOf({ place: i.backing, path: [] });
             this.places.set(i.backing, this.holding(value, name));
-            this.discard(this.block(cleanup));
+            // Whatever the cleanup catches, it catches itself.
+            const frame = newFrame(this.at);
+            const done = this.inFrame(frame, () => this.block(i.cleanup));
+            if (!done || frame.raised.length) broken('a cleanup that throws');
+            this.discard(done!);
             this.places.delete(i.backing);
         };
         return { kind: 'lens', lens: { kind: 'computed', focus, owners: i.holds, back } };
@@ -1509,13 +1697,12 @@ class Lowering {
                 return unsupported(`the native \`${name}\``, i.origin);
             return name;
         }
-        return this.definitions.get(definition) ?? unsupported(`the global ${definition}`, i.origin); // prettier-ignore
+        return this.definition(i);
     }
 
     private call(i: Instruction & { op: 'call' }): Value {
         if (i.share) return unsupported('dual mode', i.origin);
         if (i.detached) return unsupported('tasks', i.origin);
-        // Nothing can catch yet, so what an error would unwind is never needed.
         // The type alone says how to call: a global and any other function value are alike.
         const signature = this.types.get(i.callee);
         const callee = this.owned(i.callee);
@@ -1551,16 +1738,28 @@ class Lowering {
                     type: lenses[n]!.write,
                 });
         };
-        const bindings = (vars: Var[]): Pattern => ({
-            kind: 'tuple',
-            items: vars.map((v) => ({ kind: 'bind', var: v })),
-        });
         const { result } = signature;
+        /**
+         * Writes the call, binding `given`. One that may throw divides the path: `Raised`
+         * carries what the lenses hold, which goes back as it would after a return.
+         */
+        const make = (given: Var[]): void => {
+            if (signature.throws) {
+                const left = finals();
+                this.guard(call, given, left, () => putBack(left), i.unwind);
+            } else
+                this.statements.push({
+                    op: 'let',
+                    pattern: given.length === 1 ? bindOf(given[0]!) : tupleOf(given),
+                    value: call,
+                });
+        };
         if (result.tag === 'flow') {
             // The callee gives the focus and what puts it, and the arguments, back.
             const focus = this.fresh('t'),
                 back = this.backVar();
-            this.statements.push({ op: 'let', pattern: bindings([focus, back]), value: call });
+            make([focus, back]);
+            const kept = this.keepBack(back);
             return {
                 kind: 'lens',
                 lens: {
@@ -1569,18 +1768,262 @@ class Lowering {
                     owners,
                     back: (value) => {
                         const values = finals();
-                        this.callBack(back, value, values);
+                        this.callBack(this.takeBack(kept), value, values);
                         putBack(values);
                     },
                 },
             };
         }
-        if (!lenses.length) return { kind: 'var', var: this.let('t', call), type: result.value };
+        if (!lenses.length && !signature.throws)
+            return { kind: 'var', var: this.let('t', call), type: result.value };
         const returned = this.fresh('r'),
             values = finals();
-        this.statements.push({ op: 'let', pattern: bindings([returned, ...values]), value: call });
+        make([returned, ...values]);
         putBack(values);
         return { kind: 'var', var: returned, type: result.value };
+    }
+
+    // Errors.
+
+    private inFrame<T>(frame: Frame, work: () => T): T {
+        const surrounding = this.frame;
+        this.frame = frame;
+        try {
+            return work();
+        } finally {
+            this.frame = surrounding;
+        }
+    }
+
+    /** `match call {Ok(...given) -> the rest ; Raised(error, ...left) -> unwind}`. */
+    private guard(
+        call: Expr,
+        given: Var[],
+        left: Var[],
+        restore: () => void,
+        steps: UnwindStep[] | undefined,
+    ): void {
+        const outcome = this.let('t', call),
+            error = this.fresh('e', false);
+        this.splitOn(
+            outcome,
+            constructOf('Ok', given),
+            constructOf('Raised', [error, ...left]),
+            new Map(this.places),
+            this.places,
+            () => {
+                restore();
+                this.throwPoint(error, steps ?? broken('a call that does not say how to unwind'));
+            },
+        );
+    }
+
+    /**
+     * Divides the path by what `outcome` turns out to be. This one goes on in the `Ok` arm,
+     * if there is one, and `onRaised` writes the other. `before` is what the places hold
+     * of what neither has used up, and `thrown` what they hold where `Raised` begins.
+     */
+    private splitOn(
+        outcome: Var,
+        ok: Pattern | undefined,
+        raised: Pattern,
+        before: Map<string, Held>,
+        thrown: Map<string, Held>,
+        onRaised: () => void,
+    ): void {
+        const parent = this.at.block;
+        const path = this.fork(thrown);
+        path.opened = raised;
+        const after = emptyBlock();
+        const match: Expr = {
+            op: 'match',
+            value: outcome,
+            arms: [
+                ...(ok ? [{ pattern: ok, body: after }] : []),
+                { pattern: raised, body: path.block },
+            ],
+        };
+        this.outcomes.add(match);
+        parent.result = this.let('t', match);
+        this.frame.divisions.push({ parent, places: before, raised: path });
+        this.within(path, onRaised);
+        if (ok) {
+            this.at.block = after;
+            this.at.opened = ok;
+        } else this.at.dead = true;
+    }
+
+    /**
+     * Whose an unwind step is to do: this frame's, if what it names was made inside it, and
+     * otherwise whatever lies outside. Some have nothing to do at all.
+     */
+    private reach(step: UnwindStep): 'nothing' | 'own' | 'outer' {
+        const { floor } = this.frame;
+        const whose = (outer: boolean) => (outer ? 'outer' : 'own');
+        switch (step.kind) {
+            case 'discard': {
+                const value = this.values.get(step.value) ?? broken(`no temporary ${step.value}`);
+                return acts(value) ? whose(floor.values.has(step.value)) : 'nothing';
+            }
+            // A direct loan has nothing to put back.
+            case 'release':
+                return this.loans.has(step.loan) ? whose(floor.loans.has(step.loan)) : 'nothing';
+            case 'end':
+                return whose(floor.places.has(backOf(step.slot.place).place));
+            case 'drop-place':
+                return this.places.has(step.slot.place)
+                    ? whose(floor.places.has(step.slot.place))
+                    : 'nothing';
+            case 'restored':
+                return broken('a restored parameter on the way out of a throw');
+        }
+    }
+
+    /**
+     * Ends this path with a throw. It does the steps that are its frame's to do, and leaves
+     * the rest, which are older, to where the error goes next.
+     */
+    private throwPoint(error: Var, steps: UnwindStep[]): void {
+        const found = steps.flatMap((step) => {
+            const reach = this.reach(step);
+            return reach === 'nothing' ? [] : [{ step, reach }];
+        });
+        const own = found.map((f) => f.reach).lastIndexOf('own') + 1;
+        this.unwind(found.slice(0, own).map((f) => f.step));
+        this.at.dead = true;
+        const deferred = found.slice(own).map((f) => f.step);
+        this.frame.raised.push({ context: this.at, error, deferred });
+    }
+
+    private unwind(steps: UnwindStep[]): void {
+        for (const step of steps) {
+            if (step.kind !== 'discard') this.cleanup(step);
+            else {
+                const value = this.take(step.value);
+                if (value.kind === 'lens') this.discardLens(value.lens);
+                else this.discard(value);
+            }
+        }
+    }
+
+    /** Ends a lens that nothing will now use, with what it holds. */
+    private discardLens(lens: Lens): void {
+        switch (lens.kind) {
+            case 'direct':
+                return;
+            case 'bundle':
+            case 'constructor':
+                lens.items.forEach((item) => this.discardLens(item));
+                return;
+            case 'scope':
+                this.discardLens(lens.inner);
+                lens.close();
+                return;
+            case 'computed':
+                lens.back(lens.focus);
+                return;
+        }
+    }
+
+    /** Takes the statements of a path that is still one block, and what holds at its end. */
+    private adopt(path: Context, root: Block): void {
+        if (path.block !== root) broken('a path that has divided');
+        this.statements.push(...root.statements);
+        this.at.places = path.places;
+        this.at.values = path.values;
+        this.at.loans = path.loans;
+        if (path.dead) this.at.dead = true;
+    }
+
+    /**
+     * A `try`. Its handler goes where the body's errors do. With one place that throws, the
+     * handler is written right there. With more, the body gives `Ok` or `Raised`, and the
+     * handler is the `Raised` arm of a `match` on that.
+     */
+    private attempt(i: Instruction & { op: 'try' }): Value {
+        if (i.out.type.tag !== 'plain') return unsupported('a `try` that gives a lens', i.origin);
+        const type = i.out.type.value;
+        const caught = this.types.get(i.caught.id) ?? broken('an error without a type');
+        const body = this.fork(),
+            root = body.block;
+        const frame = newFrame(this.at);
+        const made = this.inFrame(frame, () => this.within(body, () => this.block(i.body)));
+        // What is left lies outside the body, and the handler expects it done.
+        for (const raised of frame.raised)
+            this.within(raised.context, () => this.unwind(raised.deferred));
+        const handle = (error: Var): Owned | undefined => {
+            this.values.set(i.caught.id, { kind: 'var', var: error, type: caught });
+            return this.block(i.handler);
+        };
+        const [first, ...others] = frame.raised;
+        // Nothing arrives at the handler of a body that cannot throw.
+        if (!first) {
+            this.adopt(body, root);
+            return made ?? UNIT;
+        }
+        if (!others.length && first.context === body) {
+            this.adopt(body, root);
+            delete this.at.dead;
+            return handle(first.error) ?? UNIT;
+        }
+        const division =
+            frame.divisions.find((v) => v.parent === root) ?? broken('a throw without a `match`');
+        const last = root.statements.at(-1);
+        if (last?.op !== 'let' || last.value.op !== 'match')
+            return broken('a path that goes on after dividing');
+        const outer = this.fork(division.places);
+        /** The handler as an arm: what it throws passes out of the `match` it is in. */
+        const handler = (pattern: Pattern, path: Context, error: Var) => {
+            const inner = newFrame(outer);
+            const start = path.block;
+            const result = this.inFrame(inner, () => this.within(path, () => handle(error)));
+            return { arm: { pattern, root: start, context: path, made: result }, inner };
+        };
+        if (!others.length) {
+            if (division.raised !== first.context) broken('an error that arrives from elsewhere');
+            const { value } = last;
+            const raised = value.arms.at(-1)!;
+            const returns = value.arms.length > 1 ? value.arms[0] : undefined;
+            this.statements.push(...root.statements.slice(0, -1));
+            this.places = division.places;
+            delete first.context.dead;
+            const { arm, inner } = handler(raised.pattern, first.context, first.error);
+            const arms = [
+                ...(returns
+                    ? [{ pattern: returns.pattern, root: returns.body, context: body, made }]
+                    : []),
+                arm,
+            ];
+            return this.finishMatch(value.value, arms, inner.raised, type);
+        }
+        const unit = !made || made.kind === 'unit';
+        const outcome = this.closeOutcome(
+            body.dead ? [] : [body],
+            () => (unit ? [] : [this.var(made!)]),
+            frame.raised,
+            division.places,
+        );
+        this.statements.push(...root.statements);
+        this.places = outcome.left;
+        const arms: OpenArm<Owned | undefined>[] = [];
+        if (outcome.returned) {
+            const result = unit ? undefined : this.fresh('r');
+            const pattern = constructOf('Ok', [
+                ...(result ? [result] : []),
+                ...outcome.returned.rebound,
+            ]);
+            const path = this.fork(outcome.returned.places);
+            path.opened = pattern;
+            const given: Owned = result ? { kind: 'var', var: result, type } : UNIT;
+            arms.push({ pattern, root: path.block, context: path, made: given });
+        }
+        const error = this.fresh('e', false);
+        const pattern = constructOf('Raised', [error, ...outcome.thrown.rebound]);
+        const path = this.fork(outcome.thrown.places);
+        path.opened = pattern;
+        const { arm, inner } = handler(pattern, path, error);
+        arms.push(arm);
+        return this.finishMatch(root.result, arms, inner.raised, type);
     }
 
     // Matches.
@@ -1597,7 +2040,7 @@ class Lowering {
     } {
         if (i.op === 'case') {
             const scrutinee = this.var(this.owned(i.value));
-            const sources = i.cases.map((arm): ArmSource => ({
+            const sources = reachable<CaseArm>(i.cases, i.origin).map((arm): ArmSource => ({
                 arm,
                 open: (discarded) => this.pattern(arm.pattern, discarded, i.origin),
             }));
@@ -1606,7 +2049,7 @@ class Lowering {
         const owner = this.lens(i.value);
         const owners = this.ownersOf(owner);
         const scrutinee = this.var(this.takeFocus(owner));
-        const sources = i.cases.map((arm): ArmSource => ({
+        const sources = reachable<FocusArm>(i.cases, i.origin).map((arm): ArmSource => ({
             arm,
             open: () => {
                 const slot = { place: arm.place, path: [] };
@@ -1723,14 +2166,15 @@ class Lowering {
     /** Lowers each arm of a `match` from the same places, with `lower` making its end. */
     private openArms<T>(sources: ArmSource[], lower: (source: ArmSource) => T): OpenArm<T>[] {
         return sources.map((source) => {
-            const context: Context = { statements: [], places: new Map(this.places) };
+            const context = this.fork();
+            const root = context.block;
             const { pattern, made } = this.within(context, () => {
                 const discarded: Var[] = [];
                 const pattern = source.open(discarded);
                 discarded.forEach((v) => this.drop(v));
                 return { pattern, made: lower(source) };
             });
-            return { ...context, pattern, made, returns: [] };
+            return { pattern, root, context, made };
         });
     }
 
@@ -1738,21 +2182,21 @@ class Lowering {
      * Where every arm takes apart the same variable from before the `match`, does it once,
      * before the `match`. Taking a value apart cannot be observed.
      */
-    private hoistSplits(arms: Context[], before: Map<string, Held>): void {
+    private hoistSplits(arms: { root: Block }[], before: Map<string, Held>): void {
         const takes = (s: Statement, from: string): s is Statement & { op: 'let' } =>
             s.op === 'let' && s.value.op === 'use' && s.value.value.id === from;
         const hoisted = (): boolean => {
-            for (const first of arms[0]?.statements ?? []) {
+            for (const first of arms[0]?.root.statements ?? []) {
                 const parts = this.splits.get(first);
                 if (!parts || first.op !== 'let' || first.value.op !== 'use') continue;
                 const from = first.value.value.id;
-                const found = arms.map((arm) =>
-                    arm.statements.find((s) => takes(s, from) && alike(s.pattern, first.pattern)),
+                const found = arms.map(({ root }) =>
+                    root.statements.find((s) => takes(s, from) && alike(s.pattern, first.pattern)),
                 );
                 if (found.some((s) => !s) || !replaceIn(before, from, parts)) continue;
-                arms.forEach((arm, n) => {
+                arms.forEach(({ root }, n) => {
                     const statement = found[n] as Statement & { op: 'let' };
-                    arm.statements.splice(arm.statements.indexOf(statement), 1);
+                    root.statements.splice(root.statements.indexOf(statement), 1);
                     if (statement === first) return;
                     // Whatever names a part in this arm holds the same variable object.
                     const kept = patternVars(first.pattern);
@@ -1770,11 +2214,55 @@ class Lowering {
     }
 
     /**
-     * The state after a `match` of what each arm leaves at `slot`. `earlier` is what was
-     * there before. Each arm returns the variables that are added to `rebound`.
+     * The state after a construct of what each way out of it leaves at `slot`. There is
+     * one group of paths for each way out: one, unless something inside may throw. Each
+     * path returns the variables added to its group's `rebound`. `earlier` is what was
+     * there before, and `left` what of that no path has used up. Since all the arms of a
+     * `match` use the same variables, a variable that any path uses, every path returns.
      */
     private join(
-        arms: Joining[],
+        groups: Context[][],
+        earlier: Held | undefined,
+        held: Held[][],
+        slot: SlotRef,
+        rebound: Var[][],
+    ): { after: Held[]; left: Held } {
+        if (earlier && held.every((paths) => paths.every((h) => isSame(h, earlier))))
+            return { after: groups.map(() => earlier), left: earlier };
+        if (groups.length === 1)
+            return {
+                after: [this.joinPaths(groups[0]!, earlier, held[0]!, slot, rebound[0]!)],
+                left: EMPTY,
+            };
+        const all = held.flat();
+        if (earlier?.kind === 'parts' && all.every((h) => h.kind === 'parts')) {
+            const { shape } = earlier;
+            const each = earlier.items.map((item, k) =>
+                this.join(
+                    groups,
+                    item,
+                    held.map((paths) => paths.map((h) => (h as typeof earlier).items[k]!)),
+                    partOf(slot, shape, k),
+                    rebound,
+                ),
+            );
+            const parts = (items: Held[]): Held => ({ kind: 'parts', shape, items });
+            return {
+                after: groups.map((_, g) => parts(each.map((v) => v.after[g]!))),
+                left: parts(each.map((v) => v.left)),
+            };
+        }
+        return {
+            after: groups.map((paths, g) =>
+                this.joinPaths(paths, undefined, held[g]!, slot, rebound[g]!),
+            ),
+            left: EMPTY,
+        };
+    }
+
+    /** `join` of the paths of one way out. */
+    private joinPaths(
+        arms: Context[],
         earlier: Held | undefined,
         held: Held[],
         slot: SlotRef,
@@ -1789,14 +2277,19 @@ class Lowering {
         const splitBefore = earlier?.kind === 'parts' && held.every((h) => h.kind === 'parts');
         if (!splitBefore && held.every(isFull)) {
             let type: SemanticType | undefined;
+            let must = false;
             arms.forEach((arm, n) =>
                 this.within(arm, () => {
                     const value = this.assemble(held[n]!, slot);
                     type ??= typeOf(value);
-                    arm.returns.push(this.var(value));
+                    const returned = this.var(value);
+                    must ||= !!returned.must;
+                    arm.returns.push(returned);
                 }),
             );
             const joined = this.fresh(this.nameOf(slot), false);
+            // What has to be used on one path has to be once the paths are one.
+            if (must) joined.must = true;
             rebound.push(joined);
             return { kind: 'whole', var: joined, type: type! };
         }
@@ -1811,43 +2304,133 @@ class Lowering {
         return {
             kind: 'parts',
             shape,
-            items: items.map((_, k) => {
-                const step = stepAt(shape, k);
-                return this.join(
+            items: items.map((_, k) =>
+                this.joinPaths(
                     arms,
                     earlier?.kind === 'parts' ? earlier.items[k] : undefined,
                     parts.map((p) => p.items[k]!),
-                    { ...slot, path: step === undefined ? slot.path : [...slot.path, step] },
+                    partOf(slot, shape, k),
                     rebound,
-                );
-            }),
+                ),
+            ),
         };
     }
 
-    /** Joins every place there was before a `match`. */
-    private joinPlaces(arms: Joining[], rebound: Var[]): Map<string, Held> {
-        const after = new Map(this.places);
-        for (const [place, held] of this.places)
-            after.set(
-                place,
-                this.join(
-                    arms,
-                    held,
-                    arms.map((arm) => arm.places.get(place)!),
-                    { place, path: [] },
-                    rebound,
-                ),
+    /** Joins every place there was before a construct. */
+    private joinPlaces(
+        groups: Context[][],
+        earlier: Map<string, Held>,
+    ): { after: Map<string, Held>[]; left: Map<string, Held>; rebound: Var[][] } {
+        const after = groups.map(() => new Map(earlier));
+        const left = new Map(earlier);
+        const rebound = groups.map((): Var[] => []);
+        for (const [place, held] of earlier) {
+            const joined = this.join(
+                groups,
+                held,
+                groups.map((paths) => paths.map((path) => path.places.get(place) ?? EMPTY)),
+                { place, path: [] },
+                rebound,
             );
-        return after;
+            joined.after.forEach((h, g) => after[g]!.set(place, h));
+            left.set(place, joined.left);
+        }
+        return { after, left, rebound };
+    }
+
+    /**
+     * Ends the paths of something that may throw. Each that gets through gives `Ok` of
+     * what `lead` makes and of the places it rebound, and each that threw gives `Raised`
+     * of its error and of those it did.
+     */
+    private closeOutcome(
+        tips: Context[],
+        lead: (n: number) => Var[],
+        raised: Raised[],
+        earlier: Map<string, Held>,
+    ): {
+        left: Map<string, Held>;
+        returned?: { places: Map<string, Held>; rebound: Var[] };
+        thrown: { places: Map<string, Held>; rebound: Var[] };
+    } {
+        const thrown = raised.map((r) => r.context);
+        const groups = tips.length ? [tips, thrown] : [thrown];
+        const { after, left, rebound } = this.joinPlaces(groups, earlier);
+        const finish = (path: Context, name: string, items: () => Var[]) =>
+            this.within(path, () => {
+                path.block.result = this.let('t', { op: 'construct', name, items: items() });
+            });
+        tips.forEach((tip, n) => finish(tip, 'Ok', () => [...lead(n), ...tip.returns]));
+        for (const { context, error } of raised)
+            finish(context, 'Raised', () => [error, ...context.returns]);
+        const of = (g: number) => ({ places: after[g]!, rebound: rebound[g]! });
+        return {
+            left,
+            thrown: of(groups.length - 1),
+            ...(tips.length ? { returned: of(0) } : {}),
+        };
     }
 
     /** The body of an arm, which gives its `returns`. */
     private closeArm(arm: OpenArm<unknown>): Arm {
-        return this.within(arm, () => {
-            const result = this.together(arm.returns);
-            this.returnDirectly(result);
-            return { pattern: arm.pattern, body: { statements: arm.statements, result } };
+        if (!arm.context.dead)
+            this.within(arm.context, () => {
+                const result = this.together(arm.context.returns);
+                this.returnDirectly(result);
+                this.at.block.result = result;
+            });
+        return { pattern: arm.pattern, body: arm.root };
+    }
+
+    /**
+     * Joins the arms of a `match` and writes it, binding `bound`, which each arm that gets
+     * through gives as `lead` makes it, and then every place that was rebound. `earlier`
+     * is what the places held before. If something in an arm may throw, the `match` gives
+     * an outcome, which is matched in turn.
+     */
+    private closeBranches<T>(
+        scrutinee: Var,
+        arms: OpenArm<T>[],
+        raised: Raised[],
+        bound: Var[],
+        lead: (arm: OpenArm<T>) => Var[],
+        earlier: Map<string, Held>,
+    ): void {
+        const tips = arms.filter((arm) => !arm.context.dead);
+        const paths = tips.map((arm) => arm.context);
+        if (!raised.length) {
+            if (!tips.length) return broken('a match that no arm gets through');
+            const { after, rebound } = this.joinPlaces([paths], earlier);
+            for (const arm of tips)
+                this.within(arm.context, () => arm.context.returns.unshift(...lead(arm)));
+            const closed = arms.map((arm) => this.closeArm(arm));
+            this.places = after[0]!;
+            this.bindMatch(scrutinee, closed, [...bound, ...rebound[0]!]);
+            return;
+        }
+        // What every path leaves undone is done once, after the `match`.
+        const shared = commonSuffix(raised.map((r) => r.deferred));
+        for (const { context, deferred } of raised)
+            this.within(context, () =>
+                this.unwind(deferred.slice(0, deferred.length - shared.length)),
+            );
+        const outcome = this.closeOutcome(paths, (n) => lead(tips[n]!), raised, earlier);
+        const given = this.let('t', {
+            op: 'match',
+            value: scrutinee,
+            arms: arms.map((arm) => ({ pattern: arm.pattern, body: arm.root })),
         });
+        const error = this.fresh('e', false);
+        const { returned, thrown } = outcome;
+        this.splitOn(
+            given,
+            returned && constructOf('Ok', [...bound, ...returned.rebound]),
+            constructOf('Raised', [error, ...thrown.rebound]),
+            outcome.left,
+            thrown.places,
+            () => this.throwPoint(error, shared),
+        );
+        if (returned) this.places = returned.places;
     }
 
     /** `let pattern = match scrutinee {...}`, binding what the arms return. */
@@ -1865,25 +2448,45 @@ class Lowering {
      * returns, after its result, every place that some arm rebound.
      */
     private match(i: Branching): Value {
+        // One arm that takes anything, as in `catch { _ -> ... }`, is no choice: what it
+        // takes is bound or discarded, and its body follows.
+        const [only, ...others] = i.op === 'case' ? i.cases : [];
+        const anything = only?.pattern.kind === 'drop' || only?.pattern.kind === 'bind';
+        if (i.op === 'case' && only && anything && !others.length) {
+            this.bind(this.owned(i.value), only.pattern, i.origin);
+            return this.block(only.body) ?? UNIT;
+        }
         const { scrutinee, sources } = this.branches(i);
-        const arms = this.openArms(sources, ({ arm }) => {
-            if (arm.setup?.length || arm.restored?.length)
-                broken('an owned match with cleanup on its edges');
-            return this.block(arm.body);
-        });
-        const rebound: Var[] = [];
-        const after = this.joinPlaces(arms, rebound);
-        const unit = arms.every((arm) => arm.made.kind === 'unit');
-        const closed = arms.map((arm) => {
-            if (!unit) this.within(arm, () => arm.returns.unshift(this.var(arm.made)));
-            return this.closeArm(arm);
-        });
-        this.places = after;
-        const result = unit ? undefined : this.fresh('t');
-        this.bindMatch(scrutinee, closed, [...(result ? [result] : []), ...rebound]);
-        if (!result) return UNIT;
+        const frame = newFrame(this.at);
+        const arms = this.inFrame(frame, () =>
+            this.openArms(sources, ({ arm }) => {
+                if (arm.setup?.length || arm.restored?.length)
+                    broken('an owned match with cleanup on its edges');
+                return this.block(arm.body);
+            }),
+        );
         if (i.out.type.tag !== 'plain') return broken('a match that gives a lens');
-        return { kind: 'var', var: result, type: i.out.type.value };
+        return this.finishMatch(scrutinee, arms, frame.raised, i.out.type.value);
+    }
+
+    /** Closes the arms of a `match` that gives a value of type `type`, or of a `try`. */
+    private finishMatch(
+        scrutinee: Var,
+        arms: OpenArm<Owned | undefined>[],
+        raised: Raised[],
+        type: SemanticType,
+    ): Value {
+        const unit = arms.every((arm) => arm.context.dead || arm.made!.kind === 'unit');
+        const result = unit ? undefined : this.fresh('t');
+        this.closeBranches(
+            scrutinee,
+            arms,
+            raised,
+            result ? [result] : [],
+            (arm) => (result ? [this.var(arm.made!)] : []),
+            this.places,
+        );
+        return result ? { kind: 'var', var: result, type } : UNIT;
     }
 
     /**
@@ -1895,43 +2498,46 @@ class Lowering {
     private lensMatch(i: Branching): Value {
         const type = i.out.type.tag === 'flow' ? i.out.type : broken('a match without a lens');
         const { scrutinee, sources, owners: through } = this.branches(i);
-        const arms = this.openArms(sources, ({ arm }) => {
-            for (const instruction of arm.body.instructions) this.instruction(instruction);
-            const lens = this.lens(arm.body.result);
-            this.cleanups(arm.setup ?? []);
-            return { lens, arm };
-        });
-        const owners = distinctSlots(
-            arms.flatMap(({ made: { lens, arm } }) => {
-                // What the arm discards or puts back only once the lens is back is the
-                // lens's to hold too.
-                const deferred = [...arm.body.cleanup, ...(arm.restored ?? [])];
-                const discarded = deferred.flatMap((c) =>
-                    c.kind === 'drop-place' ? [c.slot] : [],
-                );
-                const written = [
-                    ...this.ownersOf(lens),
-                    ...through,
-                    ...this.releasedOwners(released(deferred)),
-                    ...discarded,
-                ];
-                return this.external(written, this.places);
+        const frame = newFrame(this.at);
+        const arms = this.inFrame(frame, () =>
+            this.openArms(sources, ({ arm }) => {
+                if (!this.run(arm.body.instructions)) return undefined;
+                const lens = this.lens(arm.body.result);
+                this.cleanups(arm.setup ?? []);
+                return { lens, arm };
             }),
+        );
+        const tips = arms.flatMap((arm) => (arm.made ? [{ ...arm, made: arm.made }] : []));
+        const before = this.places;
+        const owners = distinctSlots(
+            tips.flatMap(({ context, made: { lens, arm } }) =>
+                this.within(context, () => {
+                    // What the arm discards or puts back only once the lens is back is the
+                    // lens's to hold too.
+                    const deferred = [...arm.body.cleanup, ...(arm.restored ?? [])];
+                    const discarded = deferred.flatMap((c) =>
+                        c.kind === 'drop-place' ? [c.slot] : [],
+                    );
+                    const written = [
+                        ...this.ownersOf(lens),
+                        ...through,
+                        ...this.releasedOwners(released(deferred)),
+                        ...discarded,
+                    ];
+                    return this.external(written, before);
+                }),
+            ),
             [...this.places.keys()],
         );
-        for (const arm of arms)
-            this.within(arm, () => owners.forEach((slot) => this.isolate(slot)));
+        for (const { context } of tips)
+            this.within(context, () => owners.forEach((slot) => this.isolate(slot)));
         this.hoistSplits(arms, this.places);
-        const backs = arms.map((arm) => {
-            const { lens, arm: source } = arm.made;
-            const focus = this.within(arm, () => this.var(this.takeFocus(lens)));
+        const backs = tips.map(({ context, made }) => {
+            const { lens, arm: source } = made;
+            const focus = this.within(context, () => this.var(this.takeFocus(lens)));
             const param = this.fresh('v', false);
-            const context: Joining = {
-                statements: [],
-                places: new Map(arm.places),
-                returns: [],
-            };
-            const held = this.within(context, () => {
+            const inner = this.within(context, () => this.fork());
+            const held = this.within(inner, () => {
                 this.putFocus(lens, { kind: 'var', var: param, type: type.write });
                 this.cleanups(source.body.cleanup);
                 this.cleanups(source.restored ?? []);
@@ -1939,22 +2545,23 @@ class Lowering {
                     this.reaches(slot) ? this.exchange(slot, EMPTY) : EMPTY,
                 );
             });
-            return { focus, param, context, held };
+            return { focus, param, context: inner, held };
         });
         /** The variables each `back` gives, as the `match`'s own `back` will bind them. */
         const given: Var[] = [];
         const contexts = backs.map((b) => b.context);
-        const returned = owners.map((slot, n) =>
-            this.join(
-                contexts,
-                EMPTY,
-                backs.map((b) => b.held[n]!),
-                slot,
-                given,
-            ),
-        );
+        // With no arm that gets through, there is no lens, and nothing will use one.
+        const returned = tips.length
+            ? owners.map(
+                  (slot, n) =>
+                      this.join([contexts], EMPTY, [backs.map((b) => b.held[n]!)], slot, [given])
+                          .after[0]!,
+              )
+            : [];
         const outer = [...this.places.keys()];
-        arms.forEach((arm, n) => {
+        /** The focus and `back` that each arm gives, ahead of the places it rebound. */
+        const own = new Map<Context, Var[]>();
+        tips.forEach(({ context: arm }, n) => {
             const { focus, param, context } = backs[n]!;
             const result = this.within(context, () => {
                 const result = this.together(context.returns);
@@ -1964,24 +2571,29 @@ class Lowering {
             this.within(arm, () => {
                 // The `back` holds the owners that the arm did not borrow.
                 for (const slot of owners) if (this.reaches(slot)) this.exchange(slot, EMPTY);
+                // And whatever put-backs from outside it calls.
+                for (const place of outer)
+                    if (isBackPlace(place) && isBare(context.places.get(place)!))
+                        this.places.set(place, EMPTY);
                 // What it leaves everywhere else is what the arm left.
                 if (outer.some((p) => !isSame(context.places.get(p)!, this.places.get(p)!)))
                     broken('a put-back writes storage its lens does not own');
-                arm.returns.push(focus, this.lambda(param, context, result));
+                own.set(arm, [focus, this.lambda(param, context, result)]);
             });
         });
-        const own = arms.map((arm) => arm.returns.splice(0));
-        const rebound: Var[] = [];
-        const after = this.joinPlaces(arms, rebound);
-        const closed = arms.map((arm, n) => {
-            arm.returns.unshift(...own[n]!);
-            return this.closeArm(arm);
-        });
-        this.places = after;
-        for (const slot of owners) if (this.reaches(slot)) this.exchange(slot, LENT);
         const focus = this.fresh('t'),
             back = this.backVar();
-        this.bindMatch(scrutinee, closed, [focus, back, ...rebound]);
+        this.closeBranches(
+            scrutinee,
+            arms,
+            frame.raised,
+            [focus, back],
+            (arm) => own.get(arm.context)!,
+            this.places,
+        );
+        if (!tips.length) return UNIT;
+        for (const slot of owners) if (this.reaches(slot)) this.exchange(slot, LENT);
+        const kept = this.keepBack(back);
         return {
             kind: 'lens',
             lens: {
@@ -1991,7 +2603,7 @@ class Lowering {
                 back: (value) => {
                     // Written once for each path the lens is used on, so with new variables.
                     const named = new Map(given.map((v) => [v.id, this.fresh(v.hint, false)]));
-                    this.callBack(back, value, [...named.values()]);
+                    this.callBack(this.takeBack(kept), value, [...named.values()]);
                     owners.forEach((slot, n) => {
                         if (this.reaches(slot)) this.fill(slot, renamed(returned[n]!, named));
                     });
@@ -1999,27 +2611,6 @@ class Lowering {
             },
         };
     }
-}
-
-/**
- * The checker requires a `try` around anything that can fail, so a program that so much as
- * divides has one. Where it is the last thing an entry does, only the host sees its result,
- * and it is lowered as its body alone: nothing can be caught yet, so a failure ends the run
- * there. Every other `try` is rejected.
- */
-function boundary(block: IRBlock): IRBlock {
-    const last = block.instructions.at(-1);
-    return last?.op === 'try' &&
-        last.out.id === block.result &&
-        block.cleanup.every((c) => c.kind === 'drop-place')
-        ? {
-              ...block,
-              instructions: [
-                  ...block.instructions.slice(0, -1),
-                  { op: 'scope', origin: last.origin, out: last.out, body: last.body },
-              ],
-          }
-        : block;
 }
 
 /** Whether a part of a record update discards what the record had as `name`. */
@@ -2120,51 +2711,215 @@ function distinctSlots(slots: SlotRef[], places: string[]): SlotRef[] {
         });
 }
 
-const typeOf = (value: Owned): SemanticType => (value.kind === 'unit' ? irUnit() : value.type);
+const bindOf = (v: Var): Pattern => ({ kind: 'bind', var: v });
+const tupleOf = (items: Var[]): Pattern => ({ kind: 'tuple', items: items.map(bindOf) });
+const constructOf = (name: string, items: Var[]): Pattern => ({
+    kind: 'construct',
+    name,
+    items: items.map(bindOf),
+});
+
+/** Whether discarding a temporary writes any code. */
+const acts = (value: Value): boolean => {
+    if (value.kind === 'lens') return lensActs(value.lens);
+    return value.kind === 'var' || (value.kind === 'bundle' && value.parts.some(acts));
+};
+const lensActs = (lens: Lens): boolean =>
+    lens.kind === 'bundle' || lens.kind === 'constructor'
+        ? lens.items.some(lensActs)
+        : lens.kind !== 'direct';
+
+/** The steps that every list ends with. */
+function commonSuffix(lists: UnwindStep[][]): UnwindStep[] {
+    const [first = [], ...others] = lists;
+    const from = (list: UnwindStep[], n: number) => JSON.stringify(list.slice(list.length - n));
+    let length = first.length;
+    while (
+        !others.every((list) => list.length >= length && from(list, length) === from(first, length))
+    )
+        // prettier-ignore
+        length--;
+    return first.slice(first.length - length);
+}
 
 /**
- * Names for the definitions: what the source calls them, unless a native or another
- * definition has that name.
+ * The arms that some value can reach. Where an instance throws nothing, an arm that takes
+ * the rest of what it throws takes a value of no cases, and no such value exists.
  */
-function definitionNames(program: TypedProgram): Map<string, string> {
+function reachable<T extends { pattern: IRPattern }>(arms: T[], origin: string): T[] {
+    const found = arms.filter(({ pattern }) => {
+        if (pattern.kind !== 'others') return true;
+        const { type } = pattern.inner;
+        return !(
+            type.tag === 'union' &&
+            type.row.tag === 'record' &&
+            !type.row.fields.length &&
+            !type.row.rest
+        );
+    });
+    return found.length ? found : unsupported('a `match` of a value of no cases', origin);
+}
+
+/** The step from `slot`, which holds a value of this shape, to its part `n`. */
+const partOf = (slot: SlotRef, shape: Shape, n: number): SlotRef => {
+    const step = stepAt(shape, n);
+    return { ...slot, path: step === undefined ? slot.path : [...slot.path, step] };
+};
+
+/** Whether an arm gives what it matched, built again as it was. */
+const passesOn = ({ pattern, body }: Arm): boolean => {
+    const [only, ...others] = body.statements;
+    return (
+        !others.length &&
+        pattern.kind === 'construct' &&
+        only?.op === 'let' &&
+        only.pattern.kind === 'bind' &&
+        only.pattern.var === body.result &&
+        only.value.op === 'construct' &&
+        only.value.name === pattern.name &&
+        only.value.items.length === pattern.items.length &&
+        pattern.items.every((p, n) => {
+            const item = (only.value as Expr & { op: 'construct' }).items[n];
+            return p.kind === 'bind' && p.var === item;
+        })
+    );
+};
+
+/**
+ * Removes each `match` on an outcome that gives that outcome as it is, so that a function
+ * or arm that ends with a call that may throw ends with the call.
+ */
+function removePassingOn(block: Block, outcomes: WeakSet<Expr>): void {
+    for (const s of block.statements) {
+        if (s.op !== 'let') continue;
+        if (s.value.op === 'lambda') removePassingOn(s.value.body, outcomes);
+        if (s.value.op === 'match')
+            s.value.arms.forEach((arm) => removePassingOn(arm.body, outcomes));
+    }
+    for (let at = 0; at < block.statements.length; at++) {
+        const s = block.statements[at]!;
+        if (s.op !== 'let' || s.value.op !== 'match' || !outcomes.has(s.value)) continue;
+        if (!s.value.arms.every(passesOn)) continue;
+        const outcome = s.value.value;
+        const before = block.statements[at - 1];
+        if (
+            before?.op === 'let' &&
+            before.pattern.kind === 'bind' &&
+            before.pattern.var === outcome
+        )
+            block.statements.splice(--at, 2, { ...s, value: before.value });
+        else block.statements[at] = { ...s, value: { op: 'use', value: outcome } };
+    }
+}
+
+/** Gives each reference to a global its name. */
+function nameGlobals(block: Block, names: ReadonlyMap<string, string>): void {
+    for (const s of block.statements) {
+        if (s.op !== 'let') continue;
+        const { value } = s;
+        if (value.op === 'global') value.name = names.get(value.name) ?? value.name;
+        if (value.op === 'lambda') nameGlobals(value.body, names);
+        if (value.op === 'match') value.arms.forEach((arm) => nameGlobals(arm.body, names));
+    }
+}
+
+const typeOf = (value: Owned): SemanticType => (value.kind === 'unit' ? irUnit() : value.type);
+
+/** A definition's variants, those that may throw more first. */
+const byRows = (made: Variant[]): Variant[] =>
+    [...made].sort((a, b) => a.empty.length - b.empty.length);
+
+/**
+ * Names for the definitions' variants, by their keys: what the source calls the
+ * definition, unless a native or another definition has that name. Most have one variant.
+ * Where there are more, those that throw less are named `_nothrow`.
+ */
+function definitionNames(variants: ReadonlyMap<string, Variant[]>): Map<string, string> {
     const taken = new Set<string>(linearNatives);
     const names = new Map<string, string>();
-    for (const unit of program.units) {
-        if (!unit.definition) continue;
-        const base = unit.definition.replace(/^unit\/definition\//, '');
+    const claim = (base: string): string => {
         let name = base;
         for (let n = 2; taken.has(name); n++) name = `${base}_${n}`;
         taken.add(name);
-        names.set(unit.definition, name);
-    }
+        return name;
+    };
+    const bases = new Map(
+        [...variants.keys()].map((d) => [d, claim(d.replace(/^unit\/definition\//, ''))]),
+    );
+    for (const [definition, made] of variants)
+        byRows(made).forEach((v, n) => {
+            const base = bases.get(definition)!;
+            names.set(v.key, n ? claim(`${base}_nothrow`) : base);
+        });
     return names;
 }
+
+/** A definition lowered with the rows `empty` filled in as throwing nothing. */
+type Variant = { unit: IRUnit; empty: string[]; key: string; made?: LinearFunction };
 
 /**
  * Lowers a verified typed program. What it does not support raises `unsupported-linear`,
  * naming the construct. The caller verifies the result.
  */
 export function lowerLinearProgram(program: TypedProgram): LinearProgram {
-    const definitions = definitionNames(program);
-    const linear: LinearProgram = { functions: [], units: [] };
-    for (const unit of program.units) {
-        if (!unit.definition) {
-            linear.units.push(new Lowering(program.imports, unit, definitions, unit.entry).entry());
-            continue;
+    const rows = throwsParameters(program);
+    const outcomes = new WeakSet<Expr>();
+    const definitions = program.units.filter((u) => u.definition);
+    const variants = new Map<string, Variant[]>(definitions.map((u) => [u.definition!, []]));
+    const waiting: Variant[] = [];
+    const variant = (definition: string, empty: string[]): Variant => {
+        const made = variants.get(definition) ?? unsupported(`the global ${definition}`);
+        const found = made.find((v) => v.empty.join() === empty.join());
+        if (found) return found;
+        const unit = definitions.find((u) => u.definition === definition)!;
+        // No name in a program holds a space, so this stands apart until it is named.
+        const added = { unit, empty, key: `${definition} ${empty.join()}` };
+        made.push(added);
+        waiting.push(added);
+        return added;
+    };
+    const refer = ({ instance }: Instruction & { op: 'global' }): string => {
+        const empty = (rows.get(instance.definition) ?? []).filter((parameter) => {
+            const found = instance.arguments.find((a) => a.parameter === parameter);
+            return !!found && isNoThrows(found.type);
+        });
+        return variant(instance.definition, empty).key;
+    };
+    const lowering = (unit: IRUnit, body: IRBlock) =>
+        new Lowering(program.imports, unit, refer, outcomes, body);
+    const drain = (): void => {
+        for (let next = waiting.shift(); next; next = waiting.shift()) {
+            const unit = withNoThrows(next.unit, [...next.empty, ...unfilledRows(next.unit)]);
+            // A definition's entry only makes its function.
+            const [made, ...rest] = unit.entry.instructions;
+            const fn =
+                made?.op === 'closure' && !rest.length && !made.captures.length
+                    ? unit.functions.find((f) => f.id === made.function)
+                    : undefined;
+            if (!fn) return unsupported('this definition', unit.entry.origin);
+            next.made = lowering(unit, fn.body).function(next.key, fn);
         }
-        // A definition's entry only makes its function.
-        const [made, ...rest] = unit.entry.instructions;
-        const fn =
-            made?.op === 'closure' && !rest.length && !made.captures.length
-                ? unit.functions.find((f) => f.id === made.function)
-                : undefined;
-        if (!fn) return unsupported('this definition', unit.entry.origin);
-        linear.functions.push(
-            new Lowering(program.imports, unit, definitions, fn.body).function(
-                definitions.get(unit.definition)!,
-                fn,
-            ),
-        );
+    };
+    const units = program.units
+        .filter((u) => !u.definition)
+        .map((generic) => {
+            const unit = withNoThrows(generic, unfilledRows(generic));
+            return lowering(unit, unit.entry).entry();
+        });
+    drain();
+    // Every definition is lowered, so one that nothing uses is lowered as it is declared.
+    for (const [definition, made] of variants)
+        if (!made.length) {
+            variant(definition, []);
+            drain();
+        }
+    const names = definitionNames(variants);
+    const functions = [...variants.values()].flatMap((made) =>
+        byRows(made).map((v) => ({ ...v.made!, name: names.get(v.key)! })),
+    );
+    for (const body of [...functions.map((f) => f.body), ...units.map((u) => u.entry)]) {
+        removePassingOn(body, outcomes);
+        nameGlobals(body, names);
     }
-    return linear;
+    return { functions, units };
 }

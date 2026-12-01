@@ -142,6 +142,51 @@ const isScalarNative = (name: string): name is ScalarNativeName =>
 
 type Scalar = CharValue | WordValue | number | bigint | boolean;
 
+/** An error that a native throws: the case's label, and what it holds. */
+export type Thrown = { label: string; payload: unknown[] };
+
+/**
+ * What the scalar native `name` throws for these arguments, if it throws. `data` reads an
+ * argument.
+ */
+export function scalarFailure(name: string, data: (n: number) => unknown): Thrown | undefined {
+    const thrown = (label: string, ...payload: unknown[]): Thrown => ({ label, payload });
+    switch (name) {
+        case '/':
+        case '%': {
+            const divisor = data(1);
+            const zero =
+                typeof divisor === 'bigint'
+                    ? divisor === 0n
+                    : !!divisor &&
+                      typeof divisor === 'object' &&
+                      (divisor as WordValue).kind === 'word' &&
+                      (divisor as WordValue).value === 0n;
+            return zero ? thrown('DivisionByZero') : undefined;
+        }
+        case 'bitShiftLeft':
+        case 'bitShiftRight':
+            return (data(1) as bigint) < 0n ? thrown('NegativeShift', data(1)) : undefined;
+        case 'charFromCode': {
+            const code = data(0) as bigint;
+            return code < 0n || code > 0x10ffffn || (code >= 0xd800n && code <= 0xdfffn)
+                ? thrown('InvalidCharCode', code)
+                : undefined;
+        }
+        case 'round':
+        case 'floor':
+        case 'ceil':
+        case 'trunc': {
+            const value = data(0) as number;
+            return value >= -(2 ** 63) && value < 2 ** 63
+                ? undefined
+                : thrown('IntConversion', value);
+        }
+        default:
+            return undefined;
+    }
+}
+
 /**
  * Run the scalar native `name`, or give undefined if it is not one. `data` reads an argument
  * and `error` reports a failure, which a caller that can raise has checked for first.

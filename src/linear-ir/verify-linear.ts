@@ -47,6 +47,10 @@ export function verifyLinearProgram(program: LinearProgram): void {
         );
 }
 
+/** What a function that may throw returns when it does not. */
+const isOk = (expr: Expr): expr is Expr & { op: 'construct' } =>
+    expr.op === 'construct' && expr.name === 'Ok';
+
 /** Checks one top-level function or unit entry. */
 function verifyScope(
     where: string,
@@ -130,12 +134,13 @@ function verifyScope(
      */
     const checkBlock = (block: Block, live: Set<string>, own: Var[]): Shape => {
         const introduced = [...own];
-        /** What the block gives back, directly or as part of a tuple. */
+        /** What the block gives back, directly or as part of a tuple or an `Ok`. */
         const returned = new Set([block.result.id]);
         for (let i = block.statements.length - 1; i >= 0; i--) {
             const s = block.statements[i]!;
             if (s.op === 'let' && s.pattern.kind === 'bind' && returned.has(s.pattern.var.id))
-                if (s.value.op === 'tuple') s.value.items.forEach((v) => returned.add(v.id));
+                if (s.value.op === 'tuple' || isOk(s.value))
+                    s.value.items.forEach((v) => returned.add(v.id));
         }
         for (const statement of block.statements) {
             if (statement.op === 'drop') {

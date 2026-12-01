@@ -47,6 +47,7 @@ import {
     mapItems,
     named,
     report,
+    scalarFailure,
     scalarNative,
 } from './runtime-values.ts';
 
@@ -778,25 +779,8 @@ export function* startTypedProgram(
             v && typeof v === 'object' && !Array.isArray(v) && v.kind === 'word'
                 ? v.value
                 : undefined;
-        if (
-            ['/', '%'].includes(callee.name) &&
-            (typeof second === 'bigint' ? second === 0n : word(second) === 0n)
-        )
-            return raised('DivisionByZero');
-        if (['bitShiftLeft', 'bitShiftRight'].includes(callee.name) && (second as bigint) < 0n)
-            return raised('NegativeShift', [second]);
-        if (
-            callee.name === 'charFromCode' &&
-            ((first as bigint) < 0n ||
-                (first as bigint) > 0x10ffffn ||
-                ((first as bigint) >= 0xd800n && (first as bigint) <= 0xdfffn))
-        )
-            return raised('InvalidCharCode', [first]);
-        if (
-            ['round', 'floor', 'ceil', 'trunc'].includes(callee.name) &&
-            !((first as number) >= -(2 ** 63) && (first as number) < 2 ** 63)
-        )
-            return raised('IntConversion', [first]);
+        const failed = scalarFailure(callee.name, (n) => (n ? second : first));
+        if (failed) return raised(failed.label, failed.payload as Data[]);
         if (callee.name === 'random' && ((first as bigint) < 1n || (first as bigint) >= 2n ** 32n))
             return raised('InvalidRandomBound', [first]);
         if (callee.name === 'panic') return raised('Panic', [owned(first)]);
