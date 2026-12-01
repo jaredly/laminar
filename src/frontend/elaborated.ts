@@ -271,6 +271,8 @@ export class ElaborationBuilder {
         definition: DefinitionId;
         type: Ty;
         arguments: { parameter: TypeVariableId; type: Ty }[];
+        /** A use within the recursion group, whose arguments `finish` is given. */
+        recursive?: true;
     }[] = [];
     readonly captures: { node: NodeId; from: BindingId; to: BindingId; type: Ty }[] = [];
     readonly lensMoves: { node: NodeId; binding: BindingId; write?: Ty }[] = [];
@@ -365,6 +367,8 @@ export class ElaborationBuilder {
         scheme: Scheme,
         bodyType: Ty,
         bodyVariables: Map<number, Ty>,
+        /** For each member of the group used here, what its type parameters are given. */
+        recursive: ReadonlyMap<DefinitionId, { parameter: TypeVariableId; type: Ty }[]>,
     ): Elaboration {
         const variable = (id: number) => {
             const index = scheme.quantified.indexOf(id);
@@ -481,16 +485,13 @@ export class ElaborationBuilder {
                 staged: m.staged.map(state),
                 cleaned: m.cleaned.map(state),
             })),
-            instantiations: this.instantiations.map((i) => ({
+            instantiations: this.instantiations.map(({ recursive: within, ...i }) => ({
                 ...i,
                 type: type(i.type),
-                arguments: (i.definition === this.context.id && i.arguments.length === 0
-                    ? scheme.quantified.map((id, index) => ({
-                          parameter: `${this.context.id}/q${index}`,
-                          type: { tag: 'meta' as const, id },
-                      }))
-                    : i.arguments
-                ).map((a) => ({ ...a, type: type(a.type) })),
+                // These are already in this definition's own terms.
+                arguments: within
+                    ? recursive.get(i.definition)!.map((a) => ({ ...a, type: convert(a.type) }))
+                    : i.arguments.map((a) => ({ ...a, type: type(a.type) })),
             })),
             captures: this.captures.map((c) => ({ ...c, type: type(c.type) })),
             discards: this.discards,

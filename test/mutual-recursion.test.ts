@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'bun:test';
 import { prepareFile, stronglyConnected, type Prepared } from '../src/frontend/dependencies.ts';
 import { parseSource } from '../src/parse.ts';
-import { Checker, checkTypedFile } from '../src/frontend/check.ts';
+import { Checker, checkTypedFile, type CheckedExpression } from '../src/frontend/check.ts';
 import { dualMode, pureMode, type Policy } from '../src/frontend/mode.ts';
 import { executeTypedProgram } from '../src/eval-typed.ts';
-import { TypeDiagnostic } from '../src/frontend/types.ts';
+import { TypeDiagnostic, printScheme } from '../src/frontend/types.ts';
 import { checkSource, CompileError } from '../src/frontend.ts';
-import type { TopItem } from '../src/frontend/ast.ts';
+import type { Linear, TopItem } from '../src/frontend/ast.ts';
 
 const items = (source: string): TopItem[] => {
     const report = parseSource(source);
@@ -457,5 +457,446 @@ sum(Link.To(Node.{value: 1, next: To(Node.{value: 2, next: End})}))`,
         );
         const checker = declare('type A := [X]');
         expect(() => checker.addType(items('type A := [Y]')[0] as never)).toThrow('already exists');
+    });
+});
+
+/**
+ * Check a file's types and function groups in dependency order on one checker: each
+ * function's published scheme, or the diagnostic that stopped it.
+ */
+const schedule = (source: string, policy: Policy = pureMode, checker = fresh(policy)) => {
+    const prepared = prepare(source);
+    for (const group of prepared.typeGroups) checker.addTypes(group.map((t) => t.item));
+    const checked = new Map<string, CheckedExpression>();
+    for (const group of prepared.functionGroups) {
+        const members = checker.checkGroup(
+            group.map((f) => ({ ast: f.item, declaration: f.declaration })),
+        );
+        checker.publishGroup(members);
+        members.forEach((m, i) => checked.set(group[i]!.name, m));
+    }
+    return { checker, checked, prepared };
+};
+const fresh = (policy: Policy) => new Checker(undefined, undefined, policy);
+const schemes = (source: string, policy: Policy = pureMode) =>
+    Object.fromEntries(
+        [...schedule(source, policy).checked].map(([name, c]) => [
+            name,
+            printScheme(c.scheme, policy.linearTypes),
+        ]),
+    );
+const groupFailure = (source: string, policy: Policy = pureMode) => {
+    try {
+        schedule(source, policy);
+    } catch (error) {
+        if (error instanceof TypeDiagnostic) return error;
+        throw error;
+    }
+    throw new Error(`Expected a diagnostic for\n${source}`);
+};
+/** The same definitions with either written first, which must not change the answer. */
+const orders = (first: string, second: string) => [`${first}\n${second}`, `${second}\n${first}`];
+const bothSay = (first: string, second: string, policy: Policy, code: string) => {
+    for (const source of orders(first, second))
+        expect(groupFailure(source, policy).code).toBe(code);
+};
+const bothGive = (
+    first: string,
+    second: string,
+    policy: Policy,
+    expected: Record<string, string>,
+) => {
+    for (const source of orders(first, second))
+        expect(schemes(source, policy)).toMatchObject(expected);
+};
+/** A closure with state of its own, given to `name`. */
+const stateful = (name: string) => `fn use() {
+ let mut v = [:0:]
+ ${name}(fn () {
+  let mut w = v
+  w
+ }, 3) }`;
+
+describe('group inference', () => {
+    const even = 'fn even(n) { if dup(~n) == 0 then true else odd(n - 1) }';
+    const odd = 'fn odd(n) { if dup(~n) == 0 then false else even(n - 1) }';
+
+    it('checks a pair in either mode and order', () => {
+        bothGive(even, odd, pureMode, { even: '(Int) => Bool', odd: '(Int) => Bool' });
+        // Dual mode copies a plain number by itself.
+        bothGive(
+            'fn even(n) { if n == 0 then true else odd(n - 1) }',
+            'fn odd(n) { if n == 0 then false else even(n - 1) }',
+            dualMode,
+            { even: '(Int) => mut Bool', odd: '(Int) => mut Bool' },
+        );
+    });
+
+    it('checks a cycle of three', () => {
+        expect(
+            schemes(`fn a(n) { if dup(~n) == 0 then 0 else b(n - 1) }
+fn b(n) { c(n) }
+fn c(n) { a(n) }`),
+        ).toEqual({ a: '(Int) => Int', b: '(Int) => Int', c: '(Int) => Int' });
+    });
+
+    it('keeps what is checked first polymorphic', () => {
+        expect(schemes('fn use() { (id(1), id("a")) }\nfn id(x) { x }')).toEqual({
+            id: '(a) => a',
+            use: '() => (Int, String)',
+        });
+    });
+
+    it('gives a member one type within its group, and generalizes after it', () => {
+        bothSay(
+            'fn a(n) { b(1) + b("x") }',
+            'fn b(x) { if false then a(0) else 0 }',
+            pureMode,
+            'type-mismatch',
+        );
+        // First-class uses too.
+        bothSay(
+            'fn a(n) { let f = b\n let g = b\n (f(1), g("x")) }',
+            'fn b(x) { let _ = a\n x }',
+            pureMode,
+            'type-mismatch',
+        );
+        const { checker } = schedule(
+            `fn a(x, n) { if dup(~n) == 0 then x else b(x, n - 1) }
+fn b(y, n) { a(y, n - 1) }`,
+        );
+        const use = checker.check(items('(a(1, 2), b("s", 3))')[0] as Linear);
+        expect(printScheme(use.scheme)).toBe('(Int, String)');
+    });
+
+    it('holds members to signatures that agree', () => {
+        bothSay(
+            'a :: (Int) => Int\nfn a(n) { b(n) }',
+            'b :: (String) => Int\nfn b(s) { a(s) }',
+            pureMode,
+            'type-mismatch',
+        );
+        bothGive(
+            'a :: (x, Int) => x\nfn a(x, n) { if dup(~n) == 0 then x else b(x, n - 1) }',
+            'fn b(y, n) { a(y, n - 1) }',
+            pureMode,
+            { a: '(a, Int) => a', b: '(a, Int) => a' },
+        );
+        // A signature narrows what the whole group can be.
+        bothGive(
+            'fn a(x, n) { if dup(~n) == 0 then x else b(x, n - 1) }',
+            'b :: (Int, Int) => Int\nfn b(y, n) { a(y, n - 1) }',
+            pureMode,
+            { a: '(Int, Int) => Int', b: '(Int, Int) => Int' },
+        );
+        // It does not let another member use it at a second type.
+        bothSay(
+            'a :: (x, Int) => x\nfn a(x, n) { if dup(~n) == 0 then x else b(x, n - 1) }',
+            'fn b(y, n) { a(y + 1, n - 1) }',
+            pureMode,
+            'type-mismatch',
+        );
+    });
+
+    it('owns parameters as their member says, whichever body comes first', () => {
+        bothGive(
+            'fn a(mut v, n) { if n == 0 then { v } else {\n b(~v, n - 1)\n v } }',
+            `fn b(~w, n) { if n == 0 then {
+ w := [:2:]
+ () } else {
+ let mut r = a([::], n - 1)
+ w := r
+ () } }`,
+            dualMode,
+            { a: '(mut Vector(Int), Int) => mut Vector(Int)', b: '(~Vector(Int), Int) => mut ()' },
+        );
+        bothGive(
+            'fn a(mut ~x, n) { if n == 0 then {\n x := [::]\n () } else b(~x, n - 1) }',
+            'fn b(mut ~y, n) { a(~y, n - 1) }',
+            dualMode,
+            {},
+        );
+        bothGive(
+            'fn a(~x, n) { if dup(~n) == 0 then {\n x := dup(~x) + 1\n () } else b(~x, n - 1) }',
+            'fn b(~y, n) { a(~y, n - 1) }',
+            pureMode,
+            { a: '(~Int, Int) => ()', b: '(~Int, Int) => ()' },
+        );
+    });
+
+    it('returns borrowed and owned lenses through a group', () => {
+        for (const source of orders(
+            'fn a(~(x, y), go) ~{match go {true -> x; false -> b(~(x, y), true)}}',
+            'fn b(~q, go) ~{a(~q, go)}',
+        )) {
+            const { checker } = schedule(source);
+            const use = checker.check(
+                items(`{
+ let v = (1, 2)
+ {let l = ~b(~v, false)
+ l := 10
+ ()}
+ v }`)[0] as Linear,
+            );
+            expect(printScheme(use.scheme)).toBe('(Int, Int)');
+        }
+        const hold = 'fn hold(x) ~{\n lens y <- x\n let _ = y\n ()}';
+        bothGive(
+            `fn a(v, go) ~{match go {true -> hold(v); false -> b(v, true)}}\n${hold}`,
+            'fn b(w, go) ~{a(w, go)}',
+            pureMode,
+            {},
+        );
+    });
+
+    it('requires of every member what any member requires of a value', () => {
+        const forward = 'fn b(y, n) { a(y, n - 1) }';
+        bothGive(
+            'fn a(x, n) { if dup(~n) == 0 then dup(~x) else b(x, n - 1) }',
+            forward,
+            pureMode,
+            { a: '(a, Int) => a where Copyable(a)', b: '(a, Int) => a where Copyable(a)' },
+        );
+        bothGive(
+            'fn a(x, n) { if dup(~n) == 0 then dup(~x) == x else b(x, n - 1) }',
+            forward,
+            pureMode,
+            {
+                a: '(a, Int) => Bool where Comparable(a), Copyable(a)',
+                b: '(a, Int) => Bool where Comparable(a), Copyable(a)',
+            },
+        );
+        // Only the elaboration of one body shows that a value is dropped.
+        bothGive(
+            'fn a(mut x, n) { if n == 0 then 0 else b(x, n - 1) }',
+            'fn b(mut y, n) { if n == 0 then {\n let _ = y\n 0 } else a(y, n - 1) }',
+            dualMode,
+            {
+                a: '(mut a, Int) => mut Int where Droppable(a)',
+                b: '(mut a, Int) => mut Int where Droppable(a)',
+            },
+        );
+        for (const source of orders(
+            'type linear T := Int\nfn a(mut x, n) { if n == 0 then 0 else b(x, n - 1) }',
+            'fn b(mut y, n) { if n == 0 then {\n let _ = y\n 0 } else a(T.(1), n - 1) }',
+        ))
+            expect(groupFailure(source, dualMode).code).toBe('linear-unconsumed');
+        // A caller of the group cannot supply what a member would drop.
+        for (const source of orders(
+            'fn a(mut x, n) { if n == 0 then 0 else b(x, n - 1) }',
+            'fn b(mut y, n) { if n == 0 then {\n let _ = y\n 0 } else a(y, n - 1) }',
+        )) {
+            const { checker } = schedule(`type linear T := Int\n${source}`, dualMode);
+            expect(() => checker.check(items('a(T.(1), 1)')[0] as Linear)).toThrow(TypeDiagnostic);
+        }
+    });
+
+    it('lets a closure with state through a chain of forwarding that ends in calls', () => {
+        for (const source of orders(
+            `fn a(mut f, n) { b(f, n) }\n${stateful('a')}`,
+            'fn b(mut g, n) { if n == 0 then g() else {\n let mut r = g()\n a(fn () { r }, n - 1) } }',
+        )) {
+            const { checked } = schedule(source, dualMode);
+            expect(checked.get('a')!.scheme.callsOnce).toEqual([0]);
+            expect(checked.get('b')!.scheme.callsOnce).toEqual([0]);
+        }
+    });
+
+    it('does not take a cycle that proves itself by forwarding', () => {
+        // Only forwarded, round and round.
+        bothSay(
+            `fn a(mut f: () => mut Vector(Int), n) { if n == 0 then [::] else b(f, n - 1) }\n${stateful('a')}`,
+            'fn b(mut g, n) { a(g, n) }',
+            dualMode,
+            'shared-closure',
+        );
+        // Each calls it on one path and relies on the other for the rest.
+        bothSay(
+            `fn a(mut f, n) { if n == 0 then f() else b(f, n - 1) }\n${stateful('a')}`,
+            'fn b(mut g, n) { if n == 0 then g() else a(g, n - 1) }',
+            dualMode,
+            'shared-closure',
+        );
+    });
+
+    it('accepts a linear callback that signatures state through a cycle', () => {
+        const sig = (n: string) => `${n} :: (linear () => mut Int, Int) => mut Int\n`;
+        bothGive(
+            `${sig('a')}fn a(mut f, n) { if n == 0 then f() else b(f, n - 1) }`,
+            `${sig('b')}fn b(mut g, n) { a(g, n - 1) }`,
+            dualMode,
+            {},
+        );
+    });
+
+    it('keeps each member to its own errors', () => {
+        bothGive(
+            'fn a(n) { if dup(~n) == 0 then throw Inner else b(n - 1) }',
+            'fn b(n) { try { a(n) } catch { Inner -> 0 } }',
+            pureMode,
+            { a: '(Int) ={[Inner]}> Int', b: '(Int) => Int' },
+        );
+    });
+
+    it('passes errors along a cycle, a case thrown on both sides once', () => {
+        const side = (name: string, other: string, error: string) =>
+            `fn ${name}(n) { if dup(~n) == 0 then throw ${error} else ${other}(n - 1) }`;
+        bothGive(side('a', 'b', 'Done(1)'), side('b', 'a', 'Done(2)'), pureMode, {
+            a: '(Int) ={[Done(Int)]}> a',
+            b: '(Int) ={[Done(Int)]}> a',
+        });
+        bothGive(side('a', 'b', 'LeftEnd'), side('b', 'a', 'RightEnd(1)'), pureMode, {
+            a: '(Int) ={[LeftEnd, RightEnd(Int)]}> a',
+        });
+        bothSay(side('a', 'b', 'Done(1)'), side('b', 'a', 'Done("x")'), pureMode, 'type-mismatch');
+    });
+
+    it('holds a cycle to a list a signature states', () => {
+        bothSay(
+            'a :: (Int) ={[]}> Int\nfn a(n) { if dup(~n) == 0 then 0 else b(n - 1) }',
+            'fn b(n) { if dup(~n) == 0 then throw Done(2) else a(n - 1) }',
+            pureMode,
+            'undeclared-throw',
+        );
+    });
+
+    it("carries a callback's errors round a cycle", () => {
+        bothGive(
+            'fn a(f, n) { if dup(~n) == 0 then f() else b(f, n - 1) }',
+            'fn b(g, n) { if dup(~n) == 0 then throw Stop else a(g, n - 1) }',
+            pureMode,
+            { a: '(() ={a, [Stop, ...b]}> c, Int) ={a, [Stop, ...b]}> c' },
+        );
+    });
+
+    it('shares what calls need, and keeps to a stated list', () => {
+        bothGive(
+            'fn a(n) { if dup(~n) == 0 then #base else b(n - 1) }',
+            'fn b(n) { a(n) + #step }',
+            pureMode,
+            {
+                a: '(Int) ={base: a, step: a, ...b}> a where Numeric(a)',
+                b: '(Int) ={base: a, step: a, ...b}> a where Numeric(a)',
+            },
+        );
+        for (const source of orders(
+            'a :: (Int) ={base: Int}> Int\nfn a(n) { if dup(~n) == 0 then #base else b(n - 1) }',
+            'fn b(n) { a(n) + #step }',
+        ))
+            expect(['needs-mismatch', 'missing-dependency']).toContain(groupFailure(source).code);
+        // As for a function that calls itself, an `inject` cannot change what recursion needs.
+        bothSay(
+            'fn a(n) { if dup(~n) == 0 then #base else {\n inject base = 1\n b(n - 1) } }',
+            'fn b(n) { a(n) }',
+            pureMode,
+            'needs-mismatch',
+        );
+    });
+
+    it('explains an error that a catch around a recursive call lists', () => {
+        const error = groupFailure(
+            `fn a(f, n) { if dup(~n) == 0 then f() else {
+ try { b(f, n - 1) } catch { Bad -> throw Other } } }
+fn b(g, n) { if dup(~n) == 0 then throw Bad else a(g, n - 1) }`,
+        );
+        expect(error.code).toBe('throws-lacks');
+        expect(error.message).toContain('`a` calls `b`, which calls back, inside a `try`');
+    });
+
+    it('judges cleanup once it knows what a later body throws', () => {
+        const caller = (end: string) =>
+            `fn b(n) { if n == 0 then ${end} else {\n let mut x = [:1:]\n a(~x, n - 1) } }`;
+        const lens = 'fn a(~v, n) {\n let mut old = v\n let mut k = b(n)\n v := old\n k }';
+        bothSay(lens, caller('throw Stop'), dualMode, 'unrestored-lens-on-throw');
+        bothGive(lens, caller('0'), dualMode, {});
+
+        const linear = `type linear T := Int
+fn done(mut t) { match t { mut T.(n) -> n } }
+fn a(n) {
+ let mut t = T.(1)
+ let mut k = b(n)
+ done(t) + k }`;
+        const other = (end: string) => `fn b(n) { if n == 0 then ${end} else a(n - 1) }`;
+        bothSay(linear, other('throw Stop'), dualMode, 'linear-live-at-throw');
+        bothGive(linear, other('0'), dualMode, {});
+    });
+
+    it('judges a partly moved nominal record against a later throw', () => {
+        const open = `type P := {v: Vector(Int), n: Int}
+a :: (~P, Int) => mut Int
+fn a(~p, n) {
+ let mut v = p.v
+ let mut k = b(n)
+ p.v := v
+ k }`;
+        const caller = (end: string) =>
+            `fn b(n) { if n == 0 then ${end} else {\n let mut x = P.{v: [:1:], n: 1}\n a(~x, n - 1) } }`;
+        bothSay(open, caller('throw Stop'), dualMode, 'unrestored-lens-on-throw');
+        bothGive(open, caller('0'), dualMode, {});
+    });
+
+    it('does not let a member rely on more than a signature publishes', () => {
+        bothSay(
+            'a :: (Int) => Vector(Int)\nfn a(n) { if n == 0 then [:1:] else b(n - 1) }',
+            'fn b(n) {\n let mut r = a(n)\n r[0] := 2\n r }',
+            dualMode,
+            'shared-into-mut',
+        );
+    });
+
+    it('gives every use within a group all of its type arguments', () => {
+        // `b` is generic in what its list holds, which is no part of the type of `a`.
+        for (const source of orders(
+            'fn a(n) { if dup(~n) == 0 then 0 else b([], n - 1) }',
+            'fn b(xs, n) {\n let _ = xs\n a(n) }',
+        )) {
+            const { checked } = schedule(source);
+            const [a, b] = [checked.get('a')!, checked.get('b')!];
+            expect(a.scheme.quantified.length).toBe(1);
+            for (const [user, used] of [
+                [a, b],
+                [b, a],
+            ]) {
+                const uses = user!.elaboration.instantiations.filter(
+                    (i) => i.definition === used!.elaboration.id,
+                );
+                expect(uses.length).toBe(1);
+                expect(uses[0]!.arguments.map((v) => v.parameter)).toEqual(
+                    used!.elaboration.signature.quantified,
+                );
+                expect(JSON.stringify(uses[0]!.arguments)).toContain(`${user!.elaboration.id}/q0`);
+            }
+        }
+    });
+
+    it('publishes all of a group or none of it', () => {
+        const checker = fresh(pureMode);
+        const group = prepare('fn a(n) { b(n) }\nfn b(n) { let m = a(n)\n m + "x" + 1 }')
+            .functionGroups[0]!;
+        expect(() => checker.checkGroup(group.map((f) => ({ ast: f.item })))).toThrow(
+            TypeDiagnostic,
+        );
+        expect([...checker.definitions.keys()]).toEqual([...fresh(pureMode).definitions.keys()]);
+
+        const pair = prepare(`${even}\n${odd}`).functionGroups[0]!;
+        const members = checker.checkGroup(pair.map((f) => ({ ast: f.item })));
+        expect(() => checker.publish(members[0]!)).toThrow('published whole');
+        expect(() => checker.publishGroup([members[0]!, members[0]!])).toThrow('published whole');
+        expect(() => fresh(pureMode).publishGroup(members)).toThrow('owned');
+        expect(() => checker.lower(members[0]!)).toThrow('mutual recursion');
+        expect(checker.definitions.has('even')).toBe(false);
+        checker.publishGroup(members);
+        expect(checker.definitions.has('odd')).toBe(true);
+        expect(() => checker.publishGroup(members)).toThrow('already exists');
+    });
+
+    it('checks one body at a time as it always did', () => {
+        // The later function has not been supplied, so it cannot be named yet.
+        expect(() => fresh(pureMode).check(items(even)[0] as Linear)).toThrow('Unbound name odd');
+        expect(() =>
+            fresh(pureMode).checkGroup(
+                items('fn a() { 1 }\nfn a() { 2 }').map((ast) => ({ ast: ast as Linear })),
+            ),
+        ).toThrow('already exists');
     });
 });
