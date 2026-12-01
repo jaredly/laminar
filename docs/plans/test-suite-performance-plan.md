@@ -1,0 +1,228 @@
+# Plan: faster test feedback and reusable backend builds
+
+Status: proposed; investigation completed on 2026-11-30 at `9f83eb3`.
+No test-runner, compiler, or CI changes have been implemented by this plan.
+
+## Outcome
+
+Reduce the time needed for local feedback and full CI validation while preserving
+the existing regression cases, reference comparisons, sanitizer checks, and
+optimized execution checks. Start with Bun's existing file workers, then remove
+large scheduling bottlenecks and cache successful backend build artifacts.
+
+Keep a documented full-validation command. A faster local tier must make its
+coverage explicit; it must not silently replace full validation.
+
+## Measurements and findings
+
+These are single local runs on an arm64 host reporting 18 available CPUs, using
+Bun 1.4.2, the version pinned by the backend CI workflow. Existing dependencies
+were shared into the new worktree through a `node_modules` symlink. No other
+benchmark from this investigation ran concurrently with the suite measurements.
+Treat the numbers as directional rather than statistically stable benchmarks.
+
+| Command | Wall time | Result |
+| --- | ---: | --- |
+| `bun test --timings=/tmp/laminar-serial-timings.json --update-timings` | 174.01 s | 5,122 pass, 569 skip, 32 snapshot-access failures |
+| `bun test --parallel=4 --timings=/tmp/laminar-parallel-timings.json --update-timings` | 58.32 s | Same pass, skip, and failure counts |
+| `bun test --parallel=4 --no-isolate --timings=/tmp/laminar-no-isolate-timings.json --update-timings` | 52.45 s | 5,154 pass, 569 skip, zero failures |
+
+All three runs discovered 5,723 tests across 143 files. The first two ran inside
+a sandbox that allowed reading snapshots but denied opening them read-write.
+Bun opens existing snapshots read-write even during comparison. The final run
+had the required access and passed, including those 32 snapshot tests. Thus the
+first two timings are not passing-suite baselines. A complete backend execution
+suite and remote CI were not measured.
+
+Four isolated file workers reduced elapsed time by approximately 3x. Reusing
+modules within each worker saved another six seconds in this sample. Prefer the
+isolated mode initially; passing once with shared modules does not establish
+that every future ordering is safe.
+
+Largest files in the serial run, including file setup:
+
+| File | Time |
+| --- | ---: |
+| `test/corpus.test.ts` | 49.24 s |
+| `test/owned-lens-random.test.ts` | 19.85 s |
+| `test/throws-random.test.ts` | 13.30 s |
+| `test/c/functions.test.ts` | 12.28 s |
+| `test/algorithm-benchmarks.test.ts` | 8.75 s |
+| `test/deferred-storage.test.ts` | 5.23 s |
+| `test/go/execute.test.ts` | 4.83 s |
+| `test/diagnostics-mutations.test.ts` | 4.40 s |
+
+### Scheduling and repeated work
+
+- The default corpus runs 814 C/Go emission cases. Their reported test durations
+  total approximately 37.53 seconds; reference cases total another 7.22 seconds.
+  File workers cannot divide this file. It still took 45.71 seconds in the
+  passing parallel run, making it the principal remaining scheduling bottleneck.
+- The random-program files run hundreds of seeds in synchronous loops within
+  individual tests. Marking these tests concurrent would not give those loops
+  additional CPU cores.
+- The C functions test scans every shared execution sample inside one test.
+  This is another candidate for deterministic batching.
+- `test/corpus.test.ts` checks snapshot acceptance during registration and again
+  during classification. Emission calls `compileSource` separately for C and Go,
+  which repeats checking. Sharing checked programs through `compileProgram` is
+  worth measuring, after verifying that lowering does not mutate shared input.
+- The corpus and Go execution harness already use async subprocesses and cap
+  their own concurrent build jobs at four. Those limits are local to each
+  harness/process, not a machine-wide compiler budget.
+
+### Suite boundaries
+
+Most compiled execution is opt-in through `LAMINAR_EXEC` or `LAMINAR_BACKENDS`.
+However, `test/go/execute.test.ts` and `test/go/phase0.test.ts` run builds whenever
+Go is installed, so the default suite's work depends on available toolchains.
+
+`.github/workflows/backend.yml` currently runs regression tests, an explicitly
+listed execution gate, algorithm differential checks, interoperability checks,
+and sanitizer benchmarks sequentially in one job. Its explicit execution list
+must be reconciled with newer execution tests when defining replacement tiers.
+Preserve tests outside `test/`, including `parser-generator/` and `src/`.
+
+### Artifact reuse
+
+The async C and Go helpers create fresh temporary directories and delete
+successful programs. `src/build.ts` provides a separate synchronous build path;
+`src/compiled-test-runner.ts` removes its successful build directories too.
+
+A probe compiled three shared execution samples and ran each resulting binary
+five times. Approximate observed ranges were:
+
+| Stage | Time |
+| --- | ---: |
+| Laminar checking/emission | 35–53 ms |
+| C build, each of sanitized `-O0` and plain `-O2` | 77–88 ms |
+| Go build | 120–132 ms |
+| Run existing sanitized C binary, median per sample | 72–85 ms |
+| Run existing optimized C binary, median per sample | 10–11 ms |
+| Run existing Go binary, median per sample | 5–7 ms |
+
+These probes used `buildCompiled`; they are not whole-suite cache benchmarks.
+In particular, sanitizer startup remains substantial on this host. Executable
+caching will not accelerate the default suite's reference evaluation or emission.
+
+A separate minimal Go probe, verified with access to Go's normal build cache,
+showed identical source in a fresh directory invoking both compiler and linker
+(approximately 137–144 ms). Rebuilding in the same directory reused both
+(approximately 58 ms). With `-trimpath`, a fresh directory reused compilation
+but still linked (approximately 130 ms after initial cache population). Merely
+enabling Go's existing cache or adding `-trimpath` does not eliminate executable
+construction in this harness.
+
+## Phase 1: enable file workers and retain timing evidence
+
+- [ ] Make the normal package test script use `bun test --parallel=4`, preserving
+  argument forwarding and an explicit serial command for diagnosis.
+- [ ] Add the same bounded file parallelism to the regression CI step; choose a
+  smaller worker count if runner CPU or memory measurements justify it.
+- [ ] Record per-file timing JSON as a CI artifact. Use `--timings` to improve
+  scheduling when a previous compatible timing file is available; missing or
+  stale timing data must affect scheduling only, never test inclusion.
+- [ ] Compare repeated serial and parallel runs without overlapping benchmarks.
+  Record medians, runner configuration, test/skip counts, and peak memory.
+
+Exit criteria: full regression coverage passes with isolated workers, counts and
+snapshot results match serial execution, and representative runs show a material
+wall-time reduction. Keep `--no-isolate` optional until ordering and state leakage
+have been assessed. Do not globally enable `--concurrent` as a substitute for CPU
+parallelism.
+
+## Phase 2: partition expensive tests and define coverage tiers
+
+- [ ] Move corpus discovery and case definitions into helpers that register no
+  tests. Split reference, C emission, and Go emission into separate scheduling
+  units, and batch cases further where necessary to avoid one dominant file.
+- [ ] Divide random seeds and the C reachability scan into deterministic batches
+  that file workers can distribute. Preserve every current seed, coverage guard,
+  case identity, failure source, and seed-reproduction environment variable.
+- [ ] Cache snapshot acceptance/classification within one invocation. Measure
+  reuse of checked programs before changing compiler intermediate-state reuse.
+- [ ] Document explicit commands for core regression tests, full reference and
+  emission coverage, compiled execution, and extended randomized/benchmark work.
+- [ ] Make Go execution gating consistent with the chosen tiers. Missing selected
+  CI toolchains must fail, rather than turn a required tier into successful skips.
+- [ ] Separate native and Go CI jobs, then consider independent sanitizer and
+  optimized native lanes. Preserve both native configurations and the existing
+  algorithm correctness, interoperability, and sanitizer gates.
+- [ ] Coordinate worker and subprocess limits. Four workers each admitting four
+  builds can exceed the intended budget, especially with Go's internal parallelism.
+  Audit fixed `/tmp` fixture paths before allowing previously separate runs to
+  overlap; use isolated runtime fixtures without needlessly varying emitted code.
+
+Exit criteria: the union of tiers retains all prior coverage, batches have no
+missing or duplicated case IDs, and full CI still runs every required tier.
+Measure load imbalance and total CPU cost as well as elapsed time: repeatedly
+loading corpus fixtures in many workers can offset partitioning gains.
+
+## Phase 3: cache successful backend build artifacts
+
+Always run Laminar checking and emission. Look up the external build only after
+the complete generated source is known. This naturally invalidates a cached
+executable when a compiler change affects emitted code, while retaining hits
+when source changes leave the generated program identical.
+
+- [ ] Define a versioned cache key containing generated code, language, complete
+  target identity, resolved compiler identity/version, normalized build flags,
+  relevant build environment, and SDK/system-library identity. Separate sanitized
+  `-O0`, plain `-O2`, native, Go, and Wasm artifacts. Provide a cache salt/bypass
+  for toolchain or system changes not captured reliably by automatic detection.
+- [ ] Normalize harness-generated input/output directory arguments in the key,
+  rather than hashing fresh temporary paths. Do not erase meaningful path literals
+  from generated source. Include any additional headers, host code, or other build
+  inputs before extending caching to library/host-export builds.
+- [ ] Implement shared artifact storage for the async C/Go helpers and synchronous
+  `buildCompiled` path, preserving their diagnostics and cleanup contracts.
+  Cache successful builds only; never cache a passing test result.
+- [ ] Publish complete entries atomically and coalesce concurrent builds of the
+  same key. Incomplete/corrupt entries become misses. A failed builder must not
+  leave waiters stuck or a partial artifact visible.
+- [ ] Run artifacts in isolated execution contexts. Retain all Wasm companion
+  files if Wasm is supported; otherwise explicitly defer Wasm caching. Existing
+  callers must never recursively delete the persistent cache entry as cleanup.
+- [ ] Always rerun binaries with current stdin, runtime environment, sanitizer
+  settings, timeout, expected result, expected stdout, and file-effect assertions.
+  Changing an expectation must immediately produce the new assertion outcome.
+- [ ] Add hit/miss/build-time reporting, a configurable shared cache directory,
+  bounded disk retention, and a straightforward bypass for cold validation.
+- [ ] Add focused correctness tests for flag/toolchain/source invalidation,
+  concurrent publication, failed builds, corruption, current assertions, and
+  cleanup isolation. Avoid timing assertions as correctness tests.
+- [ ] Benchmark cold, warm, partially changed, and bypassed runs on the same
+  backend subset. Only then measure the full execution suite and integrate CI
+  artifact-cache restore/save, partitioned by platform and toolchain.
+
+Exit criteria: cold and warm runs execute the same assertions and catch the same
+intentional failures; unchanged builds hit across worktrees; changed build inputs
+miss; failures retain useful diagnostics. Report measured savings without
+assuming that cache hits eliminate emission, runtime, or sanitizer startup.
+
+## Phase 4: change-aware local feedback
+
+- [ ] Document `bun test --changed=HEAD --parallel=4` for a local working-tree
+  diff, and comparison against an explicit base revision for branch changes.
+- [ ] Add explicit dependency rules for dynamically read `.lm` files, grammar
+  inputs, examples, and benchmark fixtures. Static imports alone do not describe
+  all test inputs in this repository.
+- [ ] Fall back to full validation for changes to shared harnesses, runner
+  configuration, dependencies, toolchains, or inputs without reliable ownership.
+  Shared compiler changes may legitimately select most tests.
+
+Exit criteria: representative code and fixture edits select their dependent
+tests. Retain a full CI gate until selection completeness is established. Defer
+persistent passing-result caches or a new task-graph framework: file workers,
+partitioning, and artifact reuse offer substantial benefits with fewer hidden
+dependencies.
+
+## References
+
+- [Bun parallelism, isolation, sharding, and timings](https://bun.sh/docs/test/parallel).
+- [Bun import-graph-based change selection](https://bun.com/blog/release-notes/bun-v1.3.13).
+- [Go build and test caching](https://pkg.go.dev/cmd/go#hdr-Build_and_test_caching).
+- [ccache limitations](https://ccache.dev/): the current one-step C compile/link
+  commands are not a drop-in fit for its single-file object compilation cache.
+  Splitting compilation from linking is an alternative to evaluate if a custom
+  executable cache proves too costly to maintain.
