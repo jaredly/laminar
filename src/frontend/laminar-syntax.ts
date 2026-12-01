@@ -92,6 +92,7 @@ export const syntax: SyntaxDescription = {
             list(' ', b('name', 'id'), lit('::'), rest('ann', 'Type', false)),
             b('decl', 'TypeDecl'),
             b('impl', 'ImplItem'),
+            list(' ', lit('const'), b('name', 'id'), lit('='), rest('value', 'Linear', false)),
             b('linear', 'Linear'),
         ],
         ImplItem: [

@@ -1,0 +1,6 @@
+type error [constant-literal]: The value of the constant `limit` must be literal data, but this is a call
+  --> codes/constant-literal.lm:3:15
+    |
+  3 | const limit = double(10)
+    |               ^^^^^^^^^^
+  = help: declare it as a function instead, with `fn`, and call that

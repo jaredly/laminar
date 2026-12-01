@@ -391,7 +391,12 @@ export function hiddenFrom(
     block: Prepared,
 ): { values: Set<string>; types: Set<string> } {
     const typeNames = new Set([...block.types.values()].map((t) => t.name)),
-        valueNames = new Set([...block.functions.values()].map((f) => f.name));
+        // Those at the top count even where they are refused, as a constant that is made
+        // of one of the file's is when the block is read on its own.
+        valueNames = new Set([
+            ...[...block.functions.values()].map((f) => f.name),
+            ...block.names.values.keys(),
+        ]);
     const hidden = new Set(
         [
             ...[...file.types.values()].filter((t) => typeNames.has(t.name)),
@@ -436,5 +441,6 @@ export function outerScope(
         types: without(names.types, hidden.types),
         values: without(names.values, hidden.values),
         members: without(names.members, hidden.values),
+        constants: new Set([...names.constants].filter((name) => !hidden.values.has(name))),
     };
 }

@@ -1,11 +1,13 @@
 // An `impl` is name resolution, so it is removed before anything else looks at a file. Each
 // member becomes a definition whose name is the string `Type.member`, and each reference is
 // rewritten to the full name it resolves to. No name in the source can contain a dot, so
-// these collide with nothing the programmer writes. Nothing is checked here beyond the
-// rules of `impl` itself.
+// these collide with nothing the programmer writes. A constant, at the top of a file or in
+// an `impl`, becomes a function of no arguments, and each reference to it a call of that.
+// Nothing is checked here beyond the rules of `impl` and `const` themselves.
 import {
     isTypeDecl,
     names,
+    type ConstItem,
     type Decl,
     type FlatTopItem,
     type Id,
@@ -14,6 +16,7 @@ import {
     type Linear,
     type LinearCase,
     type LensCase,
+    type Loc,
     type Pat,
     type RecordItem,
     type Term,
@@ -21,6 +24,7 @@ import {
     type Type,
     type TypeDecl,
 } from './ast.ts';
+import { stronglyConnected } from './dependencies.ts';
 import { similarName } from './similar-name.ts';
 import { isBuiltinTypeName, isPreludeTypeName } from './type-names.ts';
 import { TypeDiagnostic } from './types.ts';
@@ -33,10 +37,17 @@ export type Names = {
     values: ReadonlyMap<string, number>;
     /** The members of every `impl`, by their full names. */
     members: ReadonlyMap<string, number>;
+    /** Which of `values` and `members` are constants. */
+    constants: ReadonlySet<string>;
 };
-export const noNames: Names = { types: new Map(), values: new Map(), members: new Map() };
+export const noNames: Names = {
+    types: new Map(),
+    values: new Map(),
+    members: new Map(),
+    constants: new Set(),
+};
 
-/** Something wrong with an `impl`, and what it left out of the program. */
+/** Something wrong with an `impl` or a constant, and what it left out of the program. */
 export type ImplError = {
     error: TypeDiagnostic;
     /** The position, among the items as written, of the item that is refused. */
@@ -79,6 +90,63 @@ type Block = {
 
 type Lost = { values: string[]; types: string[] };
 
+/** An item of the result before its references are resolved, which takes every constant. */
+type Entry = {
+    /** The position of the item it was written as, or in. */
+    source: number;
+    /** The signature written for it, which goes wherever it goes. */
+    signature?: Entry;
+} & (
+    | { item: FlatTopItem; scope?: undefined }
+    /** An expression, function or test, in which names are yet to be resolved. */
+    | { item: Linear | (TopItem & { type: 'test' }); scope: Scope; name?: string }
+    | { item: ConstItem; scope: Scope; name: string }
+);
+
+/** How the references of one item to constants are rewritten and judged. */
+export type Constants = {
+    /** The constants, by their full names. */
+    names: ReadonlySet<string>;
+    /** A constant is used, as a value. */
+    used?: (name: string, at: { loc: Loc; end?: Loc }) => void;
+    /** A constant is used as a place, which it is not. */
+    refuse?: (error: TypeDiagnostic) => void;
+};
+const noConstants: Constants = { names: new Set() };
+
+/** A name that starts with a capital letter is a tag, so no constant can be called it. */
+const isTagName = (name: string): boolean => /^[A-Z]/.test(name);
+function constantName(item: ConstItem, full: string): TypeDiagnostic {
+    const error = new TypeDiagnostic(
+        'constant-name',
+        item.name.loc,
+        `The name of a constant starts with a lowercase letter or \`_\`, since \`${full}\` would be read as a tag`,
+    );
+    const name = item.name.text;
+    error.help.push(`rename it, as to \`${name[0]!.toLowerCase()}${name.slice(1)}\``);
+    return error;
+}
+
+/** The name `item` defines a value under, if it defines one. */
+const definedName = (item: TopItem): string | undefined =>
+    item.type === 'fn' && item.name
+        ? item.name
+        : item.type === 'const' && !isTagName(item.name.text)
+          ? item.name.text
+          : undefined;
+
+/**
+ * The signature of a constant, as one of the function that stands for it. A lens or `mut` is
+ * no type of a value, and is left for the checker to refuse as written.
+ */
+const constantSignature = (declared: Decl): Decl =>
+    declared.ann.type === 'lens' || declared.ann.type === 'mut'
+        ? declared
+        : {
+              ...declared,
+              ann: { type: 'fn', args: [], body: declared.ann, loc: declared.loc },
+          };
+
 /**
  * Replace each `impl` with its members. `outer` is what an enclosing scope declares: for a
  * `rejects` block, the names of the file that it sees.
@@ -88,22 +156,38 @@ export function expandImpls(source: readonly TopItem[], outer: Names = noNames):
         values = new Map<string, number>(),
         members = new Map<string, number>(),
         /** The nested types that are defined, by their full names. */
-        nested = new Map<string, number>();
+        nested = new Map<string, number>(),
+        /** The constants at the top of the file, by what their names are first defined as. */
+        topConstants = new Set<string>(),
+        /** The names of the functions that are declared, by their full names. */
+        functionNames = new Set<string>();
     for (const item of source) {
         if (isTypeDecl(item)) {
             if (!types.has(item.name.text)) types.set(item.name.text, item);
-        } else if (item.type === 'fn' && item.name) {
-            if (!values.has(item.name)) values.set(item.name, item.loc);
+            continue;
         }
+        const name = definedName(item);
+        if (name === undefined) continue;
+        if (item.type !== 'const') functionNames.add(name);
+        if (values.has(name)) continue;
+        values.set(name, (item as { loc: number }).loc);
+        if (item.type === 'const') topConstants.add(name);
     }
+    /** What a plain name means at the top of the file, where that has to be said. */
+    const plain = new Map(
+        [...outer.constants]
+            .filter((name) => !name.includes('.') && !values.has(name))
+            .concat([...topConstants])
+            .map((name) => [name, name]),
+    );
     const errors: ImplError[] = [];
     const refuse = (error: TypeDiagnostic, source: number, lost: Partial<Lost> = {}) =>
         errors.push({ error, source, lost: { values: [], types: [], ...lost } });
 
     /** Each item of the result, with where it came from. */
-    let output: { item: FlatTopItem; source: number }[] = [];
+    let output: Entry[] = [];
     /** The signatures at the top of the file that are still waiting for what comes next. */
-    let waiting: { item: FlatTopItem; source: number }[] = [];
+    let waiting: (Entry & { item: Decl })[] = [];
     /** The first `impl` of each type, by its full name. */
     const implemented = new Map<string, number>();
 
@@ -111,7 +195,7 @@ export function expandImpls(source: readonly TopItem[], outer: Names = noNames):
         prefix: '',
         types,
         refused: new Set(),
-        scope: noScope,
+        scope: { values: plain, types: new Map() },
         members: { values: new Map(), types: new Map() },
         outerTypes: new Set(),
     };
@@ -224,9 +308,11 @@ export function expandImpls(source: readonly TopItem[], outer: Names = noNames):
             own = { values: new Map<string, number>(), types: new Map<string, number>() };
         // Order within a block does not matter, so all of its names come first.
         for (const item of impl.items) {
-            if (item.type === 'fn' && item.name) {
-                scope.values.set(item.name, prefix + item.name);
-                if (!own.values.has(item.name)) own.values.set(item.name, item.loc);
+            const value = definedName(item);
+            if (value !== undefined) {
+                scope.values.set(value, prefix + value);
+                if (!own.values.has(value)) own.values.set(value, (item as { loc: number }).loc);
+                if (item.type !== 'const') functionNames.add(prefix + value);
             } else if (isTypeDecl(item)) {
                 const name = item.name.text;
                 const first = !declared.has(name);
@@ -273,9 +359,11 @@ export function expandImpls(source: readonly TopItem[], outer: Names = noNames):
         }
         implemented.set(type, impl.loc);
         const { block, refusals } = open(impl, type, around);
-        for (const item of impl.items)
-            if (item.type === 'fn' && item.name && !members.has(block.prefix + item.name))
-                members.set(block.prefix + item.name, item.loc);
+        for (const item of impl.items) {
+            const name = definedName(item);
+            if (name !== undefined && !members.has(block.prefix + name))
+                members.set(block.prefix + name, (item as { loc: number }).loc);
+        }
         // A signature is for the function right after it, in this block.
         let pending: Decl | undefined;
         const interrupt = () => {
@@ -298,7 +386,7 @@ export function expandImpls(source: readonly TopItem[], outer: Names = noNames):
             } else if (item.type === 'impl') {
                 interrupt();
                 expand(item, block, source);
-            } else if (item.type !== 'fn' || !item.name) {
+            } else if (item.type !== 'const' && (item.type !== 'fn' || !item.name)) {
                 // The refused item takes any signature waiting for it along.
                 pending = undefined;
                 const error = new TypeDiagnostic(
@@ -308,27 +396,47 @@ export function expandImpls(source: readonly TopItem[], outer: Names = noNames):
                         ? 'A function in an `impl` needs a name'
                         : 'An expression cannot be written in an `impl`',
                 );
-                error.help.push('an `impl` holds signatures, named functions, types and `impl`s');
+                error.help.push(
+                    'an `impl` holds signatures, constants, named functions, types and `impl`s',
+                );
                 refuse(error, source);
             } else {
-                const name = block.prefix + item.name;
-                const shadowed = shadowing('values', item.name, name, item.loc, around);
+                const plain = item.type === 'const' ? item.name.text : item.name!;
+                const name = block.prefix + plain;
+                if (item.type === 'const' && isTagName(plain)) {
+                    pending = undefined;
+                    refuse(constantName(item, plain), source, {
+                        values: [name],
+                        types: [name],
+                    });
+                    continue;
+                }
+                const shadowed = shadowing('values', plain, name, item.loc, around);
                 if (shadowed) {
                     pending = undefined;
                     refuse(shadowed, source, { values: [name] });
                     continue;
                 }
-                if (pending)
-                    output.push({
+                let signature: Entry | undefined;
+                if (pending) {
+                    signature = {
                         item: {
                             ...pending,
                             name: { ...pending.name, text: block.prefix + pending.name.text },
                             ann: resolveType(pending.ann, block.scope.types),
                         },
                         source,
-                    });
+                    };
+                    output.push(signature);
+                }
                 pending = undefined;
-                output.push({ item: { ...resolveItem(item, block.scope), name }, source });
+                output.push({
+                    item,
+                    scope: block.scope,
+                    name,
+                    source,
+                    ...(signature ? { signature } : {}),
+                } as Entry);
             }
         }
         interrupt();
@@ -340,18 +448,14 @@ export function expandImpls(source: readonly TopItem[], outer: Names = noNames):
         if (item.type === 'impl') {
             // An `impl` takes no signature, and one before it reaches nothing beyond it.
             if (waiting.length) {
-                orphan(waiting.at(-1)!.item as Decl, at);
-                output = output.filter((entry) => !waiting.includes(entry));
+                orphan(waiting.at(-1)!.item, at);
+                output = output.filter((entry) => !(waiting as Entry[]).includes(entry));
                 waiting = [];
             }
             expand(item, file, at);
             return;
         }
-        if (item.type === 'rejects') {
-            output.push({ item, source: at });
-            return;
-        }
-        if (isTypeDecl(item)) {
+        if (item.type === 'rejects' || isTypeDecl(item)) {
             output.push({ item, source: at });
             return;
         }
@@ -361,14 +465,23 @@ export function expandImpls(source: readonly TopItem[], outer: Names = noNames):
             waiting.push(entry);
             return;
         }
+        const signature = waiting.at(-1);
         waiting = [];
+        if (item.type === 'const' && isTagName(item.name.text)) {
+            output = output.filter((entry) => entry !== signature);
+            const name = item.name.text;
+            refuse(constantName(item, name), at, { values: [name], types: [name] });
+            return;
+        }
+        const name = definedName(item);
         output.push({
-            item:
-                item.type === 'test'
-                    ? { ...item, body: resolveItem(item.body, noScope) }
-                    : resolveItem(item, noScope),
+            item,
+            // No plain name means a member out here, and only a constant needs rewriting.
+            scope: file.scope,
+            ...(name === undefined ? {} : { name }),
             source: at,
-        });
+            ...(signature ? { signature } : {}),
+        } as Entry);
     });
 
     // What the `impl` of a refused type would define goes with the error about the type.
@@ -377,18 +490,24 @@ export function expandImpls(source: readonly TopItem[], outer: Names = noNames):
         found.values.push(...lost.values);
         found.types.push(...lost.types);
     }
+    const { items, sources, constants } = finish(output, {
+        outer,
+        functionNames,
+        lost: new Set(errors.flatMap((e) => e.lost.values)),
+        refuse,
+    });
     // A name that something else defines is not lost.
     const defined = new Set(
-        output.flatMap(({ item }) => (item.type === 'fn' && item.name ? [item.name] : [])),
+        items.flatMap((item) => (item.type === 'fn' && item.name ? [item.name] : [])),
     );
     for (const { lost } of errors) {
         lost.values = lost.values.filter((name) => !defined.has(name));
         lost.types = lost.types.filter((name) => !types.has(name) && !nested.has(name));
     }
     return {
-        items: output.map((entry) => entry.item),
-        sources: output.map((entry) => entry.source),
-        errors,
+        items,
+        sources,
+        errors: errors.sort((a, b) => a.source - b.source || a.error.loc - b.error.loc),
         names: {
             types: new Map([
                 ...[...types].map(([name, item]) => [name, item.loc] as const),
@@ -396,8 +515,286 @@ export function expandImpls(source: readonly TopItem[], outer: Names = noNames):
             ]),
             values,
             members,
+            constants,
         },
     };
+}
+
+/**
+ * Resolve the names of each entry, now that every constant is known. A constant's value is
+ * judged before its references are rewritten, while a use of one can be told from a call.
+ */
+function finish(
+    entries: readonly Entry[],
+    {
+        outer,
+        functionNames,
+        lost,
+        refuse,
+    }: {
+        outer: Names;
+        /** The names declared here as functions. */
+        functionNames: ReadonlySet<string>;
+        /** What is refused already, whose uses say nothing more. */
+        lost: ReadonlySet<string>;
+        refuse: (error: TypeDiagnostic, source: number, lost?: Partial<Lost>) => void;
+    },
+): { items: FlatTopItem[]; sources: number[]; constants: Set<string> } {
+    /** The first definition of each name, which is what the name means. */
+    const first = new Map<string, Entry>();
+    for (const entry of entries) {
+        const name = 'name' in entry ? entry.name : undefined;
+        if (name !== undefined && !first.has(name)) first.set(name, entry);
+    }
+    const constants = new Set(
+        [...first].flatMap(([name, entry]) => (entry.item.type === 'const' ? [name] : [])),
+    );
+    // What something here still defines is not lost, whatever else of its name was refused.
+    const gone = new Set([...lost].filter((name) => !first.has(name)));
+    // A definition here hides what an outer scope has under the same name.
+    const visible = new Set([
+        ...[...outer.constants].filter((name) => !first.has(name)),
+        ...constants,
+    ]);
+    const isFunction = (name: string): boolean =>
+        functionNames.has(name) ||
+        ((outer.values.has(name) || outer.members.has(name)) && !outer.constants.has(name));
+
+    const finished = new Map<Entry, FlatTopItem>(),
+        dropped = new Set<Entry>();
+    const drop = (entry: Entry) => {
+        dropped.add(entry);
+        if (entry.signature) dropped.add(entry.signature);
+    };
+    type Reference = { name: string; loc: Loc; end?: Loc };
+    /** The constants that parse as literal data, with what each refers to. */
+    const literals = new Map<string, { entry: Entry; references: Reference[] }>();
+    for (const entry of entries) {
+        if (!entry.scope) continue;
+        const { scope, source } = entry;
+        const references: Reference[] = [];
+        const refused: TypeDiagnostic[] = [];
+        const context: Constants = {
+            names: visible,
+            used: (name, { loc, end }) => references.push({ name, loc, end }),
+            refuse: (error) => refused.push(error),
+        };
+        const item = entry.item;
+        if (item.type === 'const') {
+            const full = entry.name!;
+            const error = notLiteral(item, full, scope, {
+                constants: visible,
+                isFunction,
+                lost: gone,
+            });
+            if (error) {
+                refuse(error, source, { values: [full] });
+                drop(entry);
+                continue;
+            }
+            const signature = entry.signature?.item as Decl | undefined;
+            if (signature) finished.set(entry.signature!, constantSignature(signature));
+            finished.set(entry, {
+                type: 'fn',
+                name: full,
+                args: [],
+                body: resolveItem(item.value, scope, context),
+                loc: item.loc,
+                ...(item.end === undefined ? {} : { end: item.end }),
+                constant: true,
+            } as Linear);
+            // A second definition of the name is refused as one, and is part of no cycle.
+            if (first.get(full) === entry) literals.set(full, { entry, references });
+            continue;
+        }
+        const resolved =
+            item.type === 'test'
+                ? { ...item, body: resolveItem(item.body, scope, context) }
+                : resolveItem(item, scope, context);
+        const name = 'name' in entry ? entry.name : undefined;
+        if (refused.length) {
+            refuse(refused[0]!, source, name === undefined ? {} : { values: [name] });
+            drop(entry);
+        } else
+            finished.set(entry, name === undefined ? resolved : ({ ...resolved, name } as Linear));
+    }
+
+    // As functions, constants that need each other would check, and never return.
+    const nodes = [...literals];
+    const position = new Map(nodes.map(([name], i) => [name, i]));
+    const edges = nodes.map(([, { references }]) =>
+        references.flatMap((r) => position.get(r.name) ?? []),
+    );
+    for (const component of stronglyConnected(nodes.length, (i) => edges[i]!)) {
+        const start = component[0]!;
+        if (component.length === 1 && !edges[start]!.includes(start)) continue;
+        const cycle = shortestCycle(start, edges);
+        const steps = cycle.map((from, i) => {
+            const [name, { references }] = nodes[from]!;
+            const to = nodes[cycle[(i + 1) % cycle.length]!]![0];
+            return { name, to, at: references.find((r) => r.name === to)! };
+        });
+        const [opening, ...rest] = steps;
+        const error = new TypeDiagnostic(
+            'recursive-constant',
+            opening!.at.loc,
+            `The constant \`${opening!.name}\` is defined in terms of itself: ${[...steps, opening!]
+                .map((step) => `\`${step.name}\``)
+                .join(' -> ')}`,
+        );
+        error.end = opening!.at.end;
+        for (const { name, to, at } of rest)
+            error.related.push({
+                loc: at.loc,
+                end: at.end,
+                label: `\`${name}\` refers to \`${to}\` here`,
+            });
+        error.help.push('write what has to refer to itself as a function, with `fn`');
+        const members = component.map((i) => nodes[i]!);
+        members.forEach(([, { entry }]) => drop(entry));
+        // The last of them as written is what completes the cycle, for a `rejects` block.
+        refuse(error, Math.max(...members.map(([, { entry }]) => entry.source)), {
+            values: members.map(([name]) => name),
+        });
+    }
+
+    const kept = entries.filter((entry) => !dropped.has(entry));
+    return {
+        items: kept.map((entry) => finished.get(entry) ?? (entry.item as FlatTopItem)),
+        sources: kept.map((entry) => entry.source),
+        constants,
+    };
+}
+
+/** A shortest way from `start` back to itself, which there has to be one of. */
+function shortestCycle(start: number, edges: readonly (readonly number[])[]): number[] {
+    const from = new Map<number, number>();
+    const waiting = [start];
+    for (let i = 0; i < waiting.length; i++) {
+        const node = waiting[i]!;
+        for (const next of edges[node]!) {
+            if (next === start) {
+                const path = [node];
+                while (path[0] !== start) path.unshift(from.get(path[0]!)!);
+                return path;
+            }
+            if (from.has(next)) continue;
+            from.set(next, node);
+            waiting.push(next);
+        }
+    }
+    throw new Error('A cycle that does not return');
+}
+
+/**
+ * Why the value of the constant `full` is not literal data, if it is not: numbers, booleans,
+ * characters, strings without interpolation, tuples, records, vectors, lists, tags and
+ * constructors of these, and other constants.
+ */
+function notLiteral(
+    item: ConstItem,
+    full: string,
+    scope: Scope,
+    {
+        constants,
+        isFunction,
+        lost,
+    }: {
+        constants: ReadonlySet<string>;
+        isFunction: (name: string) => boolean;
+        lost: ReadonlySet<string>;
+    },
+): TypeDiagnostic | undefined {
+    const refused = (node: Linear, why: string): TypeDiagnostic => {
+        const error = new TypeDiagnostic(
+            'constant-literal',
+            node.loc,
+            `The value of the constant \`${full}\` must be literal data, but ${why}`,
+        );
+        error.end = (node as { end?: number }).end;
+        error.help.push('declare it as a function instead, with `fn`, and call that');
+        return error;
+    };
+    /** A name that stands for something other than a constant of this value. */
+    const named = (node: Linear, name: string): TypeDiagnostic | undefined => {
+        if (constants.has(name) || lost.has(name)) return undefined;
+        if (isFunction(name)) return refused(node, `\`${name}\` is a function`);
+        // No other definition has a dot, so the checker says that there is no such member.
+        if (name.includes('.')) return undefined;
+        const meant = similarName(name, constants);
+        return refused(
+            node,
+            `\`${name}\` is not a constant${meant ? `. Did you mean ${meant}?` : ''}`,
+        );
+    };
+    const all = (nodes: readonly Linear[]): TypeDiagnostic | undefined => {
+        for (const node of nodes) {
+            const error = judge(node);
+            if (error) return error;
+        }
+        return undefined;
+    };
+    const judge = (n: Linear): TypeDiagnostic | undefined => {
+        if (n.type === 'constructor' && n.spread) return refused(n, 'this is a spread');
+        switch (n.type) {
+            case 'number':
+            case 'bool':
+            case 'char':
+                return undefined;
+            case 'string':
+                return n.interp.length ? refused(n, 'this string has interpolation') : undefined;
+            case 'tuple':
+            case 'vector':
+                return all(n.items);
+            case 'record':
+                return all(n.fields.map((f) => f.value));
+            case 'constructor':
+                return all(n.args);
+            case 'id':
+                return named(n, (n.invented ? undefined : scope.values.get(n.text)) ?? n.text);
+            case 'field': {
+                const member = memberReference(n, scope.types);
+                return member === undefined ? refused(n, 'this reads a field') : named(n, member);
+            }
+            case 'apply': {
+                const callee = n.fn.type === 'id' ? n.fn : undefined;
+                // `-x` and `not x` are calls of these, which no source can name.
+                const operator =
+                    n.fn.type === 'op' || callee?.text === '~-' || callee?.text === 'not';
+                return refused(
+                    n,
+                    operator
+                        ? 'this uses an operator'
+                        : callee?.invented
+                          ? 'this copies with `!`'
+                          : 'this is a call',
+                );
+            }
+            case 'update':
+                return refused(n, 'this is a spread or a record update');
+            case 'case':
+                return refused(n, 'this chooses, with `if`, `match`, `&&` or `||`');
+            case 'fn':
+                return refused(n, 'this is a function');
+            case 'need':
+                return refused(n, 'this reads a dependency');
+            case 'index':
+                return refused(n, 'this reads an element');
+            case 'let':
+                return refused(n, 'this is a block of statements');
+            case 'inject':
+                return refused(n, 'this has an `inject`');
+            case 'throw':
+                return refused(n, 'this is a `throw`');
+            case 'try':
+                return refused(n, 'this is a `try`');
+            case 'assign':
+                return refused(n, 'this is an assignment');
+            case 'op':
+                return refused(n, 'this is an operator');
+        }
+    };
+    return judge(item.value);
 }
 
 /** The full names of what an `impl` of the type `type` would define. */
@@ -410,6 +807,7 @@ const definedBy = (impl: ImplItem, type: string): Lost => {
             lost.values.push(...inner.values);
             lost.types.push(...inner.types);
         } else if (isTypeDecl(item)) lost.types.push(name + item.name.text);
+        else if (item.type === 'const') lost.values.push(name + item.name.text);
         else if (item.type === 'fn' && item.name) lost.values.push(name + item.name);
     }
     return lost;
@@ -532,28 +930,85 @@ function resolvePat(pat: Pat, types: Scope['types']): Pat {
 }
 
 /**
- * The member that `T.name` or `T.U.name` refers to, written as a field of a tag with no
- * arguments or of a case that has none. Whether `T.U` is a type or a case is not known here,
- * and the checker says if it turns out to be a case.
+ * The names of a type, as `T` or `T.U` is written before a member of it: a tag with no
+ * arguments or a case that has none. The grammar reads what follows `!` as a variable and
+ * its fields, and no variable starts with a capital, so those name a type too.
+ */
+function typePath(node: Linear | Lens): string | undefined {
+    if (node.type === 'constructor') {
+        if (node.wrapper || node.args.length) return undefined;
+        if (!node.of) return isTagName(node.name) ? node.name : undefined;
+        return `${node.of.text}.${node.name}`;
+    }
+    if (node.type === 'id') return !node.invented && isTagName(node.text) ? node.text : undefined;
+    if (node.type !== 'field' || !isTagName(node.name)) return undefined;
+    const target = typePath(node.target);
+    return target === undefined ? undefined : `${target}.${node.name}`;
+}
+
+/**
+ * The member that `T.name` or `T.U.name` refers to. Whether `T.U` is a type or a case is not
+ * known here, and the checker says if it turns out to be a case.
  */
 function memberReference(
     node: (Linear | Lens) & { type: 'field' },
     types: Scope['types'],
 ): string | undefined {
-    const target = node.target;
-    if (target.type !== 'constructor' || target.wrapper || target.args.length) return undefined;
-    if (!target.of && !/^[A-Z]/.test(target.name)) return undefined;
-    const type = target.of ? `${target.of.text}.${target.name}` : target.name;
-    return resolveName(`${type}.${node.name}`, types);
+    // A member's name does not start with a capital.
+    if (isTagName(node.name)) return undefined;
+    const type = typePath(node.target);
+    return type === undefined ? undefined : resolveName(`${type}.${node.name}`, types);
+}
+
+/** Why the constant `name` cannot be borrowed or assigned, whole or in part. */
+function notAPlace(name: string, at: { loc: Loc; end?: Loc }, copied: boolean): TypeDiagnostic {
+    const error = new TypeDiagnostic(
+        'constant-place',
+        at.loc,
+        copied
+            ? `\`!\` is not needed here: each use of the constant \`${name}\` is a fresh value`
+            : `\`${name}\` is a constant, not a place, so it cannot be borrowed or assigned`,
+    );
+    error.end = at.end;
+    error.help.push(
+        copied
+            ? `write \`${name}\``
+            : 'bind it with `let` first (`let mut` in dual mode), and use that',
+    );
+    return error;
 }
 
 /**
  * A copy of `body` in which each reference to a member says its full name. A plain value
- * name is one of `scope`'s members where no local binds it, by the scoping of
- * `captureUses`. No local hides a type.
+ * name is one of `scope`'s where no local binds it, by the scoping of `captureUses`. No
+ * local hides a type. A reference to one of `constants` becomes a call of its function.
  */
-export function resolveItem<Item extends Linear>(body: Item, scope: Scope): Item {
+export function resolveItem<Item extends Linear>(
+    body: Item,
+    scope: Scope,
+    constants: Constants = noConstants,
+): Item {
     const { types } = scope;
+    /** A reference to the value `name`, in place of `node`. */
+    const reference = (name: string, node: { loc: Loc; end?: Loc }): Linear => {
+        const at = { loc: node.loc, ...(node.end === undefined ? {} : { end: node.end }) };
+        const id: Linear = { type: 'id', text: name, ...at };
+        if (!constants.names.has(name)) return id;
+        constants.used?.(name, at);
+        return { type: 'apply', fn: id, args: [], constant: name, ...at };
+    };
+    /** The constant that all of the lens `n` refers to, if it refers to one. */
+    const constantAt = (n: Lens, visible: Visible): string | undefined => {
+        const name =
+            n.type === 'id'
+                ? n.invented
+                    ? undefined
+                    : visible.get(n.text)
+                : n.type === 'field'
+                  ? memberReference(n, types)
+                  : undefined;
+        return name !== undefined && constants.names.has(name) ? name : undefined;
+    };
     const pattern = (p: Pat) => resolvePat(p, types);
     const written = (t: Type) => resolveType(t, types);
     /** `scope`'s values without what a local of one of these names hides. */
@@ -588,7 +1043,7 @@ export function resolveItem<Item extends Linear>(body: Item, scope: Scope): Item
         switch (n.type) {
             case 'id': {
                 const full = n.invented ? undefined : visible.get(n.text);
-                return full === undefined ? { ...n } : { ...n, text: full };
+                return full === undefined ? { ...n } : reference(full, { ...n });
             }
             case 'op':
             case 'number':
@@ -608,9 +1063,9 @@ export function resolveItem<Item extends Linear>(body: Item, scope: Scope): Item
                 return { ...n, target: linear(n.target, visible), index: term(n.index, visible) };
             case 'field': {
                 const member = memberReference(n, types);
-                if (member === undefined) return { ...n, target: linear(n.target, visible) };
-                const { target: _, name: __, type: ___, ...position } = n;
-                return { ...position, type: 'id', text: member };
+                return member === undefined
+                    ? { ...n, target: linear(n.target, visible) }
+                    : reference(member, n);
             }
             case 'constructor':
                 return {
@@ -640,12 +1095,19 @@ export function resolveItem<Item extends Linear>(body: Item, scope: Scope): Item
                 };
             case 'assign':
                 return { ...n, lens: lens(n.lens, visible), value: linear(n.value, visible) };
-            case 'apply':
+            case 'apply': {
+                // `!c` copies nothing that is not new already, which is worth saying.
+                const [copied] = n.args;
+                if (n.fn.type === 'id' && n.fn.invented && copied?.type === 'lens') {
+                    const name = constantAt(copied.lens, visible);
+                    if (name !== undefined) constants.refuse?.(notAPlace(name, n, true));
+                }
                 return {
                     ...n,
                     fn: linear(n.fn, visible),
                     args: n.args.map((v) => term(v, visible)),
                 };
+            }
             case 'fn':
                 return {
                     ...n,
@@ -681,6 +1143,8 @@ export function resolveItem<Item extends Linear>(body: Item, scope: Scope): Item
     const lens = (n: Lens, visible: Visible): Lens => {
         switch (n.type) {
             case 'id': {
+                const name = constantAt(n, visible);
+                if (name !== undefined) constants.refuse?.(notAPlace(name, n, false));
                 const full = n.invented ? undefined : visible.get(n.text);
                 return full === undefined ? { ...n } : { ...n, text: full };
             }
@@ -696,6 +1160,8 @@ export function resolveItem<Item extends Linear>(body: Item, scope: Scope): Item
             case 'field': {
                 const member = memberReference(n, types);
                 if (member === undefined) return { ...n, target: lens(n.target, visible) };
+                const name = constantAt(n, visible);
+                if (name !== undefined) constants.refuse?.(notAPlace(name, n, false));
                 const { target: _, name: __, type: ___, ...position } = n;
                 return { ...position, type: 'id', text: member };
             }

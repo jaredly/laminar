@@ -1893,3 +1893,849 @@ describe('the dotted grammar', () => {
         expect(parseSource(source).diagnostics.map((d) => d.code)).toEqual(['syntax']);
     });
 });
+
+describe.each([...modes])('constants in %s mode', (mode) => {
+    const mut = mode === 'dual' ? 'mut ' : '';
+
+    it('takes each form of literal data', () => {
+        passes(
+            `type Color := [Red, Green(Int), Blue]
+type Id := Int
+type Point := {x: Int, y: Int}
+const int = 12
+const negative = -3
+const hex = 0x1f
+const float = 1.5
+const smaller = -2.5
+const yes = true
+const letter = 'a'
+const text = "plain"
+const unit = ()
+const pair = (1, "two")
+const grouped = (4,)
+const braced = { 5 }
+const record = {a: 1, b: {c: true}}
+const empty = {}
+const vector = [:1, 2:]
+const nothing = []
+const list = [1, 2, 3]
+const tag = Loose
+const tagged = Other(1, (2, 3))
+const green = Color.Green(2)
+const bare = Red
+const wrapper = Id.(7)
+const point = Point.{x: -1, y: 2}
+test "forms" {
+    assertEqual((int, negative, hex, float, smaller), (12, -3, 31, 1.5, -2.5))
+    assertEqual((yes, letter, text, unit), (true, 'a', "plain", ()))
+    assertEqual((pair, grouped, braced), ((1, "two"), (4,), 5))
+    assertEqual((record, empty), ({a: 1, b: {c: true}}, {}))
+    assertEqual(vector, [:1, 2:])
+    assertEqual((nothing, list), ([], [1, 2, 3]))
+    assertEqual((tag, tagged), (Loose, Other(1, (2, 3))))
+    assertEqual((green, bare), (Color.Green(2), Red))
+    assertEqual((wrapper, point), (Id.(7), Point.{x: -1, y: 2}))
+}`,
+            mode,
+        );
+    });
+
+    it('refers to other constants, ahead and across the edges of impls', () => {
+        passes(
+            `const later = (first, Point.origin, Point.Bounds.unit)
+const first = 1
+type Point := {x: Int, y: Int}
+impl Point {
+    const origin = Point.{x: zero, y: Point.zero}
+    const zero = 0
+    const corners = [origin, far]
+    type Bounds := {low: Point, high: Point}
+    impl Bounds {
+        const unit = Bounds.{low: origin, high: far}
+        const again = (unit, Bounds.unit, Point.Bounds.unit, first)
+    }
+    fn zeroes() (zero, origin)
+}
+const far = Point.{x: first, y: first}
+test "ahead" {
+    assertEqual(
+        later,
+        (
+            1,
+            Point.{x: 0, y: 0},
+            Point.Bounds.{low: Point.{x: 0, y: 0}, high: Point.{x: 1, y: 1}},
+        ),
+    )
+    assertEqual(Point.corners, [Point.origin, far])
+    let (a, b, c, d) = Point.Bounds.again
+    assertEqual((a, b, d), (c, Point.Bounds.unit, 1))
+    assertEqual(Point.zeroes(), (0, Point.origin))
+}`,
+            mode,
+        );
+    });
+
+    it('uses a generic constant at two types', () => {
+        passes(
+            `const nothing = []
+const none = None
+const empties = ([::], nothing)
+fn ints(xs: List(Int)) xs
+fn strings(xs: List(String)) xs
+type Stack := [Stack]
+impl Stack { const empty = [] }
+test "generic" {
+    assertEqual((ints(nothing), strings(nothing)), ([], []))
+    assertEqual((ints(Stack.empty), strings(Stack.empty)), ([], []))
+    let (a, b) = (Some(1) == none, Some("s") == none)
+    assertEqual((a, b), (false, false))
+}`,
+            mode,
+        );
+    });
+
+    it('can be used more than once', () => {
+        passes(
+            `const items = [1, 2]
+fn both(a, b) (a, b)
+test "twice" {
+    assertEqual(both(items, items), ([1, 2], [1, 2]))
+    assertEqual((items, items), ([1, 2], [1, 2]))
+}`,
+            mode,
+        );
+    });
+
+    it('gives a fresh value each time, which changing a copy does not affect', () => {
+        passes(
+            `const vector = [:1, 2:]
+const record = {a: [:1:]}
+test "fresh" {
+    let ${mut}v = vector
+    v[0] := 10
+    let ${mut}r = record
+    r.a[0] := 20
+    assertEqual(v, [:10, 2:])
+    assertEqual(vector, [:1, 2:])
+    assertEqual(record, {a: [:1:]})
+}`,
+            mode,
+        );
+    });
+
+    it('takes its type from a signature', () => {
+        passes(
+            `half :: Float
+const half = 1
+const whole = 1
+byte :: U8
+const byte = 200
+nothing :: List(a)
+const nothing = []
+type P := Int
+impl P {
+    ratio :: Float
+    const ratio = 2
+}
+fn float(n: Float) n
+fn int(n: Int) n
+fn u8(n: U8) n
+test "signed" {
+    assertEqual((float(half), int(whole), u8(byte), float(P.ratio)), (1.0, 1, u8(200), 2.0))
+}`,
+            mode,
+        );
+        expect(codes('const half = 1\nfn f() { half + 1.5 }', mode)).toEqual(['type-mismatch']);
+    });
+
+    it('is hidden by a local of its name', () => {
+        passes(
+            `const zero = 0
+type P := Int
+impl P {
+    const one = 1
+    fn local(one) { (one, zero) }
+    fn bound() { let one = 5\n (one, P.one) }
+    fn matched() { match Some(6) { Some(one) -> one; None -> one } }
+    fn lensed(~one) { one := 2 }
+}
+fn parameter(zero) zero
+test "locals" {
+    assertEqual((P.local(4), P.bound(), P.matched(), parameter(9)), ((4, 0), (5, 1), 6, 9))
+    let ${mut}zero = 3
+    zero := 4
+    let ${mut}n = zero
+    P.lensed(~n)
+    assertEqual(n, 2)
+}`,
+            mode,
+        );
+    });
+
+    it('is used from tests and rejects blocks', () => {
+        const source = `const top = 1
+type P := Int
+impl P { const one = 2 }
+test "uses" { assertEqual((top, P.one), (1, 2)) }
+rejects "type-mismatch" { fn f() { top + "a" } }
+rejects "type-mismatch" { fn f() { P.one + "a" } }
+rejects "type-mismatch" {
+    const own = (top, P.one, other)
+    const other = "a"
+    fn f() { let (a, b, c) = own\n a + c }
+}
+rejects "constant-place" { fn f() { top := 2 } }
+rejects "constant-place" { { !top } }
+rejects "constant-place" { fn f() ~P.one }`;
+        const found = outcomes(source, mode);
+        expect(found).toHaveLength(7);
+        expect(found).toEqual(found.map((line) => line.replace(/: (?!ok$).*$/s, ': ok')));
+    });
+});
+
+/** What a diagnostic says must not show that a constant is checked as a function. */
+const speaksOfAConstant = (found: ReturnType<typeof only>) => {
+    const said = [found.message, ...found.help, ...found.related.map((r) => r.label)];
+    for (const text of [...said, found.primary?.label ?? '']) {
+        expect(text).not.toContain('()');
+        expect(text).not.toContain('=>');
+        expect(text).not.toContain('function type');
+    }
+};
+
+describe('values that are not literal data', () => {
+    const file = `fn double(n) { n * 2 }
+type P := Int
+impl P { fn zero() 0 }
+const base = {a: 1}
+const items = [1]
+`;
+    it.each([
+        ['an operator', '1 + 2', 'an operator'],
+        ['negating a constant', '-items', 'an operator'],
+        ['not', 'not true', 'an operator'],
+        ['a call', 'double(1)', 'a call'],
+        ['a call of a member', 'P.zero()', 'a call'],
+        ['a function', 'double', '`double` is a function'],
+        ['a member function', 'P.zero', '`P.zero` is a function'],
+        ['a builtin', 'size', '`size` is not a constant'],
+        ['an unknown name', 'nope', '`nope` is not a constant'],
+        ['a record spread', '{...base, b: 2}', 'a spread'],
+        ['a record update', '{...base, a = 2}', 'a spread'],
+        ['a list spread', '[0, ...items]', 'a spread'],
+        ['a list spread of a literal', '[0, ...[1]]', 'a spread'],
+        ['a spread inside', '(1, [0, ...items])', 'a spread'],
+        ['a function written out', 'fn (x) x', 'a function'],
+        ['a need', '#clock', 'a dependency'],
+        ['interpolation', '"a ${base} b"', 'interpolation'],
+        ['an if', 'if true then 1 else 2', '`if`'],
+        ['and', 'true && false', '`&&`'],
+        ['a match', 'match 1 { _ -> 2 }', '`match`'],
+        ['a block', '{ let a = 1\n a }', 'a block'],
+        ['a field', 'base.a', 'a field'],
+        ['a field of a member', 'P.zero.a', 'a field'],
+        ['an index', 'items[0]', 'an element'],
+        ['a copy', '!items', '`!`'],
+        ['a throw', 'throw Nope', 'a `throw`'],
+        ['a call inside', '(1, Some({a: [:double(1):]}))', 'a call'],
+    ])('refuses %s', (_, value, said) => {
+        const source = `${file}const bad = ${value}\nfn uses() { (bad, bad) }`;
+        const found = only(source);
+        expect(found.code).toBe('constant-literal');
+        expect(found.message).toContain('`bad`');
+        expect(found.message).toContain(said);
+        speaksOfAConstant(found);
+        expect(fileCode(source)).toBe('constant-literal');
+    });
+
+    it('says to write a function, and says nothing about what uses it', () => {
+        const source = `fn one() 1
+type P := Int
+impl P {
+    two :: Int
+    const two = one() + one()
+    const pair = (two, two)
+    fn four() { two + two }
+}
+const other = P.two
+fn uses() { P.two + P.four() + other }
+test "t" { assertEqual(uses(), 0) }`;
+        const found = only(source);
+        expect(found.code).toBe('constant-literal');
+        expect(found.message).toContain('`P.two`');
+        expect(found.help.join(' ')).toContain('`fn`');
+    });
+
+    it('is refused before its references are rewritten', () => {
+        // A constant is not mistaken for the call that its references become.
+        expect(codes('const a = 1\nconst b = (a, a)')).toEqual([]);
+        expect(codes('const a = 1\nconst b = a(1)')).toEqual(['constant-literal']);
+    });
+
+    it('leaves an unknown member to be reported as one', () => {
+        expect(codes('type P := Int\nconst a = P.nope')).toEqual(['unknown-member']);
+    });
+});
+
+describe('constants that depend on each other', () => {
+    it.each([
+        ['itself', 'const a = a', '`a` -> `a`'],
+        ['itself in data', 'const a = (1, [a])', '`a` -> `a`'],
+        ['one another', 'const a = (b,)\nconst b = Some(a)', '`a` -> `b` -> `a`'],
+        [
+            'one another in a ring',
+            'const a = [b]\nconst b = {f: c}\nconst c = [:a:]',
+            '`a` -> `b` -> `c` -> `a`',
+        ],
+        [
+            'one another through impls',
+            `type P := Int
+const a = P.b
+impl P { const b = R.c
+    type R := Int
+    impl R { const c = a } }`,
+            '`a` -> `P.b` -> `P.R.c` -> `a`',
+        ],
+    ])('refuses constants that refer to %s, showing the cycle', (_, source, cycle) => {
+        const found = only(`${source}\nfn uses() { a }\ntest "t" { uses() }`);
+        expect(found.code).toBe('recursive-constant');
+        expect(found.message).toContain(cycle);
+        speaksOfAConstant(found);
+        expect(fileCode(source)).toBe('recursive-constant');
+    });
+
+    it('points at each step of the cycle', () => {
+        expect(marked('const a = (b,)\nconst b = (1, a)')).toEqual([
+            1,
+            '2: `b` refers to `a` here',
+        ]);
+    });
+
+    it('reports each cycle once, and not what only depends on one', () => {
+        expect(
+            codes(`const a = b
+const b = a
+const c = (a, d)
+const d = c
+const e = (c, a)
+fn f() { e }`),
+        ).toEqual(['recursive-constant', 'recursive-constant']);
+    });
+
+    it('is refused in a rejects block, with any member of it last', () => {
+        const found = outcomes(`rejects "recursive-constant" { const a = a }
+rejects "recursive-constant" {
+    const a = (b,)
+    const b = (a,)
+}
+rejects "recursive-constant" {
+    const a = a
+    const b = 1
+}`);
+        expect(found.map((line) => line.split(': ')[1])).toEqual(['ok', 'ok', 'early-rejection']);
+    });
+
+    it('does not take a duplicate for a cycle', () => {
+        expect(codes('const a = 1\nconst a = a')).toEqual(['duplicate-definition']);
+    });
+});
+
+describe('the signature of a constant', () => {
+    it.each([
+        ['x :: Int\nconst x = true', 'the constant `x` must be `Int`, but it is `Bool`'],
+        ['x :: {a: Int}\nconst x = {a: true}', 'the constant `x` must be `{a: Int}`'],
+        ['x :: List(Int)\nconst x = [true]', 'the constant `x` must be `List(Int)`'],
+        ['x :: (Int, Int)\nconst x = (1, true)', 'the constant `x` must be `(Int, Int)`'],
+        [
+            'type P := Int\nimpl P {\n x :: String\n const x = true\n }',
+            'the constant `P.x` must be `String`',
+        ],
+    ])('is what a mismatch speaks of: %s', (source, said) => {
+        const found = only(source);
+        expect(found.code).toBe('type-mismatch');
+        expect(found.message).toContain(said);
+        expect(found.related.map((r) => r.label)).toContain('the signature is here');
+        speaksOfAConstant(found);
+    });
+
+    it.each(['x :: a\nconst x = 1', 'x :: a\nconst x = true', 'x :: U8\nconst x = 300'])(
+        'is not shown as a function: %s',
+        (source) => speaksOfAConstant(only(source)),
+    );
+
+    it.each([...modes])(
+        'is not shown as a function when it is a lens by an alias, in %s mode',
+        (mode) => {
+            const found = errors('type L = ~Int\nx :: L\nconst x = 1', mode);
+            expect(found.map((d) => d.code)).toEqual(['annotation-mismatch']);
+            expect(found[0]!.message).toContain('the constant `x`');
+        },
+    );
+
+    it('may be the type of a function, which no constant has', () => {
+        const found = only('x :: () => Int\nconst x = true');
+        expect(found.code).toBe('type-mismatch');
+        expect(found.message).toContain('the constant `x` must be `() => Int`');
+    });
+
+    it.each([
+        ['invalid-mut', 'x :: mut Int\nconst x = 1'],
+        ['annotation-mismatch', 'x :: ~Int\nconst x = 1'],
+        ['annotation-mismatch', 'x :: Int/Bool\nconst x = 1'],
+    ])('is the type of a value: %s', (code, source) => {
+        for (const mode of modes) {
+            const found = errors(`${source}\nfn f() x`, mode);
+            expect(found.map((d) => d.code)).toEqual([code]);
+        }
+    });
+
+    it('has to name the constant after it, and have one', () => {
+        expect(codes('y :: Int\nconst x = 1')).toEqual(['declaration-name']);
+        expect(codes('x :: Int\ntype P := Int\nimpl P { const x = 1 }')).toEqual([
+            'orphan-declaration',
+        ]);
+        expect(codes('type P := Int\nimpl P {\n const x = 1\n y :: Int\n }')).toEqual([
+            'orphan-declaration',
+        ]);
+        expect(fileCode('a :: Int\nb :: Int\nconst b = 1')).toBe('orphan-declaration');
+        expect(fileCode('x :: Int\ntype T := Int\nconst x = 1')).toBe('orphan-declaration');
+    });
+
+    it('goes with a constant that is refused', () => {
+        for (const source of [
+            'x :: Int\nconst x = 1 + 1\nfn y() 2',
+            'x :: Int\nconst x = x\nfn y() 2',
+            'X :: Int\nconst X = 1\nfn y() 2',
+            'type P := Int\nfn x() 1\nimpl P {\n x :: Int\n const x = 1\n fn y() 2\n }',
+        ])
+            expect(codes(source)).toHaveLength(1);
+    });
+
+    it.each([...modes])("leaves each value its user's own in %s mode", (mode) => {
+        const mut = mode === 'dual' ? 'mut ' : '';
+        passes(
+            `type P := {items: Vector(Int)}
+v :: Vector(Int)
+const v = [:1:]
+p :: P
+const p = P.{items: v}
+generic :: (List(a), Int)
+const generic = ([], 1)
+const unsigned = [:1:]
+fn change(${mut}x) { x[0] := 5\n x }
+fn change_it(~x) { x[0] := 6 }
+test "owned" {
+    let ${mut}a = v
+    a[0] := 2
+    let ${mut}b = p
+    b.items[0] := 3
+    let ${mut}c = v
+    change_it(~c)
+    let ${mut}pair = (v, p)
+    let (x, y) = generic
+    assertEqual((a, b.items, c, change(v), change(unsigned)), ([:2:], [:3:], [:6:], [:5:], [:5:]))
+    assertEqual((v, p.(inner), pair, y), ([:1:], inner, ([:1:], P.{items: [:1:]}), 1))
+}`.replace('v, p.(inner), pair, y), ([:1:], inner, (', 'v, pair, y), ([:1:], ('),
+            mode,
+        );
+    });
+
+    it('keeps its recovery where the value does not check', () => {
+        expect(codes('x :: Int\nconst x = Nope.(1)\nfn f() { x + "a" }')).toEqual([
+            'unknown-type',
+            'type-mismatch',
+        ]);
+    });
+});
+
+describe('linear constants', () => {
+    const file = 'type linear Ticket := Int\n';
+    const dual = (source: string) => {
+        const found = errors(source, 'dual');
+        expect(found.map((d) => `${d.code}: ${d.message}`)).toHaveLength(1);
+        speaksOfAConstant(found[0]!);
+        return found[0]!;
+    };
+
+    it.each([
+        ['', 'const h = Ticket.(1)'],
+        ['with a signature, ', 'h :: Ticket\nconst h = Ticket.(1)'],
+        ['inside other data, ', 'const h = (1, [Ticket.(1)])'],
+        [
+            'as a member, ',
+            'type P := Int\nimpl P { const h = Ticket.(1)\n fn f() { P.h } }\nconst o = P.h',
+        ],
+    ])('are refused %sand nothing that uses one says more', (_, source) => {
+        const found = dual(
+            `${file}${source}\nfn uses() { let _ = ${source.includes('P') ? 'P.h' : 'h'}\n 1 }`,
+        );
+        expect(found.code).toBe('linear-constant');
+        expect(found.message).toContain('linear');
+    });
+
+    it('leave the constants that use them quiet', () => {
+        expect(codes(`${file}const h = Ticket.(1)\nconst pair = (h, h)`, 'dual')).toEqual([
+            'linear-constant',
+        ]);
+    });
+
+    it('can be refused by a rejects block', () => {
+        const found = outcomes(`${file}rejects "linear-constant" { const h = Ticket.(1) }`, 'dual');
+        expect(found[0]).toEndWith(': ok');
+    });
+
+    it('allow a value of a linear type that holds nothing linear', () => {
+        expect(
+            codes(
+                `${file}const none = []\ntype linear Box := List(Ticket)\nfn g() Box.(none)`,
+                'dual',
+            ),
+        ).toEqual([]);
+    });
+
+    it('are not needed in pure mode, which has no linear types', () => {
+        expect(codes(`${file}const h = Ticket.(1)`, 'pure')).toEqual(['dual-only']);
+    });
+});
+
+describe('a constant is not a place', () => {
+    const file = `type P := {x: Int}
+impl P {
+    const origin = P.{x: 0}
+    type R := Int
+    impl R {
+        const one = {a: [:1:]}
+    }
+}
+const c = {a: 1}
+const v = [:1:]
+fn take(~x) ()
+`;
+    const targets = [
+        'c',
+        'c.a',
+        'v[0]',
+        'P.origin',
+        'P.origin.x',
+        'P.R.one',
+        'P.R.one.a[0]',
+    ] as const;
+
+    describe.each([...modes])('in %s mode', (mode) => {
+        const refused = (body: string) => {
+            const found = errors(`${file}fn f() { ${body} }\nfn g() { f() }`, mode);
+            expect(found.map((d) => `${d.code}: ${d.message}`)).toHaveLength(1);
+            expect(found[0]!.code).toBe('constant-place');
+            speaksOfAConstant(found[0]!);
+            return found[0]!;
+        };
+
+        it.each([...targets])('refuses a lens of %s', (target) => {
+            expect(refused(`take(~${target})`).message).toContain('is a constant');
+        });
+
+        it.each([...targets])('refuses assigning to %s', (target) => {
+            expect(refused(`${target} := 2\n ()`).message).toContain('is a constant');
+        });
+
+        it.each([...targets])('refuses `!%s`, since it is not needed', (target) => {
+            const found = refused(`let _ = !${target}\n ()`);
+            if (!/\.x|\.a|\[/.test(target)) expect(found.message).toContain('fresh value');
+        });
+
+        it('refuses a lens that is bound or matched', () => {
+            refused('let l = ~c\n ()');
+            refused('match ~P.origin { _ -> () }');
+            refused('take(~(v, c))');
+            refused('size(~v)');
+        });
+    });
+
+    it('says what is not needed', () => {
+        const found = only(`${file}fn f() { !P.origin }`);
+        expect(found.message).toContain('`!` is not needed');
+        expect(found.message).toContain('`P.origin`');
+        expect(found.message).toContain('fresh value');
+    });
+
+    it('is found in a test and a lens function', () => {
+        expect(codes(`${file}test "t" { c := {a: 2} }`)).toEqual(['constant-place']);
+        expect(codes(`${file}fn f() ~c`)).toEqual(['constant-place']);
+        expect(fileCode(`${file}test "t" { c := {a: 2} }`)).toBe('constant-place');
+    });
+
+    it('does not take a local for the constant', () => {
+        expect(codes(`${file}fn f(~c) { c := 1 }\nfn g() { let v = [:1:]\n !v[0] }`)).toEqual([]);
+    });
+
+    it('still reads `!` of a place that is not a member', () => {
+        // A capitalized name is never a variable, so this reads as a member of `Color`.
+        expect(only(`${file}fn f() !Color.red`).code).toBe('unknown-member');
+        expect(only(`fn f() !G.R.nope`).code).toBe('unknown-member');
+        // `!` of a member that is a function is refused as it is for any definition.
+        const top = codes('fn one() 1\nfn f() !one');
+        expect(top).toEqual(['immutable-definition']);
+        expect(codes('type G := Int\nimpl G { fn one() 1 }\nfn f() !G.one')).toEqual(top);
+    });
+});
+
+describe('reading straight from a constant', () => {
+    const file = `type G := Int
+impl G {
+    type R := Int
+    impl R { const c = {x: {y: 1}} }
+}
+type Point := {x: Int}
+impl Point { const origin = Point.{x: 0} }
+const start = {x: 1}
+const v = [:1:]
+const w = {v: [:1:]}
+`;
+
+    it.each([
+        ['start.x', 'start'],
+        ['Point.origin.x', 'Point.origin'],
+        ['G.R.c.x', 'G.R.c'],
+        ['G.R.c.x.y', 'G.R.c'],
+    ])('does not read the field of %s yet, and suggests a `let`', (read, constant) => {
+        const found = only(`${file}fn f() ${read}`);
+        expect(found.code).toBe('field-target');
+        expect(found.message).toContain(`the constant \`${constant}\``);
+        expect(found.help.join(' ')).toContain('`let`');
+        speaksOfAConstant(found);
+    });
+
+    it.each(['v[0]', 'w.v[0]'])('does not read the element %s', (read) => {
+        const found = only(`${file}fn f() ${read}`);
+        expect(['index-value', 'field-target']).toContain(found.code);
+        expect(found.message).toContain('the constant');
+        expect(found.help.join(' ')).toContain('`let');
+        speaksOfAConstant(found);
+    });
+
+    it.each([...modes])('reads it after a `let` in %s mode', (mode) => {
+        const mut = mode === 'dual' ? 'mut ' : '';
+        passes(
+            `${file}test "t" {
+    let ${mut}c = G.R.c
+    let ${mut}elements = v
+    let n = !elements[0]
+    assertEqual((c.x.y, n), (1, 1))
+}`,
+            mode,
+        );
+    });
+});
+
+describe('calling a constant', () => {
+    it.each(['d()', 'd(1)', 'P.c()', 'P.c(1, 2)'])('says %s calls what is no function', (call) => {
+        const constants = 'type P := Int\nimpl P { const c = 1 }\nconst d = true';
+        const found = only(`${constants}\nfn f() ${call}`);
+        expect(found.code).toBe('type-mismatch');
+        expect(found.message).toContain('is a constant');
+        expect(found.message).toContain(`\`${call.slice(0, call.indexOf('('))}\``);
+        expect(found.message).toContain('not a function');
+        expect(found.message).not.toContain('=>');
+        expect(found.message).not.toContain('()');
+    });
+
+    it('does not name it in an argument as a call', () => {
+        const found = only('const c = true\nfn g(n: Int) n\nfn f() g(c)');
+        expect(found.message).toBe('argument 1 of `g` must be `Int`, but it is `Bool`');
+    });
+});
+
+describe('constants and the rules of an impl', () => {
+    it.each(['Max', 'M', 'MAX_SIZE'])('refuses the name %s, which would be a tag', (name) => {
+        const source = `const ${name} = 1\nfn f() { ${name} + 1 }\ntest "t" { f() }`;
+        const found = only(source);
+        expect(found.code).toBe('constant-name');
+        expect(found.message).toContain(name);
+        expect(fileCode(source)).toBe('constant-name');
+        expect(
+            codes(`type P := Int\nimpl P { const ${name} = 1 }\nfn f() { P.${name} + 1 }`),
+        ).toEqual(['constant-name']);
+    });
+
+    it('takes a name that starts with `_`', () => {
+        passes('const _hidden = 1\ntest "t" { assertEqual(_hidden, 1) }', 'pure');
+    });
+
+    it.each([
+        ['a constant, of a top-level function', 'fn a() 1\ntype P := Int\nimpl P { const a = 2 }'],
+        [
+            'a constant, of a top-level constant',
+            'const a = 1\ntype P := Int\nimpl P { const a = 2 }',
+        ],
+        ['a function, of a top-level constant', 'const a = 1\ntype P := Int\nimpl P { fn a() 2 }'],
+        [
+            'a constant, of an enclosing member',
+            'type P := Int\nimpl P { fn a() 1\n type R := Int\n impl R { const a = 2 } }',
+        ],
+        [
+            'a function, of an enclosing constant',
+            'type P := Int\nimpl P { const a = 1\n type R := Int\n impl R { fn a() 2 } }',
+        ],
+    ])('refuses a member that hides, as %s', (_, source) => {
+        const found = only(source);
+        expect(found.code).toBe('member-shadows');
+        expect(found.related).toHaveLength(1);
+        expect(fileCode(source)).toBe('member-shadows');
+    });
+
+    it('lets a member constant take the name of a builtin, in the block only', () => {
+        passes(
+            `type S := Int
+impl S {
+    const size = 3
+    const dup = 4
+    fn both(n) { size + dup + !n }
+}
+test "t" {
+    let v = [:1:]
+    let x = 1
+    assertEqual((S.size, S.both(1), !x, x), (3, 8, 1, 1))
+}`,
+            'pure',
+        );
+    });
+
+    it.each([
+        'const a = 1\nconst a = 2',
+        'const a = 1\nfn a() 2',
+        'fn a() 2\nconst a = 1',
+        'type P := Int\nimpl P { const a = 1\n fn a() 2 }',
+        'type P := Int\nimpl P { const a = 1\n const a = 2 }',
+    ])('refuses two definitions of one name: %s', (source) => {
+        const found = only(source);
+        expect(found.code).toBe('duplicate-definition');
+        speaksOfAConstant(found);
+    });
+
+    it('says an unbound name is a member', () => {
+        const found = only('type P := Int\nimpl P { const origin = 0 }\nfn f() origin');
+        expect(found.code).toBe('unbound-name');
+        expect(found.message).toContain('write `P.origin`');
+    });
+
+    it('says nothing about the constants of an impl that is refused', () => {
+        expect(codes('impl Nope { const a = 1\n const b = a }\nfn f() (Nope.a, Nope.b)')).toEqual([
+            'impl-without-type',
+        ]);
+        expect(
+            codes(
+                'type N := Int\nimpl N { const a = 1 }\nimpl N { const b = (c,)\n const c = 2 }\nfn f() N.b',
+            ),
+        ).toEqual(['duplicate-impl']);
+    });
+
+    it.each([
+        ['constant-literal', 'const a = 1 + 1'],
+        ['constant-literal', 'type T := Int\nimpl T { const a = 1 + 1 }'],
+        ['constant-name', 'const A = 1'],
+        ['constant-place', 'const a = 1\nfn f() { a := 2 }'],
+        ['constant-place', 'const a = 1\n{ a := 2 }'],
+        ['type-mismatch', 'a :: Int\nconst a = true'],
+    ])('lets a rejects block expect %s: %s', (code, body) => {
+        expect(outcomes(`rejects "${code}" {\n${body}\n}`)[0]!.split(': ')[1]).toBe('ok');
+        expect(outcomes(`rejects "${code}" {\n${body}\nfn last() 1\n}`)[0]!.split(': ')[1]).toBe(
+            'early-rejection',
+        );
+    });
+
+    it('does not show a rejects block the constants it hides', () => {
+        // The block declares `a`, so the later `a` of the file and its users are hidden.
+        const later =
+            'const a = 1\nconst b = (a,)\nfn uses() b\ntype P := Int\nimpl P { const c = a }';
+        const block = (code: string, body: string) =>
+            outcomes(`rejects "${code}" {\n${body}\n}\n${later}`)[0]!.split(': ')[1];
+        expect(block('unbound-name', 'fn a(n) n\n{ b }')).toBe('ok');
+        expect(block('unbound-name', 'const a = 2\n{ uses() }')).toBe('ok');
+        expect(block('unknown-member', 'const a = 2\n{ P.c }')).toBe('ok');
+        // A function of that name is not read as the file's constant.
+        expect(block('type-mismatch', 'fn a(n) n\n{ a(1) + "s" }')).toBe('ok');
+        // A constant of the block cannot be made of one that is hidden.
+        expect(block('constant-literal', 'const a = 2\nconst d = b')).toBe('ok');
+    });
+
+    it('shows a rejects block the constants written above it', () => {
+        const file = 'const a = 1\ntype P := Int\nimpl P { const c = a }';
+        const found = outcomes(`${file}
+rejects "type-mismatch" { const d = (a, P.c)\n fn f() { let (x, y) = d\n x + "s" } }
+rejects "member-shadows" { type U := Int\n impl U { fn a() 1 } }
+rejects "duplicate-definition" { const a = 2 }
+rejects "constant-place" { { P.c := 1 } }`);
+        expect(found.map((line) => line.split(': ')[1])).toEqual(['ok', 'ok', 'ok', 'ok']);
+    });
+});
+
+describe('the constant item', () => {
+    it('reads a name and a value', () => {
+        const [item] = items('const origin = Point.{x: 0}');
+        expect(item).toMatchObject({
+            type: 'const',
+            name: { type: 'id', text: 'origin' },
+            value: { type: 'constructor', name: 'Point' },
+        });
+    });
+
+    it('leaves `const` an ordinary name', () => {
+        passes(
+            `fn const(x) x
+fn id(const) const
+test "t" {
+    let f = const
+    assertEqual((const(1), f(2), id(3)), (1, 2, 3))
+}`,
+            'pure',
+        );
+    });
+
+    it.each(['const x', 'const = 1', 'const x 1', 'fn f() { const x = 1\n x }'])(
+        'does not parse %s',
+        (source) => {
+            expect(parseSource(source).diagnostics.map((d) => d.code)).toEqual(['syntax']);
+        },
+    );
+
+    it('says where a `const` may be written', () => {
+        const [found] = parseSource('fn f() { const x = 1\n x }').diagnostics;
+        expect(found!.message).not.toContain('Laminar has no');
+        expect(found!.message).toContain('`const` only works at the top');
+    });
+});
+
+describe('what a constant of a rejects block hides', () => {
+    const block = (code: string, body: string, rest: string) =>
+        outcomes(`const base = 1\nrejects "${code}" {\n${body}\n}\n${rest}`)[0]!.split(': ')[1];
+
+    it('hides the later definition even where it is made of a constant of the file', () => {
+        expect(block('type-mismatch', 'const d = base\n{ d + "s" }', 'const d = "later"')).toBe(
+            'ok',
+        );
+        expect(block('constant-literal', 'const d = base + 1', 'const d = "later"')).toBe('ok');
+        expect(block('constant-place', 'fn f() { base := 2 }', 'fn f() 1')).toBe('ok');
+    });
+});
+
+describe('a function with the name of a member that is refused', () => {
+    it('is still no constant', () => {
+        expect(
+            codes('type T := Int\nimpl T { fn f() 1 }\nimpl T { fn f() 2 }\nconst a = T.f'),
+        ).toEqual(['duplicate-impl', 'constant-literal']);
+    });
+});
+
+describe('linear values inside the data of a constant', () => {
+    it.each([
+        '[:Ticket.(1):]',
+        '[Ticket.(1)]',
+        '{a: Ticket.(1)}',
+        'Some(Ticket.(1))',
+        '(Ticket.(1), Ticket.(2))',
+    ])('never speaks of a function: %s', (value) => {
+        const found = errors(`type linear Ticket := Int\nconst h = ${value}`, 'dual');
+        expect(found).toHaveLength(1);
+        speaksOfAConstant(found[0]!);
+    });
+});

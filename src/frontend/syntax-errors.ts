@@ -71,7 +71,6 @@ function operator(node: Node, op: string): Node | undefined {
 
 /** Words from other languages, and what to write here instead. */
 const foreign: Record<string, string> = {
-    const: 'write `let name = value`',
     var: 'write `let name = value`, or `let mut name = value` to change it later',
     function: 'write `fn name(a, b) { ... }`',
     func: 'write `fn name(a, b) { ... }`',
@@ -177,6 +176,17 @@ function explain(path: Node[], trace: Trace): Explanation {
                 message: `\`${head}\` only works inside a block`,
                 at: span(parts[0]!),
                 help: ['put it between the `{ }` of a function or a test'],
+            };
+    }
+    if (head === 'const' && text(parts[0]) === 'const') {
+        const missing = binding(parts, head);
+        if (missing) return missing;
+        // All of it is right, apart from where it is.
+        if (!isItem && grammar.parse('FileItem', part).type === 'success')
+            return {
+                message: '`const` only works at the top of a file or in an `impl`',
+                at: span(parts[0]!),
+                help: ['in a block, write `let name = value`'],
             };
     }
     if (isArm(path) && !operator(part, '->'))

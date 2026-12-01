@@ -1,0 +1,6 @@
+type error [linear-constant]: The constant `ticket` has the linear type `Ticket`. Each use of a constant makes its value again, so it cannot be linear
+  --> codes/linear-constant.lm:4:1
+    |
+  4 | const ticket = Ticket.(1)
+    | ^^^^^
+  = help: declare it as a function instead, with `fn`, and call that

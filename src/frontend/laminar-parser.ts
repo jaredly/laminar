@@ -158,6 +158,16 @@ grammar.add('FileItem', [
     ),
     // FileItem:4
     option(
+        list(' ', lit('const'), b('name', 'id'), lit('='), rest('value', 'Linear', false)),
+        ({ name, value, node }: { name: Id; value: Linear; node: Node }): FileItem => ({
+            type: 'const',
+            name,
+            value,
+            loc: node.loc,
+        }),
+    ),
+    // FileItem:5
+    option(
         b('linear', 'Linear'),
         ({ linear, node }: { linear: Linear; node: Node }): FileItem => linear,
     ),
@@ -396,6 +406,10 @@ function pcons(items: Pat[], loc: number) {
         };
     }
     return last;
+}
+
+function spread(list: Linear): Linear {
+    return { ...list, spread: true } as Linear;
 }
 
 function econs(items: Linear[], loc: number) {
@@ -2244,7 +2258,7 @@ grammar.add('Linear', [
             list(',', many('items', 'Linear'), list('', lit('...'), rest('tail', 'Linear', false))),
         ),
         ({ items, tail, node }: { items: Linear[]; tail: Linear; node: Node }): Linear =>
-            econs([...items, tail], node.loc),
+            spread(econs([...items, tail], node.loc)),
     ),
     // Linear:29
     option(

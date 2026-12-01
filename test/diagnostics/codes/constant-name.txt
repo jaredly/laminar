@@ -1,0 +1,6 @@
+type error [constant-name]: The name of a constant starts with a lowercase letter or `_`, since `Limit` would be read as a tag
+  --> codes/constant-name.lm:1:7
+    |
+  1 | const Limit = 10
+    |       ^^^^^
+  = help: rename it, as to `limit`

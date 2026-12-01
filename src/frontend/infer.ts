@@ -266,6 +266,11 @@ const writesFunction = (type: unknown): boolean =>
     typeof type === 'object' &&
     ((type as { type?: unknown }).type === 'fn' || Object.values(type).some(writesFunction));
 /** The expressions that yield a function themselves, rather than passing one along. */
+/** The constant whose value `n` is, or is a part of, if it is of one. */
+const constantUnder = (n: Linear | Lens): string | undefined => {
+    if (n.type === 'field' || n.type === 'index') return constantUnder(n.target);
+    return n.type === 'apply' && 'constant' in n ? n.constant : undefined;
+};
 /** What a body gives, which is what its last expression does. */
 const resultOf = (body: Term): Spot => {
     if (body.type === 'lens') return body.lens;
@@ -544,6 +549,14 @@ export class Inferencer {
         const name = n.fn.type === 'id' || n.fn.type === 'op' ? n.fn.text : undefined;
         const step = path[0],
             known = this.solver.prune(callee);
+        const constant = constantUnder(n.fn);
+        if (constant !== undefined && n.fn.type === 'apply' && known.tag !== 'fn')
+            return {
+                subject: 'what is called here',
+                expected: 1,
+                sentence: (_, found) =>
+                    `\`${constant}\` is a constant, whose value \`${found}\` is not a function, so it cannot be called; leave out the parentheses`,
+            };
         if (step?.kind !== 'parameter' || known.tag !== 'fn')
             return {
                 subject: 'what is called here',
@@ -980,9 +993,21 @@ export class Inferencer {
         return explainMismatch(this.solver, error, ({ path }) => {
             const [a, b] = [this.solver.prune(inferred), this.solver.prune(stated)];
             const step = path[0];
+            const value = (t: FlowTy) => (t.tag === 'plain' ? t.value : t.read);
+            // What a constant's signature states is the type of its value.
+            if (ast.type === 'fn' && ast.constant && a.tag === 'fn' && b.tag === 'fn')
+                return {
+                    subject: `the constant ${name}`,
+                    expected: 1,
+                    at: resultOf(ast.body),
+                    within: {
+                        whole: [value(a.result), value(b.result)],
+                        steps: step?.kind === 'result' ? 1 : 0,
+                    },
+                    related,
+                };
             if (a.tag !== 'fn' || b.tag !== 'fn' || ast.type !== 'fn' || !step)
                 return { subject: name, expected: 1, related };
-            const value = (t: FlowTy) => (t.tag === 'plain' ? t.value : t.read);
             if (step.kind === 'result')
                 return {
                     subject: `the result of ${name}`,
@@ -1861,8 +1886,31 @@ export class Inferencer {
         this.rootDeclaration = declaration;
         this.signature =
             declaration && ast.type === 'fn' && declaration.name.text === ast.name
-                ? this.statedType(declaration)
+                ? ast.constant
+                    ? this.constantType(ast.name!, declaration)
+                    : this.statedType(declaration)
                 : undefined;
+    }
+    /**
+     * The stated type of a constant's function. An alias can make the value's type a lens,
+     * which only the rules of a function's result would otherwise speak of.
+     */
+    private constantType(name: string, declaration: Decl): (Ty & { tag: 'fn' }) | undefined {
+        const written = declaration.ann.type === 'fn' ? declaration.ann.body : undefined;
+        const aliased = written?.type === 'mut' ? written.value : written;
+        const alias =
+            aliased?.type === 'id'
+                ? this.typeDefinitions.get(aliased.text)
+                : aliased?.type === 'constr'
+                  ? this.typeDefinitions.get(aliased.name.text)
+                  : undefined;
+        if (alias?.kind === 'alias' && alias.body.type === 'lens')
+            this.error(
+                'annotation-mismatch',
+                declaration.loc,
+                `The signature of the constant \`${name}\` is the type of its value, which cannot be a lens`,
+            );
+        return this.statedType(declaration);
     }
     /** Put every member of the group in scope, at its one type. */
     private bindMembers(): void {
@@ -3697,12 +3745,25 @@ export class Inferencer {
                 this.use(n, b, 'value');
                 return this.consume(b, n.loc);
             }
-            case 'index':
+            case 'index': {
+                const constant = constantUnder(n);
+                if (constant !== undefined) {
+                    const error = new TypeDiagnostic(
+                        'index-value',
+                        n.loc,
+                        `An element cannot be read straight from the constant \`${constant}\``,
+                    );
+                    error.help.push(
+                        'bind it with `let mut` first, then read it through a lens, as in `!v[i]`',
+                    );
+                    throw error;
+                }
                 return this.error(
                     'index-value',
                     n.loc,
                     'Vector elements are accessed through a lens, e.g. dup(~v[i]) or v[i] := x',
                 );
+            }
             case 'apply':
                 return this.call(n, env, false).read;
             case 'assign': {
@@ -4942,7 +5003,17 @@ export class Inferencer {
         });
         return accepted;
     }
-    private fieldTarget(loc: number): never {
+    private fieldTarget(loc: number, target?: Linear | Lens): never {
+        const constant = target && constantUnder(target);
+        if (constant !== undefined) {
+            const error = new TypeDiagnostic(
+                'field-target',
+                loc,
+                `A field cannot be read straight from the constant \`${constant}\` yet`,
+            );
+            error.help.push('bind it with `let` first, then take the field from that');
+            throw error;
+        }
         return this.error(
             'field-target',
             loc,
@@ -4963,7 +5034,7 @@ export class Inferencer {
                 ? this.fieldPlace(target, env)
                 : target.type === 'id'
                   ? this.lookup(env, target.text, target.loc)
-                  : this.fieldTarget(n.loc);
+                  : this.fieldTarget(n.loc, target);
         if (base.scheme)
             this.error(
                 'immutable-definition',
@@ -5368,8 +5439,7 @@ export class Inferencer {
                 const key = this.resolved.get(matched);
                 this.resolved.set(written, key);
                 const was = this.types.get(matched)!;
-                if (!key)
-                    return this.restoreCase(matched.name, args, valueOf(was)!, matched.loc);
+                if (!key) return this.restoreCase(matched.name, args, valueOf(was)!, matched.loc);
                 const result = this.solver.fresh();
                 this.constructorType(matched.name, args, result, matched.loc, written);
                 return result;
@@ -5419,9 +5489,7 @@ export class Inferencer {
             if (!view.root.moved) end.final = final;
             owner.root.borrows.delete(protection);
             // What the end puts back is checked here wherever the lens ends.
-            this.watch(end, () =>
-                this.put(owner, this.rebuilt(arm.pat, written, final), at.loc),
-            );
+            this.watch(end, () => this.put(owner, this.rebuilt(arm.pat, written, final), at.loc));
             this.forget(scope);
         };
     }
@@ -6575,8 +6643,7 @@ export class Inferencer {
                     else this.armPattern(n.cases, at, scrutinee, sub);
                     return () => {
                         const close =
-                            branch.focus &&
-                            this.openFocus(branch, this.focusOwner(n, env), sub);
+                            branch.focus && this.openFocus(branch, this.focusOwner(n, env), sub);
                         const found = this.linear(
                             branch.body,
                             sub,

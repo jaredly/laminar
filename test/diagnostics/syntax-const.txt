@@ -1,6 +1,6 @@
-parse error [syntax]: Laminar has no `const`
-  --> syntax-const.lm:1:1
+parse error [syntax]: `const` only works at the top of a file or in an `impl`
+  --> syntax-const.lm:2:5
     |
-  1 | const x = 1;
-    | ^^^^^
-  = help: write `let name = value`
+  2 |     const x = 1
+    |     ^^^^^
+  = help: in a block, write `let name = value`

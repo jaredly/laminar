@@ -1,0 +1,3 @@
+const Limit = 10
+
+fn over(n) { n > Limit }

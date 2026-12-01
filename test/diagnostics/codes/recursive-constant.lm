@@ -1,0 +1,4 @@
+const first = Some(second)
+const second = [first]
+
+fn uses() { first }

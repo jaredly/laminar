@@ -22,7 +22,7 @@ import {
     type TypeEnvironment,
 } from './infer.ts';
 import { builtinTypes, preludeConstructors, preludeTypes } from './builtins.ts';
-import { TypeDiagnostic, NOWHERE, mapType, type Scheme, type Ty } from './types.ts';
+import { TypeDiagnostic, NOWHERE, mapType, printType, type Scheme, type Ty } from './types.ts';
 import { desugarRecords } from './desugar-records.ts';
 import { verifyElaboration } from '../backend/verify-elaboration.ts';
 import { OPENED, UNWRAP, type Elaboration, type SemanticType, type Step } from './elaborated.ts';
@@ -443,6 +443,7 @@ export class Checker {
                 ast.type === 'fn' && ast.name
                     ? `${this.unitId}/definition/${encodeURIComponent(ast.name)}`
                     : `${this.unitId}/expression/${this.nextExpression++}`;
+            declaration &&= this.statedFor(ast, declaration);
             ast = normalizeAssignments(normalizeNeeds(ast), this.policy.plainBindings);
             let plainBinders = new Set<number>();
             if (this.policy.plainBindings) ({ ast, plainBinders } = desugarPlain(ast));
@@ -466,6 +467,9 @@ export class Checker {
             return { inferencer, ast, declaration };
         });
         const inference = Inferencer.inferGroup(group, prepared);
+        inference.members.forEach(({ scheme }, i) =>
+            this.refuseLinearConstant(bodies[i]!.ast, scheme),
+        );
         const lost = inference.members.map(({ elaboration }) => {
             verifyElaboration(elaboration);
             return this.policy.linearTypes ? this.dropRequirements(elaboration) : new Set<string>();
@@ -506,6 +510,38 @@ export class Checker {
             });
         });
         return checked;
+    }
+    /**
+     * `declaration` as the checker takes it. Each use of a constant makes a new value, which
+     * is its user's own, so in dual mode the result of its function is not a shared one.
+     */
+    private statedFor(ast: Linear, declaration: Decl): Decl {
+        const { ann } = declaration;
+        if (!this.policy.linearTypes || ast.type !== 'fn' || !ast.constant || ann.type !== 'fn')
+            return declaration;
+        // A kind of function that cannot be shared says that it is owned by itself.
+        if (ann.body.type === 'fn' && ann.body.kind) return declaration;
+        return {
+            ...declaration,
+            ann: { ...ann, body: { type: 'mut', value: ann.body, loc: declaration.loc } },
+        };
+    }
+    /**
+     * Each use of a constant makes its value again, so the value cannot be one that has to be
+     * used exactly once. Only the finished type of its function says whether it is.
+     */
+    private refuseLinearConstant(ast: Linear, { body }: Scheme): void {
+        if (!this.policy.linearTypes || ast.type !== 'fn' || !ast.constant) return;
+        if (body.tag !== 'fn' || body.result.tag !== 'plain') return;
+        const value = body.result.value;
+        if (!isLinear(value, this.declaredLinear)) return;
+        const error = new TypeDiagnostic(
+            'linear-constant',
+            ast.loc,
+            `The constant \`${ast.name}\` has the linear type \`${printType(value, undefined, true)}\`. Each use of a constant makes its value again, so it cannot be linear`,
+        );
+        error.help.push('declare it as a function instead, with `fn`, and call that');
+        throw error;
     }
     private duplicate(name: string, loc: number): TypeDiagnostic {
         return new TypeDiagnostic('duplicate-definition', loc, `Definition ${name} already exists`);
@@ -580,13 +616,15 @@ export class Checker {
             this.types,
             { linearTypes: this.policy.linearTypes },
         );
-        const scheme = inferencer.recoverySignature(declaration);
+        const scheme = inferencer.recoverySignature(this.statedFor(item, declaration));
         if (scheme.body.tag !== 'fn' || scheme.body.args.length !== item.args.length)
             throw new TypeDiagnostic(
                 'annotation-mismatch',
                 declaration.loc,
                 'Signature and definition must have the same number of arguments',
             );
+        // A linear constant is refused whatever its signature says.
+        this.refuseLinearConstant(item, scheme);
         this.environment.set(item.name, structuredClone(scheme));
         this.definedAt.set(item.name, item.loc);
         this.definitionIds.set(

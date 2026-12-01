@@ -31,7 +31,13 @@ export class Failed {
         if (!tree || typeof tree !== 'object') return false;
         const node = tree as { type?: unknown; name?: unknown; text?: unknown };
         const qualifier = (node as { of?: { text?: string } }).of?.text;
-        if (node.type === 'constructor' && qualifier && this.types.has(qualifier)) return true;
+        // The whole of `T.N` fails too where it was refused as a constant's name.
+        if (
+            node.type === 'constructor' &&
+            qualifier &&
+            (this.types.has(qualifier) || this.types.has(`${qualifier}.${node.name}`))
+        )
+            return true;
         const written =
             node.type === 'constructor'
                 ? node.name

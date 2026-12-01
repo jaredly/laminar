@@ -98,17 +98,19 @@ export const isTypeDecl = <T extends { type: string }>(item: T): item is T & Typ
 
 export type File = TopItem[];
 /** An item of a program. */
-export type FileItem = Linear | Decl | TypeDecl | ImplItem;
+export type FileItem = Linear | Decl | TypeDecl | ImplItem | ConstItem;
 /** Anything written at the top of a file. */
 export type TopItem = FileItem | TestItem | RejectsItem;
 /**
- * An item once each `impl` is expanded to its members, as everything after `prepareFile`
- * sees them.
+ * An item once each `impl` is expanded to its members and each constant is a function, as
+ * everything after `prepareFile` sees them.
  */
-export type FlatItem = Exclude<FileItem, ImplItem>;
-export type FlatTopItem = Exclude<TopItem, ImplItem>;
+export type FlatItem = Exclude<FileItem, ImplItem | ConstItem>;
+export type FlatTopItem = Exclude<TopItem, ImplItem | ConstItem>;
 /** `impl Name { items }`: the members of a type declared in the same scope. */
 export type ImplItem = { type: 'impl'; name: Id; items: FileItem[]; loc: Loc };
+/** `const name = value`, at the top of a file or in an `impl`. */
+export type ConstItem = { type: 'const'; name: Id; value: Linear; loc: Loc; end?: Loc };
 /** `test "name" { body }`, which only a test run executes. */
 export type TestItem = { type: 'test'; name: string; body: Linear; loc: Loc };
 /**
@@ -240,6 +242,8 @@ export type Linear =
           ann?: Type | null;
           body: Term;
           loc: Loc;
+          /** A constant, checked as a function of no arguments that gives its value. */
+          constant?: true;
       }
     | { type: 'index'; target: Linear; index: Term; loc: Loc }
     /** Move field `name` out of a variable's record: `r.x`, `r.a.b`. */
@@ -253,6 +257,8 @@ export type Linear =
           share?: boolean;
           detached?: boolean;
           loc: Loc;
+          /** A use of the constant of this full name, which is a call of its function. */
+          constant?: string;
       }
     | { type: 'tuple'; items: Linear[]; loc: Loc }
     | { type: 'vector'; items: Linear[]; loc: Loc }
@@ -263,7 +269,16 @@ export type Linear =
     | { type: 'inject'; name: string; value: Linear; body: Linear; loc: Loc }
     /** A record built from spreads and field operations, applied left to right. */
     | { type: 'update'; items: RecordItem[]; loc: Loc }
-    | { type: 'constructor'; name: string; of?: Id; wrapper?: true; args: Linear[]; loc: Loc }
+    /** `spread` marks the list written `[a, ...rest]`. */
+    | {
+          type: 'constructor';
+          name: string;
+          of?: Id;
+          wrapper?: true;
+          args: Linear[];
+          loc: Loc;
+          spread?: true;
+      }
     | { type: 'case'; value: Term; cases: LinearCase[]; loc: Loc }
     /** `throw e`: leaves with the structural union `e`, caught by a `try` or by a caller. */
     | { type: 'throw'; value: Linear; loc: Loc }
