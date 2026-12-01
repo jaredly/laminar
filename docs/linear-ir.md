@@ -165,6 +165,7 @@ is printed, only when the lens leaves its function body or joins the lenses of o
 | Source form | Linear IR |
 | --- | --- |
 | borrowed lens parameter `~x` | takes the value; returns its final value next to the result |
+| owned lens parameter `mut ~x` | takes the pair `(focus, back)` as one argument; see below |
 | several lens parameters | returns `(result, x', y', ...)`, in parameter order |
 | `x := v` | the old `x` is the result (unit if empty); `v` is the new `x` |
 | `dup(~x)` | a native with a lens parameter: `let (r, x1) = @dup(x0)` |
@@ -218,10 +219,12 @@ it writes, and the checker lets the code in between use it. The lowering rejects
 as unsupported. (The same read of a loan outside a `case` is rejected by the checker, so
 this may be a gap in the typed verifier.)
 
-**`must`.** Every `back` that the lowering gets from elsewhere, from a call or a joined
-`match`, is bound `!back`: it must be called. A `back` may run effects, such as the cleanup
-of a temporary lens, so dropping one would change what the program does. A `lambda` that
-holds a `!back` is always in its block's result, which rule 7 allows unmarked.
+**`must`.** Every `back` that the lowering gets from elsewhere, from a call, a joined
+`match` or an owned lens, is bound `!back`: it must be called. A `back` may run effects,
+such as the cleanup of a temporary lens, so dropping one would change what the program does.
+Rule 7 covers every `lambda` that holds one. The put-back of a lens result or of a joined
+`match` is in its block's result, so it needs no mark. A closure that captured an owned lens,
+and a new `back` for an owned lens that moves, are bound `!`.
 
 **Records.** A record literal is a `record` of its values, and so is a `:=` one, which is then
 constructed. A record pattern that leaves fields out binds them as `rest` and drops them,
@@ -247,21 +250,75 @@ straight into the statement that makes an unnamed value, and a function or arm t
 `let (r, x) = e` then `(r, x)` ends with `e`. The IR has no wildcard, so what a pattern
 discards is bound to `_` and dropped.
 
+### Function values
+
+A closure is a `lambda`. It moves what it captures in, so a capture is simply a variable the
+body names, and what the body does not use it drops. A named local function is the same.
+Every function value has one calling convention, which its type alone decides: lens
+parameters, a lens result, owned lens parameters. So a call of a variable is lowered as a
+call of a global is, and a native may be used as a value too. In pure mode every function
+value is called at most once, and the checker refuses to copy one, which is why the
+JavaScript runtime can share a function where `dup` copies the data around it.
+
+```
+fn @twice(f0, g0, x0) =
+    let (r0, x1) = f0(x0)
+    drop r0
+    g0(x1)
+```
+
+### Owned lenses
+
+An owned lens is the pair `(focus, back)`, where `back` ends it: it takes what the lens holds
+at the end, and gives unit, since the lens borrows nothing. A `mut ~x` parameter takes the
+pair as one argument, `let (x0, !back0) = p0`. While a function or closure holds one, `x` is
+a place holding the focus, and `back` is held beside it, so arms and put-back functions track
+both. Ending it, the typed `end` cleanup, is `let () = back0(x0)`.
+
+`give` takes a lens out of its holder. From a parameter or capture it is the pair held. From
+a scope's loan, `back` first puts the value into the loan, then does what releasing the loan
+would. Where the lens moves, as an argument or a capture, its pair is made the way a lens
+result is. In every program tried, the owned-lens fixtures and 1,000 random ones, that is
+the `back` the lens already had, so no new `lambda` is made. To the checker, a temporary
+lens, and a lens-valued scope or `match`, is borrowed, so none of the sources tried needs one.
+That part of the general path is not tested. A closure captures the focus and the `back` as
+two variables:
+
+```
+let (c0, !back0) = @connection(3)
+let !task0 = \() -> {
+    let t0 = (c0, back0)
+    @end(t0)
+}
+task0()
+```
+
+Such a closure is marked where the `lambda` makes it. Where a call or a `match` then gives
+it, the variable bound there is not marked, since without types nothing says that it holds a
+put-back.
+
+**No pure-mode program has an owned lens.** `mut ~` needs dual mode, and in pure mode a
+closure captures no lens (`borrowed-capture`). `compileLinear` rejects dual mode, so no
+source reaches `give`, `end` or an owned parameter through it. The tests lower dual-mode
+typed IR that has no shared read, which is what the dual-mode rejection is there for; a
+`call` marked `share` is still rejected.
+
 ## What is supported
 
 Constants, string literals and interpolation, tuples, records and record updates,
 constructors, moves (of fields and through wrappers too), bindings and patterns, `swap`,
 borrowed lens parameters, direct calls and recursion, owned and borrowed `match`, every
 kind of lens above (lens results, computed loans, lens-valued scopes and matches,
-constructor lenses and temporary lenses), and these natives: the scalar ones
+constructor lenses and temporary lenses), closures and named local functions, calls of any
+function value, owned lenses (in the typed IR; see above), and these natives: the scalar ones
 (`scalarNativeNames` in [`runtime-values.ts`](../src/runtime-values.ts)), `dup`, `charList`,
 `panic`, `assert`, `print`, `write`, `fst`, and the vector ones: `[::]`, `[:push:]`, `[]`,
 `array`, `size`, `swapElements` and `slice`.
 
 Anything else raises `unsupported-linear`, naming the construct. Nothing falls back to another
-evaluator. Dual mode is rejected before checking. Not yet supported are closures, indirect
-calls, owned lenses, `throw`, `try` (but see below), dependencies, tasks and every other
-native, and the early access described under joined lenses.
+evaluator. Dual mode is rejected before checking. Not yet supported are `throw`, `try` (but
+see below), dependencies, tasks and every other native, and the early access described under
+joined lenses.
 
 Every definition is lowered, so one that the entry never calls can still be rejected.
 
@@ -295,18 +352,27 @@ no corpus sample that lowers exceeds it.
 
 ## Testing
 
-- `linear` is a corpus backend that must be asked for: `LAMINAR_BACKENDS=linear`.
+- `linear` is a default backend of [`corpus.test.ts`](../test/corpus.test.ts), which skips
+  what it rejects; it needs no toolchain. `LAMINAR_BACKENDS` replaces the defaults. Other
+  tests that run on selected backends have it only when `LAMINAR_BACKENDS` names it, since
+  many of their programs use dual mode, tasks or errors.
 - [`linear-corpus.test.ts`](../test/linear-corpus.test.ts) runs the whole corpus on it. Its
   snapshot is the coverage ratchet: the samples rejected as `unsupported-linear`, and why.
   Any other failure fails the test. It holds a second set to the same, with its own
   snapshot: samples of records, wrappers and unions that the corpus does not include.
   The corpus's `vectorFailures` expect to catch, so `linear` skips them for now.
+- [`linear-owned-lens.test.ts`](../test/linear-owned-lens.test.ts) runs the owned-lens
+  fixtures, whose output says when each lens ends, and random programs over owned lenses,
+  and holds snapshots of their IR.
+  [`linear-owned-lens-programs.ts`](../test/backend/linear-owned-lens-programs.ts) rewrites
+  them so that they have no shared read.
 - [`linear-lens-reads.test.ts`](../test/linear-lens-reads.test.ts) says what may happen
   between making a lens and using it, and that a cleanup which prints prints as the
   reference's does.
 - [`linear-lowering.test.ts`](../test/linear-lowering.test.ts) holds snapshots of printed IR.
   Read a change to them.
 - [`linear-mutation.test.ts`](../test/linear-mutation.test.ts) damages the IR lowered from the
-  corpus, and from the record and wrapper samples, and requires the verifier to reject each
-  result. The damage includes a call of a `back` deleted or replaced by drops, and any
-  `must` variable dropped.
+  corpus, from the record and wrapper samples and from the owned-lens programs, and requires
+  the verifier to reject each result. The damage includes a call of a `back`, or of a closure
+  that holds one, deleted or replaced by drops, any `must` variable dropped, the mark taken
+  off such a closure, and a capture used again or left behind.

@@ -2,8 +2,9 @@ import { checkedEntry, caughtEntry } from './backend/checked-entry.ts';
 /**
  * The accepted corpus on every selected backend: the shared execution samples and
  * the test cases of the `.test.lm` snapshot files. Select backends with
- * `LAMINAR_BACKENDS=reference,native,go`; by default only the typed-IR reference
- * runs, and `LAMINAR_EXEC=1` selects all of them.
+ * `LAMINAR_BACKENDS=reference,native,go,linear`; by default the typed-IR reference
+ * and the value-passing `linear` backend run, and `LAMINAR_EXEC=1` selects all of
+ * them.
  */
 import { describe, expect, it } from 'bun:test';
 import { vectorFailures } from './backend/vector-samples.ts';
@@ -11,6 +12,7 @@ import { rejection } from './backend/lm-corpus.ts';
 import { corpus, snapshots } from './backend/accepted-corpus.ts';
 import {
     backendAvailable,
+    corpusBackends,
     expectRun,
     linearRejection,
     selectedBackends,
@@ -34,7 +36,7 @@ async function withSlot(work: () => Promise<void>) {
     }
 }
 
-for (const backend of selectedBackends()) {
+for (const backend of corpusBackends()) {
     const enabled = backendAvailable(backend);
     if (!enabled) console.warn(`Skipping ${backend} corpus: toolchain missing`);
     const test = enabled ? (backend === 'reference' ? it : it.concurrent) : it.skip;

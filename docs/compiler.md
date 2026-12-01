@@ -318,11 +318,12 @@ opaque owned handles with explicit disposal. See
 
 ## Testing
 
-- `bun test`: all regression tests. The corpus runs on the typed-IR reference and
-  every case's C and Go emission is checked.
+- `bun test`: all regression tests. The corpus runs on the typed-IR reference and the
+  value-passing `linear` backend ([linear-ir.md](linear-ir.md)), and every case's C and Go
+  emission is checked.
 - `LAMINAR_EXEC=1 bun test test/corpus.test.ts`: the corpus also built and run
   natively (sanitized `-O0` and plain `-O2`) and on Go.
-  `LAMINAR_BACKENDS=reference,native,go` selects backends explicitly.
+  `LAMINAR_BACKENDS=reference,native,go,linear` selects backends explicitly.
 - `LAMINAR_EXEC=1 bun test test/host-exports.test.ts test/compiler.test.ts`:
   native and Wasm host programs, and command-line builds.
 - `bunx tsc --noEmit`: TypeScript.

@@ -35,6 +35,7 @@ import {
 } from '../typed-ir/typed-ir.ts';
 import {
     boundVars,
+    freeVars,
     patternVars,
     type Arm,
     type Expr,
@@ -141,7 +142,14 @@ type Owned =
 type Value = Owned | { kind: 'lens'; lens: Lens };
 /** A lens passed to a call, and what the callee leaves in it. */
 type LensArgument = { lens: Lens; write: SemanticType };
+/** An argument of a call: a value, a borrowed lens, or a lens that moves to the callee. */
+type Argument = { value: Owned } | LensArgument | { moved: LensArgument };
 
+/**
+ * Where the put-back of the owned lens in `place` is kept, as a place of its own, so that
+ * arms and put-back functions track it as they do any other. The focus is in `place`.
+ */
+const backOf = (place: string): SlotRef => ({ place: `${place} back`, path: [] });
 const EMPTY: Held = { kind: 'empty' };
 const LENT: Held = { kind: 'empty', lent: true };
 /** A slot of nothing, which is named only `t`. */
@@ -162,6 +170,9 @@ const broken = (message: string): never => {
 
 const isFull = (held: Held): boolean =>
     held.kind === 'whole' || (held.kind === 'parts' && held.items.every(isFull));
+/** Whether nothing at all is left of what was here. */
+const isBare = (held: Held): boolean =>
+    held.kind === 'empty' || (held.kind === 'parts' && held.items.every(isBare));
 const isSame = (a: Held, b: Held): boolean =>
     a.kind === 'whole'
         ? b.kind === 'whole' && a.var.id === b.var.id
@@ -225,6 +236,7 @@ class Lowering {
                 nestedBlocks(i).forEach(index);
             });
         index(body);
+        unit.functions.forEach((fn) => index(fn.body));
     }
 
     private flowOf(id: ValueId): SemanticFlow & { tag: 'flow' } {
@@ -237,23 +249,50 @@ class Lowering {
         return { entry: { statements: this.statements, result } };
     }
 
+    /** A definition, which captures nothing. */
     function(name: string, fn: IRFunction): LinearFunction {
-        if (fn.captures.length) unsupported('closures', fn.origin);
-        /** The places of the lens parameters, in order: their final values are returned. */
+        const { params, result } = this.functionBody(fn);
+        return { name, params, body: { statements: this.statements, result } };
+    }
+
+    /**
+     * Writes the body of a definition or a closure, whose captures are already in their
+     * places, and gives its parameters and result. Every function value has the one calling
+     * convention, which its type alone decides.
+     */
+    private functionBody(fn: IRFunction): { params: Var[]; result: Var } {
+        /** The places of the borrowed lens parameters, in order: their values are returned. */
         const lenses: string[] = [];
-        const owned: { param: Var; pattern: IRPattern }[] = [];
+        /** What takes a parameter apart, once all of them are named. */
+        const opens: (() => void)[] = [];
         const params = fn.parameters.map(({ pattern, lensPlace }, i) => {
             const type = fn.type.args[i]!;
             if (lensPlace !== undefined) {
                 if (type.tag !== 'flow') return broken('a lens parameter without a lens type');
-                if (type.owned) unsupported('owned lens parameters', fn.origin);
                 // The names in its pattern are paths into it, so they need no code.
                 this.checkAliases(pattern, fn.origin);
                 const slot = { place: lensPlace, path: [] };
                 const name = this.nameOf(slot);
-                const param = this.fresh(name === 't' ? 'p' : name, false);
-                this.places.set(lensPlace, { kind: 'whole', var: param, type: type.read });
-                lenses.push(lensPlace);
+                if (!type.owned) {
+                    const param = this.fresh(name === 't' ? 'p' : name, false);
+                    this.places.set(lensPlace, { kind: 'whole', var: param, type: type.read });
+                    lenses.push(lensPlace);
+                    return param;
+                }
+                // An owned lens is passed as the pair itself, which this function now holds.
+                const param = this.fresh('p', false);
+                opens.push(() => {
+                    const focus = this.fresh(name, false),
+                        back = this.backVar();
+                    this.destructure(param, {
+                        kind: 'tuple',
+                        items: [
+                            { kind: 'bind', var: focus },
+                            { kind: 'bind', var: back },
+                        ],
+                    });
+                    this.hold(lensPlace, focus, type.read, back);
+                });
                 return param;
             }
             // A name takes the argument as it is; any other pattern takes it apart.
@@ -261,17 +300,18 @@ class Lowering {
                 pattern.kind === 'bind' ? this.nameOf(pattern.slot) : 'p',
                 false,
             );
-            owned.push({ param, pattern });
+            opens.push(() => {
+                if (pattern.kind === 'bind')
+                    this.places.set(pattern.slot.place, {
+                        kind: 'whole',
+                        var: param,
+                        type: pattern.type,
+                    });
+                else this.bind({ kind: 'var', var: param, type: pattern.type }, pattern, fn.origin);
+            });
             return param;
         });
-        for (const { param, pattern } of owned)
-            if (pattern.kind === 'bind')
-                this.places.set(pattern.slot.place, {
-                    kind: 'whole',
-                    var: param,
-                    type: pattern.type,
-                });
-            else this.bind({ kind: 'var', var: param, type: pattern.type }, pattern, fn.origin);
+        opens.forEach((open) => open());
         /** The final values of the lens parameters, which cleanup has `restored`. */
         const finals = (restored: Map<string, Owned>): Var[] =>
             lenses.map((place) =>
@@ -290,7 +330,7 @@ class Lowering {
                 : this.var(result);
         }
         this.returnDirectly(returned);
-        return { name, params, body: { statements: this.statements, result: returned } };
+        return { params, result: returned };
     }
 
     /**
@@ -317,25 +357,129 @@ class Lowering {
                 : undefined;
         for (const i of nested ? block.instructions.slice(0, -1) : block.instructions)
             this.instruction(i);
-        const close: Close = (restored) => this.cleanups(block.cleanup, block.origin, restored);
+        const close: Close = (restored) => this.cleanups(block.cleanup, restored);
         const chain = [close, ...after];
         if (nested?.op === 'scope') return this.lensTail(nested.body, finals, chain, made);
         if (nested) return this.tailMatch(nested, finals, chain, made);
         const lens = this.lens(block.result);
         made.forEach((work) => work());
+        const { focus, back } = this.reify(lens, this.flowOf(block.result).write, () => {
+            const restored = new Map<string, Owned>();
+            chain.forEach((c) => c(restored));
+            return this.together(finals(restored));
+        });
+        return this.let('t', { op: 'tuple', items: [focus, back] });
+    }
+
+    /**
+     * A lens as values, which is what it is once it leaves the body that made it: its focus,
+     * and a `back` that takes what is put back, puts that into the lens, and gives what
+     * `end` writes after. `context` is what the places hold once `back` has run.
+     */
+    private reify(
+        lens: Lens,
+        write: SemanticType,
+        end: () => Var,
+    ): { focus: Var; back: Var; context: Context } {
         const focus = this.var(this.takeFocus(lens));
         const param = this.fresh('v', false);
         const context: Context = { statements: [], places: new Map(this.places) };
         const result = this.within(context, () => {
-            this.putFocus(lens, { kind: 'var', var: param, type: this.flowOf(block.result).write });
-            const restored = new Map<string, Owned>();
-            chain.forEach((c) => c(restored));
-            const result = this.together(finals(restored));
+            this.putFocus(lens, { kind: 'var', var: param, type: write });
+            const result = end();
             this.returnDirectly(result);
             return result;
         });
-        const back = this.lambda(param, context, result);
-        return this.let('t', { op: 'tuple', items: [focus, back] });
+        return { focus, back: this.lambda(param, context, result), context };
+    }
+
+    /**
+     * An owned lens as it moves to a new holder: its focus, and the `back` that ends it. It
+     * borrows nothing, so `back` gives unit, and whatever it needs moves in with it.
+     */
+    private ownedPair(lens: Lens, write: SemanticType): { focus: Var; back: Var } {
+        const { focus, back, context } = this.reify(lens, write, () => this.together([]));
+        for (const [place, held] of this.places) {
+            const after = context.places.get(place) ?? EMPTY;
+            if (isSame(after, held)) continue;
+            if (!isBare(after)) broken('an owned lens writes storage outside it');
+            this.places.set(place, EMPTY);
+        }
+        // Whoever holds it has to end it.
+        back.must = true;
+        return { focus, back };
+    }
+
+    /** Makes `place` hold an owned lens, which its function or closure has to end or pass on. */
+    private hold(place: string, focus: Var, type: SemanticType, back: Var): void {
+        this.places.set(place, { kind: 'whole', var: focus, type });
+        this.places.set(backOf(place).place, { kind: 'whole', var: back, type: irUnit() });
+    }
+
+    /**
+     * Takes the owned lens that `place` holds. Its focus is read now, since only its new
+     * holder can reach it.
+     */
+    private unhold(place: string): Lens & { kind: 'computed' } {
+        const held = this.exchange(backOf(place), EMPTY);
+        if (held.kind !== 'whole') return broken('a place without an owned lens to end');
+        const slot = { place, path: [] };
+        const focus = this.assemble(this.exchange(slot, EMPTY), slot);
+        const back = (value: Owned) => this.callBack(held.var, value, []);
+        return { kind: 'computed', focus, owners: [], back };
+    }
+
+    /**
+     * Takes an owned lens out of its holder, which ends nothing. From a scope's loan, what
+     * is still to be done to put the loan back goes with it.
+     */
+    private give(i: Instruction & { op: 'give' }): Lens {
+        if ('place' in i.from) return this.unhold(i.from.place);
+        const id = i.from.loan;
+        const loan = this.unit.loans.find((l) => l.id === id) ?? broken('a missing loan');
+        const { close } = this.loans.get(id) ?? broken('an owned lens that is not on loan');
+        const slot = { place: loan.place, path: [] };
+        const focus = this.assemble(this.exchange(slot, EMPTY), slot);
+        const back = (value: Owned) => {
+            this.fill(slot, this.holding(value, this.nameOf(slot)));
+            close();
+        };
+        return { kind: 'computed', focus, owners: [], back };
+    }
+
+    /** A function value, which moves what it captures into a `lambda`. */
+    private closure(i: Instruction & { op: 'closure' }): Value {
+        const fn =
+            this.unit.functions.find((f) => f.id === i.function) ?? broken('a missing function');
+        const type = i.out.type.tag === 'plain' ? i.out.type.value : broken('a lens as a closure');
+        // The body sees only what it captures, in the places it knows them by.
+        const inner: Context = { statements: [], places: new Map() };
+        const entering: (() => void)[] = [];
+        for (const [n, capture] of i.captures.entries()) {
+            const declared = fn.captures[n] ?? broken('a capture the function does not take');
+            const { place } = capture;
+            if (declared.lens) {
+                const lens = this.lens(capture.value);
+                const { focus, back } = this.ownedPair(lens, declared.lens.write);
+                entering.push(() => this.hold(place, focus, declared.type, back));
+                continue;
+            }
+            const held = this.holding(this.owned(capture.value), this.nameOf({ place, path: [] }));
+            entering.push(() => this.places.set(place, held));
+        }
+        const { params, result } = this.within(inner, () => {
+            entering.forEach((enter) => enter());
+            return this.functionBody(fn);
+        });
+        const lambda: Expr & { op: 'lambda' } = {
+            op: 'lambda',
+            params,
+            body: { statements: inner.statements, result },
+        };
+        const made = this.let('t', lambda);
+        // One that holds a put-back has to be called, as the put-back does.
+        if (freeVars(lambda).some((v) => v.must)) made.must = true;
+        return { kind: 'var', var: made, type };
     }
 
     /** A function's last `match`, which gives its lens: each arm ends the function. */
@@ -347,8 +491,8 @@ class Lowering {
     ): Var {
         const { scrutinee, sources } = this.branches(i);
         const arms = this.openArms(sources, ({ arm }) => {
-            const close: Close = () => this.cleanups(arm.restored ?? [], i.origin);
-            const setup = () => this.cleanups(arm.setup ?? [], i.origin);
+            const close: Close = () => this.cleanups(arm.restored ?? []);
+            const setup = () => this.cleanups(arm.setup ?? []);
             return this.lensTail(arm.body, finals, [close, ...after], [setup, ...made]);
         });
         this.hoistSplits(arms, this.places);
@@ -369,8 +513,8 @@ class Lowering {
      * how a function or arm ends when its last call or `match` already gives what it
      * returns.
      */
-    private returnDirectly(result: Var): void {
-        const [earlier, last] = this.statements.slice(-2);
+    private returnDirectly(result: Var, statements = this.statements): void {
+        const [earlier, last] = statements.slice(-2);
         if (earlier?.op !== 'let' || last?.op !== 'let') return;
         const { pattern } = earlier,
             { value } = last;
@@ -383,7 +527,7 @@ class Lowering {
             !pattern.items.every((p, n) => p.kind === 'bind' && p.var === value.items[n])
         )
             return;
-        this.statements.splice(-2, 2, { ...earlier, pattern: last.pattern });
+        statements.splice(-2, 2, { ...earlier, pattern: last.pattern });
     }
 
     /** Checks that a lens parameter's pattern only names parts of what it focuses. */
@@ -927,6 +1071,8 @@ class Lowering {
             this.statements.push(s);
             return false;
         });
+        // Without them, what makes the result may follow the call that gives its parts.
+        this.returnDirectly(result, statements);
         const [only, ...others] = statements;
         if (
             !others.length &&
@@ -1095,15 +1241,15 @@ class Lowering {
     private block(block: IRBlock, restored?: Map<string, Owned>): Owned {
         for (const instruction of block.instructions) this.instruction(instruction);
         const result = this.owned(block.result);
-        this.cleanups(block.cleanup, block.origin, restored);
+        this.cleanups(block.cleanup, restored);
         return result;
     }
 
-    private cleanups(actions: Cleanup[], origin: string, restored?: Map<string, Owned>): void {
-        for (const action of actions) this.cleanup(action, origin, restored);
+    private cleanups(actions: Cleanup[], restored?: Map<string, Owned>): void {
+        for (const action of actions) this.cleanup(action, restored);
     }
 
-    private cleanup(cleanup: Cleanup, origin: string, restored?: Map<string, Owned>): void {
+    private cleanup(cleanup: Cleanup, restored?: Map<string, Owned>): void {
         switch (cleanup.kind) {
             case 'drop-place':
                 if (this.reaches(cleanup.slot)) this.dropHeld(this.exchange(cleanup.slot, EMPTY));
@@ -1111,8 +1257,11 @@ class Lowering {
             case 'release':
                 this.release(cleanup.loan);
                 return;
-            case 'end':
-                return unsupported('owned lenses', origin);
+            case 'end': {
+                const lens = this.unhold(cleanup.slot.place);
+                lens.back(lens.focus);
+                return;
+            }
             case 'restored': {
                 if (!restored) return broken('a restored parameter outside a function body');
                 const value = this.assemble(this.exchange(cleanup.slot, EMPTY), cleanup.slot);
@@ -1215,7 +1364,7 @@ class Lowering {
                 if (i.out.type.tag !== 'flow') return this.block(i.body);
                 for (const instruction of i.body.instructions) this.instruction(instruction);
                 const inner = this.lens(i.body.result);
-                const close = () => this.cleanups(i.body.cleanup, i.body.origin);
+                const close = () => this.cleanups(i.body.cleanup);
                 const releases = released(i.body.cleanup);
                 return { kind: 'lens', lens: { kind: 'scope', inner, releases, close } };
             }
@@ -1238,9 +1387,9 @@ class Lowering {
             case 'aslens':
                 return this.temporaryLens(i);
             case 'closure':
-                return unsupported('closures', i.origin);
+                return this.closure(i);
             case 'give':
-                return unsupported('owned lenses', i.origin);
+                return { kind: 'lens', lens: this.give(i) };
             case 'record':
                 return this.update(i);
             case 'throw':
@@ -1367,25 +1516,30 @@ class Lowering {
         if (i.share) return unsupported('dual mode', i.origin);
         if (i.detached) return unsupported('tasks', i.origin);
         // Nothing can catch yet, so what an error would unwind is never needed.
+        // The type alone says how to call: a global and any other function value are alike.
         const signature = this.types.get(i.callee);
         const callee = this.owned(i.callee);
-        if (callee.kind !== 'global') return unsupported('indirect calls', i.origin);
         if (signature?.tag !== 'fn') return broken('a callee that is not a function');
-        const args = i.args.map((id, n): { value: Owned } | LensArgument => {
+        const args = i.args.map((id, n): Argument => {
             const parameter = signature.args[n]!;
             const value = this.take(id);
             if (parameter.tag !== 'flow')
                 return value.kind === 'lens' ? broken('a lens passed as a value') : { value };
-            if (parameter.owned) return unsupported('owned lens parameters', i.origin);
-            return value.kind === 'lens'
-                ? { lens: value.lens, write: parameter.write }
-                : broken('a value passed as a lens');
+            if (value.kind !== 'lens') return broken('a value passed as a lens');
+            const argument = { lens: value.lens, write: parameter.write };
+            // A `mut ~` parameter takes the lens itself, and ends it.
+            return parameter.owned ? { moved: argument } : argument;
         });
         const fn = this.var(callee);
         const lenses = args.flatMap((a): LensArgument[] => ('lens' in a ? [a] : []));
         const owners = lenses.flatMap((a) => this.ownersOf(a.lens));
         // A lens argument is read here, once everything else has been evaluated.
-        const passed = args.map((a) => this.var('lens' in a ? this.takeFocus(a.lens) : a.value));
+        const passed = args.map((a) => {
+            if ('value' in a) return this.var(a.value);
+            if ('lens' in a) return this.var(this.takeFocus(a.lens));
+            const { focus, back } = this.ownedPair(a.moved.lens, a.moved.write);
+            return this.let('t', { op: 'tuple', items: [focus, back] });
+        });
         const call: Expr = { op: 'call', callee: fn, args: passed };
         const finals = () => lenses.map((a) => this.fresh(this.lensName(a.lens)));
         /** Lenses are put back as nested scopes end, the last argument first. */
@@ -1744,7 +1898,7 @@ class Lowering {
         const arms = this.openArms(sources, ({ arm }) => {
             for (const instruction of arm.body.instructions) this.instruction(instruction);
             const lens = this.lens(arm.body.result);
-            this.cleanups(arm.setup ?? [], i.origin);
+            this.cleanups(arm.setup ?? []);
             return { lens, arm };
         });
         const owners = distinctSlots(
@@ -1779,8 +1933,8 @@ class Lowering {
             };
             const held = this.within(context, () => {
                 this.putFocus(lens, { kind: 'var', var: param, type: type.write });
-                this.cleanups(source.body.cleanup, source.body.origin);
-                this.cleanups(source.restored ?? [], i.origin);
+                this.cleanups(source.body.cleanup);
+                this.cleanups(source.restored ?? []);
                 return owners.map((slot) =>
                     this.reaches(slot) ? this.exchange(slot, EMPTY) : EMPTY,
                 );

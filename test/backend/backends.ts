@@ -14,9 +14,9 @@ import { runJs } from '../../src/backends/js/emit.ts';
 /**
  * Execution backends for the shared corpus. Select them explicitly with
  * `LAMINAR_BACKENDS=reference,native,go,linear`. Without it, the typed-IR reference
- * always runs, and `LAMINAR_EXEC=1` adds every compiled backend. `linear`, the
- * value-passing backend, needs no toolchain but is not yet a default: it rejects part of
- * the corpus. Wasm is not a corpus backend: it builds the same C as native through
+ * always runs, and `LAMINAR_EXEC=1` adds every compiled backend. The shared corpus also
+ * runs `linear`, the value-passing backend, which needs no toolchain: see
+ * `corpusBackends`. Wasm is not a corpus backend: it builds the same C as native through
  * Emscripten.
  */
 export type BackendName = 'reference' | 'native' | 'go' | 'linear';
@@ -32,6 +32,15 @@ export function selectedBackends(env = process.env): BackendName[] {
         if (!backendNames.includes(name as BackendName))
             throw Error(`Unknown backend ${name}; expected ${backendNames.join(', ')}`);
     return requested as BackendName[];
+}
+
+/**
+ * What corpus.test.ts runs: `linear` too, unless backends are chosen explicitly. Other
+ * tests have programs it cannot take, such as dual-mode ones, so they do not default to it.
+ */
+export function corpusBackends(env = process.env): BackendName[] {
+    const selected = selectedBackends(env);
+    return env.LAMINAR_BACKENDS ? selected : [...selected, 'linear'];
 }
 
 const available = (command: string, args: string[]) =>

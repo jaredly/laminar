@@ -2723,3 +2723,569 @@ exports[`natives that can fail runs a \`try\` that ends an entry as its body, wi
     let t2 = @==(quotient0, 3)
     @assert(t2)"
 `;
+
+exports[`printed linear IR a closure that captures a value 1`] = `
+"
+{
+    let k = 2
+    let scale = fn (x) { x * k }
+    scale(21)
+}
+---
+entry =
+    let k0 = 2
+    let scale0 = \\x0 -> @*(x0, k0)
+    scale0(21)
+"
+`;
+
+exports[`printed linear IR a closure that captures nothing and takes nothing 1`] = `
+"
+{
+    let make = fn () { 1 }
+    make()
+}
+---
+entry =
+    let make0 = \\() -> 1
+    make0()
+"
+`;
+
+exports[`printed linear IR a capture that the body does not use 1`] = `
+"
+{
+    let s = "gone"
+    let f = fn () {
+        let _ = s
+        1
+    }
+    f()
+}
+---
+entry =
+    let s0 = "gone"
+    let f0 = \\() -> {
+        drop s0
+        1
+    }
+    f0()
+"
+`;
+
+exports[`printed linear IR a closure that moves a record in and changes it 1`] = `
+"
+{
+    let r = {a: 1, b: "s"}
+    let f = fn () {
+        let q = r
+        q.a := 5
+        q
+    }
+    f()
+}
+---
+entry =
+    let r0 = {a: 1, b: "s"}
+    let f0 = \\() -> {
+        let {a: a0, b: b0} = r0
+        drop a0
+        {a: 5, b: b0}
+    }
+    f0()
+"
+`;
+
+exports[`printed linear IR patterns as the parameters of a closure 1`] = `
+"
+{
+    let k = 1
+    let f = fn ((a, _), {x, y}) { a + x + y + k }
+    f((1, 2), {x: 3, y: 4})
+}
+---
+entry =
+    let k0 = 1
+    let f0 = \\(p0, p1) -> {
+        let (a0, _0) = p0
+        drop _0
+        let {x: x0, y: y0} = p1
+        let t0 = @+(a0, x0)
+        let t1 = @+(t0, y0)
+        @+(t1, k0)
+    }
+    let t2 = (1, 2)
+    let t3 = {x: 3, y: 4}
+    f0(t2, t3)
+"
+`;
+
+exports[`printed linear IR a closure with lens parameters and a capture 1`] = `
+"
+{
+    let k = 1
+    let f = fn (~a, n, ~b) {
+        a := b := a
+        n + k
+    }
+    let x = 1
+    let y = 2
+    (f(~x, 5, ~y), x, y)
+}
+---
+entry =
+    let k0 = 1
+    let f0 = \\(a0, n0, b0) -> {
+        let t0 = @+(n0, k0)
+        (t0, b0, a0)
+    }
+    let x0 = 1
+    let y0 = 2
+    let (r0, x1, y1) = f0(x0, 5, y0)
+    (r0, x1, y1)
+"
+`;
+
+exports[`printed linear IR calling a parameter 1`] = `
+"
+fn apply(f, x) { f(x) }
+fn double(n) { n * 2 }
+{
+    let k = 5
+    (apply(double, 4), apply(fn (y) { y + k }, 4))
+}
+---
+fn @apply(f0, x0) =
+    f0(x0)
+
+fn @double(n0) =
+    @*(n0, 2)
+
+entry =
+    let k0 = 5
+    let t0 = @apply(@double, 4)
+    let t1 = \\y0 -> @+(y0, k0)
+    let t2 = @apply(t1, 4)
+    (t0, t2)
+"
+`;
+
+exports[`printed linear IR function parameters that borrow a lens 1`] = `
+"
+fn twice(f, g, ~x) {
+    f(~x)
+    g(~x)
+}
+fn inc(~x) {x := x + 1}
+{
+    let n = 0
+    let step = 5
+    twice(inc, fn (~y) { y := y + step }, ~n)
+    n
+}
+---
+fn @twice(f0, g0, x0) =
+    let (r0, x1) = f0(x0)
+    drop r0
+    g0(x1)
+
+fn @inc(x0) =
+    let x1 = @+(x0, 1)
+    ((), x1)
+
+entry =
+    let n0 = 0
+    let step0 = 5
+    let t0 = \\y0 -> {
+        let y1 = @+(y0, step0)
+        ((), y1)
+    }
+    let (r0, n1) = @twice(@inc, t0, n0)
+    drop r0
+    n1
+"
+`;
+
+exports[`printed linear IR a function that makes a closure 1`] = `
+"
+fn adder(k) { fn (x) { x + k } }
+{
+    let add = adder(3)
+    add(4)
+}
+---
+fn @adder(k0) =
+    \\x0 -> @+(x0, k0)
+
+entry =
+    let add0 = @adder(3)
+    add0(4)
+"
+`;
+
+exports[`printed linear IR closures inside closures 1`] = `
+"
+{
+    let a = 1
+    let b = 2
+    let f = fn () {
+        let g = fn () { a + b }
+        g()
+    }
+    f()
+}
+---
+entry =
+    let a0 = 1
+    let b0 = 2
+    let f0 = \\() -> {
+        let g0 = \\() -> @+(a0, b0)
+        g0()
+    }
+    f0()
+"
+`;
+
+exports[`printed linear IR closures made by a recursion 1`] = `
+"
+fn build(n) {
+    match (dup(~n) == 0) {
+        true -> fn (x) { x }
+        false -> {
+            let rest = build(dup(~n) - 1)
+            fn (x) { rest(x + n) }
+        }
+    }
+}
+{
+    let f = build(2)
+    f(0)
+}
+---
+fn @build(n0) =
+    let (r0, n1) = @dup(n0)
+    let t0 = @==(r0, 0)
+    match t0 {
+        true -> {
+            drop n1
+            \\x0 -> x0
+        }
+        false -> {
+            let (r1, n2) = @dup(n1)
+            let t1 = @-(r1, 1)
+            let rest0 = @build(t1)
+            \\x1 -> {
+                let t2 = @+(x1, n2)
+                rest0(t2)
+            }
+        }
+    }
+
+entry =
+    let f0 = @build(2)
+    f0(0)
+"
+`;
+
+exports[`printed linear IR a closure chosen by a match, whose arms capture different things 1`] = `
+"
+fn pick(flag) {
+    let s = "a"
+    let t = "b"
+    let f = match flag {
+        true -> fn () { s }
+        false -> fn () { t }
+    }
+    f()
+}
+(pick(true), pick(false))
+---
+fn @pick(flag0) =
+    let s0 = "a"
+    let t0 = "b"
+    let f0 = match flag0 {
+        true -> {
+            drop t0
+            \\() -> s0
+        }
+        false -> {
+            drop s0
+            \\() -> t0
+        }
+    }
+    f0()
+
+entry =
+    let t0 = @pick(true)
+    let t1 = @pick(false)
+    (t0, t1)
+"
+`;
+
+exports[`printed linear IR a native with a lens parameter as a value 1`] = `
+"
+{
+    let copy = dup
+    let m = (1, 2)
+    (copy(~m), m)
+}
+---
+entry =
+    let copy0 = @dup
+    let m0 = (1, 2)
+    let (r0, m1) = copy0(m0)
+    (r0, m1)
+"
+`;
+
+exports[`printed linear IR a native whose result is a lens as a value 1`] = `
+"
+{
+    let get = fst
+    let m = (1, 2)
+    get(~m) := 3
+    m
+}
+---
+entry =
+    let get0 = @fst
+    let m0 = (1, 2)
+    let (t0, !back0) = get0(m0)
+    let m1 = back0(3)
+    drop t0
+    m1
+"
+`;
+
+exports[`printed linear IR a function that returns a lens as a value 1`] = `
+"
+fn first(~(x, y)) ~x
+fn through(f, ~p) ~f(~p)
+{
+    let m = (1, 2)
+    through(first, ~m) := 7
+    m
+}
+---
+fn @first(p0) =
+    let (x0, y0) = p0
+    (x0, \\v0 -> (v0, y0))
+
+fn @through(f0, p0) =
+    f0(p0)
+
+entry =
+    let m0 = (1, 2)
+    let (t0, !back0) = @through(@first, m0)
+    let m1 = back0(7)
+    drop t0
+    m1
+"
+`;
+
+exports[`printed linear IR a closure that returns a lens 1`] = `
+"
+{
+    let second = fn (~(a, b)) ~b
+    let m = (1, 2)
+    second(~m) := 5
+    m
+}
+---
+entry =
+    let second0 = \\p0 -> {
+        let (a0, b0) = p0
+        (b0, \\v0 -> (a0, v0))
+    }
+    let m0 = (1, 2)
+    let (t0, !back0) = second0(m0)
+    let m1 = back0(5)
+    drop t0
+    m1
+"
+`;
+
+exports[`printed linear IR a put-back that calls a closure 1`] = `
+"
+fn mapped(~x, f) ~{lens v <- dup(~x)
+    x := f(v)}
+{
+    let m = 1
+    let n = 100
+    mapped(~m, fn (y) { y + n }) := 5
+    m
+}
+---
+fn @mapped(x0, f0) =
+    let (r0, x1) = @dup(x0)
+    drop x1
+    (r0, f0)
+
+entry =
+    let m0 = 1
+    let n0 = 100
+    let t0 = \\y0 -> @+(y0, n0)
+    let (t1, !back0) = @mapped(m0, t0)
+    let m1 = back0(5)
+    drop t1
+    m1
+"
+`;
+
+exports[`printed linear IR a closure called by one arm of a lens-valued match 1`] = `
+"
+fn at(flag, ~(a, b), k) ~{match flag {
+    true -> {lens v <- dup(~a)
+        a := k(v)}
+    false -> b
+}}
+{
+    let p = (1, 2)
+    let n = 10
+    at(true, ~p, fn (x) { x + n }) := 5
+    p
+}
+---
+fn @at(flag0, p0, k0) =
+    let (a0, b0) = p0
+    match flag0 {
+        true -> {
+            let (r0, a1) = @dup(a0)
+            drop a1
+            (r0, \\v0 -> {
+                let a2 = k0(v0)
+                (a2, b0)
+            })
+        }
+        false -> {
+            drop k0
+            (b0, \\v1 -> (a0, v1))
+        }
+    }
+
+entry =
+    let p0 = (1, 2)
+    let n0 = 10
+    let t0 = \\x0 -> @+(x0, n0)
+    let (t1, !back0) = @at(true, p0, t0)
+    let p1 = back0(5)
+    drop t1
+    p1
+"
+`;
+
+exports[`printed linear IR the branch not taken keeps a closure 1`] = `
+"
+fn first(~(x, y)) ~x
+{
+    let k = 3
+    let p = (1, fn () { k })
+    first(~p) := 5
+    let (n, f) = p
+    (n, f())
+}
+---
+fn @first(p0) =
+    let (x0, y0) = p0
+    (x0, \\v0 -> (v0, y0))
+
+entry =
+    let k0 = 3
+    let t0 = \\() -> k0
+    let p0 = (1, t0)
+    let (t1, !back0) = @first(p0)
+    let p1 = back0(5)
+    drop t1
+    let (n0, f0) = p1
+    let t2 = f0()
+    (n0, t2)
+"
+`;
+
+exports[`printed linear IR wrapping a function in the one it replaces 1`] = `
+"
+fn wrap(~f) {
+    let old = f
+    f := fn (x) { old(x) + 1 }
+    ()
+}
+{
+    let g = fn (x) { x * 2 }
+    wrap(~g)
+    wrap(~g)
+    g(5)
+}
+---
+fn @wrap(f0) =
+    ((), \\x0 -> {
+        let t0 = f0(x0)
+        @+(t0, 1)
+    })
+
+entry =
+    let g0 = \\x0 -> @*(x0, 2)
+    let (r0, g1) = @wrap(g0)
+    drop r0
+    let (r1, g2) = @wrap(g1)
+    drop r1
+    g2(5)
+"
+`;
+
+exports[`printed linear IR a closure in a constructor, matched by reference 1`] = `
+"
+{
+    let k = 2
+    let o = Some(fn () { k })
+    match ~o {
+        Some(f) -> {
+            let old = f
+            f := fn () { 9 }
+            old()
+        }
+        None -> 0
+    }
+}
+---
+entry =
+    let k0 = 2
+    let t0 = \\() -> k0
+    let o0 = Some(t0)
+    let (t2, o1) = match o0 {
+        Some(f0) -> {
+            let t1 = f0()
+            (t1, Some(\\() -> 9))
+        }
+        None -> (0, None)
+    }
+    drop o1
+    t2
+"
+`;
+
+exports[`printed linear IR a closure that moves a vector in and changes it 1`] = `
+"
+{
+    let v = [:1, 2:]
+    let set = fn (n) {
+        let w = v
+        w[0] := n
+        w
+    }
+    set(9)
+}
+---
+entry =
+    let t0 = @[::]()
+    let t1 = @[:push:](t0, 1)
+    let v0 = @[:push:](t1, 2)
+    let set0 = \\n0 -> {
+        let (t2, !back0) = @[](0, v0)
+        let w0 = back0(n0)
+        drop t2
+        w0
+    }
+    let t3 = set0(9)
+    CorpusReturned(t3)
+"
+`;

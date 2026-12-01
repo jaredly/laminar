@@ -1,6 +1,6 @@
 # Plan: a value-passing backend
 
-Status: proposed (2026-11-30). Phases 1 to 4 are done; the contract is in
+Status: proposed (2026-11-30). Phases 1 to 5 are done; the contract is in
 [linear-ir.md](../linear-ir.md). Phase 3 added an optional `rest` to the `record`
 expression, which the types below did not have: a generic function updates records whose
 other fields it does not know. It also took in the native `charList`. One other change from
@@ -18,6 +18,13 @@ is. Waiting to make that `back` would take a second `match`, so such a use is re
 `unsupported-linear`. It may instead be a gap in the typed verifier. Where a `match` gives a
 function's lens result, each arm ends the function with its own `back`, as in `pick` below,
 rather than joining.
+
+Phase 5 found that owned lenses exist only in dual mode: `mut ~` needs it, and a pure-mode
+closure captures no lens. Phase 5 lowers `give`, `end`, owned parameters and lens captures
+all the same, but `compileLinear` still rejects dual mode, so only tests that hand the
+lowering dual-mode typed IR without shared reads reach them. Verifier rule 7 was enough as
+it stood. `linear` is now a default backend of `corpus.test.ts`, which it adds about 7
+seconds to; the other tests that run on selected backends have it only when asked.
 
 ## Goal
 

@@ -1,18 +1,21 @@
 /**
- * Mutation tests of the linear verifier on IR lowered from the corpus: each way of damaging
- * a verified program must be rejected. That includes losing a put-back: a call of a `back`
- * deleted, or any `must` variable dropped.
+ * Mutation tests of the linear verifier on IR lowered from the corpus and from programs over
+ * owned lenses: each way of damaging a verified program must be rejected. That includes
+ * losing a put-back: a call of a `back` or of a closure that holds one deleted, any `must`
+ * variable dropped, or the mark taken off such a closure.
  */
 import { describe, expect, it } from 'bun:test';
 import { compileLinear } from '../src/compiler.ts';
 import {
     boundVars,
     forEachUse,
+    freeVars,
     operands,
     patternVars,
     type Block,
     type Expr,
     type LinearProgram,
+    type Pattern,
     type Statement,
     type Var,
 } from '../src/linear-ir/linear-ir.ts';
@@ -25,6 +28,11 @@ import {
     recordFieldSamples,
     wrapperSamples,
 } from './backend/nominal-union-samples.ts';
+import {
+    linearOwnedLensProgram,
+    linearOwnedLensSamples,
+    lowerOwned,
+} from './backend/linear-owned-lens-programs.ts';
 
 /** Every block of a program: bodies, entries, arms and lambdas. */
 function blocks(program: LinearProgram): Block[] {
@@ -144,6 +152,28 @@ const kinds: Record<string, Sites> = {
                 },
             ];
         }),
+    // What a lambda moves in is gone from around it.
+    'a capture used again after its lambda': (block) =>
+        block.statements.flatMap((s, at): Mutation[] =>
+            s.op === 'let' && s.value.op === 'lambda'
+                ? freeVars(s.value).map((v) => (b) => {
+                      b.statements.splice(at + 1, 0, ...duplicate(v));
+                  })
+                : [],
+        ),
+    // The body uses a unit of its own, so the lambda no longer moves the variable in.
+    'a capture left behind by its lambda': (block) =>
+        block.statements.flatMap((s, at): Mutation[] =>
+            s.op === 'let' && s.value.op === 'lambda'
+                ? freeVars(s.value).map((v) => (b) => {
+                      const statement = b.statements[at] as Statement & { op: 'let' };
+                      const lambda = statement.value as Expr & { op: 'lambda' };
+                      const stand: Var = { id: `instead of ${v.id}`, hint: 'instead' };
+                      lambda.body = renamed(lambda.body, v.id, stand.id);
+                      lambda.body.statements.unshift(unit(stand));
+                  })
+                : [],
+        ),
     // The first arm consumes a unit of its own in place of a variable from outside, which
     // leaves that variable to the other arms alone.
     'two arms unbalanced': (block) =>
@@ -217,12 +247,59 @@ function renamedStatement(statement: Statement, from: string, to: Var): Statemen
     return { ...statement, value: swap(statement.value) as Expr };
 }
 
-/** The damage that is well formed but for a must variable. */
-const onlyMust = new Set(['a call of a put-back replaced by drops', 'a must variable dropped']);
+/** The variables a block gives back, directly or in tuples. */
+function returned(block: Block): Set<string> {
+    const found = new Set([block.result.id]);
+    for (const s of [...block.statements].reverse())
+        if (s.op === 'let' && s.pattern.kind === 'bind' && found.has(s.pattern.var.id))
+            if (s.value.op === 'tuple') s.value.items.forEach((v) => found.add(v.id));
+    return found;
+}
 
-const lowered = [...corpus, ...nominalUnionSamples, ...wrapperSamples, ...recordFieldSamples]
-    .filter((c) => linearRejection(c.source) === undefined)
-    .map((c) => ({ name: c.name, program: compileLinear(checkedEntry(c.source)) }));
+/**
+ * A lambda that holds a put-back and stays here has to be marked as one, or nothing would
+ * say that it must be called. Only owned lenses make one.
+ */
+const unmarked: Sites = (block, must) =>
+    block.statements.flatMap((s, at): Mutation[] =>
+        s.op === 'let' &&
+        s.value.op === 'lambda' &&
+        s.pattern.kind === 'bind' &&
+        s.pattern.var.must &&
+        !returned(block).has(s.pattern.var.id) &&
+        freeVars(s.value).some((v) => must.has(v.id))
+            ? [
+                  (b) => {
+                      const statement = b.statements[at] as Statement & { op: 'let' };
+                      const { var: made } = statement.pattern as Pattern & { kind: 'bind' };
+                      // Its uses are the same variable, but only the binding's mark counts.
+                      statement.pattern = { kind: 'bind', var: { id: made.id, hint: made.hint } };
+                  },
+              ]
+            : [],
+    );
+backKinds['a closure that holds a put-back left unmarked'] = unmarked;
+
+/** The damage that is well formed but for a must variable. */
+const onlyMust = new Set([
+    'a call of a put-back replaced by drops',
+    'a must variable dropped',
+    'a closure that holds a put-back left unmarked',
+]);
+
+const owned = [
+    ...linearOwnedLensSamples,
+    ...Array.from({ length: 40 }, (_, seed) => ({
+        name: `owned lenses, seed ${seed}`,
+        source: linearOwnedLensProgram(seed),
+    })),
+];
+const lowered = [
+    ...[...corpus, ...nominalUnionSamples, ...wrapperSamples, ...recordFieldSamples]
+        .filter((c) => linearRejection(c.source) === undefined)
+        .map((c) => ({ name: c.name, program: compileLinear(checkedEntry(c.source)) })),
+    ...owned.map((c) => ({ name: c.name, program: lowerOwned(c.source) })),
+];
 
 describe('mutated linear IR', () => {
     for (const [kind, sites] of Object.entries({ ...kinds, ...backKinds }))
@@ -243,7 +320,7 @@ describe('mutated linear IR', () => {
                             expect((error as { code?: string }).code).toBe('invalid-linear-ir');
                             // Nothing else is wrong with what only loses a put-back.
                             if (onlyMust.has(kind))
-                                expect((error as Error).message).toContain('must be used');
+                                expect((error as Error).message).toMatch(/must be (used|bound)/);
                         }
                     }
                 });

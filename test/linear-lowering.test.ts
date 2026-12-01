@@ -786,8 +786,190 @@ fn bump(~Count.(n)) {
 }`,
 };
 
+/**
+ * Function values. A closure is a `lambda`, which moves its captures in and is called once.
+ * Every function value has one calling convention, so a call of one prints as any call does.
+ */
+const closurePrograms: Record<string, string> = {
+    'a closure that captures a value': `{
+    let k = 2
+    let scale = fn (x) { x * k }
+    scale(21)
+}`,
+    'a closure that captures nothing and takes nothing': `{
+    let make = fn () { 1 }
+    make()
+}`,
+    'a capture that the body does not use': `{
+    let s = "gone"
+    let f = fn () {
+        let _ = s
+        1
+    }
+    f()
+}`,
+    'a closure that moves a record in and changes it': `{
+    let r = {a: 1, b: "s"}
+    let f = fn () {
+        let q = r
+        q.a := 5
+        q
+    }
+    f()
+}`,
+    'patterns as the parameters of a closure': `{
+    let k = 1
+    let f = fn ((a, _), {x, y}) { a + x + y + k }
+    f((1, 2), {x: 3, y: 4})
+}`,
+    'a closure with lens parameters and a capture': `{
+    let k = 1
+    let f = fn (~a, n, ~b) {
+        a := b := a
+        n + k
+    }
+    let x = 1
+    let y = 2
+    (f(~x, 5, ~y), x, y)
+}`,
+    'calling a parameter': `fn apply(f, x) { f(x) }
+fn double(n) { n * 2 }
+{
+    let k = 5
+    (apply(double, 4), apply(fn (y) { y + k }, 4))
+}`,
+    'function parameters that borrow a lens': `fn twice(f, g, ~x) {
+    f(~x)
+    g(~x)
+}
+${inc}{
+    let n = 0
+    let step = 5
+    twice(inc, fn (~y) { y := y + step }, ~n)
+    n
+}`,
+    'a function that makes a closure': `fn adder(k) { fn (x) { x + k } }
+{
+    let add = adder(3)
+    add(4)
+}`,
+    'closures inside closures': `{
+    let a = 1
+    let b = 2
+    let f = fn () {
+        let g = fn () { a + b }
+        g()
+    }
+    f()
+}`,
+    'closures made by a recursion': `fn build(n) {
+    match (dup(~n) == 0) {
+        true -> fn (x) { x }
+        false -> {
+            let rest = build(dup(~n) - 1)
+            fn (x) { rest(x + n) }
+        }
+    }
+}
+{
+    let f = build(2)
+    f(0)
+}`,
+    'a closure chosen by a match, whose arms capture different things': `fn pick(flag) {
+    let s = "a"
+    let t = "b"
+    let f = match flag {
+        true -> fn () { s }
+        false -> fn () { t }
+    }
+    f()
+}
+(pick(true), pick(false))`,
+    'a native with a lens parameter as a value': `{
+    let copy = dup
+    let m = (1, 2)
+    (copy(~m), m)
+}`,
+    'a native whose result is a lens as a value': `{
+    let get = fst
+    let m = (1, 2)
+    get(~m) := 3
+    m
+}`,
+    'a function that returns a lens as a value': `${first}fn through(f, ~p) ~f(~p)
+{
+    let m = (1, 2)
+    through(first, ~m) := 7
+    m
+}`,
+    'a closure that returns a lens': `{
+    let second = fn (~(a, b)) ~b
+    let m = (1, 2)
+    second(~m) := 5
+    m
+}`,
+    'a put-back that calls a closure': `fn mapped(~x, f) ~{lens v <- dup(~x)
+    x := f(v)}
+{
+    let m = 1
+    let n = 100
+    mapped(~m, fn (y) { y + n }) := 5
+    m
+}`,
+    'a closure called by one arm of a lens-valued match': `fn at(flag, ~(a, b), k) ~{match flag {
+    true -> {lens v <- dup(~a)
+        a := k(v)}
+    false -> b
+}}
+{
+    let p = (1, 2)
+    let n = 10
+    at(true, ~p, fn (x) { x + n }) := 5
+    p
+}`,
+    'the branch not taken keeps a closure': `${first}{
+    let k = 3
+    let p = (1, fn () { k })
+    first(~p) := 5
+    let (n, f) = p
+    (n, f())
+}`,
+    'wrapping a function in the one it replaces': `fn wrap(~f) {
+    let old = f
+    f := fn (x) { old(x) + 1 }
+    ()
+}
+{
+    let g = fn (x) { x * 2 }
+    wrap(~g)
+    wrap(~g)
+    g(5)
+}`,
+    'a closure in a constructor, matched by reference': `{
+    let k = 2
+    let o = Some(fn () { k })
+    match ~o {
+        Some(f) -> {
+            let old = f
+            f := fn () { 9 }
+            old()
+        }
+        None -> 0
+    }
+}`,
+};
+
 /** Natives that can fail, so the entry is run inside a `try`, which wraps its result. */
 const vectorPrograms: Record<string, string> = {
+    'a closure that moves a vector in and changes it': `{
+    let v = [:1, 2:]
+    let set = fn (n) {
+        let w = v
+        w[0] := n
+        w
+    }
+    set(9)
+}`,
     'writing an element of a vector': `{
     let v = [:1, 2:]
     let old = v[1] := 5
@@ -824,6 +1006,7 @@ describe('printed linear IR', () => {
     const groups = [
         ...Object.entries(programs).map(([name, source]) => ({ name, source, wrap: false })),
         ...Object.entries(lensPrograms).map(([name, source]) => ({ name, source, wrap: false })),
+        ...Object.entries(closurePrograms).map(([name, source]) => ({ name, source, wrap: false })),
         ...Object.entries(vectorPrograms).map(([name, source]) => ({ name, source, wrap: true })),
     ];
     for (const { name, source, wrap } of groups)
@@ -866,8 +1049,6 @@ describe('natives that can fail', () => {
 
 describe('what is not supported yet', () => {
     const cases: [construct: string, source: string][] = [
-        ['closures', '{\n    let f = fn (x) x\n    1\n}'],
-        ['indirect calls', 'fn id(x) x\n{\n    let f = id\n    f(1)\n}'],
         ['the native `heapsize`', 'heapsize()'],
         ['`throw`', 'try {\n    throw Bad(1)\n} catch {\n    _ -> ()\n}'],
         [

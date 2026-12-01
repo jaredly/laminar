@@ -35,7 +35,10 @@ type Native = (...args: unknown[]) => unknown;
 type Vector = { kind: 'vector'; items: unknown[] };
 const vectorOf = (items: unknown[]): Vector => ({ kind: 'vector', items });
 
-/** A deep copy of data. A function so far is a definition or a native, which is shared. */
+/**
+ * A deep copy of data. A function is shared, which is sound only because the checker, in
+ * pure mode, refuses to copy a value that holds one.
+ */
 const copy = (value: unknown): unknown => {
     if (Array.isArray(value)) return mapItems(value, copy);
     if (value && typeof value === 'object') {
