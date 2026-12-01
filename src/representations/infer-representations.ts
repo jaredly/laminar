@@ -2,7 +2,7 @@ import {
     deriveNominalLayoutDefinitions,
     type NominalLayoutDefinition,
 } from '../concrete-ir/layout-definitions.ts';
-import { createHash } from 'node:crypto';
+import { stableHash } from '../stable-hash.ts';
 import { freezeTree, type SemanticFlow, type SemanticType } from '../frontend/elaborated.ts';
 import { BackendDiagnostic, targetKey } from '../backend/target.ts';
 import { LayoutTable, type Layout, type LayoutId } from '../concrete-ir/layouts.ts';
@@ -407,7 +407,7 @@ export function inferRepresentations(
                 `Representation resource limit ${limit} exceeded: ${[...chain, identity].join(' -> ')}`,
             );
         const variant: Omit<RepresentationVariant, 'result'> & { result?: ValueRepresentation } = {
-            id: `rep_${createHash('sha256').update(variantKey).digest('hex')}`,
+            id: `rep_${stableHash(variantKey)}`,
             key: variantKey,
             unit: unit.id,
             function: fn.id,

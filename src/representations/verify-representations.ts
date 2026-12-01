@@ -1,7 +1,7 @@
 import { handleStorage, isScalarType, scalarTypes } from '../scalars.ts';
 import { layoutSchemaKey, scatterVariants } from '../concrete-ir/layout-definitions.ts';
 import { mapSemantic, type Instance, type IRFunction, positions } from '../typed-ir/typed-ir.ts';
-import { createHash } from 'node:crypto';
+import { stableHash } from '../stable-hash.ts';
 import type { SemanticType, SemanticFlow } from '../frontend/elaborated.ts';
 import { BackendDiagnostic, targetKey } from '../backend/target.ts';
 import {
@@ -807,7 +807,7 @@ export function verifyRepresentations(
         ]);
         if (
             v.key !== expectedKey ||
-            v.id !== `rep_${createHash('sha256').update(v.key).digest('hex')}`
+            v.id !== `rep_${stableHash(v.key)}`
         )
             fail('Noncanonical variant key or name');
         if (v.arguments.length !== fn.type.args.length || v.captures.length !== fn.captures.length)
