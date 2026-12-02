@@ -8,14 +8,18 @@ import {
     list,
     b,
     lit,
-    rest,
     wrapper,
+    rest,
     re,
     manyItems,
 } from '../../parser-generator/grammar-lexer.ts';
 import {
     File,
     TopItem,
+    ImportItem,
+    ImportPath,
+    ImportPathToken,
+    Exposures,
     FileItem,
     ImplItem,
     RejectedItems,
@@ -49,6 +53,7 @@ import {
 
 export const grammar = new Grammar({
     reserved: [
+        'import',
         'inject',
         'let',
         'lens',
@@ -83,6 +88,11 @@ grammar.add('File', [
 grammar.add('TopItem', [
     // TopItem:1
     option(
+        b('item', 'ImportItem'),
+        ({ item, node }: { item: ImportItem; node: Node }): TopItem => item,
+    ),
+    // TopItem:2
+    option(
         list(' ', lit('test'), list('"', b('name', 'chars')), b('body', 'Linear')),
         ({ name, body, node }: { name: Id; body: Linear; node: Node }): TopItem => ({
             type: 'test',
@@ -91,7 +101,7 @@ grammar.add('TopItem', [
             loc: node.loc,
         }),
     ),
-    // TopItem:2
+    // TopItem:3
     option(
         list(' ', lit('rejects'), list('"', b('code', 'chars')), b('items', 'RejectedItems')),
         ({ code, items, node }: { code: Id; items: RejectedItems; node: Node }): TopItem => ({
@@ -101,7 +111,7 @@ grammar.add('TopItem', [
             loc: node.loc,
         }),
     ),
-    // TopItem:3
+    // TopItem:4
     option(
         list(
             ' ',
@@ -128,11 +138,118 @@ grammar.add('TopItem', [
             loc: node.loc,
         }),
     ),
-    // TopItem:4
+    // TopItem:5
     option(
         b('item', 'FileItem'),
         ({ item, node }: { item: FileItem; node: Node }): TopItem => item,
     ),
+]);
+
+grammar.add('ImportItem', [
+    // ImportItem:1
+    option(
+        list(' ', lit('import'), b('path', 'ImportPath')),
+        ({ path, node }: { path: ImportPath; node: Node }): ImportItem => ({
+            type: 'import',
+            path,
+            loc: node.loc,
+        }),
+    ),
+    // ImportItem:2
+    option(
+        list(' ', lit('import'), b('path', 'ImportPath'), lit('as'), b('alias', 'id')),
+        ({ path, alias, node }: { path: ImportPath; alias: Id; node: Node }): ImportItem => ({
+            type: 'import',
+            path,
+            alias,
+            loc: node.loc,
+        }),
+    ),
+    // ImportItem:3
+    option(
+        list(
+            ' ',
+            lit('import'),
+            b('path', 'ImportPath'),
+            lit('exposing'),
+            b('exposing', 'Exposures'),
+        ),
+        ({
+            path,
+            exposing,
+            node,
+        }: {
+            path: ImportPath;
+            exposing: Exposures;
+            node: Node;
+        }): ImportItem => ({ type: 'import', path, exposing, loc: node.loc }),
+    ),
+    // ImportItem:4
+    option(
+        list(
+            ' ',
+            lit('import'),
+            b('path', 'ImportPath'),
+            lit('as'),
+            b('alias', 'id'),
+            lit('exposing'),
+            b('exposing', 'Exposures'),
+        ),
+        ({
+            path,
+            alias,
+            exposing,
+            node,
+        }: {
+            path: ImportPath;
+            alias: Id;
+            exposing: Exposures;
+            node: Node;
+        }): ImportItem => ({
+            type: 'import',
+            path,
+            alias,
+            exposing,
+            loc: node.loc,
+        }),
+    ),
+]);
+
+grammar.add('ImportPath', [
+    // ImportPath:1
+    option(b('name', 'id'), ({ name, node }: { name: Id; node: Node }): ImportPath => name.text),
+    // ImportPath:2
+    option(
+        list('', many('parts', 'ImportPathToken')),
+        ({ parts, node }: { parts: ImportPathToken[]; node: Node }): ImportPath => parts.join(''),
+    ),
+]);
+
+grammar.add('ImportPathToken', [
+    // ImportPathToken:1
+    option(
+        b('text', 'id'),
+        ({ text, node }: { text: Id; node: Node }): ImportPathToken => text.text,
+    ),
+    // ImportPathToken:2
+    option(
+        b('text', 'op'),
+        ({ text, node }: { text: Op; node: Node }): ImportPathToken => text.text,
+    ),
+]);
+
+grammar.add('Exposures', [
+    // Exposures:1
+    option(
+        wrapper('[', list(',', many('names', 'id'))),
+        ({ names, node }: { names: Id[]; node: Node }): Exposures => names,
+    ),
+    // Exposures:2
+    option(wrapper('[', b('name', 'id')), ({ name, node }: { name: Id; node: Node }): Exposures => [
+        name,
+    ]),
+    // Exposures:3
+    option(wrapper('[', null), ({ node }: { node: Node }): Exposures => []),
 ]);
 
 grammar.add('FileItem', [

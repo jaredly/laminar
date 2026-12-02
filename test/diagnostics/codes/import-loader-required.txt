@@ -1,0 +1,5 @@
+usage error [import-loader-required]: Imports require an explicit module host
+  --> codes/import-loader-required.lm:1:1
+    |
+  1 | import Stack
+    | ^^^^^^

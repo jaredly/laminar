@@ -23,6 +23,8 @@ import {
     type FlatTopItem,
     type Linear,
     type RejectsItem,
+    type TopItem,
+    type ImportItem,
 } from './frontend/ast.ts';
 import { Checker, type CheckedInterface } from './frontend/check.ts';
 import {
@@ -460,6 +462,7 @@ export function analyzeUnit(
         policy: Policy;
         unitId?: string;
         interfaces?: readonly CheckedInterface[];
+        items?: readonly Exclude<TopItem, ImportItem>[];
     },
 ) {
     options.sources.add(source);
@@ -468,6 +471,7 @@ export function analyzeUnit(
             policy: options.policy,
             unitId: options.unitId ?? unitIdentity(source.id),
             interfaces: options.interfaces,
+            items: options.items,
         });
         const qualify = (e: Elaboration): Elaboration => ({ ...e, sourceId: source.id });
         return {
@@ -504,20 +508,38 @@ function analyze(
         policy?: Policy;
         unitId?: string;
         interfaces?: readonly CheckedInterface[];
+        items?: readonly Exclude<TopItem, ImportItem>[];
     },
 ) {
     const policy = options.policy ?? resolvePolicy(source, options.mode);
-    const report = parseSource(source);
-    if (report.diagnostics.length || !report.complete)
-        throw CompileError.of(source, report.diagnostics);
-    const checker = new Checker(undefined, options.unitId, policy);
-    for (const checked of options.interfaces ?? []) checker.importInterface(checked);
-    const prepared = prepareFile(
-        report.items.map((parsed) => {
+    let items = options.items;
+    if (!items) {
+        const report = parseSource(source);
+        if (report.diagnostics.length || !report.complete)
+            throw CompileError.of(source, report.diagnostics);
+        const parsed = report.items.map((parsed) => {
             if (parsed.kind !== 'valid') throw new Error('invalid item passed the parse gate');
             return parsed.value;
-        }),
-    );
+        });
+        const imported = parsed.find((item) => item.type === 'import');
+        if (imported)
+            throw CompileError.of(source, [
+                {
+                    stage: 'usage',
+                    code: 'import-loader-required',
+                    message: 'Imports require an explicit module host',
+                    primary: { span: { start: imported.loc, end: imported.loc + 6 } },
+                    related: [],
+                    help: [],
+                },
+            ]);
+        items = parsed.filter(
+            (item): item is Exclude<TopItem, ImportItem> => item.type !== 'import',
+        );
+    }
+    const checker = new Checker(undefined, options.unitId, policy);
+    for (const checked of options.interfaces ?? []) checker.importInterface(checked);
+    const prepared = prepareFile(items);
     // A mistake in one item is no reason to say nothing about the others.
     const problems: Diagnostic[] = [],
         failed = new Failed();

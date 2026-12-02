@@ -20,7 +20,7 @@ import {
     type Pat,
     type RecordItem,
     type Term,
-    type TopItem,
+    type TopItem as SourceTopItem,
     type Type,
     type TypeDecl,
 } from './ast.ts';
@@ -28,6 +28,8 @@ import { similarName } from './similar-name.ts';
 import { stronglyConnected } from './strongly-connected.ts';
 import { isBuiltinTypeName, isPreludeTypeName } from './type-names.ts';
 import { TypeDiagnostic } from './types.ts';
+
+type TopItem = Exclude<SourceTopItem, { type: 'import' }>;
 
 /** What a file declares by name, each with where it is first declared. */
 export type Names = {
@@ -164,7 +166,16 @@ const constantSignature = (declared: Decl): Decl =>
  * Replace each `impl` with its members. `outer` is what an enclosing scope declares: for a
  * `rejects` block, the names of the file that it sees.
  */
-export function expandImpls(source: readonly TopItem[], outer: Names = noNames): Expansion {
+export function expandImpls(raw: readonly SourceTopItem[], outer: Names = noNames): Expansion {
+    const source = raw.map((item) => {
+        if (item.type === 'import')
+            throw new TypeDiagnostic(
+                'import-loader-required',
+                item.loc,
+                'Imports require an explicit module coordinator',
+            );
+        return item;
+    });
     const types = new Map<string, TypeDecl>(),
         values = new Map<string, number>(),
         members = new Map<string, number>(),

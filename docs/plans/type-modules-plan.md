@@ -1,6 +1,6 @@
 # Plan: type modules and imports
 
-Status: phase 1 delivered; phases 2–5 pending (2026-12-01). Implements phase 5 of the
+Status: phases 1–2 delivered; phases 3–5 pending (2026-12-01). Implements phase 5 of the
 [nominal types and type modules design](../nominal-types-and-type-modules.md#type-modules),
 after the completed [`impl` blocks plan](../done/impl-blocks-plan.md). Opaque types are phase 6.
 
@@ -298,6 +298,41 @@ case for every component; program imports; missing/mismatched module types; expr
 modules; direct and indirect cycles; diamond loading once; symlink aliases sharing identity and
 participating in cycle detection; absent loader; conflicting mode and integer pragmas.
 Exercise case errors with a fake directory host so the tests do not depend on the host filesystem.
+
+Delivered in phase 2 (2026-12-01):
+
+- Added file-only `ImportItem` syntax for qualified imports, `as`, and `exposing`, including
+  combined alias/exposure forms. Paths and names retain apostrophes. Imports are reserved at
+  nested positions; they never become expressions or executable uses. Regenerated the parser
+  and syntax metadata with `bun run laminar-parser`.
+- `loadModuleGraph(rootSource, { host?, sourceRoot?, mode?, ints? })` in `src/modules.ts` is the
+  synchronous, platform-neutral graph boundary. It returns `{ root, order, units, sources,
+  policy, ints, sourceRoot }`. `order` is deterministic and dependency-first; each `ModuleUnit`
+  contains its source, non-import AST `items`, ordered `{ item, target }` import edges, and
+  optional canonical filename `typeName`. Requests reuse normalized filenames; canonical source
+  IDs deduplicate parsing and detect cycles across aliases. Failures aggregate independent graph
+  problems and retain file-aware locations; cycles show their import locations.
+- `MemoryModuleHost(files, aliases?)` supplies exact-spelling virtual sources and explicit
+  canonical source aliases. `createFilesystemModuleHost(fs?)` in the separate Node-only
+  `src/module-filesystem.ts` checks every component against directory entries before realpath,
+  then uses the canonical filename for identity. Its injectable filesystem supports portable
+  case tests. The front end imports no Node APIs and never loads files implicitly.
+- Settled P1/P2/P3/P8 as proposed: relative paths use the importer, bare paths use the source root
+  (defaulting to the root source's directory), `.lm` is appended, navigation is normalized, and
+  source-root escape is allowed. Validated import ordering, exact spelling, capitalized aliases,
+  canonical program/module file kinds, matching top-level nominal declarations, module expression
+  restrictions, and whole-program mode/integer policy. Integer conflicts use
+  `integer-policy-mismatch`; invalid integer settings reuse `unknown-ints`.
+- `analyzeUnit` now optionally accepts graph-provided non-import `items`, avoiding a second parse.
+  Plain source checking still reports `import-loader-required` when imports occur. Interface
+  binding, visibility, nominal rewriting, checking/linking the graph and CLI wiring remain for
+  phases 3–5; this graph intentionally does not check or execute definitions.
+- Behavior tests preceded implementation, including extra tests that caught redundant diamond
+  host loads and inaccurate pragma-note positions. `bun test test/modules.test.ts
+  test/source-units.test.ts test/diagnostics.test.ts test/diagnostics-coverage.test.ts
+  test/impl.test.ts` passed (687 tests); `bunx tsc --noEmit` and `git diff --check` passed.
+  Added a reviewed absent-loader diagnostic snapshot and registered host/graph diagnostics with
+  the coverage check. No full-suite run was performed.
 
 ### 3. Module scopes and qualified use
 
