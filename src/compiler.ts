@@ -2,7 +2,7 @@
 export * from './compiler-core.ts';
 export { buildCompiled } from './build.ts';
 import { lowerTs } from './backends/ts/lower.ts';
-import { runtimeSource } from './backends/ts/build.ts';
+import { runtimeSource, runtimeExportNames } from './backends/ts/build.ts';
 import type { TypedProgram } from './typed-ir/typed-ir.ts';
 export { CompileError, checkSource, resolvePolicy } from './frontend.ts';
 export type { CompileStage, SourceLocation } from './frontend.ts';
@@ -13,11 +13,12 @@ export function compileTs(
     program: TypedProgram,
     options: import('./backends/ts/lower.ts').TsOptions = {},
 ) {
-    const lowered = lowerTs(program, options);
+    const lowered = lowerTs(program, { runtimeExports: runtimeExportNames(), ...options });
     return {
         program,
         language: 'ts' as const,
-        code: runtimeSource() + '\n' + lowered.code,
+        // Type-free embedding code expects the caller to supply the runtime module.
+        code: options.javascript ? lowered.code : runtimeSource() + '\n' + lowered.code,
         castCount: lowered.castCount,
     };
 }

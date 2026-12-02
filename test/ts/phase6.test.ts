@@ -7,21 +7,7 @@ import { gate } from './phase6-gate.ts';
 import { throwsSamples } from '../backend/throws-samples.ts';
 import { diSamples } from '../backend/di-samples.ts';
 test('Phase 6 explicit throws and dependency programs, strict batch, both Int modes and runtimes', () => {
-    gate(
-        [
-            ...throwsSamples,
-            ...diSamples
-                .filter(
-                    ([name]) =>
-                        ![
-                            'function sent over a channel needs the receiver',
-                            'spawn passes ambient entries',
-                        ].includes(name),
-                )
-                .map(([name, source]) => ({ name, source })),
-        ],
-        'p6',
-    );
+    gate([...throwsSamples, ...diSamples.map(([name, source]) => ({ name, source }))], 'p6');
 }, 180_000);
 
 test('Phase 6 dependency snapshots, checked cleanup and deep injected tail continuations', () => {
@@ -143,14 +129,16 @@ test('Phase 6 call invocation catch excludes throwing normal cleanup; traps skip
     build.cleanup();
 }, 60_000);
 
-test('Phase 6 direct-style task and network diagnostics are stable', () => {
+test('Phase 6 forced direct-style task and network diagnostics are stable', () => {
+    // Tasks select suspending mode automatically; forcing direct style keeps the
+    // original diagnostic, and network services stay unsupported in every mode.
     for (const source of [
         'listen(0)',
         '{let c = chanNew()\nchanSend(c,1)}',
         'sleep(1)',
         'spawn(fn () ())',
     ])
-        expect(() => compileTs(checkSource(checkedEntry(source)))).toThrow(
+        expect(() => compileTs(checkSource(checkedEntry(source)), { suspending: false })).toThrow(
             expect.objectContaining({ code: 'unsupported-import' }),
         );
 });

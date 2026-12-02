@@ -1,0 +1,24 @@
+import type { TypedProgram } from '../../typed-ir/typed-ir.ts';
+import { lowerTs, type TsOptions } from './lower.ts';
+import * as runtime from './runtime.ts';
+import * as numeric from './numeric.ts';
+
+export type CompiledProgram = {
+    main: (host?: unknown) => unknown;
+    startProgram: (host?: unknown) => Generator<unknown, unknown, unknown>;
+};
+
+/**
+ * Type-free program source for a host that already has the runtime module. The embedding
+ * host supplies every runtime and numeric export as a free variable, so no transpiler is
+ * needed at run time.
+ */
+export function compileTsJavaScript(program: TypedProgram, options: TsOptions = {}) {
+    const lowered = lowerTs(program, { ...options, javascript: true });
+    const values: Record<string, unknown> = { ...runtime, ...numeric };
+    const names = Object.keys(values);
+    const factory = new Function(...names, `${lowered.code}\nreturn {main, startProgram};`) as (
+        ...args: unknown[]
+    ) => CompiledProgram;
+    return { ...lowered, program: factory(...names.map((name) => values[name])) };
+}
