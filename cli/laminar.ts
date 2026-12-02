@@ -5,13 +5,14 @@ import { createFilesystemModuleHost } from '../src/module-filesystem.ts';
  * Laminar compiler command.
  *
  *   laminar check <file>
- *   laminar emit  <file> [--target native|wasm32|go] [-o <path>]
+ *   laminar emit  <file> [--target native|wasm32|go|ts] [-o <path>]
  *                        [--export <name,...> --header <path>] [--concrete]
  *                        [--specialize-lenses <name,...|*>]
  *   laminar test  <file> [--target reference|native|go] [--filter <text>]
  *                        [--optimize] [--sanitize]
- *   laminar run   <file> [--target native|wasm32|go|reference|js] [--optimize] [--sanitize]
- *   laminar emit  <file> --target linear|js [-o <path>]
+ *   laminar run   <file> [--target native|wasm32|go|reference|js|ts] [--optimize] [--sanitize]
+ *                        [--ints default|exact]
+ *   laminar emit  <file> --target linear|js|ts [-o <path>] [--ints default|exact]
  *
  * `emit` writes C (native, wasm32) or Go source without invoking a compiler. With
  * `--export`, it writes a C library exporting those definitions, and its header;
@@ -24,9 +25,13 @@ import { createFilesystemModuleHost } from '../src/module-filesystem.ts';
  * stderr), `emit --target js` its JavaScript, and `run --target js` runs that here.
  * `test` runs each `test` item and `rejects` block, and exits with 1 if any fails. Tests run
  * on the reference evaluator unless a compiled `--target` is given.
+ * `--target ts` emits the generic TypeScript module (inlining the runtime) or runs it;
+ * `--ints exact` selects 64-bit bigint integers there.
  */
-import { readFileSync, readSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
-import { spawn } from 'node:child_process';
+import { readFileSync, readSync, realpathSync, rmSync, writeFileSync, mkdtempSync } from 'node:fs';
+import { spawn, spawnSync } from 'node:child_process';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import {
     CompileError,
     buildCompiled,
@@ -34,6 +39,7 @@ import {
     compileLibrary,
     compileLinear,
     compileSource,
+    compileTs,
 } from '../src/compiler.ts';
 import { detectTarget, targetNames, type TargetName } from '../src/backend/host.ts';
 import { BackendDiagnostic } from '../src/backend/target.ts';
@@ -47,9 +53,10 @@ import { printLinearProgram } from '../src/linear-ir/print-linear.ts';
 import { emitJs, runJs } from '../src/backends/js/emit.ts';
 
 const usage = `usage: laminar check <file>
-       laminar emit <file> [--target native|wasm32|go] [-o <path>] [--export <name,...> --header <path>] [--concrete]
-       laminar emit <file> --target linear|js [-o <path>]
-       laminar run <file> [--target native|wasm32|go|reference|js] [--optimize] [--sanitize]
+       laminar emit <file> [--target native|wasm32|go|ts] [-o <path>] [--export <name,...> --header <path>] [--concrete]
+       laminar emit <file> --target linear|js|ts [-o <path>] [--ints default|exact]
+       laminar run <file> [--target native|wasm32|go|reference|js|ts] [--optimize] [--sanitize]
+       laminar run <file> --target ts [--ints default|exact]
        laminar build <file> [--target native|wasm32|go|reference|js] [--optimize] [--sanitize]
        laminar test <file> [--target reference|native|go] [--filter <text>] [--optimize] [--sanitize]
        emit/build/run: [--specialize-lenses <definition,...|*>] (default: off)
@@ -73,6 +80,7 @@ function parseArgs(argv: string[]) {
         filter: undefined as string | undefined,
         sourceRoot: undefined as string | undefined,
         dependencies: false,
+        ints: undefined as 'default' | 'exact' | undefined,
     };
     for (let i = 0; i < rest.length; i++) {
         const arg = rest[i]!;
@@ -109,6 +117,15 @@ function parseArgs(argv: string[]) {
                     'usage',
                     `Unknown error format ${format}; expected full or short`,
                 );
+        } else if (arg === '--ints') {
+            const ints = rest[++i] ?? '';
+            if (ints !== 'default' && ints !== 'exact')
+                throw new CompileError(
+                    'usage',
+                    'usage',
+                    `Unknown integer mode ${ints}; expected default or exact`,
+                );
+            flags.ints = ints;
         } else if (arg === '--optimize') flags.optimize = true;
         else if (arg === '--sanitize') flags.sanitize = true;
         else if (arg === '--specialize-lenses') {
@@ -133,6 +150,7 @@ function parseArgs(argv: string[]) {
             ? ['reference', 'native', 'go']
             : [
                   ...targetNames,
+                  ...(command === 'run' || command === 'emit' ? ['ts'] : []),
                   ...(command === 'run' ? ['reference', 'js'] : []),
                   ...(command === 'build' ? ['js'] : []),
                   ...(command === 'emit' ? ['linear', 'js'] : []),
@@ -147,7 +165,7 @@ function parseArgs(argv: string[]) {
     if (flags.exports.length && (command !== 'emit' || !flags.header))
         throw new CompileError('usage', 'usage', `--export needs emit and --header\n${usage}`);
     if (
-        (target === 'linear' || target === 'js') &&
+        (target === 'linear' || target === 'js' || target === 'ts') &&
         (flags.concrete ||
             flags.exports.length ||
             flags.specializeLenses.length ||
@@ -159,6 +177,8 @@ function parseArgs(argv: string[]) {
             'usage',
             `--target ${target} takes no --concrete, --export, --specialize-lenses, --optimize or --sanitize`,
         );
+    if (flags.ints && target !== 'ts')
+        throw new CompileError('usage', 'usage', `--ints needs --target ts\n${usage}`);
     return { command, file, ...flags, target };
 }
 
@@ -179,6 +199,45 @@ function printResult(result: unknown): void {
             : v,
     );
     process.stdout.write(printed + '\n');
+}
+
+/** Run a generated module through its host and print the result protocol. */
+function runTs(code: string): number {
+    const directory = mkdtempSync(join(tmpdir(), 'laminar-ts-run-'));
+    const host = new URL('../src/backends/ts/hosts/node.ts', import.meta.url).href;
+    writeFileSync(join(directory, 'program.ts'), code);
+    writeFileSync(
+        join(directory, 'runner.ts'),
+        `import { main, resultProtocol, LaminarTrap } from './program.ts';
+import { nodeHost } from ${JSON.stringify(host)};
+// Report an exact Int the way the reference does: as a number when it fits exactly.
+const canonical = (value: unknown): unknown => {
+    if (Array.isArray(value)) return value.map(canonical);
+    if (value && typeof value === 'object') {
+        const record = value as Record<string, unknown>;
+        if (Object.keys(record).length === 1 && typeof record.bigint === 'string') {
+            const number = BigInt(record.bigint);
+            return Number.isSafeInteger(Number(number)) ? Number(number) : record;
+        }
+        return Object.fromEntries(Object.entries(record).map(([key, item]) => [key, canonical(item)]));
+    }
+    return value;
+};
+try {
+    const result = main(nodeHost());
+    process.stdout.write(JSON.stringify(canonical(resultProtocol(result))) + '\\n');
+} catch (error) {
+    if (!(error instanceof LaminarTrap)) throw error;
+    process.stderr.write('trap ' + error.code + '\\n');
+    process.exitCode = 1;
+}
+`,
+    );
+    const result = spawnSync(process.execPath, [join(directory, 'runner.ts')], {
+        stdio: 'inherit',
+    });
+    rmSync(directory, { recursive: true, force: true });
+    return result.status ?? 1;
 }
 
 /** An error with its source, or on one line for tools that read `--error-format short`. */
@@ -234,6 +293,18 @@ async function main(argv: string[]): Promise<number> {
             });
             printResult(result);
             return 0;
+        }
+        // The typed-IR TypeScript backend has no target configuration or concrete IR.
+        if (args.target === 'ts') {
+            const compiled = compileTs(checkSource(source, { mode: args.mode }), {
+                ints: args.ints,
+            });
+            if (args.command === 'emit') {
+                if (args.output) writeFileSync(args.output, compiled.code);
+                else process.stdout.write(compiled.code);
+                return 0;
+            }
+            return runTs(compiled.code);
         }
         // The value-passing backend branches off here too: it has no ABI or layout.
         if (args.target === 'linear' || (args.command !== 'test' && args.target === 'js')) {

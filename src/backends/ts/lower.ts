@@ -7,6 +7,8 @@ import {
     nestedBlocks,
     wrapperStep,
     focusViewType,
+    mapSemantic,
+    mapSemanticFlow,
     type TypedProgram,
     type IRUnit,
     type IRBlock,
@@ -21,8 +23,77 @@ import { UNWRAP, type SemanticType, type SemanticFlow } from '../../frontend/ela
 import { BackendDiagnostic } from '../../backend/target.ts';
 import { requireImport } from '../../runtime-imports.ts';
 import { identifier } from './syntax.ts';
-export type TsOptions = { ints?: 'default' | 'exact'; debug?: boolean };
+import { runtimeExportNames } from './build.ts';
+/** One public definition. A generic definition that needs numeric dictionaries chooses
+ * their types with `typeArguments`, in the definition's quantified order. */
+export type TsExport = { name: string; typeArguments?: readonly SemanticType[] };
+export type TsOptions = {
+    ints?: 'default' | 'exact';
+    debug?: boolean;
+    /** Emit a library module exporting these definitions instead of only a program entry. */
+    exports?: readonly TsExport[];
+};
 export type TsLowered = { code: string; castCount: number };
+
+/** A lens anywhere in a type, including in a function it contains. */
+function containsFlow(t: SemanticType): boolean {
+    switch (t.tag) {
+        case 'fn':
+            return t.args.some(containsFlowValue) || containsFlowValue(t.result);
+        case 'con':
+            return t.args.some(containsFlow);
+        case 'tuple':
+            return t.items.some(containsFlow);
+        case 'record':
+            return t.fields.some((f) => containsFlow(f.type)) || (!!t.rest && containsFlow(t.rest));
+        case 'union':
+            return containsFlow(t.row);
+        case 'needs':
+            return (
+                t.entries.some((e) => containsFlow(e.type)) || (!!t.rest && containsFlow(t.rest))
+            );
+        case 'variable':
+            return false;
+    }
+}
+const containsFlowValue = (f: SemanticFlow): boolean => f.tag === 'flow' || containsFlow(f.value);
+/** What calling this, or a function it returns, can throw; undefined if nothing can. */
+function throwsOf(t: SemanticType): string[] | undefined {
+    switch (t.tag) {
+        case 'fn': {
+            if (t.throws)
+                return t.throws.tag === 'record' ? t.throws.fields.map((f) => f.name) : [];
+            return t.result.tag === 'plain' ? throwsOf(t.result.value) : undefined;
+        }
+        case 'tuple':
+            return t.items.map(throwsOf).find((v) => v !== undefined);
+        case 'record':
+            return t.fields.map((f) => throwsOf(f.type)).find((v) => v !== undefined);
+        default:
+            return undefined;
+    }
+}
+/** A returned closure whose call consumes it, which a host could drop instead. */
+function holdsLinearClosure(t: SemanticType): boolean {
+    switch (t.tag) {
+        case 'fn':
+            return t.capture === 'linear';
+        case 'con':
+            return t.args.some(holdsLinearClosure);
+        case 'tuple':
+            return t.items.some(holdsLinearClosure);
+        case 'record':
+            return (
+                t.fields.some((f) => holdsLinearClosure(f.type)) ||
+                (!!t.rest && holdsLinearClosure(t.rest))
+            );
+        case 'union':
+            return holdsLinearClosure(t.row);
+        case 'variable':
+        case 'needs':
+            return false;
+    }
+}
 const q = JSON.stringify;
 const fail = (message: string): never => {
     throw new BackendDiagnostic('ts-unsupported', message);
@@ -46,6 +117,8 @@ export function lowerTs(program: TypedProgram, options: TsOptions = {}): TsLower
         return `${value} as ${erased ? 'unknown as ' : ''}${type}`;
     };
     const name = (id: string) => 'l_' + identifier(id);
+    const exportSpecs = options.exports ?? [];
+    const library = exportSpecs.length > 0;
     const { type, flow, declarations } = tsTypes(
         exact,
         program.imports,
@@ -53,11 +126,31 @@ export function lowerTs(program: TypedProgram, options: TsOptions = {}): TsLower
             ...program.units.flatMap((u) => u.signature.quantified),
             ...program.imports.flatMap((i) => i.quantified),
         ]),
+        { exportDeclarations: library },
     );
     const units = new Map(program.units.filter((u) => u.definition).map((u) => [u.definition!, u]));
     const walk = (b: IRBlock): typeof b.instructions =>
         b.instructions.flatMap((i) => [i, ...nestedBlocks(i).flatMap(walk)]);
-    const reached = new Set<string>();
+    const roots: IRUnit[] = [];
+    if (library) {
+        const seen = new Set<string>();
+        for (const spec of exportSpecs) {
+            const unit = units.get(`unit/definition/${spec.name}`);
+            if (!unit)
+                throw new BackendDiagnostic(
+                    'ts-export',
+                    `No top-level definition ${spec.name} to export`,
+                );
+            if (seen.has(unit.definition!))
+                throw new BackendDiagnostic(
+                    'ts-export',
+                    `Definition ${spec.name} is exported twice`,
+                );
+            seen.add(unit.definition!);
+            roots.push(unit);
+        }
+    } else roots.push(...program.units.filter((u) => !u.definition));
+    const reached = new Set<string>(roots.flatMap((u) => (u.definition ? [u.definition] : [])));
     const visit = (u: IRUnit): void => {
         for (const i of [...walk(u.entry), ...u.functions.flatMap((f) => walk(f.body))])
             if (
@@ -69,10 +162,10 @@ export function lowerTs(program: TypedProgram, options: TsOptions = {}): TsLower
                 visit(units.get(i.instance.definition)!);
             }
     };
-    program.units.filter((u) => !u.definition).forEach(visit);
+    roots.forEach(visit);
     for (const id of units.keys()) if (!reached.has(id)) units.delete(id);
     // Diagnose unsupported services before rendering their channel/socket types.
-    for (const u of program.units.filter((u) => !u.definition || units.has(u.definition)))
+    for (const u of [...units.values(), ...(library ? [] : roots)])
         for (const i of [...walk(u.entry), ...u.functions.flatMap((f) => walk(f.body))]) {
             if (i.op === 'call' && i.detached)
                 throw new BackendDiagnostic(
@@ -115,6 +208,84 @@ export function lowerTs(program: TypedProgram, options: TsOptions = {}): TsLower
                     U64: 'numU64',
                 }[t.name] ?? fail(`No dictionary for ${t.name}`))
               : fail('Non-numeric dictionary');
+    // The export boundary is deliberately narrow: ordinary generic signatures over data,
+    // with no lenses, thrown errors, dependencies, or returned linear closures. An exact
+    // Int argument is wrapped to 64 bits; a default one must already be a safe integer.
+    const runtimeNames = library ? runtimeExportNames() : new Set<string>();
+    const exportNames = new Set<string>();
+    const wrappers: string[] = [];
+    for (const spec of exportSpecs) {
+        const unit = units.get(`unit/definition/${spec.name}`)!;
+        const signature = unit.signature;
+        const t = signature.type;
+        const reject = (why: string): never => {
+            throw new BackendDiagnostic('ts-export', `Cannot export ${spec.name}: ${why}`);
+        };
+        if (t.tag !== 'fn') reject('it is not a function');
+        const fn = t as SemanticType & { tag: 'fn' };
+        if (containsFlow(fn)) reject('a lens crosses the module boundary');
+        const thrown = throwsOf(fn);
+        if (thrown)
+            reject(`it can throw ${thrown.join(', ') || 'errors'}, which a host cannot catch yet`);
+        if (fn.needs) {
+            const names = fn.needs.tag === 'needs' ? fn.needs.entries.map((e) => e.name) : [];
+            reject(
+                `it needs ${names.join(', ') || 'dependencies'}, which a host cannot supply yet`,
+            );
+        }
+        if (fn.result.tag === 'plain' && holdsLinearClosure(fn.result.value))
+            reject('it returns a closure that must be called, which a host could drop instead');
+        const quantified = signature.quantified;
+        const chosen = spec.typeArguments;
+        if (chosen && chosen.length !== quantified.length)
+            reject(`it takes ${quantified.length} type argument(s), not ${chosen.length}`);
+        const dictParams = [...required.get(unit.definition!)!];
+        if (dictParams.length && !chosen)
+            reject('it needs a numeric dictionary, so exporting it requires typeArguments');
+        const publicName = identifier(spec.name);
+        if (
+            exportNames.has(publicName) ||
+            publicName === 'main' ||
+            publicName === 'disposalCount' ||
+            runtimeNames.has(publicName)
+        )
+            reject(`the public name ${publicName} is already taken`);
+        exportNames.add(publicName);
+        const substitution = new Map<string, SemanticType>();
+        if (chosen) quantified.forEach((p, k) => substitution.set(p, chosen[k]!));
+        const sub = (value: SemanticType) => mapSemantic(value, (id) => substitution.get(id));
+        const subFlow = (value: SemanticFlow) =>
+            mapSemanticFlow(value, (id) => substitution.get(id));
+        const normalize = (expr: string, value: SemanticFlow): string => {
+            if (value.tag === 'flow') return expr;
+            const valueType = sub(value.value);
+            return valueType.tag === 'con' && valueType.name === 'Int'
+                ? exact
+                    ? `BigInt.asIntN(64, ${expr})`
+                    : `checkedInt(${expr})`
+                : expr;
+        };
+        const variableType = (p: string): SemanticType => ({
+            tag: 'variable',
+            id: p,
+            rigid: false,
+        });
+        const dictionaries = dictParams.map((p) => dictionary(sub(variableType(p))));
+        const typeArguments = quantified.length
+            ? `<${quantified.map((p) => (chosen ? type(sub(variableType(p))) : name(p))).join(', ')}>`
+            : '';
+        const call = `${name(unit.definition!)}${typeArguments}(${[
+            ...dictionaries,
+            ...fn.args.map((a, k) => normalize(`a${k}`, subFlow(a))),
+        ].join(',')})`;
+        // Internal quantified ids are encoded definition paths; spell them T0, T1, ... publicly.
+        const clean = quantified.map((_, k) => `T${k}`);
+        let wrapper = `export function ${publicName}${chosen || !quantified.length ? '' : `<${clean.join(', ')}>`}(${fn.args
+            .map((a, k) => `a${k}: ${flow(subFlow(a))}`)
+            .join(', ')}): ${flow(subFlow(fn.result))} { return ${call}; }`;
+        quantified.forEach((p, k) => (wrapper = wrapper.replaceAll(name(p), clean[k]!)));
+        wrappers.push(wrapper);
+    }
     const { literal, native } = scalarLowering(exact, flow, dictionary, cast);
     const global = (i: Instance): string => {
         if (i.definition.startsWith('native/')) return native(i);
@@ -565,8 +736,8 @@ export function lowerTs(program: TypedProgram, options: TsOptions = {}): TsLower
             );
         })
         .join('\n');
-    const expressions = program.units.filter((u) => !u.definition);
-    if (!expressions.length)
+    const expressions = library ? [] : program.units.filter((u) => !u.definition);
+    if (!library && !expressions.length)
         throw new BackendDiagnostic('missing-entry', 'No top-level expression');
     const mains = expressions.map((u) =>
         functionCode(u, {
@@ -578,6 +749,10 @@ export function lowerTs(program: TypedProgram, options: TsOptions = {}): TsLower
             body: u.entry,
         }),
     );
-    const code = `${declarations()}\n${expressions.flatMap((u) => u.signature.quantified.map((p) => `type ${name(p)} = unknown;`)).join('\n')}\nconst rt = createRuntime({debug:${options.debug ?? false}});\n${definitions}\nexport function disposalCount() {return rt.disposalCount();}\nexport function main(host:TsHost={}) {rt.setHost(host);${mains.map((e, k) => `${k === mains.length - 1 ? 'return ' : ''}(${e})();`).join('\n')}}`;
+    const entry =
+        expressions.length > 0
+            ? `export function disposalCount() {return rt.disposalCount();}\nexport function main(host:TsHost={}) {rt.setHost(host);${mains.map((e, k) => `${k === mains.length - 1 ? 'return ' : ''}(${e})();`).join('\n')}}`
+            : '';
+    const code = `${declarations()}\n${expressions.flatMap((u) => u.signature.quantified.map((p) => `type ${name(p)} = unknown;`)).join('\n')}\nconst rt = createRuntime({debug:${options.debug ?? false}});\n${definitions}\n${wrappers.join('\n')}\n${entry}`;
     return { code, castCount };
 }

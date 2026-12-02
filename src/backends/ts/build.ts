@@ -1,4 +1,4 @@
-import { mkdtempSync, writeFileSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -36,6 +36,26 @@ export const tsCompilerOptions = {
     skipLibCheck: true,
 };
 
+/** Run one command, recording it and retaining failure artifacts. */
+function runCommand(
+    directory: string,
+    commands: string[][],
+    command: string,
+    args: string[],
+): string {
+    commands.push([command, ...args]);
+    writeFileSync(join(directory, 'commands.json'), JSON.stringify(commands, null, 2));
+    const result = spawnSync(command, args, { cwd: directory, encoding: 'utf8', timeout: 60_000 });
+    if (result.error || result.status !== 0) {
+        const message = `TS backend command failed: ${[command, ...args].join(' ')}\n${result.error ?? ''}\n${result.stdout}\n${result.stderr}\nArtifacts: ${directory}`;
+        writeFileSync(join(directory, 'failure.txt'), message);
+        throw new BackendDiagnostic('ts-build', message);
+    }
+    return result.stdout;
+}
+const tscPath = () => join(dirname(require.resolve('typescript/package.json')), 'bin', 'tsc');
+const oxfmtPath = () => join(dirname(require.resolve('oxfmt/package.json')), 'bin', 'oxfmt');
+
 /** One strict tsc invocation for the entire batch. Failure artifacts are always retained. */
 export function buildTs(
     samples: readonly TsSample[],
@@ -70,28 +90,10 @@ export function buildTs(
         JSON.stringify({ compilerOptions: tsCompilerOptions, files }, null, 2),
     );
     const commands: string[][] = [];
-    const run = (command: string, args: string[]) => {
-        commands.push([command, ...args]);
-        writeFileSync(join(directory, 'commands.json'), JSON.stringify(commands, null, 2));
-        const result = spawnSync(command, args, {
-            cwd: directory,
-            encoding: 'utf8',
-            timeout: 60_000,
-        });
-        if (result.error || result.status !== 0) {
-            const message = `TS backend command failed: ${[command, ...args].join(' ')}\n${result.error ?? ''}\n${result.stdout}\n${result.stderr}\nArtifacts: ${directory}`;
-            writeFileSync(join(directory, 'failure.txt'), message);
-            throw new BackendDiagnostic('ts-build', message);
-        }
-        return result.stdout;
-    };
-    run('node', [join(dirname(require.resolve('oxfmt/package.json')), 'bin', 'oxfmt'), ...files]);
+    const run = (command: string, args: string[]) => runCommand(directory, commands, command, args);
+    run('node', [oxfmtPath(), ...files]);
     // Resolve from this checkout's pinned TypeScript package; no network or global tsc.
-    run('node', [
-        join(dirname(require.resolve('typescript/package.json')), 'bin', 'tsc'),
-        '--project',
-        join(directory, 'tsconfig.json'),
-    ]);
+    run('node', [tscPath(), '--project', join(directory, 'tsconfig.json')]);
     const runs: TsRun[] = [];
     for (const sample of samples) {
         for (const runtime of runtimes) {
@@ -120,6 +122,99 @@ export function buildTs(
     };
 }
 
+export type TsPackageBuild = {
+    directory: string;
+    declaration: string;
+    /** One run per runtime; `stdout` is what the consumer printed. */
+    consumerRuns: { runtime: 'bun' | 'node'; stdout: string }[];
+    tscInvocations: number;
+    cleanup(): void;
+};
+
+/**
+ * Package a generated module, then prove the package works from outside: emit `.js` and
+ * `.d.ts`, resolve it as an ordinary npm dependency, strictly type-check a consumer against
+ * the declaration, and run the consumer under each runtime.
+ */
+export function buildTsPackage(options: {
+    packageName: string;
+    moduleSource: string;
+    consumerSource: string;
+    runtimes?: readonly ('bun' | 'node')[];
+}): TsPackageBuild {
+    const directory = mkdtempSync(join(tmpdir(), 'laminar-ts-package-'));
+    const packageDirectory = join(directory, 'package');
+    const consumerDirectory = join(directory, 'consumer');
+    mkdirSync(join(packageDirectory, 'src'), { recursive: true });
+    mkdirSync(consumerDirectory, { recursive: true });
+    writeFileSync(join(packageDirectory, 'src', 'lib.ts'), options.moduleSource);
+    writeFileSync(
+        join(packageDirectory, 'package.json'),
+        JSON.stringify(
+            {
+                name: options.packageName,
+                version: '1.0.0',
+                type: 'module',
+                main: 'dist/lib.js',
+                types: 'dist/lib.d.ts',
+                exports: { '.': { types: './dist/lib.d.ts', default: './dist/lib.js' } },
+            },
+            null,
+            2,
+        ),
+    );
+    writeFileSync(
+        join(packageDirectory, 'tsconfig.json'),
+        JSON.stringify(
+            {
+                compilerOptions: {
+                    ...tsCompilerOptions,
+                    allowImportingTsExtensions: undefined,
+                    noEmit: false,
+                    declaration: true,
+                    outDir: 'dist',
+                    rootDir: 'src',
+                },
+                include: ['src'],
+            },
+            null,
+            2,
+        ),
+    );
+    writeFileSync(join(consumerDirectory, 'consumer.ts'), options.consumerSource);
+    writeFileSync(
+        join(consumerDirectory, 'package.json'),
+        JSON.stringify({ type: 'module' }, null, 2),
+    );
+    writeFileSync(
+        join(consumerDirectory, 'tsconfig.json'),
+        JSON.stringify({ compilerOptions: tsCompilerOptions, include: ['consumer.ts'] }, null, 2),
+    );
+    const moduleLink = join(consumerDirectory, 'node_modules', ...options.packageName.split('/'));
+    mkdirSync(dirname(moduleLink), { recursive: true });
+    symlinkSync(packageDirectory, moduleLink, 'dir');
+    const commands: string[][] = [];
+    const run = (command: string, args: string[]) => runCommand(directory, commands, command, args);
+    run('node', [
+        oxfmtPath(),
+        join(packageDirectory, 'src', 'lib.ts'),
+        join(consumerDirectory, 'consumer.ts'),
+    ]);
+    run('node', [tscPath(), '--project', join(packageDirectory, 'tsconfig.json')]);
+    run('node', [tscPath(), '--project', join(consumerDirectory, 'tsconfig.json')]);
+    const consumerRuns = (options.runtimes ?? ['bun', 'node']).map((runtime) => ({
+        runtime,
+        stdout: run(runtime, [join(consumerDirectory, 'consumer.ts')]),
+    }));
+    return {
+        directory,
+        declaration: readFileSync(join(packageDirectory, 'dist', 'lib.d.ts'), 'utf8'),
+        consumerRuns,
+        tscInvocations: 2,
+        cleanup: () => rmSync(directory, { recursive: true, force: true }),
+    };
+}
+
 export function runtimeSource(): string {
     return (
         readFileSync(fileURLToPath(new URL('./runtime.ts', import.meta.url)), 'utf8') +
@@ -129,4 +224,17 @@ export function runtimeSource(): string {
             '',
         )
     );
+}
+
+/** Top-level names the inlined runtime already exports; a public definition may not reuse them. */
+export function runtimeExportNames(): ReadonlySet<string> {
+    const names = new Set<string>();
+    for (const match of runtimeSource().matchAll(
+        /^export\s+(?:declare\s+)?(?:abstract\s+)?(?:class|const|let|function|type|interface|enum)\s+([A-Za-z_$][\w$]*)/gm,
+    ))
+        names.add(match[1]!);
+    // These share an `export const` line with the declaration before them.
+    names.add('numU32');
+    names.add('numU64');
+    return names;
 }

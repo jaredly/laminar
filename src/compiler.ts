@@ -6,6 +6,7 @@ import { runtimeSource } from './backends/ts/build.ts';
 import type { TypedProgram } from './typed-ir/typed-ir.ts';
 export { CompileError, checkSource, resolvePolicy } from './frontend.ts';
 export type { CompileStage, SourceLocation } from './frontend.ts';
+export type { TsExport, TsOptions } from './backends/ts/lower.ts';
 
 /** Compile generic TypedProgram directly to standalone TypeScript. */
 export function compileTs(

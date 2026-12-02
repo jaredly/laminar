@@ -1,11 +1,12 @@
 import { checkedEntry, returned } from './checked-entry.ts';
 import { spawnSync } from 'node:child_process';
 import { readFile, rm } from 'node:fs/promises';
-import { compileSource } from '../../src/compiler.ts';
+import { compileSource, compileTs } from '../../src/compiler.ts';
 import { detectTarget } from '../../src/backend/host.ts';
 import { goTarget, type TargetConfig } from '../../src/backend/target.ts';
 import { buildAndRun } from '../../src/backends/c/build.ts';
 import { buildAndRunGo } from '../../src/backends/go/build.ts';
+import { buildTs } from '../../src/backends/ts/build.ts';
 import { checkSource } from '../../src/compiler.ts';
 import { referenceRun } from './reference-run.ts';
 import { compileLinear, CompileError } from '../../src/compiler.ts';
@@ -20,8 +21,8 @@ import { writeFileSync } from 'node:fs';
  * `corpusBackends`. Wasm is not a corpus backend: it builds the same C as native through
  * Emscripten.
  */
-export type BackendName = 'reference' | 'native' | 'go' | 'linear';
-export const backendNames: readonly BackendName[] = ['reference', 'native', 'go', 'linear'];
+export type BackendName = 'reference' | 'native' | 'go' | 'linear' | 'ts';
+export const backendNames: readonly BackendName[] = ['reference', 'native', 'go', 'linear', 'ts'];
 const defaultBackends: readonly BackendName[] = ['reference', 'native', 'go'];
 
 export function selectedBackends(env = process.env): BackendName[] {
@@ -57,6 +58,8 @@ export function backendAvailable(name: BackendName): boolean {
     const present =
         name === 'reference' ||
         name === 'linear' ||
+        // Generated TypeScript needs only Bun and the pinned compiler, both installed.
+        name === 'ts' ||
         (name === 'native' ? hasTool('clang', ['--version']) : hasTool('go', ['version']));
     if (!present && process.env.CI && selectedBackends().includes(name))
         throw Error(`Required backend toolchain missing for ${name}`);
@@ -85,6 +88,37 @@ export const normalize = (v: unknown): unknown =>
             ? Object.fromEntries(Object.entries(v).map(([key, value]) => [key, normalize(value)]))
             : v;
 
+/** One shape for a reference result and the generated module's result protocol. */
+const canonical = (v: unknown): unknown =>
+    typeof v === 'bigint'
+        ? Number.isSafeInteger(Number(v))
+            ? Number(v)
+            : { bigint: String(v) }
+        : typeof v === 'number'
+          ? Number.isNaN(v)
+              ? { number: 'NaN' }
+              : !Number.isFinite(v)
+                ? { number: v < 0 ? '-Infinity' : 'Infinity' }
+                : Object.is(v, -0)
+                  ? { number: '-0' }
+                  : v
+          : Array.isArray(v)
+            ? v.map(canonical)
+            : v && typeof v === 'object'
+              ? (() => {
+                    const o = v as Record<string, unknown>;
+                    if (typeof o.bigint === 'string' && Object.keys(o).length === 1)
+                        return canonical(BigInt(o.bigint));
+                    if (o.kind === 'variant' && typeof o.name === 'string')
+                        return { tag: o.name, items: canonical(o.items) };
+                    if (typeof o.tag === 'string' && 'items' in o)
+                        return { tag: o.tag, items: canonical(o.items) };
+                    return Object.fromEntries(
+                        Object.entries(o).map(([key, item]) => [key, canonical(item)]),
+                    );
+                })()
+              : v;
+
 const targets = new Map<BackendName, TargetConfig>();
 const targetFor = (name: 'native' | 'go') => {
     let target = targets.get(name);
@@ -105,6 +139,8 @@ export type Expectation = {
     stdin?: string;
     output?: string;
     file?: ExpectedFile;
+    /** For the `ts` backend: the trap code the program must stop with instead of a result. */
+    trap?: string;
 };
 
 async function expectFile(file: ExpectedFile | undefined, name: string): Promise<void> {
@@ -136,7 +172,8 @@ export function linearRejection(source: string): string | undefined {
  */
 export async function expectRun(name: BackendName, source: string, e: Expectation): Promise<void> {
     await expectRunOutput(name, source, e);
-    await expectFile(e.file, name);
+    // The TypeScript host writes virtual files, compared inside its run.
+    if (name !== 'ts') await expectFile(e.file, name);
 }
 
 async function expectRunOutput(name: BackendName, source: string, e: Expectation): Promise<void> {
@@ -171,6 +208,44 @@ async function expectRunOutput(name: BackendName, source: string, e: Expectation
             throw Error(
                 `Linear output ${JSON.stringify(written)}, expected ${JSON.stringify(output)}`,
             );
+        return;
+    }
+    if (name === 'ts') {
+        const compiled = compileTs(checkSource(source));
+        const build = buildTs([{ name: 'ts_run', source: compiled.code, stdin: e.stdin }]);
+        try {
+            for (const run of build.runs) {
+                const outcome = run.result as {
+                    result?: unknown;
+                    trap?: string;
+                    runtimeFailure?: string;
+                };
+                if (e.trap !== undefined) {
+                    if (outcome.trap !== e.trap)
+                        throw Error(
+                            `TS ${run.runtime} trap ${outcome.trap ?? JSON.stringify(outcome)}, expected ${e.trap}`,
+                        );
+                } else {
+                    const actual = JSON.stringify(canonical(outcome.result));
+                    const wanted = JSON.stringify(canonical(expected));
+                    if (actual !== wanted)
+                        throw Error(`TS ${run.runtime} result ${actual}, expected ${wanted}`);
+                }
+                if (run.stdout !== output)
+                    throw Error(
+                        `TS ${run.runtime} output ${JSON.stringify(run.stdout)}, expected ${JSON.stringify(output)}`,
+                    );
+                if (e.file) {
+                    const bytes = run.files[e.file.path];
+                    if (JSON.stringify(bytes) !== JSON.stringify(e.file.bytes))
+                        throw Error(
+                            `TS ${run.runtime} wrote ${JSON.stringify(bytes)}, expected ${JSON.stringify(e.file.bytes)}`,
+                        );
+                }
+            }
+        } finally {
+            build.cleanup();
+        }
         return;
     }
     const { code } = compileSource(source, { target: targetFor(name) });

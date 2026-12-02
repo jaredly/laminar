@@ -58,6 +58,30 @@ jobs:
         with:
           path: ${{ runner.temp }}/backend-regression-timings.json
           key: ${{ steps.regression-timings.outputs.cache-primary-key }}
+  # Phase-8 exit gate: the TypeScript backend's full synchronous corpus, public exports,
+  # and declaration/package consumer. Every generated module is strictly checked and runs
+  # under both Bun and Node; nothing here skips for a missing toolchain.
+  typescript:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: ${{ env.CI_BUN_VERSION }}
+      # Generated modules and package consumers run as .ts under Node too.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: bun install
+      - name: TypeScript backend gate (never skipped)
+        env:
+          TMPDIR: ${{ runner.temp }}
+        run: bun test test/ts
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: backend-typescript-failures
+          path: ${{ runner.temp }}/laminar-ts-*
   execution:
     runs-on: ubuntu-24.04
     strategy:
@@ -146,8 +170,8 @@ jobs:
   # Keep the original required check name for the complete backend gate.
   backend:
     runs-on: ubuntu-24.04
-    needs: [regression, execution, algorithms]
+    needs: [regression, typescript, execution, algorithms]
     if: ${{ always() }}
     steps:
       - name: Require all backend jobs to pass
-        run: test '${{ needs.regression.result }} ${{ needs.execution.result }} ${{ needs.algorithms.result }}' = 'success success success'
+        run: test '${{ needs.regression.result }} ${{ needs.typescript.result }} ${{ needs.execution.result }} ${{ needs.algorithms.result }}' = 'success success success success'

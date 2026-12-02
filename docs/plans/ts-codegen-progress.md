@@ -1,16 +1,18 @@
 # TypeScript backend progress and clean-context handoff
 
-Updated 2026-12-01. **Phases 0–6 implemented; only task/channel corpus cases remain deferred.**
+Updated 2026-12-02. **Phases 0–6 and 8 implemented; only task/channel corpus cases remain deferred.**
 Checkpoints on `codex/ts-codegen`: `6194b77` (Phases 0–3), `668bd74` (Phase 4),
-`d1b38ae` (Phase 5), `e594e03` (Phase 6, committed by the user).
-The full repository regression has passed. Resume at Phase 8; Phases 8–10
+`d1b38ae` (Phase 5), `e594e03` (Phase 6, committed by the user). Phase 8 was
+implemented in `.claude/worktrees/ts-phase8` on branch `worktree-ts-phase8`,
+rebased onto local `main` (`37a64a8`).
+The full repository regression has passed. Resume at Phase 9; Phases 9–10
 have not started. Phase 7 was deferred on 2026-12-01 to the
 [provisional per-definition integers plan](ts-per-definition-integers-plan.md),
 pending demonstrated need. It is not a prerequisite for the remaining phases.
 Use a new clean-context subagent for each phase and commit each completed phase
 separately before starting the next.
-Work stays in `/Users/jared/.codex/worktrees/ts-codegen/ts`. Earlier per-phase
-status and rejection statements are historical; the Phase 6 section is current.
+Earlier per-phase status and rejection statements are historical; the Phase 8
+section is current.
 
 ## Phase 0 implementation
 
@@ -535,3 +537,49 @@ were checked during this documentation handoff. No evaluator fallback,
 ConcreteProgram path, dependencies, source-checkout edit or Phase 7
 implementation was added. Stage 1 task/channel services remain
 Phase 9; sockets remain out of scope under the plan's §9 contract.
+
+## Phase 8 implementation and handoff
+
+Phase 8 makes the generated module usable outside this repository.
+`compileTs(program, { exports })` now emits a **library module**: it reaches only the
+exported definitions and what they call, emits no `main`, exports nominal type aliases,
+and wraps each definition in an ordinary TypeScript function. A generic definition with
+no numeric dictionary stays generic (`export function id<T0>(a0: T0): T0`); a generic
+definition that needs one must be instantiated with `typeArguments`, in the
+definition's quantified order. The whole-program integer mode decides the public
+representation. Each exported `Int` parameter is normalized at the boundary: default
+mode calls `checkedInt` and traps `int-range` outside ±(2^53 − 1); exact mode wraps with
+`BigInt.asIntN(64, …)`. The boundary rejects definitions that can throw, need
+dependencies, expose a lens (including inside a returned function), or return a linear
+closure; it also rejects unknown or duplicate exports, wrong type-argument counts, and
+public names taken by `main`, `disposalCount`, or the inlined runtime.
+
+`buildTsPackage` writes an npm package, emits `.js` and `.d.ts` with the pinned `tsc`,
+symlinks the package into a consumer's `node_modules`, strictly type-checks the consumer
+against the emitted declaration, and runs it under Bun and Node. The CLI accepts
+`--target ts` for `emit` and `run` and `--ints default|exact`; `--target ts` bypasses
+`detectTarget`, executes the generated module with the Node/Bun host, and prints the
+result protocol (safe exact `Int`s as numbers). `test/backend/backends.ts` gains a
+selectable `ts` backend that canonicalizes results, compares output and virtual files,
+and supports trap expectations. `.github/workflows/backend.yml` gains a required
+`typescript` job that runs `bun test test/ts`; no TS test skips for a missing toolchain.
+`docs/ts-backend.md` is the public reference.
+
+Phase 9 remains the only open corpus work: the 18 task/channel deferrals and the channel
+wrapper are unchanged. Sockets remain out of scope.
+
+### Validation
+
+- `test/ts/phase8.test.ts`: **19 passed, zero failures, 32 assertions**. It covers the
+  declaration/package consumer in default and exact modes under Bun and Node, the export
+  rejection cases, CLI emit/run and `--ints` routing, and three shared-corpus executions.
+- The package consumer imports through `package.json`/`.d.ts`, sees `number` versus
+  `bigint` signatures, traps `int-range` on an unsafe default `Int`, and wraps an
+  exact `Int` modulo 2^64.
+- Full `test/ts` regression: **106 passed, zero failures, 12,014 assertions** across 10
+  files in 385.19 seconds, including every earlier phase gate, the complete synchronous
+  corpus, the legacy `.lm` batteries and the new Phase 8 tests.
+- Repository `tsc --noEmit`, `oxfmt`, and `git diff --check` pass.
+- Implementation was rebased from the initial `origin/main` base onto local `main`
+  (`37a64a8`) to include the type-module, opaque-type, and reporting changes; conflicts
+  in the refactored CI workflow, CLI, and shared backend helper were resolved.

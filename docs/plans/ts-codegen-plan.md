@@ -1,8 +1,8 @@
 # Plan: TypeScript Backend for Laminar
 
-Status (2026-12-01): **Phases 0–6 complete. Resume at Phase 8.** Phase 7
+Status (2026-12-02): **Phases 0–6 and 8 complete. Resume at Phase 9.** Phase 7
 is deferred pending need in a [separate provisional plan](ts-per-definition-integers-plan.md).
-Phases 8–10 have not started; task/channel gates remain Phase 9. See
+Phases 9–10 have not started; task/channel gates remain Phase 9. See
 [the progress and handoff log](ts-codegen-progress.md). Revised 2026-11-30 for the current typed IR,
 which since the first draft has gained records and structural unions, sized
 integers, thrown errors, dependency injection, borrowed matches, owned lenses,
@@ -38,7 +38,7 @@ Both integer modes pass every claimed synchronous corpus program.
 Continue in order, using a **new clean-context subagent for each phase**, and
 make a **separate commit after each completed phase** before starting the next:
 
-1. **Phase 8 — not started:** public exports, declaration/package consumer,
+1. **Phase 8 — complete:** public exports, declaration/package consumer,
    CLI (`--target ts`, `--ints`), required CI gate and `docs/ts-backend.md`.
 2. **Phase 9 — not started:** generator/scheduler mode, tasks/channels/deadlock
    tests and compiled playground execution. Retire the 18 explicit task/channel
@@ -48,7 +48,7 @@ make a **separate commit after each completed phase** before starting the next:
    Phase 5 measurement files are baselines, not completion of this phase.
 
 Phase 7 is outside this sequence and remains provisional pending demonstrated
-need; Phase 8 does not depend on it. Phase numbers are retained for continuity.
+need; Phase 9 does not depend on it. Phase numbers are retained for continuity.
 
 Read the latest Phase 6 section of the progress log and the coverage manifests
 before continuing; earlier per-phase deferral statements are historical. Keep
@@ -235,8 +235,8 @@ representation.
 `compileTs(program, { ints: 'exact' })` or a `// laminar: ints exact` file
 pragma. The checker preserves the pragma as `TypedProgram.ints`; conflicting
 compiler options are rejected. There are no mixed integer boundaries inside the
-program, so this needs no conversions. CLI `--ints exact` routing remains
-Phase 8.
+program, so this needs no conversions. CLI `--ints exact` routing is
+implemented in Phase 8.
 
 **Per-definition selection is deferred.** Whole-program selection is the
 supported scope of this plan. Mixed default/exact code, integer marks, and
@@ -440,9 +440,9 @@ Existing code to change:
 
 ## 12. Phases
 
-**Progress:** Phases **0–6 complete** at `e594e03`; Phases **8–10 unstarted**.
+**Progress:** Phases **0–6 complete** at `e594e03`; Phase **8 complete**. Phases **9–10 unstarted**.
 Phase 7 is deferred to the [provisional per-definition integers plan](ts-per-definition-integers-plan.md)
-and is not a gate for completing this plan. Continue with Phase 8.
+and is not a gate for completing this plan. Continue with Phase 9.
 The handoff checkpoint above records validation and the required continuation
 workflow. The gates below remain the implementation contract.
 
@@ -488,8 +488,8 @@ Task, channel and network services fail early with `unsupported-import`, before
 unsupported channel/socket types can obscure that diagnostic. Direct style is
 synchronous; suspending mode remains Phase 9, and sockets remain out of scope
 as described in §9. Native optional-toolchain skips do not skip any TS gate.
-Public exports, packaging and CLI/CI routing remain Phase 8. Per-definition
-integer boundaries are deferred to the separate provisional plan. See the
+Public exports, packaging, CLI routing and the required CI gate are Phase 8
+(complete; see `docs/ts-backend.md`). Per-definition integer boundaries are deferred to the separate provisional plan. See the
 progress log for final checks and the existing frontend restrictions on
 lens-valued branches and lens-block injection syntax.
 
@@ -560,7 +560,7 @@ Settled:
 - A default `Int` result outside ±(2^53 − 1) traps rather than rounding (§4).
 - The first release has no tasks; direct style ships first (§9).
 
-Settled in Phase 1: `// laminar: ints exact` (or `default`) in the file header, alongside an optional language-mode pragma. The checker preserves it as `TypedProgram.ints`; conflicting `compileTs` options are rejected. CLI routing remains Phase 8.
+Settled in Phase 1: `// laminar: ints exact` (or `default`) in the file header, alongside an optional language-mode pragma. The checker preserves it as `TypedProgram.ints`; conflicting `compileTs` options are rejected. CLI routing was added in Phase 8.
 
 Deferred pending need:
 
