@@ -9,6 +9,8 @@ import { join } from 'node:path';
 // Graph/host failures require multiple files or explicit hosts. Reviewed behavior is covered
 // in modules.test.ts rather than single-source diagnostic fixtures.
 const moduleDiagnostics = new Set([
+    'import-conflict',
+    'unknown-exposure',
     'import-path',
     'import-not-found',
     'import-case',
@@ -48,6 +50,7 @@ const files = [
         .map((f) => `src/frontend/${f}`),
     'src/frontend.ts',
     'src/modules.ts',
+    'src/module-check.ts',
     'src/module-path.ts',
     'src/module-filesystem.ts',
     'src/throws.ts',

@@ -1,4 +1,4 @@
-import { constructorKey, tagOf, typeOf } from './identity.ts';
+import { constructorKey, tagOf, typeOf, decodeDeclarationIdentity } from './identity.ts';
 export { constructorKey, tagOf, typeOf } from './identity.ts';
 import { coversPatterns, coveredConstructors } from '../pattern-coverage.ts';
 import { sourceDomain, sourcePattern } from './pattern-coverage.ts';
@@ -212,7 +212,10 @@ export type InferOptions = {
 };
 export type DeclaredNames = { types: ReadonlySet<string>; members: ReadonlySet<string> };
 /** The full name of a member, such as `Point.add`. */
-const memberName = /^[A-Z][\w']*(\.[\w']+)+$/;
+const memberName = (name: string) => {
+    const declaration = decodeDeclarationIdentity(name);
+    return declaration ? declaration.path.length > 1 : /^[A-Z][\w']*(\.[\w']+)+$/.test(name);
+};
 /** `a`, `a and b` or `a, b and c`. */
 const listed = (items: string[], joint: string): string =>
     items.length < 2 ? items.join('') : `${items.slice(0, -1).join(', ')} ${joint} ${items.at(-1)}`;
@@ -1035,11 +1038,11 @@ export class Inferencer {
     private unbound(env: Env, name: string, loc: number, near: readonly string[]): never {
         const members = new Set(
             [...(this.options.declaredNames?.members ?? []), ...env.keys()].filter((v) =>
-                memberName.test(v),
+                memberName(v),
             ),
         );
         const dot = name.lastIndexOf('.');
-        if (memberName.test(name)) {
+        if (memberName(name)) {
             const type = name.slice(0, dot),
                 member = name.slice(dot + 1);
             const declared =
@@ -1494,7 +1497,10 @@ export class Inferencer {
                 );
             params.set(arg.text, this.solver.fresh());
         }
-        if (node.type === 'nominal' && !/^[A-Z]/.test(name))
+        if (
+            node.type === 'nominal' &&
+            !/^[A-Z]/.test(decodeDeclarationIdentity(name)?.path[0] ?? name)
+        )
             this.error(
                 'type-name-case',
                 node.name.loc,

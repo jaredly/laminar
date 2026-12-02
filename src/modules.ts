@@ -306,3 +306,5 @@ export function loadModuleGraph(rootSource: SourceUnit, options: ModuleGraphOpti
     if (diagnostics.length) throw CompileError.inSources(sources, diagnostics);
     return { root, order, units, sources, policy, ints, sourceRoot };
 }
+
+export { analyzeProgram, checkProgram, type ModuleInterface } from './module-check.ts';

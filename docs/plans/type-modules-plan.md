@@ -1,6 +1,6 @@
 # Plan: type modules and imports
 
-Status: phases 1–2 delivered; phases 3–5 pending (2026-12-01). Implements phase 5 of the
+Status: phases 1–3 delivered; phases 4–5 pending (2026-12-01). Implements phase 5 of the
 [nominal types and type modules design](../nominal-types-and-type-modules.md#type-modules),
 after the completed [`impl` blocks plan](../done/impl-blocks-plan.md). Opaque types are phase 6.
 
@@ -347,6 +347,46 @@ parser-generated builtin references; equal private names across modules; two dis
 with the same basename; one module reached by multiple aliases and a diamond retains one type
 identity; distinct modules' nominal types do not unify; no transitive unqualified name visibility;
 no foreign extension; private helpers linked but inaccessible; dependency failure recovery.
+
+Delivered in phase 3 (2026-12-01):
+
+- `analyzeProgram(rootSource, options)` and `checkProgram(rootSource, options)`, exported from
+  `src/modules.ts`, now check the dependency graph synchronously with explicit hosts only.
+  `analyzeProgram` returns the graph, per-unit analyses/interfaces, linked elaborations and IR
+  imports, plus per-unit `bindings` and `rootBindings` (source value names to original definition
+  IDs, type names to identities, and constants). `checkProgram` lowers and verifies the assembled
+  whole-program IR and retains the graph's integer policy. CLI/test/compiler entry-point wiring
+  remains phase 5; legacy `checkSource` and `checkTests` behavior is unchanged.
+- Module interfaces carry source records, public exported paths and constant metadata, checked
+  value schemes with their definition IDs, and resolved type/constructor metadata. Source binding
+  tables expose only the matching nominal root and its recursive `impl` members. Private helpers
+  are linked once with their own identities and remain inaccessible to importers. Resolved type
+  metadata is carried independently of source spelling, including metadata used transitively.
+  Public leak validation is intentionally deferred to phase 4.
+- Extended the existing binder-aware `impl` resolver with imported scopes, then reused that walk
+  to assign injective declaration identities before per-file dependency analysis. Types, aliases,
+  definitions, annotations, constructors, patterns, member values and lens callees are resolved;
+  parser-invented builtin references remain protected. Alias syntax is rewritten in its defining
+  scope before being carried between files. Added identity decoding at the centralized identity
+  boundary for checking and diagnostic presentation. Equal basenames and private names remain
+  distinct, while aliases, canonical routes and diamonds share one checked implementation.
+- Qualified imports, aliases and explicit direct-member exposure now work, including exposed
+  nested types/aliases and fresh constant calls in both modes. Settled P4/P5 as proposed: imported
+  file bindings cannot collide with declarations, other imports, builtins or prelude; local value
+  binders may shadow imports. Existing member-shadowing rules apply to exposed file names.
+  Imported types and local aliases of them cannot receive an `impl`.
+- A failed file publishes no interface; its importers are unavailable, suppressing cascaded
+  member errors, while independent graph branches still report failures. Diagnostics retain
+  original source locations and root-to-dependency import-chain marks, show imported spellings,
+  and restrict suggestions to visible members. IR imports are deduplicated by identity and
+  checked for consistency before verified linking.
+- Behavior tests preceded implementation. Targeted module scope tests include reference execution
+  of private recursion, constants and lens calls, plus distinct identity, canonical-route reuse,
+  alias scope, privacy, collisions and failure recovery. `bun test test/module-scopes.test.ts
+  test/modules.test.ts test/source-units.test.ts test/diagnostics.test.ts
+  test/diagnostics-coverage.test.ts test/impl.test.ts` passed (707 tests); `bunx tsc --noEmit`
+  and `git diff --check` passed. No full-suite run was performed. Empty namespaces, public leaks,
+  dependency test selection and backend/CLI integration remain in their assigned later phases.
 
 ### 4. Public interfaces and empty namespace types
 

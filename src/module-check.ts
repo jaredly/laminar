@@ -1,0 +1,368 @@
+// File scopes and linking, without filesystem access. Metadata is carried separately from
+// source-visible names: a dependency's private implementation never enters an importer scope.
+import { analyzeUnit, backendError, CompileError } from './frontend.ts';
+import { loadModuleGraph, type ModuleGraphOptions, type ModuleUnit } from './modules.ts';
+import type { SourceUnit } from './sources.ts';
+import type { Diagnostic } from './diagnostics.ts';
+import type { CheckedInterface } from './frontend/check.ts';
+import { isTypeDecl, type Linear, type FlatTopItem } from './frontend/ast.ts';
+import {
+    resolveDecl,
+    resolveItem,
+    resolveType,
+    type Expansion,
+    type Names,
+    type Scope,
+} from './frontend/impls.ts';
+import { declarationIdentity, decodeDeclarationIdentity } from './frontend/identity.ts';
+import { builtinTypes } from './frontend/builtins.ts';
+import { isBuiltinTypeName, isPreludeTypeName } from './frontend/type-names.ts';
+import { lowerTypedProgram } from './typed-ir/lower-typed.ts';
+import type { Elaboration } from './frontend/elaborated.ts';
+import { TypeDiagnostic } from './frontend/types.ts';
+import type { IRScheme } from './typed-ir/typed-ir.ts';
+
+type Export = { identity: string; kind: 'type' | 'value'; constant: boolean; loc: number };
+export type ModuleInterface = {
+    source: SourceUnit;
+    exports: ReadonlyMap<string, Export>;
+    checked: CheckedInterface;
+};
+
+/** Check each file in its own scope, publishing successful interfaces only. */
+export function analyzeProgram(root: SourceUnit, options: ModuleGraphOptions = {}) {
+    const graph = loadModuleGraph(root, options);
+    const interfaces = new Map<ModuleUnit, ModuleInterface>();
+    const analyses = new Map<ModuleUnit, ReturnType<typeof analyzeUnit>>();
+    const diagnostics: Diagnostic[] = [];
+    const bindings = new Map<
+        ModuleUnit,
+        {
+            values: ReadonlyMap<string, string>;
+            types: ReadonlyMap<string, string>;
+            constants: ReadonlySet<string>;
+        }
+    >();
+    const elaborations: Elaboration[] = [];
+    const imports = new Map<string, IRScheme>();
+    // Resolved metadata is needed for transitive types, but gives no source spelling to them.
+    const metadata: CheckedInterface = {
+        values: new Map(),
+        types: new Map(),
+        constructors: new Map(),
+    };
+    for (const unit of graph.order) {
+        const errors: Diagnostic[] = [];
+        const values = new Map<string, string>(),
+            types = new Map<string, string>();
+        const outer = {
+            values: new Map<string, number>(),
+            types: new Map<string, number>(),
+            members: new Map<string, number>(),
+            constants: new Set<string>(),
+        };
+        const bound = new Map<string, number>();
+        const declarations = new Map<string, number>();
+        for (const item of unit.items) {
+            if (isTypeDecl(item)) declarations.set(item.name.text, item.name.loc);
+            else if (item.type === 'const' || item.type === 'decl')
+                declarations.set(item.name.text, item.name.loc);
+            else if (item.type === 'fn' && item.name) declarations.set(item.name, item.loc);
+        }
+        const fail = (code: string, message: string, loc: number, previous?: number) =>
+            errors.push({
+                stage: 'type',
+                code,
+                message,
+                primary: { sourceId: unit.source.id, span: { start: loc, end: loc + 1 } },
+                related:
+                    previous === undefined
+                        ? []
+                        : [
+                              {
+                                  sourceId: unit.source.id,
+                                  span: { start: previous, end: previous + 1 },
+                                  label: 'the other binding is here',
+                              },
+                          ],
+                help: [],
+            });
+        const bind = (name: string, exp: Export, loc: number) => {
+            const previous = bound.get(name) ?? declarations.get(name);
+            if (
+                previous !== undefined ||
+                isBuiltinTypeName(name) ||
+                isPreludeTypeName(name) ||
+                builtinTypes(graph.policy.linearTypes).has(name)
+            ) {
+                fail(
+                    'import-conflict',
+                    `Imported name \`${name}\` conflicts with another file binding`,
+                    loc,
+                    previous,
+                );
+                return;
+            }
+            bound.set(name, loc);
+            (exp.kind === 'type' ? types : values).set(name, exp.identity);
+            (exp.kind === 'type' ? outer.types : outer.values).set(name, loc);
+            if (exp.constant) outer.constants.add(exp.identity);
+        };
+        let unavailable = false;
+        const importedValues = new Map<
+            string,
+            { scheme: import('./frontend/types.ts').Scheme; definition: string }
+        >();
+        for (const edge of unit.imports) {
+            const dependency = interfaces.get(edge.target);
+            if (!dependency) {
+                unavailable = true;
+                continue;
+            }
+            const name = edge.item.alias?.text ?? edge.target.typeName!;
+            const rootExport = dependency.exports.get('')!;
+            bind(name, rootExport, edge.item.alias?.loc ?? edge.item.loc);
+            for (const [path, exp] of dependency.exports) {
+                if (path === '') continue;
+                (exp.kind === 'type' ? types : values).set(`${name}.${path}`, exp.identity);
+                if (exp.constant) outer.constants.add(exp.identity);
+            }
+            for (const exposed of edge.item.exposing ?? []) {
+                const exp = dependency.exports.get(exposed.text);
+                if (!exp || exposed.text.includes('.'))
+                    fail(
+                        'unknown-exposure',
+                        `No direct public member \`${exposed.text}\``,
+                        exposed.loc,
+                    );
+                else bind(exposed.text, exp, exposed.loc);
+            }
+            for (const [key, value] of dependency.checked.values) {
+                importedValues.set(key, value);
+                outer.members.set(key, edge.item.loc);
+            }
+        }
+        // A failed dependency publishes no interface. Continue independent graph branches.
+        if (unavailable) continue;
+        if (errors.length) {
+            diagnostics.push(...errors);
+            continue;
+        }
+        const scope: Scope = { values, types };
+        let originalNames: Names | undefined;
+        const identity = (name: string) => declarationIdentity(unit.source.id, name.split('.'));
+        const transform = (expanded: Expansion): Expansion => {
+            originalNames = expanded.names;
+            for (const [name, loc] of expanded.names.types) {
+                if (isBuiltinTypeName(name) || isPreludeTypeName(name))
+                    throw new TypeDiagnostic('duplicate-type', loc, `Type ${name} already exists`);
+            }
+            for (const [name, loc] of expanded.names.values) {
+                if (builtinTypes(graph.policy.linearTypes).has(name))
+                    throw new TypeDiagnostic(
+                        'duplicate-definition',
+                        loc,
+                        `Definition ${name} already exists`,
+                    );
+            }
+            const localTypes = new Map(
+                [...expanded.names.types.keys()].map((name) => [name, identity(name)]),
+            );
+            const localValues = new Map(
+                [...expanded.names.values.keys(), ...expanded.names.members.keys()].map((name) => [
+                    name,
+                    identity(name),
+                ]),
+            );
+            const localScope = { values: localValues, types: localTypes };
+            const item = (n: FlatTopItem): FlatTopItem => {
+                if (isTypeDecl(n)) return resolveDecl(n, identity(n.name.text), localTypes);
+                if (n.type === 'decl')
+                    return {
+                        ...n,
+                        name: { ...n.name, text: localValues.get(n.name.text) ?? n.name.text },
+                        ann: resolveType(n.ann, localTypes),
+                    };
+                if (n.type === 'rejects') return n;
+                if (n.type === 'test') return { ...n, body: resolveItem(n.body, localScope) };
+                const resolved = resolveItem(n as Linear, localScope);
+                return resolved.type === 'fn' && resolved.name
+                    ? { ...resolved, name: localValues.get(resolved.name) ?? resolved.name }
+                    : resolved;
+            };
+            const remap = (table: ReadonlyMap<string, number>, map: ReadonlyMap<string, string>) =>
+                new Map([...table].map(([name, loc]) => [map.get(name) ?? name, loc]));
+            return {
+                ...expanded,
+                items: expanded.items.map(item),
+                errors: expanded.errors.map((error) => ({
+                    ...error,
+                    lost: {
+                        values: error.lost.values.map(identity),
+                        types: error.lost.types.map(identity),
+                    },
+                })),
+                names: {
+                    types: remap(expanded.names.types, localTypes),
+                    values: remap(expanded.names.values, localValues),
+                    members: remap(expanded.names.members, localValues),
+                    constants: new Set([...expanded.names.constants].map(identity)),
+                },
+            };
+        };
+        try {
+            const checked = analyzeUnit(unit.source, {
+                sources: graph.sources,
+                policy: graph.policy,
+                items: unit.items,
+                interfaces: [
+                    metadata,
+                    { values: importedValues, types: new Map(), constructors: new Map() },
+                ],
+                outer,
+                scope,
+                transform,
+            });
+            analyses.set(unit, checked);
+            bindings.set(unit, {
+                values: new Map(
+                    [...originalNames!.values.keys(), ...originalNames!.members.keys()].map(
+                        (name) => [name, checked.interface.values.get(identity(name))!.definition],
+                    ),
+                ),
+                types: new Map(
+                    [...originalNames!.types.keys()].map((name) => [name, identity(name)]),
+                ),
+                constants: new Set(originalNames!.constants),
+            });
+            elaborations.push(...checked.elaborations);
+            for (const entry of checked.imports) {
+                const previous = imports.get(entry.definition);
+                if (previous && JSON.stringify(previous) !== JSON.stringify(entry))
+                    throw Error(`Inconsistent IR import ${entry.definition}`);
+                imports.set(entry.definition, entry);
+            }
+            for (const [key, value] of checked.interface.types)
+                (metadata.types as Map<string, typeof value>).set(key, value);
+            for (const [key, value] of checked.interface.constructors)
+                (metadata.constructors as Map<string, typeof value>).set(key, value);
+            const exports = new Map<string, Export>();
+            if (unit.typeName) {
+                const add = (name: string, kind: Export['kind'], loc: number) => {
+                    if (name !== unit.typeName && !name.startsWith(`${unit.typeName}.`)) return;
+                    const path =
+                        name === unit.typeName ? '' : name.slice(unit.typeName!.length + 1);
+                    exports.set(path, {
+                        identity: identity(name),
+                        kind,
+                        loc,
+                        constant: originalNames!.constants.has(name),
+                    });
+                };
+                originalNames!.types.forEach((loc, name) => add(name, 'type', loc));
+                originalNames!.members.forEach((loc, name) => add(name, 'value', loc));
+            }
+            const publicValues = new Set(
+                [...exports.values()].filter((e) => e.kind === 'value').map((e) => e.identity),
+            );
+            interfaces.set(unit, {
+                source: unit.source,
+                exports,
+                checked: {
+                    ...checked.interface,
+                    values: new Map(
+                        [...checked.interface.values].filter(([name]) => publicValues.has(name)),
+                    ),
+                },
+            });
+        } catch (e) {
+            if (!(e instanceof CompileError)) throw e;
+            const display = new Map<string, string>();
+            for (const [name, target] of [...types, ...values])
+                if (!display.has(target)) display.set(target, name);
+            if (originalNames)
+                for (const name of [
+                    ...originalNames.types.keys(),
+                    ...originalNames.values.keys(),
+                    ...originalNames.members.keys(),
+                ])
+                    display.set(identity(name), name);
+            for (const name of metadata.types.keys()) {
+                if (display.has(name)) continue;
+                const declaration = decodeDeclarationIdentity(name);
+                if (!declaration) continue;
+                const source = graph.sources.get(declaration.sourceId);
+                const file = source.path.replace(`${graph.sourceRoot}/`, '').replace(/\.lm$/, '');
+                const typeName = graph.units.get(source.id)?.typeName;
+                const suffix =
+                    declaration.path[0] === typeName ? declaration.path.slice(1) : declaration.path;
+                display.set(name, [file, ...suffix].join('.'));
+            }
+            const show = (text: string) =>
+                [...display]
+                    .sort(([a], [b]) => b.length - a.length)
+                    .reduce((s, [id, name]) => s.replaceAll(id, name), text);
+            diagnostics.push(
+                ...e.diagnostics.map((d) => ({
+                    ...d,
+                    message: show(d.message),
+                    help: d.help.map(show),
+                    primary: d.primary && {
+                        ...d.primary,
+                        ...(d.primary.label ? { label: show(d.primary.label) } : {}),
+                    },
+                    related: d.related.map((mark) => ({ ...mark, label: show(mark.label) })),
+                })),
+            );
+        }
+    }
+    if (diagnostics.length) {
+        const chains = new Map<ModuleUnit, Diagnostic['related']>([[graph.root, []]]);
+        const visit = (unit: ModuleUnit) => {
+            for (const edge of unit.imports) {
+                if (chains.has(edge.target)) continue;
+                chains.set(edge.target, [
+                    ...chains.get(unit)!,
+                    {
+                        sourceId: unit.source.id,
+                        span: { start: edge.item.loc, end: edge.item.loc + 6 },
+                        label: 'imported here',
+                    },
+                ]);
+                visit(edge.target);
+            }
+        };
+        visit(graph.root);
+        throw CompileError.inSources(
+            graph.sources,
+            diagnostics.map((d) => ({
+                ...d,
+                related: [
+                    ...d.related,
+                    ...(chains.get(graph.units.get(d.primary?.sourceId ?? '')!) ?? []),
+                ],
+            })),
+        );
+    }
+    return {
+        graph,
+        interfaces,
+        analyses,
+        bindings,
+        rootBindings: bindings.get(graph.root)!,
+        elaborations,
+        imports: [...imports.values()],
+        root: analyses.get(graph.root)!,
+    };
+}
+
+/** Whole-program checking and verified IR, with the root file supplying the execution entry. */
+export function checkProgram(root: SourceUnit, options: ModuleGraphOptions = {}) {
+    const checked = analyzeProgram(root, options);
+    try {
+        const program = lowerTypedProgram(checked.elaborations, checked.imports);
+        return { ...program, ints: checked.graph.ints };
+    } catch (e) {
+        throw backendError(e, checked.graph.sources);
+    }
+}

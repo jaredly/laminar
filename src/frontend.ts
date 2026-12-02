@@ -34,7 +34,7 @@ import {
     prepareFile,
     type Unit,
 } from './frontend/dependencies.ts';
-import type { Names } from './frontend/impls.ts';
+import type { Names, Scope, Expansion } from './frontend/impls.ts';
 import { lowerTypedProgram } from './typed-ir/lower-typed.ts';
 import type { Elaboration } from './frontend/elaborated.ts';
 import type { TypedProgram } from './typed-ir/typed-ir.ts';
@@ -462,6 +462,9 @@ export function analyzeUnit(
         policy: Policy;
         unitId?: string;
         interfaces?: readonly CheckedInterface[];
+        outer?: Names;
+        scope?: Scope;
+        transform?: (expanded: Expansion) => Expansion;
         items?: readonly Exclude<TopItem, ImportItem>[];
     },
 ) {
@@ -471,6 +474,9 @@ export function analyzeUnit(
             policy: options.policy,
             unitId: options.unitId ?? unitIdentity(source.id),
             interfaces: options.interfaces,
+            outer: options.outer,
+            scope: options.scope,
+            transform: options.transform,
             items: options.items,
         });
         const qualify = (e: Elaboration): Elaboration => ({ ...e, sourceId: source.id });
@@ -508,6 +514,9 @@ function analyze(
         policy?: Policy;
         unitId?: string;
         interfaces?: readonly CheckedInterface[];
+        outer?: Names;
+        scope?: Scope;
+        transform?: (expanded: Expansion) => Expansion;
         items?: readonly Exclude<TopItem, ImportItem>[];
     },
 ) {
@@ -539,7 +548,7 @@ function analyze(
     }
     const checker = new Checker(undefined, options.unitId, policy);
     for (const checked of options.interfaces ?? []) checker.importInterface(checked);
-    const prepared = prepareFile(items);
+    const prepared = prepareFile(items, options.outer, options.scope, options.transform);
     // A mistake in one item is no reason to say nothing about the others.
     const problems: Diagnostic[] = [],
         failed = new Failed();

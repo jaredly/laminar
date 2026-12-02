@@ -12,3 +12,23 @@ export const definitionIdentity = (unitId: string, name: string): string =>
 export const constructorKey = (type: string, tag: string): string => `${type}/${tag}`;
 export const tagOf = (key: string): string => key.slice(key.indexOf('/') + 1);
 export const typeOf = (key: string): string => key.slice(0, key.indexOf('/'));
+
+/** Recover declaration components for diagnostics and consumers that need source spellings. */
+export function decodeDeclarationIdentity(
+    identity: string,
+): { sourceId: string; path: string[] } | undefined {
+    if (!identity.startsWith('@')) return undefined;
+    const separator = identity.indexOf('@', 1);
+    if (separator < 2) return undefined;
+    try {
+        return {
+            sourceId: decodeURIComponent(identity.slice(1, separator)),
+            path: identity
+                .slice(separator + 1)
+                .split('.')
+                .map(decodeURIComponent),
+        };
+    } catch {
+        return undefined;
+    }
+}
