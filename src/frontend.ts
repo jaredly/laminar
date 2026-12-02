@@ -1,5 +1,6 @@
+import { checkProgram, checkProgramTests, type ModuleGraphOptions } from './modules.ts';
 import { SourceRegistry, type SourceUnit } from './sources.ts';
-import { unitIdentity } from './frontend/identity.ts';
+import { unitIdentity, decodeDeclarationIdentity } from './frontend/identity.ts';
 // The platform-neutral front end: this module and its imports must run in a browser.
 import { parseSource } from './parse.ts';
 export { parseSource } from './parse.ts';
@@ -50,6 +51,16 @@ import {
 } from './frontend/mode.ts';
 
 export type { CompileStage, Diagnostic, SourceLocation } from './diagnostics.ts';
+
+/** Explicit source identity and loading services; omitting them preserves single-source APIs. */
+export type SourceOptions = ModuleGraphOptions & { source?: Omit<SourceUnit, 'text'> };
+export const programSource = (text: string, options: SourceOptions): SourceUnit => ({
+    id: options.source?.id ?? '<source>.lm',
+    path: options.source?.path ?? '<source>.lm',
+    text,
+});
+const hasProgramHost = (options: SourceOptions) =>
+    !!(options.source || options.host || options.sourceRoot || options.ints);
 
 /** The most errors one run reports. */
 const mostErrors = 20;
@@ -224,12 +235,15 @@ export function resolvePolicy(source: string, requested?: Mode): Policy {
 export type CheckedTest = {
     name: string;
     location: SourceLocation;
+    source?: SourceUnit;
+    sources?: SourceRegistry;
     /** The file's definitions, then the test's body as the entry. */
     program: TypedProgram;
 };
 
 /** Why a test or a `rejects` block failed. */
 export type TestFailure = {
+    source?: SourceUnit;
     code: string;
     message: string;
     /** Where it failed, when that is known. */
@@ -239,6 +253,7 @@ export type TestFailure = {
 };
 /** A `rejects` block, which is settled by checking it. */
 export type CheckedRejection = {
+    source?: SourceUnit;
     name: string;
     location: SourceLocation;
     failure?: TestFailure;
@@ -248,7 +263,8 @@ export type CheckedRejection = {
  * Parse and type check a source file, producing verified typed IR. Tests are left out, and so
  * are `rejects` blocks, which are parsed but not checked.
  */
-export function checkSource(source: string, options: { mode?: Mode } = {}): TypedProgram {
+export function checkSource(source: string, options: SourceOptions = {}): TypedProgram {
+    if (hasProgramHost(options)) return checkProgram(programSource(source, options), options);
     const { elaborations, imports, nominalTypes } = analyze(source, options);
     try {
         const program = lowerTypedProgram(elaborations, imports, nominalTypes);
@@ -267,15 +283,23 @@ export function checkSource(source: string, options: { mode?: Mode } = {}): Type
  */
 export function checkTests(
     source: string,
-    options: { mode?: Mode } = {},
+    options: SourceOptions & { dependencies?: boolean } = {},
 ): (CheckedTest | CheckedRejection)[] {
+    if (hasProgramHost(options)) return checkProgramTests(programSource(source, options), options);
     const { tests } = analyze(source, options);
     const ints = declaredInts(source);
     if (typeof ints === 'object')
         throw new CompileError('usage', 'unknown-ints', `Unknown integer mode ${ints.invalid}`);
     return tests.map((test) => {
         if ('rejects' in test)
-            return settleRejection(source, test.rejects, test.checker, test.outer);
+            return settleRejection(
+                source,
+                test.rejects,
+                test.checker,
+                test.outer,
+                test.scope,
+                test.transform,
+            );
         const { name, location, elaborations, imports, nominalTypes } = test;
         try {
             const program = lowerTypedProgram(elaborations, imports, nominalTypes);
@@ -287,11 +311,13 @@ export function checkTests(
 }
 
 /** Check a block's items on a copy of the checker that has the file's definitions. */
-function settleRejection(
+export function settleRejection(
     source: string,
     block: RejectsItem,
     checker: Checker,
     outer: Names,
+    scope?: Scope,
+    transform?: (expanded: Expansion) => Expansion,
 ): CheckedRejection {
     const location = locate(source, block.loc),
         name = `rejects ${block.code} (line ${location.line})`;
@@ -310,6 +336,17 @@ function settleRejection(
             ...(marked ? { excerpt: excerpt(source, marked) } : {}),
         },
     });
+    const spellings = new Map<string, string>();
+    for (const [name, identity] of [...(scope?.types ?? []), ...(scope?.values ?? [])])
+        if (!spellings.has(identity)) spellings.set(identity, name);
+    const show = (message: string) =>
+        message.replace(
+            /@[^@\s]+@[A-Za-z0-9_%'.-]+/g,
+            (identity) =>
+                spellings.get(identity) ??
+                decodeDeclarationIdentity(identity)?.path.join('.') ??
+                identity,
+        );
     /** Do `work`, and say what it was refused for, if it was. */
     const refusal = (work: () => void): TypeDiagnostic | CheckedRejection | undefined => {
         try {
@@ -322,11 +359,18 @@ function settleRejection(
         }
         return undefined;
     };
-    const said = (error: TypeDiagnostic) => ({
-        at: error.loc < 0 ? location : locate(source, error.loc),
-        diagnostic: typeDiagnostic(source, error),
-        found: `${error.code}: ${error.message}`,
-    });
+    const said = (error: TypeDiagnostic) => {
+        error.message = show(error.message);
+        error.related.forEach((mark) => {
+            mark.label = show(mark.label);
+        });
+        error.help = error.help.map(show);
+        return {
+            at: error.loc < 0 ? location : locate(source, error.loc),
+            diagnostic: typeDiagnostic(source, error),
+            found: `${error.code}: ${error.message}`,
+        };
+    };
     const early = (error: TypeDiagnostic): CheckedRejection => {
         const { at, diagnostic, found } = said(error);
         return fail(
@@ -358,7 +402,7 @@ function settleRejection(
     // The block has a graph of its own. A signature is one item with the function after it,
     // so the last logical item is the last one, whatever it is. An `impl` is one item as
     // written, however many it expands to, so any of those may be what is refused.
-    const prepared = prepareFile(block.items, outer);
+    const prepared = prepareFile(block.items, outer, scope, transform);
     checker.noteNames(prepared.names);
     const last = block.items.length - 1;
     const earlier = prepared.errors.find((e) => e.source < last);
@@ -465,6 +509,8 @@ export function analyzeUnit(
         outer?: Names;
         scope?: Scope;
         transform?: (expanded: Expansion) => Expansion;
+        rejectionScope?: Scope;
+        rejectionTransform?: (expanded: Expansion) => Expansion;
         items?: readonly Exclude<TopItem, ImportItem>[];
     },
 ) {
@@ -477,6 +523,8 @@ export function analyzeUnit(
             outer: options.outer,
             scope: options.scope,
             transform: options.transform,
+            rejectionScope: options.rejectionScope,
+            rejectionTransform: options.rejectionTransform,
             items: options.items,
         });
         const qualify = (e: Elaboration): Elaboration => ({ ...e, sourceId: source.id });
@@ -517,6 +565,8 @@ function analyze(
         outer?: Names;
         scope?: Scope;
         transform?: (expanded: Expansion) => Expansion;
+        rejectionScope?: Scope;
+        rejectionTransform?: (expanded: Expansion) => Expansion;
         items?: readonly Exclude<TopItem, ImportItem>[];
     },
 ) {
@@ -611,16 +661,50 @@ function analyze(
               imports: Checker['imports'];
               nominalTypes: Checker['nominalTypes'];
           })
-        | { rejects: RejectsItem; checker: Checker; outer: Names }
+        | {
+              rejects: RejectsItem;
+              checker: Checker;
+              outer: Names;
+              scope?: Scope;
+              transform?: (expanded: Expansion) => Expansion;
+          }
     )[] = [];
     const names = new Map<string, number>();
     for (const { item, pending, index } of prepared.items) {
         if (item.type === 'rejects') {
-            const hidden = hiddenFrom(prepared, index, prepareFile(item.items));
+            const hidden = hiddenFrom(
+                prepared,
+                index,
+                prepareFile(
+                    item.items,
+                    options.outer,
+                    options.rejectionScope,
+                    options.rejectionTransform,
+                ),
+            );
             tests.push({
                 rejects: item,
                 checker: checker.fork(`${options.unitId ?? 'unit'}/rejects/${item.loc}`, hidden),
-                outer: outerScope(prepared.names, hidden),
+                outer: outerScope(
+                    {
+                        types: new Map([...(options.outer?.types ?? []), ...prepared.names.types]),
+                        values: new Map([
+                            ...(options.outer?.values ?? []),
+                            ...prepared.names.values,
+                        ]),
+                        members: new Map([
+                            ...(options.outer?.members ?? []),
+                            ...prepared.names.members,
+                        ]),
+                        constants: new Set([
+                            ...(options.outer?.constants ?? []),
+                            ...prepared.names.constants,
+                        ]),
+                    },
+                    hidden,
+                ),
+                scope: options.rejectionScope,
+                transform: options.rejectionTransform,
             });
             continue;
         }

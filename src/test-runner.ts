@@ -14,9 +14,12 @@ import {
 } from './frontend.ts';
 import { BackendDiagnostic } from './backend/target.ts';
 import type { Mode } from './frontend/mode.ts';
+import type { SourceOptions } from './frontend.ts';
+import type { SourceUnit } from './sources.ts';
 
 export type { TestFailure } from './frontend.ts';
 export type TestReport = {
+    source?: SourceUnit;
     name: string;
     location: SourceLocation;
     /** What the test wrote to stdout. */
@@ -27,15 +30,16 @@ export type TestReport = {
 /** The host services the reference evaluator takes from whoever runs the tests. */
 export type TestHost = Pick<ReferenceOptions, 'seed' | 'writeFileSync' | 'maxSteps'>;
 
-export type TestOptions = {
+export type TestOptions = SourceOptions & {
+    dependencies?: boolean;
     mode?: Mode;
     /** Run only the tests whose names contain this. */
     filter?: string;
 } & TestHost;
 
 /** The tests and `rejects` blocks of a file whose names contain `filter`, in file order. */
-export function selectTests(source: string, mode?: Mode, filter = '') {
-    return checkTests(source, { mode }).filter((test) => test.name.includes(filter));
+export function selectTests(source: string, mode?: Mode, filter = '', options: TestOptions = {}) {
+    return checkTests(source, { ...options, mode }).filter((test) => test.name.includes(filter));
 }
 
 /** A `rejects` block is settled already. */
@@ -49,43 +53,63 @@ export const isRejection = (test: CheckedTest | CheckedRejection): test is Check
  */
 export function runTests(source: string, options: TestOptions = {}): TestReport[] {
     const { mode, filter, ...host } = options;
-    return selectTests(source, mode, filter).map((test) =>
+    return selectTests(source, mode, filter, options).map((test) =>
         isRejection(test) ? { ...test, output: '' } : runOnReference(source, test, host),
     );
 }
 
 export function runOnReference(source: string, test: CheckedTest, host: TestHost): TestReport {
     const { name, location, program } = test;
-    let output = '', raisedAt: string | undefined;
+    const sourceMap = test.sources ?? source;
+    const attribution = (error: CompileError) => {
+        const id = error.diagnostics[0]?.primary?.sourceId;
+        return id && error.sources ? { source: error.sources.get(id) } : {};
+    };
+    let output = '',
+        raisedAt: string | undefined;
     try {
         const result = executeTypedProgram(program, {
             ...host,
             stdout: (text) => (output += text),
             stdin: () => '',
             key: () => '',
-            onRaise: origin => {raisedAt = origin;},
+            onRaise: (origin) => {
+                raisedAt = origin;
+            },
         });
         const outcome = testResult(result);
         if (outcome.failure && raisedAt) {
-            const diagnostic = backendError(new BackendDiagnostic(outcome.failure.code, outcome.failure.message, raisedAt), source, program);
-            Object.assign(outcome.failure, {location: diagnostic.location, ...marked(diagnostic.source, diagnostic.diagnostics[0]!)});
+            const diagnostic = backendError(
+                new BackendDiagnostic(outcome.failure.code, outcome.failure.message, raisedAt),
+                sourceMap,
+                program,
+            );
+            Object.assign(outcome.failure, {
+                ...attribution(diagnostic),
+                location: diagnostic.location,
+                ...marked(diagnostic.source, diagnostic.diagnostics[0]!),
+            });
         }
-        return { name, location, output, ...outcome };
+        return { name, location, source: test.source, output, ...outcome };
     } catch (error) {
         const failure =
             error instanceof BackendDiagnostic
-                ? backendError(error, source, program)
+                ? backendError(error, sourceMap, program)
                 : { code: 'internal', message: (error as Error).message };
         return {
             name,
             location,
+            source: test.source,
             output,
             failure: {
                 code: failure.code,
                 message: failure.message,
                 location: 'location' in failure ? failure.location : undefined,
                 ...(failure instanceof CompileError
-                    ? marked(failure.source, failure.diagnostics[0]!)
+                    ? {
+                          ...attribution(failure),
+                          ...marked(failure.source, failure.diagnostics[0]!),
+                      }
                     : {}),
             },
         };
@@ -115,10 +139,20 @@ export function testResult(result: unknown): { failure?: TestFailure } {
             );
         return displayValue(value);
     };
-    const error = result.items[0] as {name?: string; items?: unknown[]};
+    const error = result.items[0] as { name?: string; items?: unknown[] };
     const message = error?.items?.[0];
     if (typeof message === 'string' && (error.name === 'Panic' || error.name === 'AssertionFailed'))
-        return {failure: {code: error.name === 'Panic' ? 'panic' : message.startsWith('assertEqual failed') ? 'assert-equal' : 'assert', message}};
+        return {
+            failure: {
+                code:
+                    error.name === 'Panic'
+                        ? 'panic'
+                        : message.startsWith('assertEqual failed')
+                          ? 'assert-equal'
+                          : 'assert',
+                message,
+            },
+        };
     return { failure: { code: 'uncaught-error', message: display(error) } };
 }
 
@@ -130,12 +164,12 @@ const marked = (source: string | undefined, diagnostic: Diagnostic) => {
 /** One line for each test, with the details of a failure under it, then the totals. */
 export function formatReports(reports: readonly TestReport[], file: string): string {
     const lines: string[] = [];
-    for (const { name, location, output, failure } of reports) {
-        lines.push(`${failure ? 'FAIL' : 'ok  '} ${name}`);
+    for (const { name, location, source, output, failure } of reports) {
+        lines.push(`${failure ? 'FAIL' : 'ok  '} ${source ? source.path + ': ' : ''}${name}`);
         if (!failure) continue;
         const at = failure.location ?? location;
         lines.push(
-            `  ${file}:${at.line}:${at.column}: ${failure.code}: ${indent(failure.message)}`,
+            `  ${failure.source?.path ?? source?.path ?? file}:${at.line}:${at.column}: ${failure.code}: ${indent(failure.message)}`,
         );
         if (failure.excerpt) lines.push(...failure.excerpt.map((line) => `  ${line}`));
         if (output) lines.push('  output:', `    ${indent(output.replace(/\n$/, ''), '    ')}`);

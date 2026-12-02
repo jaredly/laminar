@@ -33,6 +33,9 @@ export const syntax: SyntaxDescription = {
         '@',
     ],
     keywords: [
+        'import',
+        'as',
+        'exposing',
         'fn',
         'type',
         'impl',
@@ -71,6 +74,7 @@ export const syntax: SyntaxDescription = {
             bindings: { name: 'type', args: 'type', alias: 'type', backing: 'type' },
         },
         { rule: 'ImplItem', bindings: { name: 'type' } },
+        { rule: 'ImportItem', bindings: { alias: 'type' } },
         { rule: 'FileItem', when: 'const', bindings: { name: 'identifier' } },
         { rule: 'Type', bindings: { text: 'type', name: 'type' } },
         { rule: 'TypeField', bindings: { name: 'field' } },

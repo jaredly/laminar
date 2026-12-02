@@ -565,3 +565,24 @@ export function eraseRecords<T>(value: T): T {
         } as T;
     return Object.fromEntries(Object.entries(node).map(([k, v]) => [k, eraseRecords(v)])) as T;
 }
+
+/** First source use of a definition, for backend-wide import availability diagnostics. */
+export function definitionOrigin(program: TypedProgram, definition: string): string | undefined {
+    const visit = (block: IRBlock): string | undefined => {
+        for (const instruction of block.instructions) {
+            if (instruction.op === 'global' && instruction.instance.definition === definition)
+                return instruction.origin;
+            for (const nested of nestedBlocks(instruction)) {
+                const found = visit(nested);
+                if (found) return found;
+            }
+        }
+        return undefined;
+    };
+    for (const unit of program.units)
+        for (const block of [unit.entry, ...unit.functions.map((f) => f.body)]) {
+            const found = visit(block);
+            if (found) return found;
+        }
+    return undefined;
+}

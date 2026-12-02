@@ -1,6 +1,6 @@
 // File scopes and linking, without filesystem access. Metadata is carried separately from
 // source-visible names: a dependency's private implementation never enters an importer scope.
-import { analyzeUnit, backendError, CompileError } from './frontend.ts';
+import { analyzeUnit, backendError, CompileError, settleRejection } from './frontend.ts';
 import { loadModuleGraph, type ModuleGraphOptions, type ModuleUnit } from './modules.ts';
 import type { SourceUnit } from './sources.ts';
 import type { Diagnostic } from './diagnostics.ts';
@@ -152,37 +152,61 @@ export function analyzeProgram(root: SourceUnit, options: ModuleGraphOptions = {
         const scope: Scope = { values, types };
         let originalNames: Names | undefined;
         const identity = (name: string) => declarationIdentity(unit.source.id, name.split('.'));
-        const transform = (expanded: Expansion): Expansion => {
-            originalNames = expanded.names;
+        const rejectionScope: Scope = { values: new Map(values), types: new Map(types) };
+        const transform = (expanded: Expansion, rejection = false): Expansion => {
+            if (!rejection) originalNames = expanded.names;
             for (const [name, loc] of expanded.names.types) {
-                if (isBuiltinTypeName(name) || isPreludeTypeName(name))
+                if (!rejection && (isBuiltinTypeName(name) || isPreludeTypeName(name)))
                     throw new TypeDiagnostic('duplicate-type', loc, `Type ${name} already exists`);
             }
             for (const [name, loc] of expanded.names.values) {
-                if (builtinTypes(graph.policy.linearTypes).has(name))
+                if (!rejection && builtinTypes(graph.policy.linearTypes).has(name))
                     throw new TypeDiagnostic(
                         'duplicate-definition',
                         loc,
                         `Definition ${name} already exists`,
                     );
             }
+            const localIdentity = (name: string) =>
+                rejection &&
+                (isBuiltinTypeName(name) ||
+                    isPreludeTypeName(name) ||
+                    builtinTypes(graph.policy.linearTypes).has(name))
+                    ? name
+                    : identity(name);
             const localTypes = new Map(
-                [...expanded.names.types.keys()].map((name) => [name, identity(name)]),
+                [...expanded.names.types.keys()].map((name) => [name, localIdentity(name)]),
             );
             const localValues = new Map(
                 [...expanded.names.values.keys(), ...expanded.names.members.keys()].map((name) => [
                     name,
-                    identity(name),
+                    localIdentity(name),
                 ]),
             );
-            const localScope = { values: localValues, types: localTypes };
+            if (!rejection) {
+                localValues.forEach((v, k) =>
+                    (rejectionScope.values as Map<string, string>).set(k, v),
+                );
+                localTypes.forEach((v, k) =>
+                    (rejectionScope.types as Map<string, string>).set(k, v),
+                );
+            }
+            const localScope = {
+                values: new Map([...rejectionScope.values, ...localValues]),
+                types: new Map([...rejectionScope.types, ...localTypes]),
+            };
             const item = (n: FlatTopItem): FlatTopItem => {
-                if (isTypeDecl(n)) return resolveDecl(n, identity(n.name.text), localTypes);
+                if (isTypeDecl(n))
+                    return resolveDecl(
+                        n,
+                        localTypes.get(n.name.text) ?? n.name.text,
+                        localScope.types,
+                    );
                 if (n.type === 'decl')
                     return {
                         ...n,
                         name: { ...n.name, text: localValues.get(n.name.text) ?? n.name.text },
-                        ann: resolveType(n.ann, localTypes),
+                        ann: resolveType(n.ann, localScope.types),
                     };
                 if (n.type === 'rejects') return n;
                 if (n.type === 'test') return { ...n, body: resolveItem(n.body, localScope) };
@@ -223,6 +247,8 @@ export function analyzeProgram(root: SourceUnit, options: ModuleGraphOptions = {
                 outer,
                 scope,
                 transform,
+                rejectionScope,
+                rejectionTransform: (expanded) => transform(expanded, true),
             });
             const exports = new Map<string, Export>();
             if (unit.typeName) {
@@ -429,7 +455,11 @@ export function analyzeProgram(root: SourceUnit, options: ModuleGraphOptions = {
 
 /** Whole-program checking and verified IR, with the root file supplying the execution entry. */
 export function checkProgram(root: SourceUnit, options: ModuleGraphOptions = {}) {
-    const checked = analyzeProgram(root, options);
+    return lowerCheckedProgram(analyzeProgram(root, options));
+}
+
+/** Lower a previously analyzed graph once, preserving source and nominal metadata. */
+export function lowerCheckedProgram(checked: ReturnType<typeof analyzeProgram>) {
     try {
         const nominalTypes = new Map(
             [...checked.analyses.values()].flatMap((a) =>
@@ -443,4 +473,67 @@ export function checkProgram(root: SourceUnit, options: ModuleGraphOptions = {})
     } catch (e) {
         throw backendError(e, checked.graph.sources);
     }
+}
+
+/** Run selection changes tests only: all reachable production definitions remain checked. */
+export function checkProgramTests(
+    root: SourceUnit,
+    options: ModuleGraphOptions & { dependencies?: boolean } = {},
+) {
+    const checked = analyzeProgram(root, options);
+    const units = options.dependencies ? checked.graph.order : [checked.graph.root];
+    const nominalTypes = [
+        ...new Map(
+            [...checked.analyses.values()].flatMap((a) =>
+                a.nominalTypes.map((t) => [t.name, t] as const),
+            ),
+        ).values(),
+    ];
+    return units.flatMap((unit) =>
+        checked.analyses.get(unit)!.tests.map((test) => {
+            const source = unit.source;
+            if ('rejects' in test)
+                return {
+                    ...settleRejection(
+                        source.text,
+                        test.rejects,
+                        test.checker,
+                        test.outer,
+                        test.scope,
+                        test.transform,
+                    ),
+                    source,
+                };
+            try {
+                const elaborations = [
+                    ...checked.elaborations.filter(
+                        (e) => e.sourceId !== source.id && e.source.type === 'fn' && e.source.name,
+                    ),
+                    ...test.elaborations,
+                ];
+                // Test imports can introduce natives absent from production; merge by definition identity.
+                const imports = new Map<string, IRScheme>();
+                for (const entry of [...checked.imports, ...test.imports]) {
+                    const previous = imports.get(entry.definition);
+                    if (previous && JSON.stringify(previous) !== JSON.stringify(entry))
+                        throw Error(`Inconsistent test IR import ${entry.definition}`);
+                    imports.set(entry.definition, entry);
+                }
+                const program = lowerTypedProgram(
+                    elaborations,
+                    [...imports.values()],
+                    nominalTypes,
+                );
+                return {
+                    name: test.name,
+                    location: test.location,
+                    source,
+                    sources: checked.graph.sources,
+                    program: { ...program, ints: checked.graph.ints },
+                };
+            } catch (e) {
+                throw backendError(e, checked.graph.sources);
+            }
+        }),
+    );
 }

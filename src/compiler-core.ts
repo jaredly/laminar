@@ -1,4 +1,18 @@
-import { CompileError, backendError, checkSource, resolvePolicy } from './frontend.ts';
+import { analyzeProgram } from './modules.ts';
+import { lowerCheckedProgram } from './module-check.ts';
+export { analyzeProgram, checkProgram, checkProgramTests, MemoryModuleHost } from './modules.ts';
+export type { SourceOptions } from './frontend.ts';
+import { lowerTypedProgram } from './typed-ir/lower-typed.ts';
+import { SourceRegistry } from './sources.ts';
+import {
+    CompileError,
+    backendError,
+    checkSource,
+    resolvePolicy,
+    programSource,
+    analyzeUnit,
+    type SourceOptions,
+} from './frontend.ts';
 import { lowerLinearProgram } from './linear-ir/lower-linear.ts';
 import { verifyLinearProgram } from './linear-ir/verify-linear.ts';
 import type { LinearProgram } from './linear-ir/linear-ir.ts';
@@ -12,12 +26,12 @@ import { lowerC } from './backends/c/lower.ts';
 import { printC } from './backends/c/syntax.ts';
 import type { SemanticType } from './frontend/elaborated.ts';
 import { emitGo } from './backends/go/emit.ts';
-import type { Mode } from './frontend/mode.ts';
+import { declaredInts, type Mode } from './frontend/mode.ts';
 
 export { CompileError, checkSource, resolvePolicy } from './frontend.ts';
 export type { CompileStage, SourceLocation } from './frontend.ts';
 
-export type CompileOptions = {
+export type CompileOptions = SourceOptions & {
     target: TargetConfig;
     specializeLenses?: readonly string[];
     mode?: Mode;
@@ -35,13 +49,14 @@ export type Compiled = {
  * symbol names depend only on the program and target.
  */
 export function compileSource(source: string, options: CompileOptions): Compiled {
-    return compileProgram(checkSource(source, { mode: options.mode }), source, options);
+    const checked = checkedInput(source, options);
+    return compileProgram(checked.program, checked.sources, options);
 }
 
 /** The same, for a program already checked from `source`. */
 export function compileProgram(
     program: TypedProgram,
-    source: string,
+    source: string | SourceRegistry,
     options: Omit<CompileOptions, 'mode'>,
 ): Compiled {
     const entry = program.units.findLast((u) => !u.definition);
@@ -72,7 +87,7 @@ export function compileProgram(
  */
 export function compileLinear(
     source: string,
-    options: { mode?: Mode; onInvalid?: (program: LinearProgram) => void } = {},
+    options: SourceOptions & { onInvalid?: (program: LinearProgram) => void } = {},
 ): LinearProgram {
     // Shared values would break the single-use rule.
     if (resolvePolicy(source, options.mode).mode === 'dual')
@@ -81,7 +96,8 @@ export function compileLinear(
             'unsupported-linear',
             'The linear backend does not support dual mode',
         );
-    const program = checkSource(source, { mode: options.mode });
+    const checked = checkedInput(source, options);
+    const program = checked.program;
     try {
         const linear = lowerLinearProgram(program);
         try {
@@ -92,7 +108,7 @@ export function compileLinear(
         }
         return linear;
     } catch (error) {
-        throw backendError(error, source, program);
+        throw backendError(error, checked.sources, program);
     }
 }
 
@@ -156,20 +172,23 @@ function errorsOf(type: SemanticType): string[] | undefined {
 
 export function compileLibrary(
     source: string,
-    options: {
+    options: SourceOptions & {
         target: TargetConfig;
         exports: readonly HostExport[];
         specializeLenses?: readonly string[];
         mode?: Mode;
     },
 ): CompiledLibrary {
-    const program = checkSource(source, { mode: options.mode });
+    const checked = checkedInput(source, options);
+    const program = checked.program;
     if (options.target.abi !== 'c11')
         throw new CompileError('backend', 'unsupported-export', 'Host exports use the C ABI');
     if (!options.exports.length)
         throw new CompileError('backend', 'missing-export', 'No definitions to export');
     const roots = options.exports.map((e) => {
-        const unit = program.units.find((u) => u.definition === `unit/definition/${e.name}`);
+        const unit = program.units.find(
+            (u) => u.definition === checked.rootBindings.values.get(e.name),
+        );
         if (!unit)
             throw new CompileError(
                 'backend',
@@ -223,7 +242,7 @@ export function compileLibrary(
             exports: options.exports.map((e, entry) => ({
                 // A member's dot is no part of a C name. Two exports that this gives one
                 // symbol are refused, and either can be given a `symbol` of its own.
-                symbol: e.symbol ?? `laminar_${e.name.replaceAll('.', '_')}`,
+                symbol: e.symbol ?? `laminar_${e.name.replace(/[^A-Za-z0-9_]/g, '_')}`,
                 entry,
             })),
         });
@@ -236,6 +255,53 @@ export function compileLibrary(
         ].join('\n');
         return { program, concrete, code: printC(unit), header };
     } catch (error) {
-        throw backendError(error, source, program);
+        throw backendError(error, checked.sources, program);
+    }
+}
+
+/** Preserve legacy source identities and ABI names unless an explicit program context is supplied. */
+function checkedInput(source: string, options: SourceOptions) {
+    if (options.source || options.host || options.sourceRoot || options.ints) {
+        const checked = analyzeProgram(programSource(source, options), options);
+        return {
+            program: lowerCheckedProgram(checked),
+            sources: checked.graph.sources,
+            rootBindings: checked.rootBindings,
+        };
+    }
+    const root = programSource(source, options);
+    const sources = new SourceRegistry([root]);
+    let checked: ReturnType<typeof analyzeUnit>;
+    try {
+        checked = analyzeUnit(root, {
+            sources,
+            policy: resolvePolicy(source, options.mode),
+            unitId: 'unit',
+        });
+    } catch (error) {
+        if (error instanceof CompileError && error.sources)
+            throw CompileError.of(source, error.diagnostics);
+        throw error;
+    }
+    const ints = declaredInts(source);
+    if (typeof ints === 'object')
+        throw new CompileError('usage', 'unknown-ints', `Unknown integer mode ${ints.invalid}`);
+    try {
+        const program = lowerTypedProgram(
+            checked.elaborations,
+            checked.imports,
+            checked.nominalTypes,
+        );
+        return {
+            program: ints ? { ...program, ints } : program,
+            sources: source,
+            rootBindings: {
+                values: new Map(
+                    [...checked.interface.values].map(([name, value]) => [name, value.definition]),
+                ),
+            },
+        };
+    } catch (e) {
+        throw backendError(e, source);
     }
 }

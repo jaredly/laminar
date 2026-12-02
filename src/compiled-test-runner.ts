@@ -25,8 +25,10 @@ export type CompiledTestOptions = TestOptions & {
  * something the target does not support fails only the tests that use it.
  */
 export function runCompiledTests(source: string, options: CompiledTestOptions): TestReport[] {
-    return selectTests(source, options.mode, options.filter).map((test) =>
-        isRejection(test) ? { ...test, output: '' } : runCompiled(source, test, options),
+    return selectTests(source, options.mode, options.filter, options).map((test) =>
+        isRejection(test)
+            ? { ...test, output: '' }
+            : { ...runCompiled(source, test, options), source: test.source },
     );
 }
 
@@ -35,11 +37,26 @@ function runCompiled(source: string, test: CheckedTest, options: CompiledTestOpt
         { target, timeout = 10_000 } = options;
     let built: ReturnType<typeof buildCompiled>;
     try {
-        built = buildCompiled(compileProgram(test.program, source, { target }), target, options);
+        built = buildCompiled(
+            compileProgram(test.program, test.sources ?? source, { target }),
+            target,
+            options,
+        );
     } catch (error) {
         if (!(error instanceof CompileError)) throw error;
         const { code, message, location: at } = error;
-        return { name, location, output: '', failure: { code, message, location: at } };
+        const id = error.diagnostics[0]?.primary?.sourceId;
+        return {
+            name,
+            location,
+            output: '',
+            failure: {
+                code,
+                message,
+                location: at,
+                ...(id && error.sources ? { source: error.sources.get(id) } : {}),
+            },
+        };
     }
     try {
         const ran = spawnSync(built.command, built.args, {
@@ -72,7 +89,12 @@ function runCompiled(source: string, test: CheckedTest, options: CompiledTestOpt
                 failure: { code: 'timeout', message: `Still running after ${timeout} ms` },
             };
         const said = (ran.stderr ?? '').trim();
-        const failure = {code: 'execution-failure', message: said || `The program stopped${ran.signal ? ` with ${ran.signal}` : ` with exit status ${ran.status}`}`};
+        const failure = {
+            code: 'execution-failure',
+            message:
+                said ||
+                `The program stopped${ran.signal ? ` with ${ran.signal}` : ` with exit status ${ran.status}`}`,
+        };
         return { name, location, output, failure };
     } finally {
         rmSync(built.directory, { recursive: true, force: true });

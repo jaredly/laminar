@@ -11,7 +11,9 @@ This is the user-facing summary of the compiler as of phase 7 of the
 bun cli/laminar.ts check <file>
 bun cli/laminar.ts emit  <file> [--target native|wasm32|go] [-o <path>] [--concrete]
 bun cli/laminar.ts emit  <file> --export <name,...> --header <path> [-o <path>]
-bun cli/laminar.ts run   <file> [--target native|wasm32|go|reference] [--optimize] [--sanitize]
+bun cli/laminar.ts run   <file> [--target native|wasm32|go|reference|js] [--optimize] [--sanitize]
+bun cli/laminar.ts test  <file> [--dependencies] [--filter <text>] [--target reference|native|go]
+# All commands accept --source-root <directory> and --mode pure|dual.
 ```
 
 `bun run laminar` is the same command. A file is a sequence of type
@@ -29,6 +31,58 @@ something that failed to check is left out, unless a signature says enough about
 Each error is shown with the source it is about. `--error-format short` prints only the
 `file:line:column: stage error [code]: message` line, for tools. Color is used when stderr is a
 terminal and `NO_COLOR` is unset.
+
+## Multi-file programs
+
+Every command loads the entry with a filesystem host. `--source-root <directory>` selects the
+base for bare imports; its default is the entry directory. `./` and `../` imports use the
+importing file's directory and may reach outside that root. `.lm` is appended. Components must
+match case exactly; canonical files are checked and linked once, including through symlinks.
+See [language rules](type-inference.md#type-modules-and-imports) for syntax, visibility and
+transparent representations. Mode and integer policy apply to the whole graph; conflicting
+explicit dependency pragmas fail at the import with a note at the dependency's pragma.
+
+`test <file>` runs that file's tests and rejection blocks. `--dependencies` includes each reached
+module once in dependency-first traversal order. Tests with equal names in different files are
+legal; reports identify the file. `--filter` selects by test name. All reachable production
+definitions are checked with either selection. Ordinary execution never runs dependency tests.
+Reference failures retain the source of the raised error, including errors inside imported
+helpers. Compiled execution failures are attributed to the test's file; compilation diagnostics
+retain dependency origins where available.
+
+Source APIs remain synchronous and perform no implicit disk access. `checkSource`, `checkTests`,
+`compileSource`, `compileLinear`, `compileLibrary`, `runTests` and `runCompiledTests` accept the
+same explicit source/loading context:
+
+```ts
+import { checkSource, MemoryModuleHost } from '../src/compiler-core.ts';
+const program = checkSource('import Stack\nStack.push(Stack.empty, 1)', {
+    source: { id: '/app/main.lm', path: '/app/main.lm' },
+    sourceRoot: '/app',
+    host: new MemoryModuleHost({
+        '/app/Stack.lm': 'type Stack(a) := List(a)\nimpl Stack { const empty = Stack.([])\nfn push(s, x) { let Stack.(xs) = s\nStack.([x, ...xs]) } }',
+    }),
+});
+```
+
+The platform-neutral `src/modules.ts` also exports `analyzeProgram`, `checkProgram` and
+`checkProgramTests`, taking a root `{ id, path, text }` plus loading options. A custom host
+returns canonical source IDs, display paths and text, enforcing exact requested spelling.
+The Node-only `createFilesystemModuleHost` lives in `src/module-filesystem.ts`. Browser callers
+can use `MemoryModuleHost`; the single-file browser editor still reports
+`import-loader-required` for imports. Omitting loading options preserves legacy single-source
+identities and host ABI spellings.
+
+Host libraries select definitions and members declared in the root file, including its private
+helpers. Such an export may call imported generics and return imported nominal handles. Explicit
+host export selection does not bypass dependency privacy. Module handle names use readable
+nominal paths and an identity digest to distinguish equal basenames, without exposing canonical
+filesystem paths. Export symbols remain valid C identifiers and collisions are diagnosed.
+
+Reference, C, Go, Wasm and linear/JS entry points share module loading. Existing backend limits
+remain: linear/JS is pure-only and still rejects dependency effects (`#need`) and checked error
+handling. The multi-file execution samples exercise those effects on reference, C, Go and Wasm;
+the compatible pure sample also runs on linear/JS.
 
 ## Targets and their assumptions
 

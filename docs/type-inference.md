@@ -29,6 +29,7 @@ const compiled = checkFile(file);
 
 - First-order unification with occurs checks, rank-1 top-level schemes, fresh instantiation, and stable type printing.
 - Literals, tuples, homogeneous lists, nominal types and their constructors, pattern destructuring, functions, higher-order calls, [mutual recursion](#mutual-recursion), monomorphic recursion, ordinary cases, and branch state joins.
+- [Type modules](#type-modules-and-imports) with explicit imports, private file helpers and canonical nominal identities.
 - [`impl` blocks](#impl-blocks) with functions, constants and nested types, and [constants](#constants) at the top of a file.
 - Declared signatures checked with rigid variables. A narrower declaration controls the exported scheme. Argument/return annotation syntax is supported, and `~A` means `A/A`.
 - Distinct value/lens modes and n-ary arity checks. Functions and calls take any number of lens arguments, in any position. Two arguments of one call may not borrow overlapping storage; elements of one vector count as overlapping.
@@ -353,6 +354,71 @@ the refused group, which cannot be checked without it. The block sees the whole 
 that a definition written *after* the block under a name the block declares is hidden from it,
 along with what depends on that definition. A name defined above the block is still taken.
 
+## Type modules and imports
+
+A capitalized file, such as `collections/Stack.lm`, declares a matching top-level nominal
+`Stack`. The type and every member of its `impl`, recursively, form its public interface.
+Other file definitions are private; public members can call private helpers. A module with no
+`impl` exports only its type. Lowercase program files can contain entry expressions and cannot
+be imported. Type modules have no top-level expressions or unnamed functions.
+
+```laminar
+// collections/Stack.lm
+type Stack(a) := List(a)
+impl Stack {
+    const empty = Stack.([])
+    fn push(stack, item) {
+        let Stack.(items) = stack
+        Stack.([item, ...items])
+    }
+}
+```
+
+```laminar
+// main.lm
+import collections/Stack as S exposing [empty, push]
+push(S.push(empty, 1), 2)
+```
+
+Imports occur at file top level before any other items. Paths are unquoted, slash-separated,
+with lowercase directory identifiers and a capitalized final type identifier. Apostrophes follow
+the ordinary identifier rules. `./` and `../` resolve relative to the importing file; bare paths
+resolve from one source root (the CLI defaults it to the entry directory). The loader appends
+`.lm`, with no extension search or directory entry files. Navigation components normalize before
+identity lookup. Relative paths may reach siblings outside the source root. Every requested
+component must have exact case, including on case-insensitive filesystems. Canonical aliases and
+symlinks share one module identity. Import cycles are errors.
+
+`import collections/Stack` binds `Stack`; `as S` binds the same type as `S`. `exposing` selects
+only direct public members: functions, constants, nested nominal types and aliases. Exposing a
+nested type also permits its qualified constructors and members. There are no wildcards,
+per-member aliases, case-only imports or re-export statements. Qualified access reveals only the
+public interface. Import bindings cannot collide with other file bindings or builtins/prelude;
+local value binders may shadow imported values. Importers cannot add an `impl` to an imported
+type or to a local alias of it. Equal short type names from distinct modules remain distinct.
+
+Types are transparent: importing `S` permits construction, patterns, record fields and lenses
+using its representation. Copying, equality, linearity, ownership and bounds retain their usual
+rules across files. Public inferred schemes, written signatures, aliases and transparent backing
+types cannot leak private nominal types. Aliases expand in their defining scope. An interface may
+carry public types from transitive dependencies without a direct import; naming such a type in
+source requires importing it. Structural fields, tags, `throws` labels and `#need` labels keep
+their spellings across imports.
+
+An empty namespace, `type Math := []`, has no constructors or runtime values and may export
+functions and mutually recursive nested types through `impl Math`. Empty matches continue to
+report `empty-case`; namespace support does not add empty-match elimination.
+
+The root pragma or explicit mode selects pure/dual policy for the whole program, defaulting to
+pure. Integer policy is selected once too. Unannotated dependencies inherit these policies;
+conflicting explicit dependency pragmas are errors. All reachable production definitions are
+checked. Tests and `rejects` blocks see their own file's private definitions and imports;
+`rejects` retains the grouping and later-definition hiding rules described above.
+
+See [compiler usage](compiler.md#multi-file-programs) for loading APIs, source roots, test
+selection and backend restrictions. The [completed implementation plan](done/type-modules-plan.md)
+records validation and the scope of this phase. Opaque types and packages remain future work.
+
 ## `impl` blocks
 
 `impl Name { ... }` gives a nominal type its **members**: named functions, [constants](#constants)
@@ -470,8 +536,8 @@ type Drawing := Shapes.Named
   the type that the nested one is in count.
 - What wraps a nested type is tagged with the full name: the value of `G.Id.("a")` is a `G.Id`.
   Results and diagnostics show it so.
-- A type with no backing value, such as `type Math := []`, is refused as ever
-  (`unsupported-backing`), so a type that only holds members still needs a case or a backing type.
+- An empty nominal type, such as `type Math := []`, is a namespace with no constructor or runtime
+  value. Its `impl` may export functions, constants and nested types.
 
 ### In `rejects` blocks
 

@@ -1,8 +1,8 @@
 # Plan: type modules and imports
 
-Status: phases 1–4 delivered; phase 5 pending (2026-12-01). Implements phase 5 of the
+Status: phases 1–5 delivered (2026-12-01). Implements phase 5 of the
 [nominal types and type modules design](../nominal-types-and-type-modules.md#type-modules),
-after the completed [`impl` blocks plan](../done/impl-blocks-plan.md). Opaque types are phase 6.
+after the completed [`impl` blocks plan](impl-blocks-plan.md). Opaque types are phase 6.
 
 ## Goal
 
@@ -469,7 +469,67 @@ Update the language and CLI documentation with import resolution, visibility, po
 selection and transparent representation rules. Link this plan from the parent design. Record
 delivered behavior and any differences here before moving the plan to `done`.
 
-## Completion gate
+Delivered in phase 5 (2026-12-01):
+
+- All source compiler entry points accept `SourceOptions`: explicit `{ id, path }` source
+  identity, a synchronous module host, source root, mode and integer policy. `checkSource`,
+  `checkTests`, `compileSource`, `compileLinear`, `compileLibrary`, reference tests and compiled
+  tests use the same graph/checking path when supplied a program context. Legacy source calls
+  keep their original definition identities, diagnostic formatting and host ABI names. The
+  compiler exports graph APIs and `MemoryModuleHost`; filesystem access stays in the Node-only
+  host. Verified lowering merges nominal metadata by identity, including empty namespaces.
+- CLI check/run/emit/test supply canonical root identity and the filesystem host. Added
+  `--source-root <directory>` to every command and `test --dependencies`. Root display paths
+  preserve the caller's spelling while identity uses realpath. Positioned graph usage errors
+  now retain their codes and source excerpts in full/short output. Relative and bare source-root
+  forms of the Stack program both execute; case mismatches are portable errors.
+- Settled P9/P10 as proposed. Tests default to the root; dependency selection visits each module
+  once, dependency first, including diamonds. Every reachable production definition is checked
+  either way. Test programs omit root production expressions, including when a dependency's tests
+  are selected. Repeated test names across files are legal. Tests retain their file and registry;
+  reference failures raised inside dependency helpers identify that dependency and excerpt.
+  Compiled compile-time errors retain source origins; compiled runtime failures identify the
+  test file (the existing runner does not return runtime source origins).
+- Rejection blocks inherit imported qualified/exposed bindings, constants and the containing
+  file's private definitions. Their preparation reuses binder-aware resolution and identities;
+  logical last-item groups and later-definition hiding are preserved. Builtin declaration
+  failures stay inside the rejection boundary. Imported source spellings are used for expected
+  message matching and failure reports rather than encoded canonical identities.
+- Host exports select original definitions through root bindings, including private root
+  helpers and members; arbitrary dependency definitions are not selectable. Imported generics
+  and returned nominal handles work. Module handle names combine readable nominal paths with
+  a 64-bit source-identity digest; equal basenames remain distinct, raw canonical paths do not
+  enter host symbols, apostrophes produce valid defaults, and symbol collisions are diagnosed.
+  A native C host consumes a returned imported handle under ASan/UBSan with zero live allocations.
+- Backend-wide import availability errors now carry the first typed source use as their origin.
+  This fixes dependency diagnostics that previously had no location. Added import/as/exposing
+  highlighting, alias type highlighting and useful incomplete/misplaced import diagnostics.
+  The browser build remains platform neutral; its single-file editor still reports
+  `import-loader-required` without a virtual host. Language, API and CLI docs describe the
+  delivered resolution, visibility, policies, transparency and test selection rules.
+- Behavior tests preceded implementation. Shared in-memory fixtures exercise private recursive
+  helpers, generics, constants, nested records/unions, equal basenames, structural needs/throws
+  and transitive linear resources in dual mode. Every execution sample's merged typed IR is
+  verified before emission. All installed toolchains were exercised successfully: typed
+  reference, native C with ASan/UBSan, optimized C, Go, and Emscripten/Wasm under Node, for all
+  three samples. The compatible pure sample also executes on linear/JS. No toolchain was
+  unavailable; Emscripten execution required sandbox escalation for its installed compiler cache.
+- Existing backend restrictions were preserved rather than extended: linear/JS rejects dual
+  mode and dependency effects (`#need`), and does not support checked-error handling. The
+  needs/throws sample explicitly verifies its existing unsupported diagnostic on that path;
+  no cross-backend parity is claimed for unsupported operations. There is no multi-file browser
+  editor, package format, opacity or separate compilation in this delivery.
+- Final targeted regression command covered module integration/backends/graphs/scopes/interfaces,
+  source units, compiler, host exports, highlighting, test/rejection runners, mutual recursion,
+  impls, diagnostics and diagnostic coverage: **932 passed, 38 opt-in execution tests skipped,
+  zero failures** across 16 files. A separate `LAMINAR_EXEC=1 bun test
+  test/module-backends.test.ts test/compiler.test.ts test/host-exports.test.ts` passed **39 tests**,
+  including the complete multi-file matrix, compiled module tests on native/Go, native host
+  execution and the legacy Wasm host test. `bunx tsc --noEmit`, `git diff --check` and
+  `bun run web:build` passed. Vite reported its existing output-directory/chunk-size warnings.
+  No full-suite run was performed.
+
+## Completion gate — passed
 
 - The `Stack` example above checks and runs as two files, with both relative and source-root
   imports; a private helper cannot be called by the importer.

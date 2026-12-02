@@ -307,4 +307,9 @@ export function loadModuleGraph(rootSource: SourceUnit, options: ModuleGraphOpti
     return { root, order, units, sources, policy, ints, sourceRoot };
 }
 
-export { analyzeProgram, checkProgram, type ModuleInterface } from './module-check.ts';
+export {
+    analyzeProgram,
+    checkProgram,
+    checkProgramTests,
+    type ModuleInterface,
+} from './module-check.ts';

@@ -256,6 +256,19 @@ function explain(path: Node[], trace: Trace): Explanation {
         isItem = path.length === 1,
         fault = chooseFault(trace.faults, part);
 
+    const imported = path.find((node) => firstWord(node) === 'import');
+    if (imported)
+        return {
+            message:
+                path.indexOf(imported) > 0
+                    ? '`import` only works at file top level, before other items'
+                    : 'expected an import path, with an optional alias and exposing list',
+            at: span(firstToken(imported)),
+            help: [
+                'write `import collections/Stack as S exposing [push, empty]` at the start of the file; paths are unquoted and the exposing list uses brackets',
+            ],
+        };
+
     const misplaced = typedConstant(path) ?? item(path);
     if (misplaced) return misplaced;
 
