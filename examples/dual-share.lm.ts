@@ -1,0 +1,400 @@
+type List<T> =
+  | { readonly tag: "nil"; readonly items: readonly [] }
+  | { readonly tag: "cons"; readonly items: readonly [T, List<T>] };
+
+const rt = createRuntime({ debug: false });
+function sum(xs: List<number>): number {
+  let xs_2: unknown;
+  let head: unknown;
+  let tail: unknown;
+  xs_2 = xs;
+  const tmp: Lens<List<number>, List<number>> = rt.project<
+    List<number>,
+    List<number>
+  >(
+    rt.ref<unknown, unknown>(
+      () => xs_2,
+      (v) => {
+        xs_2 = v;
+      }
+    ),
+    []
+  );
+  const tmp_2: (a0: Lens<List<number>, List<number>>) => List<number> = (
+    a0: Lens<List<number>, List<number>>
+  ): List<number> => rt.copy(rt.read(a0));
+  const tmp_3: List<number> = (() => {
+    tmp.replace(tmp.peek() as List<number> as unknown as List<number>);
+    let result: List<number>;
+    try {
+      result = tmp_2(tmp);
+    } catch (error) {
+      if (!(error instanceof LaminarThrow)) throw error;
+      tmp.finish();
+      throw error;
+    }
+    tmp.finish();
+    return result;
+  })();
+  {
+    const matched: List<number> = tmp_3 as List<number>;
+    if (matched.tag === "nil" && true) {
+      return 0;
+    }
+    if (matched.tag === "cons" && true && true) {
+      head = matched.items[0];
+      tail = matched.items[1];
+      const tmp_4: (a0: number, a1: number) => number = (
+        a0: number,
+        a1: number
+      ): number => checkedInt(a0 + a1);
+      const tmp_5: Lens<number, number> = rt.project<number, number>(
+        rt.ref<unknown, unknown>(
+          () => head,
+          (v) => {
+            head = v;
+          }
+        ),
+        []
+      );
+      const tmp_6: (a0: Lens<number, number>) => number = (
+        a0: Lens<number, number>
+      ): number => rt.copy(rt.read(a0));
+      const tmp_7: number = (() => {
+        tmp_5.replace(tmp_5.peek() as number as unknown as number);
+        let result: number;
+        try {
+          result = tmp_6(tmp_5);
+        } catch (error) {
+          if (!(error instanceof LaminarThrow)) throw error;
+          tmp_5.finish();
+          throw error;
+        }
+        tmp_5.finish();
+        return result;
+      })();
+      const tmp_8: Lens<List<number>, List<number>> = rt.project<
+        List<number>,
+        List<number>
+      >(
+        rt.ref<unknown, unknown>(
+          () => tail,
+          (v) => {
+            tail = v;
+          }
+        ),
+        []
+      );
+      const tmp_9: (a0: Lens<List<number>, List<number>>) => List<number> = (
+        a0: Lens<List<number>, List<number>>
+      ): List<number> => rt.copy(rt.read(a0));
+      const tmp_10: List<number> = (() => {
+        tmp_8.replace(tmp_8.peek() as List<number> as unknown as List<number>);
+        let result: List<number>;
+        try {
+          result = tmp_9(tmp_8);
+        } catch (error) {
+          if (!(error instanceof LaminarThrow)) throw error;
+          tmp_8.finish();
+          throw error;
+        }
+        tmp_8.finish();
+        return result;
+      })();
+      const tmp_11 = sum(tmp_10);
+      const tmp_12: number = tmp_4(tmp_7, tmp_11);
+      return tmp_12;
+    }
+    throw new LaminarTrap("unmatched-case");
+  }
+}
+function bump(xs: Lens<List<number>, List<number>>): null {
+  const pending: {
+    ok: () => void;
+    lens: () => void;
+    prepare: () => void;
+    raised: () => void;
+  }[] = [];
+  const drain = (raised: boolean, lens = false) => {
+    while (pending.length) {
+      const step = pending.pop()!;
+      if (raised) step.raised();
+      else if (lens) step.lens();
+      else step.ok();
+    }
+  };
+  const settle = (result: null): null => {
+    drain(false);
+    return result;
+  };
+  try {
+    tail: while (true) {
+      let xs_2: unknown;
+      let tmp_5: unknown;
+      let head: unknown;
+      xs_2 = xs;
+      const tmp: Lens<List<number>, List<number>> = rt.borrow<
+        List<number>,
+        List<number>
+      >(xs_2 as Lens<unknown, unknown>, []);
+      const tmp_2 = tmp;
+
+      const tmp_3: Lens<List<number>, List<number>> = rt.borrow<
+        List<number>,
+        List<number>
+      >(xs_2 as Lens<unknown, unknown>, []);
+      {
+        const matched: List<number> = rt.read(tmp_3) as List<number>;
+        if (matched.tag === "nil" && true) {
+          const held = rt.cell<null, unknown>(null as unknown as null);
+          const tmp_4 = rt.scoped(held, () => {
+            tmp_3.replace(
+              markReported(
+                { tag: "nil", items: [] },
+                undefined
+              ) as unknown as never
+            );
+            tmp_3.finish();
+          });
+          tmp_5 = tmp_4;
+          tmp_4.finish();
+          tmp_2.finish();
+          return settle(null);
+        }
+        if (matched.tag === "cons" && true && true) {
+          const held = rt.cell<readonly [number, List<number>], unknown>([
+            matched.items[0],
+            matched.items[1],
+          ] as unknown as readonly [number, List<number>]);
+          const tmp_6 = rt.scoped(held, () => {
+            tmp_3.replace(
+              markReported(
+                {
+                  tag: "cons",
+                  items: [
+                    (
+                      rt.read(held) as unknown as readonly [
+                        number,
+                        List<number>
+                      ]
+                    )[0],
+                    (
+                      rt.read(held) as unknown as readonly [
+                        number,
+                        List<number>
+                      ]
+                    )[1],
+                  ],
+                },
+                undefined
+              ) as unknown as never
+            );
+            tmp_3.finish();
+          });
+          head = tmp_6;
+          const tmp_7: Lens<null, number> = rt.borrow<null, number>(
+            head as Lens<unknown, unknown>,
+            [0]
+          );
+          const tmp_8: (a0: number, a1: number) => number = (
+            a0: number,
+            a1: number
+          ): number => checkedInt(a0 + a1);
+          const tmp_9: number = rt.move(
+            rt.borrow<number, number>(head as Lens<unknown, unknown>, [0])
+          );
+          const tmp_10: number = tmp_8(tmp_9, 1);
+          rt.swap(tmp_7, tmp_10) as null;
+          const tmp_11: Lens<List<number>, List<number>> = rt.borrow<
+            List<number>,
+            List<number>
+          >(head as Lens<unknown, unknown>, [1]);
+          pending.push({
+            ok: () => {
+              tmp_11.finish();
+              tmp_6.finish();
+              tmp_2.finish();
+            },
+            lens: () => {
+              tmp_11.finish();
+              tmp_6.finish();
+              tmp_2.finish();
+            },
+            prepare: () => {},
+            raised: () => {
+              tmp_11.finish();
+            },
+          });
+          tmp_11.replace(
+            tmp_11.peek() as List<number> as unknown as List<number>
+          );
+          xs = tmp_11 as unknown as Lens<List<number>, List<number>>;
+          continue tail;
+        }
+        throw new LaminarTrap("unmatched-case");
+      }
+    }
+  } catch (error) {
+    if (error instanceof LaminarThrow) drain(true);
+    throw error;
+  }
+}
+
+export function disposalCount() {
+  return rt.disposalCount();
+}
+function program(): readonly [number, number, number] {
+  let xs: unknown;
+  let copy: unknown;
+  const tmp: List<number> = { tag: "nil", items: [] };
+  const tmp_2: List<number> = { tag: "cons", items: [3, tmp] };
+  const tmp_3: List<number> = { tag: "cons", items: [2, tmp_2] };
+  const tmp_4: List<number> = { tag: "cons", items: [1, tmp_3] };
+  xs = tmp_4;
+
+  const tmp_5: Lens<List<number>, List<number>> = rt.project<
+    List<number>,
+    List<number>
+  >(
+    rt.ref<unknown, unknown>(
+      () => xs,
+      (v) => {
+        xs = v;
+      }
+    ),
+    []
+  );
+  const tmp_6: (a0: Lens<List<number>, List<number>>) => List<number> = (
+    a0: Lens<List<number>, List<number>>
+  ): List<number> => rt.copy(rt.read(a0));
+  const tmp_7: List<number> = (() => {
+    tmp_5.replace(tmp_5.peek() as List<number> as unknown as List<number>);
+    let result: List<number>;
+    try {
+      result = tmp_6(tmp_5);
+    } catch (error) {
+      if (!(error instanceof LaminarThrow)) throw error;
+      tmp_5.finish();
+      throw error;
+    }
+    tmp_5.finish();
+    return result;
+  })();
+  let tmp_8: readonly [number, number, number];
+  {
+    copy = tmp_7;
+
+    const tmp_9: Lens<List<number>, List<number>> = rt.project<
+      List<number>,
+      List<number>
+    >(
+      rt.ref<unknown, unknown>(
+        () => copy,
+        (v) => {
+          copy = v;
+        }
+      ),
+      []
+    );
+    (() => {
+      tmp_9.replace(tmp_9.peek() as List<number> as unknown as List<number>);
+      let result: null;
+      try {
+        result = bump(tmp_9);
+      } catch (error) {
+        if (!(error instanceof LaminarThrow)) throw error;
+        tmp_9.finish();
+        throw error;
+      }
+      tmp_9.finish();
+      return result;
+    })();
+    let tmp_10: readonly [number, number, number];
+    {
+      const tmp_11: Lens<List<number>, List<number>> = rt.project<
+        List<number>,
+        List<number>
+      >(
+        rt.ref<unknown, unknown>(
+          () => xs,
+          (v) => {
+            xs = v;
+          }
+        ),
+        []
+      );
+      const tmp_12: (a0: Lens<List<number>, List<number>>) => List<number> = (
+        a0: Lens<List<number>, List<number>>
+      ): List<number> => rt.copy(rt.read(a0));
+      const tmp_13: List<number> = (() => {
+        tmp_11.replace(
+          tmp_11.peek() as List<number> as unknown as List<number>
+        );
+        let result: List<number>;
+        try {
+          result = tmp_12(tmp_11);
+        } catch (error) {
+          if (!(error instanceof LaminarThrow)) throw error;
+          tmp_11.finish();
+          throw error;
+        }
+        tmp_11.finish();
+        return result;
+      })();
+      const tmp_14 = sum(tmp_13);
+      const tmp_15: List<number> = (() => {
+        const value = copy as List<number>;
+        copy = EMPTY;
+        return value;
+      })();
+      const tmp_16 = sum(tmp_15);
+      const tmp_17: Lens<List<number>, List<number>> = rt.project<
+        List<number>,
+        List<number>
+      >(
+        rt.ref<unknown, unknown>(
+          () => xs,
+          (v) => {
+            xs = v;
+          }
+        ),
+        []
+      );
+      const tmp_18: (a0: Lens<List<number>, List<number>>) => List<number> = (
+        a0: Lens<List<number>, List<number>>
+      ): List<number> => rt.copy(rt.read(a0));
+      const tmp_19: List<number> = (() => {
+        tmp_17.replace(
+          tmp_17.peek() as List<number> as unknown as List<number>
+        );
+        let result: List<number>;
+        try {
+          result = tmp_18(tmp_17);
+        } catch (error) {
+          if (!(error instanceof LaminarThrow)) throw error;
+          tmp_17.finish();
+          throw error;
+        }
+        tmp_17.finish();
+        return result;
+      })();
+      const tmp_20 = sum(tmp_19);
+      const tmp_21: readonly [number, number, number] = [
+        tmp_14,
+        tmp_16,
+        tmp_20,
+      ];
+      tmp_10 = tmp_21;
+    }
+    tmp_8 = tmp_10;
+  }
+  return tmp_8;
+}
+export function main(host: TsHost = {}) {
+  rt.setHost(host);
+  return program();
+}
+export function* startProgram(host: TsHost = {}) {
+  rt.setHost(host);
+  return program();
+}
