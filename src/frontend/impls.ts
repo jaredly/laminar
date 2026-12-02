@@ -17,6 +17,7 @@ import {
     type LinearCase,
     type LensCase,
     type Loc,
+    type MethodCandidate,
     type Pat,
     type RecordItem,
     type Term,
@@ -72,6 +73,11 @@ export type Expansion = {
 export type Scope = {
     values: ReadonlyMap<string, string>;
     types: ReadonlyMap<string, string>;
+    /**
+     * The member names that a `receiver.name(args)` candidate may mean here, by the name
+     * written after the dot. A candidate is not a value use, so it is rewritten separately.
+     */
+    methods?: ReadonlyMap<string, string>;
 };
 const noScope: Scope = { values: new Map(), types: new Map() };
 
@@ -356,6 +362,7 @@ export function expandImpls(
         const scope = {
                 values: new Map(around.scope.values),
                 types: new Map(around.scope.types),
+                methods: new Map<string, string>(around.scope.methods ?? []),
             },
             own = { values: new Map<string, number>(), types: new Map<string, number>() };
         // Order within a block does not matter, so all of its names come first.
@@ -364,7 +371,11 @@ export function expandImpls(
             if (value !== undefined) {
                 scope.values.set(value, prefix + value);
                 if (!own.values.has(value)) own.values.set(value, (item as { loc: number }).loc);
-                if (item.type !== 'const') functionNames.add(prefix + value);
+                if (item.type !== 'const') {
+                    functionNames.add(prefix + value);
+                    // A dot call inside the block may name this member.
+                    scope.methods.set(value, prefix + value);
+                }
             } else if (isTypeDecl(item)) {
                 const name = item.name.text;
                 const first = !declared.has(name);
@@ -410,6 +421,13 @@ export function expandImpls(
             return;
         }
         implemented.set(type, impl.loc);
+        // A nominal record with a field and a method of one name would make `value.m`
+        // mean two things. The backing fields are known even when the type is opaque.
+        const declared = around.types.get(impl.name.text);
+        const fields = new Map<string, number>();
+        if (declared?.type === 'nominal' && declared.backing.type === 'record')
+            for (const field of declared.backing.fields)
+                if (!fields.has(field.name)) fields.set(field.name, field.loc);
         const { block, refusals } = open(impl, type, around);
         for (const item of impl.items) {
             const name = definedName(item);
@@ -484,6 +502,19 @@ export function expandImpls(
                         values: [name],
                         types: [name],
                     });
+                    continue;
+                }
+                const field = item.type === 'fn' ? fields.get(plain) : undefined;
+                if (field !== undefined) {
+                    pending = undefined;
+                    const error = new TypeDiagnostic(
+                        'member-field-collision',
+                        item.loc,
+                        `The method \`${name}\` has the same name as the field \`${plain}\` of \`${type}\`, so \`value.${plain}\` could mean either`,
+                    );
+                    error.related.push({ loc: field, label: `the field \`${plain}\` is here` });
+                    error.help.push('rename the method or the field');
+                    refuse(error, source, { values: [name] });
                     continue;
                 }
                 const shadowed = shadowing('values', plain, name, item.loc, around);
@@ -1145,6 +1176,17 @@ export function resolveItem<Item extends Linear>(
     });
     const recordItem = (item: RecordItem, visible: Visible): RecordItem =>
         item.value ? { ...item, value: linear(item.value, visible) } : { ...item };
+    /**
+     * A dot call's member has the full name its plain name means here, if it means a
+     * member. It is not a value use, so it goes through `methods`, not `visible`.
+     */
+    const method = (candidate: MethodCandidate): MethodCandidate => {
+        const current = candidate.resolved ?? candidate.name;
+        const full = scope.methods?.get(current);
+        return full === undefined || full === current
+            ? { ...candidate }
+            : { ...candidate, resolved: full };
+    };
     const linear = (n: Linear, visible: Visible): Linear => {
         switch (n.type) {
             case 'id': {
@@ -1212,6 +1254,7 @@ export function resolveItem<Item extends Linear>(
                     ...n,
                     fn: linear(n.fn, visible),
                     args: n.args.map((v) => term(v, visible)),
+                    ...(n.method ? { method: method(n.method) } : {}),
                 };
             }
             case 'fn':
@@ -1276,6 +1319,7 @@ export function resolveItem<Item extends Linear>(
                     ...n,
                     fn: linear(n.fn, visible),
                     args: n.args.map((v) => term(v, visible)),
+                    ...(n.method ? { method: method(n.method) } : {}),
                 };
             case 'aslens':
                 return {

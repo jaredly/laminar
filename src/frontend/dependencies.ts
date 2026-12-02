@@ -11,6 +11,7 @@ import {
 } from './ast.ts';
 import { captureUses } from './captures.ts';
 import { expandImpls, type ImplError, type Names, type Scope, type Expansion } from './impls.ts';
+import { decodeDeclarationIdentity } from './identity.ts';
 import { stronglyConnected } from './strongly-connected.ts';
 
 export { stronglyConnected };
@@ -182,10 +183,32 @@ export function prepareFile(
                 }),
             ),
         ].sort((a, b) => a - b);
+    /** Whether `name` is a member of a type: `T.m`, or an identity whose path is nested. */
+    const isMemberName = (name: string): boolean => {
+        const identity = decodeDeclarationIdentity(name);
+        return identity ? identity.path.length > 1 : name.includes('.');
+    };
+    /**
+     * Members by the name written after their dot. A call `x.m(a)` may name a member whose
+     * type is not known while this graph is built, so it contributes an edge to every local
+     * member called `m`; the group may only grow.
+     */
+    const memberShort = new Map<string, number[]>();
+    for (const { item, index } of items) {
+        if (item.type !== 'fn' || !item.name || !isMemberName(item.name)) continue;
+        if (functionIndex.get(item.name) !== index) continue;
+        const short = item.name.slice(item.name.lastIndexOf('.') + 1);
+        memberShort.set(short, [...(memberShort.get(short) ?? []), index]);
+    }
     /** The functions `body` refers to where `bound` does not hide them. */
     const references = (body: Linear, bound: Set<string>): number[] => {
-        const { values, lenses } = captureUses(body, bound);
-        return resolve([...values, ...lenses], functionIndex);
+        const { values, lenses, candidates } = captureUses(body, bound);
+        const found = new Set(resolve([...values, ...lenses], functionIndex));
+        for (const candidate of candidates) {
+            const short = candidate.slice(candidate.lastIndexOf('.') + 1);
+            for (const index of memberShort.get(short) ?? []) found.add(index);
+        }
+        return [...found].sort((a, b) => a - b);
     };
 
     const types = new Map<number, TypeNode>(),

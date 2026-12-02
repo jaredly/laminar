@@ -111,7 +111,7 @@ it('preserves transparent record operations, generic bounds, copying and droppin
         const p = program(
             `import Cell as C
  { let ${mode === 'dual' ? 'mut ' : ''}cell = C.{ value: 3 }
- C.value(~cell) := 9
+ C.get(~cell) := 9
  let ${mode === 'dual' ? 'mut ' : ''}other = !cell
  let equal = C.equal(cell, !other)
  let ${mode === 'dual' ? 'mut ' : ''}C.{ value } = other
@@ -119,7 +119,7 @@ it('preserves transparent record operations, generic bounds, copying and droppin
             {
                 '/app/Cell.lm': `type Cell(a) := { value: a }
 impl Cell {
- fn value(~Cell.{ value }) ~value
+ fn get(~Cell.{ value }) ~value
  fn equal(a, b) { a == b }
 }`,
             },

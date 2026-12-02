@@ -1919,6 +1919,7 @@ grammar.add('Lens', [
             fn,
             args,
             loc: node.loc,
+            ...(methodCandidate(fn) ? { method: methodCandidate(fn) } : {}),
         }),
     ),
     // Lens:11
@@ -2122,6 +2123,33 @@ function isCapitalized(
         | undefined,
 ): boolean {
     return next?.type === 'name' && /^[A-Z]/.test(next.text!);
+}
+
+function typePath(node: Linear): string | undefined {
+    if (node.type === 'constructor') {
+        if (node.wrapper || node.args.length) return undefined;
+        if (!node.of) return /^[A-Z]/.test(node.name) ? node.name : undefined;
+        return node.of.text + '.' + node.name;
+    }
+    if (node.type === 'id') {
+        return !node.invented && /^[A-Z]/.test(node.text) ? node.text : undefined;
+    }
+    if (node.type !== 'field' || !/^[A-Z]/.test(node.name)) return undefined;
+    const target = typePath(node.target);
+    return target === undefined ? undefined : target + '.' + node.name;
+}
+
+function methodCandidate(head: Linear):
+    | {
+          name: string;
+          loc: number;
+      }
+    | undefined {
+    if (head.type !== 'field' || /^[A-Z]/.test(head.name)) return undefined;
+    if (typePath(head.target) !== undefined) return undefined;
+    const end = (head as { end?: number }).end;
+    const loc = end === undefined ? head.loc : end - head.name.length;
+    return { name: head.name, loc };
 }
 
 function isTypeName(
@@ -3107,15 +3135,18 @@ function handleSuffixes(head: Linear, suffixes: LinearOps[]): Linear {
                     ...endOf(suffix),
                 };
                 continue;
-            case 'apply':
+            case 'apply': {
+                const method = methodCandidate(head);
                 head = {
                     type: 'apply',
                     fn: head,
                     args: suffix.args,
                     loc: head.loc,
+                    ...(method ? { method } : {}),
                     ...endOf(suffix),
                 };
                 continue;
+            }
             case 'dot': {
                 const name = suffixes[i + 1];
                 if (
