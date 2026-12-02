@@ -2,8 +2,8 @@
 // renders the Mandelbrot set to mandelbrot.bmp: 24 bits per pixel, uncompressed.
 // run it with `bun cli/laminar.ts run examples/mandelbrot.lm --target native`.
 // examples/mandelbrot-comparison.c writes the same file by hand, for comparing performance.
-fn width() { 2050 }
-fn height() { 2020 }
+fn width() { 450 }
+fn height() { 420 }
 // how many steps a point gets before we call it part of the set
 fn limit() { 60 }
 

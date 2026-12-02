@@ -10,6 +10,7 @@ import { checkSource } from '../../src/compiler.ts';
 import { referenceRun } from './reference-run.ts';
 import { compileLinear, CompileError } from '../../src/compiler.ts';
 import { runJs } from '../../src/backends/js/emit.ts';
+import { writeFileSync } from 'node:fs';
 
 /**
  * Execution backends for the shared corpus. Select them explicitly with
@@ -144,7 +145,12 @@ async function expectRunOutput(name: BackendName, source: string, e: Expectation
     if (name === 'linear') {
         // It reads no input: a program that waits for some is rejected.
         let written = '';
-        const result = runJs(compileLinear(source), { stdout: (text) => (written += text) });
+        const result = runJs(compileLinear(source), {
+            stdout: (text) => (written += text),
+            writeFile(fname, text) {
+                writeFileSync(fname, text);
+            },
+        });
         const actual = JSON.stringify(normalize(result));
         if (actual !== JSON.stringify(expected))
             throw Error(`Linear result ${actual}, expected ${JSON.stringify(expected)}`);

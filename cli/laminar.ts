@@ -215,7 +215,14 @@ async function main(argv: string[]): Promise<number> {
                 onInvalid: (invalid) => console.error(printLinearProgram(invalid)),
             });
             if (args.command === 'run') {
-                printResult(runJs(program, { stdout: (text) => process.stdout.write(text) }));
+                printResult(
+                    runJs(program, {
+                        stdout: (text) => process.stdout.write(text),
+                        writeFile(fname, text) {
+                            writeFileSync(fname, text);
+                        },
+                    }),
+                );
                 return 0;
             }
             const text =

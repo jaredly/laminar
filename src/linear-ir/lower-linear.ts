@@ -68,6 +68,7 @@ export const linearNatives = [
     'array',
     'size',
     'swapElements',
+    'writeFile',
     'slice',
 ] as const;
 export type LinearNative = (typeof linearNatives)[number];
