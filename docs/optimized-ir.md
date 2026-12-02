@@ -1,0 +1,130 @@
+# Generic optimization contract and Stage 0 audit
+
+Stage 0, 2026-12-02. This document fixes the contracts for the implementation in
+[the staged plan](plans/shared-generic-optimization-plan.md). It does not introduce
+an IR envelope or change compilation. Stage 1 implements the boundary below.
+
+## Program and fact ownership
+
+`optimizeTypedProgram(TypedProgram)` will return a versioned `OptimizedProgram`
+with a generic typed semantic body and facts bound to that exact body. The checked
+input remains the reference artifact: no mutation of its graph, binding/origin
+tables, constraints, nominal registry, quantifiers, exports, dependencies, or entry
+order. Compiler result `program` continues to mean that input; `optimized` is a
+separate inspection field. The initial output is an independent immutable clone.
+
+`verifyOptimizedProgram` must first run typed verification, then validate the
+version, graph identity, and every identity referenced by facts, including nested
+cleanup, capture, arm setup/restoration, and exceptional edges. Foreign facts and
+facts retained after rewriting a body are invalid, even if IDs happen to match.
+Unknown is an explicit analysis result that forbids the associated elision. A
+rewrite recomputes affected facts initially; there is no incremental cache contract.
+Freezing must protect collections as well as ordinary objects; readonly TypeScript
+types or `Object.freeze(new Map())` alone do not enforce map immutability.
+
+`printOptimizedProgram` must deterministically print the body and its facts without
+depending on object allocation addresses or map insertion accidents. Fresh IDs
+must be deterministic. Repeated optimization must not mutate either operand, and
+canonicalization must converge rather than oscillate. Analysis tables do not grant
+permission to bypass typed ownership, loans, fullness, type-changing flow, branch
+joins, unwind, or nominal visibility checks.
+
+The envelope is target-independent. The first version supports debug and release
+lowering and both TypeScript integer realizations. Debug observations stay in the
+semantic graph; release-only permissions are facts, not erased operations. Any
+future policy-dependent optimization must name that policy in the contract and
+cache key. Specialization clones/substitutes identities and must recompute facts;
+it cannot reuse the generic body's identity-bound maps.
+
+New semantic instructions require typed verifier, printer, evaluator, and all
+exhaustive consumers (or a verified deterministic expansion) before production.
+Direct native calls retain ordered arguments, `Instance`, result flow, origin,
+sharing, detachment, and unwind meanings. Scalar reads are non-consuming copies at
+their original sequencing point, with fullness/diagnostic observations. Neither
+form implies purity or authorizes delayed reads, argument reordering, arithmetic
+reassociation, or unchecked storage operations.
+
+## Observation contract
+
+Differential validation retains both original and transformed programs and runs
+each through the typed evaluator with independent deterministic hosts. Compare
+values without JSON coercion of bigint, NaN, or negative zero; compare ordered
+stdout, input requests, file reads/writes, checked-raise origins, and closure
+disposal observations. Compare failure category, message/payload where exposed,
+and origin. Instruction count and instruction trace are diagnostic aids rather
+than semantic equality requirements. A step-limit failure is a test guard, not a
+language trap or an optimization equivalence oracle.
+
+`test/optimized-ir/observations.ts` supplies this synchronous comparison scaffold:
+it keeps `original` and `transformed` alongside `before`/`after`, observes all host
+callbacks it supplies, uses a fixed RNG seed, and preserves diagnostic origins.
+Stage 0 uses `structuredClone` as the no-op transformation and verifies/prints both
+graphs. Checked throws, stdout order, scalar examples, returned-lens restoration,
+dual closure disposal, and failure observation are exercised. The reference API
+has no debug or exact-integer option: its Int arithmetic is 64-bit, whereas default
+TS uses checked safe integers. Backend comparisons must stay inside the common
+domain or use existing integer-mode-specific oracles. Do not normalize away these
+numeric differences.
+
+This scaffold does not yet claim complete runtime coverage: restoration order
+needs explicit effectful cleanup witnesses, and laziness/suspension needs paired
+`startTypedProgram`/target iterators. Debug fullness, affine leaks, target overflow
+traps, and `startProgram` laziness require backend tests. Existing TS readability
+and runtime suites retain these responsibilities while stages add focused cases.
+Checked throws run language unwinding; traps bypass it. A target `finally` cannot
+substitute for that distinction. Results unused by source can still have observable
+allocation identity, traps, throws, host I/O, context changes, suspension, disposal,
+or restoration. Unknown call effects block removal.
+
+Completion facts initially describe `empty`, an ordered list of obligations, or
+`unknown`; executable semantic cleanup remains present. Borrowed arguments finish
+in reverse argument order, aggregate children in source order, and returned lenses
+defer completion. A reborrow's empty finish does not transfer the source's
+restoration ownership. Incoming lenses remain conservative even for scalar focus.
+
+## Reuse audit and implementation dependencies
+
+| Existing functions/data                                                                                         | Decision and boundary                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| --------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `backend/storage.ts`: `Storage.own/project/get/put/snapshot/reset`                                              | Reuse backend logical cell/version bookkeeping. `project([])` already preserves identity. Paths are numeric positions in target layouts, not semantic `Step` paths. Adapt record field names, `UNWRAP`, open records, and nominal wrapper visibility explicitly before sharing with generic analysis. Snapshots retain immutable data trees; new cells are not removed by `reset`, so branch-local cell lifetime remains the lowerer's concern.                                                               |
+| `backend/imperative/code.ts`: `children`, `refs`, `precedence`, `Code`                                          | Reuse tracked references and structural expression traversal via an adapter. Keep opaque fragments barriers; never parse printed expressions to recover provenance. `same` compares emitted spelling for physical storage and must not become semantic identity.                                                                                                                                                                                                                                              |
+| `backend/imperative/statements.ts`: `expressions`, `bodies`, `mapScope`, `visit`                                | Reuse/extract traversal into the TS target adapter. Transparent lists preserve sequencing anchors. `Block.head` is target text; loops/closures lack control/effect contracts. Add structured try/catch and generator/delegation barriers before optimizing such TS scopes. Traversal visits nested bodies even though their control behavior is opaque.                                                                                                                                                       |
+| `backend/imperative/locals.ts`: `Locals.reads/rewriteReferences`, `simplify`, `place`                           | Reuse immutable alias/use tracking, dead-local pruning, adjacent definition-to-return/assignment fusion, and common lexical declaration placement. Initializers stay at their original point. Addressed/mutated cells and opaque references stay materialized. Extract a numeric/effect policy or disable folding before TS adoption; `place` currently calls `simplify` unconditionally, with no disable-folding policy. A `pure` flag is a caller promise, not proof of no debug/trap/cleanup observations. |
+| `locals.ts`: `integer`, `numeric`, tail snapshot fusion in `simplify`                                           | Keep numeric realization target-specific. `integer` uses `BigInt.asIntN(64)` for addition/subtraction/multiplication, and refuses division folding. `numeric` uses JS number operations, including division. Neither is suitable for checked default TS Int without policy changes. Tail-load fusion's `safe` accepts binary expressions and relies on trusted target nodes; migrated calls/traps/checked arithmetic must carry explicit effect/ordering barriers. No arithmetic regrouping.                  |
+| `backend/imperative/writeback.ts`: `lowerWritebacks`                                                            | Keep concrete layout/address comparisons, terminal join adjacency, fallback materialization, and physical assignments here. It is not a generic completion proof. Extract neutral obligation sequencing only if the lens audit identifies a shared independent algorithm; do not force target memory writes into generic IR.                                                                                                                                                                                  |
+| `backend/names.ts`: `NameAllocator`, `sourceBinding`; `backend/local-names.ts`: `localNames`                    | Reuse retained source bindings and common provenance. Keep each target's keywords, generated-name reservations, version spelling, and physical layout names in its adapter. Preserve provenance through graph cloning.                                                                                                                                                                                                                                                                                        |
+| `linear-ir/lower-linear.ts`: `Held`, `stepAt/partAt`, `shapeOf`, `exchange`, `reaches`, `assemble`, `unbuilt`   | Extract semantic path/shape queries and immutable place-transfer rules when Stage 3 needs them. This already handles tuples, named/open records, wrappers, and partial moves; do not invent another positional generic state model. `exchange` replaces the path persistently and returns its old state. Keep variable creation, destructuring, linear `Var` identities, and output rebuilding in linear lowering.                                                                                            |
+| `lower-linear.ts`: `takeHeld/takeFocus`, `putFocus/putParts/putHeld`, `ownersOf/releasedOwners`, `release/lend` | Reuse the direct/bundle/constructor/scope/computed distinction and transfer/order tests. Direct loan aliases write the owner and `release` has no put-back. Computed loans take focus into a backing place and close by replacing it; scopes add cleanup and released owners. `putParts` completes source order. Extract descriptive provenance/completion data, not closures that emit linear code.                                                                                                          |
+| `lower-linear.ts`: `call`, `guard/splitOn`, `reach/throwPoint/unwind`, `join/joinPaths/joinPlaces/closeOutcome` | Reuse checked exceptional-edge and ordered-restoration rules/tests. `call` reads lens arguments after argument evaluation and restores in reverse order. Returned lens focus/back defers argument restoration. `guard` forks Raised and Ok states; `throwPoint` performs local unwind and defers outer steps. Joins conservatively drop what any arm lost; normal/raised groups remain distinct. Keep SSA rebinding and linear sum encoding target-specific.                                                  |
+| `lower-linear.ts`: `available`, `lambda`, unsupported paths                                                     | Substantive gaps: dual sharing/tasks are explicitly rejected; `available` rejects early use of storage held by an open loan in a joined lens; refutable lens parameter patterns and real dependency context are unsupported. `lambda` moves outer drops out of put-back functions under pure-mode assumptions. These are not safe debug/dual transfer rules without new proofs. Linear IR is not the universal optimization IR.                                                                               |
+| C/Go `lower.ts`: borrow handling, lens view/finish, snapshots and branch restoration                            | Extract shared semantic native identity, root/path provenance and ordered completion queries; preserve target backing storage, representation adaptation, flushes, allocation/free/drop, and snapshot normalization. C/Go numeric dispatch and TS `scalarLowering` currently realize natives independently: centralize semantic properties, retain target arithmetic generation.                                                                                                                              |
+
+Stage 3 must extract the identified semantic queries/transfer tests before adding
+parallel generic reasoning. Stage 5 must provide an explicit arithmetic/effect
+policy and scope model before invoking `Locals.place` for TS. Stage 6 must remove
+duplicated semantic recognizers for the adopted subset rather than merely call a
+no-op prepass. This audit requires no broad target refactor in Stage 0.
+
+## Reproducible baseline
+
+`bun test/optimized-ir/capture-baseline.ts` records the original and renamed
+examples plus generic identity in `test/optimized-ir/baseline/`: raw printed typed
+IR and evaluator/metric JSON. The printer captures every retained unit; runtime
+and imports are excluded from program metrics by measuring `lowerTs(...).code`.
+Both raw and oxfmt-formatted line counts are recorded because they differ.
+
+| Witness       | Formatted lines | Locals | IIFEs | Casts | Result       |
+| ------------- | --------------: | -----: | ----: | ----: | ------------ |
+| plain         |             104 |     24 |     3 |     8 | `[25, 15]`   |
+| plain renamed |             104 |     24 |     3 |     8 | `[25, 15]`   |
+| lens          |              68 |     13 |     2 |     8 | `4`          |
+| lens renamed  |              73 |     13 |     2 |     8 | `4`          |
+| generic       |              20 |      1 |     0 |     0 | `[42, true]` |
+
+Renamed identifiers can change formatter wrapping, which is why later acceptance
+uses structural contracts. These snapshots remain historical evidence; do not
+regenerate them merely because an optimization improves output. Stage 0 tests
+lock the original typed graph and no-op observations. The existing generic
+readability test stays structural and now strictly assembles the exact CLI artifact
+with copied independent runtime modules and executes emitted JavaScript on Bun
+and Node, preserving its real relative import layout.

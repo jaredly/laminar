@@ -1,7 +1,7 @@
 # Shared generic optimization before backend lowering
 
-Status: proposed, 2026-12-02. This is an implementation plan, not a record of
-completed compiler changes.
+Status: implementation in progress, 2026-12-02. Stage 0 is complete; Stages 1–7
+remain pending. No compiler transformations have landed yet.
 
 Supersedes [TypeScript readability: native operations and simple lenses](ts-output-readability-followup-plan.md).
 Builds on [Readable TypeScript output](ts-output-readability-plan.md),
@@ -298,6 +298,25 @@ helpers that retain both programs and compare outputs/effects/errors.
 
 Exit: reproducible baseline, an explicit reuse map, and passing no-op differential
 tests. No output improvement is required yet.
+
+Completed 2026-12-02. Contracts and the concrete function-level reuse audit are in
+[optimized IR](../optimized-ir.md). `test/optimized-ir/` retains original/renamed
+plain-function and little-lens witnesses, generic identity, raw typed-IR snapshots,
+raw/formatted program metrics, and original-versus-independent-clone evaluator
+observations. The formatted baseline reproduces 104/68 lines, 24/13 locals, 3/2
+IIFEs, and 8/8 casts; results remain `[25, 15]` and `4`. Historical snapshots are
+reproducible with `bun test/optimized-ir/capture-baseline.ts`.
+
+Validation: `bun test test/optimized-ir test/ts/readability.test.ts` passed 25 tests
+and 322 assertions, including the repaired exact external-runtime artifact assembly
+and Bun/Node execution check. CLI emission for both examples matched their existing
+`examples/*.lm.ts` artifacts byte for byte. Targeted oxfmt checks and
+`git diff --check` passed. Repository `tsc --noEmit` was run and reports 14 existing
+TS2304 errors for missing `scalarError` imports in `examples/errors.lm.ts` (lines
+1128, 1206), `guess-my-number.lm.ts` (89, 157), `mandelbrot-pure.lm.ts` (26, 30,
+200, 256, 289), and `mandelbrot.lm.ts` (26, 30, 200, 276, 309). No generated
+artifacts were excluded to conceal that failure. The checked exact-artifact
+assembly itself passes strict tsc with normal type erasure before JS execution.
 
 ### Stage 1: verified no-op optimization boundary
 

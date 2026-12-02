@@ -1,9 +1,10 @@
 import { describe, expect, test } from 'bun:test';
 import { spawnSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { readFileSync, mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { checkSource, compileTs } from '../../src/compiler.ts';
-import { buildTs, buildTsPackage, runtimeSource } from '../../src/backends/ts/build.ts';
+import { buildTsPackage, runtimeSource, tsCompilerOptions } from '../../src/backends/ts/build.ts';
 import { compileTsJavaScript } from '../../src/backends/ts/javascript.ts';
 import { gate } from './phase6-gate.ts';
 import {
@@ -81,19 +82,61 @@ describe('TypeScript readability baseline', () => {
         `);
     });
 
-    //     test('the exact artifact assembles with the independent runtime and runs on Bun and Node', () => {
-    //         const build = buildTs([{ name: 'generic', source: artifact() }]);
-    //         try {
-    //             expect(build.tscInvocations).toBe(1);
-    //             expect(build.runs.map((run) => run.runtime)).toEqual(['bun', 'node']);
-    //             for (const run of build.runs) {
-    //                 expect(run.result).toEqual({ result: [42, true] });
-    //                 expect(run.stdout).toBe('');
-    //             }
-    //         } finally {
-    //             build.cleanup();
-    //         }
-    //     }, 120_000);
+    test('the exact artifact assembles with the independent runtime and runs on Bun and Node', () => {
+        const directory = mkdtempSync(join(tmpdir(), 'laminar-external-artifact-'));
+        try {
+            mkdirSync(join(directory, 'examples'), { recursive: true });
+            mkdirSync(join(directory, 'src/backends/ts'), { recursive: true });
+            // Keep the exact CLI module and its relative imports. Compile with tsc
+            // before Node execution so unused type imports are correctly erased.
+            writeFileSync(join(directory, 'examples/generic.lm.ts'), artifact());
+            for (const file of ['runtime.ts', 'numeric.ts'])
+                writeFileSync(
+                    join(directory, 'src/backends/ts', file),
+                    readFileSync(join(root, 'src/backends/ts', file), 'utf8'),
+                );
+            writeFileSync(
+                join(directory, 'runner.ts'),
+                `import { main } from './examples/generic.lm.ts';
+console.log(JSON.stringify(main({})));`,
+            );
+            writeFileSync(join(directory, 'package.json'), JSON.stringify({ type: 'module' }));
+            writeFileSync(
+                join(directory, 'tsconfig.json'),
+                JSON.stringify({
+                    compilerOptions: {
+                        ...tsCompilerOptions,
+                        noEmit: false,
+                        rewriteRelativeImportExtensions: true,
+                        outDir: 'dist',
+                    },
+                    files: ['runner.ts'],
+                }),
+            );
+            const checked = spawnSync(
+                'node',
+                [join(root, 'node_modules/typescript/bin/tsc'), '-p', directory],
+                { encoding: 'utf8' },
+            );
+            expect({
+                status: checked.status,
+                stdout: checked.stdout,
+                stderr: checked.stderr,
+            }).toEqual({ status: 0, stdout: '', stderr: '' });
+            for (const runtime of ['bun', 'node']) {
+                const run = spawnSync(runtime, [join(directory, 'dist/runner.js')], {
+                    encoding: 'utf8',
+                });
+                expect({ status: run.status, stdout: run.stdout, stderr: run.stderr }).toEqual({
+                    status: 0,
+                    stdout: '[42,true]\n',
+                    stderr: '',
+                });
+            }
+        } finally {
+            rmSync(directory, { recursive: true, force: true });
+        }
+    }, 120_000);
 
     // The example reaches the structural goal after shared naming and nominal reachability.
     test('generic reaches the source-shaped completion structure', () => {

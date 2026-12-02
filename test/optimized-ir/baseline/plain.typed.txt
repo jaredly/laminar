@@ -1,0 +1,78 @@
+typed-ir 1
+unit unit/definition/add5 : (Int) -> Int {
+    fn lambda0 : (Int) -> Int captures () parameters ($p0: Int) {
+        %1: (shared Int, shared Int) -> Int = global native/+ <native/+/q0: Int>
+        %2: (shared Int, shared Int) -> Int = global native/+ <native/+/q0: Int>
+        %3: Int = move $p0
+        %4: Int = 2: Int
+        %5: Int = call %2(%3, %4)
+        %6: Int = 3: Int
+        %7: Int = call %1(%5, %6)
+        return %7
+        cleanup {drop $p0}
+    }
+    entry {
+        %0: (Int) -> Int = closure lambda0 {}
+        return %0
+    }
+}
+unit unit/definition/width : () -> Int {
+    fn lambda0 : () -> Int captures () parameters () {
+        %1: Int = 20: Int
+        return %1
+    }
+    entry {
+        %0: () -> Int = closure lambda0 {}
+        return %0
+    }
+}
+unit unit/definition/fib : (Int) -> Int {
+    fn lambda0 : (Int) -> Int captures () parameters ($p0: Int) {
+        %1: (shared Int, shared Int) -> Bool = global native/< <native/</q0: Int>
+        %2: Int / Int = acquire $p0
+        %3: (Int / Int) -> Int = global native/dup <native/dup/q0: Int, native/dup/q1: $replaceable>
+        %4: Int = call %3(%2)
+        %5: Int = 2: Int
+        %6: Bool = call %1(%4, %5)
+        %7: Int = case %6 {
+            true -> {
+                %8: Int = 1: Int
+                return %8
+                cleanup {drop $p0}
+            }
+            false -> {
+                %9: (shared Int, shared Int) -> Int = global native/+ <native/+/q0: Int>
+                %10: (Int) -> Int = global unit/definition/fib
+                %11: (shared Int, shared Int) -> Int = global native/- <native/-/q0: Int>
+                %12: Int / Int = acquire $p0
+                %13: (Int / Int) -> Int = global native/dup <native/dup/q0: Int, native/dup/q1: $replaceable>
+                %14: Int = call %13(%12)
+                %15: Int = 1: Int
+                %16: Int = call %11(%14, %15)
+                %17: Int = call %10(%16)
+                %18: Int = move $p0
+                %19: Int = call %9(%17, %18)
+                return %19
+            }
+        }
+        return %7
+        cleanup {drop $p0}
+    }
+    entry {
+        %0: (Int) -> Int = closure lambda0 {}
+        return %0
+    }
+}
+unit entry3 : (Int, Int) {
+    entry {
+        %0: (Int) -> Int = global unit/definition/add5
+        %1: () -> Int = global unit/definition/width
+        %2: Int = call %1()
+        %3: Int = call %0(%2)
+        %4: (Int) -> Int = global unit/definition/fib
+        %5: Int = 5: Int
+        %6: Int = call %4(%5)
+        %7: (Int, Int) = (%3, %6)
+        return %7
+    }
+}

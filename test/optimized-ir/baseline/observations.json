@@ -1,0 +1,116 @@
+[
+  {
+    "name": "plain",
+    "rawMetrics": {
+      "lines": 42,
+      "locals": 24,
+      "iifes": 3,
+      "casts": 8,
+      "arrows": 21
+    },
+    "formattedMetrics": {
+      "lines": 104,
+      "locals": 24,
+      "iifes": 3,
+      "casts": 8,
+      "arrows": 21
+    },
+    "outcome": {
+      "result": [
+        25,
+        15
+      ]
+    },
+    "effects": []
+  },
+  {
+    "name": "lens",
+    "rawMetrics": {
+      "lines": 28,
+      "locals": 13,
+      "iifes": 2,
+      "casts": 8,
+      "arrows": 8
+    },
+    "formattedMetrics": {
+      "lines": 68,
+      "locals": 13,
+      "iifes": 2,
+      "casts": 8,
+      "arrows": 8
+    },
+    "outcome": {
+      "result": 4
+    },
+    "effects": []
+  },
+  {
+    "name": "plain-renamed",
+    "rawMetrics": {
+      "lines": 42,
+      "locals": 24,
+      "iifes": 3,
+      "casts": 8,
+      "arrows": 21
+    },
+    "formattedMetrics": {
+      "lines": 104,
+      "locals": 24,
+      "iifes": 3,
+      "casts": 8,
+      "arrows": 21
+    },
+    "outcome": {
+      "result": [
+        25,
+        15
+      ]
+    },
+    "effects": []
+  },
+  {
+    "name": "lens-renamed",
+    "rawMetrics": {
+      "lines": 28,
+      "locals": 13,
+      "iifes": 2,
+      "casts": 8,
+      "arrows": 8
+    },
+    "formattedMetrics": {
+      "lines": 73,
+      "locals": 13,
+      "iifes": 2,
+      "casts": 8,
+      "arrows": 8
+    },
+    "outcome": {
+      "result": 4
+    },
+    "effects": []
+  },
+  {
+    "name": "generic",
+    "rawMetrics": {
+      "lines": 12,
+      "locals": 1,
+      "iifes": 0,
+      "casts": 0,
+      "arrows": 0
+    },
+    "formattedMetrics": {
+      "lines": 20,
+      "locals": 1,
+      "iifes": 0,
+      "casts": 0,
+      "arrows": 0
+    },
+    "outcome": {
+      "result": [
+        42,
+        true
+      ]
+    },
+    "effects": []
+  }
+]

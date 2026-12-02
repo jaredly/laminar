@@ -1,0 +1,43 @@
+typed-ir 1
+unit unit/definition/inc : (Int / Int) -> () {
+    fn lambda0 : (Int / Int) -> () captures () parameters (lens $p0 $p0: Int) {
+        %1: () / Int = acquire $p0
+        %2: (shared Int, shared Int) -> Int = global native/+ <native/+/q0: Int>
+        %3: Int = move $p0
+        %4: Int = 1: Int
+        %5: Int = call %2(%3, %4)
+        %6: () = swap(%1, %5)
+        return %6
+        cleanup {restored $p0 : Int}
+    }
+    entry {
+        %0: (Int / Int) -> () = closure lambda0 {}
+        return %0
+    }
+}
+unit entry1 : Int {
+    entry {
+        %0: Int = 2: Int
+        %1: Int = scope {
+            bind $p0: Int = %0
+            %2: Int / Int = acquire $p0
+            %3: Int = 3: Int
+            %4: Int = swap(%2, %3)
+            %5: Int = scope {
+                bind _: Int = %4
+                %6: Int / Int = acquire $p0
+                %7: (Int / Int) -> () = global unit/definition/inc
+                %8: () = call %7(%6)
+                %9: Int = scope {
+                    bind _: () = %8
+                    %10: Int = move $p0
+                    return %10
+                }
+                return %9
+            }
+            return %5
+            cleanup {drop $p0}
+        }
+        return %1
+    }
+}
