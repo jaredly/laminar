@@ -188,7 +188,7 @@ export function specializeProgram(
     const unions = new UnionEraser(input.imports);
     const declared = unions.types(lowerImportNeeds(detached.imports));
     verifyTypedProgram(input);
-    const nominal = comparableUnions(input.imports);
+    const nominal = comparableUnions(input.imports, new Map(), input.nominalTypes);
     const linear = linearUnions(input.imports);
     const config = targetConfig(target),
         targetIdentity = targetKey(config);
@@ -333,11 +333,16 @@ export function specializeProgram(
     };
     const rootIds = roots.map((r) => request(r.unit, r.arguments, [], true).id);
     const unwrapped = [...unwrappedTypes(emitted)].map((name) => `constructor/${name}/`);
+    // Opaque capability checks still need the complete nominal graph after specialization.
+    // Keep its compiler-only constructors, including unused cases and hidden dependencies.
+    const retainsOpaque = input.nominalTypes?.some((t) => t.opaque);
     const lowered = lowerNeeds(
         {
             schemaVersion: 1,
+            ...(retainsOpaque ? { nominalTypes: structuredClone(input.nominalTypes) } : {}),
             imports: input.imports.filter(
                 (i) =>
+                    (retainsOpaque && i.definition.startsWith('constructor/')) ||
                     usedImports.has(i.definition) ||
                     unwrapped.some((prefix) => i.definition.startsWith(prefix)),
             ),

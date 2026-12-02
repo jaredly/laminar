@@ -68,6 +68,7 @@ describe('opaque declaration syntax and metadata', () => {
     });
     it('attaches derive to its resolved nested target and retains its item location', () => {
         const source = `impl Outer {
+    derive eq
     impl Inner { derive eq }
     type opaque Inner(a) := [Next(Inner(a)), End(a)]
 }
@@ -81,7 +82,7 @@ type opaque Peer := [Next(Outer)]`;
         )!.item;
         expect(nested).toMatchObject({
             opaque: true,
-            deriveEq: { loc: source.indexOf('derive eq') },
+            deriveEq: { loc: source.indexOf('derive eq', source.indexOf('impl Inner')) },
         });
         expect(
             prepared.items.some(({ item }) => (item as { type: string }).type === 'derive'),
@@ -91,11 +92,11 @@ type opaque Peer := [Next(Outer)]`;
         expect(checked.interface.types.get('Outer.Inner')).toMatchObject({
             kind: 'nominal',
             opaque: true,
-            deriveEq: { loc: source.indexOf('derive eq') },
+            deriveEq: { loc: source.indexOf('derive eq', source.indexOf('impl Inner')) },
         });
         expect(checked.nominalTypes.find((t) => t.name === 'Outer.Inner')).toMatchObject({
             opaque: true,
-            deriveEq: { loc: source.indexOf('derive eq') },
+            deriveEq: { loc: source.indexOf('derive eq', source.indexOf('impl Inner')) },
         });
     });
     it('retains flags for recursive groups and unused empty opaque types', () => {
@@ -130,10 +131,12 @@ type opaque Peer := [Next(Outer)]`;
         expect(error?.related[0]?.span.start).toBe(source.indexOf('derive eq'));
         expect(parseSource('fn f() { derive eq }').diagnostics.length).toBeGreaterThan(0);
     });
-    it('defers backing comparability validation to the equality phase', () => {
+    it('validates backing comparability at the derive item', () => {
         expect(
-            diagnostics('type opaque Callback := () => Int\nimpl Callback { derive eq }'),
-        ).toEqual([]);
+            diagnostics('type opaque Callback := () => Int\nimpl Callback { derive eq }').map(
+                (d) => d.code,
+            ),
+        ).toEqual(['impossible-derive']);
     });
     it('preserves opaque and derive metadata through module identity renaming and linking', () => {
         const source = 'import ./Token as T\n1';

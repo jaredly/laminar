@@ -1,6 +1,6 @@
 # Plan: opaque nominal types
 
-Status: in progress (2026-12-01); phases 1–3 complete. Implements phase 6 of the
+Status: in progress (2026-12-01); phases 1–4 complete. Implements phase 6 of the
 [nominal types and type modules design](../nominal-types-and-type-modules.md#opaque),
 after the [type modules plan](type-modules-plan.md). Type modules supply the module identities, interfaces and multi-file tests used here.
 
@@ -362,6 +362,44 @@ recursive and mutually recursive derives; transparent containers holding opaque 
 copy/drop with equality disabled; ordinary copying/dropping for non-linear opaque types; linear
 copy/drop refusals in dual mode; cleanup after throws and closure captures. Verify detached IR and
 specialized programs agree with source capability decisions.
+
+Phase 4 results (2026-12-02):
+
+- Split nominal summaries into structural function/parameter facts and equality availability/
+  parameter obligations. Both use monotone fixed points over constructors; the equality pass
+  starts opaque declarations without `derive eq` as unavailable, including empty types. Recursive
+  and mutually recursive derives propagate their stored generic requirements. Imported abstract
+  interfaces export both summaries without exposing their backing names. Same-file code follows
+  the same equality contract as importers.
+- Validate impossible equality requests at the derive item with `impossible-derive`, covering
+  function backings and opaque children without opt-in. Updated `not-comparable` to explain both
+  function restrictions and opaque opt-in, with reviewed diagnostic fixtures and coverage.
+  Transparent types retain structural equality, and phantom arguments create no equality
+  obligation when no field holds them.
+- Inference, detached typed-IR verification and specialization consume the same equality summaries
+  and nominal flags. Constructor imports identify opaque results and require their registry
+  metadata; unknown nominal types cannot fall through to generic argument comparability. The
+  verifier rejects forged impossible derives, equality calls/bounds without opt-in, and missing
+  opaque metadata, including empty types. Explicit generic specialization roots enforce equality
+  obligations too.
+- Specialization retains the full compiler-only nominal/constructor graph for programs containing
+  opaque declarations, including unused cases and hidden dependencies, so pruning cannot change
+  a capability decision. This conservatively retains extra metadata/imports in such programs;
+  finer pruning is an optimization outside this phase.
+- Added 15 equality/ownership regressions covering `==`, `!=`, caught `assertEqual`, generic
+  comparison, imported generic arguments, recursive groups, transparent holders, pure copying
+  and function-copy rejection, dual linear copy/drop rejection, throw cleanup and closure
+  captures. Accepted imported examples verify and execute before and after specialization.
+  Updated syntax fixtures to observe the now-enforced derive contract and interface tests to
+  distinguish equality from ownership summaries.
+- Validation: `bunx tsc --noEmit` and `git diff --check` passed. Opaque syntax/interface/access/
+  equality, module graph/scope/interface/integration, typed IR/throws, specialization, union
+  solver, linear and diagnostic suites passed (566 tests across 15 files). The 180 diagnostic
+  fixtures also passed during snapshot regeneration; only `not-comparable` changed and the new
+  `impossible-derive` fixture was added.
+
+Automatic output redaction, the cross-backend execution gate and final language documentation
+remain phase 5 work. No output-redaction guarantee is claimed by this phase.
 
 ### 5. Redacted output and execution gate
 

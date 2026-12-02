@@ -167,6 +167,13 @@ export class Checker {
                     this.declaredLinear(t.result.value.name)
                 )
                     entry.linearResult = true;
+                if (t.tag === 'fn' && t.result.tag === 'plain' && t.result.value.tag === 'con') {
+                    const definition =
+                        this.types.get(t.result.value.name) ??
+                        this.implementationTypes.get(t.result.value.name);
+                    if (definition && definition.kind !== 'alias' && definition.opaque)
+                        entry.opaqueResult = true;
+                }
                 return entry;
             },
         );

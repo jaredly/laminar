@@ -366,7 +366,7 @@ export function analyzeProgram(root: SourceUnit, options: ModuleGraphOptions = {
                     throw Error(`Inconsistent IR import ${entry.definition}`);
                 imports.set(entry.definition, entry);
             }
-            const capabilities = comparableUnions(checked.imports);
+            const capabilities = comparableUnions(checked.imports, new Map(), checked.nominalTypes);
             const publicTypes = new Set(
                 [...exports.values()].filter((e) => e.kind === 'type').map((e) => e.identity),
             );
@@ -402,6 +402,8 @@ export function analyzeProgram(root: SourceUnit, options: ModuleGraphOptions = {
                                     capabilities: {
                                         impossible: summary?.impossible ?? false,
                                         required: [...(summary?.required ?? [])],
+                                        equalityImpossible: summary?.equalityImpossible ?? true,
+                                        equalityRequired: [...(summary?.equalityRequired ?? [])],
                                     },
                                 },
                             ] as const,

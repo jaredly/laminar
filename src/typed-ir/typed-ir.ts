@@ -300,6 +300,8 @@ export type IRUnit = {
 export type IRScheme = {
     definition: string;
     linearResult?: true;
+    /** Requires the nominal registry even when no source representation is visible. */
+    opaqueResult?: true;
     quantified: string[];
     bounds?: Bound[];
     rows?: RowConstraint[];

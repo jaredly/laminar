@@ -390,7 +390,8 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
     const fits = (from: SemanticFlow, into: SemanticFlow, origin?: string) => {
         validFlow(from);
         validFlow(into);
-        if (valueKey(from) !== valueKey(into)) fail(`Value/lens type mismatch: ${valueKey(from)} versus ${valueKey(into)}`, origin);
+        if (valueKey(from) !== valueKey(into))
+            fail(`Value/lens type mismatch: ${valueKey(from)} versus ${valueKey(into)}`, origin);
         if (
             checksOwnership &&
             from.tag === 'plain' &&
@@ -477,7 +478,7 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
             return undefined;
         });
     };
-    const nominal = comparableUnions(program.imports);
+    const nominal = comparableUnions(program.imports, new Map(), program.nominalTypes);
     const linear = linearUnions(program.imports);
     const nominalNames = new Set<string>();
     for (const declared of program.nominalTypes ?? []) {
@@ -489,9 +490,29 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
         if (JSON.stringify(tags) !== JSON.stringify(declared.cases))
             fail('Nominal constructor metadata disagrees with imports');
         if (declared.linear) linear.add(declared.name);
+        if (
+            declared.deriveEq &&
+            (!declared.opaque || nominal.get(declared.name)?.equalityImpossible)
+        )
+            fail('Invalid derived equality metadata');
     }
     const definitions = new Map<string, IRScheme>();
     for (const imported of program.imports) {
+        if (imported.opaqueResult) {
+            const t = imported.type;
+            if (
+                !imported.definition.startsWith('constructor/') ||
+                t.tag !== 'fn' ||
+                t.result.tag !== 'plain' ||
+                t.result.value.tag !== 'con'
+            )
+                fail('Invalid opaque constructor metadata');
+            else {
+                const name = t.result.value.name;
+                if (!program.nominalTypes?.some((n) => n.name === name && n.opaque))
+                    fail('Missing opaque nominal metadata');
+            }
+        }
         if (definitions.has(imported.definition)) fail('Duplicate import');
         closedScheme(imported, imported.definition);
         if (imported.definition.startsWith('native/')) {
@@ -1098,7 +1119,9 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
                 args.size !== scheme.quantified.length ||
                 scheme.quantified.some((p) => !args.has(p))
             )
-                fail(`Wrong specialization type arguments for ${i.definition}: expected ${scheme.quantified.join(', ')}, got ${[...args.keys()].join(', ')}`);
+                fail(
+                    `Wrong specialization type arguments for ${i.definition}: expected ${scheme.quantified.join(', ')}, got ${[...args.keys()].join(', ')}`,
+                );
             for (const b of scheme.bounds ?? [])
                 requireBound(b.predicate, args.get(scheme.quantified[b.parameter]!)!);
             for (const r of scheme.rows ?? []) {

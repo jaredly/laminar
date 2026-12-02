@@ -236,7 +236,12 @@ export type AbstractNominalDefinition = {
     linear?: boolean;
     deriveEq?: { loc: number };
     /** Structural facts computed in the defining module, without representation names. */
-    capabilities: { impossible: boolean; required: number[] };
+    capabilities: {
+        impossible: boolean;
+        required: number[];
+        equalityImpossible?: boolean;
+        equalityRequired?: number[];
+    };
 };
 /** `type Name := Backing`: a type of its own, wrapping its backing type. */
 export type NominalDefinition = {
@@ -1489,6 +1494,24 @@ export class Inferencer {
                     this.nominalDefinition(node, params, backing, loc, constructors),
                 );
             }
+            const summaries = comparableUnions(
+                [...this.constructors, ...constructors].map(([name, s]) => ({
+                    definition: `constructor/${name}`,
+                    type: s.body,
+                })),
+                this.abstractCapabilities,
+                [
+                    ...this.nominalIdentities,
+                    ...[...definitions].map(([name, definition]) => ({ name, ...definition })),
+                ],
+            );
+            for (const { node } of nominals)
+                if (node.deriveEq && summaries.get(node.name.text)?.equalityImpossible)
+                    this.error(
+                        'impossible-derive',
+                        node.deriveEq.loc,
+                        'Cannot derive eq: the backing contains functions or opaque data without derived equality',
+                    );
             this.refuseLinearResults(constructors);
             return { definitions, constructors };
         } finally {
@@ -1516,6 +1539,12 @@ export class Inferencer {
         }
     }
 
+    private get nominalIdentities() {
+        return [...this.typeDefinitions].flatMap(([name, definition]) =>
+            definition.kind !== 'alias' ? [{ name, ...definition }] : [],
+        );
+    }
+
     /** Abstract imports supply the same structural facts as their hidden constructors. */
     private get abstractCapabilities() {
         return new Map(
@@ -1527,6 +1556,11 @@ export class Inferencer {
                               {
                                   impossible: definition.capabilities.impossible,
                                   required: new Set(definition.capabilities.required),
+                                  equalityImpossible:
+                                      definition.capabilities.equalityImpossible ?? true,
+                                  equalityRequired:
+                                      definition.capabilities.equalityRequired &&
+                                      new Set(definition.capabilities.equalityRequired),
                               },
                           ] as const,
                       ]
@@ -1762,6 +1796,7 @@ export class Inferencer {
                     type: s.body,
                 })),
                 this.abstractCapabilities,
+                this.nominalIdentities,
             ),
             this.declaredLinear,
         );
@@ -2132,6 +2167,7 @@ export class Inferencer {
                 type: s.body,
             })),
             first.abstractCapabilities,
+            first.nominalIdentities,
         );
         solver.defaultNumbers(members.map((m) => [m.scheme, m.bodyVariables]));
         for (const m of members)

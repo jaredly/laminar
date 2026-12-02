@@ -47,7 +47,12 @@ describe('opaque imported interfaces', () => {
             kind: 'abstract',
             opaque: true,
             params: [],
-            capabilities: { impossible: false, required: [] },
+            capabilities: {
+                impossible: false,
+                required: [],
+                equalityImpossible: true,
+                equalityRequired: [],
+            },
         });
         expect(iface.checked.types.size).toBe(1);
         for (const field of ['backing', 'cases', 'wraps', 'quantified'])
@@ -280,7 +285,12 @@ impl Box {
         )!;
         expect(iface.checked.types.get(iface.exports.get('')!.identity)).toMatchObject({
             kind: 'abstract',
-            capabilities: { impossible: false, required: [0] },
+            capabilities: {
+                impossible: false,
+                required: [0],
+                equalityImpossible: false,
+                equalityRequired: [0],
+            },
         });
         rejects(
             'import Box\n{ let a = Box.make(fn () { 1 })\na == a }',
