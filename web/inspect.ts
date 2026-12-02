@@ -10,8 +10,10 @@ import { printTypedProgram } from '../src/typed-ir/print-typed.ts';
 import { printLinearProgram } from '../src/linear-ir/print-linear.ts';
 import { printConcreteProgram } from '../src/concrete-ir/print-concrete.ts';
 import { lowerTs } from '../src/backends/ts/lower.ts';
+// @ts-ignore
 import prettier from 'prettier/standalone';
-import babel from 'prettier/plugins/babel';
+// @ts-ignore
+import babel from 'prettier/parser-babel';
 
 export type Inspection = {
     typed: string;

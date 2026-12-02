@@ -23,7 +23,7 @@ import { UNWRAP, type SemanticType, type SemanticFlow } from '../../frontend/ela
 import { BackendDiagnostic } from '../../backend/target.ts';
 import { requireImport } from '../../runtime-imports.ts';
 import { identifier } from './syntax.ts';
-// import { runtimeExportNames } from './runtimeExportNames.ts';
+
 /** One public definition. A generic definition that needs numeric dictionaries chooses
  * their types with `typeArguments`, in the definition's quantified order. */
 export type TsExport = { name: string; typeArguments?: readonly SemanticType[] };
@@ -32,6 +32,7 @@ export type TsOptions = {
     debug?: boolean;
     /** Emit a library module exporting these definitions instead of only a program entry. */
     exports?: readonly TsExport[];
+    // runtimeNames: ReadonlySet<string>;
 };
 export type TsLowered = { code: string; castCount: number };
 
@@ -211,7 +212,10 @@ export function lowerTs(program: TypedProgram, options: TsOptions = {}): TsLower
     // The export boundary is deliberately narrow: ordinary generic signatures over data,
     // with no lenses, thrown errors, dependencies, or returned linear closures. An exact
     // Int argument is wrapped to 64 bits; a default one must already be a safe integer.
-    const runtimeNames = library ? runtimeExportNames() : new Set<string>();
+    const runtimeNames = library
+        ? // for the web
+          require('./runtimeExportNames').runtimeExportNames()
+        : new Set<string>();
     const exportNames = new Set<string>();
     const wrappers: string[] = [];
     for (const spec of exportSpecs) {

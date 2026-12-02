@@ -215,13 +215,16 @@ export function buildTsPackage(options: {
     };
 }
 
+let cachedSource: null | string = null;
 export function runtimeSource(): string {
     return (
-        readFileSync(fileURLToPath(new URL('./runtime.ts', import.meta.url)), 'utf8') +
-        '\n' +
-        readFileSync(fileURLToPath(new URL('./numeric.ts', import.meta.url)), 'utf8').replace(
-            /^import \{[\s\S]*?\} from '\.\/runtime\.ts';\n/,
-            '',
-        )
+        cachedSource ??
+        (cachedSource =
+            readFileSync(fileURLToPath(new URL('./runtime.ts', import.meta.url)), 'utf8') +
+            '\n' +
+            readFileSync(fileURLToPath(new URL('./numeric.ts', import.meta.url)), 'utf8').replace(
+                /^import \{[\s\S]*?\} from '\.\/runtime\.ts';\n/,
+                '',
+            ))
     );
 }
