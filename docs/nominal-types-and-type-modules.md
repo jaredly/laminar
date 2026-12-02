@@ -451,6 +451,9 @@ later.
 
 ## Method calls
 
+The implementation sequence and validation gates are in the
+[method calls plan](plans/method-calls-plan.md).
+
 `x.m(a)` means `T.m(x, a)`, where `T` is the nominal type of `x`. It is shorthand: every method can
 also be called by its qualified name. So the rest of this design can ship first, and method calls
 can be judged by how much `Type.member(x)` hurts in real code.
