@@ -18,7 +18,7 @@ export const checkedInt = (n: number): number => {
         throw new LaminarTrap('int-range', 'Int exceeds the safe range; use exact integers');
     return n === 0 ? 0 : n;
 };
-const scalarError = (code: string, ...items: unknown[]): never => {
+export const scalarError = (code: string, ...items: unknown[]): never => {
     throw new LaminarThrow({ tag: code, items });
 };
 export const numInt: Num<number> = {
