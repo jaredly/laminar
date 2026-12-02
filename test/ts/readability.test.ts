@@ -6,6 +6,7 @@ import { checkSource, compileTs } from '../../src/compiler.ts';
 import { buildTs, buildTsPackage, runtimeSource } from '../../src/backends/ts/build.ts';
 import { compileTsJavaScript } from '../../src/backends/ts/javascript.ts';
 import { gate } from './phase6-gate.ts';
+import { lowerTs } from '../../src/backends/ts/lower.ts';
 
 const root = join(import.meta.dir, '../..');
 const genericSource = readFileSync(join(root, 'examples/generic.lm'), 'utf8');
@@ -57,18 +58,18 @@ describe('TypeScript readability baseline', () => {
         // completion is defined by the structural assertion below, not a general line budget.
         expect(readability(emitted)).toMatchInlineSnapshot(`
           {
-            "arrows": 19,
+            "arrows": 6,
             "casts": 1,
-            "drain": 3,
-            "entryContext": 2,
-            "iifes": 3,
-            "lines": 130,
-            "locals": 26,
-            "ownedState": 6,
-            "pending": 3,
-            "restoreContext": 1,
-            "settle": 2,
-            "tail": 1,
+            "drain": 0,
+            "entryContext": 0,
+            "iifes": 2,
+            "lines": 66,
+            "locals": 11,
+            "ownedState": 0,
+            "pending": 0,
+            "restoreContext": 0,
+            "settle": 0,
+            "tail": 0,
           }
         `);
     });
@@ -200,4 +201,32 @@ test('JavaScript API is type-free and startProgram remains lazy in both modes', 
         expect(compiled.program.main(host)).toBe(42);
         expect(output).toBe('started\nstarted\n');
     }
+});
+
+// Scaffolding is selected from IR constructs, independently for each declaration.
+test('Stage 1 independently selects tail, continuation, context and ownership machinery', () => {
+    // Use the runtime boundary explicitly: these observations concern program code only.
+    const programOnly = (source: string, debug = false) =>
+        lowerTs(checkSource(source), { debug }).code;
+    const leaf = programOnly('fn leaf(x) {x}\nleaf(7)', true);
+    for (const token of ['tail:', 'pending', 'drain', 'settle', 'entryContext', 'ownedState'])
+        expect(leaf).not.toContain(token);
+    const recursive = programOnly(
+        'fn loop(n) {if dup(~n) == 0 then 0 else loop(n - 1)}\nloop(100000)',
+    );
+    expect(recursive).toContain('tail: while');
+    for (const token of ['pending', 'drain', 'settle', 'entryContext', 'ownedState'])
+        expect(recursive).not.toContain(token);
+    const checked = programOnly('fn fail() {throw Boom(7)}\ntry {fail()} catch {Boom(n) -> n}');
+    expect(checked).not.toContain('tail:');
+    expect(checked).not.toContain('pending');
+    const injected = programOnly('fn read() {inject x = 2\n#x}\nread()');
+    expect(injected).toContain('entryContext');
+    expect(injected).toContain('pending');
+    expect(injected).not.toContain('tail:');
+    const borrowed = programOnly('fn inc(~x) {x := x + 1}\n{let x = 3\ninc(~x)\nx}');
+    expect(borrowed).not.toContain('ownedState');
+    const dropped = '{let x = (1,2)\n()}';
+    expect(programOnly(dropped)).not.toContain('.replace(EMPTY)');
+    expect(programOnly(dropped, true)).toContain('.replace(EMPTY)');
 });

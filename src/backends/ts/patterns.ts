@@ -11,15 +11,15 @@ export function patternLowering(
     type: (t: SemanticType) => string,
     cast: (v: string, t: string, erased?: boolean) => string,
     name: (id: string) => string,
-    bindPlace: (place: string, type: SemanticType) => void,
+    bindPlace: (place: string, type: SemanticType) => string | void,
     reporting: (type: SemanticType) => { opaque: string } | undefined,
 ) {
     const bind = (p: IRPattern, e: string): string => {
         if (p.kind === 'drop') return `rt.dispose(${e});`;
         if (p.kind === 'literal') return '';
         if (p.kind === 'bind') {
-            bindPlace(p.slot.place, p.type);
-            return `${name(p.slot.place)} = ${e};\n`;
+            const declaration = bindPlace(p.slot.place, p.type) ?? '';
+            return `${declaration}${name(p.slot.place)} = ${e};\n`;
         }
         if (p.kind === 'others') return bind(p.inner, e);
         if (p.kind === 'constructor' || p.kind === 'variant')

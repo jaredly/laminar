@@ -346,7 +346,96 @@ export function lowerTs(program: TypedProgram, options: TsOptions = {}): TsLower
             ? `((${[...required.get(i.definition)!].map((p, k) => `${captured[k]}${annotation(`Num<${type(i.arguments.find((a) => a.parameter === p)!.type)}>`)}`).join(',')})=>${reference})(${ds})`
             : reference;
     };
+    type FunctionPlan = {
+        tail: boolean;
+        pending: boolean;
+        context: boolean;
+        owned: boolean;
+        continuations: Set<string>;
+        cells: Set<string>;
+    };
+    // Mirror only the constructs that block() lowers in tail position. Ordinary
+    // nested calls/injections restore themselves and do not require exit machinery.
+    const functionPlan = (f: IRFunction, declaration?: string): FunctionPlan => {
+        const instructions = walk(f.body);
+        const owns = (steps: readonly UnwindStep[]) => steps.some((c) => c.kind === 'end');
+        const owned =
+            f.parameters.some((_, k) => {
+                const t = f.type.args[k];
+                return t?.tag === 'flow' && t.owned;
+            }) ||
+            f.captures.some((c) => c.lens) ||
+            instructions.some(
+                (i) =>
+                    (i.op === 'give' && 'place' in i.from) ||
+                    ('unwind' in i && owns(i.unwind ?? [])) ||
+                    nestedBlocks(i).some((b) => owns(b.cleanup)) ||
+                    ((i.op === 'case' || i.op === 'case-focus') &&
+                        i.cases.some((c) => owns(c.setup ?? []) || owns(c.restored ?? []))),
+            ) ||
+            owns(f.body.cleanup);
+        const plan: FunctionPlan = {
+            tail: false,
+            pending: false,
+            context: false,
+            owned,
+            continuations: new Set(),
+            cells: new Set(f.captures.map((c) => c.place)),
+        };
+        // A binding that is never projected, moved, or restored needs no erased
+        // mutable cell. Slot operations retain their existing storage semantics.
+        const collectSlots = (value: unknown): void => {
+            if (!value || typeof value !== 'object') return;
+            if (
+                !options.debug &&
+                'kind' in value &&
+                (value.kind === 'drop-place' || value.kind === 'restored')
+            )
+                return;
+            if ('place' in value && 'path' in value && typeof value.place === 'string')
+                plan.cells.add(value.place);
+            for (const [key, child] of Object.entries(value))
+                if (key !== 'pattern' && key !== 'written') collectSlots(child);
+        };
+        // Pattern slots introduce bindings; all other SlotRefs require cells.
+        collectSlots(f.body);
+        const active = (steps: IRBlock['cleanup']) =>
+            steps.some((c) => c.kind === 'release' || c.kind === 'end' || !!options.debug);
+        const instances = new Map(
+            instructions.flatMap((i) =>
+                i.op === 'global' ? [[i.out.id, i.instance] as const] : [],
+            ),
+        );
+        const visitTail = (b: IRBlock, after: boolean): void => {
+            const i = b.instructions.find((i) => 'out' in i && i.out.id === b.result);
+            if (!i) return;
+            const close = active(b.cleanup) || after;
+            if (i.op === 'inject') {
+                plan.context = plan.pending = true;
+                visitTail(i.body, false);
+            } else if (i.op === 'scope') visitTail(i.body, close);
+            else if (i.op === 'case' || i.op === 'case-focus')
+                i.cases.forEach((c) =>
+                    visitTail(c.body, close || active(c.setup ?? []) || active(c.restored ?? [])),
+                );
+            else if (i.op === 'call' && instances.get(i.callee)?.definition === declaration) {
+                plan.tail = true;
+                const t = instances.get(i.callee)!.type;
+                if (
+                    close ||
+                    (t.tag === 'fn' && t.args.some((a) => a.tag === 'flow' && !a.owned)) ||
+                    (i.unwind ?? []).some((c) => c.kind === 'discard' || active([c]))
+                ) {
+                    plan.pending = true;
+                    plan.continuations.add(i.out.id);
+                }
+            }
+        };
+        if (declaration) visitTail(f.body, !!options.debug && owned);
+        return plan;
+    };
     const functionCode = (u: IRUnit, f: IRFunction, declaration?: string): string => {
+        const plan = functionPlan(f, declaration);
         const lensPlaces = new Set(f.parameters.flatMap((p) => (p.lensPlace ? [p.lensPlace] : [])));
         const locals = new Set<string>(f.captures.map((c) => c.place));
         f.captures.filter((c) => c.lens).forEach((c) => lensPlaces.add(c.place));
@@ -398,8 +487,9 @@ export function lowerTs(program: TypedProgram, options: TsOptions = {}): TsLower
             cast,
             name,
             (place, t) => {
-                locals.add(place);
                 placeTypes.set(place, t);
+                if (!plan.cells.has(place)) return 'const ';
+                locals.add(place);
             },
             (t) => reportingDescriptor(t, descriptors),
         );
@@ -440,7 +530,9 @@ export function lowerTs(program: TypedProgram, options: TsOptions = {}): TsLower
                               ? `rt.restored(${slot(c.slot, c.type)}.peek());`
                               : ''
                           : c.kind === 'drop-place'
-                            ? `rt.dispose(${slot(c.slot, { tag: 'tuple', items: [] })}.replace(EMPTY));`
+                            ? options.debug
+                                ? `rt.dispose(${slot(c.slot, { tag: 'tuple', items: [] })}.replace(EMPTY));`
+                                : ''
                             : c.kind === 'end'
                               ? endOwned(c.slot.place)
                               : fail('Cleanup'),
@@ -543,12 +635,13 @@ export function lowerTs(program: TypedProgram, options: TsOptions = {}): TsLower
                         // The invocation is tail-positioned, but its borrowed arguments and
                         // crossed scopes still end after the eventual result. Keep those
                         // continuations in heap storage rather than on the JavaScript stack.
-                        code += pendingEntry(
-                            `${finish}${cleanup(b) + after.plain}`,
-                            `${finish}${cleanup(b) + after.lens}`,
-                            after.prepare,
-                            `${finish}${unwind}`,
-                        );
+                        if (plan.continuations.has(i.out.id))
+                            code += pendingEntry(
+                                `${finish}${cleanup(b) + after.plain}`,
+                                `${finish}${cleanup(b) + after.lens}`,
+                                after.prepare,
+                                `${finish}${unwind}`,
+                            );
                         code += i.args
                             .map((a, k) => {
                                 const t = values.get(a);
@@ -791,7 +884,7 @@ export function lowerTs(program: TypedProgram, options: TsOptions = {}): TsLower
             }
             const isLens = values.get(b.result)?.tag === 'flow';
             const close = cleanup(b) + (isLens ? after.lens : after.plain);
-            const settling = tail && declaration;
+            const settling = tail && declaration && plan.pending;
             const result = settling
                 ? `${suspending ? 'yield* ' : ''}settle(${name(b.result)})`
                 : name(b.result);
@@ -810,8 +903,8 @@ export function lowerTs(program: TypedProgram, options: TsOptions = {}): TsLower
             })
             .join('');
         const body = block(f.body, !!declaration, {
-            plain: 'ownedState.checkExit();',
-            lens: 'ownedState.checkExit();',
+            plain: options.debug && plan.owned ? 'ownedState.checkExit();' : '',
+            lens: options.debug && plan.owned ? 'ownedState.checkExit();' : '',
             prepare: '',
         });
         const captures = f.captures
@@ -834,18 +927,18 @@ export function lowerTs(program: TypedProgram, options: TsOptions = {}): TsLower
             ? `${declaration ? `function* ${name(declaration)}${generic}` : 'function*'}(${args})${annotation(`Run<${flow(f.type.result)}>`)} {`
             : `${declaration ? `function ${name(declaration)}${generic}` : ''}(${args})${annotation(flow(f.type.result))} ${declaration ? '' : '=>'}{`;
         const nonNull = js ? '' : '!';
-        const prologue = !declaration
+        const continuation = !plan.pending
             ? ''
             : suspending
-              ? `const entryContext=rt.context();const pending${annotation('{ok:()=>Run<void>;lens:()=>Run<void>;prepare:()=>Run<void>;raised:()=>Run<void>}[]')}=[]; const drain=function* (raised${annotation('boolean')},lens=false){while(pending.length){const step=pending.pop()${nonNull};if(raised)yield* step.raised();else if(lens)yield* step.lens();else yield* step.ok();}};const settle=function* (result${annotation(flow(f.type.result))})${annotation(`Run<${flow(f.type.result)}>`)}{${f.type.result.tag === 'flow' ? `for(let k=pending.length-1;k>=0;k--)yield* pending[k]${nonNull}.prepare();return rt.scoped(result,function*(){yield* drain(false,true);});` : 'yield* drain(false);return result;'}};try {tail: while(true) {`
-              : `const entryContext=rt.context();const pending${annotation('{ok:()=>void;lens:()=>void;prepare:()=>void;raised:()=>void}[]')}=[]; const drain=(raised${annotation('boolean')},lens=false)=>{while(pending.length){const step=pending.pop()${nonNull};if(raised)step.raised();else if(lens)step.lens();else step.ok();}};const settle=(result${annotation(flow(f.type.result))})${annotation(flow(f.type.result))}=>{${f.type.result.tag === 'flow' ? `for(let k=pending.length-1;k>=0;k--)pending[k]${nonNull}.prepare();return rt.scoped(result,()=>drain(false,true));` : 'drain(false);return result;'}};try {tail: while(true) {`;
-        const epilogue = !declaration
-            ? ''
-            : `} }catch(error){if(error instanceof LaminarThrow)${suspending ? 'yield* ' : ''}drain(true);throw error;}finally{rt.restoreContext(entryContext);}`;
+              ? `const pending${annotation('{ok:()=>Run<void>;lens:()=>Run<void>;prepare:()=>Run<void>;raised:()=>Run<void>}[]')}=[]; const drain=function* (raised${annotation('boolean')},lens=false){while(pending.length){const step=pending.pop()${nonNull};if(raised)yield* step.raised();else if(lens)yield* step.lens();else yield* step.ok();}};const settle=function* (result${annotation(flow(f.type.result))})${annotation(`Run<${flow(f.type.result)}>`)}{${f.type.result.tag === 'flow' ? `for(let k=pending.length-1;k>=0;k--)yield* pending[k]${nonNull}.prepare();return rt.scoped(result,function*(){yield* drain(false,true);});` : 'yield* drain(false);return result;'}};`
+              : `const pending${annotation('{ok:()=>void;lens:()=>void;prepare:()=>void;raised:()=>void}[]')}=[]; const drain=(raised${annotation('boolean')},lens=false)=>{while(pending.length){const step=pending.pop()${nonNull};if(raised)step.raised();else if(lens)step.lens();else step.ok();}};const settle=(result${annotation(flow(f.type.result))})${annotation(flow(f.type.result))}=>{${f.type.result.tag === 'flow' ? `for(let k=pending.length-1;k>=0;k--)pending[k]${nonNull}.prepare();return rt.scoped(result,()=>drain(false,true));` : 'drain(false);return result;'}};`;
+        const guarded = plan.pending || plan.context;
+        const prologue = `${plan.context ? 'const entryContext=rt.context();' : ''}${continuation}${guarded ? 'try {' : ''}${plan.tail ? 'tail: while(true) {' : ''}`;
+        const epilogue = `${plan.tail ? '}' : ''}${guarded ? '}' : ''}${plan.pending ? `catch(error){if(error instanceof LaminarThrow)${suspending ? 'yield* ' : ''}drain(true);throw error;}` : ''}${plan.context ? 'finally{rt.restoreContext(entryContext);}' : ''}`;
         // Place cells live inside each loop iteration: deferred continuations must
         // retain that iteration's storage rather than observe the next parameters.
         // Only LaminarThrow drains raised continuations; traps bypass all cleanup.
-        return `${signature}${prologue}${[...locals].map((p) => `let ${name(p)}${annotation('unknown')};`).join('\n')}const ownedState=rt.ownedLenses();${captures}${params}${body}${epilogue}}`;
+        return `${signature}${prologue}${[...locals].map((p) => `let ${name(p)}${annotation('unknown')};`).join('\n')}${plan.owned ? 'const ownedState=rt.ownedLenses();' : ''}${captures}${params}${body}${epilogue}}`;
     };
     const definitions = [...units.values()]
         .map((u) => {
@@ -883,7 +976,7 @@ export function lowerTs(program: TypedProgram, options: TsOptions = {}): TsLower
         expressions.length > 0
             ? suspending
                 ? `${js ? '' : 'export '}function disposalCount() {return rt.disposalCount();}\nfunction* program() {${steps}}\n${js ? '' : 'export '}function main(host${hostType}={}) {rt.setHost(host);return rt.runProgram(program());}\n${js ? '' : 'export '}function* startProgram(host${hostType}={}) {rt.setHost(host);return yield* rt.scheduleProgram(program());}`
-                : `${js ? '' : 'export '}function disposalCount() {return rt.disposalCount();}\n${js ? '' : 'export '}function main(host${hostType}={}) {rt.setHost(host);${steps}}\n${js ? '' : 'export '}function* startProgram(host${hostType}={}) {rt.setHost(host);${steps}}`
+                : `${js ? '' : 'export '}function disposalCount() {return rt.disposalCount();}\nfunction program() {${steps}}\n${js ? '' : 'export '}function main(host${hostType}={}) {rt.setHost(host);return program();}\n${js ? '' : 'export '}function* startProgram(host${hostType}={}) {rt.setHost(host);return program();}`
             : '';
     const declarationsPart = js
         ? ''
