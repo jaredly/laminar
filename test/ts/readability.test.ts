@@ -58,13 +58,13 @@ describe('TypeScript readability baseline', () => {
         // completion is defined by the structural assertion below, not a general line budget.
         expect(readability(emitted)).toMatchInlineSnapshot(`
           {
-            "arrows": 6,
+            "arrows": 2,
             "casts": 1,
             "drain": 0,
             "entryContext": 0,
             "iifes": 2,
-            "lines": 66,
-            "locals": 11,
+            "lines": 64,
+            "locals": 9,
             "ownedState": 0,
             "pending": 0,
             "restoreContext": 0,
@@ -230,3 +230,53 @@ test('Stage 1 independently selects tail, continuation, context and ownership ma
     expect(programOnly(dropped)).not.toContain('.replace(EMPTY)');
     expect(programOnly(dropped, true)).toContain('.replace(EMPTY)');
 });
+
+test('Stage 2 uses instantiated named globals and keeps dictionary and local closure factories', () => {
+    const direct = lowerTs(checkSource(genericSource)).code;
+    expect(direct).toContain('l_unit_u2f_definition_u2f_identity<number>(');
+    expect(direct).toContain('l_unit_u2f_definition_u2f_identity<boolean>(');
+    expect(direct).not.toContain('const l_unit_u2f_expression_u2f_0_u2f_v0');
+    expect(direct).not.toContain('const l_unit_u2f_expression_u2f_0_u2f_v3');
+    expect(direct).not.toContain('=> l_unit_u2f_definition_u2f_identity');
+    const firstClass = lowerTs(checkSource('fn identity(x) {x}\n{let f = identity\nf(42)}')).code;
+    expect(firstClass).toMatch(/= l_unit_u2f_definition_u2f_identity<number>;/);
+    const numeric = lowerTs(checkSource('fn add(x, y) {x + y}\n{let f = add\nf(1,2)}')).code;
+    expect(numeric).toContain('dict0');
+    expect(numeric).toContain('numInt');
+    for (const debug of [false, true]) {
+        const closure = lowerTs(checkSource('{let x = 3\nlet f = fn () x\nf()}'), { debug }).code;
+        expect(closure).toContain('rt.closure(');
+    }
+    const suspended = lowerTs(checkSource(genericSource), { suspending: true }).code;
+    expect(suspended).toContain('yield* rt.call(l_unit_u2f_definition_u2f_identity<number>,');
+});
+
+test('Stage 2 first-class instantiations, indirect calls and dictionary captures agree with the evaluator', () => {
+    gate(
+        [
+            {
+                name: 'first-class generic values',
+                source: 'fn identity(x) {x}\n{let f = identity\nlet g = identity\n(f(42), g(true))}',
+            },
+            {
+                name: 'indirect named calls',
+                source: 'fn identity(x) {x}\nfn apply(f,x) {f(x)}\n(apply(identity,42),apply(identity,true))',
+            },
+            {
+                name: 'numeric dictionary capture',
+                source: 'fn add(x, y) {x + y}\nfn twice(x) {let f = add\nf(dup(~x),x)}\n(twice(2),twice(1.5),twice(U8.fromInteger(200)))',
+            },
+            { name: 'native first-class reference', source: "{let f = Char.code\nf('a')}" },
+            {
+                name: 'local capture snapshot',
+                source: '// laminar: dual\n{let mut x = 3\nlet f = fn () x\nx := 9\n(f(),x)}',
+            },
+            {
+                name: 'returned borrowed lens',
+                source: 'fn first(~x) ~{let (a,b) = ~x\na}\n{let x = (1,2)\nfirst(~x) := 9\nx}',
+            },
+        ],
+        'readability_stage2',
+        [false, true],
+    );
+}, 180_000);

@@ -37,18 +37,16 @@ export function disposalCount() {
 }
 function program() {
   return ((): readonly [number, boolean] => {
-    const l_unit_u2f_expression_u2f_0_u2f_v0: (a0: number) => number = (
-      a0: number
-    ) => l_unit_u2f_definition_u2f_identity<number>(a0);
     const l_unit_u2f_expression_u2f_0_u2f_v1: number = 42;
     const l_unit_u2f_expression_u2f_0_u2f_v2: number =
-      l_unit_u2f_expression_u2f_0_u2f_v0(l_unit_u2f_expression_u2f_0_u2f_v1);
-    const l_unit_u2f_expression_u2f_0_u2f_v3: (a0: boolean) => boolean = (
-      a0: boolean
-    ) => l_unit_u2f_definition_u2f_identity<boolean>(a0);
+      l_unit_u2f_definition_u2f_identity<number>(
+        l_unit_u2f_expression_u2f_0_u2f_v1
+      );
     const l_unit_u2f_expression_u2f_0_u2f_v4: boolean = true;
     const l_unit_u2f_expression_u2f_0_u2f_v5: boolean =
-      l_unit_u2f_expression_u2f_0_u2f_v3(l_unit_u2f_expression_u2f_0_u2f_v4);
+      l_unit_u2f_definition_u2f_identity<boolean>(
+        l_unit_u2f_expression_u2f_0_u2f_v4
+      );
     const l_unit_u2f_expression_u2f_0_u2f_v6: readonly [number, boolean] = [
       l_unit_u2f_expression_u2f_0_u2f_v2,
       l_unit_u2f_expression_u2f_0_u2f_v5,

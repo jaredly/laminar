@@ -16,6 +16,7 @@ import {
     type IRPattern,
     type FocusArm,
     type Instance,
+    type Instruction,
     type SlotRef,
     type UnwindStep,
 } from '../../typed-ir/typed-ir.ts';
@@ -340,11 +341,12 @@ export function lowerTs(program: TypedProgram, options: TsOptions = {}): TsLower
         const ts = u.signature.quantified.map((p) =>
             type(i.arguments.find((a) => a.parameter === p)!.type),
         );
+        // Instantiation expressions retain the Instance even when contextual inference
+        // would choose a different generic instantiation. JavaScript needs only the name.
+        if (!ds.length) return name(i.definition) + typeArgs(ts);
         const captured = ds.map((_, k) => `dict${k}`);
         const reference = `((${t.args.map((a, k) => `a${k}${annotation(flow(a))}`).join(',')}) => ${name(i.definition)}${typeArgs(ts)}(${[...captured, ...t.args.map((_, k) => `a${k}`)].join(',')}))`;
-        return ds.length
-            ? `((${[...required.get(i.definition)!].map((p, k) => `${captured[k]}${annotation(`Num<${type(i.arguments.find((a) => a.parameter === p)!.type)}>`)}`).join(',')})=>${reference})(${ds})`
-            : reference;
+        return `((${[...required.get(i.definition)!].map((p, k) => `${captured[k]}${annotation(`Num<${type(i.arguments.find((a) => a.parameter === p)!.type)}>`)}`).join(',')})=>${reference})(${ds})`;
     };
     type FunctionPlan = {
         tail: boolean;
@@ -554,6 +556,84 @@ export function lowerTs(program: TypedProgram, options: TsOptions = {}): TsLower
                 i.op === 'global' ? [[i.out.id, i.instance] as const] : [],
             ),
         );
+        // Only dictionary-free named globals can bypass their value binding. Native
+        // factories and dictionary snapshots keep their original evaluation point.
+        const directGlobals = new Map(
+            [...instances].filter(
+                ([, i]) => units.has(i.definition) && !required.get(i.definition)!.size,
+            ),
+        );
+        const firstClass = new Set<string>();
+        const operands = (i: Instruction): string[] => {
+            switch (i.op) {
+                case 'string':
+                    return i.parts.map((p) => p.value);
+                case 'tuple':
+                case 'construct':
+                case 'variant':
+                case 'lens-tuple':
+                case 'lens-construct':
+                case 'lens-variant':
+                    return i.items;
+                case 'record':
+                    return i.parts.flatMap((p) =>
+                        p.kind === 'field'
+                            ? p.value
+                                ? [p.value]
+                                : []
+                            : 'value' in p.source
+                              ? [p.source.value]
+                              : [],
+                    );
+                case 'inject':
+                case 'supply':
+                case 'widen':
+                case 'bind':
+                case 'case':
+                case 'case-focus':
+                case 'throw':
+                    return [i.value];
+                case 'aslens':
+                    return [i.initial];
+                case 'swap':
+                    return [i.lens, i.value];
+                case 'borrow':
+                    return [i.lens];
+                case 'call':
+                    return i.args; // callee references are rendered directly
+                case 'closure':
+                    return i.captures.map((c) => c.value);
+                case 'constant':
+                case 'need':
+                case 'global':
+                case 'move':
+                case 'acquire':
+                case 'give':
+                case 'try':
+                case 'scope':
+                    return [];
+                default: {
+                    const exhaustive: never = i;
+                    return exhaustive;
+                }
+            }
+        };
+        const collectUses = (b: IRBlock): void => {
+            firstClass.add(b.result);
+            for (const i of b.instructions) {
+                operands(i).forEach((v) => firstClass.add(v));
+                if ('unwind' in i)
+                    i.unwind?.forEach((c) => {
+                        if (c.kind === 'discard') firstClass.add(c.value);
+                    });
+                nestedBlocks(i).forEach(collectUses);
+            }
+        };
+        collectUses(f.body);
+        const callee = (id: string): string => {
+            const instance = directGlobals.get(id);
+            return instance ? global(instance) : name(id);
+        };
         // A focus owns a separate view cell. Rebuilding the written tree restores
         // its owner only when the arm loan finishes, including returned sublenses.
         const armStart = (c: { pattern: IRPattern } | FocusArm, owner: string): string => {
@@ -696,6 +776,7 @@ export function lowerTs(program: TypedProgram, options: TsOptions = {}): TsLower
                         break;
                     }
                     case 'global':
+                        if (directGlobals.has(i.out.id) && !firstClass.has(i.out.id)) continue;
                         e = global(i.instance);
                         break;
                     case 'need':
@@ -800,7 +881,7 @@ export function lowerTs(program: TypedProgram, options: TsOptions = {}): TsLower
                                     'A spawned task must return ()',
                                 );
                             // Read the task and its arguments here; the call runs on its own.
-                            e = `rt.spawnTask(rt.call(${name(i.callee)},[${i.args.map(name).join(',')}]))`;
+                            e = `rt.spawnTask(rt.call(${callee(i.callee)},[${i.args.map(name).join(',')}]))`;
                             break;
                         }
                         const initialize = i.args
@@ -812,8 +893,8 @@ export function lowerTs(program: TypedProgram, options: TsOptions = {}): TsLower
                             })
                             .join('');
                         const invoke = suspending
-                            ? `yield* rt.call(${name(i.callee)},[${i.args.map(name).join(',')}])`
-                            : `${name(i.callee)}(${i.args.map(name)})`;
+                            ? `yield* rt.call(${callee(i.callee)},[${i.args.map(name).join(',')}])`
+                            : `${callee(i.callee)}(${i.args.map(name)})`;
                         const borrowed = i.args.filter((a, k) => {
                             const t = signature?.args[k];
                             return t?.tag === 'flow' && !t.owned;
