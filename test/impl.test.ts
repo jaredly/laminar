@@ -955,8 +955,8 @@ impl G {
         }
         type Tag(a, b) := {value: a, tag: b}
         impl Tag {
-            value :: (Tag(Item, b)) => Int
-            fn value(t) {
+            valueOf :: (Tag(Item, b)) => Int
+            fn valueOf(t) {
                 let Tag.{value: Item.(n)} = t
                 n
             }
@@ -979,7 +979,7 @@ fn listed(r, o) {
     G.Box.get(f)
 }
 held :: (G.Box.Tag(G.Item, G.Box(String))) => Int
-fn held(t) { G.Box.Tag.value(t) }
+fn held(t) { G.Box.Tag.valueOf(t) }
 test "applied" {
     let G.Item.(n) = nest(make(make(G.Item.(3))))
     assertEqual(n, 3)

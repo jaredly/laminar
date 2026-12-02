@@ -72,6 +72,7 @@ import {
 } from './types.ts';
 import { Throws, type Later, type Sink, type Variable } from '../throws.ts';
 import { similarName } from './similar-name.ts';
+import { methodTargetFromScheme, requireMethodEligibility } from './methods.ts';
 import { builtinTypeArity, isBuiltinTypeName } from './type-names.ts';
 export { isBuiltinTypeName };
 import {
@@ -212,6 +213,12 @@ export type InferOptions = {
      * saying what an unbound name may have meant.
      */
     declaredNames?: DeclaredNames;
+    /**
+     * The member a dot call on nominal `owner` selects, from the checker's published
+     * environment. Inference checks its own group first, so a recursive method is found here
+     * only when it is visible already.
+     */
+    methodMember?: (owner: string, member: string, loc: number) => { scheme: Scheme };
 };
 export type DeclaredNames = { types: ReadonlySet<string>; members: ReadonlySet<string> };
 /** The full name of a member, such as `Point.add`. */
@@ -312,18 +319,24 @@ const resultOf = (body: Term): Spot => {
 };
 
 /** A call with the wrong number of arguments, said in terms of the call. */
-const miscounted = (error: unknown, n: (Linear | Lens) & { type: 'apply' }, callee: Ty) => {
+const miscounted = (
+    error: unknown,
+    n: (Linear | Lens) & { type: 'apply' },
+    callee: Ty,
+    args: readonly Term[] = n.args,
+    calleeNode: Linear = n.fn,
+) => {
     if (
         !(error instanceof TypeDiagnostic) ||
         error.code !== 'arity-mismatch' ||
         error.reasoned ||
         callee.tag !== 'fn' ||
-        callee.args.length === n.args.length
+        callee.args.length === args.length
     )
         return error;
-    const name = n.fn.type === 'id' ? `\`${n.fn.text}\`` : 'this function';
+    const name = calleeNode.type === 'id' ? `\`${calleeNode.text}\`` : 'this function';
     const count = callee.args.length;
-    error.message = `${name} takes ${count} argument${count === 1 ? '' : 's'}, but this call gives it ${n.args.length}`;
+    error.message = `${name} takes ${count} argument${count === 1 ? '' : 's'}, but this call gives it ${args.length}`;
     error.reasoned = true;
     return error;
 };
@@ -578,12 +591,16 @@ export class Inferencer {
         callee: Ty,
         used: Ty & { tag: 'fn' },
         { path }: Mismatch,
+        /** The arguments as given, which a dot call's receiver has been prepended to. */
+        args: readonly Term[] = n.args,
+        calleeNode: Linear = n.fn,
     ): Reason {
-        const name = n.fn.type === 'id' || n.fn.type === 'op' ? n.fn.text : undefined;
+        const name =
+            calleeNode.type === 'id' || calleeNode.type === 'op' ? calleeNode.text : undefined;
         const step = path[0],
             known = this.solver.prune(callee);
-        const constant = constantUnder(n.fn);
-        if (constant !== undefined && n.fn.type === 'apply' && known.tag !== 'fn')
+        const constant = constantUnder(calleeNode);
+        if (constant !== undefined && calleeNode.type === 'apply' && known.tag !== 'fn')
             return {
                 subject: 'what is called here',
                 expected: 1,
@@ -596,9 +613,9 @@ export class Inferencer {
                 expected: 1,
             };
         const index = step.index,
-            argument = n.args[index]!;
+            argument = args[index]!;
         // What is written another way is called by what it is written as.
-        const first = n.args[0];
+        const first = args[0];
         const negation =
             name === '*' &&
             first?.type === 'number' &&
@@ -610,7 +627,7 @@ export class Inferencer {
             '[:push:]': ['the vector', 'this element of the vector'],
         };
         const operator =
-            !negation && name !== undefined && /^[^\w[]/.test(name) && n.args.length === 2;
+            !negation && name !== undefined && /^[^\w[]/.test(name) && args.length === 2;
         const subject = negation
             ? 'what `-` negates'
             : name !== undefined && written[name]?.[index]
@@ -5241,6 +5258,82 @@ export class Inferencer {
         this.requireField(held, name, loc);
         return [UNWRAP, name];
     }
+    /**
+     * The place a variable or field-path receiver names, without evaluating or consuming it.
+     * A receiver that is not a place, such as a call's result, has no type yet.
+     */
+    private placeReceiverType(n: Linear | Lens, env: Env): Ty | undefined {
+        if (n.type === 'id') {
+            const b = env.get(n.text);
+            if (!b || b.scheme) return undefined;
+            // What a consumed receiver names is not there to select a method on.
+            if (!this.available(b))
+                this.error(
+                    'use-after-move',
+                    n.loc,
+                    'Value has already been consumed',
+                    this.movedAt(b.root, b.path),
+                );
+            return this.at(b.root.type, b.path, n.loc);
+        }
+        if (n.type !== 'field') return undefined;
+        const target = this.placeReceiverType(n.target, env);
+        if (target === undefined) return undefined;
+        return this.at(target, this.fieldSteps(target, n.name, n.loc), n.loc);
+    }
+    /**
+     * The canonical name of the type whose visible members a dot call may select. Type
+     * arguments take no part; a type variable or a structural type has no members to select.
+     */
+    private nominalOwner(type: Ty): string | undefined {
+        const t = this.solver.shape(type);
+        if (t.tag !== 'con') return undefined;
+        const kind = this.typeDefinitions.get(t.name)?.kind;
+        // An imported opaque type is abstract here: its representation is hidden, but its
+        // public members are still selected by the same canonical identity.
+        return kind === 'nominal' || kind === 'abstract' || isBuiltinTypeName(t.name)
+            ? t.name
+            : undefined;
+    }
+    /** The qualified member a dot call selects, refusing one that cannot take a receiver. */
+    private methodCallee(owner: string, member: string, loc: number, env: Env): Linear {
+        const qualified = `${owner}.${member}`;
+        const scheme = env.get(qualified)?.scheme;
+        if (scheme !== undefined) {
+            // A member of the group being checked may not have a type yet, but what it is
+            // written as still says whether it can take a receiver.
+            const body = this.solver.prune(scheme.body);
+            const member = this.group.byName.get(qualified);
+            if (body.tag !== 'fn' && member?.ast.type === 'fn')
+                requireMethodEligibility(
+                    member.ast.args.length,
+                    member.ast.args[0]?.pat.type === 'lens',
+                    qualified,
+                    loc,
+                );
+            else methodTargetFromScheme({ ...scheme, body }, qualified, qualified, loc);
+        } else if (this.options.methodMember) this.options.methodMember(owner, member, loc);
+        else
+            throw new TypeDiagnostic(
+                'unknown-member',
+                loc,
+                `\`${owner}\` has no member \`${member}\``,
+            );
+        return { type: 'id', text: qualified, loc };
+    }
+    /** A temporary receiver whose type is not nominal: there is no field call to fall back to. */
+    private methodReceiver(type: Ty, name: string, loc: number): never {
+        const shown = printType(this.solver.resolve(type), undefined, this.options.linearTypes);
+        const error = new TypeDiagnostic(
+            'method-receiver',
+            loc,
+            `The receiver of \`.${name}\` has type \`${shown}\`, which is not a nominal type, so no method is selected`,
+        );
+        error.help.push(
+            'write the qualified member, or bind the receiver to call a record field',
+        );
+        throw error;
+    }
     /** Refine `type`, a record or an unknown, until it shows a field `name`. */
     private requireField(type: Ty, name: string, loc: number): void {
         const t = this.solver.shape(type);
@@ -5876,10 +5969,38 @@ export class Inferencer {
         );
     }
     private call(n: (Linear | Lens) & { type: 'apply' }, env: Env, lensResult: boolean): View {
+        // A direct dot call may select a visible member of a known nominal receiver. The
+        // receiver then goes first, as it does in the qualified call, and everything else is
+        // the ordinary call path.
+        let calleeNode = n.fn;
+        let argsNodes: readonly Term[] = n.args;
+        let receiverValue: Ty | undefined;
+        const candidate = n.method && n.fn.type === 'field' ? n.fn : undefined;
+        /** A receiver whose type is known only once it is inferred, so after lens setup. */
+        let pendingReceiver: Linear | undefined;
+        if (candidate) {
+            const placeType = this.placeReceiverType(candidate.target, env);
+            if (placeType !== undefined) {
+                const owner = this.nominalOwner(placeType);
+                if (owner !== undefined) {
+                    const qualified = `${owner}.${n.method!.name}`;
+                    if (env.get(qualified)?.scheme !== undefined) {
+                        calleeNode = this.methodCallee(owner, n.method!.name, n.method!.loc, env);
+                        argsNodes = [candidate.target, ...n.args];
+                    } else if (!this.isWrappedRecord(this.solver.shape(placeType)))
+                        // A nominal type that is not a record has no field to fall back to.
+                        this.methodCallee(owner, n.method!.name, n.method!.loc, env);
+                }
+            } else {
+                // A temporary or chained receiver is evaluated once, in first-argument place.
+                pendingReceiver = candidate.target;
+                argsNodes = [candidate.target, ...n.args];
+            }
+        }
         // Match decomposition: lenses are set up before the callee and the ordinary
         // arguments, wherever they are written, in the order they are written.
         const lenses = new Map<number, LensArgument>();
-        n.args.forEach((a, i) => {
+        argsNodes.forEach((a, i) => {
             if (a.type !== 'lens') return;
             const view = this.lens(a.lens, env);
             for (const earlier of lenses.values())
@@ -5895,10 +6016,23 @@ export class Inferencer {
                 end,
             });
         });
-        this.callee = n.fn;
+        if (pendingReceiver) {
+            receiverValue = this.linear(pendingReceiver, env);
+            const owner = this.nominalOwner(receiverValue);
+            if (owner === undefined)
+                this.methodReceiver(receiverValue, n.method!.name, n.method!.loc);
+            calleeNode = this.methodCallee(owner, n.method!.name, n.method!.loc, env);
+        }
+        if (calleeNode !== n.fn)
+            this.builder.methodCalls.push({
+                node: this.builder.node(n),
+                callee: this.builder.node(calleeNode),
+            });
+        this.callee = calleeNode;
         const held = this.temporaries.length;
-        const callee = this.linear(n.fn, env);
-        if (!(n.fn.type === 'id' && this.bindings.get(n.fn)?.scheme)) this.hold(n.fn, callee);
+        const callee = this.linear(calleeNode, env);
+        if (!(calleeNode.type === 'id' && this.bindings.get(calleeNode)?.scheme))
+            this.hold(calleeNode, callee);
         const signature = this.solver.prune(callee);
         for (const [i, { view }] of lenses) {
             const parameter = signature.tag === 'fn' ? signature.args[i] : undefined;
@@ -5909,15 +6043,17 @@ export class Inferencer {
             )
                 this.movable(view.holder, n.loc);
         }
-        if (n.fn.type === 'id') this.consumingUses.add(this.builder.node(n.fn));
+        if (calleeNode.type === 'id') this.consumingUses.add(this.builder.node(calleeNode));
         const global =
-            n.fn.type === 'id' && this.bindings.get(n.fn)?.scheme ? n.fn.text : undefined;
+            calleeNode.type === 'id' && this.bindings.get(calleeNode)?.scheme
+                ? calleeNode.text
+                : undefined;
         const target = global === undefined ? undefined : this.group.byName.get(global);
         const recursive = !!target;
         /** Another member, whose own metadata is not finished. */
         const other = target && target !== this ? target : undefined;
-        const scheme = global === undefined ? undefined : this.bindings.get(n.fn)?.scheme;
-        const accepts = this.callsOnce.get(n.fn);
+        const scheme = global === undefined ? undefined : this.bindings.get(calleeNode)?.scheme;
+        const accepts = this.callsOnce.get(calleeNode);
         // A copy of a callable has the same callback contract as its source.
         const copied = global === 'dup' ? lenses.get(0)?.source : undefined;
         const copy = copied?.type === 'id' ? this.lookup(env, copied.text, n.loc) : undefined;
@@ -5940,13 +6076,14 @@ export class Inferencer {
             const parameter = valueOf(parameters.args[i]);
             return parameter && matcher.fill(parameter);
         };
-        const args = n.args.map((a, i) => {
+        const args = argsNodes.map((a, i) => {
             if (a.type === 'lens') {
                 const { view, replacement, owned } = lenses.get(i)!;
                 passedTypes[i] = view.read;
                 return flow(view.read, replacement, view.replaceable, owned);
             }
-            const value = this.linear(a, env, wanted(i));
+            // A temporary receiver was inferred once already, where a first argument goes.
+            const value = i === 0 && receiverValue ? receiverValue : this.linear(a, env, wanted(i));
             passedTypes[i] = value;
             if (global === 'chanSend' && i === 0) {
                 const channel = this.solver.prune(value);
@@ -6013,18 +6150,21 @@ export class Inferencer {
         this.fitting(global, scheme, () => {
             try {
                 this.matching(
-                    (mismatch) => this.callReason(n, callee, used, mismatch),
+                    (mismatch) => this.callReason(n, callee, used, mismatch, argsNodes, calleeNode),
                     () => this.solver.unify(callee, used, n.loc),
                 );
             } catch (e) {
-                throw miscounted(e, n, given);
+                throw miscounted(e, n, given, argsNodes, calleeNode);
             }
         });
         if ((n as { detached?: boolean }).detached) {
             if (other) this.group.silentTasks.push(() => this.requireSilentTask(thrown, n.loc));
             else this.requireSilentTask(thrown, n.loc);
         } else this.throws.include(this.sink, thrown, n.loc);
-        const what = n.fn.type === 'id' || n.fn.type === 'op' ? `\`${n.fn.text}\`` : 'this call';
+        const what =
+            calleeNode.type === 'id' || calleeNode.type === 'op'
+                ? `\`${calleeNode.text}\``
+                : 'this call';
         // A callee that says nothing borrows.
         for (const flag of [
             ...[...lenses.values()].map((l) => l.owned),
@@ -6053,7 +6193,7 @@ export class Inferencer {
             n,
             (n as { share?: boolean }).share || published ? SHARED : resultMode,
         );
-        n.args.forEach((a, i) => {
+        argsNodes.forEach((a, i) => {
             const param = args[i];
             if (a.type === 'lens' || param.tag !== 'plain') return;
             const argument = this.solver.modeOf(this.modeOf(a));

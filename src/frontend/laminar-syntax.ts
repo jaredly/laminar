@@ -515,6 +515,13 @@ export const syntax: SyntaxDescription = {
                 wrapper('(', list(',', many('args', 'Term'))),
             ),
             list('', b('fn', 'Linear'), wrapper('(', list(',', many('args', 'Term')))),
+            list(
+                '',
+                b('target', 'id'),
+                lit('.'),
+                b('name', /^[a-z_]/),
+                wrapper('(', list(',', many('args', 'Term'))),
+            ),
             list('', b('target', 'Lens'), rest('ops', 'LensOp', true)),
             list(
                 '',

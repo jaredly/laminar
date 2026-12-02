@@ -16,6 +16,9 @@ const help: Record<string, string> = {
         'a value is used once: where it is first used, pass a copy with `dup(~name)` to keep it',
     'unrestored-lens': 'assign a value back with `:=` before the lens ends',
     'linear-unconsumed': 'use it up on every path, by matching on it or passing it on',
+    'member-field-collision': 'rename the method or the field',
+    'method-not-callable': 'call it by its qualified name instead',
+    'method-receiver': 'write the qualified member, or bind the receiver to call a record field',
 };
 
 export const helpFor = (code: string): string[] => (Object.hasOwn(help, code) ? [help[code]!] : []);

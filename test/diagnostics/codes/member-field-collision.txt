@@ -1,0 +1,9 @@
+type error [member-field-collision]: The method `Point.x` has the same name as the field `x` of `Point`, so `value.x` could mean either
+  --> codes/member-field-collision.lm:3:5
+    |
+  1 | type Point := {x: Int, y: Int}
+    |                - the field `x` is here
+  2 | impl Point {
+  3 |     fn x(p) p
+    |     ^^^^
+  = help: rename the method or the field

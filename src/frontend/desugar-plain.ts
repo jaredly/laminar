@@ -289,8 +289,36 @@ export function desugarPlain(source: Linear): PlainResult {
             n.args[0].type !== 'lens'
         )
             return dupValue(n as Linear & { type: 'apply' }, scope) as T;
-        // Calling a plain binding reads it like any other use, so it can be called again. A
-        // plain binding can always be copied: a function that cannot be needs a `mut` one.
+        // A dot call's callee is not read as a field: the receiver is its first argument, and
+        // a copied receiver is a place again, so a structural field call still works when the
+        // member turns out not to be a method.
+        if (n.method && n.fn.type === 'field') {
+            const target = n.fn.target,
+                root = rootOf(target);
+            if (root && scope.get(root.text) === 'plain') {
+                const temporary = `$recv${fresh++}`,
+                    receiver = { type: 'id' as const, text: temporary, loc: target.loc };
+                const body = {
+                    ...n,
+                    fn: { ...n.fn, target: receiver },
+                    args: n.args.map((a) => term(a, scope)),
+                } as T;
+                return {
+                    type: 'let',
+                    mut: true,
+                    pat: { type: 'id', text: temporary, loc: n.loc },
+                    // An owned copy, which the call may read or move as its receiver.
+                    value: unshared(copyOf(placeOf(target, scope), n.loc)) as Linear,
+                    body,
+                    loc: n.loc,
+                } as T;
+            }
+            return {
+                ...n,
+                fn: { ...n.fn, target: linear(target, scope) },
+                args: n.args.map((a) => term(a, scope)),
+            };
+        }
         const fn = linear(n.fn, scope);
         const args = n.args.map((a) => term(a, scope));
         if (fn.type === 'id' && fn.text === 'chanSend' && !scope.has('chanSend') && args[1])

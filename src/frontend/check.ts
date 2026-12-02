@@ -24,6 +24,8 @@ import {
 } from './infer.ts';
 import { preludeConstructors, preludeTypes } from './builtins.ts';
 import { builtinSourceBindings } from './builtin-modules.ts';
+import { resolveMethod, type MethodTarget } from './methods.ts';
+import { isBuiltinTypeName, isPreludeTypeName } from './type-names.ts';
 import { TypeDiagnostic, NOWHERE, mapType, printType, type Scheme, type Ty } from './types.ts';
 import { desugarRecords } from './desugar-records.ts';
 import { verifyElaboration } from '../backend/verify-elaboration.ts';
@@ -113,6 +115,26 @@ export class Checker {
     }
     get definitions(): TypeEnvironment {
         return structuredClone(this.environment);
+    }
+
+    /**
+     * The member a dot call on a value of nominal type `owner` selects. `owner` is the type's
+     * canonical identity; only visible bindings take part, so an imported type exposes its
+     * public members and a builtin keeps its native definition. Never returns a bound method:
+     * the result is the ordinary function that a qualified call names.
+     */
+    methodMember(owner: string, member: string, loc: number): MethodTarget {
+        return resolveMethod(owner, member, loc, {
+            bindings: this.environment,
+            definitions: this.definitionIds,
+            isType: (name) =>
+                this.types.has(name) ||
+                this.implementationTypes.has(name) ||
+                this.declaredNames.types.has(name) ||
+                isBuiltinTypeName(name) ||
+                isPreludeTypeName(name),
+            declaredMembers: this.declaredNames.members,
+        });
     }
 
     /** Import checked schemes with their declaration IDs, never as native functions. */
@@ -598,6 +620,8 @@ export class Checker {
                     aliasDefinitions: this.implementationTypes,
                     plainBinders,
                     declaredNames: this.declaredNames,
+                    methodMember: (owner, member, loc) =>
+                        this.methodMember(owner, member, loc),
                 },
                 group,
             );

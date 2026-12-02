@@ -40,6 +40,8 @@ const unreachable: Record<string, string> = {
     'unsupported-lens-case': 'no program found: borrowed matches are rewritten first',
     'unsupported-lens-pattern': 'no program found: borrowed matches are rewritten first',
     'unsupported-owned-lens': 'a limit of lowering, with no known program that meets it',
+    'method-not-callable':
+        'only the phase-1 method lookup reports it; inference selects the member in phase 2',
     // These say why a `rejects` block failed; `testing.test.ts` has them.
     'early-rejection': 'only a `rejects` block reports it',
     'wrong-code': 'only a `rejects` block reports it',

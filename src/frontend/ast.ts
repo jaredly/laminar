@@ -173,7 +173,15 @@ export type Lens =
           borrowedOwner?: boolean;
           mut?: boolean;
       }
-    | { type: 'apply'; fn: Linear; args: Term[]; share?: boolean; loc: Loc }
+    | {
+          type: 'apply';
+          fn: Linear;
+          args: Term[];
+          share?: boolean;
+          loc: Loc;
+          /** The member after the dot of a direct `receiver.member(args)` lens call. */
+          method?: MethodCandidate;
+      }
     /** Field `name` of the record focused by `target`. */
     | { type: 'field'; target: Lens; name: string; loc: Loc }
     /** Element `index` of the vector focused by `target`. */
@@ -231,6 +239,18 @@ export type FnArg = {
 };
 export type LinearInterp = { value: Linear; tail: string };
 
+/**
+ * `receiver.name(args)` written with a dot, which may turn out to be a method call. The callee
+ * stays the field it was written as: a structural receiver, or one whose type is not known,
+ * keeps the field-call behavior. `resolved` is the member's full name in the scope that
+ * rewrote it, for the dependency graph; the written `name` stays the receiver's member.
+ */
+export type MethodCandidate = {
+    name: string;
+    loc: Loc;
+    resolved?: string;
+};
+
 export type Linear =
     | Id
     | Op
@@ -284,6 +304,8 @@ export type Linear =
           loc: Loc;
           /** A use of the constant of this full name, which is a call of its function. */
           constant?: string;
+          /** The member after the dot of a direct `receiver.member(args)` call. */
+          method?: MethodCandidate;
       }
     | { type: 'tuple'; items: Linear[]; loc: Loc }
     | { type: 'vector'; items: Linear[]; loc: Loc }
@@ -396,6 +418,7 @@ export const free = (expr: Term | Lens): string[] => {
             return free(expr.body).filter((t) => !bound.includes(t));
         }
         case 'apply': {
+            // A method candidate is not a free value: it may name a member of the receiver.
             return free(expr.fn).concat(expr.args.flatMap(free));
         }
         case 'index':

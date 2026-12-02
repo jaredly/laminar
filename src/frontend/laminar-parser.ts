@@ -1919,15 +1919,48 @@ grammar.add('Lens', [
             fn,
             args,
             loc: node.loc,
+            ...(methodCandidate(fn) ? { method: methodCandidate(fn) } : {}),
         }),
     ),
     // Lens:11
+    option(
+        list(
+            '',
+            b('target', 'id'),
+            lit('.'),
+            b('name', /^[a-z_]/),
+            wrapper('(', list(',', many('args', 'Term'))),
+        ),
+        ({
+            target,
+            name,
+            args,
+            node,
+        }: {
+            target: Id;
+            name: Id;
+            args: Term[];
+            node: Node;
+        }): Lens => ({
+            type: 'apply',
+            fn: {
+                type: 'field',
+                target: { type: 'id', text: target.text, loc: target.loc } as Id,
+                name: name.text,
+                loc: name.loc,
+            },
+            args,
+            loc: target.loc,
+            method: { name: name.text, loc: name.loc },
+        }),
+    ),
+    // Lens:12
     option(
         list('', b('target', 'Lens'), rest('ops', 'LensOp', true)),
         ({ target, ops, node }: { target: Lens; ops: LensOp[]; node: Node }): Lens =>
             handleLensOps(target, ops, node.loc),
     ),
-    // Lens:12
+    // Lens:13
     option(
         list(
             '',
@@ -1948,27 +1981,27 @@ grammar.add('Lens', [
             node: Node;
         }): Lens => dottedLens(first, second, parts),
     ),
-    // Lens:13
+    // Lens:14
     option(
         wrapper('(', list(',', many('items', 'Lens'))),
         ({ items, node }: { items: Lens[]; node: Node }): Lens =>
             items.length === 1 ? items[0] : { type: 'tuple', items, loc: node.loc },
     ),
-    // Lens:14
-    option(wrapper('(', null), ({ node }: { node: Node }): Lens => ({
-        type: 'tuple',
-        items: [],
-        loc: node.loc,
-    })),
     // Lens:15
-    option(wrapper('{', b('one', 'Lens')), ({ one, node }: { one: Lens; node: Node }): Lens => one),
-    // Lens:16
     option(wrapper('(', null), ({ node }: { node: Node }): Lens => ({
         type: 'tuple',
         items: [],
         loc: node.loc,
     })),
+    // Lens:16
+    option(wrapper('{', b('one', 'Lens')), ({ one, node }: { one: Lens; node: Node }): Lens => one),
     // Lens:17
+    option(wrapper('(', null), ({ node }: { node: Node }): Lens => ({
+        type: 'tuple',
+        items: [],
+        loc: node.loc,
+    })),
+    // Lens:18
     option(
         wrapper(
             '{',
@@ -1986,7 +2019,7 @@ grammar.add('Lens', [
             loc: node.loc,
         }),
     ),
-    // Lens:18
+    // Lens:19
     option(
         wrapper(
             '{',
@@ -2012,7 +2045,7 @@ grammar.add('Lens', [
             loc: node.loc,
         }),
     ),
-    // Lens:19
+    // Lens:20
     option(
         wrapper(
             '{',
@@ -2034,14 +2067,14 @@ grammar.add('Lens', [
             node: Node;
         }): Lens => ({ type: 'aslens', pat, value, body, loc: node.loc }),
     ),
-    // Lens:20
+    // Lens:21
     option(
         wrapper('{', list('\n', b('one', 'Lens'))),
         ({ one, node }: { one: Lens; node: Node }): Lens => one,
     ),
-    // Lens:21
-    option(list('\n', b('one', 'Lens')), ({ one, node }: { one: Lens; node: Node }): Lens => one),
     // Lens:22
+    option(list('\n', b('one', 'Lens')), ({ one, node }: { one: Lens; node: Node }): Lens => one),
+    // Lens:23
     option(
         wrapper('{', list('\n', b('value', 'Term'), rest('body', 'Lens', false))),
         ({ value, body, node }: { value: Term; body: Lens; node: Node }): Lens => ({
@@ -2052,7 +2085,7 @@ grammar.add('Lens', [
             loc: node.loc,
         }),
     ),
-    // Lens:23
+    // Lens:24
     option(
         list(
             ' ',
@@ -2067,7 +2100,7 @@ grammar.add('Lens', [
             loc: node.loc,
         }),
     ),
-    // Lens:24
+    // Lens:25
     option(
         list(
             ' ',
@@ -2122,6 +2155,33 @@ function isCapitalized(
         | undefined,
 ): boolean {
     return next?.type === 'name' && /^[A-Z]/.test(next.text!);
+}
+
+function typePath(node: Linear): string | undefined {
+    if (node.type === 'constructor') {
+        if (node.wrapper || node.args.length) return undefined;
+        if (!node.of) return /^[A-Z]/.test(node.name) ? node.name : undefined;
+        return node.of.text + '.' + node.name;
+    }
+    if (node.type === 'id') {
+        return !node.invented && /^[A-Z]/.test(node.text) ? node.text : undefined;
+    }
+    if (node.type !== 'field' || !/^[A-Z]/.test(node.name)) return undefined;
+    const target = typePath(node.target);
+    return target === undefined ? undefined : target + '.' + node.name;
+}
+
+function methodCandidate(head: Linear):
+    | {
+          name: string;
+          loc: number;
+      }
+    | undefined {
+    if (head.type !== 'field' || /^[A-Z]/.test(head.name)) return undefined;
+    if (typePath(head.target) !== undefined) return undefined;
+    const end = (head as { end?: number }).end;
+    const loc = end === undefined ? head.loc : end - head.name.length;
+    return { name: head.name, loc };
 }
 
 function isTypeName(
@@ -3107,15 +3167,18 @@ function handleSuffixes(head: Linear, suffixes: LinearOps[]): Linear {
                     ...endOf(suffix),
                 };
                 continue;
-            case 'apply':
+            case 'apply': {
+                const method = methodCandidate(head);
                 head = {
                     type: 'apply',
                     fn: head,
                     args: suffix.args,
                     loc: head.loc,
+                    ...(method ? { method } : {}),
                     ...endOf(suffix),
                 };
                 continue;
+            }
             case 'dot': {
                 const name = suffixes[i + 1];
                 if (

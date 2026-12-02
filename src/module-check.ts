@@ -157,7 +157,11 @@ export function analyzeProgram(root: SourceUnit, options: ModuleGraphOptions = {
         const scope: Scope = { values, types };
         let originalNames: Names | undefined;
         const identity = (name: string) => declarationIdentity(unit.source.id, name.split('.'));
-        const rejectionScope: Scope = { values: new Map(values), types: new Map(types) };
+        const rejectionScope: Scope = {
+            values: new Map(values),
+            types: new Map(types),
+            methods: new Map(),
+        };
         const transform = (expanded: Expansion, rejection = false): Expansion => {
             if (!rejection) originalNames = expanded.names;
             for (const [name, loc] of expanded.names.types) {
@@ -186,6 +190,10 @@ export function analyzeProgram(root: SourceUnit, options: ModuleGraphOptions = {
                     localIdentity(name),
                 ]),
             );
+            // Only a dotted name is a member; a plain name is a top-level definition.
+            const localMethods = new Map(
+                [...localValues].filter(([name]) => name.includes('.')),
+            );
             if (!rejection) {
                 localValues.forEach((v, k) =>
                     (rejectionScope.values as Map<string, string>).set(k, v),
@@ -193,10 +201,14 @@ export function analyzeProgram(root: SourceUnit, options: ModuleGraphOptions = {
                 localTypes.forEach((v, k) =>
                     (rejectionScope.types as Map<string, string>).set(k, v),
                 );
+                localMethods.forEach((v, k) =>
+                    (rejectionScope.methods as Map<string, string>).set(k, v),
+                );
             }
             const localScope = {
                 values: new Map([...rejectionScope.values, ...localValues]),
                 types: new Map([...rejectionScope.types, ...localTypes]),
+                methods: new Map([...(rejectionScope.methods ?? []), ...localMethods]),
             };
             const item = (n: FlatTopItem): FlatTopItem => {
                 if (isTypeDecl(n))

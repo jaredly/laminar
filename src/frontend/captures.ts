@@ -4,6 +4,11 @@ import { itemValues, names, type Linear, type Lens, type Pat, type Term } from '
 export function captureUses(body: Term, bound: Set<string>) {
     const values = new Set<string>(),
         lenses = new Set<string>(),
+        /**
+         * The member names of `receiver.member(args)` candidates, which are not value uses:
+         * they may name a member of the receiver rather than a definition in scope.
+         */
+        candidates = new Set<string>(),
         /** The node that uses each captured name first. */
         firstUses = new Map<string, Linear | Lens>();
     const bind = (scope: Set<string>, pat: Pat) => new Set([...scope, ...names(pat)]);
@@ -73,6 +78,7 @@ export function captureUses(body: Term, bound: Set<string>) {
                 linear(n.value, scope);
                 return;
             case 'apply':
+                if (n.method) candidates.add(n.method.resolved ?? n.method.name);
                 linear(n.fn, scope);
                 n.args.forEach((v) => term(v, scope));
                 return;
@@ -107,6 +113,7 @@ export function captureUses(body: Term, bound: Set<string>) {
                 lens(n.target, scope);
                 return;
             case 'apply':
+                if (n.method) candidates.add(n.method.resolved ?? n.method.name);
                 linear(n.fn, scope);
                 n.args.forEach((v) => term(v, scope));
                 return;
@@ -124,5 +131,5 @@ export function captureUses(body: Term, bound: Set<string>) {
         }
     };
     term(body, bound);
-    return { values, lenses, firstUses };
+    return { values, lenses, candidates, firstUses };
 }
