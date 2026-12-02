@@ -1,12 +1,14 @@
 /**
- * Phase 1 of docs/plans/method-calls-plan.md: a direct `receiver.member(args)` keeps a method
- * candidate through parsing, `impl` expansion, module rewriting and dependency analysis, and
- * a visible member of a known nominal owner can be looked up with its diagnostics. Method
- * calls are not executed yet, so a structural receiver still reads a field.
+ * Phases 1-3 of docs/plans/method-calls-plan.md: a direct `receiver.member(args)` keeps a
+ * method candidate through parsing, `impl` expansion, module rewriting and dependency analysis;
+ * a visible member of a known nominal owner is selected and lowered to the ordinary direct
+ * call; and imports, opacity and builtin receivers follow the same visibility rules.
  */
 import { describe, expect, it } from 'bun:test';
 import { parseSource } from '../src/parse.ts';
 import { checkSource, CompileError } from '../src/frontend.ts';
+import { analyzeProgram, checkProgram, MemoryModuleHost } from '../src/modules.ts';
+import { runtimeImports } from '../src/runtime-imports.ts';
 import { Checker } from '../src/frontend/check.ts';
 import { captureUses } from '../src/frontend/captures.ts';
 import { checkingOrder, prepareFile } from '../src/frontend/dependencies.ts';
@@ -214,10 +216,12 @@ describe('method candidates across module identities', () => {
             types: new Map([['T', '@src@T']]),
             methods: new Map([['T.m', '@src@T.m']]),
         };
-        return (resolveItem(call(method), scope) as {
-            type: 'apply';
-            method?: { name: string; loc: number; resolved?: string };
-        }).method!;
+        return (
+            resolveItem(call(method), scope) as {
+                type: 'apply';
+                method?: { name: string; loc: number; resolved?: string };
+            }
+        ).method!;
     };
 
     it('maps a resolved member through the module identity', () => {
@@ -307,7 +311,9 @@ impl Counter {
             },
         };
         checker.importInterface({
-            values: new Map([['@lib@Token.value', { scheme: method, definition: '@lib@Token.value' }]]),
+            values: new Map([
+                ['@lib@Token.value', { scheme: method, definition: '@lib@Token.value' }],
+            ]),
             types: new Map([
                 [
                     '@lib@Token',
@@ -322,9 +328,7 @@ impl Counter {
             ]),
             constructors: new Map(),
         });
-        expect(lookup(checker, '@lib@Token', 'value').found?.definition).toBe(
-            '@lib@Token.value',
-        );
+        expect(lookup(checker, '@lib@Token', 'value').found?.definition).toBe('@lib@Token.value');
         // No short alias or private spelling selects it.
         expect(lookup(checker, 'Token', 'value').code).toBe('unknown-member');
     });
@@ -333,7 +337,10 @@ impl Counter {
         const checker = new Checker();
         checker.importInterface({
             values: new Map([
-                ['@lib@T.value', { scheme: { quantified: [], body: con('Int') }, definition: '@lib@T.value' }],
+                [
+                    '@lib@T.value',
+                    { scheme: { quantified: [], body: con('Int') }, definition: '@lib@T.value' },
+                ],
             ]),
             types: new Map([
                 [
@@ -366,7 +373,10 @@ impl Counter {
     it.each(['pure', 'dual'] as const)('%s: resolves chains as direct calls', (mode) => {
         expect(run(`${counter}\nCounter.make(4).add(3).add(2).value()`, mode)).toBe(9);
         expect(
-            run(`${counter}\nfn bump(c: Counter) { c.add(1).value() }\nbump(Counter.make(4))`, mode),
+            run(
+                `${counter}\nfn bump(c: Counter) { c.add(1).value() }\nbump(Counter.make(4))`,
+                mode,
+            ),
         ).toBe(5);
     });
 
@@ -488,19 +498,25 @@ fn f() {
 
     it('moves an owned receiver and reads a shared one in dual mode', () => {
         expect(
-            run(`type Cell := Int
+            run(
+                `type Cell := Int
 impl Cell { fn take(mut Cell.(n)) { n } }
 { let mut c = Cell.(4)
-  c.take() }`, 'dual'),
+  c.take() }`,
+                'dual',
+            ),
         ).toBe(4);
         expect(
-            run(`type Cell := Int
+            run(
+                `type Cell := Int
 impl Cell {
     fn value(Cell.(n)) { n }
     fn add(Cell.(n), m) { n + m }
 }
 { let c = Cell.(4)
-  (c.value(), c.add(1)) }`, 'dual'),
+  (c.value(), c.add(1)) }`,
+                'dual',
+            ),
         ).toEqual([4, 5]);
     });
 
@@ -639,5 +655,338 @@ impl P {
     }
 }`);
         expect(rejection!.failure).toBeUndefined();
+    });
+});
+
+describe('method calls across modules', () => {
+    const root = (text: string) => ({ id: '/app/main.lm', path: '/app/main.lm', text });
+    const run = (text: string, files: Record<string, string>, mode: 'pure' | 'dual' = 'pure') =>
+        executeTypedProgram(checkProgram(root(text), { host: new MemoryModuleHost(files), mode }));
+    const moduleErrors = (
+        text: string,
+        files: Record<string, string>,
+        mode: 'pure' | 'dual' = 'pure',
+    ) => {
+        try {
+            checkProgram(root(text), { host: new MemoryModuleHost(files), mode });
+        } catch (error) {
+            if (error instanceof CompileError) return error.diagnostics;
+            throw error;
+        }
+        return [];
+    };
+    const onlyModule = (
+        text: string,
+        files: Record<string, string>,
+        mode: 'pure' | 'dual' = 'pure',
+    ) => {
+        const found = moduleErrors(text, files, mode);
+        expect(found.map((d) => d.code)).toHaveLength(1);
+        return found[0]!;
+    };
+    const short = (name: string) => name.slice(name.lastIndexOf('.') + 1);
+
+    const counter = `type Counter := Int
+impl Counter {
+    fn make(n) { Counter.(n) }
+    fn add(Counter.(c), n) { Counter.(c + n) }
+    fn value(Counter.(c)) { c }
+}`;
+
+    it.each(['pure', 'dual'] as const)(
+        '%s: calls members through an alias, exposure or the alias as a type',
+        (mode) => {
+            const files = { '/app/Counter.lm': counter };
+            expect(run('import Counter as C\nC.make(4).add(3).value()', files, mode)).toBe(7);
+            expect(
+                run(
+                    'import Counter exposing [make, add, value]\nmake(4).add(3).value()',
+                    files,
+                    mode,
+                ),
+            ).toBe(7);
+            // The alias binds the root type, so it can also annotate a receiver.
+            expect(
+                run(
+                    'import Counter as C\nfn f(c: C) { c.add(1).value() }\nf(C.make(4))',
+                    files,
+                    mode,
+                ),
+            ).toBe(5);
+        },
+    );
+
+    it('reaches nested types through an imported alias or exposure', () => {
+        const files = {
+            '/app/Outer.lm': `type Outer := Int
+impl Outer {
+    type Inner := {value: Int}
+    impl Inner {
+        fn get(Inner.{value}) { value }
+        fn make(n) { Inner.{value: n} }
+    }
+}`,
+        };
+        expect(run('import Outer as O\nO.Inner.make(7).get()', files)).toBe(7);
+        expect(run('import Outer exposing [Inner]\nInner.make(7).get()', files)).toBe(7);
+    });
+
+    it.each(['pure', 'dual'] as const)(
+        '%s: instantiates imported generic members independently',
+        (mode) => {
+            const files = {
+                '/app/Box.lm': `type Box(a) := {value: a}
+impl Box {
+    fn make(value) { Box.{ value: value } }
+    fn get(Box.{value}) { value }
+    fn map(Box.{value}, f) { Box.{ value: f(value) } }
+}`,
+            };
+            expect(
+                run(
+                    'import Box\n(Box.make(3).map(fn (n) { n * 2 }).get(), Box.make("x").get())',
+                    files,
+                    mode,
+                ),
+            ).toEqual([6, 'x']);
+        },
+    );
+
+    it('reaches one canonical type through transitive and diamond imports', () => {
+        const files = {
+            '/app/Inner.lm': `type Inner := Int
+impl Inner {
+    fn make(n) { Inner.(n) }
+    fn value(Inner.(i)) { i }
+}`,
+            '/app/Facade.lm': `import Inner
+type Facade := Int
+impl Facade {
+    fn make(n) { Inner.make(n) }
+    fn twice(n) { Inner.make(n).value() * 2 }
+}`,
+        };
+        // The intermediate module calls a method on its own direct import.
+        expect(run('import Facade as F\nF.twice(5)', files)).toBe(10);
+        // Facade and a direct import reach Inner's method from one checked module.
+        expect(run('import Facade as F\nimport Inner\nF.make(5).value()', files)).toBe(5);
+        // Two aliases share the canonical member and select by identity, not by spelling.
+        expect(
+            run(
+                'import Inner as A\nimport Inner as B\n(A.make(5).value(), B.value(B.make(6)))',
+                files,
+            ),
+        ).toEqual([5, 6]);
+        // A transitive type without a direct import stays unspellable and unselectable.
+        const found = onlyModule('import Facade as F\nF.make(5).value()', files);
+        expect(found.code).toBe('unknown-member');
+        expect(found.message).toContain('`Inner` has no member `value`');
+    });
+
+    it.each(['pure', 'dual'] as const)(
+        '%s: selects public methods on an opaque type and hides its representation',
+        (mode) => {
+            const files = {
+                '/app/Token.lm': `type opaque Token := {secret: Int}
+impl Token {
+    fn make(n) { Token.{ secret: n } }
+    fn get(Token.{secret}) { secret }
+    fn add(Token.{secret}, n) { Token.{ secret: (secret + n) } }
+}`,
+            };
+            expect(run('import Token\nToken.make(3).add(4).get()', files, mode)).toBe(7);
+            expect(
+                run(
+                    'import Token\nfn f(t: Token) { t.add(1).get() }\nf(Token.make(3))',
+                    files,
+                    mode,
+                ),
+            ).toBe(4);
+            expect(onlyModule('import Token\nToken.{ secret: 1 }', files, mode).code).toBe(
+                'opaque-representation',
+            );
+            expect(
+                onlyModule(
+                    'import Token\nfn f(t: Token) { match t { Token.{ secret } -> secret } }\nf(Token.make(1))',
+                    files,
+                    mode,
+                ).code,
+            ).toBe('opaque-representation');
+        },
+    );
+
+    it('transfers a whole linear opaque value across a module boundary', () => {
+        const files = {
+            '/app/Ticket.lm': `type linear opaque Ticket := String
+impl Ticket {
+    fn make() { Ticket.("t") }
+    fn consume(mut Ticket.(s)) { s }
+}`,
+        };
+        expect(run('import Ticket\nTicket.make().consume()', files, 'dual')).toBe('t');
+        expect(
+            run(
+                'import Ticket\nfn handoff(mut t) { t }\nhandoff(Ticket.make()).consume()',
+                files,
+                'dual',
+            ),
+        ).toBe('t');
+        expect(
+            onlyModule(
+                'import Ticket\nfn f() { let mut t = Ticket.make()\n (t.consume(), t.consume()) }\nf()',
+                files,
+                'dual',
+            ).code,
+        ).toBe('use-after-move');
+        expect(
+            onlyModule(
+                'import Ticket\nfn f() { let mut t = Ticket.make()\n 0 }\nf()',
+                files,
+                'dual',
+            ).code,
+        ).toBe('linear-unconsumed');
+        expect(onlyModule('import Ticket\nTicket.make().consume()', files, 'pure').code).toBe(
+            'dual-only',
+        );
+    });
+
+    it('does not select a private top-level helper among public methods', () => {
+        const files = {
+            '/app/Priv.lm': `type Priv := Int
+fn helper(Priv.(n)) { n + 1 }
+impl Priv {
+    fn make(n) { Priv.(n) }
+    fn get(p) { helper(p) }
+}`,
+        };
+        expect(run('import Priv\nPriv.make(1).get()', files)).toBe(2);
+        const found = onlyModule('import Priv\nPriv.make(1).helper()', files);
+        expect(found.code).toBe('unknown-member');
+        expect(found.message).toContain('`Priv` has no member `helper`');
+    });
+
+    it('sees the same visibility in rejects blocks and exposes no extra metadata', () => {
+        const files = {
+            '/app/Counter.lm': `${counter}
+rejects "unknown-member" { fn misspelled(c: Counter) { c.adi(1) } }`,
+        };
+        const source = `import Counter
+rejects "type-mismatch" { fn wrong(c: Counter) { c.add("x") } }
+Counter.make(1).add(2)`;
+        const reports = runTests(source, {
+            host: new MemoryModuleHost(files),
+            source: root(source),
+            dependencies: true,
+        });
+        expect(reports).toHaveLength(2);
+        expect(reports.every((report) => !report.failure)).toBe(true);
+
+        const checked = analyzeProgram(
+            root(
+                'import Counter\ntype Local := Int\nimpl Local { fn use(c: Counter) { c.add(1) } }',
+            ),
+            { host: new MemoryModuleHost(files) },
+        );
+        const iface = [...checked.interfaces.values()].find(
+            (entry) => entry.source.path === '/app/Counter.lm',
+        )!;
+        expect([...iface.checked.values.keys()].map(short).sort()).toEqual([
+            'add',
+            'make',
+            'value',
+        ]);
+        expect([...iface.checked.values.keys()].every((name) => name.includes('Counter'))).toBe(
+            true,
+        );
+        // Imports and their members are not re-exported by the importing file.
+        const main = [...checked.interfaces.values()].find(
+            (entry) => entry.source.path === '/app/main.lm',
+        )!;
+        expect([...main.checked.values.keys()]).toEqual([]);
+    });
+});
+
+describe('builtin and prelude receivers', () => {
+    const globals = (source: string) => {
+        const program = checkSource(source);
+        const unit = program.units.find((entry) => entry.id === 'unit/expression/0')!;
+        return (unit.entry.instructions as { op: string; instance?: { definition: string } }[])
+            .filter((instruction) => instruction.op === 'global')
+            .map((instruction) => instruction.instance!.definition);
+    };
+    const caught = (call: string) =>
+        `fn f() { let x = 2.6\n try { ${call} } catch { IntConversion(e) -> 0 } }\nf()`;
+
+    it('calls native members with their original identities', () => {
+        expect(executeTypedProgram(checkSource('"abc".charList()'))).toEqual(['a', 'b', 'c']);
+        expect(globals('"abc".charList()')).toEqual(['native/charList']);
+        expect(globals('String.charList("abc")')).toEqual(['native/charList']);
+        expect(
+            executeTypedProgram(
+                checkSource('try { Char.fromCode(97).code() } catch { InvalidCharCode(e) -> 0 }'),
+            ),
+        ).toBe(97);
+    });
+
+    it('preserves generic results and checked errors', () => {
+        expect(
+            executeTypedProgram(
+                checkSource('fn letters(xs: List(Char)) { xs }\nletters("abc".charList())'),
+            ),
+        ).toEqual(['a', 'b', 'c']);
+        expect(executeTypedProgram(checkSource(caught('x.round()')))).toBe(3);
+        expect(executeTypedProgram(checkSource(caught('Float.round(x)')))).toBe(3);
+        const overflow = (call: string) =>
+            `fn f() { let x = 9223372036854775807.0\n try { ${call} } catch { IntConversion(e) -> -1 } }\nf()`;
+        expect(executeTypedProgram(checkSource(overflow('x.round()')))).toBe(-1);
+        expect(executeTypedProgram(checkSource(overflow('Float.round(x)')))).toBe(-1);
+        expect(only('fn f() { let x = 2.6\n x.round() }\nf()').message).toContain(
+            'Nothing catches IntConversion',
+        );
+    });
+
+    it('keeps the native identity, signature and backend claims of a method spelling', () => {
+        const entry = (source: string) =>
+            checkSource(source).imports.find((item) => item.definition === 'native/charList')!;
+        const direct = entry('String.charList("abc")');
+        const method = entry('"abc".charList()');
+        expect(method).toEqual(direct);
+        expect(method.definition).toBe('native/charList');
+        expect(
+            runtimeImports.find((item) => item.name === 'charList')!.backends.length,
+        ).toBeGreaterThan(0);
+    });
+
+    it('keeps lens-first natives qualified', () => {
+        expect(
+            executeTypedProgram(
+                checkSource(
+                    'fn size(~v) { Vector.size(~v) }\ntry { let v = [:1, 2, 3:]\n size(~v) } catch { _ -> 0 }',
+                ),
+            ),
+        ).toBe(3);
+        const found = only('fn f(v: Vector(Int)) { v.size() }');
+        expect(found.code).toBe('method-not-callable');
+        expect(found.message).toContain('write `Vector.size(~receiver, ...)`');
+    });
+
+    it('needs no loader for a builtin receiver', () => {
+        let loads = 0;
+        const program = checkSource('("abc".charList(), Bool.not(false))', {
+            host: {
+                load() {
+                    loads++;
+                    throw Error('unexpected loader invocation');
+                },
+            },
+        });
+        expect(executeTypedProgram(program)).toEqual([['a', 'b', 'c'], true]);
+        expect(loads).toBe(0);
+    });
+
+    it('does not select a conversion from the wrong owner', () => {
+        const found = only('fn f() { let n = 3\n n.fromInt() }\nf()');
+        expect(found.code).toBe('unknown-member');
+        expect(found.message).toContain('`Int` has no member `fromInt`');
     });
 });

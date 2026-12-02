@@ -5288,7 +5288,10 @@ export class Inferencer {
     private nominalOwner(type: Ty): string | undefined {
         const t = this.solver.shape(type);
         if (t.tag !== 'con') return undefined;
-        return this.typeDefinitions.get(t.name)?.kind === 'nominal' || isBuiltinTypeName(t.name)
+        const kind = this.typeDefinitions.get(t.name)?.kind;
+        // An imported opaque type is abstract here: its representation is hidden, but its
+        // public members are still selected by the same canonical identity.
+        return kind === 'nominal' || kind === 'abstract' || isBuiltinTypeName(t.name)
             ? t.name
             : undefined;
     }
