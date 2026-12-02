@@ -1,6 +1,24 @@
 
 - I want to be able to provide a custom eq for a type impl, not just derive eq
 - I want to be able to provide a Display for a type implt, to implement Displayable
+- In the "linear IR", let's have a form that's like
+```
+match @[](t3, board1) {
+    Ok(t4, !back0) -> {
+        let (r6, player4) = @dup(player1)
+        let board4 = back0(r6)
+        drop t4
+        Ok((), player4, board4)
+    }
+    Raised(e3, board5) -> Raised(e3, player1, board5)
+}
+let t1, !back0 = try[; player1; board5] @[](t3, board1)
+
+try[(drop);(capture);(pass along)]
+
+given that the `Raised` cases are all (drop some number of things, then return Raised with the error, some number of captured things, and some number of passed-along things)
+
+That would significantly clarify the syntax.
 
 ---
 

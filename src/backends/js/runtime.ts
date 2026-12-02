@@ -33,6 +33,7 @@ export type JsHost = {
     /** Where `write` and `print` go. */
     stdout?: (text: string) => void;
     writeFile?: (fname: string, text: Buffer) => void;
+    getInput?: (text: string) => string;
 };
 
 type Native = (...args: unknown[]) => unknown;
@@ -132,6 +133,10 @@ export function createRuntime(host: JsHost = {}) {
             condition ? ok(null) : raised('AssertionFailed', ['The condition is false']),
         print: (text) => output('print', `${text as string}\n`),
         write: (text) => output('write', text as string),
+        getInput: (text) => {
+            if (!host.getInput) return raised('Builtin not provided', ['getInput']);
+            return ok(host.getInput?.(text as string));
+        },
         writeFile: (fileName, text) => {
             if (!host.writeFile) return raised('Builtin not provided', ['writeFile']);
             const data = (text as { items: bigint[] }).items;
