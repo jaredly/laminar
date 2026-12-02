@@ -56,8 +56,8 @@ it('mandelbrot: writes a well-formed bmp', () => {
     // colour are 30 bytes, so each row is padded to 32.
     const path = join(mkdtempSync(join(tmpdir(), 'laminar-')), 'out.bmp');
     const source = readFileSync(new URL('../examples/mandelbrot.lm', import.meta.url), 'utf8')
-        .replace('fn width() { 150 }', 'fn width() { 10 }')
-        .replace('fn height() { 120 }', 'fn height() { 8 }')
+        .replace(/fn width\(\) \{ \d+ \}/, 'fn width() { 10 }')
+        .replace(/fn height\(\) \{ \d+ \}/, 'fn height() { 8 }')
         .replace('"mandelbrot.bmp"', JSON.stringify(path));
     expect(executeTypedProgram(checkSource(source), { stdout: () => {}, writeFileSync })).toMatchObject({name: 'Completed'});
     const bmp = readFileSync(path);

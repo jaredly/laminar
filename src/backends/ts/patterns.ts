@@ -12,6 +12,7 @@ export function patternLowering(
     cast: (v: string, t: string, erased?: boolean) => string,
     name: (id: string) => string,
     bindPlace: (place: string, type: SemanticType) => void,
+    reporting: (type: SemanticType) => { opaque: string } | undefined,
 ) {
     const bind = (p: IRPattern, e: string): string => {
         if (p.kind === 'drop') return `rt.dispose(${e});`;
@@ -78,7 +79,7 @@ export function patternLowering(
             ? items.length
                 ? `[${items}]`
                 : 'null'
-            : `{tag:${q(p.name)},items:[${items}]}`;
+            : `markReported({tag:${q(p.name)},items:[${items}]},${q(reporting(p.type))})`;
     };
 
     return { bind, test, view, rebuild };

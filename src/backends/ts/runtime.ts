@@ -277,13 +277,14 @@ export function createRuntime(options: RuntimeOptions = {}) {
     const aggregate = (
         items: readonly Lens<unknown, never>[],
         tag?: string,
+        reporting?: { opaque: string },
     ): Lens<unknown, unknown> => ({
         peek: () =>
             tag === undefined
                 ? items.length
                     ? items.map((item) => item.peek())
                     : null
-                : { tag, items: items.map((item) => item.peek()) },
+                : markReported({ tag, items: items.map((item) => item.peek()) }, reporting),
         replace(value) {
             let parts: readonly unknown[];
             if (value === EMPTY) parts = items.map(() => EMPTY);
@@ -305,7 +306,11 @@ export function createRuntime(options: RuntimeOptions = {}) {
             }
             if (parts.length !== items.length) return trap('lens-arity');
             const old = items.map((item, index) => item.replace(parts[index] as never));
-            return tag === undefined ? (items.length ? old : null) : { tag, items: old };
+            return tag === undefined
+                ? items.length
+                    ? old
+                    : null
+                : markReported({ tag, items: old }, reporting);
         },
         // Aggregate children restore in source order, unlike a call's borrowed arguments.
         finish() {
@@ -322,8 +327,9 @@ export function createRuntime(options: RuntimeOptions = {}) {
     const constructorLens = <Tag extends string, const L extends readonly unknown[]>(
         tag: Tag,
         items: L & (L extends readonly Lens<unknown, never>[] ? unknown : never),
+        reporting?: { opaque: string },
     ): Lens<Tagged<Tag, Reads<L>>, Tagged<Tag, Writes<L>>> =>
-        aggregate(items as readonly Lens<unknown, never>[], tag) as Lens<
+        aggregate(items as readonly Lens<unknown, never>[], tag, reporting) as Lens<
             Tagged<Tag, Reads<L>>,
             Tagged<Tag, Writes<L>>
         >;
@@ -623,6 +629,8 @@ export function createRuntime(options: RuntimeOptions = {}) {
 
 /** Test interface, not the public ABI. Records report fields in name order. */
 export function resultProtocol(value: unknown): unknown {
+    const marker = reportedMarker(value);
+    if (marker) return marker;
     if (value instanceof Vector) return value.items.map(resultProtocol);
     if (value instanceof Char) return String.fromCodePoint(value.code);
     if (typeof value === 'number') {
@@ -641,7 +649,10 @@ export function resultProtocol(value: unknown): unknown {
                 const tail = resultProtocol(value.items[1]);
                 if (Array.isArray(tail)) return [resultProtocol(value.items[0]), ...tail];
             }
-            return { tag: value.tag, items: value.items.map(resultProtocol) };
+            return {
+                tag: reportingName(String(value.tag)),
+                items: value.items.map(resultProtocol),
+            };
         }
         return Object.keys(value)
             .sort()
@@ -673,3 +684,27 @@ export function stringChars(text: string): RuntimeList<Char> {
         value = { tag: 'cons', items: [new Char(points[k]!.codePointAt(0)!), value] };
     return value;
 }
+
+/** Metadata is copied with values; result formatting stops before the payload. */
+export function markReported<T>(value: T, descriptor?: { opaque: string }): T {
+    if (descriptor && value && typeof value === 'object')
+        Object.assign(value, { $opaque: descriptor.opaque });
+    return value;
+}
+export const reportedMarker = (value: unknown): string | undefined =>
+    value && typeof value === 'object' && '$opaque' in value && typeof value.$opaque === 'string'
+        ? value.$opaque
+        : undefined;
+
+/** Canonical nominal identities are not public output spellings. */
+export const reportingName = (name: string): string => {
+    if (!name.startsWith('@')) return name;
+    const end = name.indexOf('@', 1);
+    return end < 0
+        ? name
+        : name
+              .slice(end + 1)
+              .split('.')
+              .map(decodeURIComponent)
+              .join('.');
+};

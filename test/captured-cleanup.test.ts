@@ -81,6 +81,7 @@ it('prints the complete captured callable environment lifecycle', () => {
       struct Unit { unsigned char inhabitant; };
       struct Callable_Value_d6f73c1cde { void *environment; Func_to_Unit_b3b0e12625 dispose; };
       static size_t live_contexts = 0;
+      void laminar_out_of_memory(const char *operation);
       void *allocate_context(size_t size);
       void release_context(void *context);
       int64_t cleanup(void *environment);
@@ -104,10 +105,18 @@ it('prints the complete captured callable environment lifecycle', () => {
           release_context(captured);
           return (Unit){0};
       }
+      void laminar_out_of_memory(const char *operation) {
+          fflush(stdout);
+          fprintf(stderr, "laminar: out of memory during %s\\n", operation);
+          exit(71);
+      }
       void *allocate_context(size_t size) {
+          if (size > SIZE_MAX - 2 * sizeof(size_t)) {
+              laminar_out_of_memory("a heap allocation");
+          }
           size_t *context = malloc(size + 2 * sizeof *context);
           if (!context) {
-              abort();
+              laminar_out_of_memory("a heap allocation");
           }
           ++live_contexts;
           *context = 1;

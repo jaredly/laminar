@@ -1,7 +1,7 @@
 import { expect, it } from 'bun:test';
 import { spawnSync } from 'node:child_process';
 import { rmSync } from 'node:fs';
-import { moduleSamples, moduleOptions } from './backend/module-fixtures.ts';
+import { moduleSamples, moduleOptions, opaqueSentinel } from './backend/module-fixtures.ts';
 import { checkSource } from '../src/frontend.ts';
 import { compileSource, compileLinear } from '../src/compiler-core.ts';
 import { buildCompiled } from '../src/build.ts';
@@ -14,7 +14,9 @@ for (const sample of moduleSamples) {
     it(`reference: ${sample.name}`, () => {
         const program = checkSource(sample.source, options);
         verifyTypedProgram(program);
-        expect<unknown>(executeTypedProgram(program)).toEqual(sample.expected);
+        const result = executeTypedProgram(program);
+        expect<unknown>(result).toEqual(sample.expected);
+        expect(JSON.stringify(result)).not.toContain(opaqueSentinel);
     });
     if (sample.mode === 'pure')
         it(`linear/JS: ${sample.name}`, () => {
@@ -42,7 +44,10 @@ for (const sample of moduleSamples) {
                     });
                     expect(result.stderr).toBe('');
                     expect(result.status).toBe(0);
-                    expect(JSON.parse(result.stdout.trim())).toEqual(sample.expected);
+                    expect(JSON.parse(result.stdout.trim())).toEqual(
+                        sample.compiledExpected ?? sample.expected,
+                    );
+                    expect(result.stdout).not.toContain(opaqueSentinel);
                 } finally {
                     rmSync(built.directory, { recursive: true, force: true });
                 }
@@ -132,6 +137,43 @@ match items { [] -> 0
             expect(ran.status).toBe(0);
         } finally {
             rmSync(dir, { recursive: true, force: true });
+        }
+    },
+    60_000,
+);
+
+import { compileTs } from '../src/compiler.ts';
+import { buildTs } from '../src/backends/ts/build.ts';
+(process.env.LAMINAR_EXEC ? it : it.skip)(
+    'TypeScript module execution on Bun and Node',
+    () => {
+        const built = buildTs(
+            moduleSamples.map((sample, index) => ({
+                name: `module-${index}`,
+                source: compileTs(
+                    checkSource(sample.source, {
+                        ...moduleOptions(sample.files),
+                        mode: sample.mode,
+                    }),
+                ).code,
+            })),
+        );
+        const normalize = (value: any): any =>
+            Array.isArray(value)
+                ? value.map(normalize)
+                : value && typeof value === 'object' && 'tag' in value
+                  ? { kind: 'variant', name: value.tag, items: value.items.map(normalize) }
+                  : value;
+        try {
+            for (const run of built.runs) {
+                const sample = moduleSamples[Number(run.name.slice(7))]!;
+                expect(normalize((run.result as { result: unknown }).result)).toEqual(
+                    sample.expected,
+                );
+                expect(JSON.stringify(run)).not.toContain(opaqueSentinel);
+            }
+        } finally {
+            built.cleanup();
         }
     },
     60_000,

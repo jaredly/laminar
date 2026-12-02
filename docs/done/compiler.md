@@ -396,3 +396,14 @@ each call.
 The backend workflow uploads per-file regression durations as the
 `backend-regression-timings-<attempt>` artifact. Compatible timings from a previous
 successful regression run help Bun schedule the same set of files.
+
+### Opaque value output and hosts
+
+Normal results, assertion strings and test output redact opaque values recursively, including
+through imports and generic helpers. The reference and TypeScript evaluators include redacted
+operands in assertion failures. C, Go and Wasm retain their fixed assertion failure message;
+linear/JS currently does not support `assertEqual`. Compiler IR/code output and host ABI
+reflection are implementation interfaces and can expose layouts. The existing owned-handle
+ABI and explicit disposal functions are unchanged. Module execution tests cover reference,
+pure linear/JS, C with ASan/UBSan, optimized C, Go, Wasm under Node, and TypeScript under Bun
+and Node. See [opaque language rules](type-inference.md#opaque-types).

@@ -2906,8 +2906,8 @@ describe('the examples in the documentation', () => {
     for (const [file, heading] of [
         ['done/impl-blocks-plan.md', '## Goal'],
         ['nominal-types-and-type-modules.md', '## `impl` blocks and associated items'],
-        ['type-inference.md', '## `impl` blocks'],
-        ['type-inference.md', '## Constants'],
+        ['done/type-inference.md', '## `impl` blocks'],
+        ['done/type-inference.md', '## Constants'],
     ] as const)
         it.each([...modes])(`run: ${file}, ${heading} (%s)`, (mode) => {
             for (const source of examples(file, heading)) {

@@ -1,6 +1,6 @@
 # Plan: opaque nominal types
 
-Status: in progress (2026-12-01); phases 1–4 complete. Implements phase 6 of the
+Status: complete (2026-12-02); phases 1–5 complete. Implements phase 6 of the
 [nominal types and type modules design](../nominal-types-and-type-modules.md#opaque),
 after the [type modules plan](type-modules-plan.md). Type modules supply the module identities, interfaces and multi-file tests used here.
 
@@ -62,11 +62,11 @@ host inspecting process memory.
 | Equality | Transparent nominal types retain derived equality. Opaque types require an explicit request; its syntax remains to be settled. |
 | Display | No new `Display` instance. Redacted diagnostic/result formatting does not make interpolation or `print` accept opaque values. |
 
-### Proposed defaults for this plan
+### Adopted defaults for this plan
 
-These fill gaps in the design and should be settled before their implementation phase.
+These fill gaps in the design and were adopted by their implementation phases.
 
-| # | Question | Proposal | Phase |
+| # | Question | Decision | Phase |
 | --- | --- | --- | --- |
 | P1 | How does a type ask for equality? | A `derive eq` item in its own `impl`. It requests structural equality of the backing type, not a custom comparator. Reject duplicates, unsupported derives and use on transparent types or aliases. | 1, 4 |
 | P2 | Does opaque equality require opt-in inside its file too? | Yes. `==`, `!=` and `assertEqual` use one capability contract everywhere. Internal code may instead destructure and compare the backing values. | 4 |
@@ -75,8 +75,8 @@ These fill gaps in the design and should be settled before their implementation 
 | P5 | Can the hidden backing mention private nominal types? | Yes. Public-leak checking stops at an opaque declaration's backing, but still checks public members, aliases and exposed type arguments. | 2 |
 | P6 | Is `opaque` a globally reserved word? | No; recognize it in type-declaration modifier position. Accept the documented modifier order only, and reject opaque aliases with a targeted diagnostic. | 1 |
 
-P2 and P4 are deliberately stricter than the minimum outside-module guarantee. Neither is an
-already accepted parent-design decision. Custom equality methods, custom display, new copying or
+P2 and P4 are deliberately stricter than the minimum outside-module guarantee. They are adopted
+implementation defaults, extending the parent design. Custom equality methods, custom display, new copying or
 dropping opt-ins, and opacity of individual members are outside this plan.
 
 ## Current integration points
@@ -425,6 +425,55 @@ creating a second corpus runner.
 
 Update the language/module/ownership documentation, document accepted defaults and normal output
 rules, and record results and differences here before moving the plan to `done`.
+
+Phase 5 results (2026-12-02):
+
+- Added shared, serializable reporting descriptors derived from nominal identity and opacity.
+  Reference, TypeScript and linear/JS values retain markers through construction, copying,
+  generic calls, constructor lenses and borrowed-pattern reconstruction. Automatic reporting
+  stops at the opaque node while execution, comparison and cleanup keep the raw payload.
+  C/Go result adapters consult the semantic identity retained in physical layout keys, before
+  traversing optimized storage. This also covers zero-payload and direct entry results.
+- Markers use public nested names (`<Ast.Token>`); equal public names are numbered deterministically
+  (`<Token#1>`, `<Token#2>`) without file IDs. Normal transparent-wrapper reporting also decodes
+  canonical names to public spellings; the new transparent-holder fixture exposed an existing
+  C/Go result-printer failure that tried to validate a canonical module ID as a target identifier.
+- Reference and TypeScript assertion strings redact operands before the message becomes a String,
+  including in generic imported helpers. Tests exercise caught/printed strings, test reports,
+  same-file formatting, nested tuples/records/lists/vectors, transparent holders, structural
+  error payloads, shared case names and explicit reveal operations. Each automatic-output fixture
+  checks absence of the deterministic backing string, not only presence of a marker. No Display
+  capability was added. C/Go/Wasm retain their existing fixed assertion message; linear/JS still
+  refuses assertEqual. Checked errors escaping an ordinary entry are rejected statically;
+  structural errors returned/caught by supported execution/test boundaries retain nested markers.
+- Added the deterministic dual-mode Resource module and success/rejection fixtures. External callers
+  borrow whole, transfer and close it; construction/destructuring, field moves, copy/drop and
+  abandonment through a closure or throw remain refused. A captured resource can be consumed by
+  invoking its closure. An owned temporary lens closes on checked-error unwind and updates an
+  external counter, proving that cleanup ran rather than merely accepting the source.
+- Extended the existing shared module corpus to 13 samples. The complete execution gate passed
+  78 tests: typed reference; compatible pure linear/JS paths; native C with ASan/UBSan; optimized
+  C; Go; Wasm under Node; and one standalone strict TypeScript batch run under both Bun and Node.
+  Every typed program is verified before emission. All required toolchains were available.
+  Emscripten initially attempted an unwritable installation cache; rerunning with
+  EM_CACHE=/tmp/laminar-opaque-emcache (copied from its installed cache) passed without changing
+  compiler or backend policy. Linear/JS dependency effects and assertEqual remain explicitly
+  tested unsupported paths, not successful executions.
+- Updated language, module, ownership, host-output and linear-IR documentation with the adopted
+  defaults. Full-suite checks exposed stale test fixtures unrelated to opacity: moved documentation
+  paths; a Mandelbrot downsize tied to obsolete dimensions; a packed-zlib entry missing the shared
+  checked-error adapter; an allocation-error snapshot; a parser recovery test tied to a grammar-rule
+  index; and CLI specialization assertions tied to pre-module generated names. Repaired those
+  fixtures. Also fixed the module integration gap where CLI/library lens selectors were not resolved
+  through root bindings before canonical identities reached specialization. The TypeScript runtime
+  concatenator now strips its local runtime import across formatter line breaks.
+- Validation: bunx tsc --noEmit and git diff --check passed. The final focused run passed
+  788 tests (12 backend-dependent skips), including opaque output/resource, representation/equality,
+  module integration, ownership, typed IR, impl/doc examples, algorithm oracle, captured cleanup,
+  parser recovery and lens selection checks. The full serial bun test passed: 8,251 tests,
+  677 expected execution-gated skips, zero failures, 248 snapshots and 151,729
+  assertions across 204 files (693.73 seconds). The explicit module backend gate above enables
+  every applicable path for this feature rather than relying on those full-suite skips.
 
 ## Completion gate
 

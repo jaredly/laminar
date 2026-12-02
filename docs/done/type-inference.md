@@ -200,7 +200,9 @@ type linear Conn := Int                        // linear
 - A name starts with a capital letter.
 - A type that holds a linear value must be declared `type linear`, whatever it wraps. An alias
   cannot be linear.
-- It is comparable, copyable and droppable as what it wraps is. It cannot be thrown.
+- A transparent type is comparable, copyable and droppable as what it wraps is. An opaque
+  type requires `derive eq` for comparability. A nominal value cannot itself be thrown;
+  a structural error case can carry one.
 
 | Wraps | Build | Match |
 | --- | --- | --- |
@@ -397,7 +399,7 @@ public interface. Import bindings cannot collide with other file bindings or bui
 local value binders may shadow imported values. Importers cannot add an `impl` to an imported
 type or to a local alias of it. Equal short type names from distinct modules remain distinct.
 
-Types are transparent: importing `S` permits construction, patterns, record fields and lenses
+Types are transparent by default: importing `S` permits construction, patterns, record fields and lenses
 using its representation. Copying, equality, linearity, ownership and bounds retain their usual
 rules across files. Public inferred schemes, written signatures, aliases and transparent backing
 types cannot leak private nominal types. Aliases expand in their defining scope. An interface may
@@ -417,7 +419,59 @@ checked. Tests and `rejects` blocks see their own file's private definitions and
 
 See [compiler usage](compiler.md#multi-file-programs) for loading APIs, source roots, test
 selection and backend restrictions. The [completed implementation plan](done/type-modules-plan.md)
-records validation and the scope of this phase. Opaque types and packages remain future work.
+records validation and the scope of that phase. Packages remain future work.
+
+### Opaque types
+
+`type opaque Token(a) := a` exports a nominal identity with a private backing. The combined
+modifier order is `type linear opaque Resource := T`; opaque aliases are refused. `opaque`
+and `derive` remain ordinary identifiers outside these declaration positions.
+
+The boundary is the defining file. Private helpers, sibling `impl` blocks, nested types and
+that file's tests can construct, match and borrow through the backing. Importers can name,
+pass, return, borrow and replace the whole value, and call public functions and constants.
+They cannot construct it, destructure it (owned or borrowed), use a constructor lens, project
+or move fields, spread/update its record, or form a structural union remainder. Contextual
+bare syntax follows the same rule. Whole-value names and catch-alls preserve the opaque type;
+discarding still requires the ordinary drop capability. External coverage and diagnostics do
+not enumerate hidden fields or cases, including when the backing is empty.
+
+An opaque backing may mention private types. Public signatures, members, aliases and visible
+type arguments still cannot leak private types. Aliases and import aliases preserve identity;
+`exposing` gives access to the same public operations, without representation access.
+
+```laminar
+type opaque Token(a) := a
+impl Token {
+    derive eq
+    fn make(value) { Token.(value) }
+    fn reveal(Token.(value)) { value }
+}
+Token.make("example") == Token.make("example")
+```
+
+Equality is opt-in everywhere, including inside the defining file: `derive eq` in the type's
+own `impl` requests structural equality of its backing. `==`, `!=`, `assertEqual` and generic
+comparison share the requirement. Stored generic arguments must be comparable; recursive
+requests are supported. A function or an opaque child without equality makes the request
+impossible. Duplicate/unknown derives, aliases and transparent types are refused. Opacity
+changes neither copying nor dropping. Dual-mode linear values still cannot be copied or
+abandoned, including in closures or on throws; callers must transfer them or call an exported
+consumer. Pure mode keeps its existing ownership policy.
+
+Automatic result and assertion formatting always stops at an opaque value, even in its own
+file, producing `<Token>` or `<Ast.Token>`. Equal public names are numbered deterministically,
+such as `<Token#1>` and `<Token#2>`, without canonical file IDs. Redaction recurses through
+containers, transparent nominal values and structural error payloads. Assertion operands are
+redacted before the failure message becomes a `String`, so catching and printing the string
+cannot reveal the backing. C, Go and Wasm currently use a fixed `assertEqual failed` message;
+reference and TypeScript include redacted operands. Linear/JS currently refuses `assertEqual`.
+No `Display` instance is added: interpolation and `print` do not accept opaque values directly.
+A public operation such as `reveal` can intentionally return backing data.
+
+Opacity is a source abstraction and normal-output rule. Compiler dumps, generated layouts and
+host ABI reflection may contain representation details. Existing owned-handle/disposal ABI
+conventions continue to apply; opacity does not protect process memory from a host.
 
 ## `impl` blocks
 

@@ -3,10 +3,10 @@
 Status: nominal types, mutual recursion, `impl` blocks, constants and type modules built; opaque
 types and method calls remain a design exploration (updated 2026-12-01). The
 [union plan](plans/one-kind-of-union-plan.md) was completed on 2026-11-29, with nominal record
-field access added afterwards. [Mutual recursion](type-inference.md#mutual-recursion) was built
-after it, and then [`impl` blocks](type-inference.md#impl-blocks) with
-[constants](type-inference.md#constants), by the [`impl` blocks plan](done/impl-blocks-plan.md).
-The current language rules are in [type inference](type-inference.md#nominal-types).
+field access added afterwards. [Mutual recursion](done/type-inference.md#mutual-recursion) was built
+after it, and then [`impl` blocks](done/type-inference.md#impl-blocks) with
+[constants](done/type-inference.md#constants), by the [`impl` blocks plan](done/impl-blocks-plan.md).
+The current language rules are in [type inference](done/type-inference.md#nominal-types).
 
 This design follows [the module system investigation](module-system-options.md) and takes up its
 design 4, "type modules in the style of Roc".
@@ -142,14 +142,15 @@ trait systems get from orphan rules, here with no rules to learn.
 
 ### What exists today
 
-Laminar has aliases and transparent nominal types:
+Laminar has aliases, transparent nominal types and opaque nominal types:
 
 | Today | Meaning |
 | --- | --- |
 | `type Name = T` | Alias, expanded where used. |
 | `type Name := T` | A new type with backing type `T`. |
 | `type linear Name := T` | A nominal type with linear ownership. |
-| `type opaque Name := T` | Decided syntax, not implemented. |
+| `type opaque Name := T` | A nominal type whose representation is private to its defining file. |
+| `type linear opaque Name := T` | A linear nominal type with the same representation boundary. |
 
 Tags are scoped to their nominal type. `Shape.Circle(1)` identifies `Shape`; bare `Circle(1)`
 needs an expected type or remains structural. Two nominal types and a structural union may share
@@ -171,7 +172,7 @@ type Point := {x: Float, y: Float}
 
 Long `[...]` backing types can span lines. Type names start with a capital letter.
 
-Opaque types remain future work. The decided forms are `type opaque Token := String` and
+Opaque types are implemented. The forms are `type opaque Token := String` and
 `type linear opaque Conn := {fd: Int}`. Roc spells an opaque type `Token :: Str`; Laminar uses
 `opaque` because `::` already introduces a signature.
 
@@ -246,7 +247,7 @@ Spreading or updating a nominal record unwraps it: `{...p, x = 2.0}` gives a str
 `Point.{...p, x = 2.0}` wraps it again. Field access still requires a place, such as a variable or
 field path. Method chains such as `a.f().g()` need a different path.
 
-See [fields](type-inference.md#fields) for the ownership rules and representation details. This
+See [fields](done/type-inference.md#fields) for the ownership rules and representation details. This
 support landed after the union plan's seven phases.
 
 ### Lenses
@@ -267,49 +268,32 @@ nominal type. This covers what the earlier union plan's `newtype` was for.
 
 ### Opaque
 
-Opaque types are not implemented. The following is the remaining design.
+Opaque types are implemented. The boundary is the **defining module file**, including private
+helpers and sibling or nested `impl` members. Importers can use the whole value and its public
+operations, but cannot construct it, match its representation, use constructor/field lenses,
+project or move fields, spread/update records, or extract a structural union remainder.
+Whole-value patterns and catch-alls remain legal under ordinary ownership rules. An opaque
+backing can mention private types; public signatures and visible type arguments cannot.
 
-The [opaque types plan](plans/opaque-types-plan.md) breaks this work into implementation phases
-after type modules, including proposed defaults for equality opt-in and redacted value output.
+Automatic results and assertion messages redact opaque nodes recursively as `<Token>` or
+`<Ast.Token>`, including in the defining file. Same public names are deterministically numbered
+without printing file identities. Redaction happens before caught assertion messages become
+strings. Explicit public reveal operations can intentionally return backing data. This adds no
+`Display` instance and does not conceal compiler layouts or host ABI memory.
 
-Outside the module that declares it, an opaque type must hide:
+`linear opaque` closes the destructuring escape route for linear resources in dual mode.
+Importers must transfer the whole value or consume it through a public operation; borrowing it
+whole is allowed. Existing copying, dropping, closure and exception cleanup rules still apply.
+Pure mode retains its existing ownership policy.
 
-- construction and every pattern, owned or borrowed;
-- constructor lenses, field access and field lenses;
-- its representation in printed values, including the entry's result and the planned
-  `assertEqual`, which could print `<Conn>`.
-
-I would follow Roc in making the boundary the **module**, not the type's members. Helpers elsewhere
-in the file, including the other types of a mutually recursive set, can then see inside. With `impl`
-as a separate item, this is also the least surprising rule.
-
-The payoff is with linear types. Today any code can discard a linear value by matching it
-([shown in the earlier investigation](module-system-options.md#what-makes-this-harder)). With
-`linear opaque`, only the module can:
-
-```
-// Conn.lm
-type linear opaque Conn := {fd: Int}
-
-impl Conn {
-    open :: (Int) => mut Conn
-    fn open(port) { Conn.{fd: listen(port)} }
-
-    close :: (mut Conn) => ()
-    fn close(mut conn) {
-        let Conn.{fd} = conn
-        closeHandle(fd)
-    }
-}
-```
-
-Every caller of `Conn.open` now has to reach `Conn.close`, or hand the connection to something
-that will. The checker already enforces the rest.
+The [completed opaque types plan](done/opaque-types-plan.md) records the implementation and
+cross-backend gate. See the [language rules](done/type-inference.md#opaque-types) for syntax,
+equality and reporting details.
 
 ### Properties: equality, copying and dropping
 
 Laminar derives `Comparable`, `Copyable` and `Droppable` from a type's backing type. The
-transparent column below is implemented; the opaque column is proposed.
+transparent and opaque columns below are implemented.
 
 | | Transparent nominal | Opaque |
 | --- | --- | --- |
@@ -321,7 +305,8 @@ transparent column below is implemented; the opaque column is proposed.
 This departs from Roc, where even a transparent nominal type must ask for `is_eq`. Laminar derived
 equality for declared unions, and nominal types retain that behavior. For an opaque
 type, structural equality can expose or mislead: two sets with the same members may be stored
-differently. A possible spelling for asking is a line `derive eq` in the `impl` block.
+differently. A line `derive eq` in its own `impl` block requests structural equality. The same contract applies
+inside its defining file. Impossible, duplicate or unsupported requests are diagnosed.
 
 Derived properties of a transparent type are part of its interface: adding a function field takes
 equality away from every user. That is accepted today too.
@@ -349,10 +334,10 @@ and is not covered here.
 
 ## `impl` blocks and associated items
 
-**Built**, as of 2026-12-01: see [`impl` blocks](type-inference.md#impl-blocks) and
-[constants](type-inference.md#constants) for the exact rules, and the
+**Built**, as of 2026-12-01: see [`impl` blocks](done/type-inference.md#impl-blocks) and
+[constants](done/type-inference.md#constants) for the exact rules, and the
 [plan](done/impl-blocks-plan.md#results) for what was done and what differs from it. The
-discussion below gives the reasons. Method calls and opaque types are not built. [Type modules](type-inference.md#type-modules-and-imports) are built.
+discussion below gives the reasons. Method calls are not built. Opaque types are built. [Type modules](done/type-inference.md#type-modules-and-imports) are built.
 
 ### The shape
 
@@ -460,7 +445,7 @@ A computed value is written as a function: `fn table() { ... }`.
 ### Visibility
 
 Every member is public to whoever can see the type. A private helper is a top-level definition
-outside any `impl`. It will be able to see opaque representations, but it will not be callable as
+outside any `impl`. It can see opaque representations, but it will not be callable as
 a method. Roc has the same shape. If private methods turn out to matter, a modifier can be added
 later.
 
@@ -561,7 +546,7 @@ user-written `is_eq` or `plus` would need operators to resolve through methods, 
 
 ## Type modules
 
-**Built**, as of 2026-12-01: see [current language rules](type-inference.md#type-modules-and-imports),
+**Built**, as of 2026-12-01: see [current language rules](done/type-inference.md#type-modules-and-imports),
 [CLI and loading APIs](compiler.md#multi-file-programs), and the
 [completed plan](done/type-modules-plan.md). The examples below also explore future opacity.
 
@@ -695,7 +680,7 @@ Users then write `Ast.Expr`, or import with `exposing`.
 
 ## Mutual recursion
 
-**Built** for the top level of a file: see [type inference](type-inference.md#mutual-recursion) for
+**Built** for the top level of a file: see [type inference](done/type-inference.md#mutual-recursion) for
 the rules and limits, and the [implementation plan](plans/mutual-recursion-plan.md) for what was
 done. The discussion below is the original design outline, and describes the code as it was then.
 
@@ -851,11 +836,11 @@ ban now has a cost: mutually recursive definitions must share a file.
 [`rejects` blocks](done/testing-plan.md#rejects) are now built. In one, every item but the last must
 check, and the last must fail. With order independence inside the block, the last item may be part
 of a group with an earlier one, so mutual recursion changed the rule: the **group** holding the
-last item must fail, and the others check. See [type inference](type-inference.md#mutual-recursion).
+last item must fail, and the others check. See [type inference](done/type-inference.md#mutual-recursion).
 
 ## Phases
 
-Phases 1 to 5 are complete. The rest remain an outline; sizes are relative guesses.
+Phases 1 to 6 are complete. The rest remain an outline; sizes are relative guesses.
 
 | # | Phase | Status | Size | Needs |
 | --- | --- | --- | --- | --- |
@@ -864,7 +849,7 @@ Phases 1 to 5 are complete. The rest remain an outline; sizes are relative guess
 | 3 | **Mutual recursion**: types, then values. | built | medium | nothing, ordered after 2 by choice |
 | 4 | **`impl` blocks and constants**, with qualified calls only. | built | medium | 2, 3 |
 | 5 | **Type modules**: loading, scopes, unique identity, file names in diagnostics. | built | medium to large | 4 |
-| 6 | **Opaque types.** | proposed | medium | 5 |
+| 6 | **Opaque types.** | built | medium | 5 |
 | 7 | **Builtins as type modules.** | proposed | medium, plus migration | 5 |
 | 8 | **Method calls** on receivers of known type, not through lenses. | proposed | medium | 4 |
 | 9 | **Explicit `where` clauses.** | proposed | large | 8 |
@@ -873,7 +858,8 @@ Phase 3 was delivered by the [mutual recursion plan](plans/mutual-recursion-plan
 by the [`impl` blocks plan](done/impl-blocks-plan.md#results). Phase 5 was delivered by the
 [type modules plan](done/type-modules-plan.md), including CLI/compiler loading, source-aware tests,
 root host exports and cross-backend execution.
-The [opaque types plan](plans/opaque-types-plan.md) follows it for phase 6.
+Phase 6 was delivered by the [opaque types plan](done/opaque-types-plan.md), including equality
+opt-in, representation access restrictions and recursive automatic-output redaction.
 
 Phases 1 and 2 were delivered by the [union plan](plans/one-kind-of-union-plan.md#phases),
 including its seven steps and the nominal record field support added afterwards. The union plan's
@@ -893,8 +879,8 @@ a complete module system without any method syntax.
 | 1 | Recursion through nominal types only, replacing recursive structural types? | **Built:** yes, through the union plan. |
 | 2 | How is an opaque type spelled? | **Decided:** `type opaque N := T`. |
 | 3 | When is a bare tag or record nominal? | **Built:** when the expected type is already known, or another arm is qualified. |
-| 4 | Equality on nominal types? | **Built:** derived if transparent. **Proposed:** on request if opaque. |
-| 5 | Where is the opaque boundary? | The module. |
+| 4 | Equality on nominal types? | **Built:** derived if transparent; `derive eq` opt-in if opaque. |
+| 5 | Where is the opaque boundary? | **Built:** the defining module file. |
 | 6 | Associated constants? | **Built:** literal data, copied at each use, also at top level. |
 | 7 | A member shadowing a module definition? | **Built:** an error. Shadowing a builtin is allowed. |
 | 8 | Method calls at all, at first? | No. Ship qualified calls and judge. |
@@ -930,8 +916,8 @@ and the
 
 **Laminar.** The implemented nominal rules above follow the completed
 [union plan](plans/one-kind-of-union-plan.md), its gate and migration record, and the current
-[type inference documentation](type-inference.md#nominal-types), including
-[nominal record fields](type-inference.md#fields). This documentation update did not rerun the
+[type inference documentation](done/type-inference.md#nominal-types), including
+[nominal record fields](done/type-inference.md#fields). This documentation update did not rerun the
 compiler tests.
 
 Historical parsing and checking claims marked **ran** used `readLines`, `grammar.parse` and

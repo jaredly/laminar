@@ -215,7 +215,7 @@ test('packed zlib decoder accepts binary oracle streams and rejects corrupt leng
         readFileSync(join(root, 'laminar/zlib-stored-packed.lm'), 'utf8').split(
             '// BENCH_ENTRY',
         )[0];
-    const checked = checkSource(
+    const checked = checkSource(checkedEntry(
         source +
             `
 { let n = readInt()
@@ -223,15 +223,15 @@ test('packed zlib decoder accepts binary oracle streams and rejects corrupt leng
   readBytesValues(0, ~stream)
   match decode(~stream) { Some(bytes) -> (true, bytes)
                          None -> (false, array(0, toU8(0))) } }`,
-    );
+    ));
     const decode = (stream: number[]) => {
         const lines = [stream.length, ...stream].map(String);
         let at = 0;
-        return executeTypedProgram(checked, {
+        return successfulValue(executeTypedProgram(checked, {
             stdin: () => lines[at++] ?? '',
             stdout: () => {},
             maxSteps: 10_000_000,
-        });
+        }));
     };
     for (const values of [[], [0, 255, 128, 0], Array.from({ length: 256 }, (_, i) => i)]) {
         const oracle = spawnSync(

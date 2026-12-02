@@ -28,6 +28,11 @@ the last one's result is the program's. The lowering makes one for each top-leve
 and no named units, since every definition so far is a function. Functions and named units
 share one namespace.
 
+A `construct` may carry a serializable `reporting: { opaque: "<Token>" }` descriptor.
+It preserves nominal output identity through value lowering and borrowed reconstruction.
+The JavaScript runtime keeps the payload for execution and comparison; normal result reporting
+stops at the marker. This does not add `Display` or change the host ABI.
+
 A block is a list of statements and a result variable. A statement is `let pattern = expr`,
 which traps if the pattern does not match, or `drop x`.
 

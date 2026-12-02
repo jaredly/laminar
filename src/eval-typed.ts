@@ -1,4 +1,11 @@
 import {
+    markReported,
+    reportedMarker,
+    reportingName,
+    reportingDescriptors,
+    reportingDescriptor,
+} from './reporting.ts';
+import {
     maxCollectionLength,
     maxCollectionBytes,
     arrayResourceMessage,
@@ -159,6 +166,8 @@ const nothing = function* (): Run<void> {};
 
 /** A value as source would write it. */
 const describe = (v: Data): string => {
+    const marker = reportedMarker(v);
+    if (marker) return marker;
     const all = (items: Data[]) => items.map(describe).join(', ');
     if (Array.isArray(v)) {
         if (lists.has(v)) return `[${all(v)}]`;
@@ -169,7 +178,10 @@ const describe = (v: Data): string => {
     }
     if (v && typeof v === 'object') {
         if (v.kind === 'vector') return `[:${all(v.items)}:]`;
-        if (v.kind === 'variant') return v.items.length ? `${v.name}(${all(v.items)})` : v.name;
+        if (v.kind === 'variant')
+            return v.items.length
+                ? `${reportingName(v.name)}(${all(v.items)})`
+                : reportingName(v.name);
         if (v.kind === 'char') return displayChar(String.fromCodePoint(v.code));
         if (v.kind === 'word') return String(v.value);
     }
@@ -252,6 +264,9 @@ function* runTypedProgram(
     program = freezeTree(structuredClone(program));
     // Validate the entire compilation unit before executing any effects.
     verifyTypedProgram(program);
+    const descriptors = reportingDescriptors(program.nominalTypes);
+    const mark = <T>(value: T, type: SemanticType): T =>
+        markReported(value, reportingDescriptor(type, descriptors));
     const definitions = new Map<string, FunctionValue>();
     const valueTypes = new Map<
         IRUnit,
@@ -418,24 +433,33 @@ function* runTypedProgram(
     };
     /** A tag plus one lens per field. It has no storage of its own: reading builds the value
      * from the fields, and replacing routes each field of a value with the same tag back. */
-    const constructorLens = (name: string, items: Lens[]): Lens =>
+    const constructorLens = (name: string, items: Lens[], type: SemanticType): Lens =>
         view(
             () =>
-                construct(
-                    name,
-                    items.map((v) => v.peek()),
+                mark(
+                    construct(
+                        name,
+                        items.map((v) => v.peek()),
+                    ),
+                    type,
                 ),
             (value) => {
                 if (value === EMPTY)
-                    return construct(
-                        name,
-                        items.map((v) => v.replace(EMPTY)),
+                    return mark(
+                        construct(
+                            name,
+                            items.map((v) => v.replace(EMPTY)),
+                        ),
+                        type,
                     );
                 const parts = constructorParts(name, value);
                 if (parts.length !== items.length) error('Constructor lens arity mismatch');
-                return construct(
-                    name,
-                    items.map((v, i) => v.replace(parts[i])),
+                return mark(
+                    construct(
+                        name,
+                        items.map((v, i) => v.replace(parts[i])),
+                    ),
+                    type,
                 );
             },
             function* () {
@@ -614,11 +638,14 @@ function* runTypedProgram(
             case 'tuple':
                 return p.items.length ? p.items.map((q, n) => rebuild(q, part(n))) : null;
             default:
-                return construct(
-                    p.name,
-                    p.items.length === 1
-                        ? [rebuild(p.items[0]!, v)]
-                        : p.items.map((q, n) => rebuild(q, part(n))),
+                return mark(
+                    construct(
+                        p.name,
+                        p.items.length === 1
+                            ? [rebuild(p.items[0]!, v)]
+                            : p.items.map((q, n) => rebuild(q, part(n))),
+                    ),
+                    p.type,
                 );
         }
     };
@@ -1221,6 +1248,7 @@ function* runTypedProgram(
                     result = constructorLens(
                         i.name,
                         i.items.map((id) => lens(take(f, id))),
+                        i.out.type.tag === 'flow' ? i.out.type.read : i.out.type.value,
                     );
                     break;
                 case 'give': {
@@ -1457,6 +1485,7 @@ function* runTypedProgram(
                     break;
                 }
             }
+            if (i.out.type.tag === 'plain') mark(result, i.out.type.value);
             f.values.set(i.out.id, result);
         }
         const result = take(f, b.result);

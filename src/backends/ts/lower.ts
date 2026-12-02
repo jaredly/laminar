@@ -1,3 +1,4 @@
+import { reportingDescriptors, reportingDescriptor } from '../../reporting.ts';
 import { patternLowering } from './patterns.ts';
 import { tsTypes } from './types.ts';
 import { scalarLowering } from './scalars.ts';
@@ -37,6 +38,7 @@ export function lowerTs(program: TypedProgram, options: TsOptions = {}): TsLower
             'ints-mismatch',
             'The file integer pragma disagrees with compileTs options',
         );
+    const descriptors = reportingDescriptors(program.nominalTypes);
     const exact = (program.ints ?? options.ints) === 'exact';
     let castCount = 0;
     const cast = (value: string, type: string, erased = false): string => {
@@ -186,6 +188,7 @@ export function lowerTs(program: TypedProgram, options: TsOptions = {}): TsLower
                 locals.add(place);
                 placeTypes.set(place, t);
             },
+            (t) => reportingDescriptor(t, descriptors),
         );
         const values = new Map<string, SemanticFlow>();
         for (const i of walk(f.body)) {
@@ -409,7 +412,7 @@ export function lowerTs(program: TypedProgram, options: TsOptions = {}): TsLower
                     }
                     case 'lens-construct':
                     case 'lens-variant':
-                        e = `rt.constructorLens(${q(i.name)},[${i.items.map(name)}] as const)`;
+                        e = `rt.constructorLens(${q(i.name)},[${i.items.map(name)}] as const,${q(reportingDescriptor(i.out.type.tag === 'flow' ? i.out.type.read : i.out.type.value, descriptors))})`;
                         break;
                     case 'lens-tuple':
                         e = `rt.tupleLens([${i.items.map(name)}] as const)`;
@@ -502,6 +505,11 @@ export function lowerTs(program: TypedProgram, options: TsOptions = {}): TsLower
                     default:
                         return fail('Unknown instruction');
                 }
+                const descriptor =
+                    i.out.type.tag === 'plain'
+                        ? reportingDescriptor(i.out.type.value, descriptors)
+                        : undefined;
+                if (descriptor) e = `markReported(${e},${q(descriptor)})`;
                 code += `const ${name(i.out.id)}: ${flow(i.out.type)} = ${e};\n`;
             }
             const isLens = values.get(b.result)?.tag === 'flow';
