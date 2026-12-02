@@ -7,11 +7,14 @@ const fail = (message: string): never => {
     throw new BackendDiagnostic('ts-unsupported', message);
 };
 const arithmetic = new Set(['+', '-', '*', '/', '%', '~-']);
+const taskNatives = new Set(['spawn', 'chanNew', 'chanSend', 'chanRecv', 'sleep']);
 export function scalarLowering(
     exact: boolean,
     flow: (t: SemanticFlow) => string,
     dictionary: (t: SemanticType) => string,
     cast: (value: string, type: string) => string,
+    suspending = false,
+    javascript = false,
 ) {
     const literal = (v: EncodedLiteral | boolean | string | null): string => {
         if (v === null || typeof v !== 'object') return q(v);
@@ -32,7 +35,14 @@ export function scalarLowering(
         const n = instance.definition.slice(7),
             t = instance.type;
         if (t.tag !== 'fn') return fail('Native is not callable');
-        const args = t.args.map((a, i) => `a${i}: ${flow(a)}`),
+        // The runtime's task/host natives already yield; their callable type says so.
+        if (taskNatives.has(n) || (suspending && (n === 'getInput' || n === 'waitKey')))
+            return suspending
+                ? javascript
+                    ? `rt.${n}`
+                    : cast(`(rt.${n} as unknown)`, flow({ tag: 'plain', value: t }))
+                : fail('Tasks require suspending mode');
+        const args = t.args.map((a, i) => `a${i}${javascript ? '' : `: ${flow(a)}`}`),
             a = 'a0',
             b = 'a1';
         const operand = t.args[0];
@@ -121,13 +131,15 @@ export function scalarLowering(
         else if (n === 'writeFile') e = `rt.writeBytes(a0,a1,true,${exact})`;
         else if (n === 'dup') e = `rt.copy(rt.read(a0))`;
         else return fail(`Native ${n} is not supported in Phase 1`);
-        const reference = `((${args.join(',')}): ${flow(t.result)} => ${e})`;
+        const reference = suspending
+            ? `(function* (${args.join(',')})${javascript ? '' : `: Run<${flow(t.result)}>`} { return ${e}; })`
+            : `((${args.join(',')})${javascript ? '' : `: ${flow(t.result)}`} => ${e})`;
         const usesDictionary =
             arithmetic.has(n) ||
             n.startsWith('bit') ||
             ['toU8', 'toU32', 'toU64', 'toInt'].includes(n);
         return usesDictionary && ot?.tag === 'variable'
-            ? `((${dictionary(ot)}: Num<${flow({ tag: 'plain', value: ot })}>)=>${reference})(${dictionary(ot)})`
+            ? `((${dictionary(ot)}${javascript ? '' : `: Num<${flow({ tag: 'plain', value: ot })}>`})=>${reference})(${dictionary(ot)})`
             : reference;
     };
     return { literal, native };

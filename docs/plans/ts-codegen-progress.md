@@ -1,17 +1,16 @@
 # TypeScript backend progress and clean-context handoff
 
-Updated 2026-12-02. **Phases 0–6 and 8 implemented; only task/channel corpus cases remain deferred.**
+Updated 2026-12-02. **Phases 0–6, 8 and 9 implemented; resume at Phase 10.**
 Checkpoints on `codex/ts-codegen`: `6194b77` (Phases 0–3), `668bd74` (Phase 4),
 `d1b38ae` (Phase 5), `e594e03` (Phase 6, committed by the user). Phase 8 was
 implemented in `.claude/worktrees/ts-phase8` on branch `worktree-ts-phase8`,
-rebased onto local `main` (`37a64a8`).
-The full repository regression has passed. Resume at Phase 9; Phases 9–10
-have not started. Phase 7 was deferred on 2026-12-01 to the
+rebased onto local `main` (`37a64a8`); Phase 9 continued in the same worktree.
+The full repository regression has passed. Phase 7 was deferred on 2026-12-01 to the
 [provisional per-definition integers plan](ts-per-definition-integers-plan.md),
 pending demonstrated need. It is not a prerequisite for the remaining phases.
 Use a new clean-context subagent for each phase and commit each completed phase
 separately before starting the next.
-Earlier per-phase status and rejection statements are historical; the Phase 8
+Earlier per-phase status and rejection statements are historical; the Phase 9
 section is current.
 
 ## Phase 0 implementation
@@ -583,3 +582,44 @@ wrapper are unchanged. Sockets remain out of scope.
 - Implementation was rebased from the initial `origin/main` base onto local `main`
   (`37a64a8`) to include the type-module, opaque-type, and reporting changes; conflicts
   in the refactored CI workflow, CLI, and shared backend helper were resolved.
+
+## Phase 9 implementation and handoff
+
+Suspending mode is selected automatically when a reachable instruction spawns a task or
+calls `chanNew`, `chanSend`, `chanRecv`, or `sleep`; `compileTs(program, { suspending:
+true })` forces it for a host that cannot block. In this mode every generated Laminar
+function and lens `finish` is a generator, calls delegate through `rt.call`, and the
+runtime provides `Channel`, `Run`/`Request`, `spawnTask`, `runProgram`, and
+`scheduleProgram`. The scheduler copies the evaluator's cooperative order: ready tasks
+run in arrival order, channels are unbuffered, sleeps advance simulated time only when
+nothing is ready, tasks due together wake in sleep order, spawned tasks copy the ambient
+dependency context (and the scheduler saves/restores it per task), and a fully blocked
+program traps `deadlock` while the main task's return ends the program. Self tail calls
+keep the iterative continuation inside generators, including deferred lens finishing.
+
+`startProgram(host?)` is emitted for every program and yields the same `input`/`key`
+host requests as the evaluator, so an embedding host can drive compiled output without
+a synchronous stdin. `compileTsJavaScript` emits the same module without type syntax and
+evaluates it against the runtime module; the web playground's **Compiled TypeScript**
+run mode uses it, so the browser needs no TypeScript transpiler. Direct style remains
+available with `{ suspending: false }` and still rejects task/channel services; sockets
+remain unsupported.
+
+The 18 task/channel inventory deferrals are retired: all 15 `taskSamples`, the two DI
+channel/spawn samples and the Phase 3 channel-wrapper sample are claimed.
+`phase6-coverage.json` and `phase3-coverage.ts` carry no deferred entries.
+
+### Validation
+
+- Full `bun test test/ts`: **112 passed, zero failures**, 12,240 assertions across 11
+  files (434.21 seconds), including every earlier phase gate and the complete corpus,
+  which now claims the task and channel-wrapper samples.
+- `test/ts/phase9.test.ts`: **6 passed**; it runs all 15 task samples under Bun and Node
+  in both integer and debug/release modes, a 30,000-step tail-recursive task against a
+  30-step oracle, the channel wrapper, three deadlock programs, the `startProgram` host
+  protocol, and the type-free JavaScript embedding.
+- All 968 distinct sample sources parse as type-free JavaScript; the web production
+  build succeeds with the compiled run mode.
+- `test/di.test.ts`, `test/tasks.test.ts` and `test/runtime-imports.test.ts` pass; the
+  two DI channel/spawn samples are no longer deferred. Repository `tsc --noEmit`,
+  `oxfmt`, and `git diff --check` pass.

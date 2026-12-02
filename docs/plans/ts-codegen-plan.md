@@ -1,15 +1,14 @@
 # Plan: TypeScript Backend for Laminar
 
-Status (2026-12-02): **Phases 0–6 and 8 complete. Resume at Phase 9.** Phase 7
+Status (2026-12-02): **Phases 0–6, 8 and 9 complete. Resume at Phase 10.** Phase 7
 is deferred pending need in a [separate provisional plan](ts-per-definition-integers-plan.md).
-Phases 9–10 have not started; task/channel gates remain Phase 9. See
-[the progress and handoff log](ts-codegen-progress.md). Revised 2026-11-30 for the current typed IR,
+See [the progress and handoff log](ts-codegen-progress.md). Revised 2026-11-30 for the current typed IR,
 which since the first draft has gained records and structural unions, sized
 integers, thrown errors, dependency injection, borrowed matches, owned lenses,
 vectors, and tasks. The implemented backend lowers verified generic source
 programs directly, strictly checks generated TypeScript, and executes it under
-Bun and Node. All earlier non-task sample deferrals are closed; the progress
-log and machine-readable manifests record the remaining task/channel cases.
+Bun and Node. Every task/channel sample deferral is closed; the progress log and
+machine-readable manifests record no remaining cases.
 
 Unlike C, Go, Zig, and the planned Wasm backend, this one does **not** consume
 `ConcreteProgram`. It compiles verified, generic typed IR (`TypedProgram`) into
@@ -21,12 +20,12 @@ JavaScript closures for function values.
 Worktree: `/Users/jared/.codex/worktrees/ts-codegen/ts`; branch:
 `codex/ts-codegen`. Implementation commits:
 
-| Commit | Completed work |
-| :--- | :--- |
+| Commit    | Completed work                                                                  |
+| :-------- | :------------------------------------------------------------------------------ |
 | `6194b77` | Phases 0–3: runtime, scalar/generic lowering, lenses, matching and nominal data |
-| `668bd74` | Phase 4: closures, captures and owned lenses |
-| `d1b38ae` | Phase 5: mutable vectors and synchronous hosts |
-| `e594e03` | Phase 6: thrown errors, dependencies and complete synchronous corpus audit |
+| `668bd74` | Phase 4: closures, captures and owned lenses                                    |
+| `d1b38ae` | Phase 5: mutable vectors and synchronous hosts                                  |
+| `e594e03` | Phase 6: thrown errors, dependencies and complete synchronous corpus audit      |
 
 Final full `bun test` regression: **5,217 passed, 569 existing optional skips,
 zero failures**, 61 snapshots and 45,759 assertions across 151 files
@@ -40,10 +39,10 @@ make a **separate commit after each completed phase** before starting the next:
 
 1. **Phase 8 — complete:** public exports, declaration/package consumer,
    CLI (`--target ts`, `--ints`), required CI gate and `docs/ts-backend.md`.
-2. **Phase 9 — not started:** generator/scheduler mode, tasks/channels/deadlock
-   tests and compiled playground execution. Retire the 18 explicit task/channel
-   inventory deferrals, including the remaining Phase 3 channel wrapper.
-3. **Phase 10 — not started:** profile and compare with evaluator/Go/C, then
+2. **Phase 9 — complete:** generator/scheduler mode, tasks/channels/deadlock
+   tests, `startProgram` host protocol and compiled playground execution. All 18
+   task/channel inventory deferrals, including the Phase 3 channel wrapper, are retired.
+3. **Phase 10 — next:** profile and compare with evaluator/Go/C, then
    optimize with each benchmark's integer mode recorded. Existing Phase 1 and
    Phase 5 measurement files are baselines, not completion of this phase.
 
@@ -396,13 +395,13 @@ scope.
 
 ## 10. Checks
 
-| Check                                                                                                    | Debug | Release |
-| :------------------------------------------------------------------------------------------------------- | :---- | :------ |
-| Read from an empty place                                                                                 | yes   | no      |
-| Restoration runs twice                                                                                   | yes   | no      |
-| Affine closure used or disposed twice                                                                    | yes   | no      |
-| `restored` place is full                                                                                 | yes   | no      |
-| Function ends holding an owned lens                                                                      | yes   | no      |
+| Check                                                                                                                    | Debug | Release |
+| :----------------------------------------------------------------------------------------------------------------------- | :---- | :------ |
+| Read from an empty place                                                                                                 | yes   | no      |
+| Restoration runs twice                                                                                                   | yes   | no      |
+| Affine closure used or disposed twice                                                                                    | yes   | no      |
+| `restored` place is full                                                                                                 | yes   | no      |
+| Function ends holding an owned lens                                                                                      | yes   | no      |
 | Unmatched-case, `int-range` and slice-integrity traps; checked arithmetic, conversion, bounds, assert and panic failures | yes   | yes     |
 
 Tests use debug mode. The first group catches backend bugs that verified IR
@@ -440,9 +439,10 @@ Existing code to change:
 
 ## 12. Phases
 
-**Progress:** Phases **0–6 complete** at `e594e03`; Phase **8 complete**. Phases **9–10 unstarted**.
-Phase 7 is deferred to the [provisional per-definition integers plan](ts-per-definition-integers-plan.md)
-and is not a gate for completing this plan. Continue with Phase 9.
+**Progress:** Phases **0–6 complete** at `e594e03`; Phases **8 and 9 complete**.
+Phase **10 is next**. Phase 7 is deferred to the
+[provisional per-definition integers plan](ts-per-definition-integers-plan.md)
+and is not a gate for completing this plan.
 The handoff checkpoint above records validation and the required continuation
 workflow. The gates below remain the implementation contract.
 

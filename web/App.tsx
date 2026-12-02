@@ -1,6 +1,7 @@
 import React from 'react';
 import { playgroundExamples as samples, exampleGroups } from './examples.ts';
 import { useProgram } from './useProgram.ts';
+import { useCompiledProgram } from './useCompiledProgram.ts';
 import { SourceEditor } from './SourceEditor.tsx';
 import { backends, type Backend } from './backends.ts';
 import { useInspection } from './useInspection.ts';
@@ -34,7 +35,19 @@ export function App() {
             setFormatError(error instanceof Error ? error.message : String(error));
         }
     };
-    const { output, result, status, start, stop, reset, sendLine, sendKey } = useProgram();
+    const [runMode, setRunMode] = React.useState<'reference' | 'compiled'>('reference');
+    const reference = useProgram();
+    const compiled = useCompiledProgram();
+    const runner = runMode === 'compiled' ? compiled : reference;
+    const { output, result, status, start, sendLine, sendKey } = runner;
+    const stop = () => {
+        reference.stop();
+        compiled.stop();
+    };
+    const reset = () => {
+        reference.reset();
+        compiled.reset();
+    };
     const inspection = useInspection(code, backend);
     const screen = React.useRef<HTMLPreElement>(null);
     const text = inspection.result?.[view] ?? '';
@@ -150,6 +163,19 @@ export function App() {
                             <span className={`status-dot ${status !== 'idle' ? 'active' : ''}`} />
                             Console
                         </h2>
+                        <label className="select-label">
+                            Run
+                            <select
+                                value={runMode}
+                                onChange={(event) => {
+                                    reset();
+                                    setRunMode(event.target.value as 'reference' | 'compiled');
+                                }}
+                            >
+                                <option value="reference">Reference interpreter</option>
+                                <option value="compiled">Compiled TypeScript</option>
+                            </select>
+                        </label>
                         <span className="console-status">
                             {status === 'key'
                                 ? 'Waiting for keys · focus console'
@@ -157,7 +183,9 @@ export function App() {
                                   ? 'Waiting for input'
                                   : status === 'running'
                                     ? 'Running'
-                                    : 'Reference interpreter'}
+                                    : runMode === 'compiled'
+                                      ? 'Compiled TypeScript'
+                                      : 'Reference interpreter'}
                         </span>
                     </div>
                     <pre

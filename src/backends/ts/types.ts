@@ -11,7 +11,7 @@ export function tsTypes(
     exact: boolean,
     imports: readonly IRScheme[] = [],
     variables?: ReadonlySet<string>,
-    options: { readonly exportDeclarations?: boolean } = {},
+    options: { readonly exportDeclarations?: boolean; readonly suspending?: boolean } = {},
 ) {
     const name = (id: string) => 'l_' + identifier(id);
     const type = (t: SemanticType): string => {
@@ -21,27 +21,29 @@ export function tsTypes(
             case 'con':
                 return t.name === 'Vector'
                     ? `Vector<${type(t.args[0]!)}>`
-                    : t.name === '$replaceable'
-                      ? 'unknown'
-                      : t.name === 'Int'
-                        ? exact
-                            ? 'bigint'
-                            : 'number'
-                        : ['Float', 'U8', 'U32'].includes(t.name)
-                          ? 'number'
-                          : t.name === 'U64'
-                            ? 'bigint'
-                            : t.name === 'Bool'
-                              ? 'boolean'
-                              : t.name === 'String'
-                                ? 'string'
-                                : t.name === 'Char'
-                                  ? 'Char'
-                                  : t.name === OPENED
-                                    ? `{readonly tag:${q((t.args[0] as SemanticType & { tag: 'con' }).name)};readonly items:readonly [${type(t.args[1]!)}]}`
-                                    : constructorsOfType(imports, t.name).length
-                                      ? `N_${identifier(t.name)}${t.args.length ? `<${t.args.map(type)}>` : ''}`
-                                      : fail(`Type ${t.name} is not yet supported`);
+                    : t.name === 'Chan'
+                      ? `Channel<${type(t.args[0]!)}>`
+                      : t.name === '$replaceable'
+                        ? 'unknown'
+                        : t.name === 'Int'
+                          ? exact
+                              ? 'bigint'
+                              : 'number'
+                          : ['Float', 'U8', 'U32'].includes(t.name)
+                            ? 'number'
+                            : t.name === 'U64'
+                              ? 'bigint'
+                              : t.name === 'Bool'
+                                ? 'boolean'
+                                : t.name === 'String'
+                                  ? 'string'
+                                  : t.name === 'Char'
+                                    ? 'Char'
+                                    : t.name === OPENED
+                                      ? `{readonly tag:${q((t.args[0] as SemanticType & { tag: 'con' }).name)};readonly items:readonly [${type(t.args[1]!)}]}`
+                                      : constructorsOfType(imports, t.name).length
+                                        ? `N_${identifier(t.name)}${t.args.length ? `<${t.args.map(type)}>` : ''}`
+                                        : fail(`Type ${t.name} is not yet supported`);
             case 'tuple':
                 return t.items.length ? `readonly [${t.items.map(type)}]` : 'null';
             case 'record':
@@ -59,7 +61,7 @@ export function tsTypes(
             case 'needs':
                 return 'unknown';
             case 'fn':
-                return `(${t.args.map((a, i) => `a${i}: ${flow(a)}`).join(',')}) => ${flow(t.result)}`;
+                return `(${t.args.map((a, i) => `a${i}: ${flow(a)}`).join(',')}) => ${options.suspending ? `Run<${flow(t.result)}>` : flow(t.result)}`;
             default:
                 return fail('Unsupported type');
         }
