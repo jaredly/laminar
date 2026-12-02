@@ -1,6 +1,7 @@
 import { reportingDescriptors, reportingDescriptor } from '../../reporting.ts';
 import { patternLowering } from './patterns.ts';
 import { tsTypes } from './types.ts';
+import { TsNames, genericName, localNames } from './names.ts';
 import { scalarLowering } from './scalars.ts';
 import { verifyTypedProgram } from '../../typed-ir/verify-ir.ts';
 import {
@@ -135,7 +136,9 @@ export function lowerTs(program: TypedProgram, options: TsOptions = {}): TsLower
     const typeArgs = (types: readonly string[]): string =>
         js || !types.length ? '' : `<${types.join(',')}>`;
     const asConst = js ? '' : ' as const';
-    const name = (id: string) => 'l_' + identifier(id);
+    const moduleNames = new TsNames();
+    const typeNames = new Map<string, string>();
+    const name = (id: string) => typeNames.get(id) ?? moduleNames.get(id);
     const exportSpecs = options.exports ?? [];
     const library = exportSpecs.length > 0;
     const walk = (b: IRBlock): typeof b.instructions =>
@@ -151,16 +154,6 @@ export function lowerTs(program: TypedProgram, options: TsOptions = {}): TsLower
         ),
     );
     const suspending = options.suspending ?? detectsTasks;
-    // Every callable value returns a run in suspending mode, including function fields.
-    const { type, flow, declarations } = tsTypes(
-        exact,
-        program.imports,
-        new Set([
-            ...program.units.flatMap((u) => u.signature.quantified),
-            ...program.imports.flatMap((i) => i.quantified),
-        ]),
-        { exportDeclarations: library, suspending },
-    );
     const units = new Map(program.units.filter((u) => u.definition).map((u) => [u.definition!, u]));
     const roots: IRUnit[] = [];
     if (library) {
@@ -195,6 +188,44 @@ export function lowerTs(program: TypedProgram, options: TsOptions = {}): TsLower
     };
     roots.forEach(visit);
     for (const id of units.keys()) if (!reached.has(id)) units.delete(id);
+    const helperCount = Math.max(
+        0,
+        ...program.imports.map((i) => i.quantified.length),
+        ...program.units.flatMap((u) => [
+            u.signature.quantified.length,
+            ...u.functions.map((f) => f.captures.length),
+        ]),
+    );
+    for (let k = 0; k < helperCount; k++) {
+        moduleNames.taken.add(`dict${k}`);
+        moduleNames.taken.add(`capture${k}`);
+        moduleNames.taken.add(`num_${genericName(k)}`);
+    }
+    for (const u of program.units)
+        u.signature.quantified.forEach((_, k) => moduleNames.taken.add(genericName(k)));
+    for (const spec of exportSpecs) moduleNames.taken.add(identifier(spec.name));
+    for (const runtime of options.runtimeExports ?? []) moduleNames.taken.add(runtime);
+    for (const u of [...units.values(), ...(library ? [] : roots)]) {
+        if (u.definition) {
+            const binding = u.bindings.find(
+                (b) => b.kind === 'global' && b.definition === u.definition,
+            );
+            moduleNames.get(u.definition, binding?.name ?? 'function');
+        }
+        u.signature.quantified.forEach((p, k) =>
+            typeNames.set(p, u.definition ? genericName(k) : moduleNames.get(p, 'T')),
+        );
+    }
+    // Every callable value returns a run in suspending mode, including function fields.
+    const { type, flow, declarations, usedVariables } = tsTypes(
+        exact,
+        program.imports,
+        new Set([
+            ...program.units.flatMap((u) => u.signature.quantified),
+            ...program.imports.flatMap((i) => i.quantified),
+        ]),
+        { exportDeclarations: library, suspending, names: moduleNames, typeNames },
+    );
     const reachable = [...units.values(), ...(library ? [] : roots)].flatMap((u) => [
         ...walk(u.entry),
         ...u.functions.flatMap((f) => walk(f.body)),
@@ -265,6 +296,13 @@ export function lowerTs(program: TypedProgram, options: TsOptions = {}): TsLower
     for (const spec of exportSpecs) {
         const unit = units.get(`unit/definition/${spec.name}`)!;
         const signature = unit.signature;
+        const rootClosure = unit.entry.instructions.find((i) => i.op === 'closure');
+        const rootFunction =
+            rootClosure?.op === 'closure' &&
+            unit.functions.find((f) => f.id === rootClosure.function);
+        const publicParameters = rootFunction
+            ? localNames(moduleNames, unit, rootFunction).parameters
+            : [];
         const t = signature.type;
         const reject = (why: string): never => {
             throw new BackendDiagnostic('ts-export', `Cannot export ${spec.name}: ${why}`);
@@ -326,14 +364,12 @@ export function lowerTs(program: TypedProgram, options: TsOptions = {}): TsLower
             : '';
         const call = `${name(unit.definition!)}${typeArguments}(${[
             ...dictionaries,
-            ...fn.args.map((a, k) => normalize(`a${k}`, subFlow(a))),
+            ...fn.args.map((a, k) => normalize(publicParameters[k]!, subFlow(a))),
         ].join(',')})`;
-        // Internal quantified ids are encoded definition paths; spell them T0, T1, ... publicly.
-        const clean = quantified.map((_, k) => `T${k}`);
-        let wrapper = `export function ${publicName}${chosen || !quantified.length ? '' : `<${clean.join(', ')}>`}(${fn.args
-            .map((a, k) => `a${k}: ${flow(subFlow(a))}`)
+        const clean = quantified.map(name);
+        const wrapper = `export function ${publicName}${chosen || !quantified.length ? '' : `<${clean.join(', ')}>`}(${fn.args
+            .map((a, k) => `${publicParameters[k]}: ${flow(subFlow(a))}`)
             .join(', ')}): ${flow(subFlow(fn.result))} { return ${call}; }`;
-        quantified.forEach((p, k) => (wrapper = wrapper.replaceAll(name(p), clean[k]!)));
         wrappers.push(wrapper);
     }
     const { literal, native } = scalarLowering(exact, flow, dictionary, cast, suspending, js);
@@ -448,7 +484,6 @@ export function lowerTs(program: TypedProgram, options: TsOptions = {}): TsLower
         if (declaration) visitTail(f.body, !!options.debug && owned);
         return plan;
     };
-    const moduleName = name;
     const functionCode = (
         u: IRUnit,
         f: IRFunction,
@@ -456,7 +491,9 @@ export function lowerTs(program: TypedProgram, options: TsOptions = {}): TsLower
         entryName?: string,
     ): string => {
         const plan = functionPlan(f, declaration);
-        const spelling = moduleName;
+        const { names: localsNames, parameters: parameterNames } = localNames(moduleNames, u, f);
+        const spelling = (id: string) =>
+            typeNames.get(id) ?? moduleNames.names.get(id) ?? localsNames.get(id);
         const recipes = new Map<string, Expression>();
         const reference = (id: string): Expression =>
             recipes.get(id) ?? { kind: 'reference', id, spelling: spelling(id) };
@@ -534,7 +571,7 @@ export function lowerTs(program: TypedProgram, options: TsOptions = {}): TsLower
             ) {
                 const id = p.pattern.slot.place;
                 directParameters.add(id);
-                recipes.set(id, { kind: 'reference', id, spelling: `a${k}` });
+                recipes.set(id, { kind: 'reference', id, spelling: parameterNames[k]! });
             }
         });
         const lensPlaces = new Set(f.parameters.flatMap((p) => (p.lensPlace ? [p.lensPlace] : [])));
@@ -878,7 +915,7 @@ export function lowerTs(program: TypedProgram, options: TsOptions = {}): TsLower
                             i.args
                                 .map(
                                     (a, k) =>
-                                        `a${k} = ${cast(name(a), flow(f.type.args[k]!), true)};`,
+                                        `${parameterNames[k]} = ${cast(name(a), flow(f.type.args[k]!), true)};`,
                                 )
                                 .join(''),
                         );
@@ -1229,9 +1266,9 @@ export function lowerTs(program: TypedProgram, options: TsOptions = {}): TsLower
                 if (!p.lensPlace)
                     return p.pattern.kind === 'bind' && directParameters.has(p.pattern.slot.place)
                         ? ''
-                        : bind(p.pattern, `a${k}`);
+                        : bind(p.pattern, parameterNames[k]!);
                 locals.add(p.lensPlace);
-                return `${name(p.lensPlace)} = a${k};${f.type.args[k]?.tag === 'flow' && f.type.args[k].owned ? `ownedState.hold(${q(p.lensPlace)},a${k});` : ''}\n`;
+                return `${name(p.lensPlace)} = ${parameterNames[k]};${f.type.args[k]?.tag === 'flow' && f.type.args[k].owned ? `ownedState.hold(${q(p.lensPlace)},${parameterNames[k]});` : ''}\n`;
             })
             .join('');
         const body = block(
@@ -1255,7 +1292,10 @@ export function lowerTs(program: TypedProgram, options: TsOptions = {}): TsLower
                   (p) => `num_${name(p)}${annotation(`Num<${name(p)}>`)}`,
               )
             : [];
-        const args = [...ds, ...f.type.args.map((a, k) => `a${k}${annotation(flow(a))}`)].join(',');
+        const args = [
+            ...ds,
+            ...f.type.args.map((a, k) => `${parameterNames[k]}${annotation(flow(a))}`),
+        ].join(',');
         const generic =
             declaration && u.signature.quantified.length
                 ? typeArgs(u.signature.quantified.map(name))
@@ -1323,7 +1363,11 @@ export function lowerTs(program: TypedProgram, options: TsOptions = {}): TsLower
     const declarationsPart = js
         ? ''
         : `${declarations()}\n${expressions
-              .flatMap((u) => u.signature.quantified.map((p) => `type ${name(p)} = unknown;`))
+              .flatMap((u) =>
+                  u.signature.quantified
+                      .filter((p) => usedVariables.has(p))
+                      .map((p) => `type ${name(p)} = unknown;`),
+              )
               .join('\n')}\n`;
     const code = `${declarationsPart}const rt = createRuntime({debug:${options.debug ?? false}${suspending ? ',suspending:true' : ''}});\n${definitions}\n${wrappers.join('\n')}\n${entry}`;
     return { code, castCount };

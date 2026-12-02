@@ -50,13 +50,11 @@ describe('a package consumer uses the generated module', () => {
         try {
             expect(build.tscInvocations).toBe(2);
             expect(build.declaration).toMatch(
-                /export declare function add\(a0: number, a1: number\): number;/,
+                /export declare function add\(x: number, y: number\): number;/,
             );
-            expect(build.declaration).toMatch(/export declare function id<T0>\(a0: T0\): T0;/);
-            expect(build.declaration).toMatch(
-                /export declare function keep\(a0: number\): number;/,
-            );
-            expect(build.declaration).toMatch(/export type N_Pair = \{/);
+            expect(build.declaration).toMatch(/export declare function id<T>\(x: T\): T;/);
+            expect(build.declaration).toMatch(/export declare function keep\(n: number\): number;/);
+            expect(build.declaration).toMatch(/export type Pair = \{/);
             const expected =
                 '{"add":5,"id":"x","keep":7,"pair":{"tag":"Both","items":[2,true]},"n":2,"overflow":"int-range"}';
             expect(build.consumerRuns.map((run) => run.runtime)).toEqual(['bun', 'node']);
@@ -74,11 +72,9 @@ describe('a package consumer uses the generated module', () => {
         });
         try {
             expect(build.declaration).toMatch(
-                /export declare function add\(a0: bigint, a1: bigint\): bigint;/,
+                /export declare function add\(x: bigint, y: bigint\): bigint;/,
             );
-            expect(build.declaration).toMatch(
-                /export declare function keep\(a0: bigint\): bigint;/,
-            );
+            expect(build.declaration).toMatch(/export declare function keep\(n: bigint\): bigint;/);
             const expected =
                 '{"add":"5","id":"x","keep":"7","pairTag":"Both","n":"2","wrapped":"1"}';
             for (const run of build.consumerRuns) expect(run.stdout.trim()).toBe(expected);

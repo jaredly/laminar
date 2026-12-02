@@ -322,6 +322,6 @@ test('verifier runs before lowering, and integer pragmas/options persist', () =>
     expect(() => compileTs(p, { ints: 'default' })).toThrow('disagrees');
     expect(() => checkSource('// laminar: ints bad\n1')).toThrow('Unknown integer mode');
     const id = compileTs(checkSource('fn id(x) x\nid(true)'));
-    expect(id.code).not.toContain('num_l_unit_u2f_definition_u2f_id');
+    expect(id.code).not.toContain('num_T');
     expect(id.castCount).toBeGreaterThanOrEqual(0);
 });

@@ -342,6 +342,33 @@ recursive nominals, nominal types referenced only inside other nominal types, sh
 keywords, runtime/export collisions, duplicate source names, anonymous functions, and
 repeated emission.
 
+Stage 4 implementation observation (2026-12-02): shared module/function naming
+contexts now preserve source global, parameter, and place names; quantified types
+use `T`, `U`, … in order, shared by definitions and public wrappers without textual
+replacement. Injective escaping and reservations cover runtime declarations,
+entry/export names, module symbols, generic parameters, and opaque helper binders
+(including the lens setter callback). Nominal declarations are rooted by type
+rendering and closed transitively over recursive payloads in deterministic order.
+Expression-unit aliases are retained only when rendered types use them.
+`examples/generic.ts` is now 19 program-only lines with one local declaration (`rt`)
+and zero IIFEs, casts, arrows, or optional scaffolding. The source-shaped completion
+assertion is active; explicit instantiation arguments remain as required by Stage 2.
+Package consumers validate source-spelled generic signatures, recursive and mutually
+recursive nominals, payload-only reachability, and runtime/type collisions; naming
+witnesses cover shadowing, keywords, duplicate names, anonymous closures, helper
+collisions, and deterministic emission. Stage 5 control-flow and precedence work
+remains outstanding.
+
+Stage 4 validation: `bun test test/ts/names.test.ts test/ts/readability.test.ts
+test/ts/phase8.test.ts` passed 38 tests. `bun test test/ts/phase1.test.ts
+test/ts/phase2.test.ts test/ts/phase3.test.ts test/ts/phase4.test.ts
+test/ts/phase6.test.ts test/ts/phase9.test.ts` passed 21 tests (both integer modes,
+strict generated modules, Bun/Node execution, and evaluator agreement).
+Repository `tsc --noEmit`, targeted source `oxfmt --check`, and `git diff --check`
+passed. The generated example remains byte-identical to CLI output; standalone
+oxfmt's additional blank-line preference for that artifact remains presentation
+work for Stage 5.
+
 ### Stage 5: finish source-shaped control flow and presentation
 
 Once values and names are stable, simplify structured statements without crossing cleanup
