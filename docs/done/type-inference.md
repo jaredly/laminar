@@ -40,7 +40,14 @@ const compiled = checkFile(file);
 - Branch joins track both types and availability: a value consumed on any branch is unavailable after the join until replenished.
 - Structured `TypeDiagnostic` errors with a code and source location. No implicit `any` fallback.
 
-`builtinTypes()` derives its audited signatures from the runtime import registry (`src/runtime-imports.ts`): arithmetic, comparisons, the numeric and character conversions, `heapsize`, `charList`, `fst`, `dup`, `getInput` and `print`. `constructorTypes()` registers `nil` and `cons`. Supply additional closed schemes through `new Checker(environment, constructors)`; all free metavariables in external signatures must be quantified. Types/schemes are separate from parsed annotation syntax. Parameterized types such as `List<a>` are currently internal/printed types, without new surface annotation syntax.
+`builtinTypes()` derives native contracts from `src/runtime-imports.ts`, keyed by runtime name.
+The default checker source environment comes from `builtinSourceBindings()`: it pairs the
+[qualified builtin members](../builtin-modules.md) and retained globals with those schemes and
+native definition IDs. It is separate from native-contract lookup used by IR and backends.
+Supply additional closed schemes through `new Checker(environment, constructors)`; an explicit
+custom environment is used as supplied, without automatic builtin members or qualification
+inference. All free metavariables in external signatures must be quantified.
+
 
 ## Numbers and characters
 
@@ -393,7 +400,9 @@ symlinks share one module identity. Import cycles are errors.
 only direct public members: functions, constants, nested nominal types and aliases. Exposing a
 nested type also permits its qualified constructors and members. There are no wildcards,
 per-member aliases, case-only imports or re-export statements. Qualified access reveals only the
-public interface. Import bindings cannot collide with other file bindings or builtins/prelude;
+public interface. Import bindings cannot collide with other file bindings, retained global
+builtins, or builtin/prelude type names. Removed globals such as `size` may be exposed by a
+source import; `Vector` remains reserved. Builtin members need no import or loader;
 local value binders may shadow imported values. Importers cannot add an `impl` to an imported
 type or to a local alias of it. Equal short type names from distinct modules remain distinct.
 

@@ -103,6 +103,15 @@ runtime library: allocation (`malloc`/`free`, counted so leaks trap), traps
 needs only the standard library. A browser Emscripten profile exists as a
 compile-time target with stdout but no stdin; it is not executed.
 
+## Builtin member resolution
+
+[Type-owned builtins](../builtin-modules.md) use qualified source names such as
+`Vector.size`, `Float.fromInt` and `Char.code`. CLI check/test/run/emit, module loading and
+browser-safe `checkSource`/`compileLinear` share that interface without synthetic imports.
+First-class members and direct calls resolve to the existing native IDs (`native/size`, etc.),
+so specialization, checked errors, ownership and capability checks retain their native contracts.
+The old global source names are removed; runtime import names remain stable.
+
 ## Supported language
 
 Everything the checker accepts compiles and matches the reference, except the
@@ -298,6 +307,12 @@ diagnostic (`test/corpus.test.ts`, *backend restrictions*):
 - `getInput` on a runtime without stdin (browser Emscripten).
 - Host exports: lens parameters and results, generic exports without type
   arguments, and any non-C target.
+
+A known output-adapter issue also affects entry results containing imported nominal
+constructors: C (including Wasm) and Go can reject the encoded constructor tag as an invalid
+identifier. The shared module fixture returning a vector of imported linear `Ticket` values
+records this existing limitation; reference and TypeScript execution accept it. Qualification
+does not change target support or repair this separate nominal-output issue.
 
 Programs the checker rejects are not backend restrictions; the corpus keeps them
 apart (*negative checker results*).

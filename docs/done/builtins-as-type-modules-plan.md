@@ -1,10 +1,11 @@
 # Plan: builtins as type modules
 
-Status: phases 1–3 delivered (2026-12-02); phase 4 remains proposed. Implements phase 7 of the
+Status: delivered (2026-12-02), including the phase-4 execution/documentation gate. Implements phase 7 of the
 [nominal types and type modules design](../nominal-types-and-type-modules.md#builtins-and-operators),
 after the delivered [type modules plan](../done/type-modules-plan.md). The parent orders this
-after [opaque types](opaque-types-plan.md), but this work needs module scopes and identities,
-not opacity or method dispatch. Examples below describe proposed behavior, not executable doc tests.
+after [opaque types](../plans/opaque-types-plan.md), but this work needs module scopes and identities,
+not opacity or method dispatch. Examples below describe the delivered interface; the test suites
+record executable validation.
 
 ## Goal
 
@@ -17,16 +18,16 @@ This is the first standard-library organization step. It moves operations that h
 builtin type owner out of the global value namespace. It does not require receiver calls,
 operator overloading, a package loader, or reimplementing native operations in Laminar.
 
-Proposed acceptance example:
+Acceptance example:
 
 ```text
-{
+try {
     let items = Vector.array(3, 7)
     let count = Vector.size(~items)
     let letters = String.charList("abc")
-    let number = Float.fromInt(count)
+    let number = Float.fromInt(dup(~count))
     (count, letters, Float.floor(number))
-}
+} catch { _ -> (0, [], 0) }
 ```
 
 Vector literals, list literals, indexing, arithmetic and comparisons keep their present syntax.
@@ -107,9 +108,9 @@ A registry coverage check must require each runtime entry to be moved, retained 
 syntax-only. It should fail on an unclassified new native, without demanding a member for every
 type. Record the final inventory here if naming or scope changes during implementation.
 
-## Current integration points
+## Initial integration points
 
-These are code-reading observations, not implementation or execution results:
+These were code-reading observations before implementation; delivered behavior is recorded below:
 
 - [`runtime-imports.ts`](../../src/runtime-imports.ts) owns native signatures, argument/result
   conventions, backend claims, capabilities and checked error rows. Its `name` also participates
@@ -213,7 +214,7 @@ locals, record fields and imported values resolve correctly; retained globals st
 Pair each moved operation with a migrated success example, including throws and restoration after
 failed vector operations. Confirm generated indexing/literal/operator calls survive shadowing.
 
-### 4. Execution and documentation gate
+### 4. Execution and documentation gate — delivered
 
 Extend shared fixtures with qualified vector operations, scalar conversions, Unicode conversion,
 first-class generic natives and multi-file clients. Verify typed IR still names `native/size`,
@@ -369,5 +370,69 @@ CLI test failure. These unrelated failures are not changed here. The broad run a
 migration regressions in indexed assignments, first-class native fixtures and the historical
 source harness; those were fixed and their targeted suites passed as recorded above.
 
-Phase 4 remains open: this phase does not claim the complete compiled execution/toolchain gate,
+At phase-3 delivery, phase 4 remained open: that phase did not claim the complete compiled execution/toolchain gate,
 final reference/design documentation gate, or plan archival.
+
+
+## Phase 4 results (2026-12-02)
+
+The final API is the 17-member table above. All moved globals are removed, with lookup-only
+migration hints; retained globals, intrinsic syntax, native IDs and primitive/prelude identities
+are unchanged. The migration covers examples, benchmarks, executable documentation, web catalog
+sources, editor/diagnostic fixtures, frontend/backend tests and historical source harnesses.
+
+Extended the existing shared module fixtures with diamond-import clients exercising every
+member in both policies, first-class generic array/size/slice references, Unicode, integer and
+float conversions, fixed slice mutation, and restoration after a failing vector swap. Reference
+and pure linear/JS runs use the same fixtures as sanitized C, optimized C, Go and Wasm. A strict
+TypeScript batch runs both integer modes on Bun and Node (24 runs, one `tsc` invocation).
+The existing member-resolution tests verify all 17 native IDs without wrapper functions, and
+the module gate verifies typed IR before evaluation and compiled execution. New explicit
+linear-element checks preserve `Vector.array`/`dup` copying bounds and rejection of discard.
+
+A shared linear-element vector fixture verifies reference and TypeScript restoration without
+copying or losing its imported nominal elements. Returning that vector currently hits an
+existing C/Go output-adapter bug: `Invalid C identifier` / `Invalid Go identifier` for the encoded
+`@%2Fapp%2FTicket%2Elm@Ticket` tag. The fixture asserts that precise restriction for C, Go and
+Wasm instead of claiming compiled support. It was reproduced from a clean archive of phase-3
+HEAD `25d1a1e` using the same source. The other five fixtures execute on each compiled target.
+The preexisting pure linear dependency restriction remains asserted by its fixture.
+
+CLI check/test/run/emit smoke coverage checks the same source interface, including migration
+diagnostics in `rejects`, reference and JS execution, and available compiled target emission.
+The browser catalog/inspection tests and production web build pass. Added the
+[builtin reference](../builtin-modules.md), documented source bindings versus native contracts
+and module reservations in the inference/compiler references, and marked parent phase 7 built.
+
+All toolchains were available: Apple clang 21.0.0, Go 1.26.3, Emscripten 6.0.5, Bun 1.4.2 and
+Node 24.13.1. The first Wasm attempt could not write Emscripten's installed cache under the
+sandbox; copying its existing cache to `/tmp/laminar-phase4-emcache` and setting `EM_CACHE`
+allowed the gate to execute successfully. No toolchain downloads or support changes were needed.
+
+Validation results:
+
+- Targeted builtin inventory/resolution/migration, module scope/interface/backend, runtime,
+  testing, scalar/vector and web-catalog tests: **268 passed, 28 skipped, 0 failed** (11 files).
+  The 28 skips are execution-gated module cases, run separately below.
+- Final CLI/linear-bound suite: **28 passed, 0 failed**.
+- `EM_CACHE=/tmp/laminar-phase4-emcache LAMINAR_EXEC=1 bun test
+  test/module-backends.test.ts test/container-operations.test.ts test/checked-vectors.test.ts
+  test/checked-scalars.test.ts`: **155 passed, 0 failed** (4 files). Native execution includes
+  ASan/UBSan and `-O2`; Wasm executes all supported module fixtures. The imported nominal-output
+  restriction accounts for four expected compile rejections, not execution claims.
+- Final module and migration/CLI rerun with `LAMINAR_EXEC=1`: **65 passed, 0 failed**;
+  all available CLI emission targets and both TypeScript integer modes/runtimes are covered.
+- Full-suite exception: per the standing targeted-tests-only instruction, no final repository-wide
+  `bun test` was run and no full-suite result is claimed. The targeted and execution-gated suites
+  above constitute the completed validation gate; the same 183 execution tests also passed in one
+  combined final run.
+- `bunx --no-install tsc --noEmit`, TypeScript formatting, `git diff --check`, and
+  `bun run web:build` passed (Vite reports its existing large-chunk warning). The new reference
+  example and plan acceptance example both evaluate to `(3, ['a', 'b', 'c'], 3)`.
+
+The initial serial `bun test` attempt reached the already documented Mandelbrot stall. Its
+fixture still searched for dimensions 150/120 while the example declared 2050/2020. The test
+now rewrites numeric dimension declarations and asserts that the tiny 10-by-8 fixture was
+selected; its isolated BMP test passes. A subsequent exclusion run was stopped and remains
+exploratory only; the passing targeted and execution-gated results above are the final validation.
+No failure is treated as new builtin backend support or silently excluded from those gates.

@@ -8,6 +8,9 @@ import { buildCompiled } from '../src/build.ts';
 import { detectTarget } from '../src/backend/host.ts';
 import { verifyTypedProgram } from '../src/typed-ir/verify-ir.ts';
 import { executeTypedProgram } from '../src/eval-typed.ts';
+import { executionEnabled } from './backend/backends.ts';
+import { compileTs } from '../src/compiler.ts';
+import { buildTs } from '../src/backends/ts/build.ts';
 import { runJs } from '../src/backends/js/emit.ts';
 for (const sample of moduleSamples) {
     const options = { ...moduleOptions(sample.files), mode: sample.mode };
@@ -28,10 +31,16 @@ for (const sample of moduleSamples) {
         ['go', {}],
         ['wasm32', {}],
     ] as const)
-        (process.env.LAMINAR_EXEC ? it : it.skip)(
+        (process.env.LAMINAR_EXEC && executionEnabled(name) ? it : it.skip)(
             `${name} ${JSON.stringify(flags)}: ${sample.name}`,
             () => {
                 const target = detectTarget(name);
+                if (sample.compiledError) {
+                    expect(() => compileSource(sample.source, { ...options, target })).toThrow(
+                        `Invalid ${name === 'go' ? 'Go' : 'C'} identifier: ${sample.compiledError}`,
+                    );
+                    return;
+                }
                 const compiled = compileSource(sample.source, { ...options, target });
                 verifyTypedProgram(compiled.program);
                 const built = buildCompiled(compiled, target, flags);
@@ -52,7 +61,7 @@ for (const sample of moduleSamples) {
 }
 import { runCompiledTests } from '../src/compiled-test-runner.ts';
 for (const name of ['native', 'go'] as const)
-    (process.env.LAMINAR_EXEC ? it : it.skip)(
+    (process.env.LAMINAR_EXEC && executionEnabled(name) ? it : it.skip)(
         `compiled module tests and rejects: ${name}`,
         () => {
             const reports = runCompiledTests(
@@ -78,7 +87,7 @@ import { compileLibrary } from '../src/compiler-core.ts';
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-(process.env.LAMINAR_EXEC ? it : it.skip)(
+(process.env.LAMINAR_EXEC && executionEnabled('native') ? it : it.skip)(
     'native host consumes an imported generic nominal handle through root private exports',
     () => {
         const library = compileLibrary(
@@ -135,4 +144,52 @@ match items { [] -> 0
         }
     },
     60_000,
+);
+
+const tsResult = (value: unknown): unknown => {
+    if (Array.isArray(value)) return value.map(tsResult);
+    if (value && typeof value === 'object') {
+        const record = value as Record<string, unknown>;
+        if ('bigint' in record) {
+            const number = Number(record.bigint);
+            return Number.isSafeInteger(number) ? number : record;
+        }
+        if (record.kind === 'variant') return { tag: record.name, items: tsResult(record.items) };
+        return Object.fromEntries(
+            Object.entries(record).map(([key, item]) => [key, tsResult(item)]),
+        );
+    }
+    return value;
+};
+(process.env.LAMINAR_EXEC ? it : it.skip)(
+    'TypeScript: shared module fixtures on Bun and Node with default and exact integers',
+    () => {
+        const entries = moduleSamples.flatMap((sample, index) => {
+            return (['default', 'exact'] as const).map((ints) => ({
+                name: `module_${index}_${ints}`,
+                source: compileTs(
+                    checkSource(sample.source, {
+                        ...moduleOptions(sample.files),
+                        mode: sample.mode,
+                        ints,
+                    }),
+                    { ints },
+                ).code,
+                expected: tsResult(sample.expected),
+            }));
+        });
+        const built = buildTs(entries);
+        try {
+            expect(built.tscInvocations).toBe(1);
+            for (const run of built.runs) {
+                expect(run.stdout).toBe('');
+                expect(tsResult(run.result)).toEqual({
+                    result: entries.find((e) => e.name === run.name)!.expected,
+                });
+            }
+        } finally {
+            built.cleanup();
+        }
+    },
+    120_000,
 );

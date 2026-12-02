@@ -551,9 +551,12 @@ join :: (List(a)) => String where [a.to_str : (a) => String]
 
 ### Builtins and operators
 
-`List`, `Vector`, `String`, `Int` and `Float` would need `impl` blocks of their own, as built-in type
-modules, so that natives become members: `size` becomes `Vector.size`. This changes existing
-programs and is the standard library step of the earlier investigation.
+**Built**, as of 2026-12-02: [builtin reference](builtin-modules.md) and
+[completed plan](done/builtins-as-type-modules-plan.md). Compiler-provided type interfaces give
+natives qualified members: `size` became `Vector.size`, and the moved global source names have
+been removed. The interfaces are implicit in every file and preserve native identities,
+signatures and target support. `List` and `Option` keep their existing prelude declarations;
+user code cannot extend builtin/prelude types. Physical builtin import paths remain future work.
 
 Keep operators built in. `+` stays arithmetic on `Int` and `Float`, and `==` stays structural. A
 user-written `is_eq` or `plus` would need operators to resolve through methods, with rules for what
@@ -855,7 +858,7 @@ last item must fail, and the others check. See [type inference](type-inference.m
 
 ## Phases
 
-Phases 1 to 5 are complete. The rest remain an outline; sizes are relative guesses.
+Phases 1 to 5 and 7 are complete. The rest remain an outline; sizes are relative guesses.
 
 | # | Phase | Status | Size | Needs |
 | --- | --- | --- | --- | --- |
@@ -865,7 +868,7 @@ Phases 1 to 5 are complete. The rest remain an outline; sizes are relative guess
 | 4 | **`impl` blocks and constants**, with qualified calls only. | built | medium | 2, 3 |
 | 5 | **Type modules**: loading, scopes, unique identity, file names in diagnostics. | built | medium to large | 4 |
 | 6 | **Opaque types.** | proposed | medium | 5 |
-| 7 | **Builtins as type modules.** | proposed | medium, plus migration | 5 |
+| 7 | **Builtins as type modules.** | built | medium, plus migration | 5 |
 | 8 | **Method calls** on receivers of known type, not through lenses. | proposed | medium | 4 |
 | 9 | **Explicit `where` clauses.** | proposed | large | 8 |
 
@@ -874,6 +877,8 @@ by the [`impl` blocks plan](done/impl-blocks-plan.md#results). Phase 5 was deliv
 [type modules plan](done/type-modules-plan.md), including CLI/compiler loading, source-aware tests,
 root host exports and cross-backend execution.
 The [opaque types plan](plans/opaque-types-plan.md) follows it for phase 6.
+Phase 7 was delivered by the [builtin type modules plan](done/builtins-as-type-modules-plan.md),
+using phase 5's scopes without depending on opacity.
 
 Phases 1 and 2 were delivered by the [union plan](plans/one-kind-of-union-plan.md#phases),
 including its seven steps and the nominal record field support added afterwards. The union plan's

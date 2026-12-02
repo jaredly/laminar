@@ -3,6 +3,7 @@ import { checkSource, CompileError } from '../src/frontend.ts';
 import { builtinSourceBindings, movedBuiltinNames } from '../src/frontend/builtin-modules.ts';
 import { executeTypedProgram } from '../src/eval-typed.ts';
 import { MemoryModuleHost } from '../src/modules.ts';
+import { executionEnabled } from './backend/backends.ts';
 
 it('removes every old member spelling from the source prelude', () => {
     const bindings = builtinSourceBindings();
@@ -88,3 +89,53 @@ try { let ${mode === 'dual' ? 'mut ' : ''}v = [:1, 2:]
         expect(executeTypedProgram(checkSource(lexical, { mode }))).toEqual([true, 3, 2, 4]);
     });
 }
+
+for (const [body, code] of [
+    ['try { Vector.array(2, Ticket.(1)) } catch { _ -> [:Ticket.(0):] }', 'dup-linear'],
+    ['{ let mut v = [:Ticket.(1):]\n dup(~v) }', 'dup-linear'],
+    ['{ let mut v = [:Ticket.(1):]\n () }', 'linear-unconsumed'],
+] as const) {
+    it(`preserves linear-element vector bounds: ${code}: ${body}`, () => {
+        expect(() => checkSource(`type linear Ticket := Int\n${body}`, { mode: 'dual' })).toThrow(
+            expect.objectContaining({ code }),
+        );
+    });
+}
+
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+it('CLI check, test, run and emit share the qualified source interface', () => {
+    const directory = mkdtempSync(join(tmpdir(), 'laminar-builtin-cli-'));
+    const file = join(directory, 'main.lm');
+    writeFileSync(
+        file,
+        `test "qualified builtin" { assertEqual(Bool.not(false), true) }
+rejects "unbound-name" { size }
+try { let v = Vector.array(2, 7)
+ Vector.size(~v) } catch { _ -> 0 }`,
+    );
+    const run = (...args: string[]) => {
+        const result = spawnSync(
+            process.execPath,
+            [join(import.meta.dir, '../cli/laminar.ts'), ...args],
+            { encoding: 'utf8', timeout: 30_000 },
+        );
+        expect(result.status).toBe(0);
+        expect(result.stderr).toBe('');
+        return result.stdout;
+    };
+    try {
+        run('check', file);
+        expect(run('test', file)).toContain('2 passed');
+        for (const target of ['reference', 'js'])
+            expect(run('run', file, '--target', target).trim()).toBe('2');
+        for (const target of ['native', 'go', 'wasm32', 'js'] as const) {
+            if (target !== 'js' && !executionEnabled(target)) continue;
+            expect(run('emit', file, '--target', target).length).toBeGreaterThan(0);
+        }
+    } finally {
+        rmSync(directory, { recursive: true, force: true });
+    }
+}, 60_000);

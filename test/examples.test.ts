@@ -19,8 +19,8 @@ const play = (file: string, keys: string, seed = 3, lines: string[] = []) => {
             seed,
         },
     );
-    expect(result).toMatchObject({kind: 'variant', name: 'Completed'});
-    return { result: (result as {items: unknown[]}).items[0], output };
+    expect(result).toMatchObject({ kind: 'variant', name: 'Completed' });
+    return { result: (result as { items: unknown[] }).items[0], output };
 };
 
 const frames = (output: string) => output.split('\x1b[H\x1b[2J').slice(1);
@@ -56,10 +56,14 @@ it('mandelbrot: writes a well-formed bmp', () => {
     // colour are 30 bytes, so each row is padded to 32.
     const path = join(mkdtempSync(join(tmpdir(), 'laminar-')), 'out.bmp');
     const source = readFileSync(new URL('../examples/mandelbrot.lm', import.meta.url), 'utf8')
-        .replace('fn width() { 150 }', 'fn width() { 10 }')
-        .replace('fn height() { 120 }', 'fn height() { 8 }')
+        .replace(/fn width\(\) \{ \d+ \}/, 'fn width() { 10 }')
+        .replace(/fn height\(\) \{ \d+ \}/, 'fn height() { 8 }')
         .replace('"mandelbrot.bmp"', JSON.stringify(path));
-    expect(executeTypedProgram(checkSource(source), { stdout: () => {}, writeFileSync })).toMatchObject({name: 'Completed'});
+    expect(source).toContain('fn width() { 10 }');
+    expect(source).toContain('fn height() { 8 }');
+    expect(
+        executeTypedProgram(checkSource(source), { stdout: () => {}, writeFileSync }),
+    ).toMatchObject({ name: 'Completed' });
     const bmp = readFileSync(path);
     expect(bmp.length).toBe(54 + 32 * 8);
     expect(bmp.subarray(0, 2).toString('latin1')).toBe('BM');
