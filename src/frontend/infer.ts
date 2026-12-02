@@ -201,6 +201,8 @@ type LensArgument = {
 export type InferOptions = {
     /** Linear types exist, so a closure may take an owned lens or become linear. */
     linearTypes?: boolean;
+    /** Canonical defining-scope metadata used only while expanding a checked alias body. */
+    aliasDefinitions?: TypeDefinitions;
     plainBinders?: ReadonlySet<number>;
     /** Where the types of earlier items were declared. */
     declarations?: ReadonlyMap<string, { loc: number; end?: number }>;
@@ -221,7 +223,20 @@ const listed = (items: string[], joint: string): string =>
     items.length < 2 ? items.join('') : `${items.slice(0, -1).join(', ')} ${joint} ${items.at(-1)}`;
 export type TypeEnvironment = ReadonlyMap<string, Scheme>;
 /** Declared type names. A \`:=\` type is a type of its own; an alias expands at each use. */
-export type TypeDefinition = NominalDefinition | { kind: 'alias'; params: string[]; body: Type };
+export type TypeDefinition =
+    | NominalDefinition
+    | AbstractNominalDefinition
+    | { kind: 'alias'; params: string[]; body: Type };
+/** An imported opaque identity has no source-visible representation, even when it is empty. */
+export type AbstractNominalDefinition = {
+    kind: 'abstract';
+    params: string[];
+    opaque: true;
+    linear?: boolean;
+    deriveEq?: { loc: number };
+    /** Structural facts computed in the defining module, without representation names. */
+    capabilities: { impossible: boolean; required: number[] };
+};
 /** `type Name := Backing`: a type of its own, wrapping its backing type. */
 export type NominalDefinition = {
     kind: 'nominal';
@@ -383,6 +398,7 @@ export class Inferencer {
     private typeDefinitions: ReadonlyMap<string, TypeDefinition | TypeHeader>;
     /** The finished definitions, for what reads whole types. */
     private declared: TypeDefinitions;
+    private resolvingAlias = false;
     /** Every constructor of every nominal type, by its type and tag. */
     private constructors: Map<string, Scheme>;
     /**
@@ -1484,7 +1500,38 @@ export class Inferencer {
         const definition = this.typeDefinitions.get(name);
         if (!definition || definition.kind !== 'alias') throw Error(`Not an alias: ${name}`);
         const params = new Map(definition.params.map((param) => [param, this.solver.fresh()]));
-        return this.annotation(definition.body, params, true);
+        return this.expandAlias(definition, params);
+    }
+    private expandAlias(
+        definition: TypeDefinition & { kind: 'alias' },
+        params: Map<string, Ty>,
+    ): FlowTy {
+        const previous = this.resolvingAlias;
+        this.resolvingAlias = true;
+        try {
+            return this.annotation(definition.body, params, true);
+        } finally {
+            this.resolvingAlias = previous;
+        }
+    }
+
+    /** Abstract imports supply the same structural facts as their hidden constructors. */
+    private get abstractCapabilities() {
+        return new Map(
+            [...this.typeDefinitions].flatMap(([name, definition]) =>
+                definition.kind === 'abstract'
+                    ? [
+                          [
+                              name,
+                              {
+                                  impossible: definition.capabilities.impossible,
+                                  required: new Set(definition.capabilities.required),
+                              },
+                          ] as const,
+                      ]
+                    : [],
+            ),
+        );
     }
 
     /** Check what a declaration says of itself, before anything it refers to is read. */
@@ -1696,7 +1743,7 @@ export class Inferencer {
                 ...(type.rest ? this.declaredOrder(type.rest) : []),
             ];
         const name = type.type === 'id' ? type.text : type.type === 'constr' ? type.name.text : '';
-        const alias = this.typeDefinitions.get(name);
+        const alias = this.typeDefinitions.get(name) ?? this.options.aliasDefinitions?.get(name);
         return alias?.kind === 'alias' ? this.declaredOrder(alias.body) : [];
     }
 
@@ -1713,6 +1760,7 @@ export class Inferencer {
                     definition: `constructor/${name}`,
                     type: s.body,
                 })),
+                this.abstractCapabilities,
             ),
             this.declaredLinear,
         );
@@ -2082,6 +2130,7 @@ export class Inferencer {
                 definition: `constructor/${name}`,
                 type: s.body,
             })),
+            first.abstractCapabilities,
         );
         solver.defaultNumbers(members.map((m) => [m.scheme, m.bodyVariables]));
         for (const m of members)
@@ -2550,16 +2599,17 @@ export class Inferencer {
             this.solver.channels(named);
             return plain(named);
         }
-        const definition = this.typeDefinitions.get(id.text);
+        const definition =
+            this.typeDefinitions.get(id.text) ??
+            (this.resolvingAlias ? this.options.aliasDefinitions?.get(id.text) : undefined);
         if (definition) {
             arity(definition.params.length);
             const values = args.map((t) => this.valueAnnotation(t, vars, closed));
             if (definition.kind !== 'alias') return plain(con(id.text, ...values));
             // Alias bodies were validated as closed over their parameters at declaration.
-            return this.annotation(
-                definition.body,
+            return this.expandAlias(
+                definition,
                 new Map(definition.params.map((name, i) => [name, values[i]])),
-                true,
             );
         }
         if (args.length || !/^[a-z]/.test(id.text) || (closed && !vars.has(id.text)))

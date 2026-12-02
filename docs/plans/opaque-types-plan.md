@@ -1,6 +1,6 @@
 # Plan: opaque nominal types
 
-Status: in progress (2026-12-01); phase 1 complete. Implements phase 6 of the
+Status: in progress (2026-12-01); phases 1–2 complete. Implements phase 6 of the
 [nominal types and type modules design](../nominal-types-and-type-modules.md#opaque),
 after the [type modules plan](type-modules-plan.md). Type modules supply the module identities, interfaces and multi-file tests used here.
 
@@ -275,6 +275,36 @@ private leaks through public methods, aliases and type arguments still rejected;
 types/members remain reachable; imported constants may carry opaque data; aliases, `exposing`,
 diamond imports and transitive public types preserve identity and opacity. An unused opaque type
 must retain flags even when no constructor is referenced.
+
+Phase 2 results (2026-12-01):
+
+- Imported opaque declarations use an explicit `abstract` definition containing arity, opacity,
+  linearity, derive metadata and structural capability summaries. Their source interface has no
+  backing, cases, wrapping flag or constructor schemes. Private declarations are kept out of the
+  ordinary imported type resolver, while a separate compiler-only registry retains every full
+  definition and constructor for verification, linking and execution, including private linear
+  constructors and unused empty opaque types.
+- Public-leak checking stops at opaque backings. Transparent backings, public methods, aliases,
+  visible type arguments, needs and thrown payloads retain their existing leak checks. Public
+  nested types and members, imported constants, aliases, exposing and transitive/diamond identities
+  remain usable.
+- Checked aliases retain canonical declaring-scope syntax and resolve private alias dependencies
+  only through compiler metadata during alias expansion. This preserves existing effects, row
+  behavior and erased private arguments without giving those private types an importer spelling.
+  Union declaration ordering follows the same private alias chain. Defining-scope alias validation
+  now also receives the active pure/dual policy.
+- Inference consumes exported structural capability facts without reading opaque constructors;
+  generic obligations and pure-mode function copying restrictions propagate through transparent
+  holders. The separate equality opt-in contract remains phase 4 work.
+- Validation: `bunx tsc --noEmit` and `git diff --check` passed. The opaque interface/syntax,
+  module graph/scope/interface/integration, linear and diagnostic coverage suites passed (101 tests),
+  including 14 new opaque interface regressions. Typed IR verification and reference execution are
+  exercised by the interface tests; the existing module integration suite also checks emitters,
+  CLI execution and host metadata.
+
+Dedicated representation-access diagnostics and the full operation audit remain in phase 3;
+equality opt-in and output redaction remain in phases 4–5. This phase establishes the interface
+boundary and does not claim the complete opacity guarantee yet.
 
 ### 3. Representation access and diagnostics
 

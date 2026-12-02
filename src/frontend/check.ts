@@ -50,6 +50,8 @@ export type CheckedInterface = {
     values: ReadonlyMap<string, { scheme: Scheme; definition: string }>;
     types: TypeDefinitions;
     constructors: ReadonlyMap<string, Scheme>;
+    /** Compiler-only definitions; never installed in the source resolver. */
+    implementation?: { types: TypeDefinitions; constructors: ReadonlyMap<string, Scheme> };
 };
 
 export type CheckedExpression = Inference & { readonly ast: Linear };
@@ -65,6 +67,8 @@ export class Checker {
     /** What each type's declaration derives to build and match it, by type and tag. */
     private constructors = preludeConstructors();
     private types = new Map<string, TypeDefinition>(preludeTypes());
+    private implementationTypes = new Map<string, TypeDefinition>();
+    private implementationConstructors = new Map<string, Scheme>();
     private definitionIds = new Map<string, string>();
     /** The types and members of the source, whether or not they have been checked. */
     private declaredNames = { types: new Set<string>(), members: new Set<string>() };
@@ -107,6 +111,10 @@ export class Checker {
             this.environment.set(name, structuredClone(value.scheme));
             this.definitionIds.set(name, value.definition);
         }
+        for (const [name, type] of checked.implementation?.types ?? [])
+            this.implementationTypes.set(name, structuredClone(type));
+        for (const [name, scheme] of checked.implementation?.constructors ?? [])
+            this.implementationConstructors.set(name, structuredClone(scheme));
         for (const [name, type] of checked.types) this.types.set(name, structuredClone(type));
         for (const [name, scheme] of checked.constructors)
             this.constructors.set(name, structuredClone(scheme));
@@ -131,34 +139,37 @@ export class Checker {
 
     /** Includes uninhabited types, which intentionally have no constructor import. */
     get nominalTypes(): IRNominalType[] {
-        return [...this.types].flatMap(([name, definition]) =>
-            definition.kind === 'nominal'
-                ? [
-                      {
-                          name,
-                          parameters: definition.params.length,
-                          cases: [...definition.cases],
-                          ...(definition.linear ? { linear: true as const } : {}),
-                          ...(definition.opaque ? { opaque: true as const } : {}),
-                          ...(definition.deriveEq ? { deriveEq: definition.deriveEq } : {}),
-                      },
-                  ]
-                : [],
+        return [...new Map([...this.types, ...this.implementationTypes])].flatMap(
+            ([name, definition]) =>
+                definition.kind === 'nominal'
+                    ? [
+                          {
+                              name,
+                              parameters: definition.params.length,
+                              cases: [...definition.cases],
+                              ...(definition.linear ? { linear: true as const } : {}),
+                              ...(definition.opaque ? { opaque: true as const } : {}),
+                              ...(definition.deriveEq ? { deriveEq: definition.deriveEq } : {}),
+                          },
+                      ]
+                    : [],
         );
     }
     private constructorImports(): IRScheme[] {
-        return [...this.constructors].map(([name, scheme]) => {
-            const entry = importScheme(`constructor/${name}`, scheme);
-            const t = entry.type;
-            if (
-                t.tag === 'fn' &&
-                t.result.tag === 'plain' &&
-                t.result.value.tag === 'con' &&
-                this.declaredLinear(t.result.value.name)
-            )
-                entry.linearResult = true;
-            return entry;
-        });
+        return [...new Map([...this.implementationConstructors, ...this.constructors])].map(
+            ([name, scheme]) => {
+                const entry = importScheme(`constructor/${name}`, scheme);
+                const t = entry.type;
+                if (
+                    t.tag === 'fn' &&
+                    t.result.tag === 'plain' &&
+                    t.result.value.tag === 'con' &&
+                    this.declaredLinear(t.result.value.name)
+                )
+                    entry.linearResult = true;
+                return entry;
+            },
+        );
     }
     /** Typed-IR imports: the natives this checker started with, plus every constructor. */
     get imports(): IRScheme[] {
@@ -170,7 +181,7 @@ export class Checker {
         ];
     }
     private declaredLinear = (name: string): boolean => {
-        const definition = this.types.get(name);
+        const definition = this.types.get(name) ?? this.implementationTypes.get(name);
         return !!definition && definition.kind !== 'alias' && !!definition.linear;
     };
 
@@ -324,6 +335,7 @@ export class Checker {
             this.types,
             {
                 linearTypes: this.policy.linearTypes,
+                aliasDefinitions: this.implementationTypes,
                 declarations: this.declaredAt,
             },
         );
@@ -415,6 +427,8 @@ export class Checker {
         const copy = new Checker(this.environment, unitId, this.policy);
         copy.constructors = structuredClone(this.constructors);
         copy.types = structuredClone(this.types);
+        copy.implementationTypes = structuredClone(this.implementationTypes);
+        copy.implementationConstructors = structuredClone(this.implementationConstructors);
         copy.definitionIds = new Map(this.definitionIds);
         copy.declaredAt = new Map(this.declaredAt);
         copy.definedAt = new Map(this.definedAt);
@@ -530,6 +544,7 @@ export class Checker {
                 this.types,
                 {
                     linearTypes: this.policy.linearTypes,
+                    aliasDefinitions: this.implementationTypes,
                     plainBinders,
                     declaredNames: this.declaredNames,
                 },
@@ -690,7 +705,7 @@ export class Checker {
             this.constructors,
             undefined,
             this.types,
-            { linearTypes: this.policy.linearTypes },
+            { linearTypes: this.policy.linearTypes, aliasDefinitions: this.implementationTypes },
         );
         const scheme = inferencer.recoverySignature(this.statedFor(item, declaration));
         if (scheme.body.tag !== 'fn' || scheme.body.args.length !== item.args.length)

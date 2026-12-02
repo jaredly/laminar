@@ -129,8 +129,14 @@ export function requirements<V>(
 /** A recursive union starts with no field requirements. Each pass can only add them. */
 export function comparableUnions(
     constructors: readonly { definition: string; type: SemanticType | Ty }[],
+    imported: ReadonlyMap<string, Nominal> = new Map(),
 ): Map<string, Nominal> {
-    const unions = new Map<string, Nominal>();
+    const unions = new Map<string, Nominal>(
+        [...imported].map(([name, summary]) => [
+            name,
+            { impossible: summary.impossible, required: new Set(summary.required) },
+        ]),
+    );
     const variants = constructors.flatMap(({ definition, type }) => {
         if (
             !definition.startsWith('constructor/') ||
