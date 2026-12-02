@@ -20,39 +20,17 @@ function l_unit_u2f_definition_u2f_identity<
 >(
   a0: l_unit_u2f_definition_u2f_identity_u2f_q0
 ): l_unit_u2f_definition_u2f_identity_u2f_q0 {
-  let l_unit_u2f_definition_u2f_identity_u2f_p65: unknown;
-  l_unit_u2f_definition_u2f_identity_u2f_p65 = a0;
-  const l_unit_u2f_definition_u2f_identity_u2f_v0: l_unit_u2f_definition_u2f_identity_u2f_q0 =
-    (() => {
-      const value =
-        l_unit_u2f_definition_u2f_identity_u2f_p65 as l_unit_u2f_definition_u2f_identity_u2f_q0;
-      l_unit_u2f_definition_u2f_identity_u2f_p65 = EMPTY;
-      return value;
-    })();
-  return l_unit_u2f_definition_u2f_identity_u2f_v0;
+  return a0;
 }
 
 export function disposalCount() {
   return rt.disposalCount();
 }
-function program() {
-  return ((): readonly [number, boolean] => {
-    const l_unit_u2f_expression_u2f_0_u2f_v1: number = 42;
-    const l_unit_u2f_expression_u2f_0_u2f_v2: number =
-      l_unit_u2f_definition_u2f_identity<number>(
-        l_unit_u2f_expression_u2f_0_u2f_v1
-      );
-    const l_unit_u2f_expression_u2f_0_u2f_v4: boolean = true;
-    const l_unit_u2f_expression_u2f_0_u2f_v5: boolean =
-      l_unit_u2f_definition_u2f_identity<boolean>(
-        l_unit_u2f_expression_u2f_0_u2f_v4
-      );
-    const l_unit_u2f_expression_u2f_0_u2f_v6: readonly [number, boolean] = [
-      l_unit_u2f_expression_u2f_0_u2f_v2,
-      l_unit_u2f_expression_u2f_0_u2f_v5,
-    ];
-    return l_unit_u2f_expression_u2f_0_u2f_v6;
-  })();
+function program(): readonly [number, boolean] {
+  return [
+    l_unit_u2f_definition_u2f_identity<number>(42),
+    l_unit_u2f_definition_u2f_identity<boolean>(true),
+  ];
 }
 export function main(host: TsHost = {}) {
   rt.setHost(host);

@@ -295,6 +295,17 @@ swaps, deferred restoration, yielded expressions, and both integer modes. Do not
 broad numeric constant folding in this stage; range error location and floating-point
 behavior deserve separate work if profiling or readability measurements justify it.
 
+Stage 3 implementation observation (2026-12-02): `examples/generic.ts` now has
+42 program-only lines, one local declaration (`rt`), and zero IIFEs, casts, or
+arrows. Its generic function directly returns its parameter and `program` returns
+the tuple of direct calls. Structured local identities, literal/alias recipes,
+adjacent call/tuple forwarding, conservative place read/write/escape accounting,
+and explicit return/assignment completions drive these changes. Native, lens,
+restoration, and complex control-flow fragments remain opaque optimization barriers;
+annotations remain where inference would widen tuples or constructors. Debug moves
+and observable backing storage remain explicit. Names, nominal reachability, and the
+final completion assertion remain work for Stages 4 and 5.
+
 ### Stage 4: preserve names and make type declarations reachable
 
 Create one TypeScript naming context for module values/types and one per function for

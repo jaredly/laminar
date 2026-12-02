@@ -6,6 +6,12 @@ import { checkSource, compileTs } from '../../src/compiler.ts';
 import { buildTs, buildTsPackage, runtimeSource } from '../../src/backends/ts/build.ts';
 import { compileTsJavaScript } from '../../src/backends/ts/javascript.ts';
 import { gate } from './phase6-gate.ts';
+import {
+    simplifyValues,
+    printStatements,
+    type Expression,
+    type Statement,
+} from '../../src/backends/ts/syntax.ts';
 import { lowerTs } from '../../src/backends/ts/lower.ts';
 
 const root = join(import.meta.dir, '../..');
@@ -58,13 +64,13 @@ describe('TypeScript readability baseline', () => {
         // completion is defined by the structural assertion below, not a general line budget.
         expect(readability(emitted)).toMatchInlineSnapshot(`
           {
-            "arrows": 2,
-            "casts": 1,
+            "arrows": 0,
+            "casts": 0,
             "drain": 0,
             "entryContext": 0,
-            "iifes": 2,
-            "lines": 64,
-            "locals": 9,
+            "iifes": 0,
+            "lines": 42,
+            "locals": 1,
             "ownedState": 0,
             "pending": 0,
             "restoreContext": 0,
@@ -239,7 +245,7 @@ test('Stage 2 uses instantiated named globals and keeps dictionary and local clo
     expect(direct).not.toContain('const l_unit_u2f_expression_u2f_0_u2f_v3');
     expect(direct).not.toContain('=> l_unit_u2f_definition_u2f_identity');
     const firstClass = lowerTs(checkSource('fn identity(x) {x}\n{let f = identity\nf(42)}')).code;
-    expect(firstClass).toMatch(/= l_unit_u2f_definition_u2f_identity<number>;/);
+    expect(firstClass).toContain('l_unit_u2f_definition_u2f_identity<number>(42)');
     const numeric = lowerTs(checkSource('fn add(x, y) {x + y}\n{let f = add\nf(1,2)}')).code;
     expect(numeric).toContain('dict0');
     expect(numeric).toContain('numInt');
@@ -280,3 +286,108 @@ test('Stage 2 first-class instantiations, indirect calls and dictionary captures
         [false, true],
     );
 }, 180_000);
+
+test('Stage 3 simplifies immutable values, terminal moves and statement scopes', () => {
+    const release = lowerTs(checkSource(genericSource)).code;
+    expect(release).toContain('return a0;');
+    expect(release).not.toContain('=EMPTY');
+    expect(release).not.toContain(' as ');
+    expect(release).not.toContain('(()=>');
+    expect(release).toContain('function program(): readonly [number,boolean]');
+    const discarded = lowerTs(checkSource('fn tick() {()}\n{tick()\n42}')).code;
+    expect(discarded).toContain('l_unit_u2f_definition_u2f_tick();');
+    expect(discarded).not.toContain('= l_unit_u2f_definition_u2f_tick()');
+    expect(discarded).not.toContain('rt.dispose(');
+    const debug = lowerTs(checkSource(genericSource), { debug: true }).code;
+    expect(debug).toContain('=EMPTY');
+    expect(debug).toContain('rt.restored(value)');
+    const branch = lowerTs(checkSource('fn choose(x) {if x then 1 else 2}\nchoose(true)')).code;
+    expect(branch).toContain('const matched: boolean=');
+    expect(branch).not.toContain('=>v)');
+    const scope = lowerTs(checkSource('{let a = {let b = 1\nb}\n(a,2)}')).code;
+    expect(scope).not.toContain('(()=>');
+});
+
+test('Stage 3 preserves effects, traps, snapshots, partial moves, restoration and yields', () => {
+    gate(
+        [
+            {
+                name: 'effectful direct arguments',
+                source: 'fn tick(x) {try {print(x)} catch {IoError(_) -> ()}\n()}\n(tick("first"),tick("second"))',
+            },
+            {
+                name: 'checked trap ordering',
+                source: 'fn fail(x) {try {print(x)} catch {IoError(_) -> ()}\n1 / 0}\n(fail("first"),fail("second"))',
+            },
+            {
+                name: 'mutable reads across writes and calls',
+                source: '// laminar: dual\nfn inc(~x) {x := x + 1}\n{let mut x = 3\nlet before = dup(~x)\ninc(~x)\nlet middle = dup(~x)\nx := 9\n(before,middle,x)}',
+            },
+            { name: 'constant tuple and record', source: '{let x = (1,true)\n{pair:x,empty:()}}' },
+            {
+                name: 'capture snapshot across write',
+                source: '// laminar: dual\n{let mut x = 3\nlet f = fn () x\nx := 9\n(f(),x)}',
+            },
+            {
+                name: 'partial move and restore',
+                source: '{let x = {a:1,b:2}\nlet a = x.a\nx.a := 9\n(a,x)}',
+            },
+            {
+                name: 'swap rhs consumption',
+                source: '{let x = {a:1,b:2}\nlet y = 9\nlet old = x.a := y\n(old,x)}',
+            },
+            {
+                name: 'branch values',
+                source: 'fn choose(x) {if x then (1,2) else (3,4)}\n(choose(true),choose(false))',
+            },
+            {
+                name: 'try keeps recursive catch destinations',
+                source: 'fn loop(n) {try {if dup(~n) == 0 then 1 / 0 else loop(n - 1)} catch {DivisionByZero -> 9}}\nloop(10)',
+            },
+            {
+                name: 'deferred lens result',
+                source: 'fn first(~x) ~{let (a,b) = ~x\na}\n{let x = (1,2)\nfirst(~x) := 9\nx}',
+            },
+            {
+                name: 'yielded argument ordering',
+                source: '// laminar: dual\n{let ch = chanNew()\nspawn(fn () {chanSend(ch,42)})\n(chanRecv(ch),7)}',
+            },
+        ],
+        'readability_stage3',
+        [false, true],
+    );
+}, 180_000);
+
+test('Stage 3 target fusion respects opaque reads and preceding effects in JavaScript too', () => {
+    const ref = (id: string): Expression => ({ kind: 'reference', id, spelling: id });
+    const local = (id: string, value: Expression): Statement => ({
+        kind: 'local',
+        id,
+        spelling: id,
+        value,
+    });
+    const call: Expression = {
+        kind: 'call',
+        callee: { kind: 'verbatim-literal', source: 'effect' },
+        args: [],
+    };
+    const barrier: Statement[] = [
+        local('x', call),
+        local('y', { kind: 'opaque', source: 'native(x)' }),
+        { kind: 'return', value: { kind: 'array', items: [ref('x'), ref('y')] } },
+    ];
+    const fused = printStatements(simplifyValues(barrier));
+    expect(fused).toContain('const x = effect();');
+    expect(fused).toContain('native(x)');
+    // An earlier argument effect must not be evaluated before the initializer.
+    const order: Statement[] = [
+        local('x', call),
+        { kind: 'return', value: { kind: 'array', items: [call, ref('x')] } },
+    ];
+    expect(simplifyValues(order)).toEqual(order);
+    const immediate: Statement[] = [
+        local('x', call),
+        { kind: 'return', value: { kind: 'array', items: [ref('x'), call] } },
+    ];
+    expect(printStatements(simplifyValues(immediate))).toBe('return [effect(), effect()];\n');
+});
