@@ -334,6 +334,12 @@ function explain(path: Node[], trace: Trace): Explanation {
             help: ['write `fn name(a, b) { ... }`'],
         };
     if (head === 'type') {
+        if (text(parts[1]) === 'opaque' && text(parts[2]) === 'linear')
+            return {
+                message: 'type modifiers are written in the order `linear opaque`',
+                at: span(parts[2]!),
+                help: ['write `type linear opaque Name := Backing`'],
+            };
         const body = parts.find((p) => p.type === 'wrapper' && p.kind === '{');
         // The cases written in braces after the name, with nothing between them.
         if (body && !parts.some((p) => text(p) === '=' || text(p) === ':='))

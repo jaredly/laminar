@@ -139,6 +139,8 @@ export class Checker {
                           parameters: definition.params.length,
                           cases: [...definition.cases],
                           ...(definition.linear ? { linear: true as const } : {}),
+                          ...(definition.opaque ? { opaque: true as const } : {}),
+                          ...(definition.deriveEq ? { deriveEq: definition.deriveEq } : {}),
                       },
                   ]
                 : [],
@@ -300,6 +302,12 @@ export class Checker {
      */
     addTypes(nodes: readonly TypeDecl[]): void {
         for (const node of nodes) {
+            if (node.opaque && node.type === 'type-alias')
+                throw new TypeDiagnostic(
+                    'opaque-alias',
+                    node.loc,
+                    'An opaque type must be a type of its own, declared with `:=`: an alias exposes its representation',
+                );
             if (node.linear && !this.policy.linearTypes)
                 throw new TypeDiagnostic('dual-only', node.loc, '`type linear` needs dual mode');
             if (node.linear && node.type === 'type-alias')

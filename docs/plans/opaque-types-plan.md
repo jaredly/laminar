@@ -1,9 +1,8 @@
 # Plan: opaque nominal types
 
-Status: proposed (2026-12-01). Implements phase 6 of the
+Status: in progress (2026-12-01); phase 1 complete. Implements phase 6 of the
 [nominal types and type modules design](../nominal-types-and-type-modules.md#opaque),
-after the [type modules plan](type-modules-plan.md). Type modules are still proposed in the
-current tree; their module identities, interfaces and multi-file tests are prerequisites.
+after the [type modules plan](type-modules-plan.md). Type modules supply the module identities, interfaces and multi-file tests used here.
 
 ## Goal
 
@@ -242,6 +241,27 @@ the editor/highlighting integration used by the module phase.
 Tests: all documented forms; nested declarations; modifier order; opaque aliases refused;
 duplicate/unknown derives and invalid placement; existing identifiers and transparent declarations
 unchanged; metadata retained through recursive headers and reordered `impl` blocks.
+
+Phase 1 results (2026-12-01):
+
+- Added contextual `opaque` and `linear opaque` declaration forms, including parameters and
+  nested declarations. Opaque aliases report `opaque-alias`; reversed modifiers have a targeted
+  syntax explanation. Existing `opaque`/`derive` identifiers remain usable.
+- `derive eq` is attached to the resolved nominal declaration by `impl` expansion, carrying its
+  item location in `deriveEq`. It produces no runtime definition or public member. Unknown,
+  duplicate, misplaced and transparent-type requests report `invalid-derive`; aliases retain the
+  existing `impl-alias` diagnostic. Backing comparability validation remains for phase 4.
+- `opaque` and `deriveEq` survive recursive reserved headers, resolved definitions, checked
+  interfaces, canonical module renaming and the linked nominal registry, including unused empty
+  types. Parser and syntax-highlighting outputs were regenerated.
+- Validation: `bunx tsc --noEmit` passed. The opaque syntax, module graph, highlighting, linear
+  and diagnostic suites passed (227 tests). Existing impl/module/highlighting/linear suites had
+  514 passing tests and four pre-existing documentation-example failures: `test/impl.test.ts`
+  reads `docs/type-inference.md`, which has moved to `docs/done/type-inference.md`. Excluding
+  that documentation-example group, all 469 impl tests passed.
+
+This phase records declarations only; imported abstraction, representation restrictions, equality
+capabilities and output redaction are intentionally left to phases 2–5.
 
 ### 2. Abstract imported interfaces
 

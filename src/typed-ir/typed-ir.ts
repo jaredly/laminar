@@ -367,7 +367,14 @@ export function rewrapped(
     return typeKey(pristine) === typeKey(held) ? whole : irCon(OPENED, whole, held);
 }
 /** Nominal properties that exist independently of constructors, including empty namespaces. */
-export type IRNominalType = { name: string; parameters: number; cases: string[]; linear?: true };
+export type IRNominalType = {
+    name: string;
+    parameters: number;
+    cases: string[];
+    linear?: true;
+    opaque?: true;
+    deriveEq?: { loc: number };
+};
 export type TypedProgram = {
     schemaVersion: 1;
     ints?: 'default' | 'exact';

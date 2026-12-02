@@ -1,0 +1,5 @@
+type error [opaque-alias]: An opaque type must be a type of its own, declared with `:=`: an alias exposes its representation
+  --> codes/opaque-alias.lm:1:1
+    |
+  1 | type opaque Token = String
+    | ^^^^^^^^^^^^^^^^^

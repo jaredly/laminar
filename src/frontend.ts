@@ -191,9 +191,10 @@ function internalDiagnostic(source: string, loc: number, error: unknown): Diagno
 export function typeDiagnostic(source: string, error: TypeDiagnostic): Diagnostic {
     const span = spanAt(source, error.loc, error.end);
     // An item is better pointed at by what it is called than by its keyword alone.
-    const named = /(fn|type|test|impl|const)(\s+linear)?\s+("[^"\n]*"|[\w']+)/y;
+    const named = /(fn|type|test|impl|const|derive)(\s+linear)?(\s+opaque)?\s+("[^"\n]*"|[\w']+)/y;
     named.lastIndex = span?.start ?? source.length;
-    const item = span && /^(fn|type|test|impl|const)$/.test(source.slice(span.start, span.end));
+    const item =
+        span && /^(fn|type|test|impl|const|derive)$/.test(source.slice(span.start, span.end));
     const found = item ? named.exec(source) : null;
     if (span && found) span.end = span.start + found[0].length;
     return {

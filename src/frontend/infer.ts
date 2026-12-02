@@ -227,6 +227,8 @@ export type NominalDefinition = {
     kind: 'nominal';
     params: string[];
     linear?: boolean;
+    opaque?: boolean;
+    deriveEq?: { loc: number };
     /** The variables of `backing` that stand for the parameters, in their order. */
     quantified: number[];
     /** Resolved where it was declared, so an alias in it means what it meant there. */
@@ -243,7 +245,13 @@ export type TypeDefinitions = ReadonlyMap<string, TypeDefinition>;
  * A type whose declaration has not resolved yet. Only its name, arity and flags are known,
  * so that nothing can take it for a type with a backing or with cases.
  */
-type TypeHeader = { kind: 'header'; params: string[]; linear?: boolean };
+type TypeHeader = {
+    kind: 'header';
+    params: string[];
+    linear?: boolean;
+    opaque?: boolean;
+    deriveEq?: { loc: number };
+};
 /** A constructor is identified by its type and its tag: `Color/Red`. */
 /** The tags that mean a case of a builtin type where nothing says what they are. */
 const preludeDefaults: Record<string, string> = Object.assign(Object.create(null), {
@@ -1419,6 +1427,8 @@ export class Inferencer {
                           kind: 'header',
                           params: [...header.params.keys()],
                           ...(node.linear ? { linear: true } : {}),
+                          ...(node.opaque ? { opaque: true } : {}),
+                          ...(node.deriveEq ? { deriveEq: node.deriveEq } : {}),
                       }
                     : { kind: 'alias', params: [...header.params.keys()], body: node.alias },
             );
@@ -1598,6 +1608,8 @@ export class Inferencer {
             kind: 'nominal',
             params: [...params.keys()],
             ...(node.linear ? { linear: true } : {}),
+            ...(node.opaque ? { opaque: true } : {}),
+            ...(node.deriveEq ? { deriveEq: node.deriveEq } : {}),
             quantified: [...params.values()].map((t) => (t as Ty & { tag: 'meta' }).id),
             backing: this.solver.resolve(backing),
             cases: [],
