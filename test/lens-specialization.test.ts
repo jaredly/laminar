@@ -83,9 +83,9 @@ it('exposes targeted specialization through the command line', () => {
         const normal = run(),
             selected = run('--specialize-lenses', 'step');
         expect(normal.status).toBe(0);
-        expect(normal.stdout).not.toContain('func step_thin(');
+        expect(normal.stdout).not.toMatch(/func [A-Za-z0-9_]*step_thin\(/);
         expect(selected.status).toBe(0);
-        expect(selected.stdout).toContain('func step_thin(');
+        expect(selected.stdout).toMatch(/func [A-Za-z0-9_]*step_thin\(/);
         const invalid = run('--specialize-lenses');
         expect(invalid.status).not.toBe(0);
         expect(invalid.stderr).toContain('--specialize-lenses requires');

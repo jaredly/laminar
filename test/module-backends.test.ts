@@ -1,7 +1,7 @@
 import { expect, it } from 'bun:test';
 import { spawnSync } from 'node:child_process';
 import { rmSync } from 'node:fs';
-import { moduleSamples, moduleOptions } from './backend/module-fixtures.ts';
+import { moduleSamples, moduleOptions, opaqueSentinel } from './backend/module-fixtures.ts';
 import { checkSource } from '../src/frontend.ts';
 import { compileSource, compileLinear } from '../src/compiler-core.ts';
 import { buildCompiled } from '../src/build.ts';
@@ -17,7 +17,9 @@ for (const sample of moduleSamples) {
     it(`reference: ${sample.name}`, () => {
         const program = checkSource(sample.source, options);
         verifyTypedProgram(program);
-        expect<unknown>(executeTypedProgram(program)).toEqual(sample.expected);
+        const result = executeTypedProgram(program);
+        expect<unknown>(result).toEqual(sample.expected);
+        expect(JSON.stringify(result)).not.toContain(opaqueSentinel);
     });
     if (sample.mode === 'pure')
         it(`linear/JS: ${sample.name}`, () => {
@@ -35,12 +37,6 @@ for (const sample of moduleSamples) {
             `${name} ${JSON.stringify(flags)}: ${sample.name}`,
             () => {
                 const target = detectTarget(name);
-                if (sample.compiledError) {
-                    expect(() => compileSource(sample.source, { ...options, target })).toThrow(
-                        `Invalid ${name === 'go' ? 'Go' : 'C'} identifier: ${sample.compiledError}`,
-                    );
-                    return;
-                }
                 const compiled = compileSource(sample.source, { ...options, target });
                 verifyTypedProgram(compiled.program);
                 const built = buildCompiled(compiled, target, flags);
@@ -51,7 +47,10 @@ for (const sample of moduleSamples) {
                     });
                     expect(result.stderr).toBe('');
                     expect(result.status).toBe(0);
-                    expect(JSON.parse(result.stdout.trim())).toEqual(sample.expected);
+                    expect(JSON.parse(result.stdout.trim())).toEqual(
+                        sample.compiledExpected ?? sample.expected,
+                    );
+                    expect(result.stdout).not.toContain(opaqueSentinel);
                 } finally {
                     rmSync(built.directory, { recursive: true, force: true });
                 }
@@ -183,6 +182,7 @@ const tsResult = (value: unknown): unknown => {
             expect(built.tscInvocations).toBe(1);
             for (const run of built.runs) {
                 expect(run.stdout).toBe('');
+                expect(JSON.stringify(run)).not.toContain(opaqueSentinel);
                 expect(tsResult(run.result)).toEqual({
                     result: entries.find((e) => e.name === run.name)!.expected,
                 });

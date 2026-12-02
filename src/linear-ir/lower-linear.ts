@@ -1,3 +1,8 @@
+import {
+    reportingDescriptors,
+    reportingDescriptor,
+    type ReportingDescriptor,
+} from '../reporting.ts';
 /**
  * Typed IR to linear IR. For each typed-IR place it keeps a tree of what the place holds, so
  * every mutation becomes a new binding. A lens is only a description here: it takes nothing
@@ -294,6 +299,7 @@ class Lowering {
         private readonly definition: (i: Instruction & { op: 'global' }) => string,
         outcomes: WeakSet<Expr>,
         body: IRBlock,
+        private readonly descriptors: ReadonlyMap<string, ReportingDescriptor>,
     ) {
         this.outcomes = outcomes;
         const index = (block: IRBlock): void =>
@@ -984,7 +990,12 @@ class Lowering {
             }
             case 'wrapper':
                 return made(
-                    { op: 'construct', name: shape.whole.name, items },
+                    {
+                        op: 'construct',
+                        name: shape.whole.name,
+                        items,
+                        reporting: reportingDescriptor(shape.whole, this.descriptors),
+                    },
                     rewrapped(this.imports, shape.whole, types[0]!),
                 );
         }
@@ -1032,7 +1043,12 @@ class Lowering {
                     : EMPTY;
             case 'constructor': {
                 const items = lens.items.map((item) => this.var(this.takeFocus(item)));
-                const made = this.let(hint, { op: 'construct', name: lens.name, items });
+                const made = this.let(hint, {
+                    op: 'construct',
+                    name: lens.name,
+                    items,
+                    reporting: reportingDescriptor(lens.type, this.descriptors),
+                });
                 return { kind: 'whole', var: made, type: lens.type };
             }
             case 'scope':
@@ -1513,7 +1529,12 @@ class Lowering {
             }
             case 'construct':
             case 'variant':
-                return made({ op: 'construct', name: i.name, items: this.vars(i.items) });
+                return made({
+                    op: 'construct',
+                    name: i.name,
+                    items: this.vars(i.items),
+                    reporting: reportingDescriptor(type(), this.descriptors),
+                });
             case 'global':
                 return { kind: 'global', name: this.global(i), type: type() };
             // What a function needs of nothing changes only its type. A real dependency is
@@ -2160,7 +2181,12 @@ class Lowering {
                 const items = (
                     p.items.length === 1 ? [this.unview(p.items[0]!, slot)] : parts(p.items)
                 ).map((v) => this.var(v));
-                return made({ op: 'construct', name: p.name, items });
+                return made({
+                    op: 'construct',
+                    name: p.name,
+                    items,
+                    reporting: reportingDescriptor(p.type, this.descriptors),
+                });
             }
         }
     }
@@ -2864,6 +2890,7 @@ type Variant = { unit: IRUnit; empty: string[]; key: string; made?: LinearFuncti
  * naming the construct. The caller verifies the result.
  */
 export function lowerLinearProgram(program: TypedProgram): LinearProgram {
+    const descriptors = reportingDescriptors(program.nominalTypes);
     const rows = throwsParameters(program);
     const outcomes = new WeakSet<Expr>();
     const definitions = program.units.filter((u) => u.definition);
@@ -2888,7 +2915,7 @@ export function lowerLinearProgram(program: TypedProgram): LinearProgram {
         return variant(instance.definition, empty).key;
     };
     const lowering = (unit: IRUnit, body: IRBlock) =>
-        new Lowering(program.imports, unit, refer, outcomes, body);
+        new Lowering(program.imports, unit, refer, outcomes, body, descriptors);
     const drain = (): void => {
         for (let next = waiting.shift(); next; next = waiting.shift()) {
             const unit = withNoThrows(next.unit, [...next.empty, ...unfilledRows(next.unit)]);

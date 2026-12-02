@@ -21,7 +21,7 @@ export const moduleSamples: {
     source: string;
     expected: unknown;
     linearError?: string;
-    compiledError?: string;
+    compiledExpected?: unknown;
 }[] = [
     {
         name: 'generic recursion, constants, nested records/unions and equal basenames',
@@ -122,8 +122,6 @@ try {
 moduleSamples.push({
     name: 'dual: qualified vector views preserve linear elements after failure',
     mode: 'dual',
-    // Returning an imported nominal union currently reaches an unmangled backend identifier.
-    compiledError: '@%2Fapp%2FTicket%2Elm@Ticket',
     files: { '/app/Ticket.lm': 'type linear Ticket := Int' },
     source: `import Ticket
 { let mut v = [:Ticket.(1), Ticket.(2):]
@@ -134,7 +132,152 @@ moduleSamples.push({
  v }`,
     expected: [2, 1].map((n) => ({
         kind: 'variant',
-        name: '@%2Fapp%2FTicket%2Elm@Ticket',
+        name: 'Ticket',
         items: [n],
     })),
 });
+
+/** Deliberately ordinary text: automatic output must never contain this backing. */
+export const opaqueSentinel = 'opaque-fixture-backing-7341';
+export const tokenModule = `type opaque Token(a) := a
+impl Token { derive eq
+ fn make(value) { Token.(value) }
+ fn reveal(Token.(value)) { value }
+ fn sameFile(value) { Token.(value) }
+ fn secret() { Token.("${opaqueSentinel}") }
+ fn touch(~Token.(value)) { () }
+}`;
+export const resourceModule = `type linear opaque Resource := { payload: Int }
+impl Resource {
+ fn scoped(~closed) { ~{lens resource <- make()
+ closed := close(resource)} }
+ make :: () => mut Resource
+ fn make() { Resource.{payload: 5} }
+ peek :: (~Resource) => Int
+ fn peek(~Resource.{payload}) { !payload }
+ close :: (mut Resource) => mut Int
+ fn close(mut Resource.{payload}) { payload }
+ transfer :: (mut Resource) => mut Resource
+ fn transfer(mut resource) { resource }
+}`;
+moduleSamples.push(
+    {
+        name: 'opaque optimized wrappers, generic imported helpers and nested results',
+        mode: 'pure',
+        files: {
+            '/app/Token.lm': tokenModule,
+            '/app/Helper.lm':
+                'type Helper := []\nimpl Helper { fn nest(x) { { values: [x], extra: 7 } } }',
+        },
+        source: `import Token as T exposing [make]
+import Helper
+(Helper.nest(make("${opaqueSentinel}")), T.sameFile("${opaqueSentinel}"))`,
+        expected: [[7, ['<Token>']], '<Token>'],
+    },
+    {
+        name: 'opaque equal case names retain distinct nominal identities',
+        mode: 'pure',
+        files: {
+            '/app/Token.lm': `type opaque Token := [Same(String)]
+impl Token { fn make() { Token.Same("${opaqueSentinel}") } }`,
+            '/app/Visible.lm': `type Visible := [Same(Int)]
+impl Visible { fn make() { Visible.Same(3) } }`,
+        },
+        source: 'import Token\nimport Visible\n(Token.make(), Visible.make())',
+        expected: ['<Token>', { kind: 'variant', name: 'Same', items: [3] }],
+    },
+    {
+        name: 'opaque caught assertion strings and errors redact before becoming strings',
+        mode: 'pure',
+        linearError: 'native `assertEqual`',
+        files: {
+            '/app/Token.lm': tokenModule,
+            '/app/Helper.lm': `type Helper := []
+impl Helper { fn compare(a, b) { try { assertEqual(a, b)
+ "ok" } catch { AssertionFailed(message) -> message } } }`,
+        },
+        source: `import Token
+import Helper
+(Helper.compare(Token.make("${opaqueSentinel}"), Token.make("different")),
+try { throw Wrapped(Token.make("${opaqueSentinel}")) } catch { Wrapped(t) -> [t] })`,
+        expected: ['assertEqual failed\n  actual:   <Token>\n  expected: <Token>', ['<Token>']],
+        compiledExpected: ['assertEqual failed', ['<Token>']],
+    },
+    {
+        name: 'linear opaque resource whole borrowing, transfer and close',
+        mode: 'dual',
+        files: { '/app/Resource.lm': resourceModule },
+        source: `import Resource as R
+{ let mut resource = R.make()
+ let n = R.peek(~resource)
+ let mut transferred = R.transfer(resource)
+ let mut closed = R.close(transferred)
+ n + closed }`,
+        expected: 10,
+    },
+);
+moduleSamples.push(
+    {
+        name: 'opaque containers, borrowed restoration and same-name disambiguation',
+        mode: 'pure',
+        files: { '/app/left/Token.lm': tokenModule, '/app/right/Token.lm': tokenModule },
+        source: `import left/Token as A
+import right/Token as B
+{ let t = A.make("${opaqueSentinel}")
+ A.touch(~t)
+ ([:!t,!t:], B.make("${opaqueSentinel}"), [t]) }`,
+        expected: [['<Token#1>', '<Token#1>'], '<Token#2>', ['<Token#1>']],
+    },
+    {
+        name: 'linear opaque captured resource consumed before checked throw',
+        mode: 'dual',
+        files: { '/app/Resource.lm': resourceModule },
+        source: `import Resource as R
+{ let mut r = R.make()
+ let mut close = fn () { R.close(r) }
+ try { let mut n = close()
+ throw Closed(n) } catch { Closed(n) -> n } }`,
+        expected: 5,
+    },
+);
+moduleSamples.push(
+    {
+        name: 'opaque direct entry result',
+        mode: 'pure',
+        files: { '/app/Token.lm': tokenModule },
+        source: 'import Token\nToken.secret()',
+        expected: '<Token>',
+    },
+    {
+        name: 'opaque zero-payload single-case entry',
+        mode: 'pure',
+        files: {
+            '/app/Token.lm':
+                'type opaque Token := [Ready]\nimpl Token { fn make() { Token.Ready } }',
+        },
+        source: 'import Token\nToken.make()',
+        expected: '<Token>',
+    },
+);
+
+moduleSamples.push(
+    {
+        name: 'linear opaque resource closes on checked-error unwind',
+        mode: 'dual',
+        files: { '/app/Resource.lm': resourceModule },
+        source: `import Resource as R
+{ let mut closed = 0
+ try { let resource = ~R.scoped(~closed)
+ let n = R.peek(~resource)
+ throw Failed(n) } catch { Failed(_) -> () }
+ closed }`,
+        expected: 5,
+    },
+    {
+        name: 'opaque node inside transparent nominal output',
+        mode: 'pure',
+        files: { '/app/Token.lm': tokenModule },
+        source: 'import Token as T\ntype Holder := List(T(String))\nHolder.([T.secret()])',
+        expected: { kind: 'variant', name: 'Holder', items: [['<Token>']] },
+    },
+);

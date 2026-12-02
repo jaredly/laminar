@@ -1,9 +1,8 @@
 # Plan: opaque nominal types
 
-Status: proposed (2026-12-01). Implements phase 6 of the
+Status: complete (2026-12-02); phases 1–5 complete. Implements phase 6 of the
 [nominal types and type modules design](../nominal-types-and-type-modules.md#opaque),
-after the [type modules plan](type-modules-plan.md). Type modules are still proposed in the
-current tree; their module identities, interfaces and multi-file tests are prerequisites.
+after the [type modules plan](type-modules-plan.md). Type modules supply the module identities, interfaces and multi-file tests used here.
 
 ## Goal
 
@@ -63,11 +62,11 @@ host inspecting process memory.
 | Equality | Transparent nominal types retain derived equality. Opaque types require an explicit request; its syntax remains to be settled. |
 | Display | No new `Display` instance. Redacted diagnostic/result formatting does not make interpolation or `print` accept opaque values. |
 
-### Proposed defaults for this plan
+### Adopted defaults for this plan
 
-These fill gaps in the design and should be settled before their implementation phase.
+These fill gaps in the design and were adopted by their implementation phases.
 
-| # | Question | Proposal | Phase |
+| # | Question | Decision | Phase |
 | --- | --- | --- | --- |
 | P1 | How does a type ask for equality? | A `derive eq` item in its own `impl`. It requests structural equality of the backing type, not a custom comparator. Reject duplicates, unsupported derives and use on transparent types or aliases. | 1, 4 |
 | P2 | Does opaque equality require opt-in inside its file too? | Yes. `==`, `!=` and `assertEqual` use one capability contract everywhere. Internal code may instead destructure and compare the backing values. | 4 |
@@ -76,8 +75,8 @@ These fill gaps in the design and should be settled before their implementation 
 | P5 | Can the hidden backing mention private nominal types? | Yes. Public-leak checking stops at an opaque declaration's backing, but still checks public members, aliases and exposed type arguments. | 2 |
 | P6 | Is `opaque` a globally reserved word? | No; recognize it in type-declaration modifier position. Accept the documented modifier order only, and reject opaque aliases with a targeted diagnostic. | 1 |
 
-P2 and P4 are deliberately stricter than the minimum outside-module guarantee. Neither is an
-already accepted parent-design decision. Custom equality methods, custom display, new copying or
+P2 and P4 are deliberately stricter than the minimum outside-module guarantee. They are adopted
+implementation defaults, extending the parent design. Custom equality methods, custom display, new copying or
 dropping opt-ins, and opacity of individual members are outside this plan.
 
 ## Current integration points
@@ -243,6 +242,27 @@ Tests: all documented forms; nested declarations; modifier order; opaque aliases
 duplicate/unknown derives and invalid placement; existing identifiers and transparent declarations
 unchanged; metadata retained through recursive headers and reordered `impl` blocks.
 
+Phase 1 results (2026-12-01):
+
+- Added contextual `opaque` and `linear opaque` declaration forms, including parameters and
+  nested declarations. Opaque aliases report `opaque-alias`; reversed modifiers have a targeted
+  syntax explanation. Existing `opaque`/`derive` identifiers remain usable.
+- `derive eq` is attached to the resolved nominal declaration by `impl` expansion, carrying its
+  item location in `deriveEq`. It produces no runtime definition or public member. Unknown,
+  duplicate, misplaced and transparent-type requests report `invalid-derive`; aliases retain the
+  existing `impl-alias` diagnostic. Backing comparability validation remains for phase 4.
+- `opaque` and `deriveEq` survive recursive reserved headers, resolved definitions, checked
+  interfaces, canonical module renaming and the linked nominal registry, including unused empty
+  types. Parser and syntax-highlighting outputs were regenerated.
+- Validation: `bunx tsc --noEmit` passed. The opaque syntax, module graph, highlighting, linear
+  and diagnostic suites passed (227 tests). Existing impl/module/highlighting/linear suites had
+  514 passing tests and four pre-existing documentation-example failures: `test/impl.test.ts`
+  reads `docs/type-inference.md`, which has moved to `docs/done/type-inference.md`. Excluding
+  that documentation-example group, all 469 impl tests passed.
+
+This phase records declarations only; imported abstraction, representation restrictions, equality
+capabilities and output redaction are intentionally left to phases 2–5.
+
 ### 2. Abstract imported interfaces
 
 Extend module interface construction/import with the abstract nominal view and compiler-only full
@@ -255,6 +275,36 @@ private leaks through public methods, aliases and type arguments still rejected;
 types/members remain reachable; imported constants may carry opaque data; aliases, `exposing`,
 diamond imports and transitive public types preserve identity and opacity. An unused opaque type
 must retain flags even when no constructor is referenced.
+
+Phase 2 results (2026-12-01):
+
+- Imported opaque declarations use an explicit `abstract` definition containing arity, opacity,
+  linearity, derive metadata and structural capability summaries. Their source interface has no
+  backing, cases, wrapping flag or constructor schemes. Private declarations are kept out of the
+  ordinary imported type resolver, while a separate compiler-only registry retains every full
+  definition and constructor for verification, linking and execution, including private linear
+  constructors and unused empty opaque types.
+- Public-leak checking stops at opaque backings. Transparent backings, public methods, aliases,
+  visible type arguments, needs and thrown payloads retain their existing leak checks. Public
+  nested types and members, imported constants, aliases, exposing and transitive/diamond identities
+  remain usable.
+- Checked aliases retain canonical declaring-scope syntax and resolve private alias dependencies
+  only through compiler metadata during alias expansion. This preserves existing effects, row
+  behavior and erased private arguments without giving those private types an importer spelling.
+  Union declaration ordering follows the same private alias chain. Defining-scope alias validation
+  now also receives the active pure/dual policy.
+- Inference consumes exported structural capability facts without reading opaque constructors;
+  generic obligations and pure-mode function copying restrictions propagate through transparent
+  holders. The separate equality opt-in contract remains phase 4 work.
+- Validation: `bunx tsc --noEmit` and `git diff --check` passed. The opaque interface/syntax,
+  module graph/scope/interface/integration, linear and diagnostic coverage suites passed (101 tests),
+  including 14 new opaque interface regressions. Typed IR verification and reference execution are
+  exercised by the interface tests; the existing module integration suite also checks emitters,
+  CLI execution and host metadata.
+
+Dedicated representation-access diagnostics and the full operation audit remain in phase 3;
+equality opt-in and output redaction remain in phases 4–5. This phase establishes the interface
+boundary and does not claim the complete opacity guarantee yet.
 
 ### 3. Representation access and diagnostics
 
@@ -270,6 +320,35 @@ nested access through transparent parents; spread/update; structural remainders;
 suggestions and coverage witnesses. Pair external rejection cases with successful same-file helper
 and sibling-`impl` cases. Use multi-file fixtures, since imports are unavailable inside `rejects`.
 
+Phase 3 results (2026-12-01):
+
+- Added a centralized representation-access guard using the canonical source definition view:
+  imported opaque identities are abstract, while all code in the declaring file retains full
+  nominal definitions. Compiler-only constructor metadata never grants source access. Guards
+  cover qualified and contextual construction, owned/borrowed parameter, let and match patterns,
+  constructor lenses, fields and nested field paths, assignments, spreads/updates and structural
+  union remainders. Whole-value names, catch-alls, loans and replacement retain existing rules.
+- Added `opaque-representation` with exported-operation advice and a file-qualified link to the
+  public declaration. The declaration's source excerpt is suppressed because the same line can
+  contain hidden cases, fields or private backing names. Borrowed record/remainder shape checks
+  now run during inference after the opacity guard; their transparent-type diagnostics remain,
+  with the borrowed-record fixture now highlighting the complete pattern.
+- Audited coverage: abstract imported definitions already produce an unknown domain rather than
+  expanding backing constructors. Regression tests prove that even a hidden empty backing cannot
+  justify an empty coverage set; whole-value catch-alls cover the abstract domain. Qualified
+  misspellings are refused before hidden-case/field suggestions can be produced.
+- Added 64 multi-file operation tests over scalar, tuple, record, list and union backings, covering
+  contextual bare forms, partial and mixed patterns, exposed names, aliases, nested transparent
+  parents and both ownership modes. Same-file private helpers, sibling impls, nested opaque types,
+  borrowed field mutation and `rejects` blocks retain representation access. Successful examples
+  pass typed IR verification and reference execution.
+- Validation: `bunx tsc --noEmit` and `git diff --check` passed. The opaque, module graph/scope/
+  interface/integration, nominal data/union, borrowed-pattern, record, linear, pattern-coverage,
+  constructor-lens and diagnostic suites passed (592 tests; two existing allocation checks skipped).
+
+Equality capability opt-in and automatic output redaction remain phases 4–5. This phase does not
+change equality or claim runtime representation secrecy.
+
 ### 4. Equality and ownership contracts
 
 Implement the distinct property summaries and equality fixed point, derive validation and consistent
@@ -283,6 +362,44 @@ recursive and mutually recursive derives; transparent containers holding opaque 
 copy/drop with equality disabled; ordinary copying/dropping for non-linear opaque types; linear
 copy/drop refusals in dual mode; cleanup after throws and closure captures. Verify detached IR and
 specialized programs agree with source capability decisions.
+
+Phase 4 results (2026-12-02):
+
+- Split nominal summaries into structural function/parameter facts and equality availability/
+  parameter obligations. Both use monotone fixed points over constructors; the equality pass
+  starts opaque declarations without `derive eq` as unavailable, including empty types. Recursive
+  and mutually recursive derives propagate their stored generic requirements. Imported abstract
+  interfaces export both summaries without exposing their backing names. Same-file code follows
+  the same equality contract as importers.
+- Validate impossible equality requests at the derive item with `impossible-derive`, covering
+  function backings and opaque children without opt-in. Updated `not-comparable` to explain both
+  function restrictions and opaque opt-in, with reviewed diagnostic fixtures and coverage.
+  Transparent types retain structural equality, and phantom arguments create no equality
+  obligation when no field holds them.
+- Inference, detached typed-IR verification and specialization consume the same equality summaries
+  and nominal flags. Constructor imports identify opaque results and require their registry
+  metadata; unknown nominal types cannot fall through to generic argument comparability. The
+  verifier rejects forged impossible derives, equality calls/bounds without opt-in, and missing
+  opaque metadata, including empty types. Explicit generic specialization roots enforce equality
+  obligations too.
+- Specialization retains the full compiler-only nominal/constructor graph for programs containing
+  opaque declarations, including unused cases and hidden dependencies, so pruning cannot change
+  a capability decision. This conservatively retains extra metadata/imports in such programs;
+  finer pruning is an optimization outside this phase.
+- Added 15 equality/ownership regressions covering `==`, `!=`, caught `assertEqual`, generic
+  comparison, imported generic arguments, recursive groups, transparent holders, pure copying
+  and function-copy rejection, dual linear copy/drop rejection, throw cleanup and closure
+  captures. Accepted imported examples verify and execute before and after specialization.
+  Updated syntax fixtures to observe the now-enforced derive contract and interface tests to
+  distinguish equality from ownership summaries.
+- Validation: `bunx tsc --noEmit` and `git diff --check` passed. Opaque syntax/interface/access/
+  equality, module graph/scope/interface/integration, typed IR/throws, specialization, union
+  solver, linear and diagnostic suites passed (566 tests across 15 files). The 180 diagnostic
+  fixtures also passed during snapshot regeneration; only `not-comparable` changed and the new
+  `impossible-derive` fixture was added.
+
+Automatic output redaction, the cross-backend execution gate and final language documentation
+remain phase 5 work. No output-redaction guarantee is claimed by this phase.
 
 ### 5. Redacted output and execution gate
 
@@ -308,6 +425,55 @@ creating a second corpus runner.
 
 Update the language/module/ownership documentation, document accepted defaults and normal output
 rules, and record results and differences here before moving the plan to `done`.
+
+Phase 5 results (2026-12-02):
+
+- Added shared, serializable reporting descriptors derived from nominal identity and opacity.
+  Reference, TypeScript and linear/JS values retain markers through construction, copying,
+  generic calls, constructor lenses and borrowed-pattern reconstruction. Automatic reporting
+  stops at the opaque node while execution, comparison and cleanup keep the raw payload.
+  C/Go result adapters consult the semantic identity retained in physical layout keys, before
+  traversing optimized storage. This also covers zero-payload and direct entry results.
+- Markers use public nested names (`<Ast.Token>`); equal public names are numbered deterministically
+  (`<Token#1>`, `<Token#2>`) without file IDs. Normal transparent-wrapper reporting also decodes
+  canonical names to public spellings; the new transparent-holder fixture exposed an existing
+  C/Go result-printer failure that tried to validate a canonical module ID as a target identifier.
+- Reference and TypeScript assertion strings redact operands before the message becomes a String,
+  including in generic imported helpers. Tests exercise caught/printed strings, test reports,
+  same-file formatting, nested tuples/records/lists/vectors, transparent holders, structural
+  error payloads, shared case names and explicit reveal operations. Each automatic-output fixture
+  checks absence of the deterministic backing string, not only presence of a marker. No Display
+  capability was added. C/Go/Wasm retain their existing fixed assertion message; linear/JS still
+  refuses assertEqual. Checked errors escaping an ordinary entry are rejected statically;
+  structural errors returned/caught by supported execution/test boundaries retain nested markers.
+- Added the deterministic dual-mode Resource module and success/rejection fixtures. External callers
+  borrow whole, transfer and close it; construction/destructuring, field moves, copy/drop and
+  abandonment through a closure or throw remain refused. A captured resource can be consumed by
+  invoking its closure. An owned temporary lens closes on checked-error unwind and updates an
+  external counter, proving that cleanup ran rather than merely accepting the source.
+- Extended the existing shared module corpus to 13 samples. The complete execution gate passed
+  78 tests: typed reference; compatible pure linear/JS paths; native C with ASan/UBSan; optimized
+  C; Go; Wasm under Node; and one standalone strict TypeScript batch run under both Bun and Node.
+  Every typed program is verified before emission. All required toolchains were available.
+  Emscripten initially attempted an unwritable installation cache; rerunning with
+  EM_CACHE=/tmp/laminar-opaque-emcache (copied from its installed cache) passed without changing
+  compiler or backend policy. Linear/JS dependency effects and assertEqual remain explicitly
+  tested unsupported paths, not successful executions.
+- Updated language, module, ownership, host-output and linear-IR documentation with the adopted
+  defaults. Full-suite checks exposed stale test fixtures unrelated to opacity: moved documentation
+  paths; a Mandelbrot downsize tied to obsolete dimensions; a packed-zlib entry missing the shared
+  checked-error adapter; an allocation-error snapshot; a parser recovery test tied to a grammar-rule
+  index; and CLI specialization assertions tied to pre-module generated names. Repaired those
+  fixtures. Also fixed the module integration gap where CLI/library lens selectors were not resolved
+  through root bindings before canonical identities reached specialization. The TypeScript runtime
+  concatenator now strips its local runtime import across formatter line breaks.
+- Validation: bunx tsc --noEmit and git diff --check passed. The final focused run passed
+  788 tests (12 backend-dependent skips), including opaque output/resource, representation/equality,
+  module integration, ownership, typed IR, impl/doc examples, algorithm oracle, captured cleanup,
+  parser recovery and lens selection checks. The full serial bun test passed: 8,251 tests,
+  677 expected execution-gated skips, zero failures, 248 snapshots and 151,729
+  assertions across 204 files (693.73 seconds). The explicit module backend gate above enables
+  every applicable path for this feature rather than relying on those full-suite skips.
 
 ## Completion gate
 

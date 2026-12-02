@@ -50,7 +50,25 @@ export type Compiled = {
  */
 export function compileSource(source: string, options: CompileOptions): Compiled {
     const checked = checkedInput(source, options);
-    return compileProgram(checked.program, checked.sources, options);
+    return compileProgram(checked.program, checked.sources, {
+        ...options,
+        specializeLenses: sourceLensSelectors(checked, options.specializeLenses),
+    });
+}
+
+/** Root source spellings resolve before canonical module identities reach specialization. */
+function sourceLensSelectors(
+    checked: ReturnType<typeof checkedInput>,
+    selectors: readonly string[] | undefined,
+): readonly string[] | undefined {
+    return selectors?.map((name) => {
+        const definition = checked.rootBindings.values.get(name);
+        const unit = checked.program.units.find((u) => u.definition === definition);
+        return (
+            unit?.bindings.find((b) => b.kind === 'global' && b.definition === definition)?.name ??
+            name
+        );
+    });
 }
 
 /** The same, for a program already checked from `source`. */
@@ -236,7 +254,7 @@ export function compileLibrary(
     });
     try {
         const concrete = compileConcreteProgram(program, options.target, roots, {
-            specializeLenses: options.specializeLenses,
+            specializeLenses: sourceLensSelectors(checked, options.specializeLenses),
         });
         const unit = lowerC(concrete, {
             exports: options.exports.map((e, entry) => ({

@@ -37,6 +37,7 @@ export const laminarCaptures: CaptureSpec[] = [
     { rule: 'ImportItem', bindings: { alias: 'type' } },
     // Like `fn` above, so that an unfinished constant is still taken for one.
     { rule: 'FileItem', when: 'const', bindings: { name: 'identifier' } },
+    { rule: 'FileItem', when: 'derive', bindings: { name: 'keyword' } },
     { rule: 'Type', bindings: { text: 'type', name: 'type' } },
     { rule: 'TypeField', bindings: { name: 'field' } },
     { rule: 'PatField', bindings: { name: 'field' } },
@@ -63,6 +64,8 @@ export const laminarKeywords = [
     'lens',
     'mut',
     'linear',
+    'opaque',
+    'derive',
     'once',
     'not',
     'if',

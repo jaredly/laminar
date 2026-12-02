@@ -29,7 +29,7 @@ export type Expr =
      * already has one of them, whose value would be lost.
      */
     | { op: 'record'; fields: { name: string; value: Var }[]; rest?: Var }
-    | { op: 'construct'; name: string; items: Var[] }
+    | { op: 'construct'; name: string; items: Var[]; reporting?: { opaque: string } }
     /** A definition or a native, which may be used as often as needed. */
     | { op: 'global'; name: string }
     /** Moves its free variables in. */

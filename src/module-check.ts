@@ -21,8 +21,10 @@ import { isBuiltinTypeName, isPreludeTypeName } from './frontend/type-names.ts';
 import { lowerTypedProgram } from './typed-ir/lower-typed.ts';
 import type { Elaboration } from './frontend/elaborated.ts';
 import { TypeDiagnostic, mapFlow, mapType, type Ty } from './frontend/types.ts';
-import { Inferencer } from './frontend/infer.ts';
+import { Inferencer, type TypeDefinition } from './frontend/infer.ts';
 import type { IRScheme } from './typed-ir/typed-ir.ts';
+import { comparableUnions } from './frontend/constraints.ts';
+import { typeOf } from './frontend/identity.ts';
 
 type Export = { identity: string; kind: 'type' | 'value'; constant: boolean; loc: number };
 export type ModuleInterface = {
@@ -53,6 +55,7 @@ export function analyzeProgram(root: SourceUnit, options: ModuleGraphOptions = {
         values: new Map(),
         types: new Map(),
         constructors: new Map(),
+        implementation: { types: new Map(), constructors: new Map() },
     };
     for (const unit of graph.order) {
         const errors: Diagnostic[] = [];
@@ -286,7 +289,10 @@ export function analyzeProgram(root: SourceUnit, options: ModuleGraphOptions = {
                 ...metadata.types,
                 ...checked.interface.types,
             ]);
-            const aliases = new Inferencer(undefined, undefined, undefined, allTypes);
+            const aliases = new Inferencer(undefined, undefined, undefined, allTypes, {
+                linearTypes: graph.policy.linearTypes,
+                aliasDefinitions: metadata.implementation!.types,
+            });
             const leaks: Diagnostic[] = [];
             for (const [path, exp] of exports) {
                 const hidden = new Set<string>();
@@ -304,8 +310,10 @@ export function analyzeProgram(root: SourceUnit, options: ModuleGraphOptions = {
                     inspect(checked.interface.values.get(exp.identity)!.scheme.body);
                 else {
                     const definition = checked.interface.types.get(exp.identity)!;
-                    if (definition.kind === 'nominal') inspect(definition.backing);
-                    else mapFlow(aliases.aliasBody(exp.identity), inspect);
+                    if (definition.kind === 'nominal') {
+                        if (!definition.opaque) inspect(definition.backing);
+                    } else if (definition.kind === 'alias')
+                        mapFlow(aliases.aliasBody(exp.identity), inspect);
                 }
                 for (const name of hidden) {
                     const declaration = decodeDeclarationIdentity(name)!;
@@ -358,20 +366,79 @@ export function analyzeProgram(root: SourceUnit, options: ModuleGraphOptions = {
                     throw Error(`Inconsistent IR import ${entry.definition}`);
                 imports.set(entry.definition, entry);
             }
-            for (const [key, value] of checked.interface.types)
-                (metadata.types as Map<string, typeof value>).set(key, value);
-            for (const [key, value] of checked.interface.constructors)
-                (metadata.constructors as Map<string, typeof value>).set(key, value);
-            interfaces.set(unit, {
-                source: unit.source,
-                exports,
-                checked: {
-                    ...checked.interface,
-                    values: new Map(
-                        [...checked.interface.values].filter(([name]) => publicValues.has(name)),
-                    ),
+            const capabilities = comparableUnions(checked.imports, new Map(), checked.nominalTypes);
+            const publicTypes = new Set(
+                [...exports.values()].filter((e) => e.kind === 'type').map((e) => e.identity),
+            );
+            // Checked alias syntax keeps its canonical declaring-scope names. The checker
+            // resolves any private alias dependencies through compiler-only metadata.
+            const sourceTypes = new Map<string, TypeDefinition>(
+                [...checked.interface.types].flatMap<[string, TypeDefinition]>(
+                    ([name, definition]) => {
+                        if (!publicTypes.has(name)) return [];
+                        if (definition.kind !== 'nominal' || !definition.opaque)
+                            return [[name, definition] as const];
+                        const summary = capabilities.get(name);
+                        const entry = [...exports.values()].find(
+                            (e) => e.kind === 'type' && e.identity === name,
+                        )!;
+                        const publicName = decodeDeclarationIdentity(name)!.path.at(-1)!;
+                        return [
+                            [
+                                name,
+                                {
+                                    kind: 'abstract' as const,
+                                    declaration: {
+                                        sourceId: unit.source.id,
+                                        loc: entry.loc,
+                                        end: entry.loc + publicName.length,
+                                    },
+                                    params: definition.params,
+                                    opaque: true as const,
+                                    ...(definition.linear ? { linear: true } : {}),
+                                    ...(definition.deriveEq
+                                        ? { deriveEq: definition.deriveEq }
+                                        : {}),
+                                    capabilities: {
+                                        impossible: summary?.impossible ?? false,
+                                        required: [...(summary?.required ?? [])],
+                                        equalityImpossible: summary?.equalityImpossible ?? true,
+                                        equalityRequired: [...(summary?.equalityRequired ?? [])],
+                                    },
+                                },
+                            ] as const,
+                        ];
+                    },
+                ),
+            );
+            const sourceConstructors = new Map(
+                [...checked.interface.constructors].filter(
+                    ([key]) => sourceTypes.get(typeOf(key))?.kind === 'nominal',
+                ),
+            );
+            const published: CheckedInterface = {
+                values: new Map(
+                    [...checked.interface.values].filter(([name]) => publicValues.has(name)),
+                ),
+                types: sourceTypes,
+                constructors: sourceConstructors,
+                implementation: {
+                    types: checked.interface.types,
+                    constructors: checked.interface.constructors,
                 },
-            });
+            };
+            for (const [key, value] of sourceTypes)
+                (metadata.types as Map<string, typeof value>).set(key, value);
+            for (const [key, value] of sourceConstructors)
+                (metadata.constructors as Map<string, typeof value>).set(key, value);
+            for (const [key, value] of checked.interface.types)
+                (metadata.implementation!.types as Map<string, typeof value>).set(key, value);
+            for (const [key, value] of checked.interface.constructors)
+                (metadata.implementation!.constructors as Map<string, typeof value>).set(
+                    key,
+                    value,
+                );
+            interfaces.set(unit, { source: unit.source, exports, checked: published });
         } catch (e) {
             if (!(e instanceof CompileError)) throw e;
             const display = new Map<string, string>();

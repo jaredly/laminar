@@ -202,6 +202,8 @@ type LensArgument = {
 export type InferOptions = {
     /** Linear types exist, so a closure may take an owned lens or become linear. */
     linearTypes?: boolean;
+    /** Canonical defining-scope metadata used only while expanding a checked alias body. */
+    aliasDefinitions?: TypeDefinitions;
     plainBinders?: ReadonlySet<number>;
     /** Where the types of earlier items were declared. */
     declarations?: ReadonlyMap<string, { loc: number; end?: number }>;
@@ -222,12 +224,33 @@ const listed = (items: string[], joint: string): string =>
     items.length < 2 ? items.join('') : `${items.slice(0, -1).join(', ')} ${joint} ${items.at(-1)}`;
 export type TypeEnvironment = ReadonlyMap<string, Scheme>;
 /** Declared type names. A \`:=\` type is a type of its own; an alias expands at each use. */
-export type TypeDefinition = NominalDefinition | { kind: 'alias'; params: string[]; body: Type };
+export type TypeDefinition =
+    | NominalDefinition
+    | AbstractNominalDefinition
+    | { kind: 'alias'; params: string[]; body: Type };
+/** An imported opaque identity has no source-visible representation, even when it is empty. */
+export type AbstractNominalDefinition = {
+    kind: 'abstract';
+    declaration?: { sourceId: string; loc: number; end: number };
+    params: string[];
+    opaque: true;
+    linear?: boolean;
+    deriveEq?: { loc: number };
+    /** Structural facts computed in the defining module, without representation names. */
+    capabilities: {
+        impossible: boolean;
+        required: number[];
+        equalityImpossible?: boolean;
+        equalityRequired?: number[];
+    };
+};
 /** `type Name := Backing`: a type of its own, wrapping its backing type. */
 export type NominalDefinition = {
     kind: 'nominal';
     params: string[];
     linear?: boolean;
+    opaque?: boolean;
+    deriveEq?: { loc: number };
     /** The variables of `backing` that stand for the parameters, in their order. */
     quantified: number[];
     /** Resolved where it was declared, so an alias in it means what it meant there. */
@@ -244,7 +267,13 @@ export type TypeDefinitions = ReadonlyMap<string, TypeDefinition>;
  * A type whose declaration has not resolved yet. Only its name, arity and flags are known,
  * so that nothing can take it for a type with a backing or with cases.
  */
-type TypeHeader = { kind: 'header'; params: string[]; linear?: boolean };
+type TypeHeader = {
+    kind: 'header';
+    params: string[];
+    linear?: boolean;
+    opaque?: boolean;
+    deriveEq?: { loc: number };
+};
 /** A constructor is identified by its type and its tag: `Color/Red`. */
 /** The tags that mean a case of a builtin type where nothing says what they are. */
 const preludeDefaults: Record<string, string> = Object.assign(Object.create(null), {
@@ -376,6 +405,7 @@ export class Inferencer {
     private typeDefinitions: ReadonlyMap<string, TypeDefinition | TypeHeader>;
     /** The finished definitions, for what reads whole types. */
     private declared: TypeDefinitions;
+    private resolvingAlias = false;
     /** Every constructor of every nominal type, by its type and tag. */
     private constructors: Map<string, Scheme>;
     /**
@@ -1427,6 +1457,8 @@ export class Inferencer {
                           kind: 'header',
                           params: [...header.params.keys()],
                           ...(node.linear ? { linear: true } : {}),
+                          ...(node.opaque ? { opaque: true } : {}),
+                          ...(node.deriveEq ? { deriveEq: node.deriveEq } : {}),
                       }
                     : { kind: 'alias', params: [...header.params.keys()], body: node.alias },
             );
@@ -1470,6 +1502,24 @@ export class Inferencer {
                     this.nominalDefinition(node, params, backing, loc, constructors),
                 );
             }
+            const summaries = comparableUnions(
+                [...this.constructors, ...constructors].map(([name, s]) => ({
+                    definition: `constructor/${name}`,
+                    type: s.body,
+                })),
+                this.abstractCapabilities,
+                [
+                    ...this.nominalIdentities,
+                    ...[...definitions].map(([name, definition]) => ({ name, ...definition })),
+                ],
+            );
+            for (const { node } of nominals)
+                if (node.deriveEq && summaries.get(node.name.text)?.equalityImpossible)
+                    this.error(
+                        'impossible-derive',
+                        node.deriveEq.loc,
+                        'Cannot derive eq: the backing contains functions or opaque data without derived equality',
+                    );
             this.refuseLinearResults(constructors);
             return { definitions, constructors };
         } finally {
@@ -1482,7 +1532,49 @@ export class Inferencer {
         const definition = this.typeDefinitions.get(name);
         if (!definition || definition.kind !== 'alias') throw Error(`Not an alias: ${name}`);
         const params = new Map(definition.params.map((param) => [param, this.solver.fresh()]));
-        return this.annotation(definition.body, params, true);
+        return this.expandAlias(definition, params);
+    }
+    private expandAlias(
+        definition: TypeDefinition & { kind: 'alias' },
+        params: Map<string, Ty>,
+    ): FlowTy {
+        const previous = this.resolvingAlias;
+        this.resolvingAlias = true;
+        try {
+            return this.annotation(definition.body, params, true);
+        } finally {
+            this.resolvingAlias = previous;
+        }
+    }
+
+    private get nominalIdentities() {
+        return [...this.typeDefinitions].flatMap(([name, definition]) =>
+            definition.kind !== 'alias' ? [{ name, ...definition }] : [],
+        );
+    }
+
+    /** Abstract imports supply the same structural facts as their hidden constructors. */
+    private get abstractCapabilities() {
+        return new Map(
+            [...this.typeDefinitions].flatMap(([name, definition]) =>
+                definition.kind === 'abstract'
+                    ? [
+                          [
+                              name,
+                              {
+                                  impossible: definition.capabilities.impossible,
+                                  required: new Set(definition.capabilities.required),
+                                  equalityImpossible:
+                                      definition.capabilities.equalityImpossible ?? true,
+                                  equalityRequired:
+                                      definition.capabilities.equalityRequired &&
+                                      new Set(definition.capabilities.equalityRequired),
+                              },
+                          ] as const,
+                      ]
+                    : [],
+            ),
+        );
     }
 
     /** Check what a declaration says of itself, before anything it refers to is read. */
@@ -1606,6 +1698,8 @@ export class Inferencer {
             kind: 'nominal',
             params: [...params.keys()],
             ...(node.linear ? { linear: true } : {}),
+            ...(node.opaque ? { opaque: true } : {}),
+            ...(node.deriveEq ? { deriveEq: node.deriveEq } : {}),
             quantified: [...params.values()].map((t) => (t as Ty & { tag: 'meta' }).id),
             backing: this.solver.resolve(backing),
             cases: [],
@@ -1692,7 +1786,7 @@ export class Inferencer {
                 ...(type.rest ? this.declaredOrder(type.rest) : []),
             ];
         const name = type.type === 'id' ? type.text : type.type === 'constr' ? type.name.text : '';
-        const alias = this.typeDefinitions.get(name);
+        const alias = this.typeDefinitions.get(name) ?? this.options.aliasDefinitions?.get(name);
         return alias?.kind === 'alias' ? this.declaredOrder(alias.body) : [];
     }
 
@@ -1709,6 +1803,8 @@ export class Inferencer {
                     definition: `constructor/${name}`,
                     type: s.body,
                 })),
+                this.abstractCapabilities,
+                this.nominalIdentities,
             ),
             this.declaredLinear,
         );
@@ -2078,6 +2174,8 @@ export class Inferencer {
                 definition: `constructor/${name}`,
                 type: s.body,
             })),
+            first.abstractCapabilities,
+            first.nominalIdentities,
         );
         solver.defaultNumbers(members.map((m) => [m.scheme, m.bodyVariables]));
         for (const m of members)
@@ -2546,16 +2644,17 @@ export class Inferencer {
             this.solver.channels(named);
             return plain(named);
         }
-        const definition = this.typeDefinitions.get(id.text);
+        const definition =
+            this.typeDefinitions.get(id.text) ??
+            (this.resolvingAlias ? this.options.aliasDefinitions?.get(id.text) : undefined);
         if (definition) {
             arity(definition.params.length);
             const values = args.map((t) => this.valueAnnotation(t, vars, closed));
             if (definition.kind !== 'alias') return plain(con(id.text, ...values));
             // Alias bodies were validated as closed over their parameters at declaration.
-            return this.annotation(
-                definition.body,
+            return this.expandAlias(
+                definition,
                 new Map(definition.params.map((name, i) => [name, values[i]])),
-                true,
             );
         }
         if (args.length || !/^[a-z]/.test(id.text) || (closed && !vars.has(id.text)))
@@ -2976,6 +3075,9 @@ export class Inferencer {
         source: Binding | undefined,
         seen: Map<string, Spot>,
     ): void {
+        if (p.type !== 'id' && p.type !== 'drop' && p.type !== 'lens')
+            this.requireRepresentation(type, p.loc);
+        if (p.type === 'constructor') this.constructorFor(p, p.name, type);
         if (p.type === 'id') this.reserved(p.text, p.loc);
         this.record(p, plain(type));
         switch (p.type) {
@@ -3025,6 +3127,12 @@ export class Inferencer {
                 return;
             }
             case 'record': {
+                if (this.matchingFocus && p.rest)
+                    this.error(
+                        'inexact-borrowed-record',
+                        p.loc,
+                        'A borrowed match with constructors rebuilds its records, so a record pattern in it must list every field',
+                    );
                 const wrapper = this.recordType(p, type);
                 let shape = type;
                 if (wrapper) {
@@ -3097,6 +3205,12 @@ export class Inferencer {
                 return;
             }
             case 'others':
+                if (this.matchingFocus)
+                    this.error(
+                        'unsupported-lens-rest',
+                        p.loc,
+                        'A borrowed match cannot bind `...rest`; use a plain name for the whole value',
+                    );
                 this.error('invalid-rest', p.loc, '`...rest` is only a whole match arm');
             case 'lens':
                 this.error(
@@ -3167,6 +3281,8 @@ export class Inferencer {
      * prelude's `Some` and `None`.
      */
     private bare(node: { loc?: number }, name: string, expected: Hint): string | undefined {
+        this.requireRepresentation(knownHint(this.solver, expected), node.loc ?? NOWHERE);
+        this.requireRepresentation(this.patternHints.get(node)?.type, node.loc ?? NOWHERE);
         // List syntax, which `[]`, `[x]` and `[x, ...rest]` are, always means `List`.
         if (name === 'nil' || name === 'cons') return constructorKey('List', name);
         const context = knownHint(this.solver, expected);
@@ -3185,6 +3301,28 @@ export class Inferencer {
         const fallback = constructorKey(preludeDefaults[name] ?? '', name);
         return this.constructors.has(fallback) ? fallback : undefined;
     }
+    /**
+     * Imported opaque identities are abstract in the source view. Full definitions only
+     * enter inference in their declaring file; compiler layout metadata never grants access.
+     */
+    private requireRepresentation(type: Ty | string | undefined, loc: number): void {
+        const t = typeof type === 'string' ? con(type) : type && this.solver.shape(type);
+        if (t?.tag !== 'con') return;
+        const definition = this.typeDefinitions.get(t.name);
+        if (definition?.kind !== 'abstract') return;
+        const error = new TypeDiagnostic(
+            'opaque-representation',
+            loc,
+            `The representation of opaque type ${t.name} is private to its declaring module`,
+        );
+        if (definition.declaration)
+            error.related.push({
+                ...definition.declaration,
+                label: 'opaque type declared here',
+                hideSource: true,
+            });
+        throw error;
+    }
     private nominalRecord(name: string): NominalDefinition | undefined {
         const definition = this.typeDefinitions.get(name);
         return definition?.kind === 'nominal' &&
@@ -3197,13 +3335,14 @@ export class Inferencer {
      * The \`:=\` type over a record that a record written at \`node\` belongs to, if it is
      * already expected there or another arm of the match names it.
      */
-    private recordType(node: object, expected: Hint): string | undefined {
+    private recordType(node: { loc?: number }, expected: Hint): string | undefined {
         const context = knownHint(this.solver, expected);
         const name = context
             ? context.tag === 'con'
                 ? context.name
                 : undefined
             : this.patternHints.get(node)?.type;
+        this.requireRepresentation(name, node.loc ?? NOWHERE);
         return name !== undefined && this.nominalRecord(name) ? name : undefined;
     }
     private nominalUnion(name: string): NominalDefinition | undefined {
@@ -3280,7 +3419,9 @@ export class Inferencer {
     /** `Color.Red`: the case `Red` of the type `Color`. */
     private qualified(of: Id, name: string, wrapper: boolean): string {
         // `G.Id(x)` reads as a case of `G`, where it has none, but `G.Id` may be a type.
+        this.requireRepresentation(of.text, of.loc);
         const full = `${of.text}.${name}`;
+        this.requireRepresentation(full, of.loc);
         const nested = this.typeDefinitions.get(full);
         if (
             !wrapper &&
@@ -3488,6 +3629,7 @@ export class Inferencer {
             this.error('invalid-rest', pat.loc, 'A `...rest` arm must be the last one');
         if (pat.inner.type !== 'id' && pat.inner.type !== 'drop')
             this.error('invalid-rest', pat.loc, '`...` takes a name or `_`');
+        this.requireRepresentation(scrutinee, pat.loc);
         this.record(pat, plain(scrutinee));
         // A case is handled if an arm takes it whatever it holds.
         const handled = this.coveredCases(
@@ -3520,6 +3662,7 @@ export class Inferencer {
      * `handled`, which it is known to list. A `:=` type over a union is unwrapped first.
      */
     private otherCases(type: Ty, handled: Set<string>, loc: number): Ty {
+        this.requireRepresentation(type, loc);
         let t = this.solver.shape(type);
         const definition = t.tag === 'con' ? this.nominalUnion(t.name) : undefined;
         if (t.tag === 'con' && definition) return this.unwrappedCases(t, definition, handled, loc);
@@ -4440,6 +4583,7 @@ export class Inferencer {
         let b =
             n.type === 'field' ? this.fieldPlace(n, env) : this.lookup(env, (n as Id).text, n.loc);
         this.accessible(b, n.loc);
+        this.requireRepresentation(this.get(b, n.loc), n.loc);
         // A \`:=\` type spreads the record it wraps, which is all that moves: the place keeps the
         // wrapper, with nothing in it.
         if (this.isWrappedRecord(this.solver.shape(this.get(b, n.loc)))) {
@@ -4497,6 +4641,7 @@ export class Inferencer {
             } else if (!this.isPlace(item.value, env)) {
                 let type = this.hold(item.value, this.linear(item.value, env));
                 const made = this.solver.shape(type);
+                this.requireRepresentation(made, item.loc);
                 if (this.isWrappedRecord(made)) type = this.unwrap(made, item.loc).held;
                 values.set(item, { current: type, original: type, holes: new Set() });
             }
@@ -5077,6 +5222,7 @@ export class Inferencer {
      * record, that is through what it wraps; an unknown is taken to be a structural record.
      */
     private fieldSteps(type: Ty, name: string, loc: number): Step[] {
+        this.requireRepresentation(type, loc);
         const t = this.solver.shape(type);
         if (!this.isWrappedRecord(t)) {
             this.requireField(t, name, loc);
@@ -5617,6 +5763,7 @@ export class Inferencer {
             case 'case':
                 return this.lensCase(n, env);
             case 'constructor': {
+                this.constructorFor(n, n.name);
                 const views = n.args.map((v) => this.lens(v, env));
                 views.forEach((v, i) =>
                     this.requireReplaceable(v, n.args[i].loc, 'nest it in a constructor'),

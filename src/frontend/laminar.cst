@@ -41,6 +41,7 @@ FileItem {
     [" " name:id "::" ...ann:*Type] -> ({type: "decl", name, ann, loc: node.loc})
     decl:TypeDecl -> decl
     impl:ImplItem -> impl
+    [" " "derive" name:id] -> ({type: "derive", name, loc: node.loc})
     // `const` means something only at the start of an item, so it is not reserved.
     [" " "const" name:id "=" ...value:*Linear] -> ({type: "const", name, value, loc: node.loc})
     linear:Linear -> linear
@@ -69,6 +70,14 @@ TypeDecl {
     [" " "type" ["" name:id ["(," ...args:id]] ":=" ...backing:*Type] -> ({type: "nominal", name, args, backing, loc: node.loc})
     [" " "type" "linear" name:id ":=" ...backing:*Type] -> ({type: "nominal", name, backing, linear: true, loc: node.loc})
     [" " "type" "linear" ["" name:id ["(," ...args:id]] ":=" ...backing:*Type] -> ({type: "nominal", name, args, backing, linear: true, loc: node.loc})
+    [" " "type" "opaque" name:id "=" ...alias:*Type] -> ({type: "type-alias", name, alias, opaque: true, loc: node.loc})
+    [" " "type" "opaque" ["" name:id ["(," ...args:id]] "=" ...alias:*Type] -> ({type: "type-alias", name, args, alias, opaque: true, loc: node.loc})
+    [" " "type" "linear" "opaque" name:id "=" ...alias:*Type] -> ({type: "type-alias", name, alias, linear: true, opaque: true, loc: node.loc})
+    [" " "type" "linear" "opaque" ["" name:id ["(," ...args:id]] "=" ...alias:*Type] -> ({type: "type-alias", name, args, alias, linear: true, opaque: true, loc: node.loc})
+    [" " "type" "opaque" name:id ":=" ...backing:*Type] -> ({type: "nominal", name, backing, opaque: true, loc: node.loc})
+    [" " "type" "opaque" ["" name:id ["(," ...args:id]] ":=" ...backing:*Type] -> ({type: "nominal", name, args, backing, opaque: true, loc: node.loc})
+    [" " "type" "linear" "opaque" name:id ":=" ...backing:*Type] -> ({type: "nominal", name, backing, linear: true, opaque: true, loc: node.loc})
+    [" " "type" "linear" "opaque" ["" name:id ["(," ...args:id]] ":=" ...backing:*Type] -> ({type: "nominal", name, args, backing, linear: true, opaque: true, loc: node.loc})
 }
 
 function pcons(items:Pat[], loc:number) {

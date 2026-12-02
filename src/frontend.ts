@@ -191,9 +191,10 @@ function internalDiagnostic(source: string, loc: number, error: unknown): Diagno
 export function typeDiagnostic(source: string, error: TypeDiagnostic): Diagnostic {
     const span = spanAt(source, error.loc, error.end);
     // An item is better pointed at by what it is called than by its keyword alone.
-    const named = /(fn|type|test|impl|const)(\s+linear)?\s+("[^"\n]*"|[\w']+)/y;
+    const named = /(fn|type|test|impl|const|derive)(\s+linear)?(\s+opaque)?\s+("[^"\n]*"|[\w']+)/y;
     named.lastIndex = span?.start ?? source.length;
-    const item = span && /^(fn|type|test|impl|const)$/.test(source.slice(span.start, span.end));
+    const item =
+        span && /^(fn|type|test|impl|const|derive)$/.test(source.slice(span.start, span.end));
     const found = item ? named.exec(source) : null;
     if (span && found) span.end = span.start + found[0].length;
     return {
@@ -201,9 +202,18 @@ export function typeDiagnostic(source: string, error: TypeDiagnostic): Diagnosti
         code: error.code,
         message: error.message,
         ...(span ? { primary: { span, ...(error.label ? { label: error.label } : {}) } } : {}),
-        related: error.related.flatMap(({ loc, end, label }) => {
-            const at = spanAt(source, loc, end);
-            return at ? [{ span: at, label }] : [];
+        related: error.related.flatMap(({ loc, end, label, sourceId, hideSource }) => {
+            const at = sourceId ? { start: loc, end: end ?? loc + 1 } : spanAt(source, loc, end);
+            return at
+                ? [
+                      {
+                          span: at,
+                          label,
+                          ...(sourceId ? { sourceId } : {}),
+                          ...(hideSource ? { hideSource } : {}),
+                      },
+                  ]
+                : [];
         }),
         help: error.help.length ? error.help : helpFor(error.code),
     };

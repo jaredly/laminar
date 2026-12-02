@@ -212,7 +212,7 @@ class Scope {
             case 'tuple':
                 return expr.items.length ? `[${this.list(expr.items)}]` : 'null';
             case 'construct':
-                return `$.construct(${JSON.stringify(expr.name)}, [${this.list(expr.items)}])`;
+                return `$.construct(${JSON.stringify(expr.name)}, [${this.list(expr.items)}], ${JSON.stringify(expr.reporting)})`;
             case 'global':
                 return this.globals.has(expr.name)
                     ? globalName(expr.name)

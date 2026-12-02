@@ -125,7 +125,7 @@ export function runtimeSource(): string {
         readFileSync(fileURLToPath(new URL('./runtime.ts', import.meta.url)), 'utf8') +
         '\n' +
         readFileSync(fileURLToPath(new URL('./numeric.ts', import.meta.url)), 'utf8').replace(
-            "import { LaminarTrap, LaminarThrow, Char, Vector } from './runtime.ts';\n",
+            /^import \{[\s\S]*?\} from '\.\/runtime\.ts';\n/,
             '',
         )
     );

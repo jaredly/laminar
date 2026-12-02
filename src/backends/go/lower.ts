@@ -1,3 +1,4 @@
+import { reportingDescriptors, layoutReportingDescriptor, reportingName } from '../../reporting.ts';
 import { definitionOrigin } from '../../typed-ir/typed-ir.ts';
 import {
     maxCollectionLength,
@@ -103,7 +104,7 @@ export function lowerGo(program: ConcreteProgram): GoFile {
         activeLocals ? activeLocals.literal(identifier(name)) : identifier(name);
     /** A constructor's tag, as text of a string. A nested wrapper's has dots, as in `G.R`. */
     const tagText = (name: string): Expr => {
-        const text = name.split('.').map(identifier).join('.');
+        const text = reportingName(name);
         return activeLocals ? activeLocals.literal(text) : text;
     };
     /** `base.name` and `*operand`, parenthesizing only where binding requires it. */
@@ -1592,10 +1593,14 @@ ${joinCode(
                 check('arg0 < 0', 'InvalidArrayLength', 'arg0');
                 hostImports.add('unsafe');
                 body.push('elementBytes := uint64(unsafe.Sizeof(arg1))', {
-                    head: 'if elementBytes == 0', body: ['elementBytes = 1'],
+                    head: 'if elementBytes == 0',
+                    body: ['elementBytes = 1'],
                 });
-                check(goText`arg0 > ${maxCollectionLength} || uint64(arg0) > ${maxCollectionBytes} / elementBytes`,
-                    'ResourceLimit', JSON.stringify(arrayResourceMessage));
+                check(
+                    goText`arg0 > ${maxCollectionLength} || uint64(arg0) > ${maxCollectionBytes} / elementBytes`,
+                    'ResourceLimit',
+                    JSON.stringify(arrayResourceMessage),
+                );
             }
             if (op === '[]' || op === 'swapElements' || op === 'slice') {
                 const parameter = op === '[]' ? 1 : 2;
@@ -4528,8 +4533,14 @@ ${joinCode(
     const printers = new Set<string>();
     const printerNames = new Map<string, string>();
     let printLoops = 0;
+    const descriptors = reportingDescriptors(program.semantic.generic.nominalTypes);
     const print = (expr: Expr, id: string, body: Statement[]) => {
         const l = layout(id);
+        const descriptor = layoutReportingDescriptor(l.key, descriptors);
+        if (descriptor) {
+            body.push(`fmt.Print(${JSON.stringify(JSON.stringify(descriptor.opaque))})`);
+            return;
+        }
         if (isWordStorage(l.kind)) {
             body.push(go`fmt.Print(${expr})`);
         } else if (l.kind === 'i64') {
@@ -4627,6 +4638,7 @@ ${joinCode(
     // storage. Execute the entry for its effects without introducing a local.
     const printedValue = (id: string): boolean => {
         const l = layout(id);
+        if (layoutReportingDescriptor(l.key, descriptors)) return false;
         return l.kind === 'unit'
             ? false
             : l.kind === 'record'

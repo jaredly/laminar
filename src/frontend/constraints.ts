@@ -7,14 +7,10 @@ import {
 } from '../scalars.ts';
 import { OPENED, type SemanticType } from './elaborated.ts';
 import type { Ty } from './types.ts';
+import { isBuiltinTypeName } from './type-names.ts';
 
 /** A parameter index is stable across solver renaming and serialized IR. */
-export type Predicate =
-    | 'Comparable'
-    | 'Copyable'
-    | 'Droppable'
-    | 'Display'
-    | NumberPredicate;
+export type Predicate = 'Comparable' | 'Copyable' | 'Droppable' | 'Display' | NumberPredicate;
 export type NumberPredicate = 'Numeric' | 'Ordered' | 'Integer' | 'Word';
 const numberPredicates: Record<NumberPredicate, (name: string) => boolean> = {
     Numeric: isNumericType,
@@ -35,7 +31,14 @@ export const isNumberPredicate = (predicate: Predicate): predicate is NumberPred
  */
 export type Capture = 'linear' | 'state';
 export type Bound = { predicate: Predicate; parameter: number };
-type Nominal = { impossible: boolean; required: Set<number> };
+/** Structural facts stay independent of the public equality capability. */
+export type Nominal = {
+    impossible: boolean;
+    required: Set<number>;
+    equalityImpossible?: boolean;
+    equalityRequired?: Set<number>;
+};
+type NominalIdentity = { name: string; opaque?: boolean; deriveEq?: { loc: number } };
 type Constructor = { definition: string; type: SemanticType };
 
 // Solver variables have numeric identities; detached IR variables have namespaced strings.
@@ -57,7 +60,8 @@ export function requirements<V>(
     singleUseFunctions = false,
 ): V[] | undefined {
     if (isNumberPredicate(predicate)) {
-        if (type.tag === 'meta' || type.tag === 'rigid' || type.tag === 'variable') return [type.id];
+        if (type.tag === 'meta' || type.tag === 'rigid' || type.tag === 'variable')
+            return [type.id];
         const satisfies = numberPredicates[predicate];
         return type.tag === 'con' && satisfies(type.name) ? [] : undefined;
     }
@@ -100,18 +104,21 @@ export function requirements<V>(
                 else children = [held];
                 break;
             }
-            if (predicate === 'Display')
-                return isScalarType(type.name) ? [] : undefined;
+            if (predicate === 'Display') return isScalarType(type.name) ? [] : undefined;
             if (ownership) {
                 if (linear(type.name)) return undefined;
-                // A union that cannot be compared is one with a function among its fields.
+                // Structural function containment is independent of equality opt-in.
                 if (singleUseFunctions && nominal.get(type.name)?.impossible) return undefined;
                 children = type.name === 'Chan' ? [] : type.args;
             } else {
                 const summary = nominal.get(type.name);
-                if (summary?.impossible) return undefined;
+                // Missing nominal metadata is not evidence that a type is transparent.
+                if (!summary && !isBuiltinTypeName(type.name)) return undefined;
+                if (summary?.equalityImpossible ?? summary?.impossible) return undefined;
                 children = summary
-                    ? [...summary.required].map((index) => type.args[index]!)
+                    ? [...(summary.equalityRequired ?? summary.required)].map(
+                          (index) => type.args[index]!,
+                      )
                     : type.args;
             }
             break;
@@ -126,11 +133,63 @@ export function requirements<V>(
     return variables;
 }
 
-/** A recursive union starts with no field requirements. Each pass can only add them. */
+/**
+ * Compute two monotone fixed points over the same nominal graph. Structural function
+ * containment drives pure-mode ownership; equality additionally seeds non-opted-in opaque
+ * types as unavailable. Recursive parameter obligations can only grow in either pass.
+ */
 export function comparableUnions(
     constructors: readonly { definition: string; type: SemanticType | Ty }[],
+    imported: ReadonlyMap<string, Nominal> = new Map(),
+    identities: readonly NominalIdentity[] = [],
 ): Map<string, Nominal> {
-    const unions = new Map<string, Nominal>();
+    const structural = structuralUnions(
+        constructors,
+        imported,
+        identities.map(({ name }) => ({ name })),
+    );
+    const equality = structuralUnions(
+        constructors,
+        new Map(
+            [...imported].map(([name, s]) => [
+                name,
+                {
+                    impossible: s.equalityImpossible ?? s.impossible,
+                    required: s.equalityRequired ?? s.required,
+                },
+            ]),
+        ),
+        identities,
+    );
+    return new Map(
+        [...structural].map(([name, s]) => [
+            name,
+            {
+                ...s,
+                equalityImpossible: equality.get(name)?.impossible ?? false,
+                equalityRequired: equality.get(name)?.required ?? new Set(),
+            },
+        ]),
+    );
+}
+
+function structuralUnions(
+    constructors: readonly { definition: string; type: SemanticType | Ty }[],
+    imported: ReadonlyMap<string, Nominal>,
+    identities: readonly NominalIdentity[] = [],
+): Map<string, Nominal> {
+    const unions = new Map<string, Nominal>(
+        [...imported].map(([name, summary]) => [
+            name,
+            { impossible: summary.impossible, required: new Set(summary.required) },
+        ]),
+    );
+    for (const identity of identities) {
+        if (identity.opaque && !identity.deriveEq)
+            unions.set(identity.name, { impossible: true, required: new Set() });
+        else if (!unions.has(identity.name))
+            unions.set(identity.name, { impossible: false, required: new Set() });
+    }
     const variants = constructors.flatMap(({ definition, type }) => {
         if (
             !definition.startsWith('constructor/') ||
@@ -203,7 +262,7 @@ export const predicateErrors: Record<Predicate, [string, string]> = {
     ],
     Comparable: [
         'not-comparable',
-        'Functions cannot be compared with == or !=, including inside data',
+        'Equality requires comparable data; opaque types must opt in with `derive eq`, and functions cannot be compared',
     ],
     Droppable: ['linear-unconsumed', 'This function may drop the argument, so it cannot be linear'],
     Copyable: ['dup-linear', 'This function may copy the argument, so it cannot be linear'],

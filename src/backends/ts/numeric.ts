@@ -1,4 +1,11 @@
-import { LaminarTrap, LaminarThrow, Char, Vector } from './runtime.ts';
+import {
+    LaminarTrap,
+    LaminarThrow,
+    Char,
+    Vector,
+    reportedMarker,
+    reportingName,
+} from './runtime.ts';
 /** Independent scalar semantics used by generated modules. */
 export interface Num<T> {
     binary(op: string, a: T, b: T): T;
@@ -105,8 +112,12 @@ export const scalarEqual = (a: unknown, b: unknown): boolean => {
     if (a === b) return true;
     if (a instanceof Char && b instanceof Char) return a.code === b.code;
     if (!a || !b || typeof a !== 'object' || typeof b !== 'object') return false;
-    const left = Object.keys(a).sort(),
-        right = Object.keys(b).sort();
+    const left = Object.keys(a)
+            .filter((k) => k !== '$opaque')
+            .sort(),
+        right = Object.keys(b)
+            .filter((k) => k !== '$opaque')
+            .sort();
     return (
         left.length === right.length &&
         left.every(
@@ -166,6 +177,8 @@ type DisplayShape = {
     args?: DisplayShape[];
 };
 export const scalarDescribe = (value: unknown, shape?: DisplayShape): string => {
+    const marker = reportedMarker(value);
+    if (marker) return marker;
     if (value instanceof Vector)
         return '[:' + value.items.map((v) => scalarDescribe(v, shape?.args?.[0])).join(', ') + ':]';
     if (value instanceof Char) {
@@ -183,7 +196,7 @@ export const scalarDescribe = (value: unknown, shape?: DisplayShape): string => 
             const items = value.items,
                 itemShapes = shape?.row?.fields?.find((f) => f.name === value.tag)?.type.items;
             return (
-                String(value.tag) +
+                reportingName(String(value.tag)) +
                 (items.length
                     ? '(' + items.map((v, k) => scalarDescribe(v, itemShapes?.[k])).join(', ') + ')'
                     : '')

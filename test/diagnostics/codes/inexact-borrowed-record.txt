@@ -2,4 +2,4 @@ type error [inexact-borrowed-record]: A borrowed match with constructors rebuild
   --> codes/inexact-borrowed-record.lm:3:9
     |
   3 |         {x, ...r} -> ()
-    |         ^
+    |         ^^^^^^^^^

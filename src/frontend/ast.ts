@@ -90,15 +90,33 @@ export type NeedsItem = TypeField | { include: Type; loc: Loc };
 export type Needs = NeedsItem[];
 
 export type TypeDecl =
-    | { type: 'type-alias'; name: Id; alias: Type; loc: Loc; args?: Id[]; linear?: boolean }
+    | {
+          type: 'type-alias';
+          name: Id;
+          alias: Type;
+          loc: Loc;
+          args?: Id[];
+          linear?: boolean;
+          opaque?: boolean;
+      }
     /** `type Name := Backing`: a new type that wraps its backing type. */
-    | { type: 'nominal'; name: Id; backing: Type; loc: Loc; args?: Id[]; linear?: boolean };
+    | {
+          type: 'nominal';
+          name: Id;
+          backing: Type;
+          loc: Loc;
+          args?: Id[];
+          linear?: boolean;
+          opaque?: boolean;
+          /** An impl request attached by name resolution; validated after backing resolution. */
+          deriveEq?: { loc: Loc };
+      };
 export const isTypeDecl = <T extends { type: string }>(item: T): item is T & TypeDecl =>
     item.type === 'type-alias' || item.type === 'nominal';
 
 export type File = TopItem[];
 /** An item of a program. */
-export type FileItem = Linear | Decl | TypeDecl | ImplItem | ConstItem;
+export type FileItem = Linear | Decl | TypeDecl | ImplItem | ConstItem | DeriveItem;
 /** Anything written at the top of a file. */
 export type TopItem = FileItem | TestItem | RejectsItem | ImportItem;
 /** File-only dependency declaration, consumed before preparation and checking. */
@@ -110,10 +128,12 @@ export type Exposures = Id[];
  * An item once each `impl` is expanded to its members and each constant is a function, as
  * everything after `prepareFile` sees them.
  */
-export type FlatItem = Exclude<FileItem, ImplItem | ConstItem>;
-export type FlatTopItem = Exclude<TopItem, ImplItem | ConstItem | ImportItem>;
+export type FlatItem = Exclude<FileItem, ImplItem | ConstItem | DeriveItem>;
+export type FlatTopItem = Exclude<TopItem, ImplItem | ConstItem | DeriveItem | ImportItem>;
 /** `impl Name { items }`: the members of a type declared in the same scope. */
 export type ImplItem = { type: 'impl'; name: Id; items: FileItem[]; loc: Loc };
+/** A contextual impl item, consumed by expansion rather than emitted as a member. */
+export type DeriveItem = { type: 'derive'; name: Id; loc: Loc };
 /** `const name = value`, at the top of a file or in an `impl`. */
 export type ConstItem = { type: 'const'; name: Id; value: Linear; loc: Loc; end?: Loc };
 /** `test "name" { body }`, which only a test run executes. */

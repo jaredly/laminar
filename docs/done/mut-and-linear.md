@@ -67,3 +67,14 @@ case. A getter-only lens may come later as a capability restriction, never as a 
    plain, and reading a `mut` binding consumes it for every type. Auto-copying on reads of `mut`
    would leave the place full, so `x := x + 1` would return the old value instead of `()`.
 4. **Getter-only lenses:** out of scope for this work.
+
+## Opaque resource modules
+
+The implemented combined form is `type linear opaque Resource := T` (nominal `:=`, not alias
+`=`). In dual mode, only code in its defining file can construct or inspect the backing.
+An importer can borrow the whole resource, transfer it, or invoke a public consumer such as
+`Resource.close`. Destructuring, field moves and record spreads cannot evade consumption;
+copying, abandoning a captured closure, or leaving the value live on a throw still fail the
+ordinary ownership checks. Capturing it and invoking the closure to consume it is legal.
+Opacity alone changes no copy/drop capabilities and introduces no additional linear enforcement
+in pure mode. See [opaque language rules](type-inference.md#opaque-types).

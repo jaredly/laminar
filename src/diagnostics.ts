@@ -14,7 +14,7 @@ export type Diagnostic = {
     /** Where the mistake is, when that is known. */
     primary?: { span: Span; label?: string; sourceId?: SourceId };
     /** Other places that explain it. */
-    related: { span: Span; label: string; sourceId?: SourceId }[];
+    related: { span: Span; label: string; sourceId?: SourceId; hideSource?: boolean }[];
     /** What to do about it. */
     help: string[];
 };
@@ -80,9 +80,9 @@ export function excerpt(
     color = false,
 ): string[] {
     const lines = source.split('\n');
-    const marks: Mark[] = diagnostic.related.map((r) =>
-        mark(lines, source, r.span, false, r.label),
-    );
+    const marks: Mark[] = diagnostic.related
+        .filter((r) => !r.hideSource)
+        .map((r) => mark(lines, source, r.span, false, r.label));
     if (diagnostic.primary) {
         const { span, label = '' } = diagnostic.primary;
         marks.push(mark(lines, source, span, true, label));
@@ -165,6 +165,10 @@ export function renderSourceDiagnostic(
         const position = at === undefined ? undefined : locate(source.text, at);
         out.push(`  --> ${source.path}${position ? `:${position.line}:${position.column}` : ''}`);
         out.push(...excerpt(source.text, marks, options.color).map((line) => '  ' + line));
+        // An opaque declaration's source line contains the private representation. Keep
+        // its public location and label without copying that line into importer diagnostics.
+        for (const mark of marks.related.filter((r) => r.hideSource))
+            out.push(`  = note: ${mark.label}`);
     }
     for (const help of diagnostic.help) out.push(`  = help: ${help}`);
     return out.join('\n');

@@ -216,22 +216,26 @@ test('packed zlib decoder accepts binary oracle streams and rejects corrupt leng
             '// BENCH_ENTRY',
         )[0];
     const checked = checkSource(
-        source +
-            `
+        checkedEntry(
+            source +
+                `
 { let n = readInt()
   let mut stream = Vector.array(n, U8.fromInteger(0))
   readBytesValues(0, ~stream)
   match decode(~stream) { Some(bytes) -> (true, bytes)
                          None -> (false, Vector.array(0, U8.fromInteger(0))) } }`,
+        ),
     );
     const decode = (stream: number[]) => {
         const lines = [stream.length, ...stream].map(String);
         let at = 0;
-        return executeTypedProgram(checked, {
-            stdin: () => lines[at++] ?? '',
-            stdout: () => {},
-            maxSteps: 10_000_000,
-        });
+        return successfulValue(
+            executeTypedProgram(checked, {
+                stdin: () => lines[at++] ?? '',
+                stdout: () => {},
+                maxSteps: 10_000_000,
+            }),
+        );
     };
     for (const values of [[], [0, 255, 128, 0], Array.from({ length: 256 }, (_, i) => i)]) {
         const oracle = spawnSync(

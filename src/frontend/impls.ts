@@ -218,6 +218,8 @@ export function expandImpls(
     let waiting: (Entry & { item: Decl })[] = [];
     /** The first `impl` of each type, by its full name. */
     const implemented = new Map<string, number>();
+    // Collect by resolved name: an impl may precede its declaration, including nested ones.
+    const derives = new Map<string, { loc: number }>();
 
     const file: Block = {
         prefix: '',
@@ -433,6 +435,24 @@ export function expandImpls(
                     if (!nested.has(full)) nested.set(full, item.name.loc);
                     output.push({ item: resolveDecl(item, full, block.scope.types), source });
                 }
+            } else if (item.type === 'derive') {
+                interrupt();
+                const declared = around.types.get(impl.name.text)!;
+                const first = derives.get(type);
+                const why =
+                    item.name.text !== 'eq'
+                        ? `Unknown derive \`${item.name.text}\`; the supported derive is \`eq\``
+                        : declared.type !== 'nominal' || !declared.opaque
+                          ? 'Only an opaque nominal type can request `derive eq`'
+                          : first
+                            ? 'Equality is already requested for this type'
+                            : undefined;
+                if (why) {
+                    const error = new TypeDiagnostic('invalid-derive', item.loc, why);
+                    if (first)
+                        error.related.push({ loc: first.loc, label: 'the first derive is here' });
+                    refuse(error, source);
+                } else derives.set(type, { loc: item.loc });
             } else if (item.type === 'impl') {
                 interrupt();
                 expand(item, block, source);
@@ -500,6 +520,17 @@ export function expandImpls(
     const refusedImpls: { type: string; lost: Lost }[] = [];
 
     source.forEach((item, at) => {
+        if (item.type === 'derive') {
+            refuse(
+                new TypeDiagnostic(
+                    'invalid-derive',
+                    item.loc,
+                    'A derive item belongs in the impl of its opaque type',
+                ),
+                at,
+            );
+            return;
+        }
         if (item.type === 'impl') {
             // An `impl` takes no signature, and one before it reaches nothing beyond it.
             if (waiting.length) {
@@ -571,7 +602,11 @@ export function expandImpls(
         lost.types = lost.types.filter((name) => !types.has(name) && !nested.has(name));
     }
     return {
-        items,
+        items: items.map((item) =>
+            item.type === 'nominal' && derives.has(item.name.text)
+                ? { ...item, deriveEq: derives.get(item.name.text)! }
+                : item,
+        ),
         sources,
         errors: errors.sort((a, b) => a.source - b.source || a.error.loc - b.error.loc),
         names: {

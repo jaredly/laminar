@@ -1,4 +1,4 @@
-type error [not-comparable]: Functions cannot be compared with == or !=, including inside data
+type error [not-comparable]: Equality requires comparable data; opaque types must opt in with `derive eq`, and functions cannot be compared
   --> codes/not-comparable.lm:2:4
     |
   2 | {f == f}

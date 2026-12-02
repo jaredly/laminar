@@ -1,3 +1,4 @@
+import { markReported, type ReportingDescriptor } from '../../reporting.ts';
 /**
  * What emitted JavaScript calls `$`: the natives, in the linear IR's calling convention, and
  * the helpers that patterns need. A native that borrows a lens returns, as any function does,
@@ -215,7 +216,8 @@ export function createRuntime(host: JsHost = {}) {
     return {
         natives,
         trap,
-        construct,
+        construct: (name: string, items: unknown[], reporting?: ReportingDescriptor) =>
+            markReported(construct(name, items), reporting),
         equal,
         show: interpolated,
         /** The fields `names` have the values at the same positions, besides those of `rest`. */

@@ -1,3 +1,4 @@
+import { reportedMarker, reportingName } from './reporting.ts';
 /**
  * What runtime values mean, apart from how a program is run: the parts of the reference
  * evaluator that the linear IR's JavaScript runtime shares with it. A value of a kind named
@@ -81,11 +82,14 @@ export const equal = (a: unknown, b: unknown): boolean => {
 
 /** Result values: vectors are reported as arrays, as the result protocol prints them. */
 export function report(value: unknown): unknown {
+    const marker = reportedMarker(value);
+    if (marker) return marker;
     if (Array.isArray(value)) return value.map(report);
     if (value && typeof value === 'object') {
         const v = value as Compound;
         if (v.kind === 'vector') return v.items.map(report);
-        if (v.kind === 'variant') return { ...v, items: v.items.map(report) };
+        if (v.kind === 'variant')
+            return { ...v, name: reportingName(v.name), items: v.items.map(report) };
         // Reported as compiled programs print one: a string.
         if (v.kind === 'char') return String.fromCodePoint(v.code);
         // And a word as they print one: a number.

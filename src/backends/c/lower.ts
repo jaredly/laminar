@@ -1,3 +1,4 @@
+import { reportingDescriptors, layoutReportingDescriptor, reportingName } from '../../reporting.ts';
 import { definitionOrigin } from '../../typed-ir/typed-ir.ts';
 import { decodeDeclarationIdentity } from '../../frontend/identity.ts';
 import {
@@ -161,7 +162,7 @@ export function lowerC(
         activeLocals ? activeLocals.literal(identifier(name)) : identifier(name);
     /** A constructor's tag, as text of a string. A nested wrapper's has dots, as in `G.R`. */
     const tagText = (name: string): Expr => {
-        const text = name.split('.').map(identifier).join('.');
+        const text = reportingName(name);
         return activeLocals ? activeLocals.literal(text) : text;
     };
     /** `base.name` and `*operand`, parenthesizing only where binding requires it. */
@@ -4287,8 +4288,14 @@ export function lowerC(
     );
     // Test-only structured result adapter; never exports borrowed storage.
     let printLoops = 0;
+    const descriptors = reportingDescriptors(program.semantic.generic.nominalTypes);
     const print = (expr: Expr, id: string, body: Statement[]) => {
         const l = layout(id);
+        const descriptor = layoutReportingDescriptor(l.key, descriptors);
+        if (descriptor) {
+            body.push(`fputs(${JSON.stringify(JSON.stringify(descriptor.opaque))}, stdout);`);
+            return;
+        }
         if (l.kind === 'i64') body.push(`${use('print_int')}(${expr});`);
         else if (isWordStorage(l.kind)) body.push(`${use('print_uint')}(${expr});`);
         else if (l.kind === 'char') body.push(`${use('print_char')}(${expr});`);
