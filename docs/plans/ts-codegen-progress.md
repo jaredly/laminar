@@ -3,9 +3,12 @@
 Updated 2026-12-01. **Phases 0–6 implemented; only task/channel corpus cases remain deferred.**
 Checkpoints on `codex/ts-codegen`: `6194b77` (Phases 0–3), `668bd74` (Phase 4),
 `d1b38ae` (Phase 5), `e594e03` (Phase 6, committed by the user).
-The full repository regression has passed. Resume at Phase 7; Phases 7–10
-have not started. Use a new clean-context subagent for each phase and commit
-each completed phase separately before starting the next.
+The full repository regression has passed. Resume at Phase 8; Phases 8–10
+have not started. Phase 7 was deferred on 2026-12-01 to the
+[provisional per-definition integers plan](ts-per-definition-integers-plan.md),
+pending demonstrated need. It is not a prerequisite for the remaining phases.
+Use a new clean-context subagent for each phase and commit each completed phase
+separately before starting the next.
 Work stays in `/Users/jared/.codex/worktrees/ts-codegen/ts`. Earlier per-phase
 status and rejection statements are historical; the Phase 6 section is current.
 

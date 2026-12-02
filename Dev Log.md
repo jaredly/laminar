@@ -18,11 +18,12 @@ Plans in motion
 - [x] no traps thx
 - [/] modules and impl
     - [x] mutual recursion
-    - [/] impl
+    - [x] impl
+    - [/] opaque types
     - [ ] importssssss and such
 - [x] is zig worth keeping around?
 - [ ] ... a stdlib, string, list, vector, map, set
-- [/] doing the value-passing IR for inspection / understanding
+- [x] doing the value-passing IR for inspection / understanding
 - [/] typescript target
 - [x] make the web editor show you the compiled code for various things
     - [ ] get mandlebrot working once we have the ts target

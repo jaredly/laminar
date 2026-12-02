@@ -1,7 +1,8 @@
 # Plan: TypeScript Backend for Laminar
 
-Status (2026-12-01): **Phases 0–6 complete. Resume at Phase 7.** Phases 7–10
-have not started; task/channel gates remain Phase 9. See
+Status (2026-12-01): **Phases 0–6 complete. Resume at Phase 8.** Phase 7
+is deferred pending need in a [separate provisional plan](ts-per-definition-integers-plan.md).
+Phases 8–10 have not started; task/channel gates remain Phase 9. See
 [the progress and handoff log](ts-codegen-progress.md). Revised 2026-11-30 for the current typed IR,
 which since the first draft has gained records and structural unions, sized
 integers, thrown errors, dependency injection, borrowed matches, owned lenses,
@@ -37,18 +38,17 @@ Both integer modes pass every claimed synchronous corpus program.
 Continue in order, using a **new clean-context subagent for each phase**, and
 make a **separate commit after each completed phase** before starting the next:
 
-1. **Phase 7 — not started:** choose per-definition integer-mark syntax, carry
-   it into typed IR, and implement/test exact/default boundary adapters and
-   rejected boundaries from §4. Whole-file pragmas and compiler options already
-   work; per-definition marks and adapters do not.
-2. **Phase 8 — not started:** public exports, declaration/package consumer,
+1. **Phase 8 — not started:** public exports, declaration/package consumer,
    CLI (`--target ts`, `--ints`), required CI gate and `docs/ts-backend.md`.
-3. **Phase 9 — not started:** generator/scheduler mode, tasks/channels/deadlock
+2. **Phase 9 — not started:** generator/scheduler mode, tasks/channels/deadlock
    tests and compiled playground execution. Retire the 18 explicit task/channel
    inventory deferrals, including the remaining Phase 3 channel wrapper.
-4. **Phase 10 — not started:** profile and compare with evaluator/Go/C, then
+3. **Phase 10 — not started:** profile and compare with evaluator/Go/C, then
    optimize with each benchmark's integer mode recorded. Existing Phase 1 and
    Phase 5 measurement files are baselines, not completion of this phase.
+
+Phase 7 is outside this sequence and remains provisional pending demonstrated
+need; Phase 8 does not depend on it. Phase numbers are retained for continuity.
 
 Read the latest Phase 6 section of the progress log and the coverage manifests
 before continuing; earlier per-phase deferral statements are historical. Keep
@@ -231,47 +231,19 @@ In exact code, `Int` is a `bigint` with the same semantics as other targets:
 sizes, and other natives that take or return `Int` need a form for each
 representation.
 
-Opt-in comes in two steps.
+**Whole program (implemented in Phase 1).** Select exact integers with
+`compileTs(program, { ints: 'exact' })` or a `// laminar: ints exact` file
+pragma. The checker preserves the pragma as `TypedProgram.ints`; conflicting
+compiler options are rejected. There are no mixed integer boundaries inside the
+program, so this needs no conversions. CLI `--ints exact` routing remains
+Phase 8.
 
-**Whole program (Phase 1).** `compileTs(program, { ints: 'exact' })` and
-`--ints exact`, plus a file pragma so that a program can declare its own
-requirement. The existing `// laminar:` pragma only selects `pure` or `dual`, so
-`src/frontend/mode.ts` needs a second form. There are no boundaries inside the
-program, so this needs no conversions.
-
-**Per definition or module (Phase 7).** A top-level definition, including its
-nested functions, can be marked exact. Laminar has no modules yet
-(`docs/module-system-options.md`), so module opt-in means marking every
-definition in a file until it does. The syntax is undecided. The mark must
-reach typed IR (for example, `IRUnit.ints`); targets with 64-bit `Int` ignore
-it.
-
-The work here is the **boundary**: a call or definition reference between exact
-and default code has one `Int` representation on each side. The compiler
-inserts adapters chosen from the static type:
-
-| Crossing type                                            | Adapter                                                                                                 |
-| :------------------------------------------------------- | :------------------------------------------------------------------------------------------------------ |
-| `Int`                                                    | `BigInt(n)` one way; the other way traps with `int-range` if the value doesn't fit                      |
-| tuple or record                                          | rebuild, adapting each part                                                                             |
-| lens                                                     | a lens that converts on `peek` and `replace`                                                            |
-| function                                                 | a wrapper that adapts arguments and results, including lens arguments                                   |
-| type parameter                                           | none: parametric code never inspects the value, and its numeric dictionary comes from the instantiation |
-| vector, nominal type, union, or channel containing `Int` | rejected at first with an `int-boundary` diagnostic                                                     |
-| `Int` in dependencies or thrown errors                   | rejected at first                                                                                       |
-
-The rejected cases would need a deep copy, which is wrong for a mutable or
-borrowed value, or a wrapper of their own. Relax them only when a real program
-needs it. Adapting a function or lens must preserve its affine use and
-`finish`.
-
-A value too large for a default `Int` can't cross into default code as an
-`Int`, so every function that handles it must be exact.
-
-If these boundaries prove too restrictive, the alternative is a distinct 64-bit
-signed type (`I64`). The checker would then track the difference through
-containers and generics with explicit conversions, but it is a language change
-for every target.
+**Per-definition selection is deferred.** Whole-program selection is the
+supported scope of this plan. Mixed default/exact code, integer marks, and
+boundary adapters are an optional proposal in the
+[provisional per-definition integers plan](ts-per-definition-integers-plan.md).
+Revisit it only when a concrete use case shows that whole-program selection is
+insufficient; it does not block the remaining phases.
 
 ### Arithmetic in generic code
 
@@ -468,7 +440,9 @@ Existing code to change:
 
 ## 12. Phases
 
-**Progress:** Phases **0–6 complete** at `e594e03`; Phases **7–10 unstarted**.
+**Progress:** Phases **0–6 complete** at `e594e03`; Phases **8–10 unstarted**.
+Phase 7 is deferred to the [provisional per-definition integers plan](ts-per-definition-integers-plan.md)
+and is not a gate for completing this plan. Continue with Phase 8.
 The handoff checkpoint above records validation and the required continuation
 workflow. The gates below remain the implementation contract.
 
@@ -488,7 +462,6 @@ must also pass in whole-program exact mode.
 | 4     | Closures, first-class functions, owned lenses, `aslens`, `give`                                                                                                                  | Callable, closure, `capturedCleanupSamples`, `ownedLensSamples`, `aslensSamples`, `deferredStorageSamples`                                                                                                                                                                                                                                        |
 | 5     | Vectors, byte I/O, host natives                                                                                                                                                  | `vectorSamples`, `vectorTraps`, `runtimeImportSamples`; an indexed-write loop that scales linearly                                                                                                                                                                                                                                                |
 | 6     | Thrown errors and dependencies                                                                                                                                                   | `throwsSamples`, `test/throws-execution.test.ts`, `test/di.test.ts`; then every non-task sample in the corpus                                                                                                                                                                                                                                     |
-| 7     | Per-definition exact integers: syntax, typed IR mark, boundary adapters (§4)                                                                                                     | Each adapter in both directions; each rejected boundary; out-of-range traps; a mixed program matching the evaluator                                                                                                                                                                                                                               |
 | 8     | Exports, packaging, CLI, CI, `docs/ts-backend.md`                                                                                                                                | A sample npm consumer type-checks against the `.d.ts` and runs                                                                                                                                                                                                                                                                                    |
 | 9     | Suspending mode (§9)                                                                                                                                                             | `taskSamples`, channel and deadlock tests; the playground can run compiled output                                                                                                                                                                                                                                                                 |
 | 10    | Performance, guided by profiles                                                                                                                                                  | Recorded comparison with the evaluator, Go, and C on `bench/algorithms`, noting each program's `Int` mode                                                                                                                                                                                                                                         |
@@ -515,15 +488,18 @@ Task, channel and network services fail early with `unsupported-import`, before
 unsupported channel/socket types can obscure that diagnostic. Direct style is
 synchronous; suspending mode remains Phase 9, and sockets remain out of scope
 as described in §9. Native optional-toolchain skips do not skip any TS gate.
-Per-definition integer boundaries, public exports, packaging and CLI/CI routing
-remain Phases 7–8. See the progress log for final checks and the existing frontend
-restrictions on lens-valued branches and lens-block injection syntax.
+Public exports, packaging and CLI/CI routing remain Phase 8. Per-definition
+integer boundaries are deferred to the separate provisional plan. See the
+progress log for final checks and the existing frontend restrictions on
+lens-valued branches and lens-block injection syntax.
 
 The evaluator defaults to a limit of 1,000,000 steps; long-running samples need
 a higher `maxSteps` when used as the oracle.
 
 **Phase 8 export boundary.** Export named definitions with ordinary generic
-signatures. Default `Int` exports as `number` and exact `Int` as `bigint`.
+signatures. The whole-program integer mode determines the export representation:
+default `Int` exports as `number` and exact `Int` as `bigint`. This requires no
+per-definition integer selection or internal mixed-mode adapters.
 Check incoming default `Int` arguments with `Number.isSafeInteger`, and wrap
 incoming exact ones. A generic export that needs a numeric dictionary must be
 exported at a chosen type. As in the C backend, start by rejecting exports that
@@ -564,7 +540,6 @@ single file gets.
 | :---------------------------------------------------------------------- | :------------------------------------------------------------------------------------------------------- |
 | A program works elsewhere but traps with `int-range` here               | The trap and the literal diagnostic name exact integers; document the difference prominently             |
 | Two `Int` representations double the untested paths                     | Run every claimed sample in exact mode too                                                               |
-| Per-definition boundaries are too restrictive or subtle                 | Ship whole-program exact first; add adapters case by case; consider `I64` (§4)                           |
 | Dictionaries or range checks are too slow                               | Inline known types; measure in Phase 1; fall back to specializing the definitions that need dictionaries |
 | Lens indirection is slow                                                | Plain locals for never-acquired places; Phase 10                                                         |
 | Casts hide lowering bugs                                                | Limit them to §5's cases; track counts                                                                   |
@@ -587,6 +562,9 @@ Settled:
 
 Settled in Phase 1: `// laminar: ints exact` (or `default`) in the file header, alongside an optional language-mode pragma. The checker preserves it as `TypedProgram.ints`; conflicting `compileTs` options are rejected. CLI routing remains Phase 8.
 
-Open:
+Deferred pending need:
 
-- Syntax for the per-definition integer mark (Phase 7).
+- Per-definition integer selection (former Phase 7), including syntax and
+  boundary adapters, lives in the [provisional plan](ts-per-definition-integers-plan.md).
+  Whole-program selection is sufficient for the active plan; revisit this only
+  for a demonstrated use case.
