@@ -269,6 +269,9 @@ nominal type. This covers what the earlier union plan's `newtype` was for.
 
 Opaque types are not implemented. The following is the remaining design.
 
+The [opaque types plan](plans/opaque-types-plan.md) breaks this work into implementation phases
+after type modules, including proposed defaults for equality opt-in and redacted value output.
+
 Outside the module that declares it, an opaque type must hide:
 
 - construction and every pattern, owned or borrowed;
@@ -866,6 +869,7 @@ Phase 3 was delivered by the [mutual recursion plan](plans/mutual-recursion-plan
 by the [`impl` blocks plan](plans/impl-blocks-plan.md#results). Type modules, phase 5, are next;
 the [type modules plan](plans/type-modules-plan.md) breaks that work into implementation stages
 and identifies the remaining proposed decisions.
+The [opaque types plan](plans/opaque-types-plan.md) follows it for phase 6.
 
 Phases 1 and 2 were delivered by the [union plan](plans/one-kind-of-union-plan.md#phases),
 including its seven steps and the nominal record field support added afterwards. The union plan's

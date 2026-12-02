@@ -1,4 +1,9 @@
 
+- I want to be able to provide a custom eq for a type impl, not just derive eq
+- I want to be able to provide a Display for a type implt, to implement Displayable
+
+---
+
 Before I publicize:
 -> do I publish a non-dual mode thing?
 -> is there ... a way to lower dual-mode code to pure mode?
