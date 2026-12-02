@@ -1,5 +1,5 @@
 @config {
-    reserved: [inject let lens mut linear not if then else ~ <- = := case :: => _ @]
+    reserved: [import inject let lens mut linear not if then else ~ <- = := case :: => _ @]
 }
 
 // The text of a string is bound with `chars`, since `id` refuses a reserved word.
@@ -10,10 +10,31 @@ File {
 
 // Anything written at the top of a file: an item of the program, or a test of it.
 TopItem {
+    item:ImportItem -> item
     [" " "test" ["\"" name:chars] body:Linear] -> ({type: "test", name: name.text, body, loc: node.loc})
     [" " "rejects" ["\"" code:chars] items:RejectedItems] -> ({type: "rejects", code: code.text, items, loc: node.loc})
     [" " "rejects" ["\"" code:chars] ["\"" message:chars] items:RejectedItems] -> ({type: "rejects", code: code.text, message: message.text, items, loc: node.loc})
     item:FileItem -> item
+}
+
+ImportItem {
+    [" " "import" path:ImportPath] -> ({type: "import", path, loc: node.loc})
+    [" " "import" path:ImportPath "as" alias:id] -> ({type: "import", path, alias, loc: node.loc})
+    [" " "import" path:ImportPath "exposing" exposing:Exposures] -> ({type: "import", path, exposing, loc: node.loc})
+    [" " "import" path:ImportPath "as" alias:id "exposing" exposing:Exposures] -> ({type: "import", path, alias, exposing, loc: node.loc})
+}
+ImportPath {
+    name:id -> name.text
+    ["" ...parts:ImportPathToken] -> parts.join("")
+}
+ImportPathToken {
+    text:id -> text.text
+    text:op -> text.text
+}
+Exposures {
+    ["[," ...names:id] -> names
+    ["[" name:id] -> [name]
+    ["["] -> []
 }
 
 FileItem {

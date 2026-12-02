@@ -20,7 +20,7 @@ import {
     type Pat,
     type RecordItem,
     type Term,
-    type TopItem,
+    type TopItem as SourceTopItem,
     type Type,
     type TypeDecl,
 } from './ast.ts';
@@ -28,6 +28,8 @@ import { similarName } from './similar-name.ts';
 import { stronglyConnected } from './strongly-connected.ts';
 import { isBuiltinTypeName, isPreludeTypeName } from './type-names.ts';
 import { TypeDiagnostic } from './types.ts';
+
+type TopItem = Exclude<SourceTopItem, { type: 'import' }>;
 
 /** What a file declares by name, each with where it is first declared. */
 export type Names = {
@@ -164,7 +166,20 @@ const constantSignature = (declared: Decl): Decl =>
  * Replace each `impl` with its members. `outer` is what an enclosing scope declares: for a
  * `rejects` block, the names of the file that it sees.
  */
-export function expandImpls(source: readonly TopItem[], outer: Names = noNames): Expansion {
+export function expandImpls(
+    raw: readonly SourceTopItem[],
+    outer: Names = noNames,
+    imported: Scope = noScope,
+): Expansion {
+    const source = raw.map((item) => {
+        if (item.type === 'import')
+            throw new TypeDiagnostic(
+                'import-loader-required',
+                item.loc,
+                'Imports require an explicit module coordinator',
+            );
+        return item;
+    });
     const types = new Map<string, TypeDecl>(),
         values = new Map<string, number>(),
         members = new Map<string, number>(),
@@ -208,7 +223,7 @@ export function expandImpls(source: readonly TopItem[], outer: Names = noNames):
         prefix: '',
         types,
         refused: new Set(),
-        scope: { values: plain, types: new Map() },
+        scope: { values: new Map([...imported.values, ...plain]), types: imported.types },
         members: { values: new Map(), types: new Map() },
         outerTypes: new Set(),
     };
@@ -220,17 +235,39 @@ export function expandImpls(source: readonly TopItem[], outer: Names = noNames):
             declared = block.types.get(name);
         if (!declared) {
             const meant = similarName(name, block.types.keys());
-            const why =
-                block.outerTypes.has(name) || outer.types.has(name)
-                    ? `\`${name}\` is declared in an outer scope, and an \`impl\` goes in the same scope as its \`type\``
-                    : isBuiltinTypeName(name)
-                      ? `\`${name}\` is a built-in type, so it cannot have an \`impl\``
-                      : isPreludeTypeName(name)
-                        ? `\`${name}\` is a type of the prelude, so it cannot have an \`impl\``
-                        : `No type \`${name}\` is declared here, so it cannot have an \`impl\`${meant ? `. Did you mean ${meant}?` : ''}`;
+            const why = imported.types.has(name)
+                ? `\`${name}\` is imported; an imported type can only be implemented in its declaring file`
+                : block.outerTypes.has(name) || outer.types.has(name)
+                  ? `\`${name}\` is declared in an outer scope, and an \`impl\` goes in the same scope as its \`type\``
+                  : isBuiltinTypeName(name)
+                    ? `\`${name}\` is a built-in type, so it cannot have an \`impl\``
+                    : isPreludeTypeName(name)
+                      ? `\`${name}\` is a type of the prelude, so it cannot have an \`impl\``
+                      : `No type \`${name}\` is declared here, so it cannot have an \`impl\`${meant ? `. Did you mean ${meant}?` : ''}`;
             return new TypeDiagnostic('impl-without-type', impl.loc, why);
         }
         if (declared.type === 'type-alias') {
+            const foreign = (alias: TypeDecl, seen = new Set<string>()): boolean => {
+                if (alias.type !== 'type-alias' || seen.has(alias.name.text)) return false;
+                seen.add(alias.name.text);
+                const target =
+                    alias.alias.type === 'id'
+                        ? alias.alias.text
+                        : alias.alias.type === 'constr'
+                          ? alias.alias.name.text
+                          : undefined;
+                if (!target) return false;
+                if (imported.types.has(target) || imported.types.has(target.split('.')[0]!))
+                    return true;
+                const next = block.types.get(target);
+                return !!next && foreign(next, seen);
+            };
+            if (foreign(declared))
+                return new TypeDiagnostic(
+                    'impl-without-type',
+                    impl.loc,
+                    `\`${full}\` aliases an imported type; its implementation belongs in the declaring file`,
+                );
             const error = new TypeDiagnostic(
                 'impl-alias',
                 impl.loc,
@@ -474,11 +511,17 @@ export function expandImpls(source: readonly TopItem[], outer: Names = noNames):
             return;
         }
         if (item.type === 'rejects' || isTypeDecl(item)) {
-            output.push({ item, source: at });
+            output.push({
+                item: isTypeDecl(item) ? resolveDecl(item, item.name.text, imported.types) : item,
+                source: at,
+            });
             return;
         }
         if (item.type === 'decl') {
-            const entry = { item, source: at };
+            const entry = {
+                item: { ...item, ann: resolveType(item.ann, imported.types) },
+                source: at,
+            };
             output.push(entry);
             waiting.push(entry);
             return;
@@ -838,6 +881,8 @@ const definedBy = (impl: ImplItem, type: string): Lost => {
 
 /** A written type name, whose first part is a nested type where its plain name means one. */
 function resolveName(name: string, types: Scope['types']): string {
+    const exact = types.get(name);
+    if (exact !== undefined) return exact;
     const dot = name.indexOf('.');
     const first = dot < 0 ? name : name.slice(0, dot);
     const full = types.get(first);
@@ -849,7 +894,7 @@ const resolveId = (id: Id, types: Scope['types']): Id => ({
 });
 
 /** A copy of `type` in which each nested type says its full name. */
-function resolveType(type: Type, types: Scope['types']): Type {
+export function resolveType(type: Type, types: Scope['types']): Type {
     const inner = (t: Type) => resolveType(t, types);
     switch (type.type) {
         case 'id':
@@ -906,7 +951,7 @@ function resolveType(type: Type, types: Scope['types']): Type {
  * A copy of the declaration of the type `full`, with the types it is written in terms of
  * resolved in the scope it is declared in. Its parameters hide any type of their names.
  */
-function resolveDecl(declared: TypeDecl, full: string, types: Scope['types']): TypeDecl {
+export function resolveDecl(declared: TypeDecl, full: string, types: Scope['types']): TypeDecl {
     const visible = new Map(types);
     for (const param of declared.args ?? []) visible.delete(param.text);
     const name = { ...declared.name, text: full };

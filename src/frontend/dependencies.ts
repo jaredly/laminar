@@ -10,7 +10,7 @@ import {
     type TypeDecl,
 } from './ast.ts';
 import { captureUses } from './captures.ts';
-import { expandImpls, type ImplError, type Names } from './impls.ts';
+import { expandImpls, type ImplError, type Names, type Scope, type Expansion } from './impls.ts';
 import { stronglyConnected } from './strongly-connected.ts';
 
 export { stronglyConnected };
@@ -154,8 +154,14 @@ export function attachSignatures<Item extends FlatTopItem>(
  * first, and every index is a position among the items that result. `outer` is what an
  * enclosing scope declares.
  */
-export function prepareFile(source: readonly TopItem[], outer?: Names): Prepared {
-    const expanded = expandImpls(source, outer);
+export function prepareFile(
+    source: readonly TopItem[],
+    outer?: Names,
+    scope?: Scope,
+    transform?: (expanded: Expansion) => Expansion,
+): Prepared {
+    const raw = expandImpls(source, outer, scope);
+    const expanded = transform ? transform(raw) : raw;
     const { items, orphan } = attachSignatures(expanded.items);
     // A name is its first declaration. A later one is refused when it is checked.
     const typeIndex = new Map<string, number>(),

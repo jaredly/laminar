@@ -5,6 +5,7 @@ import {
     nominalCase,
     typeKey,
     type IRScheme,
+    type IRNominalType,
     type IRPattern,
 } from './typed-ir.ts';
 import type { CoverageDomain, CoveragePattern } from '../pattern-coverage.ts';
@@ -22,7 +23,11 @@ export function irPattern(p: IRPattern): CoveragePattern {
         };
     return { tag: p.name, args: p.items.map(irPattern) };
 }
-export function semanticDomain(type: SemanticType, imports: readonly IRScheme[]): CoverageDomain {
+export function semanticDomain(
+    type: SemanticType,
+    imports: readonly IRScheme[],
+    nominalTypes: readonly IRNominalType[] = [],
+): CoverageDomain {
     const cache = new Map<string, CoverageDomain>();
     const domain = (t: SemanticType): CoverageDomain => {
         const key = typeKey(t),
@@ -66,7 +71,9 @@ export function semanticDomain(type: SemanticType, imports: readonly IRScheme[])
                 ];
             else {
                 const tags = constructorsOfType(imports, t.name);
-                if (tags.length)
+                if (!tags.length && nominalTypes.some((n) => n.name === t.name && !n.cases.length))
+                    result.constructors = () => [];
+                else if (tags.length)
                     result.constructors = () =>
                         tags.map((tag) => ({
                             tag,

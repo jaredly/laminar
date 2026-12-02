@@ -1,3 +1,5 @@
+import { definitionOrigin } from '../../typed-ir/typed-ir.ts';
+import { decodeDeclarationIdentity } from '../../frontend/identity.ts';
 import {
     maxCollectionLength,
     maxCollectionBytes,
@@ -101,7 +103,9 @@ export function lowerC(
     const imports = program.semantic.program.imports
         .map((i) => i.definition)
         .filter((d) => d.startsWith('native/'));
-    imports.forEach((d) => requireImport(d, 'c', program.target));
+    imports.forEach((d) =>
+        requireImport(d, 'c', program.target, definitionOrigin(program.semantic.program, d)),
+    );
     const layouts = new Map(program.layouts.map((l) => [l.id, l]));
     // Host export symbols are fixed by the caller; every other name avoids them.
     const packageNames = new CNames([
@@ -4430,7 +4434,21 @@ export function lowerC(
                 const [tag, ...rest] = JSON.parse(k) as [string, ...unknown[]];
                 if (tag === 'con') {
                     const args = (rest[1] as string[]).map(describe);
-                    return spellNominal(rest[0] as string, args).join('_');
+                    const nominal = rest[0] as string;
+                    const declaration = decodeDeclarationIdentity(nominal);
+                    let name = nominal;
+                    if (declaration) {
+                        // Keep readable declaration paths while distinct modules retain distinct handles.
+                        // A fixed-width identity digest avoids exposing canonical host paths in the ABI.
+                        let hash = 14695981039346656037n;
+                        for (const char of declaration.sourceId)
+                            hash = BigInt.asUintN(
+                                64,
+                                (hash ^ BigInt(char.codePointAt(0)!)) * 1099511628211n,
+                            );
+                        name = `${declaration.path.join('_')}_${hash.toString(16).padStart(16, '0')}`;
+                    }
+                    return spellNominal(name, args).join('_');
                 }
                 if (tag === 'tuple')
                     return ['Tuple', ...(rest[0] as string[]).map(describe)].join('_');
@@ -4439,7 +4457,7 @@ export function lowerC(
             const readable =
                 key[2] === 'data' && typeof key[3] === 'string' ? describe(key[3]) : type(id);
             // A nested type has dots in its name, as in `G.R`.
-            const spelled = readable.replaceAll('.', '_');
+            const spelled = readable.replace(/[^A-Za-z0-9_]/g, '_');
             const name = claim(`laminar_${spelled}`);
             handles.set(id, name);
             const drop_ = claim(`laminar_drop_${spelled}`);

@@ -1,3 +1,4 @@
+import { definitionIdentity } from './identity.ts';
 import type { Bound } from './constraints.ts';
 import { freezeTree } from './elaborated.ts';
 import {
@@ -30,6 +31,7 @@ import { importScheme, lowerTypedProgram, lowerTypedUnit } from '../typed-ir/low
 import {
     nominalCase,
     type IRScheme,
+    type IRNominalType,
     type IRUnit,
     type TypedProgram,
 } from '../typed-ir/typed-ir.ts';
@@ -41,6 +43,14 @@ import { normalizeNeeds } from './normalize-needs.ts';
 import { normalizeAssignments } from './normalize-assignments.ts';
 import { checkingOrder, prepareFile } from './dependencies.ts';
 import type { Names } from './impls.ts';
+
+/** Checked metadata, separate from implementation elaborations. Names are supplied by a coordinator.
+ * Visibility, imported spelling and alias closure are resolved by the module layer. */
+export type CheckedInterface = {
+    values: ReadonlyMap<string, { scheme: Scheme; definition: string }>;
+    types: TypeDefinitions;
+    constructors: ReadonlyMap<string, Scheme>;
+};
 
 export type CheckedExpression = Inference & { readonly ast: Linear };
 /** A definition or expression to check, with its signature if it has one. */
@@ -59,6 +69,8 @@ export class Checker {
     /** The types and members of the source, whether or not they have been checked. */
     private declaredNames = { types: new Set<string>(), members: new Set<string>() };
     private nextExpression = 0;
+    private localTypes = new Set<string>();
+    private localConstructors = new Set<string>();
     private checked = new WeakMap<
         CheckedExpression,
         {
@@ -87,6 +99,51 @@ export class Checker {
         return structuredClone(this.environment);
     }
 
+    /** Import checked schemes with their declaration IDs, never as native functions. */
+    importInterface(checked: CheckedInterface): void {
+        for (const name of checked.values.keys())
+            if (this.environment.has(name)) throw this.duplicate(name, NOWHERE);
+        for (const [name, value] of checked.values) {
+            this.environment.set(name, structuredClone(value.scheme));
+            this.definitionIds.set(name, value.definition);
+        }
+        for (const [name, type] of checked.types) this.types.set(name, structuredClone(type));
+        for (const [name, scheme] of checked.constructors)
+            this.constructors.set(name, structuredClone(scheme));
+    }
+    /** A snapshot of local declarations only. The coordinator selects the public interface. */
+    get checkedInterface(): CheckedInterface {
+        return structuredClone({
+            values: new Map(
+                [...this.environment].flatMap(([name, scheme]) => {
+                    const definition = this.definitionIds.get(name)!;
+                    return definition.startsWith(`${this.unitId}/definition/`)
+                        ? [[name, { scheme, definition }] as const]
+                        : [];
+                }),
+            ),
+            types: new Map([...this.types].filter(([name]) => this.localTypes.has(name))),
+            constructors: new Map(
+                [...this.constructors].filter(([name]) => this.localConstructors.has(name)),
+            ),
+        });
+    }
+
+    /** Includes uninhabited types, which intentionally have no constructor import. */
+    get nominalTypes(): IRNominalType[] {
+        return [...this.types].flatMap(([name, definition]) =>
+            definition.kind === 'nominal'
+                ? [
+                      {
+                          name,
+                          parameters: definition.params.length,
+                          cases: [...definition.cases],
+                          ...(definition.linear ? { linear: true as const } : {}),
+                      },
+                  ]
+                : [],
+        );
+    }
     private constructorImports(): IRScheme[] {
         return [...this.constructors].map(([name, scheme]) => {
             const entry = importScheme(`constructor/${name}`, scheme);
@@ -283,8 +340,14 @@ export class Checker {
             }
         }
         this.declaredAt = inferencer.declarations;
-        for (const [name, definition] of definitions) this.types.set(name, definition);
-        for (const [name, scheme] of constructors) this.constructors.set(name, scheme);
+        for (const [name, definition] of definitions) {
+            this.types.set(name, definition);
+            this.localTypes.add(name);
+        }
+        for (const [name, scheme] of constructors) {
+            this.constructors.set(name, scheme);
+            this.localConstructors.add(name);
+        }
     }
 
     /**
@@ -441,7 +504,7 @@ export class Checker {
         const prepared = bodies.map(({ ast, declaration }) => {
             const id =
                 ast.type === 'fn' && ast.name
-                    ? `${this.unitId}/definition/${encodeURIComponent(ast.name)}`
+                    ? definitionIdentity(this.unitId, ast.name)
                     : `${this.unitId}/expression/${this.nextExpression++}`;
             declaration &&= this.statedFor(ast, declaration);
             ast = normalizeAssignments(normalizeNeeds(ast), this.policy.plainBindings);
@@ -574,7 +637,12 @@ export class Checker {
         const units = stored.group.map((member) =>
             lowerTypedUnit(this.checked.get(member)!.elaboration, stored.imports),
         );
-        verifyTypedProgram({ schemaVersion: 1, imports: stored.imports, units });
+        verifyTypedProgram({
+            schemaVersion: 1,
+            imports: stored.imports,
+            units,
+            nominalTypes: this.nominalTypes,
+        });
         return units[stored.group.indexOf(expression)]!;
     }
     publish(expression: CheckedExpression): void {
@@ -627,10 +695,7 @@ export class Checker {
         this.refuseLinearConstant(item, scheme);
         this.environment.set(item.name, structuredClone(scheme));
         this.definedAt.set(item.name, item.loc);
-        this.definitionIds.set(
-            item.name,
-            `${this.unitId}/definition/${encodeURIComponent(item.name)}`,
-        );
+        this.definitionIds.set(item.name, definitionIdentity(this.unitId, item.name));
     }
 
     define(
@@ -685,6 +750,7 @@ export function checkTypedFile(
         program: lowerTypedProgram(
             expressions.map((e) => e.elaboration),
             checker.imports,
+            checker.nominalTypes,
         ),
         definitions: checker.definitions,
     };

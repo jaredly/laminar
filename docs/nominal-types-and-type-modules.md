@@ -1,11 +1,11 @@
 # Design exploration: nominal types, associated items and type modules
 
-Status: nominal types, mutual recursion, `impl` blocks and constants built; type modules, opaque
+Status: nominal types, mutual recursion, `impl` blocks, constants and type modules built; opaque
 types and method calls remain a design exploration (updated 2026-12-01). The
 [union plan](plans/one-kind-of-union-plan.md) was completed on 2026-11-29, with nominal record
 field access added afterwards. [Mutual recursion](type-inference.md#mutual-recursion) was built
 after it, and then [`impl` blocks](type-inference.md#impl-blocks) with
-[constants](type-inference.md#constants), by the [`impl` blocks plan](plans/impl-blocks-plan.md).
+[constants](type-inference.md#constants), by the [`impl` blocks plan](done/impl-blocks-plan.md).
 The current language rules are in [type inference](type-inference.md#nominal-types).
 
 This design follows [the module system investigation](module-system-options.md) and takes up its
@@ -351,8 +351,8 @@ and is not covered here.
 
 **Built**, as of 2026-12-01: see [`impl` blocks](type-inference.md#impl-blocks) and
 [constants](type-inference.md#constants) for the exact rules, and the
-[plan](plans/impl-blocks-plan.md#results) for what was done and what differs from it. The
-discussion below gives the reasons. Method calls, type modules and opaque types are not built.
+[plan](done/impl-blocks-plan.md#results) for what was done and what differs from it. The
+discussion below gives the reasons. Method calls and opaque types are not built. [Type modules](type-inference.md#type-modules-and-imports) are built.
 
 ### The shape
 
@@ -561,6 +561,10 @@ user-written `is_eq` or `plus` would need operators to resolve through methods, 
 
 ## Type modules
 
+**Built**, as of 2026-12-01: see [current language rules](type-inference.md#type-modules-and-imports),
+[CLI and loading APIs](compiler.md#multi-file-programs), and the
+[completed plan](done/type-modules-plan.md). The examples below also explore future opacity.
+
 ### The rule
 
 A file whose name starts with a capital, such as `Stack.lm`, is a **type module**. It must declare a
@@ -622,8 +626,8 @@ define-before-use rule, so this needs the order independence of
 
 - **A namespace module** holds functions with no type of its own. It declares an empty type,
   `type Math := []`, and puts the functions in `impl Math`. No value of it can be made. `[]` is
-  already a valid type (**ran**, as an alias). The nominal form shown here is refused today, with
-  `unsupported-backing`, even with `impl` built; allowing it belongs with type modules.
+  a valid empty backing type. Its nominal form is built, with no runtime constructor or value;
+  empty `match` remains refused with `empty-case`.
 - **A program** is a lowercase file such as `main.lm`. It may hold top-level expressions and cannot
   be imported. Every current single-file program stays valid.
 
@@ -851,7 +855,7 @@ last item must fail, and the others check. See [type inference](type-inference.m
 
 ## Phases
 
-Phases 1 to 4 are complete. The rest remain an outline; sizes are relative guesses.
+Phases 1 to 5 are complete. The rest remain an outline; sizes are relative guesses.
 
 | # | Phase | Status | Size | Needs |
 | --- | --- | --- | --- | --- |
@@ -859,16 +863,16 @@ Phases 1 to 4 are complete. The rest remain an outline; sizes are relative guess
 | 2 | **Nominal types**: any closed backing type, qualified construction and patterns, contextual bare forms, nominal records. Declared unions removed. | built | large | 1 |
 | 3 | **Mutual recursion**: types, then values. | built | medium | nothing, ordered after 2 by choice |
 | 4 | **`impl` blocks and constants**, with qualified calls only. | built | medium | 2, 3 |
-| 5 | **Type modules**: loading, scopes, unique identity, file names in diagnostics. | proposed | medium to large | 4 |
+| 5 | **Type modules**: loading, scopes, unique identity, file names in diagnostics. | built | medium to large | 4 |
 | 6 | **Opaque types.** | proposed | medium | 5 |
 | 7 | **Builtins as type modules.** | proposed | medium, plus migration | 5 |
 | 8 | **Method calls** on receivers of known type, not through lenses. | proposed | medium | 4 |
 | 9 | **Explicit `where` clauses.** | proposed | large | 8 |
 
 Phase 3 was delivered by the [mutual recursion plan](plans/mutual-recursion-plan.md), and phase 4
-by the [`impl` blocks plan](plans/impl-blocks-plan.md#results). Type modules, phase 5, are next;
-the [type modules plan](plans/type-modules-plan.md) breaks that work into implementation stages
-and identifies the remaining proposed decisions.
+by the [`impl` blocks plan](done/impl-blocks-plan.md#results). Phase 5 was delivered by the
+[type modules plan](done/type-modules-plan.md), including CLI/compiler loading, source-aware tests,
+root host exports and cross-backend execution.
 The [opaque types plan](plans/opaque-types-plan.md) follows it for phase 6.
 
 Phases 1 and 2 were delivered by the [union plan](plans/one-kind-of-union-plan.md#phases),
@@ -932,6 +936,6 @@ compiler tests.
 
 Historical parsing and checking claims marked **ran** used `readLines`, `grammar.parse` and
 `checkSource` in the original exploration. For what was run when `impl` blocks and constants were
-built, see the [plan's results](plans/impl-blocks-plan.md#results). The method and module
+built, see the [plan's results](done/impl-blocks-plan.md#results). The method and module
 analysis, and the original discussion of mutual recursion, is design work, not implementation
 evidence; its backend assessments and sizes still need verification when those phases are built.

@@ -12,6 +12,7 @@ import { wasm32Emscripten } from '../src/backend/target.ts';
 import { readLines } from '../parser-generator/lexer.ts';
 import { grammar } from '../src/frontend/laminar-parser.ts';
 import { isTypeDecl, type Decl, type FlatItem } from '../src/frontend/ast.ts';
+import { checkSource } from '../src/frontend.ts';
 import { Checker } from '../src/frontend/check.ts';
 import { TypeDiagnostic, printScheme } from '../src/frontend/types.ts';
 import { dualMode } from '../src/frontend/mode.ts';
@@ -102,8 +103,9 @@ describe('declaring', () => {
         // A parameter may stand for a whole union.
         expect(typeOf('type T(a) := [Hold(a)]\nT.Hold(Red)')).toBe('T([Red, ...a])');
     });
-    it('refuses the union with no cases', () => {
-        expect(code('type T := []')).toBe('unsupported-backing');
+    it('allows the union with no cases without inventing a constructor', () => {
+        expect(() => checkSource('type T := []')).not.toThrow();
+        expect(code('type T := []\nT.()')).toBe('wrapper-form');
     });
     it('needs a capital for the name', () => {
         expect(code('type t := Int')).toBe('type-name-case');

@@ -1,0 +1,336 @@
+# Plan: opaque nominal types
+
+Status: proposed (2026-12-01). Implements phase 6 of the
+[nominal types and type modules design](../nominal-types-and-type-modules.md#opaque),
+after the [type modules plan](type-modules-plan.md). Type modules are still proposed in the
+current tree; their module identities, interfaces and multi-file tests are prerequisites.
+
+## Goal
+
+Let a module expose a nominal type and operations on it while keeping its backing representation
+private. The defining file can construct, inspect and borrow through the representation, including
+in private helpers and other types' members. Importers can name, pass, return and borrow the whole
+value, and call its public members, but cannot construct it or inspect its representation.
+
+For a `linear opaque` type in dual mode, this closes the current escape route of consuming a
+linear resource by destructuring it outside its module. Existing ownership rules then require
+callers to pass the resource onward or consume it through an operation supplied by its module.
+Pure mode retains its existing ownership policy; opacity does not introduce linear enforcement
+where the mode does not already provide it.
+
+Proposed multi-file acceptance example; these blocks are illustrative, not executable doc tests:
+
+```text
+// Token.lm
+type opaque Token := String
+
+impl Token {
+    fn make(text) { wrap(text) }
+    fn reveal(token) {
+        let Token.(text) = token
+        text
+    }
+}
+
+// A private helper outside impl can use the backing representation.
+fn wrap(text) { Token.(text) }
+```
+
+```text
+// main.lm
+import ./Token as T
+
+T.reveal(T.make("secret"))    // accepted, returns "secret"
+// T.("secret")             // refused: opaque construction
+// let T.(text) = T.make("secret") // refused: opaque destructuring
+```
+
+An explicit public operation such as `reveal` may intentionally return representation data.
+Opacity is a language abstraction boundary, not protection against the module's own API or a
+host inspecting process memory.
+
+## Decisions
+
+### Specified or recommended by the parent design
+
+| Question | Rule |
+| --- | --- |
+| Syntax | `type opaque N := T`, with parameters as usual; combined form `type linear opaque N := T`. `=` remains an alias. |
+| Boundary | Adopt the recommended **defining module**, one file, rather than the `impl` block. Nested types have the same file boundary. |
+| Representation access | Outside that file, hide construction, owned and borrowed destructuring, constructor lenses, record fields and field lenses. |
+| Printed values | Outside the module, normal value output must hide the representation, including entry results and assertion failures. |
+| Ownership properties | Keep existing `Copyable` and `Droppable` behavior, including the `linear` restriction. Opacity itself removes neither capability. |
+| Equality | Transparent nominal types retain derived equality. Opaque types require an explicit request; its syntax remains to be settled. |
+| Display | No new `Display` instance. Redacted diagnostic/result formatting does not make interpolation or `print` accept opaque values. |
+
+### Proposed defaults for this plan
+
+These fill gaps in the design and should be settled before their implementation phase.
+
+| # | Question | Proposal | Phase |
+| --- | --- | --- | --- |
+| P1 | How does a type ask for equality? | A `derive eq` item in its own `impl`. It requests structural equality of the backing type, not a custom comparator. Reject duplicates, unsupported derives and use on transparent types or aliases. | 1, 4 |
+| P2 | Does opaque equality require opt-in inside its file too? | Yes. `==`, `!=` and `assertEqual` use one capability contract everywhere. Internal code may instead destructure and compare the backing values. | 4 |
+| P3 | Can a whole-value pattern still be used? | Yes: a name, whole-value lens binding, or catch-all preserves the opaque type. `_` is subject to ordinary dropping checks. Forbid patterns that inspect or unwrap it, including structural remainder patterns. | 3 |
+| P4 | When is an opaque value redacted? | Always in normal automatic value formatting, even in its defining file, as `<Token>` or `<Ast.Token>`. This avoids caller-dependent formatting in shared generic code. Internal tests can explicitly inspect backing values. | 5 |
+| P5 | Can the hidden backing mention private nominal types? | Yes. Public-leak checking stops at an opaque declaration's backing, but still checks public members, aliases and exposed type arguments. | 2 |
+| P6 | Is `opaque` a globally reserved word? | No; recognize it in type-declaration modifier position. Accept the documented modifier order only, and reject opaque aliases with a targeted diagnostic. | 1 |
+
+P2 and P4 are deliberately stricter than the minimum outside-module guarantee. Neither is an
+already accepted parent-design decision. Custom equality methods, custom display, new copying or
+dropping opt-ins, and opacity of individual members are outside this plan.
+
+## Current integration points
+
+These are code-reading observations, not prototype or test results. The module phase will change
+some of these APIs; use its delivered equivalents rather than introducing a parallel module system.
+
+- [`ast.ts`](../../src/frontend/ast.ts) represents nominal declarations with a backing type and
+  optional `linear` flag. [`laminar.cst`](../../src/frontend/laminar.cst) is the grammar source;
+  regenerate `laminar-parser.ts` and `laminar-syntax.ts` with `bun run laminar-parser`.
+- [`impls.ts`](../../src/frontend/impls.ts) flattens members and constants before checking.
+  Preserve declaration metadata and attach each derive request to its resolved target type before
+  discarding the block. A derive item is neither a runtime definition nor an exported member.
+- [`infer.ts`](../../src/frontend/infer.ts) reserves nominal headers before resolving backing
+  types. `NominalDefinition` currently carries `backing`, `cases` and `wraps`; `constructorFor`,
+  `bare`, `recordType` and `nominalRecord` participate in representation access. Guard contextual
+  bare forms and record projection as well as explicit qualified syntax.
+- [`frontend/pattern-coverage.ts`](../../src/frontend/pattern-coverage.ts) expands nominal backing
+  types in `sourceDomain`. An external opaque domain must remain abstract, including in witnesses
+  and unreachable-arm diagnostics.
+- [`constraints.ts`](../../src/frontend/constraints.ts) derives nominal comparability with a fixed
+  point over constructor signatures. Its pure-mode ownership checks also consult the same
+  `impossible` flag to detect held functions. Making opaque types non-comparable by setting that
+  flag would incorrectly disable copying/dropping of otherwise valid values.
+- [`typed-ir.ts`](../../src/typed-ir/typed-ir.ts) exposes constructor signatures through `IRScheme`;
+  `constructorsOfType`, `nominalCase` and `wrapperStep` use them for representation operations.
+  [`verify-ir.ts`](../../src/typed-ir/verify-ir.ts) and
+  [`specialize.ts`](../../src/specialize/specialize.ts) also reconstruct nominal properties from
+  imports. Compiler-internal constructor metadata must survive source-level hiding.
+- [`eval-typed.ts`](../../src/eval-typed.ts) formats `assertEqual` operands using `describe`, which
+  currently receives data without a semantic type; its final result passes through
+  [`runtime-values.ts`](../../src/runtime-values.ts)'s `report`.
+  [`backends/ts/numeric.ts`](../../src/backends/ts/numeric.ts)'s `scalarDescribe` already accepts a
+  shape. [`backends/js/emit.ts`](../../src/backends/js/emit.ts) also reports results through `report`.
+  Both assertion and result paths need opacity-aware reporting.
+
+`assertEqual` is implemented in the current tree, although the parent design's opaque section
+still calls it planned. Include its actual failure strings and caught `AssertionFailed` payloads
+in the printing work.
+
+## Approach
+
+### Separate source visibility from implementation metadata
+
+Use the module phase's stable nominal identity and defining-module identity. Access is allowed
+when the type is transparent or its owner equals the current checking module. Compare identities,
+never short names, import aliases, declaration nesting, or filesystem spellings.
+
+Keep two views of each opaque nominal type:
+
+- The source-facing interface exposes identity, public name, arity, linearity, public members and
+  capability summaries. It does not expose backing types, fields, cases or constructor schemes
+  for source lookup.
+- The compiler's implementation registry retains the resolved backing, all constructors, ownership
+  facts and layout metadata for linking, verification, specialization and execution.
+
+Do not delete opaque constructors from the whole-program IR import table. Do not install the full
+implementation definition into the importer's ordinary source resolver merely because layout
+needs it. Prefer an explicit abstract nominal interface variant to a fake empty backing union:
+an opaque type is not publicly known to be empty or to have any particular cases.
+
+Public-leak validation visits exported schemes, aliases, bounds/effects where they carry types,
+and transparent representations as in the module plan. It does not traverse an opaque backing
+as public API. Its public parameter arity and the arguments of each exported application remain
+visible: `Token(Hidden)` in an exported scheme still leaks a private `Hidden`. A public method
+returning a private backing type is likewise a leak; declaring the holder opaque does not exempt
+its methods. A transparent wrapper may publicly hold an opaque public type without exposing that
+type's private backing.
+
+Export ownership/capability summaries computed in the declaring module so an importer need not
+inspect hidden types. Preserve the current conservative treatment of nominal type arguments and
+pure/dual mode policy; changing phantom-parameter ownership precision is separate work.
+
+### Guard all representation operations
+
+Centralize the access decision and use it before reading representation metadata or generating
+source elaborations. Audit each route, rather than relying solely on qualified name resolution:
+
+| Route | External behavior |
+| --- | --- |
+| Qualified scalar, tuple, record or union construction | Refuse, including constructor references if supported. |
+| Bare record/tag with an already known opaque expected type | Refuse implicit nominal construction; do not fall back to a structural value. |
+| Qualified or contextual owned pattern, in a parameter, `let` or `match` | Refuse inspection even if the pattern binds no payload. |
+| Borrowed constructor pattern or wrapper lens | Refuse before restoration/replaceability checking. |
+| Field read, assignment, field lens or nested field path | Refuse at the first opaque representation step. Replacing or borrowing the whole value remains legal. |
+| Record spread/update | Refuse implicit unwrapping, including spread into a structural record. |
+| `...rest` on an opaque union | Refuse creation of a structural remainder, even if it would contain every case. |
+| Name/catch-all binding of the whole value | Accept with its opaque type and existing ownership restrictions. |
+| Public function/constant access | Accept from the checked interface; do not recheck its implementation as caller source. |
+
+A known opaque type must not be treated as an unknown structural record or union. Structural
+operations inferred without a nominal context can still fail through ordinary type mismatch, but
+must never cause an opaque value to unify with its backing. Bare tags without opaque context keep
+their existing structural/prelude meaning.
+
+Coverage treats external opaque values as abstract: catch-alls cover the whole value, and an empty
+match cannot be justified by a hidden empty backing. Diagnostics and suggestions must not list
+hidden cases, fields or private backing names. Tests in the declaring file retain representation
+access; an external test module has only importer privileges. `rejects` blocks inherit that same
+file identity, not a fresh module boundary.
+
+### Derive equality without coupling it to ownership
+
+Separate the structural facts used for ownership from the public equality capability. The current
+function-containing summary must remain available to pure-mode copying/dropping checks even when
+an opaque type has no equality opt-in.
+
+Compute comparability by a monotone fixed point over the nominal graph, seeded with opaque types
+without `derive eq` as unavailable. A transparent type, or an opted-in opaque type, is comparable
+only when its stored fields are comparable. Propagate parameter requirements through recursive
+groups. A hidden opaque child without opt-in blocks its parent's automatic equality too; being in
+the same file does not grant a separate equality instance under P2.
+
+Validate an explicit derive at its item location. Function fields, non-comparable hidden children,
+and other impossible backings make it an error; generic fields produce parameter obligations at
+use sites. Allow mutually recursive derives when the fixed point supports them. Derived equality
+does not override ownership: linear values still cannot be duplicated or discarded by equality.
+
+Use the same summaries in inference, typed IR verification and specialization. Missing opaque
+metadata must not fall through to today's generic `type.args` comparability fallback. Add verifier
+regressions for forged equality calls and bounds; a rejected source operation must not become
+accepted merely because constructors remain in the internal program.
+
+### Preserve opacity through value reporting
+
+Carry nominal identity and an opacity marker far enough to recognize an opaque value at every
+automatic reporting site. Choose a shared, serializable reporting descriptor derived from semantic
+types and nominal metadata, before representation lowering erases that information. For the
+reference evaluator, use typed reporting or attach equivalent nominal metadata to values; a bare
+case tag is insufficient because unrelated types may share it.
+
+Stop formatting at an opaque node and emit its public marker without descending into payloads.
+Recurse normally through enclosing tuples, records, lists, vectors, transparent nominals and
+structural error payloads. Preserve identity when a wrapper or single-case union is optimized away,
+and preserve nested markers in generic helpers and containers. Disambiguate public names when
+necessary without printing canonical filesystem IDs or private backing names.
+
+Apply this to entry-result presentation, assertion failure messages, caught assertion strings,
+uncaught error payloads and test-runner output. Redaction must happen before a message becomes a
+normal `String`; hiding it only at the final CLI renderer would leave caught assertion messages
+as a bypass. Keep raw internal values for execution, comparison and cleanup; never replace a live
+value with its marker. Public module operations may explicitly return formatted backing data.
+
+Compiler IR dumps and host ABI reflection are distinct from normal language value output. Document
+that opacity does not hide compiler layouts from a host; retain any handle/ABI conventions already
+provided by host exports. Inspect each supported backend's reporting paths, including those that
+currently emit only a fixed assertion message, and add redaction wherever values are emitted.
+
+## Phases
+
+Each phase ends with targeted tests and type checking. The feature is complete only after the
+cross-module and output gates; parsing `opaque` alone provides no abstraction guarantee.
+
+### 1. Syntax and declaration metadata
+
+Add `opaque` to nominal AST declarations and reserved type headers, resolved definitions and the
+module phase's nominal registry. Parse parameterized and `linear opaque` forms. Implement P1's
+derive item syntax, retain its target and location through `impl` flattening, and defer capability
+validation until declarations resolve. Regenerate parser outputs; update syntax diagnostics and
+the editor/highlighting integration used by the module phase.
+
+Tests: all documented forms; nested declarations; modifier order; opaque aliases refused;
+duplicate/unknown derives and invalid placement; existing identifiers and transparent declarations
+unchanged; metadata retained through recursive headers and reordered `impl` blocks.
+
+### 2. Abstract imported interfaces
+
+Extend module interface construction/import with the abstract nominal view and compiler-only full
+definition registry. Export capability facts without exposing representation names. Adapt public
+type-leak validation to P5 and ensure aliases resolve in their defining file. Keep constructor and
+linearity metadata available in linked IR.
+
+Tests: hidden private backing accepted, the same backing on a transparent export rejected;
+private leaks through public methods, aliases and type arguments still rejected; public nested
+types/members remain reachable; imported constants may carry opaque data; aliases, `exposing`,
+diamond imports and transitive public types preserve identity and opacity. An unused opaque type
+must retain flags even when no constructor is referenced.
+
+### 3. Representation access and diagnostics
+
+Introduce the shared module access check and apply the operation audit above. Make external
+coverage abstract. Preserve normal same-file inference, recursion, field ownership and lens rules.
+Add a proposed `opaque-representation` diagnostic for forbidden construction or inspection, pointing
+at the use and public declaration with advice to use an exported operation. Register final codes
+with diagnostic coverage; use existing ownership diagnostics for whole-value copying/dropping.
+
+Tests: every row of the operation table, owned and borrowed, with wrappers over scalars, tuples,
+records, lists and unions; contextual bare forms; mixed qualified/bare match arms; partial patterns;
+nested access through transparent parents; spread/update; structural remainders; hidden-case
+suggestions and coverage witnesses. Pair external rejection cases with successful same-file helper
+and sibling-`impl` cases. Use multi-file fixtures, since imports are unavailable inside `rejects`.
+
+### 4. Equality and ownership contracts
+
+Implement the distinct property summaries and equality fixed point, derive validation and consistent
+verifier/specializer consumption. Update `not-comparable` wording so it explains opaque opt-in rather
+than claiming that every failure comes from a function. Prefer a separate derive-site diagnostic
+for an impossible requested derive; register it with coverage.
+
+Tests: `==`, `!=`, `assertEqual` and inferred generic comparison with/without opt-in, inside and
+outside the defining file; comparable generic arguments; functions and hidden opaque children;
+recursive and mutually recursive derives; transparent containers holding opaque values; pure-mode
+copy/drop with equality disabled; ordinary copying/dropping for non-linear opaque types; linear
+copy/drop refusals in dual mode; cleanup after throws and closure captures. Verify detached IR and
+specialized programs agree with source capability decisions.
+
+### 5. Redacted output and execution gate
+
+Implement reporting metadata and normal-output redaction across the reference evaluator and
+supported backends. Use a non-sensitive deterministic backing string in fixtures and assert its
+absence from automatic output, not just the presence of `<Token>`. Include assertion failures
+caught inside the program and returned or printed as strings, nested containers/error payloads,
+generic imported helpers, equal case names in different types, optimized wrappers and entry results.
+Test same-file redaction under P4 and explicit public reveal operations separately.
+
+Add a dual-mode resource fixture whose module constructs and consumes a `linear opaque` value.
+External callers can borrow it whole, transfer it and close it, but cannot evade the protocol by
+destructuring, field moves, dropping, copying or closure capture/abandonment. Exercise throws and
+cleanup with the existing ownership rules. Use an ordinary deterministic payload rather than
+requiring live sockets.
+
+Run targeted front-end/module/ownership tests, `bunx tsc --noEmit` and `bun test`. Extend the module
+phase's shared multi-file execution harness: typed reference, C with ASan/UBSan and optimized C,
+Go, and the pure-mode linear/JS path; include TypeScript, Wasm and other targets where their current
+capabilities support the fixture. Record unavailable toolchains and unsupported output paths
+explicitly. Verify typed IR before emission and use the existing backend execution gate rather than
+creating a second corpus runner.
+
+Update the language/module/ownership documentation, document accepted defaults and normal output
+rules, and record results and differences here before moving the plan to `done`.
+
+## Completion gate
+
+- Importers can use public opaque APIs through qualified, aliased and exposed names, while every
+  representation operation is refused without leaking backing details in diagnostics.
+- All code in the declaring file, including private helpers, nested types' members and tests, can
+  use the representation with unchanged ownership/restoration checks.
+- Opaque backing types may be private; public signatures, aliases and visible type arguments
+  still obey public-leak checks.
+- Copying, dropping and linearity retain their existing semantics; equality is opt-in and agrees
+  across inference, verification and specialization, including recursive/generic cases.
+- Normal results, assertion strings and error/test output redact opaque values recursively on all
+  applicable execution paths, even after representation optimization.
+- The resource fixture demonstrates that an importer cannot consume a linear opaque resource by
+  taking it apart. Existing transparent nominal and single-file behavior passes regression checks.
+
+## Risks and out of scope
+
+The main risks are unchecked implicit representation access, equating a missing public backing
+with an empty type, coupling equality rejection to ownership facts, and losing opacity at runtime
+type erasure. Public/private interface separation and nested output tests are completion gates.
+
+No method calls, `where` clauses, custom equality/display functions, custom resource destructors,
+per-member privacy, package system, separate compilation, ABI redesign or runtime secrecy are
+required. This plan depends on type modules rather than implementing an interim `impl`-only
+boundary or treating imports as concatenated source.

@@ -6,6 +6,24 @@ import { expect, it } from 'bun:test';
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 
+// Graph/host failures require multiple files or explicit hosts. Reviewed behavior is covered
+// in modules.test.ts rather than single-source diagnostic fixtures.
+const moduleDiagnostics = new Set([
+    'import-conflict',
+    'private-type-leak',
+    'unknown-exposure',
+    'import-path',
+    'import-not-found',
+    'import-case',
+    'import-cycle',
+    'import-program',
+    'import-position',
+    'module-type',
+    'module-expression',
+    'integer-policy-mismatch',
+    'unknown-mode',
+    'unknown-ints',
+]);
 const unreachable: Record<string, string> = {
     'alias-shape': 'guards an invariant of aliases that other checks keep first',
     'invalid-ir': 'the typed IR verifier, which only a fault in the compiler fails',
@@ -32,6 +50,10 @@ const files = [
         .filter((f) => f.endsWith('.ts') && f !== 'laminar-parser.ts')
         .map((f) => `src/frontend/${f}`),
     'src/frontend.ts',
+    'src/modules.ts',
+    'src/module-check.ts',
+    'src/module-path.ts',
+    'src/module-filesystem.ts',
     'src/throws.ts',
     'src/typed-ir/lower-typed.ts',
     'src/typed-ir/verify-ir.ts',
@@ -41,7 +63,7 @@ const code = '[a-z]+(?:-[a-z]+)+';
 /** The ways the sources name a code where they raise it. */
 const raised = [
     // `this.error('code', ...)`, `new TypeDiagnostic('code', ...)` and the like.
-    new RegExp(`(?:\\berror|Diagnostic|\\bfail)\\(\\s*'(${code})'`, 'g'),
+    new RegExp(`(?:\\berror|Diagnostic|ModuleHostError|\\bfail)\\(\\s*'(${code})'`, 'g'),
     // A code kept with its message, to be raised later.
     new RegExp(`\\[\\s*'(${code})',\\s*['\`]`, 'g'),
     // One of two codes.
@@ -66,7 +88,11 @@ it('has a program for every code, or says why none reaches it', () => {
             .map((f) => f.slice(0, -4)),
     );
     expect(found.size).toBeGreaterThan(90);
-    expect([...found].filter((c) => !covered.has(c) && !(c in unreachable)).sort()).toEqual([]);
+    expect(
+        [...found]
+            .filter((c) => !covered.has(c) && !moduleDiagnostics.has(c) && !(c in unreachable))
+            .sort(),
+    ).toEqual([]);
     // Nothing is listed that now has a program.
     expect([...covered].filter((c) => c in unreachable)).toEqual([]);
 });

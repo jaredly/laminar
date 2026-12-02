@@ -1,4 +1,6 @@
 #!/usr/bin/env bun
+import { resolve } from 'node:path';
+import { createFilesystemModuleHost } from '../src/module-filesystem.ts';
 /**
  * Laminar compiler command.
  *
@@ -23,7 +25,7 @@
  * `test` runs each `test` item and `rejects` block, and exits with 1 if any fails. Tests run
  * on the reference evaluator unless a compiled `--target` is given.
  */
-import { readFileSync, readSync, rmSync, writeFileSync } from 'node:fs';
+import { readFileSync, readSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { spawn } from 'node:child_process';
 import {
     CompileError,
@@ -51,7 +53,9 @@ const usage = `usage: laminar check <file>
        laminar build <file> [--target native|wasm32|go|reference|js] [--optimize] [--sanitize]
        laminar test <file> [--target reference|native|go] [--filter <text>] [--optimize] [--sanitize]
        emit/build/run: [--specialize-lenses <definition,...|*>] (default: off)
-       all: [--error-format full|short] (default: full)
+       test: [--dependencies] (include reached modules once, dependency first)
+       all: [--source-root <directory>] (default: entry directory)
+            [--error-format full|short] (default: full)
             [--mode pure|dual] (default: pure, or the file's \`// laminar: <mode>\` pragma)`;
 
 function parseArgs(argv: string[]) {
@@ -67,10 +71,18 @@ function parseArgs(argv: string[]) {
         specializeLenses: [] as string[],
         mode: undefined as Mode | undefined,
         filter: undefined as string | undefined,
+        sourceRoot: undefined as string | undefined,
+        dependencies: false,
     };
     for (let i = 0; i < rest.length; i++) {
         const arg = rest[i]!;
-        if (arg === '--target') flags.target = rest[++i] ?? '';
+        if (arg === '--source-root') {
+            const root = rest[++i];
+            if (!root || root.startsWith('--'))
+                throw new CompileError('usage', 'usage', '--source-root needs a directory');
+            flags.sourceRoot = resolve(root);
+        } else if (arg === '--dependencies') flags.dependencies = true;
+        else if (arg === '--target') flags.target = rest[++i] ?? '';
         else if (arg === '-o') flags.output = rest[++i];
         else if (arg === '--filter') {
             flags.filter = rest[++i];
@@ -112,6 +124,8 @@ function parseArgs(argv: string[]) {
     }
     if (!command || !file || !['check', 'emit', 'build', 'run', 'test'].includes(command))
         throw new CompileError('usage', 'usage', usage);
+    if (flags.dependencies && command !== 'test')
+        throw new CompileError('usage', 'usage', '--dependencies needs test');
     if (flags.filter !== undefined && command !== 'test')
         throw new CompileError('usage', 'usage', `--filter needs test\n${usage}`);
     const targets: string[] =
@@ -180,14 +194,27 @@ async function main(argv: string[]): Promise<number> {
         const args = parseArgs(argv);
         file = args.file;
         const source = readFileSync(file, 'utf8');
+        const canonical = realpathSync(file);
+        const programOptions = {
+            mode: args.mode,
+            source: { id: canonical, path: resolve(file) },
+            host: createFilesystemModuleHost(),
+            sourceRoot: args.sourceRoot,
+        };
         if (args.command === 'check') {
-            checkSource(source, { mode: args.mode });
+            checkSource(source, programOptions);
             console.log(`${file}: ok`);
             return 0;
         }
         if (args.command === 'test') {
             const { seed, writeFileSync } = nodeHost();
-            const options = { mode: args.mode, filter: args.filter, seed, writeFileSync };
+            const options = {
+                ...programOptions,
+                dependencies: args.dependencies,
+                filter: args.filter,
+                seed,
+                writeFileSync,
+            };
             const reports =
                 args.target === 'reference'
                     ? runTests(source, options)
@@ -201,7 +228,7 @@ async function main(argv: string[]): Promise<number> {
             return reports.some((r) => r.failure) ? 1 : 0;
         }
         if (args.command === 'run' && args.target === 'reference') {
-            const result = executeTypedProgram(checkSource(source, { mode: args.mode }), {
+            const result = executeTypedProgram(checkSource(source, programOptions), {
                 ...nodeHost(),
                 stdin: readLine,
             });
@@ -211,7 +238,7 @@ async function main(argv: string[]): Promise<number> {
         // The value-passing backend branches off here too: it has no ABI or layout.
         if (args.target === 'linear' || (args.command !== 'test' && args.target === 'js')) {
             const program = compileLinear(source, {
-                mode: args.mode,
+                ...programOptions,
                 onInvalid: (invalid) => console.error(printLinearProgram(invalid)),
             });
             if (args.command === 'run') {
@@ -237,7 +264,7 @@ async function main(argv: string[]): Promise<number> {
                 target,
                 exports: args.exports.map((name) => ({ name })),
                 specializeLenses: args.specializeLenses,
-                mode: args.mode,
+                ...programOptions,
             });
             writeFileSync(args.header!, library.header);
             if (args.output) writeFileSync(args.output, library.code);
@@ -247,7 +274,7 @@ async function main(argv: string[]): Promise<number> {
         const compiled = compileSource(source, {
             target,
             specializeLenses: args.specializeLenses,
-            mode: args.mode,
+            ...programOptions,
         });
         if (args.command === 'emit') {
             const text = args.concrete
@@ -276,7 +303,8 @@ async function main(argv: string[]): Promise<number> {
             });
         });
     } catch (error) {
-        if (error instanceof CompileError && error.stage === 'usage') console.error(error.message);
+        if (error instanceof CompileError && error.stage === 'usage' && !error.sources)
+            console.error(error.message);
         else if (error instanceof CompileError) console.error(report(error, file, argv));
         else if (error instanceof BackendDiagnostic)
             console.error(`${file}: error [${error.code}]: ${error.message}`);

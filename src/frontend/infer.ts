@@ -1,3 +1,5 @@
+import { constructorKey, tagOf, typeOf, decodeDeclarationIdentity } from './identity.ts';
+export { constructorKey, tagOf, typeOf } from './identity.ts';
 import { coversPatterns, coveredConstructors } from '../pattern-coverage.ts';
 import { sourceDomain, sourcePattern } from './pattern-coverage.ts';
 import { isScalarType, isWordType, maxInt, maxWord, minInt } from '../scalars.ts';
@@ -210,7 +212,10 @@ export type InferOptions = {
 };
 export type DeclaredNames = { types: ReadonlySet<string>; members: ReadonlySet<string> };
 /** The full name of a member, such as `Point.add`. */
-const memberName = /^[A-Z][\w']*(\.[\w']+)+$/;
+const memberName = (name: string) => {
+    const declaration = decodeDeclarationIdentity(name);
+    return declaration ? declaration.path.length > 1 : /^[A-Z][\w']*(\.[\w']+)+$/.test(name);
+};
 /** `a`, `a and b` or `a, b and c`. */
 const listed = (items: string[], joint: string): string =>
     items.length < 2 ? items.join('') : `${items.slice(0, -1).join(', ')} ${joint} ${items.at(-1)}`;
@@ -245,9 +250,6 @@ const preludeDefaults: Record<string, string> = Object.assign(Object.create(null
     Some: 'Option',
     None: 'Option',
 });
-export const constructorKey = (type: string, tag: string): string => `${type}/${tag}`;
-export const tagOf = (key: string): string => key.slice(key.indexOf('/') + 1);
-export const typeOf = (key: string): string => key.slice(0, key.indexOf('/'));
 export type Inference = {
     type: Ty;
     scheme: Scheme;
@@ -1036,11 +1038,11 @@ export class Inferencer {
     private unbound(env: Env, name: string, loc: number, near: readonly string[]): never {
         const members = new Set(
             [...(this.options.declaredNames?.members ?? []), ...env.keys()].filter((v) =>
-                memberName.test(v),
+                memberName(v),
             ),
         );
         const dot = name.lastIndexOf('.');
-        if (memberName.test(name)) {
+        if (memberName(name)) {
             const type = name.slice(0, dot),
                 member = name.slice(dot + 1);
             const declared =
@@ -1467,6 +1469,14 @@ export class Inferencer {
             this.inferOmitted = true;
         }
     }
+    /** Expand an already checked alias in its defining scope, including unused parameters. */
+    aliasBody(name: string): FlowTy {
+        const definition = this.typeDefinitions.get(name);
+        if (!definition || definition.kind !== 'alias') throw Error(`Not an alias: ${name}`);
+        const params = new Map(definition.params.map((param) => [param, this.solver.fresh()]));
+        return this.annotation(definition.body, params, true);
+    }
+
     /** Check what a declaration says of itself, before anything it refers to is read. */
     private reserveType(
         node: TypeDecl,
@@ -1495,7 +1505,10 @@ export class Inferencer {
                 );
             params.set(arg.text, this.solver.fresh());
         }
-        if (node.type === 'nominal' && !/^[A-Z]/.test(name))
+        if (
+            node.type === 'nominal' &&
+            !/^[A-Z]/.test(decodeDeclarationIdentity(name)?.path[0] ?? name)
+        )
             this.error(
                 'type-name-case',
                 node.name.loc,
@@ -1602,12 +1615,7 @@ export class Inferencer {
             declare(name, [backing]);
         } else {
             const row = this.solver.prune(found.row);
-            if (row.tag !== 'record' || !row.fields.length)
-                this.error(
-                    'unsupported-backing',
-                    loc,
-                    `\`${name}\` cannot wrap the union with no cases yet`,
-                );
+            if (row.tag !== 'record') throw Error('Checked backing union is not closed');
             definition.cases = this.declaredOrder(node.backing);
             for (const tag of definition.cases) {
                 const payload = this.solver.prune(row.fields.find((f) => f.name === tag)!.type);

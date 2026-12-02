@@ -1,3 +1,4 @@
+import type { SourceId, SourceRegistry } from './sources.ts';
 // What the compiler says is wrong, and how it is shown. This must run in a browser.
 
 export type CompileStage = 'usage' | 'parse' | 'type' | 'backend' | 'build';
@@ -11,9 +12,9 @@ export type Diagnostic = {
     code: string;
     message: string;
     /** Where the mistake is, when that is known. */
-    primary?: { span: Span; label?: string };
+    primary?: { span: Span; label?: string; sourceId?: SourceId };
     /** Other places that explain it. */
-    related: { span: Span; label: string }[];
+    related: { span: Span; label: string; sourceId?: SourceId }[];
     /** What to do about it. */
     help: string[];
 };
@@ -129,5 +130,42 @@ export function renderDiagnostic(
     out.push(`  ${paint('note', '-->')} ${file}${at ? `:${at.line}:${at.column}` : ''}`);
     out.push(...excerpt(source, diagnostic, color).map((line) => '  ' + line));
     for (const help of diagnostic.help) out.push(`  ${paint('note', '= help:')} ${help}`);
+    return out.join('\n');
+}
+
+/** Render file-qualified marks without ever applying another file's offsets to this source. */
+export function renderSourceDiagnostic(
+    diagnostic: Diagnostic,
+    sources: SourceRegistry,
+    options: { color?: boolean } = {},
+): string {
+    const ids = [
+        ...new Set([
+            ...(diagnostic.primary?.sourceId ? [diagnostic.primary.sourceId] : []),
+            ...diagnostic.related.flatMap((r) => (r.sourceId ? [r.sourceId] : [])),
+        ]),
+    ];
+    if (!ids.length) return renderDiagnostic(diagnostic, '', options);
+    const first = sources.get(ids[0]!);
+    const local = (id: string): Diagnostic => ({
+        ...diagnostic,
+        primary: diagnostic.primary?.sourceId === id ? diagnostic.primary : undefined,
+        related: diagnostic.related.filter((r) => r.sourceId === id),
+    });
+    const out = [
+        renderDiagnostic({ ...local(first.id), help: [] }, first.text, {
+            file: first.path,
+            ...options,
+        }),
+    ];
+    for (const id of ids.slice(1)) {
+        const source = sources.get(id);
+        const marks = local(id);
+        const at = marks.primary?.span.start ?? marks.related[0]?.span.start;
+        const position = at === undefined ? undefined : locate(source.text, at);
+        out.push(`  --> ${source.path}${position ? `:${position.line}:${position.column}` : ''}`);
+        out.push(...excerpt(source.text, marks, options.color).map((line) => '  ' + line));
+    }
+    for (const help of diagnostic.help) out.push(`  = help: ${help}`);
     return out.join('\n');
 }

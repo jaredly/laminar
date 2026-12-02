@@ -4,14 +4,15 @@ import {
     list,
     b,
     lit,
-    rest,
     wrapper,
+    rest,
     re,
     manyItems,
 } from '../../parser-generator/grammar-lexer.ts';
 import type { SyntaxDescription } from '../../parser-generator/highlight-metadata.ts';
 export const syntax: SyntaxDescription = {
     reserved: [
+        'import',
         'inject',
         'let',
         'lens',
@@ -32,6 +33,9 @@ export const syntax: SyntaxDescription = {
         '@',
     ],
     keywords: [
+        'import',
+        'as',
+        'exposing',
         'fn',
         'type',
         'impl',
@@ -70,6 +74,7 @@ export const syntax: SyntaxDescription = {
             bindings: { name: 'type', args: 'type', alias: 'type', backing: 'type' },
         },
         { rule: 'ImplItem', bindings: { name: 'type' } },
+        { rule: 'ImportItem', bindings: { alias: 'type' } },
         { rule: 'FileItem', when: 'const', bindings: { name: 'identifier' } },
         { rule: 'Type', bindings: { text: 'type', name: 'type' } },
         { rule: 'TypeField', bindings: { name: 'field' } },
@@ -81,6 +86,7 @@ export const syntax: SyntaxDescription = {
     rules: {
         File: [list('\n', many('items', 'TopItem')), b('item', 'TopItem')],
         TopItem: [
+            b('item', 'ImportItem'),
             list(' ', lit('test'), list('"', b('name', 'chars')), b('body', 'Linear')),
             list(' ', lit('rejects'), list('"', b('code', 'chars')), b('items', 'RejectedItems')),
             list(
@@ -91,6 +97,33 @@ export const syntax: SyntaxDescription = {
                 b('items', 'RejectedItems'),
             ),
             b('item', 'FileItem'),
+        ],
+        ImportItem: [
+            list(' ', lit('import'), b('path', 'ImportPath')),
+            list(' ', lit('import'), b('path', 'ImportPath'), lit('as'), b('alias', 'id')),
+            list(
+                ' ',
+                lit('import'),
+                b('path', 'ImportPath'),
+                lit('exposing'),
+                b('exposing', 'Exposures'),
+            ),
+            list(
+                ' ',
+                lit('import'),
+                b('path', 'ImportPath'),
+                lit('as'),
+                b('alias', 'id'),
+                lit('exposing'),
+                b('exposing', 'Exposures'),
+            ),
+        ],
+        ImportPath: [b('name', 'id'), list('', many('parts', 'ImportPathToken'))],
+        ImportPathToken: [b('text', 'id'), b('text', 'op')],
+        Exposures: [
+            wrapper('[', list(',', many('names', 'id'))),
+            wrapper('[', b('name', 'id')),
+            wrapper('[', null),
         ],
         FileItem: [
             list(' ', b('name', 'id'), lit('::'), rest('ann', 'Type', false)),

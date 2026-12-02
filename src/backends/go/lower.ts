@@ -1,4 +1,9 @@
-import { maxCollectionLength, maxCollectionBytes, arrayResourceMessage } from '../../resource-limits.ts';
+import { definitionOrigin } from '../../typed-ir/typed-ir.ts';
+import {
+    maxCollectionLength,
+    maxCollectionBytes,
+    arrayResourceMessage,
+} from '../../resource-limits.ts';
 import { isScalarStorage } from '../../scalars.ts';
 import { goChar, goSyntax } from './syntax.ts';
 import { goWordHelper } from './words.ts';
@@ -113,7 +118,9 @@ export function lowerGo(program: ConcreteProgram): GoFile {
     const imports = program.semantic.program.imports
         .map((i) => i.definition)
         .filter((d) => d.startsWith('native/'));
-    imports.forEach((d) => requireImport(d, 'go', program.target));
+    imports.forEach((d) =>
+        requireImport(d, 'go', program.target, definitionOrigin(program.semantic.program, d)),
+    );
     const hostImports = new Set<string>();
 
     const layouts = new Map(program.layouts.map((l) => [l.id, l]));

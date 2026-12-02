@@ -714,15 +714,21 @@ export function requireImport(
     definition: string,
     backend: ImportBackend,
     target?: TargetConfig,
+    origin?: string,
 ): RuntimeImport {
     const name = importName(definition);
     const entry = byName.get(name);
     if (!entry)
-        throw new BackendDiagnostic('unknown-import', `No runtime import registered for ${name}`);
+        throw new BackendDiagnostic(
+            'unknown-import',
+            `No runtime import registered for ${name}`,
+            origin,
+        );
     if (!entry.backends.includes(backend))
         throw new BackendDiagnostic(
             'unsupported-import',
             `Runtime import ${name} has no ${backend} implementation`,
+            origin,
         );
     if (
         target &&
@@ -732,6 +738,7 @@ export function requireImport(
         throw new BackendDiagnostic(
             'unavailable-capability',
             `Runtime import ${name} needs ${entry.capability}, which the ${target.runtime} runtime does not provide`,
+            origin,
         );
     return entry;
 }

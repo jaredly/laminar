@@ -1229,11 +1229,6 @@ describe('errors that name a nested type', () => {
     const deep = 'type G := Int\nimpl G { type R := Int\n impl R { type S := [A, B] } }\n';
 
     it.each([
-        [
-            'unsupported-backing',
-            'type G := Int\nimpl G { type R := [] }',
-            '`G.R` cannot wrap the union with no cases yet',
-        ],
         ['unknown-constructor', `${deep}fn f() G.R.S.C`, 'G.R.S has no case C'],
         ['wrapper-form', `${deep}fn f() G.R.One`, 'G.R wraps one value'],
         ['type-mismatch', `${deep}fn f() { G.R.S.A + 1 }`, 'G.R.S'],
@@ -1676,7 +1671,6 @@ describe('rejects blocks with nested types', () => {
             'type-mismatch',
             'type T := Int\nimpl T {\n type R := Int\n impl R { fn f() { 1 + "a" } }\n }',
         ],
-        ['unsupported-backing', 'type T := Int\nimpl T { type R := [] }'],
         ['member-type-case', 'type T := [N]\nimpl T { type N := Int }'],
         ['member-shadows', 'type T := Int\nimpl T { type R := Int\n impl R { type R := Int } }'],
         ['type-name-case', 'type T := Int\nimpl T { type Int := String }'],

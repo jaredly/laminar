@@ -1,3 +1,6 @@
+import { checkProgram, checkProgramTests, type ModuleGraphOptions } from './modules.ts';
+import { SourceRegistry, type SourceUnit } from './sources.ts';
+import { unitIdentity, decodeDeclarationIdentity } from './frontend/identity.ts';
 // The platform-neutral front end: this module and its imports must run in a browser.
 import { parseSource } from './parse.ts';
 export { parseSource } from './parse.ts';
@@ -6,6 +9,7 @@ import {
     excerpt,
     locate,
     renderDiagnostic,
+    renderSourceDiagnostic,
     shortForm,
     spanAt,
     type CompileStage,
@@ -20,8 +24,10 @@ import {
     type FlatTopItem,
     type Linear,
     type RejectsItem,
+    type TopItem,
+    type ImportItem,
 } from './frontend/ast.ts';
-import { Checker } from './frontend/check.ts';
+import { Checker, type CheckedInterface } from './frontend/check.ts';
 import {
     checkingOrder,
     hiddenFrom,
@@ -29,7 +35,7 @@ import {
     prepareFile,
     type Unit,
 } from './frontend/dependencies.ts';
-import type { Names } from './frontend/impls.ts';
+import type { Names, Scope, Expansion } from './frontend/impls.ts';
 import { lowerTypedProgram } from './typed-ir/lower-typed.ts';
 import type { Elaboration } from './frontend/elaborated.ts';
 import type { TypedProgram } from './typed-ir/typed-ir.ts';
@@ -46,6 +52,16 @@ import {
 
 export type { CompileStage, Diagnostic, SourceLocation } from './diagnostics.ts';
 
+/** Explicit source identity and loading services; omitting them preserves single-source APIs. */
+export type SourceOptions = ModuleGraphOptions & { source?: Omit<SourceUnit, 'text'> };
+export const programSource = (text: string, options: SourceOptions): SourceUnit => ({
+    id: options.source?.id ?? '<source>.lm',
+    path: options.source?.path ?? '<source>.lm',
+    text,
+});
+const hasProgramHost = (options: SourceOptions) =>
+    !!(options.source || options.host || options.sourceRoot || options.ints);
+
 /** The most errors one run reports. */
 const mostErrors = 20;
 
@@ -57,17 +73,24 @@ export class CompileError extends Error {
     readonly source?: string;
     /** How many more were found than are kept. */
     readonly omitted: number;
+    readonly sources?: SourceRegistry;
     constructor(
         readonly stage: CompileStage,
         readonly code: string,
         message: string,
         readonly location?: SourceLocation,
-        detail: { diagnostics?: readonly Diagnostic[]; source?: string; omitted?: number } = {},
+        detail: {
+            diagnostics?: readonly Diagnostic[];
+            source?: string;
+            sources?: SourceRegistry;
+            omitted?: number;
+        } = {},
     ) {
         super(message);
         this.name = 'CompileError';
         this.diagnostics = detail.diagnostics ?? [{ stage, code, message, related: [], help: [] }];
         this.source = detail.source;
+        this.sources = detail.sources;
         this.omitted = detail.omitted ?? 0;
     }
     /** The error for `diagnostics`, which are about `source` and in its order. */
@@ -83,11 +106,42 @@ export class CompileError extends Error {
             { diagnostics, source, omitted: found.length - diagnostics.length },
         );
     }
+    /** Multi-source counterpart to `of`; every positioned mark must carry its source ID. */
+    static inSources(sources: SourceRegistry, found: readonly Diagnostic[]): CompileError {
+        const diagnostics = found.slice(0, mostErrors);
+        if (found[mostErrors]?.code === 'diagnostic-limit') diagnostics.push(found[mostErrors]!);
+        const first = diagnostics[0]!;
+        const primary = first.primary;
+        const source =
+            primary?.sourceId === undefined ? undefined : sources.get(primary.sourceId).text;
+        return new CompileError(
+            first.stage,
+            first.code,
+            first.message,
+            primary && source !== undefined ? locate(source, primary.span.start) : undefined,
+            { diagnostics, sources, omitted: found.length - diagnostics.length },
+        );
+    }
     /**
      * `file:line:column: stage error [code]: message`, as compilers conventionally report,
      * with a line for each error.
      */
     format(file = '<source>'): string {
+        if (this.sources)
+            return [
+                ...this.diagnostics.map((d) => {
+                    const source =
+                        d.primary?.sourceId === undefined
+                            ? undefined
+                            : this.sources!.get(d.primary.sourceId);
+                    return shortForm(
+                        d,
+                        source?.path ?? file,
+                        source && d.primary ? locate(source.text, d.primary.span.start) : undefined,
+                    );
+                }),
+                ...this.more(),
+            ].join('\n');
         if (this.diagnostics.length < 2 || this.source === undefined)
             return shortForm(this, file, this.location);
         const lines = this.diagnostics.map((d) =>
@@ -101,6 +155,11 @@ export class CompileError extends Error {
     }
     /** The message with the source it is about, for a person to read. */
     render(file = '<source>', options: { color?: boolean } = {}): string {
+        if (this.sources)
+            return [
+                ...this.diagnostics.map((d) => renderSourceDiagnostic(d, this.sources!, options)),
+                ...this.more(),
+            ].join('\n\n');
         if (this.source === undefined) return this.format(file);
         const shown = this.diagnostics.map((d) =>
             renderDiagnostic(d, this.source!, { file, ...options }),
@@ -176,12 +235,15 @@ export function resolvePolicy(source: string, requested?: Mode): Policy {
 export type CheckedTest = {
     name: string;
     location: SourceLocation;
+    source?: SourceUnit;
+    sources?: SourceRegistry;
     /** The file's definitions, then the test's body as the entry. */
     program: TypedProgram;
 };
 
 /** Why a test or a `rejects` block failed. */
 export type TestFailure = {
+    source?: SourceUnit;
     code: string;
     message: string;
     /** Where it failed, when that is known. */
@@ -191,6 +253,7 @@ export type TestFailure = {
 };
 /** A `rejects` block, which is settled by checking it. */
 export type CheckedRejection = {
+    source?: SourceUnit;
     name: string;
     location: SourceLocation;
     failure?: TestFailure;
@@ -200,10 +263,11 @@ export type CheckedRejection = {
  * Parse and type check a source file, producing verified typed IR. Tests are left out, and so
  * are `rejects` blocks, which are parsed but not checked.
  */
-export function checkSource(source: string, options: { mode?: Mode } = {}): TypedProgram {
-    const { elaborations, imports } = analyze(source, options);
+export function checkSource(source: string, options: SourceOptions = {}): TypedProgram {
+    if (hasProgramHost(options)) return checkProgram(programSource(source, options), options);
+    const { elaborations, imports, nominalTypes } = analyze(source, options);
     try {
-        const program = lowerTypedProgram(elaborations, imports);
+        const program = lowerTypedProgram(elaborations, imports, nominalTypes);
         const ints = declaredInts(source);
         if (typeof ints === 'object')
             throw new CompileError('usage', 'unknown-ints', `Unknown integer mode ${ints.invalid}`);
@@ -219,18 +283,26 @@ export function checkSource(source: string, options: { mode?: Mode } = {}): Type
  */
 export function checkTests(
     source: string,
-    options: { mode?: Mode } = {},
+    options: SourceOptions & { dependencies?: boolean } = {},
 ): (CheckedTest | CheckedRejection)[] {
+    if (hasProgramHost(options)) return checkProgramTests(programSource(source, options), options);
     const { tests } = analyze(source, options);
     const ints = declaredInts(source);
     if (typeof ints === 'object')
         throw new CompileError('usage', 'unknown-ints', `Unknown integer mode ${ints.invalid}`);
     return tests.map((test) => {
         if ('rejects' in test)
-            return settleRejection(source, test.rejects, test.checker, test.outer);
-        const { name, location, elaborations, imports } = test;
+            return settleRejection(
+                source,
+                test.rejects,
+                test.checker,
+                test.outer,
+                test.scope,
+                test.transform,
+            );
+        const { name, location, elaborations, imports, nominalTypes } = test;
         try {
-            const program = lowerTypedProgram(elaborations, imports);
+            const program = lowerTypedProgram(elaborations, imports, nominalTypes);
             return { name, location, program: ints ? { ...program, ints } : program };
         } catch (error) {
             throw backendError(error, source);
@@ -239,11 +311,13 @@ export function checkTests(
 }
 
 /** Check a block's items on a copy of the checker that has the file's definitions. */
-function settleRejection(
+export function settleRejection(
     source: string,
     block: RejectsItem,
     checker: Checker,
     outer: Names,
+    scope?: Scope,
+    transform?: (expanded: Expansion) => Expansion,
 ): CheckedRejection {
     const location = locate(source, block.loc),
         name = `rejects ${block.code} (line ${location.line})`;
@@ -262,6 +336,17 @@ function settleRejection(
             ...(marked ? { excerpt: excerpt(source, marked) } : {}),
         },
     });
+    const spellings = new Map<string, string>();
+    for (const [name, identity] of [...(scope?.types ?? []), ...(scope?.values ?? [])])
+        if (!spellings.has(identity)) spellings.set(identity, name);
+    const show = (message: string) =>
+        message.replace(
+            /@[^@\s]+@[A-Za-z0-9_%'.-]+/g,
+            (identity) =>
+                spellings.get(identity) ??
+                decodeDeclarationIdentity(identity)?.path.join('.') ??
+                identity,
+        );
     /** Do `work`, and say what it was refused for, if it was. */
     const refusal = (work: () => void): TypeDiagnostic | CheckedRejection | undefined => {
         try {
@@ -274,11 +359,18 @@ function settleRejection(
         }
         return undefined;
     };
-    const said = (error: TypeDiagnostic) => ({
-        at: error.loc < 0 ? location : locate(source, error.loc),
-        diagnostic: typeDiagnostic(source, error),
-        found: `${error.code}: ${error.message}`,
-    });
+    const said = (error: TypeDiagnostic) => {
+        error.message = show(error.message);
+        error.related.forEach((mark) => {
+            mark.label = show(mark.label);
+        });
+        error.help = error.help.map(show);
+        return {
+            at: error.loc < 0 ? location : locate(source, error.loc),
+            diagnostic: typeDiagnostic(source, error),
+            found: `${error.code}: ${error.message}`,
+        };
+    };
     const early = (error: TypeDiagnostic): CheckedRejection => {
         const { at, diagnostic, found } = said(error);
         return fail(
@@ -310,7 +402,7 @@ function settleRejection(
     // The block has a graph of its own. A signature is one item with the function after it,
     // so the last logical item is the last one, whatever it is. An `impl` is one item as
     // written, however many it expands to, so any of those may be what is refused.
-    const prepared = prepareFile(block.items, outer);
+    const prepared = prepareFile(block.items, outer, scope, transform);
     checker.noteNames(prepared.names);
     const last = block.items.length - 1;
     const earlier = prepared.errors.find((e) => e.source < last);
@@ -404,18 +496,109 @@ function checkUnit(checker: Checker, unit: Unit): [number, Elaboration][] {
     return [[unit.entry.index, checker.check(item, unit.entry.pending).elaboration]];
 }
 
-function analyze(source: string, options: { mode?: Mode }) {
-    const policy = resolvePolicy(source, options.mode);
-    const report = parseSource(source);
-    if (report.diagnostics.length || !report.complete)
-        throw CompileError.of(source, report.diagnostics);
-    const checker = new Checker(undefined, undefined, policy);
-    const prepared = prepareFile(
-        report.items.map((parsed) => {
+/** Explicit, synchronous boundary for a future coordinator. It never resolves or loads a file.
+ * Interfaces contain already-resolved bindings; choosing public paths belongs to the module layer.
+ */
+export function analyzeUnit(
+    source: SourceUnit,
+    options: {
+        sources: SourceRegistry;
+        policy: Policy;
+        unitId?: string;
+        interfaces?: readonly CheckedInterface[];
+        outer?: Names;
+        scope?: Scope;
+        transform?: (expanded: Expansion) => Expansion;
+        rejectionScope?: Scope;
+        rejectionTransform?: (expanded: Expansion) => Expansion;
+        items?: readonly Exclude<TopItem, ImportItem>[];
+    },
+) {
+    options.sources.add(source);
+    try {
+        const result = analyze(source.text, {
+            policy: options.policy,
+            unitId: options.unitId ?? unitIdentity(source.id),
+            interfaces: options.interfaces,
+            outer: options.outer,
+            scope: options.scope,
+            transform: options.transform,
+            rejectionScope: options.rejectionScope,
+            rejectionTransform: options.rejectionTransform,
+            items: options.items,
+        });
+        const qualify = (e: Elaboration): Elaboration => ({ ...e, sourceId: source.id });
+        return {
+            ...result,
+            elaborations: result.elaborations.map(qualify),
+            tests: result.tests.map((test) =>
+                'rejects' in test
+                    ? test
+                    : {
+                          ...test,
+                          elaborations: test.elaborations.map(qualify),
+                      },
+            ),
+        };
+    } catch (error) {
+        if (error instanceof TypeDiagnostic)
+            error = CompileError.of(source.text, [typeDiagnostic(source.text, error)]);
+        if (!(error instanceof CompileError)) throw error;
+        throw CompileError.inSources(
+            options.sources,
+            error.diagnostics.map((d) => ({
+                ...d,
+                ...(d.primary ? { primary: { ...d.primary, sourceId: source.id } } : {}),
+                related: d.related.map((r) => ({ ...r, sourceId: r.sourceId ?? source.id })),
+            })),
+        );
+    }
+}
+
+function analyze(
+    source: string,
+    options: {
+        mode?: Mode;
+        policy?: Policy;
+        unitId?: string;
+        interfaces?: readonly CheckedInterface[];
+        outer?: Names;
+        scope?: Scope;
+        transform?: (expanded: Expansion) => Expansion;
+        rejectionScope?: Scope;
+        rejectionTransform?: (expanded: Expansion) => Expansion;
+        items?: readonly Exclude<TopItem, ImportItem>[];
+    },
+) {
+    const policy = options.policy ?? resolvePolicy(source, options.mode);
+    let items = options.items;
+    if (!items) {
+        const report = parseSource(source);
+        if (report.diagnostics.length || !report.complete)
+            throw CompileError.of(source, report.diagnostics);
+        const parsed = report.items.map((parsed) => {
             if (parsed.kind !== 'valid') throw new Error('invalid item passed the parse gate');
             return parsed.value;
-        }),
-    );
+        });
+        const imported = parsed.find((item) => item.type === 'import');
+        if (imported)
+            throw CompileError.of(source, [
+                {
+                    stage: 'usage',
+                    code: 'import-loader-required',
+                    message: 'Imports require an explicit module host',
+                    primary: { span: { start: imported.loc, end: imported.loc + 6 } },
+                    related: [],
+                    help: [],
+                },
+            ]);
+        items = parsed.filter(
+            (item): item is Exclude<TopItem, ImportItem> => item.type !== 'import',
+        );
+    }
+    const checker = new Checker(undefined, options.unitId, policy);
+    for (const checked of options.interfaces ?? []) checker.importInterface(checked);
+    const prepared = prepareFile(items, options.outer, options.scope, options.transform);
     // A mistake in one item is no reason to say nothing about the others.
     const problems: Diagnostic[] = [],
         failed = new Failed();
@@ -476,17 +659,52 @@ function analyze(source: string, options: { mode?: Mode }) {
         | (Omit<CheckedTest, 'program'> & {
               elaborations: Elaboration[];
               imports: Checker['imports'];
+              nominalTypes: Checker['nominalTypes'];
           })
-        | { rejects: RejectsItem; checker: Checker; outer: Names }
+        | {
+              rejects: RejectsItem;
+              checker: Checker;
+              outer: Names;
+              scope?: Scope;
+              transform?: (expanded: Expansion) => Expansion;
+          }
     )[] = [];
     const names = new Map<string, number>();
     for (const { item, pending, index } of prepared.items) {
         if (item.type === 'rejects') {
-            const hidden = hiddenFrom(prepared, index, prepareFile(item.items));
+            const hidden = hiddenFrom(
+                prepared,
+                index,
+                prepareFile(
+                    item.items,
+                    options.outer,
+                    options.rejectionScope,
+                    options.rejectionTransform,
+                ),
+            );
             tests.push({
                 rejects: item,
-                checker: checker.fork(`unit/rejects/${item.loc}`, hidden),
-                outer: outerScope(prepared.names, hidden),
+                checker: checker.fork(`${options.unitId ?? 'unit'}/rejects/${item.loc}`, hidden),
+                outer: outerScope(
+                    {
+                        types: new Map([...(options.outer?.types ?? []), ...prepared.names.types]),
+                        values: new Map([
+                            ...(options.outer?.values ?? []),
+                            ...prepared.names.values,
+                        ]),
+                        members: new Map([
+                            ...(options.outer?.members ?? []),
+                            ...prepared.names.members,
+                        ]),
+                        constants: new Set([
+                            ...(options.outer?.constants ?? []),
+                            ...prepared.names.constants,
+                        ]),
+                    },
+                    hidden,
+                ),
+                scope: options.rejectionScope,
+                transform: options.rejectionTransform,
             });
             continue;
         }
@@ -512,6 +730,7 @@ function analyze(source: string, options: { mode?: Mode }) {
                     location: locate(source, item.loc),
                     elaborations: [...definitions, test.elaboration],
                     imports,
+                    nominalTypes: checker.nominalTypes,
                 });
                 continue;
             }
@@ -529,28 +748,51 @@ function analyze(source: string, options: { mode?: Mode }) {
             problems.sort((a, b) => at(a) - at(b)),
         );
     }
-    return { elaborations: inOrder(), tests, imports: checker.imports };
+    return {
+        elaborations: inOrder(),
+        tests,
+        imports: checker.imports,
+        nominalTypes: checker.nominalTypes,
+        interface: checker.checkedInterface,
+        names: prepared.names,
+    };
 }
 
 const unitBody = (loc: number): Linear => ({ type: 'tuple', items: [], loc });
 
 /** Map a backend diagnostic to its source position through the typed IR origin table. */
-export function backendError(error: unknown, source: string, program?: TypedProgram): CompileError {
+export function backendError(
+    error: unknown,
+    source: string | SourceRegistry,
+    program?: TypedProgram,
+): CompileError {
     if (error instanceof CompileError) return error;
     if (!(error instanceof BackendDiagnostic))
         return new CompileError('backend', 'internal', (error as Error).message);
-    const loc = error.node
-        ? program?.units.flatMap((u) => u.origins).find((o) => o.id === error.node)?.loc
+    const origin = error.node
+        ? program?.units.flatMap((u) => u.origins).find((o) => o.id === error.node)
         : undefined;
-    const span = loc === undefined ? undefined : spanAt(source, loc);
-    return CompileError.of(source, [
+    const text =
+        typeof source === 'string'
+            ? source
+            : origin?.sourceId === undefined
+              ? undefined
+              : source.get(origin.sourceId).text;
+    const span =
+        origin?.loc === undefined || text === undefined ? undefined : spanAt(text, origin.loc);
+    const diagnostics: Diagnostic[] = [
         {
             stage: 'backend',
             code: error.code,
             message: error.message,
-            ...(span ? { primary: { span } } : {}),
+            ...(span
+                ? { primary: { span, ...(origin?.sourceId ? { sourceId: origin.sourceId } : {}) } }
+                : {}),
             related: [],
             help: [],
         },
-    ]);
+    ];
+    return typeof source === 'string'
+        ? CompileError.of(source, diagnostics)
+        : CompileError.inSources(source, diagnostics);
 }

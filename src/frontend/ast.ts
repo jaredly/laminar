@@ -100,13 +100,18 @@ export type File = TopItem[];
 /** An item of a program. */
 export type FileItem = Linear | Decl | TypeDecl | ImplItem | ConstItem;
 /** Anything written at the top of a file. */
-export type TopItem = FileItem | TestItem | RejectsItem;
+export type TopItem = FileItem | TestItem | RejectsItem | ImportItem;
+/** File-only dependency declaration, consumed before preparation and checking. */
+export type ImportItem = { type: 'import'; path: string; alias?: Id; exposing?: Id[]; loc: Loc };
+export type ImportPath = string;
+export type ImportPathToken = string;
+export type Exposures = Id[];
 /**
  * An item once each `impl` is expanded to its members and each constant is a function, as
  * everything after `prepareFile` sees them.
  */
 export type FlatItem = Exclude<FileItem, ImplItem | ConstItem>;
-export type FlatTopItem = Exclude<TopItem, ImplItem | ConstItem>;
+export type FlatTopItem = Exclude<TopItem, ImplItem | ConstItem | ImportItem>;
 /** `impl Name { items }`: the members of a type declared in the same scope. */
 export type ImplItem = { type: 'impl'; name: Id; items: FileItem[]; loc: Loc };
 /** `const name = value`, at the top of a file or in an `impl`. */
