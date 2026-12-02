@@ -1,3 +1,5 @@
+import { constructorKey, tagOf, typeOf } from './identity.ts';
+export { constructorKey, tagOf, typeOf } from './identity.ts';
 import { coversPatterns, coveredConstructors } from '../pattern-coverage.ts';
 import { sourceDomain, sourcePattern } from './pattern-coverage.ts';
 import { isScalarType, isWordType, maxInt, maxWord, minInt } from '../scalars.ts';
@@ -245,9 +247,6 @@ const preludeDefaults: Record<string, string> = Object.assign(Object.create(null
     Some: 'Option',
     None: 'Option',
 });
-export const constructorKey = (type: string, tag: string): string => `${type}/${tag}`;
-export const tagOf = (key: string): string => key.slice(key.indexOf('/') + 1);
-export const typeOf = (key: string): string => key.slice(0, key.indexOf('/'));
 export type Inference = {
     type: Ty;
     scheme: Scheme;

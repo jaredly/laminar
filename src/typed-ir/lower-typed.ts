@@ -1167,7 +1167,11 @@ export function lowerTypedUnit(e: Elaboration, imports: readonly IRScheme[]): IR
             quantified: e.signature.quantified,
             type: e.signature.type,
         },
-        origins: e.nodes.map((n) => ({ id: n.id, loc: n.loc })),
+        origins: e.nodes.map((n) => ({
+            id: n.id,
+            loc: n.loc,
+            ...(e.sourceId ? { sourceId: e.sourceId } : {}),
+        })),
         bindings: e.bindings,
         loans: e.borrows,
         functions,

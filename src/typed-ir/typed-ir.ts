@@ -291,7 +291,7 @@ export type IRUnit = {
     id: string;
     definition?: string;
     signature: Pick<IRScheme, 'quantified' | 'bounds' | 'rows' | 'callsOnce' | 'type'>;
-    origins: { id: string; loc?: number }[];
+    origins: { id: string; loc?: number; sourceId?: string }[];
     bindings: BindingRecord[];
     loans: { id: string; place: string; path: Step[]; parent?: string; owners?: SlotRef[] }[];
     functions: IRFunction[];
