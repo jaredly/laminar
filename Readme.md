@@ -48,4 +48,4 @@ fn alias(~x) {
 
 ## Development
 
-Install dependencies with `bun install` and run `bun test` and `bunx tsc --noEmit`. The reference evaluator runs by default; set `LAMINAR_EXEC=1` to include the native C and Go execution corpus. See the [architecture guide](docs/architecture.md) for compiler phases, parser generation, and test organization.
+Install dependencies with `bun install` and run `bun run test` and `bunx tsc --noEmit`. Use `bun run test:full` for regression, compiled execution, and algorithm validation. See the [architecture guide](docs/architecture.md#tests) for the test tiers and their toolchain requirements.

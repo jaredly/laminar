@@ -101,15 +101,15 @@ export const runtimeImportSamples = [
     },
     {
         name: 'writeFile writes every byte',
-        source: '{writeFile("/tmp/laminar-write-file.bin", [:0, 66, 255, 10:])\n 1}',
+        source: '{writeFile(getInput(""), [:0, 66, 255, 10:])\n 1}',
         expected: 1,
-        file: { path: '/tmp/laminar-write-file.bin', bytes: [0, 66, 255, 10] },
+        fileBytes: [0, 66, 255, 10],
     },
     {
         name: 'writeFile of an empty vector',
-        source: '{writeFile("/tmp/laminar-write-file-empty.bin", [::])\n 1}',
+        source: '{writeFile(getInput(""), [::])\n 1}',
         expected: 1,
-        file: { path: '/tmp/laminar-write-file-empty.bin', bytes: [] },
+        fileBytes: [],
     },
     { name: 'random of one', source: '(random(1), random(1))', expected: [0, 0] },
 ];

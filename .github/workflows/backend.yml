@@ -1,42 +1,153 @@
 name: Compiler backends
 on: [push, pull_request]
+env:
+  CI_BUN_VERSION: '1.4.2'
 jobs:
-  backend:
+  regression:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - uses: oven-sh/setup-bun@v2
         with:
-          bun-version: 1.4.2
-      # The Go backend's execution corpus; clang ships with the runner image.
+          bun-version: ${{ env.CI_BUN_VERSION }}
       - uses: actions/setup-go@v5
         with:
           go-version: '1.26.x'
       - run: bun install
       - name: TypeScript
         run: bunx tsc --noEmit
+      - name: Restore regression timings
+        id: regression-timings
+        uses: actions/cache/restore@v4
+        continue-on-error: true
+        with:
+          path: ${{ runner.temp }}/backend-regression-timings.json
+          key: backend-regression-timings-v1-ubuntu-24.04-${{ runner.arch }}-bun-${{ env.CI_BUN_VERSION }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: backend-regression-timings-v1-ubuntu-24.04-${{ runner.arch }}-bun-${{ env.CI_BUN_VERSION }}-
       - name: Regression tests (reference corpus and emission)
-        run: bun test
-      # Phase-7 exit gate: strict C11 at -O0 under ASan/UBSan and at -O2, and Go,
-      # over the whole accepted corpus, plus host-export, command-line and Go lowering tests.
-      # CI=true makes a missing toolchain a failure rather than a skip.
-      - name: Execution gate
+        id: regression
+        run: |
+          timings="$RUNNER_TEMP/backend-regression-timings.json"
+          previous="$RUNNER_TEMP/backend-regression-timings-previous.json"
+          timing_args=(--timings="$timings" --update-timings)
+          if [[ -f "$timings" ]]; then
+            mv "$timings" "$previous"
+            # Bun rejects malformed timing files before running any tests.
+            if bun -e '
+              const { version, files } = await Bun.file(process.argv[1]).json();
+              const valid = version === 1 && files && typeof files === "object" &&
+                !Array.isArray(files) &&
+                Object.values(files).every(ms => Number.isSafeInteger(ms) && ms >= 0);
+              process.exit(valid ? 0 : 1);
+            ' "$previous" 2>/dev/null; then
+              timing_args+=(--timings="$previous")
+            fi
+          fi
+          bun run test:reference "${timing_args[@]}"
+      - name: Upload regression timings
+        if: ${{ !cancelled() && (steps.regression.outcome == 'success' || steps.regression.outcome == 'failure') }}
+        uses: actions/upload-artifact@v4
+        continue-on-error: true
+        with:
+          name: backend-regression-timings-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/backend-regression-timings.json
+      - name: Save regression timings for future runs
+        if: ${{ !cancelled() && steps.regression.outcome == 'success' }}
+        uses: actions/cache/save@v4
+        continue-on-error: true
+        with:
+          path: ${{ runner.temp }}/backend-regression-timings.json
+          key: ${{ steps.regression-timings.outputs.cache-primary-key }}
+  execution:
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        backend: [native, go]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: ${{ env.CI_BUN_VERSION }}
+      - uses: actions/setup-go@v5
+        if: matrix.backend == 'go'
+        with:
+          go-version: '1.26.x'
+      - run: bun install
+      - name: Identify artifact-cache toolchain
+        id: toolchain
+        shell: bash
+        run: |
+          identity="$RUNNER_TEMP/backend-toolchain.txt"
+          uname -sr > "$identity"
+          if [[ '${{ matrix.backend }}' == go ]]; then
+            go version >> "$identity"
+            go env GOOS GOARCH GOROOT CGO_ENABLED CC CXX >> "$identity"
+          fi
+          clang --version >> "$identity"
+          clang -dumpmachine >> "$identity"
+          clang -print-search-dirs >> "$identity"
+          echo "key=$(sha256sum "$identity" | cut -d ' ' -f1)" >> "$GITHUB_OUTPUT"
+      - name: Restore successful backend artifacts
+        id: backend-artifacts
+        uses: actions/cache/restore@v4
+        continue-on-error: true
+        with:
+          path: ${{ runner.temp }}/laminar-backend-cache
+          key: backend-artifacts-v1-${{ runner.os }}-${{ runner.arch }}-${{ matrix.backend }}-${{ steps.toolchain.outputs.key }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: backend-artifacts-v1-${{ runner.os }}-${{ runner.arch }}-${{ matrix.backend }}-${{ steps.toolchain.outputs.key }}-
+      # The native harness runs strict C11 with ASan/UBSan at -O0 and plain -O2.
+      - name: Compiled execution
+        id: compiled
         env:
-          LAMINAR_EXEC: '1'
-        run: bun test test/corpus.test.ts test/host-exports.test.ts test/compiler.test.ts test/lens-specialization.test.ts test/go/demand.test.ts test/go/names.test.ts test/go/locals.test.ts test/go/simplify.test.ts test/go/dead-values.test.ts test/go/control-flow.test.ts test/go/redundant-writes.test.ts test/go/lens-staging.test.ts test/go/types.test.ts test/go/direct-calls.test.ts test/go/writeback.test.ts
-      - name: Algorithm differential correctness (timings informational)
-        run: bun bench/algorithms/run.ts --quick --out /tmp/algorithm-ci
-      - name: Stored zlib native interoperability and malformed-input checks
-        run: bun bench/algorithms/interop.ts /tmp/algorithm-interop-ci
-      - name: Algorithm C sanitizers
-        run: bun bench/algorithms/run.ts --quick --sanitize --out /tmp/algorithm-asan-ci
+          TMPDIR: ${{ runner.temp }}
+          LAMINAR_BUILD_CACHE_DIR: ${{ runner.temp }}/laminar-backend-cache
+          LAMINAR_BUILD_CACHE_STATS: '1'
+        run: bun run test:${{ matrix.backend }}
+      - name: Save successful backend artifacts
+        if: ${{ !cancelled() && steps.compiled.outcome == 'success' }}
+        uses: actions/cache/save@v4
+        continue-on-error: true
+        with:
+          path: ${{ runner.temp }}/laminar-backend-cache
+          key: ${{ steps.backend-artifacts.outputs.cache-primary-key }}
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
-          name: backend-failures
+          name: backend-${{ matrix.backend }}-failures
           path: |
-            /tmp/laminar-c-*
-            /tmp/laminar-go-*
-            /tmp/laminar-build-*
-            /tmp/algorithm-*-ci
-            /tmp/algorithm-ci
+            ${{ runner.temp }}/laminar-c-*
+            ${{ runner.temp }}/laminar-go-*
+            ${{ runner.temp }}/laminar-build-*
+
+  algorithms:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: ${{ env.CI_BUN_VERSION }}
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.26.x'
+      - run: bun install
+      - name: Algorithm differential, interoperability, and sanitizer gates
+        env:
+          TMPDIR: ${{ runner.temp }}
+        run: bun run test:algorithms
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: backend-algorithm-failures
+          path: |
+            ${{ runner.temp }}/laminar-algorithms-*
+            ${{ runner.temp }}/laminar-build-*
+
+  # Keep the original required check name for the complete backend gate.
+  backend:
+    runs-on: ubuntu-24.04
+    needs: [regression, execution, algorithms]
+    if: ${{ always() }}
+    steps:
+      - name: Require all backend jobs to pass
+        run: test '${{ needs.regression.result }} ${{ needs.execution.result }} ${{ needs.algorithms.result }}' = 'success success success'

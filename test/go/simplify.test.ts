@@ -1,3 +1,4 @@
+import { executionEnabled } from '../backend/backends.ts';
 import { expect, it } from 'bun:test';
 import { GoLocals } from '../../src/backends/go/locals.ts';
 import { printGoStatements, type Statement } from '../../src/backends/go/syntax.ts';
@@ -7,7 +8,7 @@ import { buildAndRunGo } from '../../src/backends/go/build.ts';
 import { checkedEntry, returned } from '../backend/checked-entry.ts';
 const print = (l: GoLocals, body: Statement[]) => printGoStatements(l.place(body)).join('\n');
 const emit = (source: string) => compileSource(checkedEntry(source), { target: goTarget('test') }).code;
-const execute = process.env.LAMINAR_EXEC ? it : it.skip;
+const execute = executionEnabled('go') ? it : it.skip;
 
 it('collapses immutable copies while leaving the original load before effects', () => {
     const l = new GoLocals();

@@ -1,3 +1,4 @@
+import { executionEnabled } from '../backend/backends.ts';
 import { expect, it } from 'bun:test';
 import { compileSource } from '../../src/compiler.ts';
 import { goTarget } from '../../src/backend/target.ts';
@@ -5,7 +6,7 @@ import { buildAndRunGo } from '../../src/backends/go/build.ts';
 import { checkedEntry, returned } from '../backend/checked-entry.ts';
 const emit = (source: string, specializeLenses?: readonly string[]) =>
     compileSource(source, { target: goTarget('test'), specializeLenses }).code;
-const execute = process.env.LAMINAR_EXEC ? it : it.skip;
+const execute = executionEnabled('go') ? it : it.skip;
 const bump = 'fn bump(~x) {x := dup(~x) + 1}\n';
 const bumpPair = 'fn bumpPair(~(a, b)) {a := dup(~a) + 1\n b := dup(~b) + 2}\n';
 

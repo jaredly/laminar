@@ -1,12 +1,15 @@
-import { mkdtemp, writeFile, rm } from 'node:fs/promises';
+import { mkdtemp, writeFile, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { execFile } from 'node:child_process';
+import { cachedBuild } from '../../build-cache.ts';
+import type { TargetConfig } from '../../backend/target.ts';
 import { BackendDiagnostic } from '../../backend/target.ts';
 import { parseRun } from '../../backend/protocol.ts';
 
 export type GoBuildOptions = {
     compiler?: string;
+    target?: TargetConfig;
     gofmt?: string;
     format?: boolean;
     expected?: unknown[];
@@ -71,7 +74,14 @@ export async function buildAndRunGo(
 
     await writeFile(
         join(directory, 'build.json'),
-        JSON.stringify({ options, compilerVersion }, null, 2),
+        JSON.stringify(
+            {
+                options: { ...options, env: options.env ? '[fingerprinted, omitted]' : undefined },
+                compilerVersion,
+            },
+            null,
+            2,
+        ),
     );
 
     const run = async (
@@ -110,7 +120,19 @@ export async function buildAndRunGo(
         await run(gofmt, ['-w', 'main.go'], 'go-fmt');
     }
 
-    await run(compiler, ['build', '-o', output, 'main.go'], 'go-build');
+    await cachedBuild(
+        {
+            source: await readFile(input, 'utf8'),
+            language: 'go',
+            target: options.target,
+            compiler,
+            flags: ['build', '-o', '<output>', 'main.go'],
+            env: { ...process.env, ...options.env },
+            environmentOverrides: options.env,
+            output,
+        },
+        () => run(compiler, ['build', '-o', output, 'main.go'], 'go-build'),
+    );
     const text = await run(output, [], 'go-runtime', options.stdin);
 
     try {

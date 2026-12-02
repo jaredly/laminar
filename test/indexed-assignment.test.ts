@@ -2,11 +2,11 @@ import {checkedEntry, caughtEntry, successfulValue} from './backend/checked-entr
 import { describe, expect, it } from 'bun:test';
 import { checkSource } from '../src/compiler.ts';
 import { executeTypedProgram } from '../src/eval-typed.ts';
-import { backendAvailable, expectRun } from './backend/backends.ts';
+import { expectRun, executionEnabled } from './backend/backends.ts';
 import { referenceRun } from './backend/reference-run.ts';
 
 const execution = (name: 'native' | 'go') =>
-    process.env.LAMINAR_EXEC && backendAvailable(name) ? it : it.skip;
+    executionEnabled(name) ? it : it.skip;
 const code = (source: string) => {
     try {
         checkSource(source);
@@ -143,7 +143,10 @@ describe('indexed assignment execution', () => {
             `catches checked bounds failures on ${name}`,
             async () => {
                 for (const source of [...traps, late])
-                    await expectRun(name, caughtEntry(source, 'IndexOutOfBounds(_)'), {expected: true});
+                    await expectRun(name, caughtEntry(source, 'IndexOutOfBounds(_)'), {
+                        expected: true,
+                        output: source === late ? 'value\n' : '',
+                    });
             },
             180000,
         );

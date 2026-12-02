@@ -1,3 +1,4 @@
+import { executionEnabled } from '../backend/backends.ts';
 import { expect, it } from 'bun:test';
 import { compileSource } from '../../src/compiler.ts';
 import { goTarget } from '../../src/backend/target.ts';
@@ -7,7 +8,7 @@ import { GoNames } from '../../src/backends/go/names.ts';
 
 const compile = (source: string, specializeLenses?: readonly string[]) =>
     compileSource(source, { target: goTarget('test'), specializeLenses });
-const execute = process.env.LAMINAR_EXEC ? it : it.skip;
+const execute = executionEnabled('go') ? it : it.skip;
 const scalar =
     'fn nextGuess(lastGuess) {let next = lastGuess + 1\n (dup(~next), next)}\nnextGuess(3)';
 const generic = 'fn id(value) value\n(id(3), id(true))';

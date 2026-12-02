@@ -116,14 +116,12 @@ traps, malformed results and expected-result mismatches retain their temporary
 `laminar-c-*` directory, generated C/JS/Wasm, exact command arguments and observed
 compiler/runtime versions. Successful runs remove their directories.
 
-Run `bun test test/c` for the backend tests, `bun test` for all regressions, and
-`bunx tsc --noEmit` for TypeScript checks. `test/corpus.test.ts` runs the accepted
-corpus (see *Phase 7: corpus runner and backend selection*). Ordinary runs execute
-it on the typed-IR reference and check C and Go emission; `LAMINAR_EXEC=1 bun test
-test/corpus.test.ts` also builds and runs it natively and on Go, and
-`LAMINAR_BACKENDS=native` (or any comma list of `reference`, `native`, `go`)
-selects backends explicitly. Missing local toolchains produce explicit skips; `CI`
-makes them failures.
+Run `bun test test/c` for the backend tests, `bun run test:reference` for all
+regressions, and `bunx tsc --noEmit` for TypeScript checks. The files in
+`test/corpus/` execute the accepted corpus on the typed-IR reference and check
+C and Go emission by default. Use `bun run test:execution ./test/corpus` to
+build and run that corpus on both compiled backends. See the
+[test tiers](architecture.md#tests) for full validation.
 
 `.github/workflows/backend.yml` provisions Bun 1.4.2, runs the tests and
 TypeScript checks, and uploads failure artifacts. This configuration is checked
@@ -985,9 +983,9 @@ representation analysis.
 
 ## Phase 7: corpus runner and backend selection
 
-`test/corpus.test.ts` is the one runner for the accepted corpus. It replaces the
-separate native (`test/c/execute.test.ts`) and Go (`test/go/abi-migration.test.ts`)
-sample loops. The corpus is:
+The reference, native C, and Go runners in `test/corpus/` share the same
+accepted cases in `test/backend/corpus-cases.ts`. The corpus combines these
+two sources.
 
 - the shared execution samples (`test/backend/execution-samples.ts`), with their
   stdin and expected host output; and
@@ -1002,8 +1000,8 @@ sample loops. The corpus is:
 evaluator), `native` (C through clang, sanitized `-O0` and plain `-O2`) and `go`.
 `LAMINAR_BACKENDS` selects them explicitly; otherwise the reference always runs and
 `LAMINAR_EXEC=1` selects all three. A fourth, `linear` ([linear-ir.md](linear-ir.md)),
-runs by default in the shared corpus only. Each compiled backend also checks two expected
-runtime traps. When a compiled backend is not selected, the runner still checks
+runs by default in the shared corpus only. Each backend also checks catchable vector
+failures. When a compiled backend is not selected, the runner still checks
 that every case emits its code.
 
 Two groups keep failures apart. *Negative checker results* is a snapshot that

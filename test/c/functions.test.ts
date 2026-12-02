@@ -8,29 +8,12 @@ import { expect, it } from 'bun:test';
 import { checkSource, compileLibrary, compileSource } from '../../src/compiler.ts';
 import { executeTypedProgram } from '../../src/eval-typed.ts';
 import { wasm32Emscripten } from '../../src/backend/target.ts';
-import { samples } from '../backend/execution-samples.ts';
-import { expectRun } from '../backend/backends.ts';
+import { defined, mentioned } from './reachability.ts';
+import { expectRun, executionEnabled } from '../backend/backends.ts';
 
 const target = wasm32Emscripten('test');
 const compile = (source: string) => compileSource(source, { target }).code;
-const execute = process.env.LAMINAR_EXEC ? it : it.skip;
-
-/** Functions defined in the output, i.e. `T name(...) {` at the start of a line. */
-const defined = (code: string) =>
-    new Set(
-        [...code.matchAll(/^[A-Za-z_][^\n;{=]*?\b([A-Za-z_]\w*)\([^\n]*\) \{$/gm)].map(
-            (m) => m[1]!,
-        ),
-    );
-/** Runtime and generated-helper functions the output calls or points to. */
-const mentioned = (code: string) =>
-    new Set(
-        [
-            ...code.matchAll(
-                /\b((?:string|builder|print|drop|dup|vector|char_list|round|host)_\w+|allocate_context|release_context)\b(?=\()/g,
-            ),
-        ].map((m) => m[1]!),
-    );
+const execute = executionEnabled('native') ? it : it.skip;
 
 const scalar = '1 + 2';
 const boolean = 'true';
@@ -94,20 +77,6 @@ it('prototypes only the functions it defines', () => {
                 expect(have).toContain(name);
     }
 });
-
-it('never calls a function it dropped, across every execution sample', () => {
-    for (const sample of samples) {
-        let code: string;
-        try {
-            code = compile(sample.source);
-        } catch {
-            continue; // not every sample targets C
-        }
-        const have = defined(code);
-        for (const name of mentioned(code))
-            if (!have.has(name)) throw Error(`${sample.name}: ${name} is called but not defined`);
-    }
-}, 60000);
 
 it('keeps a host export and what it calls, and nothing it does not', () => {
     const { code, header } = compileLibrary(

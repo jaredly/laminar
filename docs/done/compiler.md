@@ -378,12 +378,21 @@ each call.
 
 ## Testing
 
-- `bun test`: all regression tests. The corpus runs on the typed-IR reference and the
-  value-passing `linear` backend ([linear-ir.md](linear-ir.md)), and every case's C and Go
-  emission is checked.
-- `LAMINAR_EXEC=1 bun test test/corpus.test.ts`: the corpus also built and run
-  natively (sanitized `-O0` and plain `-O2`) and on Go.
-  `LAMINAR_BACKENDS=reference,native,go,linear` selects backends explicitly.
-- `LAMINAR_EXEC=1 bun test test/host-exports.test.ts test/compiler.test.ts`:
-  native and Wasm host programs, and command-line builds.
-- `bunx tsc --noEmit`: TypeScript.
+- `bun run test` runs all regression tests with four isolated Bun file workers.
+  The corpus runs on the typed-IR reference and the
+  value-passing `linear` backend ([linear-ir.md](linear-ir.md)), and every case's C and Go emission is
+  checked. Pass a file or Bun flag after the script name to narrow or configure
+  the run, for example `bun run test test/linear-ir.test.ts`.
+- `bun run test:serial` runs the same suite in one process for diagnosis. A direct
+  `bun test` invocation uses Bun's own defaults.
+- `bun run test:execution ./test/corpus` builds and runs the corpus natively
+  (sanitized `-O0` and plain `-O2`) and on Go.
+- `bun run test:execution ./test/host-exports.test.ts ./test/compiler.test.ts`
+  runs command-line builds and native host programs, plus Wasm host programs
+  when Emscripten is available.
+- `bun run test:full` includes TypeScript, regression, compiled execution, and
+  algorithm validation. [Test tiers](architecture.md#tests)
+
+The backend workflow uploads per-file regression durations as the
+`backend-regression-timings-<attempt>` artifact. Compatible timings from a previous
+successful regression run help Bun schedule the same set of files.

@@ -1,3 +1,4 @@
+import { cachedBuildSync } from './build-cache.ts';
 import { spawnSync } from 'node:child_process';
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -27,11 +28,28 @@ export function buildCompiled(
         const input = join(directory, 'main.go'),
             output = join(directory, 'program');
         writeFileSync(input, compiled.code);
-        const result = spawnSync('go', ['build', '-o', output, 'main.go'], {
-            cwd: directory,
-            encoding: 'utf8',
-        });
-        if (result.status !== 0) fail('go', result.stderr);
+        writeFileSync(
+            join(directory, 'build.json'),
+            JSON.stringify({ compiler: 'go', args: ['build', '-o', output, 'main.go'], target }),
+        );
+        cachedBuildSync(
+            {
+                source: compiled.code,
+                language: 'go',
+                target,
+                compiler: 'go',
+                flags: ['build', '-o', '<output>', 'main.go'],
+                env: process.env,
+                output,
+            },
+            () => {
+                const result = spawnSync('go', ['build', '-o', output, 'main.go'], {
+                    cwd: directory,
+                    encoding: 'utf8',
+                });
+                if (result.status !== 0) fail('go', result.error?.message ?? result.stderr);
+            },
+        );
         return { command: output, args: [], directory };
     }
     const wasm = target.toolchain.compiler === 'emscripten';
@@ -54,8 +72,23 @@ export function buildCompiled(
     delete env.C_INCLUDE_PATH;
     delete env.CPLUS_INCLUDE_PATH;
     if (wasm) delete env.SDKROOT;
-    const result = spawnSync(compiler, args, { encoding: 'utf8', env });
-    if (result.status !== 0) fail(compiler, result.stderr);
+    writeFileSync(join(directory, 'build.json'), JSON.stringify({ compiler, args, target }));
+    cachedBuildSync(
+        {
+            source: compiled.code,
+            language: 'c',
+            target,
+            compiler,
+            flags: args.map((a) => (a === input ? '<input>' : a === output ? '<output>' : a)),
+            env,
+            output,
+            bypass: wasm,
+        },
+        () => {
+            const result = spawnSync(compiler, args, { encoding: 'utf8', env });
+            if (result.status !== 0) fail(compiler, result.error?.message ?? result.stderr);
+        },
+    );
     return wasm
         ? { command: 'node', args: [output], directory }
         : { command: output, args: [], directory };

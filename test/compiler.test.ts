@@ -1,3 +1,4 @@
+import { executionEnabled } from './backend/backends.ts';
 import {checkedEntry, returned} from './backend/checked-entry.ts';
 import { expect, it } from 'bun:test';
 import { spawnSync } from 'node:child_process';
@@ -114,7 +115,7 @@ it('checks, emits and runs from the command line', () => {
 
 // Building needs the toolchains; opt in with LAMINAR_EXEC=1.
 for (const name of ['native', 'go'] as const)
-    (process.env.LAMINAR_EXEC ? it : it.skip)(
+    (executionEnabled(name) ? it : it.skip)(
         `builds and runs on ${name}`,
         () => {
             const run = cli(
@@ -133,7 +134,7 @@ for (const name of ['native', 'go'] as const)
         60000,
     );
 
-(process.env.LAMINAR_EXEC ? it : it.skip)('keeps failed build directories', () => {
+(executionEnabled('native') ? it : it.skip)('keeps failed build directories', () => {
     const error = failure(() =>
         buildCompiled({ code: 'not c', language: 'c' }, detectTarget('native')),
     );

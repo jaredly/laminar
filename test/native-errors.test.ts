@@ -1,3 +1,4 @@
+import { executionEnabled } from './backend/backends.ts';
 import { expect, it } from 'bun:test';
 import { builtinTypes } from '../src/frontend/builtins.ts';
 import { runtimeErrorRow } from '../src/runtime-errors.ts';
@@ -47,11 +48,11 @@ for (const [index, source] of sources.entries()) {
             ).toBeGreaterThan(0);
         }
     });
-    (process.env.LAMINAR_EXEC ? it : it.skip)(
-        `executes native error entry path ${index} on C and Go`,
-        async () => {
-            const p = program(source);
-            for (const name of ['native', 'go'] as const) {
+    for (const name of ['native', 'go'] as const)
+        (executionEnabled(name) ? it : it.skip)(
+            `executes native error entry path ${index} on ${name}`,
+            async () => {
+                const p = program(source);
                 const concrete = compileConcreteProgram(p, detectTarget(name), [
                     { unit: p.units.at(-1)!.id, arguments: [] },
                 ]);
@@ -64,10 +65,9 @@ for (const [index, source] of sources.entries()) {
                         expected: [expected],
                         output,
                     });
-            }
-        },
-        60000,
-    );
+            },
+            60000,
+        );
 }
 
 it('delivers a suspended host error through the checked invoke edge', () => {

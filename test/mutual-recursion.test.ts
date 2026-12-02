@@ -1,7 +1,8 @@
+import { detectTarget } from '../src/backend/host.ts';
 import { describe, expect, it } from 'bun:test';
 import { spawnSync } from 'node:child_process';
 import { entryFirstSample, mutualRecursionSamples } from './backend/mutual-recursion-samples.ts';
-import { backendAvailable, expectRun, selectedBackends } from './backend/backends.ts';
+import { backendAvailable, expectRun, selectedBackends, executionEnabled } from './backend/backends.ts';
 import { compileSource } from '../src/compiler.ts';
 import { buildAndRun } from '../src/backends/c/build.ts';
 import { compileConcreteProgram } from '../src/concrete-ir/lower-concrete.ts';
@@ -1363,7 +1364,7 @@ test "t" { assertEqual(uses(), 1) }`),
 
 // Compiled backends run only when selected, as for the shared corpus; C through
 // Emscripten joins the native one where its toolchain is.
-const emcc = spawnSync('emcc', ['--version'], { encoding: 'utf8' });
+
 describe('mutual recursion on the backends', () => {
     for (const sample of [...mutualRecursionSamples, entryFirstSample]) {
         for (const backend of selectedBackends())
@@ -1372,11 +1373,11 @@ describe('mutual recursion on the backends', () => {
                 () => expectRun(backend, sample.source, { expected: sample.expected }),
                 120_000,
             );
-        (selectedBackends().includes('native') && emcc.status === 0 ? it : it.skip)(
+        (executionEnabled('wasm32') ? it : it.skip)(
             `wasm: ${sample.name}`,
             async () => {
                 const { code } = compileSource(sample.source, {
-                    target: wasm32Emscripten(emcc.stdout.split('\n')[0]!),
+                    target: detectTarget('wasm32'),
                 });
                 await buildAndRun(code, {
                     compiler: 'emcc',

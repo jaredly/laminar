@@ -1,3 +1,4 @@
+import { executionEnabled } from './backend/backends.ts';
 import { expect, it } from 'bun:test';
 import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -25,7 +26,7 @@ const compile = (specializeLenses?: readonly string[]) =>
     compileSource(source, { target: goTarget('test'), specializeLenses });
 const bodies = (compiled: ReturnType<typeof compile>, name: string) =>
     compiled.concrete.code.filter((c) => c.function?.startsWith(`unit/definition/${name}/`));
-const execute = process.env.LAMINAR_EXEC ? it : it.skip;
+const execute = (backend: 'native' | 'go') => executionEnabled(backend) ? it : it.skip;
 
 it('uses one body per semantic instance by default, while retaining local lens shapes', () => {
     const c = compile();
@@ -93,14 +94,14 @@ it('exposes targeted specialization through the command line', () => {
     }
 }, 30000);
 for (const policy of [[], ['step'], ['*']]) {
-    execute(
+    execute('go')(
         `Go lens policy ${policy.join(',') || 'default'}`,
         async () => {
             expect(await buildAndRunGo(compile(policy).code)).toEqual([[[2, 4], 4, 6]]);
         },
         60000,
     );
-    execute(
+    execute('native')(
         `C lens policy ${policy.join(',') || 'default'}`,
         async () => {
             const c = compileSource(source, {
@@ -118,21 +119,16 @@ for (const policy of [[], ['step'], ['*']]) {
 const reconstruction =
     'fn first(~pair) ~{match ~pair {(h, rest) -> h}}\n{let a = 1\n let b = 2\n first(~(a, b)) := true\n (a, b)}';
 for (const policy of [[], ['first'], ['*']])
-    execute(
-        `reconstruction constraints override topology tuning ${policy.join(',') || 'default'}`,
-        async () => {
-            const c = compileSource(reconstruction, {
-                target: goTarget('test'),
-                specializeLenses: policy,
-            });
-            expect(await buildAndRunGo(c.code)).toEqual([[true, 2]]);
-            const native = compileSource(reconstruction, {
-                target: detectTarget('native'),
-                specializeLenses: policy,
-            });
-            expect(await buildAndRun(native.code, { compiler: 'clang', sanitize: true })).toEqual([
-                [true, 2],
-            ]);
-        },
-        60000,
-    );
+    for (const backend of ['native', 'go'] as const)
+        execute(backend)(
+            `reconstruction constraints override topology tuning ${policy.join(',') || 'default'} on ${backend}`,
+            async () => {
+                const { code } = compileSource(reconstruction, {
+                    target: detectTarget(backend), specializeLenses: policy,
+                });
+                const result = backend === 'go' ? await buildAndRunGo(code)
+                    : await buildAndRun(code, { compiler: 'clang', sanitize: true });
+                expect(result).toEqual([[true, 2]]);
+            },
+            60_000,
+        );

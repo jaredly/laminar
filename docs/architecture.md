@@ -21,4 +21,167 @@ The Laminar grammar is `src/frontend/laminar.cst`; regenerate its checked-in par
 
 ## Tests
 
-Run `bun test` for the default suite and `bunx tsc --noEmit` for type checking. Shared backend sample programs and the reference/native/Go harness are in `test/backend/`; target-specific tests live in `test/c/` and `test/go/`. The default corpus uses the reference evaluator and the value-passing `linear` backend ([linear-ir.md](linear-ir.md)). `LAMINAR_EXEC=1 bun test test/corpus.test.ts` also exercises available native C and Go toolchains. `LAMINAR_BACKENDS` can select individual corpus backends; CI treats missing selected toolchains as failures.
+| Command | Coverage |
+| --- | --- |
+| `bun run test:core` | Frontend, parser generator, IR, reference, and backend unit regressions. Keeps the corpus rejection snapshot and omits the corpus execution/emission batches, C reachability scan, and extended tier. |
+| `bun run test:reference` | Every regression file, including the reference corpus, C and Go emission, C reachability, and extended reference tests. |
+| `bun run test:execution` | Discovers the full suite with native C and Go execution enabled, including shared corpus programs, targeted backend checks, host exports, command-line builds, and compiled random seeds. Use `bun run test:native` or `bun run test:go` for one lane. |
+| `bun run test:extended` | Reference execution of the random owned-lens, task, and throw seeds, and the algorithm reference fixtures. |
+| `bun run test:algorithms` | Algorithm differential checks, native interoperability and malformed-input checks, and C sanitizer benchmarks. Prints the output directory for the run. |
+| `bun run test:full` | TypeScript checking, full reference and emission coverage, both execution backends, and all algorithm gates. |
+
+`bun run test` runs the default reference/emission regression suite with four
+isolated file workers. `bun run test:serial` runs Bun in one process for
+diagnosis. Both accept Bun flags and respect `LAMINAR_BACKENDS` or the legacy
+`LAMINAR_EXEC=1` opt-in. The named tiers select their backends explicitly and
+accept Bun test flags and filters, except `test:algorithms` and `test:full`.
+For example, `bun run test:native ./test/corpus` runs the native corpus with
+sanitized `-O0` and plain `-O2` builds.
+
+Regression tests use clang for native target detection, Go for the CLI emission
+tests, and Python 3 for the algorithm reference fixtures. The named execution
+tiers require clang for native and Go with gofmt for Go. Native also runs the
+Wasm cases when Emscripten is installed, which requires Node for execution. The native lane
+runs four isolated file workers and the Go lane runs two. Each worker runs one
+compiled case at a time, with Go builds limited to one build action at a time
+and two Go runtime schedulers per process. The algorithm gates require clang,
+Go, and Python 3.
+
+The default suite and `test:reference` exercise the accepted corpus with the
+reference evaluator and, separately, the value-passing `linear` backend
+([linear-ir.md](linear-ir.md)). `test/linear-corpus.test.ts` runs supported
+cases and tracks unsupported cases in a rejection snapshot, independently of
+`LAMINAR_BACKENDS`.
+
+Shared samples and backend helpers live in `test/backend/`. The corpus file
+workers live in `test/corpus/`, and `test/corpus.test.ts` checks negative
+classifications and backend restrictions. Reproduce a random failure with its
+half-open seed interval, for example
+`LAMINAR_LENS_SEEDS=29-30 bun run test:go owned-lens-random`. The throw
+generator uses `LAMINAR_THROW_SEEDS` with the same interval syntax.
+
+CI runs the regression, native, Go, and algorithm jobs independently and
+requires all of them to pass. The regression job reuses compatible per-file
+timings to schedule work and publishes fresh timings on each run.
+
+### Change-aware local feedback
+
+`bun test --changed=HEAD --parallel=4` uses Bun's static import graph to select
+regressions for the current working-tree diff. Compare branch changes against an
+explicit base revision with `bun test --changed=<base-revision> --parallel=4`.
+For changes since the branch point, resolve that revision first, for example
+`bun test --changed="$(git merge-base HEAD origin/main)" --parallel=4` (substitute
+your integration branch). An explicit base includes committed branch changes as
+well as staged and unstaged changes; `HEAD` covers local edits only.
+
+Prefer `bun run test:changed` for repository work: it supplements static imports
+with the file-read dependencies below. Use
+`bun run test:changed --base <base-revision>` for branch changes, and append
+`--dry-run` to inspect JSON containing changed paths, commands, and fallback
+reasons without executing anything. The wrapper includes nonignored untracked
+files. Git inspection failures, including missing base revisions in shallow
+clones, select full validation.
+
+| Changed input | Additional coverage or fallback |
+| --- | --- |
+| `src/systematic.test.lm`, `test/flow.test.lm` | Legacy pointer snapshots, corpus classifications, every reference/C/Go corpus batch. |
+| `test/diagnostics/**/*.lm` or `.txt` | Diagnostic messages and diagnostic-code coverage. |
+| `examples/*.lm` | Reference examples, diagnostic mutations, and Go spawn/example checking. |
+| `parser-generator/self.cst` | Generator self-hosting tests. |
+| `src/frontend/laminar.cst` | Full validation; first regenerate the checked-in parser with `bun run laminar-parser`. Other grammar inputs without a narrow owner also require full validation. |
+| Algorithm workload `.lm` files, shared `laminar/io.lm`, and `probes/{integers,bitwise}.lm` | Algorithm reference assertions plus the differential, interoperability, and sanitizer gates. Unowned probes require full validation. |
+| Existing `.test.ts.snap` files | Their test file, including snapshots outside `test/`. |
+| Frontend/checker source text read by the diagnostics coverage guard | Diagnostic-code coverage in addition to Bun's static import selection. |
+
+The selected local tier pins the reference backend and runs C/Go emission;
+it does not enable compiled execution, except for the standalone algorithm gates
+when their fixtures change. Code and fixture selections run as separate passes
+so Bun's `--changed` filter cannot discard the explicit fixture owners. A test
+selected by both passes can run twice. Existing test edits and new test files
+are also selected directly. No passing test results are cached.
+
+Changes to shared test helpers, build/test runners, package dependencies,
+configuration, toolchain files, removed/renamed paths, new non-test modules, or
+any input without a reliable rule run `bun run test:full`. Documentation-only
+Markdown changes need no tests. The wrapper accepts only `--base` and `--dry-run`,
+so filters cannot narrow a full-validation fallback. Changes to installed
+toolchains or environment variables have no Git diff: run `bun run test:full`
+explicitly for those. Shared compiler changes can select most regression files.
+
+This is local feedback, with no claim of complete change selection. Keep
+`bun run test:full` before integration and retain the full CI gate. Maintain the
+rules in `test/changed.ts` whenever a test begins reading a new runtime input.
+
+### Reusing backend builds
+
+The C and Go execution helpers and `buildCompiled` cache successful external
+compiler outputs in a shared directory. Checking, specialization, emission and
+Go formatting still run. Every execution uses a fresh directory and a copy of
+the binary, then checks the current result, stdout, stdin-driven effects and
+runtime failures. Sanitized `-O0` and ordinary `-O2` are separate artifacts;
+timeouts and `ASAN_OPTIONS` continue to apply on every run. No test outcome is
+cached.
+
+| Environment variable | Behavior |
+| --- | --- |
+| `LAMINAR_BUILD_CACHE=0` | Bypass lookup and publication for cold validation. |
+| `LAMINAR_BUILD_CACHE_DIR` | Shared directory, default `$TMPDIR/laminar-backend-cache-v1` (using the OS temporary-directory default). Set an absolute persistent path to share across shells/worktrees with different temporary roots. |
+| `LAMINAR_BUILD_CACHE_SALT` | Additional key input; change after an uncaptured system-library/SDK update or a compiler wrapper's hidden input changes. |
+| `LAMINAR_BUILD_CACHE_STATS=1` | Emit one JSON event per successful build request on stderr: hit/miss/bypass, key when available, and external build milliseconds. Normal output stays unchanged. |
+| `LAMINAR_BUILD_CACHE_MAX_MB` | Soft disk limit, default 4096 MiB. |
+| `LAMINAR_BUILD_CACHE_MAX_DAYS` | Entry age limit during pruning, default 7 days. |
+
+Cache keys include complete generated source bytes, language, the supplied full
+target (or a host/toolchain profile for older direct helper calls), exact flags
+with only the harness-created input/output arguments normalized, resolved
+compiler executable identity/version, build environment fingerprints, OS
+identity and toolchain/SDK probes. Go's derived `GOGCCFLAGS` probe contains a
+fresh Go build-directory mapping; only that generated mapping is normalized.
+Relevant build environment variables and all explicit Go helper environment
+overrides are hashed; raw values are absent from entry manifests. Paths
+embedded in the source remain significant. The shared corpus passes its full
+target to both build helpers.
+
+Entries publish atomically under a per-key process lock, include executable
+checksums/source fingerprints, and copy into the caller's temporary directory.
+Concurrent builders wait for the publisher; failed/dead builders release or
+relinquish their lock. A synchronous call encountering an async build in its own
+process builds independently to avoid blocking the callback that would release
+its lock. Missing, incomplete or corrupt entries rebuild. Unavailable cache
+storage or identity probes fall back to ordinary builds. Per-run failure
+directories retain generated source and build diagnostics.
+
+Retention prunes older entries after publication, at most every 16 builds or
+10 seconds per process by default. Explicit retention settings prune each
+publication. The limit can briefly be exceeded by concurrent/active publishers;
+a cached executable copy remains safe if its entry is evicted. Abandoned
+publication directories older than one hour are removed during pruning. Delete
+the configured cache directory to clear it, with no test coverage impact.
+
+Wasm caching is deferred: its JavaScript/Wasm companion-file execution remains
+unchanged. Host-export/library helpers that build extra inputs retain their
+existing uncached paths. C local/nonstandard/macro includes, source-path/time
+macros, extra include/tool flags, and Go external imports, cgo directives,
+embedded files and overlay-like flags bypass caching. Supported standard
+headers and Go imports use conservative allowlists; an unfamiliar form rebuilds.
+Automatic probes do not hash entire SDKs or system libraries, nor arbitrary
+compiler-wrapper dependencies. Use the salt or bypass after those inputs change.
+Cache directories are local trusted build storage, not a source for untrusted
+executables.
+
+A small reproducible probe always checks/emits eight cases and verifies their
+results (native runs both profiles):
+
+```sh
+LAMINAR_BUILD_CACHE_DIR=/tmp/laminar-probe-native LAMINAR_BUILD_CACHE_STATS=1 bun bench/backend-cache.ts native
+# Repeat for a warm run, then change one case:
+LAMINAR_BUILD_CACHE_DIR=/tmp/laminar-probe-native LAMINAR_BUILD_CACHE_STATS=1 bun bench/backend-cache.ts native partial
+LAMINAR_BUILD_CACHE=0 bun bench/backend-cache.ts native
+# Substitute `go` to probe Go; use GOFLAGS=-p=1 GOMAXPROCS=2 for the CI budget.
+```
+
+`bun test test/build-cache.test.ts` checks artifact invalidation, concurrent and
+failed publication, corruption, cross-worktree reuse, retention, execution
+assertions and cleanup isolation. CI restores/saves execution-lane artifacts
+partitioned by runner platform, architecture, backend and detected toolchain.
+The internal key still validates each restored entry against the current build.

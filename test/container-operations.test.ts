@@ -1,12 +1,12 @@
 import {checkedEntry, caughtEntry, successfulValue} from './backend/checked-entry.ts';
 import { describe, expect, it } from 'bun:test';
-import { detectTarget } from '../src/backend/host.ts';
+import { goTarget } from '../src/backend/target.ts';
 import { checkSource, compileSource } from '../src/compiler.ts';
-import { backendAvailable, expectRun } from './backend/backends.ts';
+import { expectRun, executionEnabled } from './backend/backends.ts';
 import { referenceRun } from './backend/reference-run.ts';
 
 const execution = (name: 'native' | 'go') =>
-    process.env.LAMINAR_EXEC && backendAvailable(name) ? it : it.skip;
+    executionEnabled(name) ? it : it.skip;
 const code = (source: string) => {
     try {
         checkSource(source);
@@ -134,8 +134,7 @@ describe('container operation execution', () => {
             180000,
         );
     it('moves owned elements without copying a buffer', () => {
-        if (!backendAvailable('go')) return;
-        const emitted = compileSource(checkedEntry(replacing), { target: detectTarget('go') }).code;
+        const emitted = compileSource(checkedEntry(replacing), { target: goTarget('test') }).code;
         expect(emitted).not.toContain('vector_dup');
     });
 });

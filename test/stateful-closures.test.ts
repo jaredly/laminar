@@ -1,3 +1,4 @@
+import { executionEnabled } from './backend/backends.ts';
 import {checkedEntry, returned, successfulValue} from './backend/checked-entry.ts';
 /**
  * A closure that captured a `mut` value may change it, so two holders of one closure would see
@@ -267,10 +268,9 @@ describe('stateful closures: allowed uses', () => {
 });
 
 // Building needs the toolchains; opt in with LAMINAR_EXEC=1.
-const native = process.env.LAMINAR_EXEC ? it : it.skip;
 describe('stateful closures: native execution', () => {
     for (const target of ['native', 'wasm32', 'go'] as const)
-        native.each(programs.filter(([, s]) => target === 'go' || !s.includes('chanNew')))(
+        (executionEnabled(target) ? it : it.skip).each(programs.filter(([, s]) => target === 'go' || !s.includes('chanNew')))(
             `${target}: %s`,
             (_, source, result) => {
                 const config = detectTarget(target);

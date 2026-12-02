@@ -1,76 +1,21 @@
-import { checkedEntry, caughtEntry } from './backend/checked-entry.ts';
-/**
- * The accepted corpus on every selected backend: the shared execution samples and
- * the test cases of the `.test.lm` snapshot files. Select backends with
- * `LAMINAR_BACKENDS=reference,native,go,linear`; by default the typed-IR reference
- * and the value-passing `linear` backend run, and `LAMINAR_EXEC=1` selects all of
- * them.
- */
 import { describe, expect, it } from 'bun:test';
+import { checkedEntry, caughtEntry } from './backend/checked-entry.ts';
+import { snapshots } from './backend/corpus-cases.ts';
 import { vectorFailures } from './backend/vector-samples.ts';
-import { rejection } from './backend/lm-corpus.ts';
-import { corpus, snapshots } from './backend/accepted-corpus.ts';
-import {
-    backendAvailable,
-    corpusBackends,
-    expectRun,
-    linearRejection,
-    selectedBackends,
-} from './backend/backends.ts';
+import { corpusBackends, expectRun } from './backend/backends.ts';
 import { checkSource, compileSource, CompileError } from '../src/compiler.ts';
 import { executeTypedProgram } from '../src/eval-typed.ts';
 import { goTarget, wasm32Emscripten } from '../src/backend/target.ts';
 
-// Compiled backends are slow; bound concurrent toolchain jobs.
-let active = 0;
-const waiting: (() => void)[] = [];
-async function withSlot(work: () => Promise<void>) {
-    if (active >= 4) await new Promise<void>((resolve) => waiting.push(resolve));
-    else active++;
-    try {
-        await work();
-    } finally {
-        const next = waiting.shift();
-        if (next) next();
-        else active--;
-    }
-}
-
-for (const backend of corpusBackends()) {
-    const enabled = backendAvailable(backend);
-    if (!enabled) console.warn(`Skipping ${backend} corpus: toolchain missing`);
-    const test = enabled ? (backend === 'reference' ? it : it.concurrent) : it.skip;
-    describe(`${backend} corpus`, () => {
-        for (const c of corpus)
-            // The coverage ratchet in linear-corpus.test.ts lists what `linear` rejects.
-            (backend === 'linear' && linearRejection(c.source) ? it.skip : test)(
-                `${backend}: ${c.name}`,
-                () => withSlot(() => expectRun(backend, c.source, c)),
-                60000,
-            );
+// The sharded corpus tests cover the other backends. The linear corpus and its
+// rejection ratchet live in linear-corpus.test.ts; retain its failure cases here.
+if (corpusBackends().includes('linear')) {
+    describe('linear corpus failures', () => {
         for (const [name, source, pattern] of vectorFailures)
-            test(
-                `${backend}: ${name} is catchable`,
-                () =>
-                    withSlot(() =>
-                        expectRun(backend, caughtEntry(source, pattern), { expected: true }),
-                    ),
-                60000,
-            );
+            it(`${name} is catchable`, () =>
+                expectRun('linear', caughtEntry(source, pattern), { expected: true }), 60_000);
     });
 }
-
-// Without a toolchain run, still check that every case emits C and Go.
-const selected = selectedBackends();
-describe('emission', () => {
-    for (const c of corpus)
-        it(`emits C and Go: ${c.name}`, () => {
-            if (!selected.includes('native'))
-                compileSource(checkedEntry(c.source), { target: wasm32Emscripten('test') });
-            if (!selected.includes('go'))
-                compileSource(checkedEntry(c.source), { target: goTarget('test') });
-        });
-});
 
 describe('negative checker results', () => {
     // Programs the checker rejects are not backend restrictions; they are kept here,
@@ -79,9 +24,9 @@ describe('negative checker results', () => {
         expect(
             snapshots.map(({ file, cases, rejectedDefinitions }) => ({
                 file,
-                accepted: cases.filter((c) => !rejection(c.source)).length,
+                accepted: cases.filter((c) => !c.rejection()).length,
                 rejectedCases: cases.flatMap((c) => {
-                    const code = rejection(c.source);
+                    const code = c.rejection();
                     return code ? [`${c.name} ${code}`] : [];
                 }),
                 rejectedDefinitions: rejectedDefinitions.map((d) => `${d.name} ${d.code}`),

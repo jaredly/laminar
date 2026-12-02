@@ -1,3 +1,4 @@
+import { executionEnabled } from './backend/backends.ts';
 import { checkedEntry } from './backend/checked-entry.ts';
 import { isTypeDecl } from '../src/frontend/ast.ts';
 import { describe, expect, it } from 'bun:test';
@@ -362,7 +363,7 @@ describe('row records: native execution', () => {
     const printed = (v: unknown): unknown =>
         Array.isArray(v) ? (v.length ? v.map(printed) : null) : v;
     for (const target of ['native', 'wasm32', 'go'] as const)
-        (process.env.LAMINAR_EXEC ? it : it.skip).each(programs)(
+        (executionEnabled(target) ? it : it.skip).each(programs)(
             `${target}: %s`,
             (_, source, result) => {
                 const config = detectTarget(target);

@@ -1,3 +1,4 @@
+import { executionEnabled } from './backend/backends.ts';
 import {checkedEntry, caughtEntry, successfulValue} from './backend/checked-entry.ts';
 import { describe, expect, it } from 'bun:test';
 import { spawnSync } from 'node:child_process';
@@ -117,7 +118,7 @@ describe('Int execution', () => {
             expect(printed(successfulValue(executeTypedProgram(checkSource(checkedEntry(source)))))).toBe(expected);
         });
         for (const name of ['native', 'go'] as const)
-            (process.env.LAMINAR_EXEC ? it : it.skip)(
+            (executionEnabled(name) ? it : it.skip)(
                 `runs ${label} arithmetic on ${name}`,
                 () => {
                     const run = execute(source, name);
@@ -132,7 +133,7 @@ describe('Int execution', () => {
         for (const [i, source] of traps.entries()) expect(executeTypedProgram(checkSource(caughtEntry(source, i < 4 ? 'DivisionByZero' : i < 8 ? 'IntConversion(_)' : i === 8 ? 'IndexOutOfBounds(_)' : 'InvalidArrayLength(_)')))).toBe(true);
     });
     for (const name of ['native', 'go'] as const)
-        (process.env.LAMINAR_EXEC ? it : it.skip)(
+        (executionEnabled(name) ? it : it.skip)(
             `catches numeric domain failures on ${name}`,
             () => {
                 for (const [i, source] of traps.entries()) {
@@ -199,7 +200,7 @@ describe('Char execution', () => {
             expect(executeTypedProgram(checkSource(caughtEntry(source, 'InvalidCharCode(_)')))).toBe(true);
     });
     for (const name of ['native', 'go'] as const) {
-        (process.env.LAMINAR_EXEC ? it : it.skip)(
+        (executionEnabled(name) ? it : it.skip)(
             `runs on ${name}`,
             () => {
                 const run = execute(characters, name);
@@ -208,7 +209,7 @@ describe('Char execution', () => {
             },
             60000,
         );
-        (process.env.LAMINAR_EXEC ? it : it.skip)(
+        (executionEnabled(name) ? it : it.skip)(
             `catches invalid character codes on ${name}`,
             () => {
                 for (const source of badCodes) {

@@ -18,7 +18,7 @@ import { TypeDiagnostic, printScheme } from '../src/frontend/types.ts';
 import { dualMode } from '../src/frontend/mode.ts';
 import { deriveNominalLayoutDefinitions } from '../src/concrete-ir/layout-definitions.ts';
 import { typedProgram } from './backend/typed-program.ts';
-import { backendAvailable, expectRun, selectedBackends } from './backend/backends.ts';
+import { backendAvailable, expectRun, selectedBackends, executionEnabled } from './backend/backends.ts';
 import {
     linearWrapperSamples,
     nominalRestSamples,
@@ -757,7 +757,7 @@ fn total(n) {
 }
 named :: (Int) => mut Named
 fn named(n) { {name: "named \${n}", tree: build(n + 0)} }`;
-    (process.env.LAMINAR_EXEC ? it : it.skip)(
+    (executionEnabled('native') ? it : it.skip)(
         'leave no live allocations',
         () => {
             const { code, header } = compileLibrary(source, {
@@ -888,7 +888,7 @@ fn lent(i) {
         'dropped',
         'lent',
     ];
-    (process.env.LAMINAR_EXEC ? it : it.skip)(
+    (executionEnabled('native') ? it : it.skip)(
         'leave no live allocations',
         () => {
             const { code, header } = compileLibrary(source, {

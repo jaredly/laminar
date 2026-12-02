@@ -7,11 +7,11 @@
 import { expect, it } from 'bun:test';
 import { compileSource } from '../../src/compiler.ts';
 import { goTarget, wasm32Emscripten } from '../../src/backend/target.ts';
-import { backendAvailable, expectRun } from '../backend/backends.ts';
+import { expectRun, executionEnabled } from '../backend/backends.ts';
 
 const compile = (source: string) =>
     compileSource(source, { target: wasm32Emscripten('test') }).code;
-const execute = process.env.LAMINAR_EXEC && backendAvailable('native') ? it : it.skip;
+const execute = executionEnabled('native') ? it : it.skip;
 const body = (code: string, name: string) => {
     const start = code.search(new RegExp(`^\\S+ ${name}\\(void \\*environment[^;]*\\{$`, 'm'));
     return code.slice(start, code.indexOf('\n}\n', start));
@@ -75,7 +75,7 @@ it('returns a pointer into the matched box in Go too', () => {
     const cons = find.slice(find.indexOf('case List_Float_cons'), find.indexOf('case List_Float_nil'));
     expect(cons).not.toMatch(/restore|new\(|Backing/);
 });
-const executeGo = process.env.LAMINAR_EXEC && backendAvailable('go') ? it : it.skip;
+const executeGo = executionEnabled('go') ? it : it.skip;
 executeGo('updates the found element in place in Go', async () => {
     await expectRun('go', update('[1, 2, 3]', 2, 20), { expected: [1, 20, 3] });
     await expectRun('go', update('[1, 2, 3]', 9, 20), { expected: [1, 2, 3] });

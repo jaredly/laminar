@@ -2,10 +2,13 @@ import { mkdtemp, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { execFile } from 'node:child_process';
+import { cachedBuild } from '../../build-cache.ts';
+import type { TargetConfig } from '../../backend/target.ts';
 import { BackendDiagnostic } from '../../backend/target.ts';
 import { parseRun } from '../../backend/protocol.ts';
 export type BuildOptions = {
     compiler: string;
+    target?: TargetConfig;
     wasm?: boolean;
     node?: string;
     optimize?: boolean;
@@ -124,7 +127,24 @@ export async function buildAndRun(source: string, options: BuildOptions): Promis
         }
         return result.stdout;
     };
-    await run(options.compiler, args, 'c-build');
+    const buildEnv = { ...process.env };
+    delete buildEnv.CPATH;
+    delete buildEnv.C_INCLUDE_PATH;
+    delete buildEnv.CPLUS_INCLUDE_PATH;
+    if (options.wasm) delete buildEnv.SDKROOT;
+    await cachedBuild(
+        {
+            source,
+            language: 'c',
+            target: options.target,
+            compiler: options.compiler,
+            flags: args.map((a) => (a === input ? '<input>' : a === output ? '<output>' : a)),
+            env: buildEnv,
+            output,
+            bypass: options.wasm,
+        },
+        () => run(options.compiler, args, 'c-build'),
+    );
     const text = options.wasm
         ? await run(options.node ?? 'node', [output], 'c-runtime', options.stdin)
         : await run(output, [], 'c-runtime', options.stdin);

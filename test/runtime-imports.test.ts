@@ -1,5 +1,8 @@
 import { checkedEntry, returned } from './backend/checked-entry.ts';
-import { expect, it } from 'bun:test';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterAll, expect, it } from 'bun:test';
 import { typedProgram } from './backend/typed-program.ts';
 import { compileConcreteProgram } from '../src/concrete-ir/lower-concrete.ts';
 import { goTarget, wasm32Emscripten } from '../src/backend/target.ts';
@@ -20,6 +23,9 @@ const compile = (source: string, target = wasm32Emscripten('test')) => {
     const p = typedProgram(checkedEntry(source));
     return compileConcreteProgram(p, target, [{ unit: p.units.at(-1)!.id, arguments: [] }]);
 };
+
+const directory = mkdtempSync(join(tmpdir(), 'laminar-import-probe-'));
+afterAll(() => rmSync(directory, { recursive: true, force: true }));
 
 /** One call per registered import, so every backend claim is exercised. */
 const probes: Record<string, string> = {
@@ -64,8 +70,8 @@ const probes: Record<string, string> = {
     array: 'array(2, 0)',
     swapElements: '{let v = [:1, 2:]\n swapElements(0, 1, ~v)}',
     slice: '{let v = [:1, 2:]\n let s = ~slice(0, 1, ~v)\n size(~s)}',
-    readBytes: '{writeFile("/tmp/laminar-probe.bin", [:0:])\n readBytes("/tmp/laminar-probe.bin")}',
-    writeBytes: '{let v = [:toU8(0):]\n writeBytes("/tmp/laminar-probe.bin", ~v)}',
+    readBytes: '{writeFile("probe.bin", [:0:])\n readBytes("probe.bin")}',
+    writeBytes: '{let v = [:toU8(0):]\n writeBytes("probe.bin", ~v)}',
     size: '{let v = [:1:]\n size(~v)}',
     '[]': '{let v = [:1:]\n dup(~v[0])}',
     '[::]': '[::]',
@@ -74,7 +80,7 @@ const probes: Record<string, string> = {
     getInput: 'getInput("> ")',
     print: 'print("x")',
     write: 'write("x")',
-    writeFile: 'writeFile("/tmp/laminar-probe.bin", [:0:])',
+    writeFile: 'writeFile("probe.bin", [:0:])',
     // only dual mode rewrites spawn into a detached call
     spawn: '// laminar: dual\nspawn(fn () { () })',
     sleep: 'sleep(0)',
@@ -133,7 +139,7 @@ for (const entry of runtimeImports)
     it(`implements ${entry.name} on every claimed backend`, () => {
         const source = probes[entry.name]!;
         if (entry.backends.includes('reference'))
-            expect(referenceRun(typedProgram(checkedEntry(source)), 'line\n').result).toMatchObject({name: returned(null).name});
+            expect(referenceRun(typedProgram(checkedEntry(source.replaceAll('"probe.bin"', JSON.stringify(join(directory, 'probe.bin'))))), 'line\n').result).toMatchObject({name: returned(null).name});
         if (entry.backends.includes('c')) expect(() => emitC(compile(source))).not.toThrow();
         if (entry.backends.includes('go'))
             expect(() => emitGo(compile(source, goTarget('test')))).not.toThrow();
