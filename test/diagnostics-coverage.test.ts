@@ -11,6 +11,8 @@ import { join } from 'node:path';
 const moduleDiagnostics = new Set([
     'import-conflict',
     'private-type-leak',
+    // Representation access needs an importer; opaque-representation.test.ts audits its routes.
+    'opaque-representation',
     'unknown-exposure',
     'import-path',
     'import-not-found',

@@ -1,6 +1,6 @@
 # Plan: opaque nominal types
 
-Status: in progress (2026-12-01); phases 1–2 complete. Implements phase 6 of the
+Status: in progress (2026-12-01); phases 1–3 complete. Implements phase 6 of the
 [nominal types and type modules design](../nominal-types-and-type-modules.md#opaque),
 after the [type modules plan](type-modules-plan.md). Type modules supply the module identities, interfaces and multi-file tests used here.
 
@@ -319,6 +319,35 @@ records, lists and unions; contextual bare forms; mixed qualified/bare match arm
 nested access through transparent parents; spread/update; structural remainders; hidden-case
 suggestions and coverage witnesses. Pair external rejection cases with successful same-file helper
 and sibling-`impl` cases. Use multi-file fixtures, since imports are unavailable inside `rejects`.
+
+Phase 3 results (2026-12-01):
+
+- Added a centralized representation-access guard using the canonical source definition view:
+  imported opaque identities are abstract, while all code in the declaring file retains full
+  nominal definitions. Compiler-only constructor metadata never grants source access. Guards
+  cover qualified and contextual construction, owned/borrowed parameter, let and match patterns,
+  constructor lenses, fields and nested field paths, assignments, spreads/updates and structural
+  union remainders. Whole-value names, catch-alls, loans and replacement retain existing rules.
+- Added `opaque-representation` with exported-operation advice and a file-qualified link to the
+  public declaration. The declaration's source excerpt is suppressed because the same line can
+  contain hidden cases, fields or private backing names. Borrowed record/remainder shape checks
+  now run during inference after the opacity guard; their transparent-type diagnostics remain,
+  with the borrowed-record fixture now highlighting the complete pattern.
+- Audited coverage: abstract imported definitions already produce an unknown domain rather than
+  expanding backing constructors. Regression tests prove that even a hidden empty backing cannot
+  justify an empty coverage set; whole-value catch-alls cover the abstract domain. Qualified
+  misspellings are refused before hidden-case/field suggestions can be produced.
+- Added 64 multi-file operation tests over scalar, tuple, record, list and union backings, covering
+  contextual bare forms, partial and mixed patterns, exposed names, aliases, nested transparent
+  parents and both ownership modes. Same-file private helpers, sibling impls, nested opaque types,
+  borrowed field mutation and `rejects` blocks retain representation access. Successful examples
+  pass typed IR verification and reference execution.
+- Validation: `bunx tsc --noEmit` and `git diff --check` passed. The opaque, module graph/scope/
+  interface/integration, nominal data/union, borrowed-pattern, record, linear, pattern-coverage,
+  constructor-lens and diagnostic suites passed (592 tests; two existing allocation checks skipped).
+
+Equality capability opt-in and automatic output redaction remain phases 4–5. This phase does not
+change equality or claim runtime representation secrecy.
 
 ### 4. Equality and ownership contracts
 

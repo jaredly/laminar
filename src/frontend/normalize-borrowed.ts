@@ -51,26 +51,15 @@ export function normalizeBorrowed(source: Linear): Linear {
               : p.type === 'record'
                 ? { ...p, fields: p.fields.map((f) => ({ ...f, pat: each(f.pat) })) }
                 : { ...p };
-    /** Check that `p` can borrow what it matches, and put it in the form a focus takes. */
+    /** Put `p` in focus form. Shape/rest validation waits for inference, where an opaque
+     * representation must be refused before its restoration requirements are considered. */
     const prepare = (p: Pat): Pat => {
         if (p.type === 'record') {
-            if (p.rest)
-                throw new TypeDiagnostic(
-                    'inexact-borrowed-record',
-                    p.loc,
-                    'A borrowed match with constructors rebuilds its records, so a record pattern in it must list every field',
-                );
             // The parts of a record are rebuilt in name order, the order it is stored in.
             // They are rebuilt from the named fields, so there must be no others.
             const fields = [...p.fields].sort((a, b) => (a.name < b.name ? -1 : 1));
             return withParts({ ...p, exact: true, fields }, prepare);
         }
-        if (p.type === 'others')
-            throw new TypeDiagnostic(
-                'unsupported-lens-rest',
-                p.loc,
-                'A borrowed match cannot bind `...rest`; use a plain name for the whole value',
-            );
         if (p.type === 'lens')
             throw new TypeDiagnostic(
                 'invalid-lens-pattern',

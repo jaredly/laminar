@@ -379,11 +379,20 @@ export function analyzeProgram(root: SourceUnit, options: ModuleGraphOptions = {
                         if (definition.kind !== 'nominal' || !definition.opaque)
                             return [[name, definition] as const];
                         const summary = capabilities.get(name);
+                        const entry = [...exports.values()].find(
+                            (e) => e.kind === 'type' && e.identity === name,
+                        )!;
+                        const publicName = decodeDeclarationIdentity(name)!.path.at(-1)!;
                         return [
                             [
                                 name,
                                 {
                                     kind: 'abstract' as const,
+                                    declaration: {
+                                        sourceId: unit.source.id,
+                                        loc: entry.loc,
+                                        end: entry.loc + publicName.length,
+                                    },
                                     params: definition.params,
                                     opaque: true as const,
                                     ...(definition.linear ? { linear: true } : {}),

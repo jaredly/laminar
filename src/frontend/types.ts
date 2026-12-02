@@ -204,7 +204,13 @@ export class TypeDiagnostic extends Error {
     /** The message already says why the two types had to match. */
     reasoned?: boolean;
     /** Other places that explain the mistake. */
-    related: { loc: number; end?: number; label: string }[] = [];
+    related: {
+        loc: number;
+        end?: number;
+        label: string;
+        sourceId?: string;
+        hideSource?: boolean;
+    }[] = [];
     /** What to do about it. */
     help: string[] = [];
     constructor(

@@ -202,9 +202,18 @@ export function typeDiagnostic(source: string, error: TypeDiagnostic): Diagnosti
         code: error.code,
         message: error.message,
         ...(span ? { primary: { span, ...(error.label ? { label: error.label } : {}) } } : {}),
-        related: error.related.flatMap(({ loc, end, label }) => {
-            const at = spanAt(source, loc, end);
-            return at ? [{ span: at, label }] : [];
+        related: error.related.flatMap(({ loc, end, label, sourceId, hideSource }) => {
+            const at = sourceId ? { start: loc, end: end ?? loc + 1 } : spanAt(source, loc, end);
+            return at
+                ? [
+                      {
+                          span: at,
+                          label,
+                          ...(sourceId ? { sourceId } : {}),
+                          ...(hideSource ? { hideSource } : {}),
+                      },
+                  ]
+                : [];
         }),
         help: error.help.length ? error.help : helpFor(error.code),
     };

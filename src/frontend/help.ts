@@ -3,6 +3,7 @@
 
 const help: Record<string, string> = {
     'declaration-name': 'put the function it names right after the signature',
+    'opaque-representation': 'use an exported operation from the type’s declaring module',
     'orphan-declaration': 'put the function it names right after the signature',
     'dual-only': 'start the file with `// laminar: dual`, or compile it with `--mode dual`',
     'field-target': 'bind the value with `let` first, then take the field of that name',
