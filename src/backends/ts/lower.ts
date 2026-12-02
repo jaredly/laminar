@@ -23,7 +23,7 @@ import { UNWRAP, type SemanticType, type SemanticFlow } from '../../frontend/ela
 import { BackendDiagnostic } from '../../backend/target.ts';
 import { requireImport } from '../../runtime-imports.ts';
 import { identifier } from './syntax.ts';
-import { runtimeExportNames } from './build.ts';
+// import { runtimeExportNames } from './runtimeExportNames.ts';
 /** One public definition. A generic definition that needs numeric dictionaries chooses
  * their types with `typeArguments`, in the definition's quantified order. */
 export type TsExport = { name: string; typeArguments?: readonly SemanticType[] };

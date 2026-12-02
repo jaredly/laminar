@@ -5,9 +5,9 @@ export type TargetConfig = {
     triple: string;
     pointerBits: 32 | 64;
     byteOrder: 'little' | 'big';
-    abi: 'c11' | 'go';
-    toolchain: { compiler: 'clang' | 'gcc' | 'emscripten' | 'go'; version: string };
-    runtime: 'native' | 'emscripten-node' | 'emscripten-browser' | 'go';
+    abi: 'c11' | 'go' | 'esnext';
+    toolchain: { compiler: 'clang' | 'gcc' | 'emscripten' | 'go' | 'tsc'; version: string };
+    runtime: 'native' | 'emscripten-node' | 'emscripten-browser' | 'go' | 'js';
     features: readonly string[];
 };
 
@@ -32,7 +32,7 @@ export function targetConfig(config: TargetConfig): TargetConfig {
     if (
         ![32, 64].includes(config.pointerBits) ||
         !['little', 'big'].includes(config.byteOrder) ||
-        !['c11', 'go'].includes(config.abi)
+        !['c11', 'go', 'esnext'].includes(config.abi)
     )
         throw new BackendDiagnostic(
             'invalid-target',
@@ -91,6 +91,27 @@ export function wasm32Emscripten(
         abi: 'c11',
         toolchain: { compiler: 'emscripten', version: compilerVersion },
         runtime,
+        features: [],
+    });
+}
+
+export function tsTarget(
+    compilerVersion: string,
+    options: {
+        // triple?: string;
+        // pointerBits?: 32 | 64;
+        // byteOrder?: 'little' | 'big';
+        // runtime?: 'native' | 'go';
+    } = {},
+): TargetConfig {
+    return targetConfig({
+        schemaVersion: 1,
+        triple: 'ts',
+        pointerBits: 64,
+        byteOrder: 'little',
+        abi: 'esnext',
+        toolchain: { compiler: 'tsc', version: compilerVersion },
+        runtime: 'js',
         features: [],
     });
 }

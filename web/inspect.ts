@@ -9,6 +9,9 @@ import { backends, type Backend } from './backends.ts';
 import { printTypedProgram } from '../src/typed-ir/print-typed.ts';
 import { printLinearProgram } from '../src/linear-ir/print-linear.ts';
 import { printConcreteProgram } from '../src/concrete-ir/print-concrete.ts';
+import { lowerTs } from '../src/backends/ts/lower.ts';
+import prettier from 'prettier/standalone';
+import babel from 'prettier/plugins/babel';
 
 export type Inspection = {
     typed: string;
@@ -40,6 +43,11 @@ export function inspectSource(source: string, backend: Backend): Inspection {
                 result.linearError = error instanceof CompileError ? error.render() : String(error);
             }
         }
+        if (backend === 'ts') {
+            const lowered = lowerTs(program, {});
+            result.code = refmt(lowered.code);
+            return result;
+        }
         const compiled = compileProgram(program, source, { target: backends[backend].target });
         result.concrete = printConcreteProgram(compiled.concrete);
         result.code = compiled.code;
@@ -48,3 +56,9 @@ export function inspectSource(source: string, backend: Backend): Inspection {
     }
     return result;
 }
+
+const refmt = (code: string) =>
+    prettier.format(code, {
+        parser: 'babel-ts',
+        plugins: [babel],
+    });

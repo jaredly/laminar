@@ -1,4 +1,6 @@
 
+
+
 - I want to be able to provide a custom eq for a type impl, not just derive eq
 - I want to be able to provide a Display for a type implt, to implement Displayable
 - In the "linear IR", let's have a form that's like
