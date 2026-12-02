@@ -53,7 +53,7 @@ import { runCompiledTests } from '../src/compiled-test-runner.ts';
 import { printLinearProgram } from '../src/linear-ir/print-linear.ts';
 import { emitJs, runJs } from '../src/backends/js/emit.ts';
 import { lowerTs } from '../src/backends/ts/lower.ts';
-import { runtimeExportNames } from '../src/backends/ts/build.ts';
+import { runtimeExportNames } from '../src/backends/ts/runtimeExportNames.ts';
 // @ts-ignore
 import prettier from 'prettier/standalone';
 // @ts-ignore

@@ -1,5 +1,7 @@
 {
   // Visit https://aka.ms/tsconfig to read more about this file
+  // The no-runtime review artifact is checked with its runtime by readability.test.ts.
+  "exclude": ["examples/generic.ts"],
   "compilerOptions": {
     // File Layout
     // "rootDir": "./src",

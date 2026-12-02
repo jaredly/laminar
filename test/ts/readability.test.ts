@@ -1,0 +1,203 @@
+import { describe, expect, test } from 'bun:test';
+import { spawnSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { checkSource, compileTs } from '../../src/compiler.ts';
+import { buildTs, buildTsPackage, runtimeSource } from '../../src/backends/ts/build.ts';
+import { compileTsJavaScript } from '../../src/backends/ts/javascript.ts';
+import { gate } from './phase6-gate.ts';
+
+const root = join(import.meta.dir, '../..');
+const genericSource = readFileSync(join(root, 'examples/generic.lm'), 'utf8');
+const artifact = () => readFileSync(join(root, 'examples/generic.ts'), 'utf8');
+/** Program-only textual observations, never used to transform emitted code. Arrow
+ * tokens include function types as well as expressions, making this a stable noise metric. */
+function readability(source: string) {
+    const count = (pattern: RegExp) => [...source.matchAll(pattern)].length;
+    return {
+        lines: source.trimEnd().split('\n').length,
+        locals: count(/\b(?:const|let)\s+[A-Za-z_$]/g),
+        iifes: count(/\}\)\(\)/g),
+        casts: count(/\bas\s+/g),
+        arrows: count(/=>/g),
+        entryContext: count(/\bentryContext\b/g),
+        restoreContext: count(/\brestoreContext\b/g),
+        pending: count(/\bpending\b/g),
+        drain: count(/\bdrain\b/g),
+        settle: count(/\bsettle\b/g),
+        ownedState: count(/\bownedState\b/g),
+        tail: count(/\btail\s*:/g),
+    };
+}
+
+function emitGeneric() {
+    const emitted = spawnSync(
+        process.execPath,
+        [
+            join(root, 'cli/laminar.ts'),
+            'emit',
+            join(root, 'examples/generic.lm'),
+            '--target',
+            'ts',
+            '--no-runtime',
+        ],
+        { encoding: 'utf8' },
+    );
+    expect({ status: emitted.status, stderr: emitted.stderr }).toEqual({ status: 0, stderr: '' });
+    return emitted.stdout;
+}
+
+describe('TypeScript readability baseline', () => {
+    test('the review artifact is fresh, deterministic no-runtime CLI output', () => {
+        const emitted = emitGeneric();
+        expect(emitted).toBe(artifact());
+        expect(emitGeneric()).toBe(emitted);
+        expect(emitted).not.toContain('export function createRuntime');
+        // Starting observation: 130 program-only lines. Update observations as stages land;
+        // completion is defined by the structural assertion below, not a general line budget.
+        expect(readability(emitted)).toMatchInlineSnapshot(`
+          {
+            "arrows": 19,
+            "casts": 1,
+            "drain": 3,
+            "entryContext": 2,
+            "iifes": 3,
+            "lines": 130,
+            "locals": 26,
+            "ownedState": 6,
+            "pending": 3,
+            "restoreContext": 1,
+            "settle": 2,
+            "tail": 1,
+          }
+        `);
+    });
+
+    test('the exact artifact assembles with the independent runtime and runs on Bun and Node', () => {
+        const build = buildTs([{ name: 'generic', source: runtimeSource() + '\n' + artifact() }]);
+        try {
+            expect(build.tscInvocations).toBe(1);
+            expect(build.runs.map((run) => run.runtime)).toEqual(['bun', 'node']);
+            for (const run of build.runs) {
+                expect(run.result).toEqual({ result: [42, true] });
+                expect(run.stdout).toBe('');
+            }
+        } finally {
+            build.cleanup();
+        }
+    }, 120_000);
+
+    // Activate when the implementation stages reach the target. Keep the assertion here
+    // now so baseline measurements cannot silently redefine the intended result.
+    test.todo('generic reaches the source-shaped completion structure', () => {
+        const source = artifact();
+        expect(source).toMatch(/function identity<[^>]+>\(x: [^)]+\): [^{]+\{\s*return x;\s*\}/);
+        expect(source).not.toMatch(/\btype\s+/);
+        expect(source).not.toMatch(/\bl_unit_|\bN_List\b|\bN_Option\b/);
+        expect(readability(source)).toMatchObject({
+            iifes: 0,
+            casts: 0,
+            arrows: 0,
+            entryContext: 0,
+            restoreContext: 0,
+            pending: 0,
+            drain: 0,
+            settle: 0,
+            ownedState: 0,
+            tail: 0,
+        });
+        expect(source).toMatch(/function program\(\): readonly \[number, boolean\]/);
+        expect(source).toMatch(/return \[identity\(42\), identity\(true\)\];/);
+        expect([
+            ...source.matchAll(
+                /function\*? (?:main|startProgram)\(host: TsHost = \{\}\) \{\s*rt\.setHost\(host\);\s*return program\(\);\s*\}/g,
+            ),
+        ]).toHaveLength(2);
+    });
+});
+
+test('readability witnesses preserve leaf, calls, recursion, lenses, dependencies, throws and tasks', () => {
+    gate(
+        [
+            { name: 'leaf', source: 'fn leaf(x) {x}\nleaf(7)' },
+            { name: 'direct generic calls', source: genericSource },
+            {
+                name: 'tail recursion',
+                source: 'fn count(n, acc) {if !n == 0 then acc else count(n - 1, acc + 1)}\ncount(100, 0)',
+            },
+            { name: 'borrowed lens', source: 'fn inc(~x) {x := x + 1}\n{let x = 3\ninc(~x)\nx}' },
+            {
+                name: 'dependency restoration',
+                source: 'fn read() {#x}\n{inject x = 1\nlet inner = {inject x = 2\nread()}\n(inner, read())}',
+            },
+            {
+                name: 'checked throw',
+                source: 'fn fail() {throw Boom(7)}\ntry {fail()} catch {Boom(n) -> n}',
+            },
+            {
+                name: 'task channel',
+                source: '// laminar: dual\n{let ch = chanNew()\nspawn(fn () {chanSend(ch, 42)})\nchanRecv(ch)}',
+            },
+        ],
+        'readability',
+        [false, true],
+    );
+}, 180_000);
+
+for (const suspending of [false, true]) {
+    test(`entry API remains usable in ${suspending ? 'suspending' : 'direct'} mode`, () => {
+        const build = buildTsPackage({
+            packageName: 'readable-entry',
+            moduleSource: compileTs(checkSource(genericSource), { suspending }).code,
+            consumerSource: `import {main, startProgram, disposalCount} from 'readable-entry';
+const iterator = startProgram({});
+const first = iterator.next();
+console.log(JSON.stringify([main({}), first.done, first.value, disposalCount()]));`,
+        });
+        try {
+            for (const run of build.consumerRuns)
+                expect(JSON.parse(run.stdout)).toEqual([[42, true], true, [42, true], 0]);
+        } finally {
+            build.cleanup();
+        }
+    }, 120_000);
+}
+
+test('library API exposes a generic function through strict declarations', () => {
+    const build = buildTsPackage({
+        packageName: 'readable-library',
+        moduleSource: compileTs(checkSource('fn identity(x) {x}'), {
+            exports: [{ name: 'identity' }],
+        }).code,
+        consumerSource: `import {identity} from 'readable-library';
+const n: number = identity(42); const b: boolean = identity(true);
+console.log(JSON.stringify([n,b]));`,
+    });
+    try {
+        expect(build.declaration).toContain('export declare function identity<');
+        for (const run of build.consumerRuns) expect(JSON.parse(run.stdout)).toEqual([42, true]);
+    } finally {
+        build.cleanup();
+    }
+}, 120_000);
+
+test('JavaScript API is type-free and startProgram remains lazy in both modes', () => {
+    const source = 'try {print("started")} catch {IoError(_) -> ()}\n42';
+    for (const suspending of [false, true]) {
+        const compiled = compileTsJavaScript(checkSource(source), { suspending });
+        // new Function inside compileTsJavaScript parses ordinary JavaScript itself.
+        expect(compiled.code).not.toContain('export function');
+        let output = '';
+        const host = {
+            stdout: (text: string) => {
+                output += text;
+            },
+        };
+        const iterator = compiled.program.startProgram(host);
+        expect(output).toBe('');
+        expect(iterator.next()).toEqual({ done: true, value: 42 });
+        expect(output).toBe('started\n');
+        expect(compiled.program.main(host)).toBe(42);
+        expect(output).toBe('started\nstarted\n');
+    }
+});
