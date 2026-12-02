@@ -1,3 +1,6 @@
+import { prepareProgram } from '../optimized-ir/optimize.ts';
+import { verifyOptimizedProgram } from '../optimized-ir/verify.ts';
+import type { OptimizedProgram, OptimizationOptions } from '../optimized-ir/optimized-ir.ts';
 import type { SemanticFlow } from '../frontend/elaborated.ts';
 import { comparableUnions, linearUnions, requirements } from '../frontend/constraints.ts';
 import { stableHash } from '../stable-hash.ts';
@@ -180,8 +183,24 @@ export function specializeProgram(
     input: TypedProgram,
     target: TargetConfig,
     roots: readonly SpecializationRoot[],
+    options: { maxInstances?: number; optimization?: OptimizationOptions } = {},
+): SpecializedProgram {
+    return specializeOptimizedProgram(
+        prepareProgram(input, options.optimization),
+        target,
+        roots,
+        options,
+    );
+}
+
+export function specializeOptimizedProgram(
+    optimized: OptimizedProgram,
+    target: TargetConfig,
+    roots: readonly SpecializationRoot[],
     options: { maxInstances?: number } = {},
 ): SpecializedProgram {
+    verifyOptimizedProgram(optimized);
+    const input = optimized.body;
     const detached = structuredClone(input);
     // Layouts are derived from these, so they must say what the specialized program does.
     // That includes the unions a declared one holds; its units keep theirs, which may be open.

@@ -1,6 +1,6 @@
 # Shared generic optimization before backend lowering
 
-Status: implementation in progress, 2026-12-02. Stage 0 is complete; Stages 1–7
+Status: implementation in progress, 2026-12-02. Stages 0–1 are complete; Stages 2–7
 remain pending. No compiler transformations have landed yet.
 
 Supersedes [TypeScript readability: native operations and simple lenses](ts-output-readability-followup-plan.md).
@@ -336,6 +336,55 @@ without replacing the existing typed/concrete views. Allow pass disablement for
 compiler development and differential tests; it need not become a user CLI option.
 
 Exit: existing output and runtime behavior remain unchanged across all entry paths.
+
+Completed 2026-12-02. `src/optimized-ir/` now supplies the versioned envelope,
+independent immutable DTO clone, complete identity index, semantic instruction/block
+walks, conservative unknown facts, verifier and deterministic printer. Verification
+rejects stale/foreign body and nested-node indexes, fabricated permissions, mutable
+output and unsupported versions; plain DTO validation rejects mutable collection
+extensions. The checked input and all retained source/module/nominal metadata stay
+independent and unchanged across repeated optimization.
+
+`prepareProgram` is the common boundary behind the existing TypedProgram facades.
+TS standalone, CLI external runtime and JavaScript embedding reach explicit
+`lowerOptimizedTs`; concrete/native/library compilation reaches explicit optimized
+concrete and specialization consumers without preparing again. Direct specialization
+and linear compilation also prepare their input. Compile results expose `optimized`
+separately from their existing `program`. Compiler-development pass disablement
+retains cloning/indexing/verification. Reference checking/evaluation is unchanged.
+The playground retains Typed, Linear and Concrete views and adds Optimized IR,
+including native preparation output when target lowering fails. API details are in
+[optimized IR](../optimized-ir.md).
+
+Validation evidence: `bun test test/ts` passed all 134 tests and 12,667
+assertions, including all 968 synchronous corpus witnesses in both integer modes
+on Bun/Node, debug checks, suspension and CLI paths. The focused
+optimized-IR/inspection run passed 38 tests and
+244 assertions, including default/exact, debug/release, enabled/disabled passes,
+module identities and nominal metadata, semantic observation comparisons, rejection
+checks and a printer snapshot. Both baseline example CLI artifacts remain byte for
+byte identical. Existing specialization/concrete/readability/baseline checks passed
+179 tests and 690 assertions. Native/Go module and host gates passed 54 tests and
+400 assertions, including C ASan/UBSan and TS module execution on Bun/Node in both
+integer modes. A final specialization/concrete/host/inspection/module/linear run
+passed 224 tests and 651 assertions (three optional execution skips). Targeted
+formatting and `git diff --check` passed.
+
+Reproduction commands for the focused execution evidence:
+
+```sh
+bun test test/optimized-ir test/web-inspect.test.ts
+LAMINAR_EXEC=1 LAMINAR_BACKENDS=native,go,ts GOFLAGS=-p=1 GOMAXPROCS=2 TMPDIR=/private/tmp bun test test/module-backends.test.ts test/host-exports.test.ts -t '^(native|go|compiled module|TypeScript|runs a native C host)'
+```
+
+The broader core/compiler/module/host/linear/inspection run had 284 passing tests,
+74 skips and one existing CLI assertion failure: `test/compiler.test.ts:113` expects
+an unknown-target list without `ts`, while the unchanged CLI includes it. Repository
+type checking still reports exactly the 14 pre-existing `scalarError` errors listed
+under Stage 0, with no new diagnostics. A wider optional host run reached an
+Emscripten cache-permission failure; compiling an independent trivial C file with
+`emcc` reproduces inability to create a lock under Homebrew's
+`emscripten/6.0.5/libexec/cache/symbol_lists`. Native C and Go checks are unaffected.
 
 ### Stage 2: shared native semantics and direct invocation
 

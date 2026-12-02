@@ -4,7 +4,9 @@ import { patternLowering } from './patterns.ts';
 import { tsTypes } from './types.ts';
 import { TsNames, genericName, localNames } from './names.ts';
 import { scalarLowering } from './scalars.ts';
-import { verifyTypedProgram } from '../../typed-ir/verify-ir.ts';
+import { prepareProgram } from '../../optimized-ir/optimize.ts';
+import { verifyOptimizedProgram } from '../../optimized-ir/verify.ts';
+import type { OptimizedProgram, OptimizationOptions } from '../../optimized-ir/optimized-ir.ts';
 import {
     nestedBlocks,
     wrapperStep,
@@ -38,6 +40,7 @@ import {
  * their types with `typeArguments`, in the definition's quantified order. */
 export type TsExport = { name: string; typeArguments?: readonly SemanticType[] };
 export type TsOptions = {
+    optimization?: OptimizationOptions;
     ints?: 'default' | 'exact';
     debug?: boolean;
     /** Emit a library module exporting these definitions instead of only a program entry. */
@@ -49,7 +52,7 @@ export type TsOptions = {
     /** Names the inlined runtime already exports, so a public definition may not reuse them. */
     runtimeExports?: ReadonlySet<string>;
 };
-export type TsLowered = { code: string; castCount: number };
+export type TsLowered = { code: string; castCount: number; optimized: OptimizedProgram };
 
 /** A lens anywhere in a type, including in a function it contains. */
 function containsFlow(t: SemanticType): boolean {
@@ -119,7 +122,13 @@ const needsNumeric = (n: string) =>
     arithmetic.has(n) || n.startsWith('bit') || ['toU8', 'toU32', 'toU64', 'toInt'].includes(n);
 /** Compile verified generic IR, without specialization or evaluation. */
 export function lowerTs(program: TypedProgram, options: TsOptions = {}): TsLowered {
-    verifyTypedProgram(program);
+    return lowerOptimizedTs(prepareProgram(program, options.optimization), options);
+}
+
+/** Internal lowering consumes the explicit verified generic optimization stage. */
+export function lowerOptimizedTs(optimized: OptimizedProgram, options: TsOptions = {}): TsLowered {
+    verifyOptimizedProgram(optimized);
+    const program = optimized.body;
     if (program.ints && options.ints && program.ints !== options.ints)
         throw new BackendDiagnostic(
             'ints-mismatch',
@@ -1427,5 +1436,5 @@ export function lowerTs(program: TypedProgram, options: TsOptions = {}): TsLower
               )
               .join('\n')}\n`;
     const code = `${declarationsPart}const rt = createRuntime({debug:${options.debug ?? false}${suspending ? ',suspending:true' : ''}});\n${definitions}\n${wrappers.join('\n')}\n${entry}`;
-    return { code, castCount };
+    return { code, castCount, optimized };
 }

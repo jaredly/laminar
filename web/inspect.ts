@@ -1,3 +1,4 @@
+import { printOptimizedProgram } from '../src/optimized-ir/print.ts';
 import {
     checkSource,
     compileProgram,
@@ -17,6 +18,7 @@ import babel from 'prettier/parser-babel';
 
 export type Inspection = {
     typed: string;
+    optimized: string;
     linear: string;
     linearError?: string;
     concrete: string;
@@ -28,7 +30,7 @@ export type InspectResponse = Inspection & { id: number };
 
 /** Keep checked IR available even when a backend cannot lower the program. */
 export function inspectSource(source: string, backend: Backend): Inspection {
-    const result: Inspection = { typed: '', linear: '', concrete: '', code: '' };
+    const result: Inspection = { typed: '', optimized: '', linear: '', concrete: '', code: '' };
     try {
         const program = checkSource(source);
         result.typed = printTypedProgram(program);
@@ -47,10 +49,16 @@ export function inspectSource(source: string, backend: Backend): Inspection {
         }
         if (backend === 'ts') {
             const lowered = lowerTs(program, {});
+            result.optimized = printOptimizedProgram(lowered.optimized);
             result.code = refmt(lowered.code);
             return result;
         }
-        const compiled = compileProgram(program, source, { target: backends[backend].target });
+        const compiled = compileProgram(program, source, {
+            target: backends[backend].target,
+            onOptimized: (optimized) => {
+                result.optimized = printOptimizedProgram(optimized);
+            },
+        });
         result.concrete = printConcreteProgram(compiled.concrete);
         result.code = compiled.code;
     } catch (error) {

@@ -9,11 +9,12 @@ import './editor.css';
 import { declaredMode } from '../src/frontend/mode.ts';
 import { formatSource } from './format-source.ts';
 
-type View = 'code' | 'concrete' | 'linear' | 'typed';
+type View = 'code' | 'concrete' | 'linear' | 'optimized' | 'typed';
 const views: { id: View; label: string }[] = [
     { id: 'code', label: 'Generated source' },
     { id: 'concrete', label: 'Concrete IR' },
     { id: 'linear', label: 'Linear IR' },
+    { id: 'optimized', label: 'Optimized IR' },
     { id: 'typed', label: 'Typed IR' },
 ];
 
@@ -322,11 +323,13 @@ export function App() {
                         <span>
                             {view === 'typed'
                                 ? 'Generic, typed IR'
-                                : view === 'linear'
-                                  ? 'Target-independent linear IR · pure mode'
-                                  : view === 'concrete'
-                                    ? 'Specialized, target-specific IR'
-                                    : 'Emitted source · no native build required'}
+                                : view === 'optimized'
+                                  ? 'Verified generic optimization IR'
+                                  : view === 'linear'
+                                    ? 'Target-independent linear IR · pure mode'
+                                    : view === 'concrete'
+                                      ? 'Specialized, target-specific IR'
+                                      : 'Emitted source · no native build required'}
                         </span>
                         <span
                             className={diagnostic ? 'error-status' : 'compile-status'}

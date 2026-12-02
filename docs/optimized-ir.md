@@ -1,12 +1,12 @@
 # Generic optimization contract and Stage 0 audit
 
-Stage 0, 2026-12-02. This document fixes the contracts for the implementation in
-[the staged plan](plans/shared-generic-optimization-plan.md). It does not introduce
-an IR envelope or change compilation. Stage 1 implements the boundary below.
+Stages 0–1, 2026-12-02. This document fixes the contracts for the implementation in
+[the staged plan](plans/shared-generic-optimization-plan.md). Stage 1 implements the
+verified no-op boundary described below; semantic rewrite passes remain pending.
 
 ## Program and fact ownership
 
-`optimizeTypedProgram(TypedProgram)` will return a versioned `OptimizedProgram`
+`optimizeTypedProgram(TypedProgram)` returns a versioned `OptimizedProgram`
 with a generic typed semantic body and facts bound to that exact body. The checked
 input remains the reference artifact: no mutation of its graph, binding/origin
 tables, constraints, nominal registry, quantifiers, exports, dependencies, or entry
@@ -128,3 +128,52 @@ lock the original typed graph and no-op observations. The existing generic
 readability test stays structural and now strictly assembles the exact CLI artifact
 with copied independent runtime modules and executes emitted JavaScript on Bun
 and Node, preserving its real relative import layout.
+
+## Stage 1 API and preparation boundary
+
+`src/optimized-ir/optimized-ir.ts` defines the `laminar-optimized` version 1 envelope.
+`optimizeTypedProgram` (also named `prepareProgram`) verifies its typed input,
+independently clones the complete DTO graph, constructs identity-bound indexes,
+freezes every body/fact object and array, then verifies the result. There are no
+semantic rewrites yet. `facts` catalogs all graph object identities, units, blocks
+(including empty blocks), and instructions in semantic traversal order. Effects
+and completion are explicitly `unknown`; these facts permit no elision. Captures,
+loans, cleanup, arm setup/restoration, and unwind data are included in the complete
+node catalog, even where they contain no nested instruction block.
+
+The typed semantic vocabulary is plain serializable objects and arrays. Mutable
+collection or custom-prototype extensions (Map, Set, Date, etc.) are rejected before
+cloning/freezing; no mutable collection is exposed by the envelope. Runtime freezing
+is authoritative; the body retains the existing `TypedProgram` DTO type so existing
+read-only consumers need no parallel typed vocabulary. `verifyOptimizedProgram`
+runs typed verification and recomputes indexes to reject foreign bodies, replaced
+nested identities, missing/reordered entries, unsupported fact claims, invalid
+versions, or unfrozen graphs. A rewrite must produce a new independently analyzed
+and frozen envelope. `printOptimizedProgram` verifies before printing the unchanged
+typed body and stable instruction ordinals with their conservative facts.
+
+Public compiler exports include the optimize/prepare, verify, and print functions
+and envelope/options types. Existing `lowerTs`, `compileConcreteProgram`, and
+`specializeProgram` signatures remain TypedProgram compatibility facades. Their
+implementations prepare once and call explicit `lowerOptimizedTs`,
+`compileOptimizedConcreteProgram`, and `specializeOptimizedProgram` consumers;
+nested concrete-to-specialization calls do not prepare again. Standalone TS,
+external-runtime CLI emission, and JavaScript embedding share the TS facade.
+`compileProgram`, `compileSource`, and `compileLibrary` prepare before native
+specialization; `compileLinear` prepares its semantic body before linear lowering.
+Reference checking and evaluation APIs still receive the original typed program.
+
+Compiler results retain their original `program` meaning and expose `optimized`
+separately, including the JavaScript embedding's existing executable `program`.
+For compiler development/differential tests, pass `{ optimization: { optimize:
+false } }` to a compatibility compile API, or `{ optimize: false }` directly to
+`prepareProgram`. Disabling passes still clones, freezes, indexes and verifies.
+Explicit optimized consumers accept an already prepared envelope and do not run
+passes again. Debug/default/exact integer selection remains in backend options;
+there is no policy-dependent generic optimization in this version.
+
+The playground adds an Optimized IR view beside Typed, Linear and Concrete IR.
+Native inspection uses `onOptimized` to retain that view even if target lowering
+fails; the callback receives the exact envelope retained in the compile result.
+Historical Stage 0 snapshots remain unchanged. Stage 1 printer fixtures and
+boundary/differential tests live in `test/optimized-ir/boundary.test.ts`.

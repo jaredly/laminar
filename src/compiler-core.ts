@@ -1,3 +1,5 @@
+import { prepareProgram } from './optimized-ir/optimize.ts';
+import type { OptimizedProgram, OptimizationOptions } from './optimized-ir/optimized-ir.ts';
 import { analyzeProgram } from './modules.ts';
 import { lowerCheckedProgram } from './module-check.ts';
 export { analyzeProgram, checkProgram, checkProgramTests, MemoryModuleHost } from './modules.ts';
@@ -18,7 +20,7 @@ import { verifyLinearProgram } from './linear-ir/verify-linear.ts';
 import type { LinearProgram } from './linear-ir/linear-ir.ts';
 import type { TypedProgram } from './typed-ir/typed-ir.ts';
 import type { ConcreteProgram } from './concrete-ir/concrete-ir.ts';
-import { compileConcreteProgram } from './concrete-ir/lower-concrete.ts';
+import { compileOptimizedConcreteProgram } from './concrete-ir/lower-concrete.ts';
 import { withEmptyNeeds } from './specialize/specialize.ts';
 import type { TargetConfig } from './backend/target.ts';
 import { emitC } from './backends/c/emit.ts';
@@ -31,15 +33,23 @@ import { emitTs } from './backends/ts/emit.ts';
 import { lowerTs } from './backends/ts/lower.ts';
 
 export { CompileError, checkSource, resolvePolicy } from './frontend.ts';
+export { optimizeTypedProgram, prepareProgram } from './optimized-ir/optimize.ts';
+export { verifyOptimizedProgram } from './optimized-ir/verify.ts';
+export { printOptimizedProgram } from './optimized-ir/print.ts';
+export type { OptimizedProgram, OptimizationOptions } from './optimized-ir/optimized-ir.ts';
 export type { CompileStage, SourceLocation } from './frontend.ts';
 
 export type CompileOptions = SourceOptions & {
     target: TargetConfig;
     specializeLenses?: readonly string[];
+    optimization?: OptimizationOptions;
     mode?: Mode;
+    /** Inspect the verified generic boundary before target lowering. */
+    onOptimized?: (optimized: OptimizedProgram) => void;
 };
 export type Compiled = {
     program: TypedProgram;
+    optimized: OptimizedProgram;
     concrete: ConcreteProgram;
     language: 'c' | 'go' | 'ts';
     code: string;
@@ -79,12 +89,14 @@ export function compileProgram(
     source: string | SourceRegistry,
     options: Omit<CompileOptions, 'mode'>,
 ): Compiled {
-    const entry = program.units.findLast((u) => !u.definition);
-    if (!entry)
-        throw new CompileError('backend', 'missing-entry', 'No top-level expression to run');
     try {
-        const concrete = compileConcreteProgram(
-            program,
+        const optimized = prepareProgram(program, options.optimization);
+        options.onOptimized?.(optimized);
+        const entry = optimized.body.units.findLast((u) => !u.definition);
+        if (!entry)
+            throw new CompileError('backend', 'missing-entry', 'No top-level expression to run');
+        const concrete = compileOptimizedConcreteProgram(
+            optimized,
             options.target,
             [{ unit: entry.id, arguments: [] }],
             { specializeLenses: options.specializeLenses },
@@ -92,6 +104,7 @@ export function compileProgram(
         const language = options.target.abi === 'go' ? 'go' : 'c';
         return {
             program,
+            optimized,
             concrete,
             language,
             code: language === 'go' ? emitGo(concrete) : emitC(concrete),
@@ -107,7 +120,10 @@ export function compileProgram(
  */
 export function compileLinear(
     source: string,
-    options: SourceOptions & { onInvalid?: (program: LinearProgram) => void } = {},
+    options: SourceOptions & {
+        optimization?: OptimizationOptions;
+        onInvalid?: (program: LinearProgram) => void;
+    } = {},
 ): LinearProgram {
     // Shared values would break the single-use rule.
     if (resolvePolicy(source, options.mode).mode === 'dual')
@@ -119,7 +135,7 @@ export function compileLinear(
     const checked = checkedInput(source, options);
     const program = checked.program;
     try {
-        const linear = lowerLinearProgram(program);
+        const linear = lowerLinearProgram(prepareProgram(program, options.optimization).body);
         try {
             verifyLinearProgram(linear);
         } catch (error) {
@@ -139,6 +155,7 @@ export function compileLinear(
 export type HostExport = { name: string; symbol?: string; typeArguments?: SemanticType[] };
 export type CompiledLibrary = {
     program: TypedProgram;
+    optimized: OptimizedProgram;
     concrete: ConcreteProgram;
     code: string;
     /** C declarations for the host: exports, handle types and disposal functions. */
@@ -196,6 +213,7 @@ export function compileLibrary(
         target: TargetConfig;
         exports: readonly HostExport[];
         specializeLenses?: readonly string[];
+        optimization?: OptimizationOptions;
         mode?: Mode;
     },
 ): CompiledLibrary {
@@ -255,7 +273,8 @@ export function compileLibrary(
         };
     });
     try {
-        const concrete = compileConcreteProgram(program, options.target, roots, {
+        const optimized = prepareProgram(program, options.optimization);
+        const concrete = compileOptimizedConcreteProgram(optimized, options.target, roots, {
             specializeLenses: sourceLensSelectors(checked, options.specializeLenses),
         });
         const unit = lowerC(concrete, {
@@ -273,7 +292,7 @@ export function compileLibrary(
             '#endif',
             '',
         ].join('\n');
-        return { program, concrete, code: printC(unit), header };
+        return { program, optimized, concrete, code: printC(unit), header };
     } catch (error) {
         throw backendError(error, checked.sources, program);
     }

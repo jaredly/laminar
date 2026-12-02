@@ -32,6 +32,7 @@ export function useInspection(source: string, backend: Backend): Pick<State, 'pe
                     console.error('Compiler worker failed:', event.error ?? detail, location);
                     publish({
                         typed: '',
+                        optimized: '',
                         linear: '',
                         concrete: '',
                         code: '',
@@ -41,7 +42,14 @@ export function useInspection(source: string, backend: Backend): Pick<State, 'pe
                 };
                 worker.postMessage({ id: 0, source, backend });
             } catch (error) {
-                publish({ typed: '', linear: '', concrete: '', code: '', error: String(error) });
+                publish({
+                    typed: '',
+                    optimized: '',
+                    linear: '',
+                    concrete: '',
+                    code: '',
+                    error: String(error),
+                });
             }
         }, 300);
         return () => {

@@ -1,3 +1,6 @@
+import { prepareProgram } from '../optimized-ir/optimize.ts';
+import { verifyOptimizedProgram } from '../optimized-ir/verify.ts';
+import type { OptimizedProgram, OptimizationOptions } from '../optimized-ir/optimized-ir.ts';
 import { freezeTree, type SemanticType } from '../frontend/elaborated.ts';
 import { BackendDiagnostic, targetKey } from '../backend/target.ts';
 import {
@@ -11,7 +14,7 @@ import { verifyRepresentations } from '../representations/verify-representations
 import { memberKey, representationKey } from '../representations/representation-key.ts';
 import { ConcreteLayoutTable, concreteName, sumLensFields } from './concrete-layouts.ts';
 import {
-    specializeProgram,
+    specializeOptimizedProgram,
     type SpecializedProgram,
     type SpecializationRoot,
 } from '../specialize/specialize.ts';
@@ -659,20 +662,39 @@ export function lowerConcreteProgram(
     return freezeTree(output);
 }
 
-/** Whole phase-3 path from generic IR with explicit semantic and representation entry arguments. */
+export type ConcreteCompileOptions = {
+    optimization?: OptimizationOptions;
+    specializeLenses?: readonly string[];
+    maxInstances?: number;
+    maxVariants?: number;
+    maxWorkItems?: number;
+    layoutDefinitions?: readonly NominalLayoutDefinition[];
+};
+
+/** Compatibility facade for generic typed callers. */
 export function compileConcreteProgram(
     generic: TypedProgram,
     target: TargetConfig,
     roots: readonly (SpecializationRoot & { parameters?: EntryRepresentationArgument[] })[],
-    options: {
-        specializeLenses?: readonly string[];
-        maxInstances?: number;
-        maxVariants?: number;
-        maxWorkItems?: number;
-        layoutDefinitions?: readonly NominalLayoutDefinition[];
-    } = {},
+    options: ConcreteCompileOptions = {},
 ): ConcreteProgram {
-    const semantic = specializeProgram(generic, target, roots, {
+    return compileOptimizedConcreteProgram(
+        prepareProgram(generic, options.optimization),
+        target,
+        roots,
+        options,
+    );
+}
+
+/** Specialization receives the verified generic boundary exactly once. */
+export function compileOptimizedConcreteProgram(
+    optimized: OptimizedProgram,
+    target: TargetConfig,
+    roots: readonly (SpecializationRoot & { parameters?: EntryRepresentationArgument[] })[],
+    options: ConcreteCompileOptions = {},
+): ConcreteProgram {
+    verifyOptimizedProgram(optimized);
+    const semantic = specializeOptimizedProgram(optimized, target, roots, {
         maxInstances: options.maxInstances,
     });
     const analysis = inferRepresentations(semantic, {

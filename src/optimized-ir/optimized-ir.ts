@@ -1,0 +1,25 @@
+import type { TypedProgram, Instruction, IRBlock, IRUnit } from '../typed-ir/typed-ir.ts';
+
+/** Pass selection is independent of backend/debug/integer realization. Disabled passes
+ * still clone, index and verify the semantic body. No rewrite passes exist in v1 yet. */
+export type OptimizationOptions = { optimize?: boolean };
+export type InstructionFacts = {
+    readonly instruction: Instruction;
+    readonly effects: 'unknown';
+    readonly completion: 'unknown';
+};
+export type ProgramIndex = {
+    readonly body: TypedProgram;
+    readonly nodes: readonly object[];
+    readonly units: readonly IRUnit[];
+    readonly blocks: readonly IRBlock[];
+    readonly instructions: readonly InstructionFacts[];
+};
+export type OptimizedProgram = {
+    readonly format: 'laminar-optimized';
+    readonly version: 1;
+    /** Runtime immutable, including metadata. TypedProgram retains its existing DTO API. */
+    readonly body: TypedProgram;
+    readonly passesEnabled: boolean;
+    readonly facts: ProgramIndex;
+};

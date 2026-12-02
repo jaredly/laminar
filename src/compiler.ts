@@ -17,6 +17,7 @@ export function compileTs(
     const lowered = lowerTs(program, { runtimeExports: runtimeExportNames(), ...options });
     return {
         program,
+        optimized: lowered.optimized,
         language: 'ts' as const,
         // Type-free embedding code expects the caller to supply the runtime module.
         code: options.javascript ? lowered.code : runtimeSource() + '\n' + lowered.code,

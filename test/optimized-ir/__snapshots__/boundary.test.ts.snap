@@ -1,0 +1,16 @@
+// Bun Snapshot v1, https://bun.sh/docs/test/snapshots
+
+exports[`printer exposes version, unchanged semantic body, conservative facts and policy 1`] = `
+"optimized v1 passes=enabled
+typed-ir 1
+unit entry0 : Int {
+    entry {
+        %0: Int = 42: Int
+        return %0
+    }
+}
+facts {
+  0: constant effects=unknown completion=unknown
+}
+"
+`;
