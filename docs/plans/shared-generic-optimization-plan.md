@@ -1,0 +1,488 @@
+# Shared generic optimization before backend lowering
+
+Status: proposed, 2026-12-02. This is an implementation plan, not a record of
+completed compiler changes.
+
+Supersedes [TypeScript readability: native operations and simple lenses](ts-output-readability-followup-plan.md).
+Builds on [Readable TypeScript output](ts-output-readability-plan.md),
+[compiler output readability](compiler-output-readability.md), and
+[shared imperative backend core](shared-backend-core.md).
+
+## Objective
+
+Resolve target-independent operations and prove unnecessary work absent before
+backends choose a representation. TypeScript should receive scalar reads, known
+native invocations, and explicit facts about storage and restoration, rather than
+discovering them after constructing runtime lenses and forwarding functions.
+C and Go should consume the same generic optimization stage before specialization.
+
+Preserve the checked `TypedProgram` as the language-level reference and inspection
+artifact. Introduce a separate, verified `OptimizedProgram` contract whose semantic
+body remains generic. Reuse existing backend infrastructure where its assumptions
+fit, and extract shared analyses where the current lowerers duplicate them.
+
+Success includes both readable output and less duplicated compiler reasoning. A
+TypeScript-only optimization wrapper around the existing lowerer is insufficient.
+
+## Current architecture and relevant prior work
+
+The relevant paths today are:
+
+```text
+checkSource / checkProgram → verified TypedProgram
+  ├→ executeTypedProgram / startTypedProgram
+  ├→ lowerTs → TypeScript or embedded JavaScript
+  ├→ specializeProgram → representation analysis → ConcreteProgram → C / Go
+  └→ lowerLinearProgram → LinearProgram → linear / JavaScript tooling (pure mode)
+```
+
+`src/compiler.ts` calls `lowerTs` directly. The CLI's external-runtime emission and
+`src/backends/ts/javascript.ts` also call it directly. Native compilation enters
+through `src/compiler-core.ts` and `compileConcreteProgram`. All supported entry
+paths need deliberate integration; updating only `compileTs` would leave bypasses.
+
+`CompiledProgram` in `src/backends/ts/javascript.ts` is the executable interface
+containing `main` and `startProgram`, not an IR stage. Keep that name and API intact.
+
+Existing work to reuse:
+
+| Component | Existing capability | Integration decision |
+| --- | --- | --- |
+| `backend/storage.ts` | Generic logical cells, views, projection, snapshots, and replacement. | Reuse for backend storage where suitable; adapt semantic `Step` paths explicitly. Do not pretend its positional paths already handle generic records and wrappers. |
+| `backend/imperative/{code,statements,locals}.ts` | Tracked references, structured expressions/control flow, local pruning, fusion, and declaration placement shared by C/Go. | Extract reusable traversal/local algorithms or provide a TS adapter after auditing effects. Avoid a second expanding TS-only local optimizer. |
+| `backend/imperative/writeback.ts` | Shared terminal write-back planning. | Keep concrete write-back there; share neutral completion sequencing if it can be separated cleanly. |
+| `backend/names.ts`, `backend/local-names.ts` | Source bindings and common naming support. | Continue sharing provenance; keep target reservations/spelling separate. |
+| C/Go `lower.ts` | Symbolic lens views, direct native handling, snapshots, finish actions. | Extract semantic queries and ordered completion data; retain concrete adaptation, allocation, and ownership emission in backends. |
+| `linear-ir/lower-linear.ts` | Generic place state and symbolic lenses, with mutation becoming new bindings. | Audit its transfer rules and exception-state handling first. Extract reusable logic or tests; do not independently rediscover the same rules. |
+
+The linear path currently rejects dual mode (`compileLinear`), so adopting it as
+the universal optimization IR would require a broader language-support project.
+Do not make that a prerequisite. Document reusable pieces and substantive gaps
+before adding new analysis implementations.
+
+The imperative local passes are also not immediately universal: their integer
+folding assumes wrapping arithmetic, and target loops/closures use opaque scopes.
+TypeScript has checked default integers, debug checks, checked exceptions, and
+generator delegation. Reuse requires explicit semantic policies and barriers.
+
+## Proposed pipeline and ownership
+
+```text
+checked source
+  → TypedProgram                         original, immutable reference
+  → optimizeTypedProgram
+      canonicalize known operations
+      analyze effects, places, lenses, and completions
+      apply proven generic rewrites
+      verify and recompute affected facts
+  → OptimizedProgram                     generic semantic body + bound facts
+      ├→ lower optimized TS → target tree → shared/adapted local passes → print
+      └→ specialize optimized body
+           → SpecializedProgram → representation analysis → ConcreteProgram
+           → C / Go lowering → existing shared imperative passes → print
+```
+
+Generic optimization owns semantic facts and canonicalization. Specialization owns
+instantiation and representation discovery. Backends own physical storage, runtime
+objects, dictionaries, ABI adaptation, numeric implementation, and target syntax.
+Target simplification still matters, since target lowering can introduce new locals
+and branches, but it should not have to reconstruct language-level provenance.
+
+The reference evaluator continues to receive the original program by default.
+Optimization must not mutate it, its origin tables, or shared nominal metadata.
+Compiler results retain their existing `program` field meaning; expose `optimized`
+separately when needed for inspection and tests.
+
+## OptimizedProgram contract
+
+Start with an envelope around the existing typed instruction vocabulary. Establish
+verification and integration before introducing new semantic operations. Suggested
+location: `src/optimized-ir/`, with types, analysis, optimization, verification, and
+printing separated rather than one large optimizer closure.
+
+Conceptual API, with exact names settled during implementation:
+
+```ts
+optimizeTypedProgram(input: TypedProgram): OptimizedProgram;
+verifyOptimizedProgram(input: OptimizedProgram): void;
+printOptimizedProgram(input: OptimizedProgram): string;
+```
+
+An `OptimizedProgram` contains a transformed `TypedProgram` semantic body, facts
+bound to that exact body, and a format/version discriminator. It guarantees:
+
+- the body passes typed-IR verification, including ownership, loans, fullness,
+  read/write flow types, branch joins, checked unwinding, and nominal visibility;
+- known native operations in the supported canonicalization set are explicit;
+- fact tables refer to existing identities and the final transformed graph;
+- unknown facts remain explicit and prevent the corresponding optimization;
+- source origins, binding identities, quantifiers, constraints, entry ordering,
+  dependencies, and export signatures retain their meanings;
+- runtime diagnostics and cleanup order are preserved, not inferred away merely
+  because an output is unused.
+
+Do not use the envelope as an unchecked assertion that arbitrary input is optimized.
+Use immutable output and identity-bound analysis tables; reject foreign or stale
+tables. Any graph rewrite invalidates dependent facts. Recompute initially rather
+than introducing an incremental invalidation framework prematurely.
+
+The first version is independent of backend debug settings and numeric realization.
+Keep operations needed by debug execution and attach proofs permitting release-only
+elision. It must not erase a debug observation and then claim the result supports
+debug compilation. If later optimizations require policies, include them explicitly
+in the contract and cache identity; do not silently reuse output across policies.
+
+### Semantic operations, introduced only when needed
+
+Use existing `Instance` and `SemanticFlow` information; do not bake TS helper names,
+`Lens<R,W>`, concrete layouts, or numeric dictionaries into generic IR.
+
+Add optimizer-produced forms to the shared typed semantic vocabulary when the
+existing forms cannot express a useful canonical operation. This lets the typed
+verifier and evaluator validate transformed programs without a second evaluator.
+The frontend need not emit these forms. Update all exhaustive consumers before
+enabling their production.
+
+The initial candidates are:
+
+| Form | Meaning and obligations |
+| --- | --- |
+| Direct native invocation | `Instance`, ordered value arguments, result flow, applicable share/detached semantics, and unwind information. Same language operation as the original global/call pair. It does not imply purity or authorize argument reordering. Initially canonicalize only supported nondetached scalar natives. |
+| Scalar place read | A non-consuming read of a verified scalar place at this instruction's sequencing point, with its type and required diagnostic observations. Replaces only a proven scalar-copy borrow pattern. It does not become a delayed recipe across writes or calls. |
+
+Specify each form in IR documentation, verification, printing, and evaluator
+execution before its optimizer pass lands. Prefer calling the existing native
+semantic implementation from the evaluator; retain a test that evaluates the
+original graph, which still uses the old forms, against the transformed graph.
+
+For every other typed-IR consumer, either implement the semantic form or use a
+deterministic expansion into the original vocabulary. Expansion must reconstruct
+valid loans, cleanup, origins, and unwind state and pass verification; test it as
+an explicit compatibility adapter. Do not add unreachable default cases or silently
+skip operations in specialization, linear lowering, or inspection tools.
+
+Do not add unchecked `read`, `store`, or `move-without-invalidation` instructions
+just to make a target pretty. Terminal-move elision can initially be a lowering
+permission attached to an ordinary semantic move.
+
+## Shared analyses and conservative rules
+
+Analyses use value/place/loan identities and semantic paths, never generated names
+or printed target text. Index definitions and uses once; include nested blocks,
+cleanup blocks, arm setup/restoration, captures, and exceptional edges.
+
+### Effects and native semantics
+
+Classify observations separately: mutable reads/writes, copy/allocation identity,
+checked throws, traps, host I/O, suspension, context changes, restoration, disposal,
+and debug observations. Unknown callees conservatively have applicable unknown
+effects. A result-unused operation is removable only when all relevant observations
+are absent. A scalar addition can trap; a scalar copy need not allocate.
+
+Centralize native semantic classification instead of adding another unrelated list
+next to `scalars.ts`, C/Go native dispatch, and linear native dispatch. Share semantic
+properties; leave numeric evaluation/code generation under the selected integer
+semantics. No arithmetic reassociation or broad constant folding in this project.
+
+### Places, loans, and lens provenance
+
+Track place type/state versions, reads, writes, invalidations, captures, escapes,
+and liveness on normal and exceptional paths. A completed local borrow does not
+make a place permanently escaping. Unknown retained aliases do block elision.
+At joins, merge facts conservatively; analyze recursive summaries to a fixed point
+or use unknown, never optimistic assumptions about recursion or higher-order calls.
+
+Track lenses as root/path plus restoration ownership and ordered completion data.
+Distinguish a root reference, reborrow, aggregate, scoped `aslens`, incoming lens,
+and returned/unknown lens. In particular:
+
+- a reborrow may have empty completion while its source still owns restoration;
+- a scalar focus can have effectful restoration;
+- borrowed call arguments complete in reverse argument order;
+- aggregate children complete in source order;
+- a returned lens can defer completion beyond the call;
+- checked throws unwind language cleanup; traps bypass it according to the existing
+  semantics; target `finally` is not an interchangeable implementation;
+- debug fullness/disposal observations can remain even when release completion is
+  empty.
+
+Initially keep completion facts descriptive (`empty`, known ordered obligations,
+or unknown). Preserve existing executable cleanup in the semantic body. A backend
+may omit a wrapper only after accounting for every obligation on that edge.
+
+### Type-dependent facts
+
+Prove scalar-copy identity only for types whose language representation permits it.
+An unconstrained generic `T` is not scalar. Preserve sharing versus owned-copy
+semantics, vectors, closures, opaque nominals, partial records, and type-changing
+flows. Specialization can discover additional facts after instantiation; rerun
+appropriate analysis there instead of treating generic facts as complete.
+
+Definition roots depend on entry/export selection. Preserve all units initially;
+do not prune library definitions based only on the program entry. Nominal registries,
+constructor schemes, and reporting metadata are semantic resources, not dead
+declarations merely because no direct call references them.
+
+## Worked acceptance examples
+
+Retain the earlier plan's measured baseline as historical evidence and remeasure at
+implementation start. On 2026-12-02 the default release program bodies had 104 lines,
+24 locals, 3 IIFEs, and 8 casts for `1-plain-fns.lm`; the little lens example had
+68 lines, 13 locals, 2 IIFEs, and 8 casts. Exclude runtime bodies and imports from
+program metrics. Use structural assertions, not universal line budgets.
+
+For `1-plain-fns.lm`, optimized generic IR should express native arithmetic and
+non-consuming scalar reads, with no lens graph for `!n`. Final release TS core:
+
+```ts
+function add5(x: number): number {
+    return checkedInt(checkedInt(x + 2) + 3);
+}
+function width(): number { return 20; }
+function fib(n: number): number {
+    if (n < 2) return 1;
+    else return checkedInt(fib(checkedInt(n - 1)) + n);
+}
+```
+
+Keep both additions checked. The source recurrence is `fib(!n - 1) + n`; its entry
+result is `[25, 15]`, not a conventional Fibonacci computation. Keep all normal
+entry adapters. No runtime lens, arithmetic forwarding function, erased parameter
+cell, cast, or cleanup IIFE should remain in this release program body.
+
+For `2-little-lens.lm`, keep the real lens ABI and preserve mutation sequencing:
+
+```ts
+function inc(x: Lens<number, number>): null {
+    const value = rt.move(x);
+    x.replace(checkedInt(value + 1));
+    return null;
+}
+function program(): number {
+    let x: number | Empty = 2;
+    x = 3;
+    inc(rt.ref<number, number>(() => x, value => { x = value; }));
+    return x as number;
+}
+```
+
+Spelling and typed-cell alternatives are acceptable. One cast at a callback boundary
+is acceptable when TS cannot express the verified post-call state. The release
+program should have one actual boundary lens, no projection/reborrow objects for
+empty paths, no forwarding native arrow, and no borrowed-call IIFE/catch/self-copy.
+Its result is `4`; exact mode uses bigint equivalents. Do not inline `inc` or alter
+its public signature to achieve this result.
+
+`rt.move` empties the argument before checked arithmetic. On overflow it must stay
+empty with no incoming restoration executed. Replacing the write with `rt.swap(x,
+...)` would finish the incoming lens and is incorrect. The optimizer proves the
+internal reborrow completion empty; it does not declare incoming restoration empty.
+
+## Implementation and landing stages
+
+### Stage 0: baseline, reuse audit, and contracts
+
+Create focused optimized-IR tests and capture the two source examples plus renamed
+witnesses. Record raw IR, generated program metrics, and evaluator results. Preserve
+the generic example as a readability regression.
+
+Audit the shared storage/local passes and linear lowering transfer rules. Record
+which functions will be reused, extracted, or kept target-specific, with reasons.
+Inspect shared numeric folding and exception/suspension boundaries before making
+TypeScript consume any existing pass. This is a concrete implementation dependency,
+not a requirement for a separate architecture document or broad refactor.
+
+Write the OptimizedProgram and observation contracts, including debug and exact
+integers, before adding transformations. Add original-versus-transformed execution
+helpers that retain both programs and compare outputs/effects/errors.
+
+Exit: reproducible baseline, an explicit reuse map, and passing no-op differential
+tests. No output improvement is required yet.
+
+### Stage 1: verified no-op optimization boundary
+
+Implement the envelope, deterministic printer, indexing/walk utilities, and verifier.
+Initially return a structurally independent, semantically identical typed program.
+Bind facts to immutable output and test stale/foreign metadata rejection. Preserve
+source and module metadata; repeated optimization must not mutate input.
+
+Route TS standalone, external-runtime CLI, JavaScript embedding, and native/library
+compilation through a single preparation boundary. Keep compatibility facades for
+existing public APIs accepting TypedProgram; internal lowerers should have explicit
+optimized inputs rather than ambiguously optimizing an already optimized program.
+Avoid duplicate passes on nested compile calls.
+
+Keep reference execution on original TypedProgram. Add optimized IR to inspection
+without replacing the existing typed/concrete views. Allow pass disablement for
+compiler development and differential tests; it need not become a user CLI option.
+
+Exit: existing output and runtime behavior remain unchanged across all entry paths.
+
+### Stage 2: shared native semantics and direct invocation
+
+Introduce the native semantic classification and direct-native form, initially for
+nondetached arithmetic/comparison/Boolean calls with known instances. Follow immutable
+aliases only when identity and dictionary instantiation are preserved. Keep a global
+function value if other uses require it. Preserve original argument evaluation order,
+unwind data, origin, and sharing semantics.
+
+Update verifier, printer, evaluator, specialization/linear consumers or their verified
+adapters before enabling the rewrite. Teach TS scalar lowering to build expressions
+from operands directly; first-class wrappers use the same operation builder. Ensure
+multi-use operands are evaluated once. C/Go retain native numeric implementations
+but consume the canonical operation identity through specialization.
+
+Exit: `add5` has no forwarding arrows; cross-backend tests exercise the same generic
+rewrite. Cover generic dictionaries, first-class natives, aliases, overflow,
+division/remainder errors, Float edge cases, unsigned wrapping, and effectful operands.
+
+### Stage 3: shared provenance and scalar-read canonicalization
+
+Extract reusable place/lens transfer logic from existing implementations where it
+fits. Add conservative effect, escape, and completion analyses with explicit unknown
+states. Include exceptional paths and cleanup bodies from the start; restrict the
+first rewrites to straight-line or independently proven regions.
+
+Recognize acquire/borrow/dup chains whose scalar focus, ownership, and completion are
+fully known. Replace the copy with a scalar-read operation at the original call point.
+Remove the obsolete graph only after proving no remaining users or cleanup references;
+update loan metadata atomically. Preserve debug fullness checks and diagnostic origins.
+
+Exit: `!n` in `fib` no longer needs a semantic runtime-lens construction. Test read
+snapshots around writes and calls, captures, branch joins, scoped restoration,
+non-scalar copy counterexamples, opaque types, and dual-mode shared/owned values.
+
+### Stage 4: generic simplification and lowering permissions
+
+Add effect-aware dead-value and immutable-alias cleanup, conservative branch
+simplification, and path-sensitive liveness for terminal moves. Do not delete a
+move's semantic invalidation; record when release storage emission can omit it.
+Do not remove cleanup solely because its result is unused.
+
+Derive call preparation/completion facts: scalar materialization identity, ordered
+normal/checked-throw obligations, returned-lens deferral, and debug observations.
+Leave unknown incoming restoration conservative. Recompute analysis after rewrites.
+
+Exit: semantic decisions formerly encoded by TS `placeUsage`/`simpleMoves` come from
+shared analysis; negative tests prove aliases, captures, debug observations, and
+restoration prevent unsafe permissions. Both normal and checked exceptional edges
+are represented; traps cannot accidentally acquire cleanup.
+
+### Stage 5: TypeScript representation and shared target passes
+
+Have TS consume the optimized forms/facts instead of independently traversing
+arbitrary objects to infer place usage. Allocate typed locals or parameters where
+proven safe; retain erased storage for type changes and unknown states. Emit runtime
+lenses only at actual ABI/escape boundaries. Lower known root assignment directly
+when old-value semantics and completion permit it.
+
+Use call facts to omit identity materialization, empty finish, and empty catch
+wrappers. Preserve `inc`'s move-before-trap order and the caller's restoration
+ownership. Keep real cleanup visible for complex lenses, owned captures, exceptions,
+and tasks.
+
+Adapt/extract the existing imperative local algorithms identified in Stage 0. Keep
+numeric folding disabled or policy-correct for TS. Represent migrated call/read/write
+and completion constructs structurally, with explicit return/assign/discard destinations;
+add try/catch and generator nodes where needed. Do not translate to printed text and
+back or maintain a second parallel optimizer for the same supported constructs.
+Opaque migration barriers remain valid for unsupported complex paths.
+
+Exit: both examples meet the output contracts; generic remains clean; debug and
+suspending modes remain correct. Remove superseded TS-only semantic heuristics once
+their shared replacements are active, rather than leaving competing sources of truth.
+
+### Stage 6: specialization and C/Go adoption
+
+Audit which pre-specialization facts survive type substitution and graph cloning.
+Do not copy identity-keyed fact maps unchanged into specialized variants. Preserve
+semantic canonical forms through specialization, or expand them through the verified
+adapter; recompute facts for concrete instances when representations add information.
+
+Have C and Go use the shared native/provenance/completion decisions for the supported
+cases. Retain backend-specific storage snapshots, concrete lens backing, flushes,
+allocation, drops/frees, and numeric code. Remove duplicated semantic recognizers or
+factor them behind one shared query. Merely running a no-op prepass is not adoption.
+
+Preserve concrete verification, lens-specialization selectors, host exports,
+entry roots, representation analysis, and module/reporting metadata. Review output
+changes and run C safety instrumentation and Go execution gates for affected cases.
+
+Exit: at least native identity/scalar-read canonicalization is shared end-to-end
+by TS, C, and Go, and duplicated semantic logic for those cases has been removed.
+Record remaining target-specific logic with a concrete reason.
+
+### Stage 7: final validation, inspection, and documentation
+
+Refresh review artifacts and metric snapshots from the actual CLI. Add optimized
+IR print/inspect fixtures, API documentation, and a short mapping of shared facts to
+backend decisions. Record completed stages and retained conservative boundaries.
+
+Check determinism and canonicalization stability: optimizing already canonical
+semantic bodies should not oscillate or produce ever-changing IDs. Bound iterative
+analysis and report internal nonconvergence clearly rather than silently trusting
+partial optimistic results. Preserve deterministic fresh IDs and source provenance.
+
+## Validation strategy
+
+Use three independent comparisons:
+
+1. Original TypedProgram evaluator versus transformed semantic-body evaluator.
+2. Original reference behavior versus optimized TS, C, and Go execution.
+3. Optimizations disabled versus enabled through the same compile entry paths.
+
+Compare results, stdout and host-effect order, checked error values, trap category
+and origin where exposed, restoration traces, debug disposal/leak observations, and
+lazy/suspending behavior. Normalize target representations only at test boundaries;
+do not mask semantic differences such as bigint versus floating-point rounding.
+Use existing integer-mode-specific oracles where native and TS numeric policies
+differ; do not assert equivalence outside a shared semantic domain.
+
+| Area | Required witnesses |
+| --- | --- |
+| Verification | Malformed direct calls, type mismatch, stale facts, illegal reads, dangling loans, wrong cleanup ownership, invalid joins. Rewrites and compatibility expansion pass verification. |
+| Values and natives | Generic identity, first-class/aliased natives, dictionaries, arithmetic boundaries, zero division, Float `-0`/NaN, words, effectful operands evaluated once. |
+| Storage | Read-before-write snapshots, captures, nonescaping and escaping borrows, terminal moves after borrows, old swap results, partial records, projections, type-changing flow. |
+| Restoration | Reverse borrowed-argument order, source-order aggregate completion, scoped cleanup, returned lens deferral, incoming effectful restoration, owned lens give/end. |
+| Failure | Checked throws versus traps, overflow after move, nested handlers, unwind through branch/scope, debug empty/fullness and affine diagnostics. |
+| Control/runtime | Tail and type-changing recursion, dependency context, tasks/channels, suspension inside restoration, lazy `startProgram`, JavaScript embedding. |
+| API/metadata | Export-only roots, generic declarations, imported modules, opaque nominals, source locations, deterministic names/IDs, nominal/reporting metadata. |
+| Adoption | TS direct/standalone/external runtime paths and native/library paths all use the boundary; linear tooling handles new forms or verified expansion. |
+
+Use targeted optimizer and affected backend tests for each stage. Final validation
+runs the complete TS backend suite, relevant specialization/representation/concrete
+and linear suites, and the existing Go/native corpora with C ASan/UBSan gates.
+Locate the current suite commands during implementation rather than guessing new
+script names. Include repository type checking, targeted formatter checks, and
+`git diff --check`. Do not silently exclude generated artifacts to claim type-check
+success; make imports/build boundaries valid or report the exact unrelated failure.
+
+From `ts/`, current example emission uses:
+
+```sh
+bun cli/laminar.ts emit examples/1-plain-fns.lm --target ts --runtime ../src/backends/ts/
+bun cli/laminar.ts emit examples/2-little-lens.lm --target ts --runtime ../src/backends/ts/
+bun test test/ts
+node node_modules/typescript/bin/tsc --noEmit
+git diff --check
+```
+
+The former `--no-runtime` option is not accepted. Measure `lowerTs`'s program body
+or the optimized internal lowerer's equivalent, and verify CLI import assembly
+separately. Repair the commented-out exact-artifact execution check in the readability
+tests with a working external-runtime assembly test. Keep artifacts under the
+existing `examples/*.lm.ts` convention. This planning change claims none of the
+implementation gates above have run.
+
+## Boundaries and completion criteria
+
+No universal backend rewrite, mandatory specialization for TS, lens ABI redesign,
+whole-program inlining, arithmetic reassociation, broad constant folding, runtime
+tree-shaking, or extension of linear IR to dual mode as a prerequisite. No printed
+text optimization or source-name special cases for these examples.
+
+The project is complete when the optimized generic contract is verified and
+inspectable, all relevant compile entry paths use it, the original evaluator remains
+available, both examples meet their structural targets, and C/Go consume the shared
+canonical operations with corresponding duplicated semantic logic removed. Legitimate
+target-specific lowering and conservative complex-lens fallbacks remain explicit.
