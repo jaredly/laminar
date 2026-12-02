@@ -102,6 +102,7 @@ jobs:
         env:
           TMPDIR: ${{ runner.temp }}
           LAMINAR_BUILD_CACHE_DIR: ${{ runner.temp }}/laminar-backend-cache
+          LAMINAR_BUILD_CACHE_STATS: '1'
         run: bun run test:${{ matrix.backend }}
       - name: Save successful backend artifacts
         if: ${{ !cancelled() && steps.compiled.outcome == 'success' }}

@@ -1,6 +1,6 @@
 # Plan: faster test feedback and reusable backend builds
 
-Phases 1 and 2 are complete. The initial investigation completed on 2026-11-30 at
+Phases 1, 2, and 3 are complete. The initial investigation completed on 2026-11-30 at
 `9f83eb3`.
 
 ## Outcome
@@ -339,7 +339,7 @@ when source changes leave the generated program identical.
 - [x] Add focused correctness tests for flag/toolchain/source invalidation,
   concurrent publication, failed builds, corruption, current assertions, and
   cleanup isolation. Avoid timing assertions as correctness tests.
-- [ ] Benchmark cold, warm, partially changed, and bypassed runs on the same
+- [x] Benchmark cold, warm, partially changed, and bypassed runs on the same
   backend subset. Only then measure the full execution suite and integrate CI
   artifact-cache restore/save, partitioned by platform and toolchain.
 
@@ -413,6 +413,44 @@ with a 139 MiB artifact footprint. About 96% of cache lookups hit; changing
 fixture source paths still correctly missed. The nonpassing cold run is not
 a valid baseline for a full native speedup claim. Wasm success also performs
 more work than the failed builds in that run.
+
+The retained full Go logs and JUnit reports from the Phase 3 investigation
+also completed on 2026-12-01, before this completion update. Both runs passed
+5,637 tests with 311
+skips and zero failures across 167 files, with 34,423 assertions. Comparing the
+JUnit inventories by file and case name (including multiplicity) matched every
+outcome between the cold and warm runs.
+
+| Full Go profile | Wall | User / system CPU | Hits / misses / bypasses |
+| --- | ---: | ---: | ---: |
+| Cold artifacts | 645.65 s | 468.51 / 141.67 s | 75 / 1,449 / 1 |
+| Warm artifacts | 372.72 s | 288.79 / 37.15 s | 1,504 / 20 / 1 |
+
+Warm execution reduced elapsed time by 42.3% (1.73x faster) in this single pair.
+Compiler callback time summed across requests fell from 231.63 s to 5.69 s;
+this sum is not wall time because workers overlap. The cold lane includes reuse
+within that invocation. The warm lane hit 98.7% of lookups and still reran every
+test. Its cache occupied approximately 3.4 GiB. These reports are
+`/tmp/laminar-p3-verify/full-go-{cold,warm}.{log,xml}`; their actual shared cache
+was `/tmp/laminar-p3-full2-go`. Go's package cache was already populated.
+
+The backend execution matrix restores and saves successful artifacts with
+separate OS, architecture, backend, and toolchain prefixes. The toolchain
+partition hashes the kernel, compiler version, target and search paths, plus
+Go version and selected Go environment when applicable. Each build still checks
+its complete internal key and artifact digest after restore. Unique run/attempt
+keys allow saving newly built entries after a partial restore. Cache service
+errors remain nonfatal, and only successful execution lanes save entries.
+Execution now enables `LAMINAR_BUILD_CACHE_STATS=1` so CI logs retain hit/miss,
+bypass, and compiler-time evidence. Remote Actions restore/save performance
+remains unmeasured.
+
+Completion validation reran the focused cache suite in a fresh worktree:
+11 tests passed with 75 assertions, including current expectations, failures,
+concurrent publication, cross-worktree reuse, and cleanup isolation. TypeScript
+also passed. Fresh eight-case warm probes hit all 16 native artifacts and all
+eight Go artifacts, completing in 2.83 s and 1.80 s respectively (probe wall
+time, excluding process startup). Phase 4 remains deferred.
 
 Reproduce full lanes sequentially (the named tiers retain their worker and Go
 subprocess budgets):
