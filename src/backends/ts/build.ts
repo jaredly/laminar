@@ -215,16 +215,31 @@ export function buildTsPackage(options: {
     };
 }
 
-let cachedSource: null | string = null;
+let cachedMainSource: null | string = null;
+export function mainRuntimeSource() {
+    return (
+        cachedMainSource ??
+        (cachedMainSource = readFileSync(
+            fileURLToPath(new URL('./runtime.ts', import.meta.url)),
+            'utf8',
+        ))
+    );
+}
+let cachedNumericSource: null | string = null;
+export function numericRuntimeSource() {
+    return (
+        cachedNumericSource ??
+        (cachedNumericSource = readFileSync(
+            fileURLToPath(new URL('./numeric.ts', import.meta.url)),
+            'utf8',
+        ))
+    );
+}
+
 export function runtimeSource(): string {
     return (
-        cachedSource ??
-        (cachedSource =
-            readFileSync(fileURLToPath(new URL('./runtime.ts', import.meta.url)), 'utf8') +
-            '\n' +
-            readFileSync(fileURLToPath(new URL('./numeric.ts', import.meta.url)), 'utf8').replace(
-                /^import \{[\s\S]*?\} from '\.\/runtime\.ts';\n/,
-                '',
-            ))
+        mainRuntimeSource() +
+        '\n' +
+        numericRuntimeSource().replace(/^import \{[\s\S]*?\} from '\.\/runtime\.ts';\n/, '')
     );
 }

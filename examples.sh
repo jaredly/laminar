@@ -1,7 +1,8 @@
 #!/bin/bash
 for i in examples/*.lm; do
     echo $i
-    bun cli/laminar.ts emit $i --target ts --no-runtime -o $i.ts
+    rm -f $i.ts
+    bun cli/laminar.ts emit $i --target ts --runtime ../src/backends/ts/ -o $i.ts
     # bun cli/laminar.ts emit $i --target native > $i.c
     # rm -rf $i.go
     # mkdir $i.go

@@ -12,7 +12,7 @@ import { createFilesystemModuleHost } from '../src/module-filesystem.ts';
  *                        [--optimize] [--sanitize]
  *   laminar run   <file> [--target native|wasm32|go|reference|js|ts] [--optimize] [--sanitize]
  *                        [--ints default|exact]
- *   laminar emit  <file> --target linear|js|ts [-o <path>] [--no-runtime] [--ints default|exact]
+ *   laminar emit  <file> --target linear|js|ts [-o <path>] [--runtime ./some/runtime.ts] [--ints default|exact]
  *
  * `emit` writes C (native, wasm32) or Go source without invoking a compiler. With
  * `--export`, it writes a C library exporting those definitions, and its header;
@@ -27,9 +27,17 @@ import { createFilesystemModuleHost } from '../src/module-filesystem.ts';
  * on the reference evaluator unless a compiled `--target` is given.
  * `--target ts` emits the generic TypeScript module (inlining the runtime) or runs it;
  * `--ints exact` selects 64-bit bigint integers there.
- * `--no-runtime` skips prepending the runtime to the output source.
+ * `--runtime` skips prepending the runtime to the output source, instead importing from the provided path. Should be a directory containing a runtime.ts and a numeric.ts
  */
-import { readFileSync, readSync, realpathSync, rmSync, writeFileSync, mkdtempSync } from 'node:fs';
+import {
+    readFileSync,
+    readSync,
+    realpathSync,
+    rmSync,
+    writeFileSync,
+    mkdtempSync,
+    existsSync,
+} from 'node:fs';
 import { spawn, spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -53,14 +61,18 @@ import { runCompiledTests } from '../src/compiled-test-runner.ts';
 import { printLinearProgram } from '../src/linear-ir/print-linear.ts';
 import { emitJs, runJs } from '../src/backends/js/emit.ts';
 import { lowerTs } from '../src/backends/ts/lower.ts';
-import { runtimeExportNames } from '../src/backends/ts/runtimeExportNames.ts';
+import {
+    mainRuntimeExportNames,
+    numericRuntimeExportNames,
+    runtimeExportNames,
+} from '../src/backends/ts/runtimeExportNames.ts';
 import { format as formatTypeScript } from 'oxfmt';
 
 const usage = `usage: laminar check <file>
        laminar emit <file> [--target native|wasm32|go|ts] [-o <path>] [--export <name,...> --header <path>] [--concrete]
        laminar emit <file> --target linear|js|ts [-o <path>] [--ints default|exact]
        laminar run <file> [--target native|wasm32|go|reference|js|ts] [--optimize] [--sanitize]
-       laminar run <file> --target ts [--no-runtime] [--ints default|exact]
+       laminar run <file> --target ts [--i ./some/runtime/dir] [--ints default|exact]
        laminar build <file> [--target native|wasm32|go|reference|js] [--optimize] [--sanitize]
        laminar test <file> [--target reference|native|go] [--filter <text>] [--optimize] [--sanitize]
        emit/build/run: [--specialize-lenses <definition,...|*>] (default: off)
@@ -85,7 +97,7 @@ function parseArgs(argv: string[]) {
         sourceRoot: undefined as string | undefined,
         dependencies: false,
         ints: undefined as 'default' | 'exact' | undefined,
-        noRuntime: false,
+        runtime: undefined as string | undefined,
     };
     for (let i = 0; i < rest.length; i++) {
         const arg = rest[i]!;
@@ -122,8 +134,9 @@ function parseArgs(argv: string[]) {
                     'usage',
                     `Unknown error format ${format}; expected full or short`,
                 );
-        } else if (arg === '--no-runtime') {
-            flags.noRuntime = true;
+        } else if (arg === '--runtime') {
+            const path = rest[++i] ?? '';
+            flags.runtime = path;
         } else if (arg === '--ints') {
             const ints = rest[++i] ?? '';
             if (ints !== 'default' && ints !== 'exact')
@@ -304,12 +317,17 @@ async function main(argv: string[]): Promise<number> {
         // The typed-IR TypeScript backend has no target configuration or concrete IR.
         if (args.target === 'ts') {
             const program = checkSource(source, { mode: args.mode });
-            if (args.noRuntime && args.command === 'emit') {
+            if (args.runtime && args.command === 'emit') {
+                const names = mainRuntimeExportNames();
+                const nums = numericRuntimeExportNames();
                 const lowered = lowerTs(program, {
-                    runtimeExports: runtimeExportNames(),
+                    runtimeExports: names.union(nums),
                     ints: args.ints,
                 });
-                const code = await refmtTS(lowered.code);
+                const code =
+                    `import {${[...names].join(', ')}} from '${join(args.runtime, 'runtime.ts')}';\n` +
+                    `import {${[...nums].join(', ')}} from '${join(args.runtime, 'numeric.ts')}';\n\n` +
+                    (await refmtTS(lowered.code));
                 if (args.output) writeFileSync(args.output, code);
                 else process.stdout.write(code);
                 return 0;
