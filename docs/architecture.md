@@ -57,3 +57,77 @@ generator uses `LAMINAR_THROW_SEEDS` with the same interval syntax.
 CI runs the regression, native, Go, and algorithm jobs independently and
 requires all of them to pass. The regression job reuses compatible per-file
 timings to schedule work and publishes fresh timings on each run.
+
+### Reusing backend builds
+
+The C and Go execution helpers and `buildCompiled` cache successful external
+compiler outputs in a shared directory. Checking, specialization, emission and
+Go formatting still run. Every execution uses a fresh directory and a copy of
+the binary, then checks the current result, stdout, stdin-driven effects and
+runtime failures. Sanitized `-O0` and ordinary `-O2` are separate artifacts;
+timeouts and `ASAN_OPTIONS` continue to apply on every run. No test outcome is
+cached.
+
+| Environment variable | Behavior |
+| --- | --- |
+| `LAMINAR_BUILD_CACHE=0` | Bypass lookup and publication for cold validation. |
+| `LAMINAR_BUILD_CACHE_DIR` | Shared directory, default `$TMPDIR/laminar-backend-cache-v1` (using the OS temporary-directory default). Set an absolute persistent path to share across shells/worktrees with different temporary roots. |
+| `LAMINAR_BUILD_CACHE_SALT` | Additional key input; change after an uncaptured system-library/SDK update or a compiler wrapper's hidden input changes. |
+| `LAMINAR_BUILD_CACHE_STATS=1` | Emit one JSON event per successful build request on stderr: hit/miss/bypass, key when available, and external build milliseconds. Normal output stays unchanged. |
+| `LAMINAR_BUILD_CACHE_MAX_MB` | Soft disk limit, default 4096 MiB. |
+| `LAMINAR_BUILD_CACHE_MAX_DAYS` | Entry age limit during pruning, default 7 days. |
+
+Cache keys include complete generated source bytes, language, the supplied full
+target (or a host/toolchain profile for older direct helper calls), exact flags
+with only the harness-created input/output arguments normalized, resolved
+compiler executable identity/version, build environment fingerprints, OS
+identity and toolchain/SDK probes. Go's derived `GOGCCFLAGS` probe contains a
+fresh Go build-directory mapping; only that generated mapping is normalized.
+Relevant build environment variables and all explicit Go helper environment
+overrides are hashed; raw values are absent from entry manifests. Paths
+embedded in the source remain significant. The shared corpus passes its full
+target to both build helpers.
+
+Entries publish atomically under a per-key process lock, include executable
+checksums/source fingerprints, and copy into the caller's temporary directory.
+Concurrent builders wait for the publisher; failed/dead builders release or
+relinquish their lock. A synchronous call encountering an async build in its own
+process builds independently to avoid blocking the callback that would release
+its lock. Missing, incomplete or corrupt entries rebuild. Unavailable cache
+storage or identity probes fall back to ordinary builds. Per-run failure
+directories retain generated source and build diagnostics.
+
+Retention prunes older entries after publication, at most every 16 builds or
+10 seconds per process by default. Explicit retention settings prune each
+publication. The limit can briefly be exceeded by concurrent/active publishers;
+a cached executable copy remains safe if its entry is evicted. Abandoned
+publication directories older than one hour are removed during pruning. Delete
+the configured cache directory to clear it, with no test coverage impact.
+
+Wasm caching is deferred: its JavaScript/Wasm companion-file execution remains
+unchanged. Host-export/library helpers that build extra inputs retain their
+existing uncached paths. C local/nonstandard/macro includes, source-path/time
+macros, extra include/tool flags, and Go external imports, cgo directives,
+embedded files and overlay-like flags bypass caching. Supported standard
+headers and Go imports use conservative allowlists; an unfamiliar form rebuilds.
+Automatic probes do not hash entire SDKs or system libraries, nor arbitrary
+compiler-wrapper dependencies. Use the salt or bypass after those inputs change.
+Cache directories are local trusted build storage, not a source for untrusted
+executables.
+
+A small reproducible probe always checks/emits eight cases and verifies their
+results (native runs both profiles):
+
+```sh
+LAMINAR_BUILD_CACHE_DIR=/tmp/laminar-probe-native LAMINAR_BUILD_CACHE_STATS=1 bun bench/backend-cache.ts native
+# Repeat for a warm run, then change one case:
+LAMINAR_BUILD_CACHE_DIR=/tmp/laminar-probe-native LAMINAR_BUILD_CACHE_STATS=1 bun bench/backend-cache.ts native partial
+LAMINAR_BUILD_CACHE=0 bun bench/backend-cache.ts native
+# Substitute `go` to probe Go; use GOFLAGS=-p=1 GOMAXPROCS=2 for the CI budget.
+```
+
+`bun test test/build-cache.test.ts` checks artifact invalidation, concurrent and
+failed publication, corruption, cross-worktree reuse, retention, execution
+assertions and cleanup isolation. CI restores/saves execution-lane artifacts
+partitioned by runner platform, architecture, backend and detected toolchain.
+The internal key still validates each restored entry against the current build.

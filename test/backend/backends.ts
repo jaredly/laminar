@@ -39,7 +39,8 @@ function hasTool(command: string, args: string[]) {
 
 /** A selected CI backend must be available. Emscripten joins native when installed. */
 export function backendAvailable(name: BackendName): boolean {
-    const present = name === 'reference' ||
+    const present =
+        name === 'reference' ||
         (name === 'native' ? hasTool('clang', ['--version']) : hasTool('go', ['version']));
     if (!present && process.env.CI && selectedBackends().includes(name))
         throw Error(`Required backend toolchain missing for ${name}`);
@@ -94,7 +95,9 @@ async function expectFile(file: ExpectedFile | undefined, name: string): Promise
     if (!file) return;
     const actual = [...(await readFile(file.path))];
     if (JSON.stringify(actual) !== JSON.stringify(file.bytes))
-        throw Error(`${name} wrote ${JSON.stringify(actual)}, expected ${JSON.stringify(file.bytes)}`);
+        throw Error(
+            `${name} wrote ${JSON.stringify(actual)}, expected ${JSON.stringify(file.bytes)}`,
+        );
 }
 
 /**
@@ -123,7 +126,7 @@ async function expectRunOutput(name: BackendName, source: string, e: Expectation
         return;
     }
     const { code } = compileSource(source, { target: targetFor(name) });
-    const options = { expected: [expected], stdin: e.stdin, output };
+    const options = { target: targetFor(name), expected: [expected], stdin: e.stdin, output };
     if (name === 'go') await buildAndRunGo(code, options);
     else
         for (const build of [{ sanitize: true }, { optimize: true }])

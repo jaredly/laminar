@@ -74,11 +74,42 @@ jobs:
         with:
           go-version: '1.26.x'
       - run: bun install
+      - name: Identify artifact-cache toolchain
+        id: toolchain
+        shell: bash
+        run: |
+          identity="$RUNNER_TEMP/backend-toolchain.txt"
+          uname -sr > "$identity"
+          if [[ '${{ matrix.backend }}' == go ]]; then
+            go version >> "$identity"
+            go env GOOS GOARCH GOROOT CGO_ENABLED CC CXX >> "$identity"
+          fi
+          clang --version >> "$identity"
+          clang -dumpmachine >> "$identity"
+          clang -print-search-dirs >> "$identity"
+          echo "key=$(sha256sum "$identity" | cut -d ' ' -f1)" >> "$GITHUB_OUTPUT"
+      - name: Restore successful backend artifacts
+        id: backend-artifacts
+        uses: actions/cache/restore@v4
+        continue-on-error: true
+        with:
+          path: ${{ runner.temp }}/laminar-backend-cache
+          key: backend-artifacts-v1-${{ runner.os }}-${{ runner.arch }}-${{ matrix.backend }}-${{ steps.toolchain.outputs.key }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: backend-artifacts-v1-${{ runner.os }}-${{ runner.arch }}-${{ matrix.backend }}-${{ steps.toolchain.outputs.key }}-
       # The native harness runs strict C11 with ASan/UBSan at -O0 and plain -O2.
       - name: Compiled execution
+        id: compiled
         env:
           TMPDIR: ${{ runner.temp }}
+          LAMINAR_BUILD_CACHE_DIR: ${{ runner.temp }}/laminar-backend-cache
         run: bun run test:${{ matrix.backend }}
+      - name: Save successful backend artifacts
+        if: ${{ !cancelled() && steps.compiled.outcome == 'success' }}
+        uses: actions/cache/save@v4
+        continue-on-error: true
+        with:
+          path: ${{ runner.temp }}/laminar-backend-cache
+          key: ${{ steps.backend-artifacts.outputs.cache-primary-key }}
       - uses: actions/upload-artifact@v4
         if: failure()
         with:

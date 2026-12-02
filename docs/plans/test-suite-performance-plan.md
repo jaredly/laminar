@@ -313,30 +313,30 @@ the complete generated source is known. This naturally invalidates a cached
 executable when a compiler change affects emitted code, while retaining hits
 when source changes leave the generated program identical.
 
-- [ ] Define a versioned cache key containing generated code, language, complete
+- [x] Define a versioned cache key containing generated code, language, complete
   target identity, resolved compiler identity/version, normalized build flags,
   relevant build environment, and SDK/system-library identity. Separate sanitized
   `-O0`, plain `-O2`, native, Go, and Wasm artifacts. Provide a cache salt/bypass
   for toolchain or system changes not captured reliably by automatic detection.
-- [ ] Normalize harness-generated input/output directory arguments in the key,
+- [x] Normalize harness-generated input/output directory arguments in the key,
   rather than hashing fresh temporary paths. Do not erase meaningful path literals
   from generated source. Include any additional headers, host code, or other build
   inputs before extending caching to library/host-export builds.
-- [ ] Implement shared artifact storage for the async C/Go helpers and synchronous
+- [x] Implement shared artifact storage for the async C/Go helpers and synchronous
   `buildCompiled` path, preserving their diagnostics and cleanup contracts.
   Cache successful builds only; never cache a passing test result.
-- [ ] Publish complete entries atomically and coalesce concurrent builds of the
+- [x] Publish complete entries atomically and coalesce concurrent builds of the
   same key. Incomplete/corrupt entries become misses. A failed builder must not
   leave waiters stuck or a partial artifact visible.
-- [ ] Run artifacts in isolated execution contexts. Retain all Wasm companion
+- [x] Run artifacts in isolated execution contexts. Retain all Wasm companion
   files if Wasm is supported; otherwise explicitly defer Wasm caching. Existing
   callers must never recursively delete the persistent cache entry as cleanup.
-- [ ] Always rerun binaries with current stdin, runtime environment, sanitizer
+- [x] Always rerun binaries with current stdin, runtime environment, sanitizer
   settings, timeout, expected result, expected stdout, and file-effect assertions.
   Changing an expectation must immediately produce the new assertion outcome.
-- [ ] Add hit/miss/build-time reporting, a configurable shared cache directory,
+- [x] Add hit/miss/build-time reporting, a configurable shared cache directory,
   bounded disk retention, and a straightforward bypass for cold validation.
-- [ ] Add focused correctness tests for flag/toolchain/source invalidation,
+- [x] Add focused correctness tests for flag/toolchain/source invalidation,
   concurrent publication, failed builds, corruption, current assertions, and
   cleanup isolation. Avoid timing assertions as correctness tests.
 - [ ] Benchmark cold, warm, partially changed, and bypassed runs on the same
@@ -347,6 +347,81 @@ Exit criteria: cold and warm runs execute the same assertions and catch the same
 intentional failures; unchanged builds hit across worktrees; changed build inputs
 miss; failures retain useful diagnostics. Report measured savings without
 assuming that cache hits eliminate emission, runtime, or sanitizer startup.
+
+### Phase 3 implementation and validation
+
+The shared `src/build-cache.ts` wraps only the external compiler callback in the
+async C/Go helpers and synchronous `buildCompiled`. Each call keeps its fresh
+source/build directory and copies a checked immutable artifact into it. Existing
+runtime invocations and assertions remain outside the cache. Wasm companions
+and the separate host-export/library build paths remain uncached.
+
+Persistent identities use compiler/configuration/SDK content digests and stable
+resolved paths, with stat fields used only to memoize local digest reads. This
+allows identical toolchain installations with fresh inodes/timestamps to reuse
+restored entries. The Go environment probe normalizes its generated temporary
+`GOGCCFLAGS` file-prefix mapping; meaningful source paths and caller flags stay
+significant. Unknown include/import forms and extra-input directives bypass.
+
+Focused tests cover source/flags/target/toolchain/environment/salt invalidation,
+identical compiler recreation, async/sync reuse, concurrent publication across
+processes/worktrees, failure/dead/malformed-lock recovery, corruption, retention,
+current stdin/file effects/sanitizer settings/result/output assertions, and
+cleanup isolation. TypeScript passed. The initial final reference run passed
+5,973 tests with 603 skips and zero failures across 167 files in 58.40 s
+(34,048 assertions). Subsequent focused tests add retention/identity assertions.
+
+The eight-case probe always rechecks and emits; native builds both sanitized
+`-O0` and plain `-O2`. Run profiles sequentially with one cache directory per
+backend, then repeat with `partial` (one changed source) and
+`LAMINAR_BUILD_CACHE=0`. Logs and JUnit reports for this phase are under
+`/tmp/laminar-p3-verify`. Measurements and full-lane outcomes follow below.
+
+The final stable-key subset used Bun 1.4.2 on the Phase 1 arm64 macOS host,
+with `GOFLAGS=-p=1 GOMAXPROCS=2 GOCACHE=/tmp/laminar-p3-go-build-cache`.
+The Go package cache was already populated; “cold” means a fresh Laminar
+artifact directory, not an empty Go package cache. No benchmark overlapped
+another benchmark. These are single observations, not medians.
+
+| Backend/profile | Wall | Hits / misses / bypasses |
+| --- | ---: | ---: |
+| Native cold | 5.88 s | 0 / 16 / 0 |
+| Native warm | 3.25 s | 15 / 0 / 1 |
+| Native one changed case | 3.44 s | 14 / 2 / 0 |
+| Native bypassed | 5.88 s | 0 / 0 / 16 |
+| Go cold | 5.27 s | 0 / 8 / 0 |
+| Go warm | 1.87 s | 8 / 0 / 0 |
+| Go one changed case | 2.33 s | 7 / 1 / 0 |
+| Go bypassed | 4.86 s | 0 / 0 / 8 |
+
+The native warm run included one safe uncached fallback. Checking/emission
+still took 0.13–0.15 s per eight-case invocation. Both backends' `wrong` probes
+hit an existing artifact and failed the new result expectation immediately,
+retaining the current source/build directory. No timings are correctness
+assertions.
+
+Full native execution with four workers completed a fresh-artifact run in
+460.93 s (530.11 user + 286.74 system seconds): 5,488 passes, 329 skips and
+91 failures, all the existing Homebrew Emscripten system-library path issue.
+Its successful requests reported 63 hits, 2,569 misses and 19 bypasses.
+Resolving the caller's existing `EM_CACHE` from `/tmp/laminar-em-cache` to
+`/private/tmp/laminar-em-cache` preserved its contents and fixed those paths.
+The warm run passed all 5,579 tests, with 329 skips and zero failures across
+167 files, in 449.27 s (544.57 user + 217.20 system seconds; 34,406 assertions).
+It reported 2,527 hits, 105 misses and 121 bypasses, including uncached Wasm,
+with a 139 MiB artifact footprint. About 96% of cache lookups hit; changing
+fixture source paths still correctly missed. The nonpassing cold run is not
+a valid baseline for a full native speedup claim. Wasm success also performs
+more work than the failed builds in that run.
+
+Reproduce full lanes sequentially (the named tiers retain their worker and Go
+subprocess budgets):
+
+```sh
+CI=true GOCACHE=/tmp/laminar-go-build-cache EM_CACHE=/private/tmp/laminar-em-cache LAMINAR_BUILD_CACHE_DIR=/tmp/laminar-full-native LAMINAR_BUILD_CACHE_STATS=1 bun run test:native
+CI=true GOCACHE=/tmp/laminar-go-build-cache LAMINAR_BUILD_CACHE_DIR=/tmp/laminar-full-go LAMINAR_BUILD_CACHE_STATS=1 bun run test:go
+# Repeat the same command/directory for warm execution; all tests execute again.
+```
 
 ## Phase 4: change-aware local feedback
 
