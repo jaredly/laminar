@@ -281,7 +281,7 @@ impl N {
             let counted = names
             let kept = chain
             let more = [label, ...chain]
-            spin(n - 1, total + ignore(kept) + ignore(more) + size(~counted))
+            spin(n - 1, total + ignore(kept) + ignore(more) + Vector.size(~counted))
         }
     }
 }
@@ -305,7 +305,7 @@ fn holder() {
     fn () {
         let copy = items
         let _ = held
-        size(~copy)
+        Vector.size(~copy)
     }
 }
 fn attempt() {
@@ -388,7 +388,7 @@ impl Store {
     type linear Ticket := Vector(Int)
     fn punch(mut t) {
         match t {
-            mut Store.Ticket.(stubs) -> size(~stubs)
+            mut Store.Ticket.(stubs) -> Vector.size(~stubs)
         }
     }
     fn depth(s) {
@@ -419,7 +419,7 @@ impl Store {
     } catch {
         Failed(why) -> {
             let mut held = dup(why)
-            size(~held)
+            Vector.size(~held)
         }
     }
     (Store.spin(20), caught, Store.names)

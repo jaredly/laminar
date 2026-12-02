@@ -1,5 +1,5 @@
 import { executionEnabled } from './backend/backends.ts';
-import {checkedEntry, returned} from './backend/checked-entry.ts';
+import { checkedEntry, returned } from './backend/checked-entry.ts';
 import { expect, it } from 'bun:test';
 import { spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -85,7 +85,9 @@ const file = (name: string, text: string) => {
 };
 const hello = file(
     'hello.lm',
-    checkedEntry('fn greet(n) {"hi ${n}"}\n{let n = getInput("name? ")\n print(greet(dup(~n)))\n charList(n)}\n'),
+    checkedEntry(
+        'fn greet(n) {"hi ${n}"}\n{let n = getInput("name? ")\n print(greet(dup(~n)))\n String.charList(n)}\n',
+    ),
 );
 
 it('checks, emits and runs from the command line', () => {
@@ -103,7 +105,7 @@ it('checks, emits and runs from the command line', () => {
     expect(cli(['emit', hello, '--target', 'native', '-o', output]).status).toBe(0);
     expect(readFileSync(output, 'utf8')).toContain('int main(void)');
     expect(cli(['run', hello, '--target', 'reference'], 'bob\n').stdout).toBe(
-        `name? hi bob\n${JSON.stringify(returned(['b','o','b']))}\n`,
+        `name? hi bob\n${JSON.stringify(returned(['b', 'o', 'b']))}\n`,
     );
     expect(cli(['emit', hello, '--concrete']).stdout).toContain('code ');
     const usage = cli(['frob', hello]);
@@ -122,7 +124,10 @@ for (const name of ['native', 'go'] as const)
                 ['run', hello, '--target', name, ...(name === 'native' ? ['--sanitize'] : [])],
                 'bob\n',
             );
-            expect([run.status, run.stdout]).toEqual([0, `name? hi bob\n${JSON.stringify(returned(['b','o','b']))}\n`]);
+            expect([run.status, run.stdout]).toEqual([
+                0,
+                `name? hi bob\n${JSON.stringify(returned(['b', 'o', 'b']))}\n`,
+            ]);
             const trap = cli([
                 'run',
                 file(`trap-${name}.lm`, 'match 1 {2 -> 3}\n'),

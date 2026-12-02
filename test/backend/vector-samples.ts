@@ -11,13 +11,13 @@ export const vectorSamples = [
     },
     {
         name: 'array and size',
-        source: '{let v = array(3, "a")\n v[0] := "b"\n (size(~v), v)}',
+        source: '{let v = Vector.array(3, "a")\n v[0] := "b"\n (Vector.size(~v), v)}',
         expected: [3, ['b', 'a', 'a']],
     },
-    { name: 'empty array drops its element', source: 'array(0, [:"x":])', expected: [] },
+    { name: 'empty array drops its element', source: 'Vector.array(0, [:"x":])', expected: [] },
     {
         name: 'array copies nested vectors',
-        source: '{let v = array(2, [:"x", "y":])\n v[1][0] := "q"\n v}',
+        source: '{let v = Vector.array(2, [:"x", "y":])\n v[1][0] := "q"\n v}',
         expected: [
             ['x', 'y'],
             ['q', 'y'],
@@ -159,17 +159,17 @@ export const vectorSamples = [
     },
     {
         name: 'first-class size',
-        source: '{let f = size\n let v = [:1, 2:]\n f(~v)}',
+        source: '{let f = Vector.size\n let v = [:1, 2:]\n f(~v)}',
         expected: 2,
     },
     {
         name: 'recursive sum',
-        source: 'fn sum(i, ~v) {\n    match (dup(~i) >= size(~v)) {\n        true -> 0\n        false -> dup(~v[dup(~i)]) + sum(i + 1, ~v)\n    }\n}\n{let v = [:1, 2, 3:]\n sum(0, ~v)}',
+        source: 'fn sum(i, ~v) {\n    match (dup(~i) >= Vector.size(~v)) {\n        true -> 0\n        false -> dup(~v[dup(~i)]) + sum(i + 1, ~v)\n    }\n}\n{let v = [:1, 2, 3:]\n sum(0, ~v)}',
         expected: 6,
     },
     {
         name: 'fill a range',
-        source: 'fn fillRange(n, end, ~arr) {\n    match (dup(~n) >= dup(~end)) {\n        true -> ()\n        false -> {\n            arr[dup(~n)] := dup(~n)\n            fillRange(n + 1, end, ~arr)\n        }\n    }\n}\nfn range(n) {\n    let arr = array(dup(~n), 0)\n    fillRange(0, n, ~arr)\n    arr\n}\nrange(10)',
+        source: 'fn fillRange(n, end, ~arr) {\n    match (dup(~n) >= dup(~end)) {\n        true -> ()\n        false -> {\n            arr[dup(~n)] := dup(~n)\n            fillRange(n + 1, end, ~arr)\n        }\n    }\n}\nfn range(n) {\n    let arr = Vector.array(dup(~n), 0)\n    fillRange(0, n, ~arr)\n    arr\n}\nrange(10)',
         expected: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9],
     },
     {
@@ -189,5 +189,5 @@ export const vectorSamples = [
 export const vectorFailures = [
     ['index past the end', '{let v = [:1:]\n v[1] := 2}', 'IndexOutOfBounds(_)'],
     ['negative index', '{let v = [:1:]\n dup(~v[0 - 1])}', 'IndexOutOfBounds(_)'],
-    ['negative array length', 'array(0 - 1, 0)', 'InvalidArrayLength(_)'],
+    ['negative array length', 'Vector.array(0 - 1, 0)', 'InvalidArrayLength(_)'],
 ] as const;

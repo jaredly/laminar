@@ -1,6 +1,6 @@
 # Plan: builtins as type modules
 
-Status: phases 1–2 delivered (2026-12-02); phases 3–4 remain proposed. Implements phase 7 of the
+Status: phases 1–3 delivered (2026-12-02); phase 4 remains proposed. Implements phase 7 of the
 [nominal types and type modules design](../nominal-types-and-type-modules.md#builtins-and-operators),
 after the delivered [type modules plan](../done/type-modules-plan.md). The parent orders this
 after [opaque types](opaque-types-plan.md), but this work needs module scopes and identities,
@@ -201,7 +201,7 @@ bodies using builtins; transitive/diamond imports; unchanged builtin type identi
 Refuse unknown members, builtin extension, type-name collisions and conflicting import aliases.
 Check that a loader is unnecessary and never invoked just to use a builtin member.
 
-### 3. Migrate and remove moved globals
+### 3. Migrate and remove moved globals — delivered
 
 Update the source corpus and documentation using the agreed table. Remove moved names from the
 source prelude and conflict checks, while retaining their native contracts and migration hints.
@@ -320,3 +320,54 @@ Validation:
 No source-corpus migration, legacy-name removal, backend-support changes or compiled execution
 gate was included. The 15 execution-gated module tests remain skipped without `LAMINAR_EXEC=1`;
 phases 3 and 4 retain that work.
+
+
+## Phase 3 results (2026-12-02)
+
+The source prelude now exposes the 17 agreed qualified members without their old global
+bindings. Native contracts remain in `builtinTypes`, and the explicit custom-environment API
+is unchanged. The inventory also derives an old-name replacement table used only when lookup
+fails; real user declarations, locals and exposed imports using those names resolve normally.
+Retained globals keep their collision rules. `not` remains an operator keyword; its generated
+reference now resolves to `Bool.not`, preserving its existing native identity and diagnostics.
+
+Migrated the repository's Laminar examples, benchmark programs and generated source strings,
+frontend/backend test fixtures, first-class native references, documentation source examples,
+and diagnostic/source snapshot portions. Historical expected IR and runtime implementation keys
+retain native spellings. The web catalog imports the migrated repository examples directly.
+The historical untyped fixture harness now runs the shared source resolver before translating
+qualified builtin IDs to its existing runtime keys.
+
+Read-before-write assignment normalization now obtains reader spellings from the checker's
+actual native definition IDs, rather than assuming a global `size`. This preserves qualified
+`Vector.size` reads while allowing a local or imported user `size` without builtin privileges.
+The new `test/builtin-migration.test.ts` checks all removed bindings and useful replacement
+hints, same-named definitions/locals/fields, every moved operation's qualified success case in
+pure and dual modes, protected generated syntax and native reader behavior under shadowing.
+Migrated scalar/vector error tests preserve checked throws and restoration after failed operations.
+
+Validation passed:
+
+- Targeted builtin migration/resolution/inventory, module, checked scalar/vector/resource,
+  runtime-import, word/numeric, indexed-assignment, diagnostics and inference tests:
+  489 passed, 39 skipped, 0 failed across 17 files. The final two additional shadowing cases
+  also passed in the standalone migration suite (24 passed, 0 failed).
+- Historical pointers/source snapshots, converted-function execution, callable joins,
+  linear mutation and stateful closures: 336 passed, 39 skipped, 0 failed across 5 files.
+- Migrated first-class `round`/`charList` reference and linear corpus probes: 6 passed, 0 failed.
+- Diagnostic goldens regenerated and checked: 177 passed, 0 failed.
+- `bunx --no-install tsc --noEmit`, formatting of changed TypeScript files and `git diff --check`.
+
+A broad `bun test` attempt was stopped at the existing Mandelbrot fixture: it replaces
+width 150/height 120, but the unchanged example declares 2050/2020, so the intended tiny image
+is not selected. A subsequent broad run excluded only that test and was stopped after reaching the TypeScript
+backend phase-4 suite; it was an exploratory check, not a completed gate. In addition to the previously
+recorded missing-document and parser-recovery failures, clean phase-2 archive checks reproduce
+an uncaught-error packed-zlib test, the stale captured-cleanup C snapshot, six unsupported
+`getInput` linear-corpus cases and their stale summary snapshot, and the lens-specialization
+CLI test failure. These unrelated failures are not changed here. The broad run also exposed
+migration regressions in indexed assignments, first-class native fixtures and the historical
+source harness; those were fixed and their targeted suites passed as recorded above.
+
+Phase 4 remains open: this phase does not claim the complete compiled execution/toolchain gate,
+final reference/design documentation gate, or plan archival.

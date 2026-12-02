@@ -1,12 +1,11 @@
-import {checkedEntry, caughtEntry, successfulValue} from './backend/checked-entry.ts';
+import { checkedEntry, caughtEntry, successfulValue } from './backend/checked-entry.ts';
 import { describe, expect, it } from 'bun:test';
 import { goTarget } from '../src/backend/target.ts';
 import { checkSource, compileSource } from '../src/compiler.ts';
 import { expectRun, executionEnabled } from './backend/backends.ts';
 import { referenceRun } from './backend/reference-run.ts';
 
-const execution = (name: 'native' | 'go') =>
-    executionEnabled(name) ? it : it.skip;
+const execution = (name: 'native' | 'go') => (executionEnabled(name) ? it : it.skip);
 const code = (source: string) => {
     try {
         checkSource(source);
@@ -20,23 +19,23 @@ const dual = (source: string) => `// laminar: dual\n${source}`;
 // Elements that own buffers move without being copied, within a vector and within a view.
 const swaps = dual(`fn reverse(i, j, ~v) {
     if i >= j then () else {
-        swapElements(i, j, ~v)
+        Vector.swapElements(i, j, ~v)
         reverse(i + 1, j - 1, ~v)
     }
 }
 {
     let mut rows = [:[:1:], [:2, 2:], [:3, 3, 3:], [:4:]:]
     reverse(0, 3, ~rows)
-    swapElements(1, 1, ~rows)
-    swapElements(0, 1, ~slice(2, 4, ~rows))
+    Vector.swapElements(1, 1, ~rows)
+    Vector.swapElements(0, 1, ~Vector.slice(2, 4, ~rows))
     let mut numbers = [:10, 20, 30:]
     // A value read before a swap is the one that was there then.
     let before = dup(~numbers[0])
-    swapElements(0, 2, ~numbers)
-    let mut grid = array(2, [:5, 6:])
-    swapElements(0, 1, ~grid[1])
+    Vector.swapElements(0, 2, ~numbers)
+    let mut grid = Vector.array(2, [:5, 6:])
+    Vector.swapElements(0, 1, ~grid[1])
     let kept = dup(~grid)
-    swapElements(0, 1, ~grid)
+    Vector.swapElements(0, 1, ~grid)
     (rows, before, numbers, kept, grid)
 }`);
 const swapsOutput = [
@@ -86,7 +85,7 @@ fn spend(mut token) {
 }
 {
     let mut tokens = [:Token.Token(1), Token.Token(2):]
-    swapElements(0, 1, ~tokens)
+    Vector.swapElements(0, 1, ~tokens)
     let mut old = replace(~tokens[0], Token.Token(3))
     let spent = spend(old)
     let mut second = replace(~tokens[0], Token.Token(4))
@@ -100,7 +99,7 @@ const programs = [
 ] as const;
 
 const outside = (i: number, j: number) =>
-    dual(`fn swap(i, j, ~v) { swapElements(i, j, ~v) }
+    dual(`fn swap(i, j, ~v) { Vector.swapElements(i, j, ~v) }
 {
     let mut v = [:1, 2:]
     swap(${i}, ${j}, ~v)
@@ -111,7 +110,9 @@ const traps = [outside(0, 2), outside(2, 0), outside(-1, 0), outside(0, -1), out
 describe('container operation execution', () => {
     for (const [label, source, expected] of programs) {
         it(`runs ${label} in the reference evaluator`, () => {
-            expect(successfulValue(referenceRun(checkSource(checkedEntry(source))).result)).toEqual(expected as never);
+            expect(successfulValue(referenceRun(checkSource(checkedEntry(source))).result)).toEqual(
+                expected as never,
+            );
         });
         for (const name of ['native', 'go'] as const)
             execution(name)(
@@ -122,14 +123,18 @@ describe('container operation execution', () => {
     }
     it('catches checked bounds failures in the reference evaluator', () => {
         for (const source of traps)
-            expect(referenceRun(checkSource(caughtEntry(source, 'IndexOutOfBounds(_)'))).result).toBe(true);
+            expect(
+                referenceRun(checkSource(caughtEntry(source, 'IndexOutOfBounds(_)'))).result,
+            ).toBe(true);
     });
     for (const name of ['native', 'go'] as const)
         execution(name)(
             `catches checked bounds failures on ${name}`,
             async () => {
                 for (const source of traps)
-                    await expectRun(name, caughtEntry(source, 'IndexOutOfBounds(_)'), {expected: true});
+                    await expectRun(name, caughtEntry(source, 'IndexOutOfBounds(_)'), {
+                        expected: true,
+                    });
             },
             180000,
         );
@@ -146,11 +151,11 @@ describe('container operation types', () => {
                 dual(`{
     let mut v = [:[:1:], [:2:]:]
     let first = ~v[0]
-    swapElements(0, 1, ~v)
-    size(~first)
+    Vector.swapElements(0, 1, ~v)
+    Vector.size(~first)
 }`),
             ),
         ).toBe('use-while-borrowed');
-        expect(code(dual('fn f(v) { swapElements(0, 1, ~v) }\n1'))).toBe('plain-lens');
+        expect(code(dual('fn f(v) { Vector.swapElements(0, 1, ~v) }\n1'))).toBe('plain-lens');
     });
 });

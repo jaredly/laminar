@@ -2,13 +2,13 @@
 // capacity doubles from 2.
 fn copyQueue(i, count, head, ~old, ~next) {
     if i == count then () else {
-        next[i] := dup(~old[(head + i) % size(~old)])
+        next[i] := dup(~old[(head + i) % Vector.size(~old)])
         copyQueue(i + 1, count, head, ~old, ~next)
     }
 }
 fn grow(~q) {
     let (buf, head, count) = ~q
-    let mut next = array(size(~buf) * 2, 0)
+    let mut next = Vector.array(Vector.size(~buf) * 2, 0)
     copyQueue(0, dup(~count), dup(~head), ~buf, ~next)
     buf := next
     head := 0
@@ -16,12 +16,12 @@ fn grow(~q) {
 }
 fn full(~q) {
     let (buf, _, count) = ~q
-    dup(~count) == size(~buf)
+    dup(~count) == Vector.size(~buf)
 }
 fn push(value, ~q) {
     if full(~q) then grow(~q) else ()
     let (buf, head, count) = ~q
-    buf[(dup(~head) + dup(~count)) % size(~buf)] := dup(value)
+    buf[(dup(~head) + dup(~count)) % Vector.size(~buf)] := dup(value)
     count := dup(dup(~count) + 1)
     ()
 }
@@ -29,13 +29,13 @@ fn pop(~q) {
     let (buf, head, count) = ~q
     if dup(~count) == 0 then -1 else {
         let value = dup(~buf[dup(~head)])
-        head := dup((dup(~head) + 1) % size(~buf))
+        head := dup((dup(~head) + 1) % Vector.size(~buf))
         count := dup(dup(~count) - 1)
         value
     }
 }
 fn trace(i, ~ops, ~out, ~q) {
-    if i == size(~ops) then () else {
+    if i == Vector.size(~ops) then () else {
         let op = dup(~ops[i])
         out[i] := dup(if op < 0 then pop(~q) else { push(op, ~q)
  -2 })
@@ -43,8 +43,8 @@ fn trace(i, ~ops, ~out, ~q) {
     }
 }
 fn kernel(~ops) {
-    let mut q = (array(2, 0), 0, 0)
-    let mut out = array(size(~ops), 0)
+    let mut q = (Vector.array(2, 0), 0, 0)
+    let mut out = Vector.array(Vector.size(~ops), 0)
     trace(0, ~ops, ~out, ~q)
     let d = digest(0, ~out, 0)
     (out, d)
@@ -62,6 +62,6 @@ fn batch(b, ~ops, acc) {
 }
 { let n = readInt()
  let b = readInt()
- let mut ops = array(n, 0)
+ let mut ops = Vector.array(n, 0)
   readValues(0, ~ops)
   batch(b, ~ops, 0) }

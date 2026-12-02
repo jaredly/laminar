@@ -16,7 +16,7 @@ fn sum(l) {match l {[] -> 0; [x, ...rest] -> x + sum(rest)}}
 pick :: (Bool, String) => String
 fn pick(b, s) {match b {true -> s; false -> "no"}}
 fn len(l) {match l {[] -> 0; [x, ...rest] -> 1 + len(rest)}}
-fn count(s) {len(charList(s))}
+fn count(s) {len(String.charList(s))}
 twice :: (String, Int) => (String, Int)
 fn twice(s, n) {(s, n)}
 first :: ((String, Int)) => String

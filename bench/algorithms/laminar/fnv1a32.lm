@@ -1,19 +1,19 @@
 // Packed bytes, wrapping U32 operations. Bit-at-a-time CRC, not a table or hardware CRC.
 fn readHashBytes(i, ~v) {
-    if i == size(~v) then () else { v[i] := toU8(readInt())
+    if i == Vector.size(~v) then () else { v[i] := U8.fromInteger(readInt())
         readHashBytes(i + 1, ~v) }
 }
 hash :: (Int, U32, ~Vector(U8)) => U32
 fn hash(i, h, ~bytes) {
-    if i == size(~bytes) then h else hash(i + 1, bitXor(h, toU32(dup(~bytes[i]))) * 16777619, ~bytes)
+    if i == Vector.size(~bytes) then h else hash(i + 1, bitXor(h, U32.fromInteger(dup(~bytes[i]))) * 16777619, ~bytes)
 }
 fn batch(b, ~bytes, acc) {
-    let d = toInt(hash(0, 0x811c9dc5, ~bytes))
+    let d = Int.fromInteger(hash(0, 0x811c9dc5, ~bytes))
     let total = (acc + d) % 1000000007
     if b == 1 then (d, total) else batch(b - 1, ~bytes, total)
 }
 { let n = readInt()
    let b = readInt()
-   let mut bytes = array(n, toU8(0))
+   let mut bytes = Vector.array(n, U8.fromInteger(0))
    readHashBytes(0, ~bytes)
    batch(b, ~bytes, 0) }

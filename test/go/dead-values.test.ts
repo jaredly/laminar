@@ -4,34 +4,35 @@ import { compileSource } from '../../src/compiler.ts';
 import { goTarget } from '../../src/backend/target.ts';
 import { buildAndRunGo } from '../../src/backends/go/build.ts';
 import { caughtEntry, checkedEntry, returned } from '../backend/checked-entry.ts';
-const emit = (source: string) => compileSource(checkedEntry(source), { target: goTarget('test') }).code;
+const emit = (source: string) =>
+    compileSource(checkedEntry(source), { target: goTarget('test') }).code;
 const execute = executionEnabled('go') ? it : it.skip;
 const effect = 'fn effect(n) {print("${dup(~n)}")\n n}\n';
 const pure = [
-    ['tuple binding', '{let (a, _) = (1, charList("discarded"))\n a}'],
+    ['tuple binding', '{let (a, _) = (1, String.charList("discarded"))\n a}'],
     [
         'nested tuple binding',
-        '{let ((a, _), _) = ((1, charList("discarded")), charList("discarded"))\n a}',
+        '{let ((a, _), _) = ((1, String.charList("discarded")), String.charList("discarded"))\n a}',
     ],
-    ['whole tuple move', '{let p = (1, charList("discarded"))\n let (a, _) = p\n a}'],
-    ['tuple duplication', '{let p = (1, charList("discarded"))\n let (a, _) = dup(~p)\n a}'],
-    ['tuple pattern', 'match (1, charList("discarded")) {(a, _) -> a}'],
-    ['tuple literal guard', 'match (1, charList("discarded")) {(1, _) -> 1; _ -> 0}'],
+    ['whole tuple move', '{let p = (1, String.charList("discarded"))\n let (a, _) = p\n a}'],
+    ['tuple duplication', '{let p = (1, String.charList("discarded"))\n let (a, _) = dup(~p)\n a}'],
+    ['tuple pattern', 'match (1, String.charList("discarded")) {(a, _) -> a}'],
+    ['tuple literal guard', 'match (1, String.charList("discarded")) {(1, _) -> 1; _ -> 0}'],
     [
         'constructor payload',
-        'match Some((1, charList("discarded"))) {Some((a, _)) -> a; None -> 0}',
+        'match Some((1, String.charList("discarded"))) {Some((a, _)) -> a; None -> 0}',
     ],
     [
         'constructor move',
-        '{let box = Some((1, charList("discarded")))\n match box {Some((a, _)) -> a; None -> 0}}',
+        '{let box = Some((1, String.charList("discarded")))\n match box {Some((a, _)) -> a; None -> 0}}',
     ],
     [
         'tuple join',
-        '{let (a, _) = match true {true -> (1, charList("discarded")); false -> (2, charList("discarded"))}\n a}',
+        '{let (a, _) = match true {true -> (1, String.charList("discarded")); false -> (2, String.charList("discarded"))}\n a}',
     ],
     [
         'unused replacement field',
-        '{let p = (0, [])\n p := (1, charList("discarded"))\n let (a, _) = p\n a}',
+        '{let p = (0, [])\n p := (1, String.charList("discarded"))\n let (a, _) = p\n a}',
     ],
 ] as const;
 for (const [name, source] of pure)
@@ -101,15 +102,26 @@ execute(
     'preserves a checked error in a discarded call result',
     async () => {
         const source = 'fn fail(x) {1 / x}\n{let (a, _) = (1, fail(0))\n a}';
-        expect(await buildAndRunGo(compileSource(caughtEntry(source, 'DivisionByZero'), { target: goTarget('test') }).code)).toEqual([true]);
+        expect(
+            await buildAndRunGo(
+                compileSource(caughtEntry(source, 'DivisionByZero'), { target: goTarget('test') })
+                    .code,
+            ),
+        ).toEqual([true]);
     },
     60000,
 );
 
 // Partial matches are rejected before they can fail at runtime.
 for (const [name, source] of [
-    ['unmatched constructor', 'match Some((1, charList("discarded"))) {None -> 0; Some((2, _)) -> 1}'],
-    ['unmatched payload literal', 'match Some((2, charList("discarded"))) {Some((1, _)) -> 0; None -> 1}'],
+    [
+        'unmatched constructor',
+        'match Some((1, String.charList("discarded"))) {None -> 0; Some((2, _)) -> 1}',
+    ],
+    [
+        'unmatched payload literal',
+        'match Some((2, String.charList("discarded"))) {Some((1, _)) -> 0; None -> 1}',
+    ],
 ] as const)
     it(`rejects a partial match: ${name}`, () => {
         expect(() => emit(source)).toThrow('do not cover every value');

@@ -102,7 +102,7 @@ pure implementation guard.
 
 Tests: `test/checked-resources.test.ts` already has the pattern (reference, native,
 Go, and Go/wasm compilation). Extend it for each new `ResourceLimit` site, and
-keep small-value behavior tested (`size(~v)` still returns 3 for `array(3, 7)`).
+keep small-value behavior tested (`Vector.size(~v)` still returns 3 for `Vector.array(3, 7)`).
 
 ### 3. Migrate the rest of the corpus and callers
 

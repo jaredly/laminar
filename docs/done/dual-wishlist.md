@@ -86,7 +86,7 @@ Still wanted:
 - **Integer division and bit operations.** Splitting a number into little-endian bytes is
   `(n - (n % 256)) / 256`; `floor`, `div`, `>>` and `&` would say what is meant.
 - **Building a byte vector.** There is no source-level append, so the example sizes the vector with
-  `array(n, 0)` and fills it by index. Writing a computed value into an element works, but a plain
+  `Vector.array(n, 0)` and fills it by index. Writing a computed value into an element works, but a plain
   variable needs `dup(...)` first.
 - **A byte type.** Bytes are doubles in `[0, 255]`, checked at the host edge, so a 21.6 MB image is
   a 173 MB vector. After the backend fixes below, the stores into that vector are what is left:

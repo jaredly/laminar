@@ -1,6 +1,6 @@
 // Deliberately narrow zlib milestone: one final stored block, <=65535 bytes.
 fn adler(i, a, b, ~bytes) {
-    if i == size(~bytes) then b * 65536 + a else {
+    if i == Vector.size(~bytes) then b * 65536 + a else {
         let next = (a + dup(~bytes[i])) % 65521
         adler(i + 1, next, (b + next) % 65521, ~bytes)
     }
@@ -10,9 +10,9 @@ fn copyBytes(i, n, from, to, ~src, ~dst) {
                             copyBytes(i + 1, n, from, to, ~src, ~dst) }
 }
 fn encode(~bytes) {
-    let n = size(~bytes)
+    let n = Vector.size(~bytes)
     assert(n <= 65535)
-    let mut out = array(n + 11, 0)
+    let mut out = Vector.array(n + 11, 0)
     out[0] := 120
     out[1] := 1
     out[2] := 1
@@ -29,17 +29,17 @@ fn encode(~bytes) {
     out
 }
 fn validBytes(i, ~bytes) {
-    if i == size(~bytes) then true else {
+    if i == Vector.size(~bytes) then true else {
         let x = dup(~bytes[i])
         x >= 0 && x <= 255 && validBytes(i + 1, ~bytes)
     }
 }
 fn decode(~stream) {
-    if size(~stream) < 11 then None else if validBytes(0, ~stream) == false then None else {
+    if Vector.size(~stream) < 11 then None else if validBytes(0, ~stream) == false then None else {
         let n = dup(~stream[3]) + dup(~stream[4]) * 256
         let complement = dup(~stream[5]) + dup(~stream[6]) * 256
-        if dup(~stream[0]) != 120 || dup(~stream[1]) != 1 || dup(~stream[2]) != 1 || n + complement != 65535 || n + 11 != size(~stream) then None else {
-            let mut bytes = array(n, 0)
+        if dup(~stream[0]) != 120 || dup(~stream[1]) != 1 || dup(~stream[2]) != 1 || n + complement != 65535 || n + 11 != Vector.size(~stream) then None else {
+            let mut bytes = Vector.array(n, 0)
             copyBytes(0, n, 7, 0, ~stream, ~bytes)
             let d = dup(~stream[n + 7]) * 16777216 + dup(~stream[n + 8]) * 65536 + dup(~stream[n + 9]) * 256 + dup(~stream[n + 10])
             if adler(0, 1, 0, ~bytes) == d then Some(bytes) else None
@@ -69,6 +69,6 @@ fn batch(b, ~bytes, acc) {
 // BENCH_ENTRY
 { let n = readInt()
   let b = readInt()
-  let mut bytes = array(n, 0)
+  let mut bytes = Vector.array(n, 0)
   readValues(0, ~bytes)
   batch(b, ~bytes, 0) }

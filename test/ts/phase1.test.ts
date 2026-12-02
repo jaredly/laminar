@@ -35,35 +35,41 @@ const canonical = (v: unknown): unknown => {
 const numeric = [
     [
         'all numeric instantiations',
-        'fn add(x, y) {x + y}\n(add(1, 2), add(1.5, 2.5), add(toU8(255), toU8(1)), add(toU32(-1), toU32(2)), add(toU64(-1), toU64(3)))',
+        'fn add(x, y) {x + y}\n(add(1, 2), add(1.5, 2.5), add(U8.fromInteger(255), U8.fromInteger(1)), add(U32.fromInteger(-1), U32.fromInteger(2)), add(U64.fromInteger(-1), U64.fromInteger(3)))',
     ],
     [
         'dictionary propagation and first-class reference',
-        'fn add(x, y) {x + y}\nfn twice(x) {let f = add\n f(dup(~x), x)}\n(twice(2), twice(1.5), twice(toU8(200)), twice(toU64(-1)))',
+        'fn add(x, y) {x + y}\nfn twice(x) {let f = add\n f(dup(~x), x)}\n(twice(2), twice(1.5), twice(U8.fromInteger(200)), twice(U64.fromInteger(-1)))',
     ],
     [
         'generic word dictionaries',
-        'fn bits(x, y) {bitXor(x, y)}\n(bits(toU8(255), toU8(17)), bits(toU32(-1), toU32(17)), bits(toU64(-1), toU64(17)))',
+        'fn bits(x, y) {bitXor(x, y)}\n(bits(U8.fromInteger(255), U8.fromInteger(17)), bits(U32.fromInteger(-1), U32.fromInteger(17)), bits(U64.fromInteger(-1), U64.fromInteger(17)))',
     ],
     [
         'generic shifts',
-        'fn shift(x, n) {bitRotateRight(x, n)}\n(shift(toU8(1), 1), shift(toU32(1), -1), shift(toU64(1), 63))',
+        'fn shift(x, n) {bitRotateRight(x, n)}\n(shift(U8.fromInteger(1), 1), shift(U32.fromInteger(1), -1), shift(U64.fromInteger(1), 63))',
     ],
     [
         'generic integral conversions',
-        'fn small(x) {toU8(x)}\n(small(-1), small(toU32(257)), small(toU64(-1)))',
+        'fn small(x) {U8.fromInteger(x)}\n(small(-1), small(U32.fromInteger(257)), small(U64.fromInteger(-1)))',
     ],
     [
         'generic ordered chars',
         "fn less(x, y) {x < y}\n(less('a', '😀'), less(2, 1), less(1.0, 2.0))",
     ],
-    ['char conversions', "(charCode('😀'), charFromCode(233), charFromCode(128512), 'x' == 'x')"],
+    [
+        'char conversions',
+        "(Char.code('😀'), Char.fromCode(233), Char.fromCode(128512), 'x' == 'x')",
+    ],
     ['integer division and remainder', '(-7 / 3, 7 / -3, -7 % 3, 7 % -3)'],
     ['float IEEE', '(1.0 / 0.0, -1.0 / 0.0, 0.0 / 0.0, -0.0, -0.0 == 0.0)'],
-    ['rounding', '(round(2.5), round(-2.5), floor(-2.1), ceil(-2.1), trunc(-2.9), toFloat(-123))'],
+    [
+        'rounding',
+        '(Float.round(2.5), Float.round(-2.5), Float.floor(-2.1), Float.ceil(-2.1), Float.trunc(-2.9), Float.fromInt(-123))',
+    ],
     [
         'no negative Int zero',
-        '(-0, 0 * -1, 0 / -1, -1 % 1, round(-0.1), floor(-0.0), ceil(-0.1), trunc(-0.1))',
+        '(-0, 0 * -1, 0 / -1, -1 % 1, Float.round(-0.1), Float.floor(-0.0), Float.ceil(-0.1), Float.trunc(-0.1))',
     ],
     [
         'safe boundaries',
@@ -71,26 +77,26 @@ const numeric = [
     ],
     [
         'word width arithmetic',
-        '(toU8(255) + toU8(1), toU32(-1) * toU32(-1), toU64(-1) + toU64(1), -toU8(1), toU32(7) / toU32(2))',
+        '(U8.fromInteger(255) + U8.fromInteger(1), U32.fromInteger(-1) * U32.fromInteger(-1), U64.fromInteger(-1) + U64.fromInteger(1), -U8.fromInteger(1), U32.fromInteger(7) / U32.fromInteger(2))',
     ],
     [
         'word bits',
-        '(bitAnd(toU8(255), toU8(17)), bitOr(toU32(1), toU32(8)), bitNot(toU64(0)), bitShiftLeft(toU8(1), 8), bitShiftRight(toU32(-1), 32), bitRotateLeft(toU64(1), -1))',
+        '(bitAnd(U8.fromInteger(255), U8.fromInteger(17)), bitOr(U32.fromInteger(1), U32.fromInteger(8)), bitNot(U64.fromInteger(0)), bitShiftLeft(U8.fromInteger(1), 8), bitShiftRight(U32.fromInteger(-1), 32), bitRotateLeft(U64.fromInteger(1), -1))',
     ],
     ['checked zero division', 'try { 1 / 0 } catch { DivisionByZero -> 7 }'],
     [
         'checked negative shift',
-        'try { bitShiftLeft(toU8(1), -1) } catch { NegativeShift(n) -> toU8(n) }',
+        'try { bitShiftLeft(U8.fromInteger(1), -1) } catch { NegativeShift(n) -> U8.fromInteger(n) }',
     ],
     [
         'checked char code',
-        'try { charFromCode(55296) } catch { InvalidCharCode(n) -> charFromCode(n - 55231) }',
+        'try { Char.fromCode(55296) } catch { InvalidCharCode(n) -> Char.fromCode(n - 55231) }',
     ],
     [
         'scalar natives',
         'try { assert(true)\nassertEqual(1, 1)\n(not false, heapsize()) } catch { _ -> (false, 99) }',
     ],
-    ['aggregate interpolation', '"${("a", 1)} ${charFromCode(120)}"'],
+    ['aggregate interpolation', '"${("a", 1)} ${Char.fromCode(120)}"'],
     ['assert payload', 'try {assert(false)\n "ok"} catch {AssertionFailed(s) -> s}'],
     [
         'assertEqual scalar payload',
@@ -272,8 +278,8 @@ test('safe-integer boundary traps bypass Laminar catches; exact Int wraps', () =
         '9007199254740991 + 1',
         '-9007199254740991 - 1',
         '9007199254740991 * 2',
-        'round(9007199254740992.0)',
-        'toInt(toU64(9007199254740991) + toU64(1))',
+        'Float.round(9007199254740992.0)',
+        'Int.fromInteger(U64.fromInteger(9007199254740991) + U64.fromInteger(1))',
     ];
     const samples = traps.map((source, i) => ({
         name: `trap${i}`,

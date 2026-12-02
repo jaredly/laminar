@@ -904,7 +904,7 @@ import.
 Semantics added in this slice:
 
 - `round` is ECMAScript `Math.round`: `floor(x)`, plus one when the fraction is at
-  least one half, and a zero result takes the sign of `x` (so `round(-0.4)` is
+  least one half, and a zero result takes the sign of `x` (so `Float.round(-0.4)` is
   `-0`). This is exact for every double, including `0.49999999999999994`.
 - `heapsize` is 0 on every backend: the checked subset has no explicit heap.
 - `print` consumes a string and writes its bytes and a newline to stdout.

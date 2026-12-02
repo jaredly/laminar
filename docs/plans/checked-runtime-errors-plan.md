@@ -139,7 +139,7 @@ cannot be dropped, folded into an unchecked host operation, or moved across effe
 
 ### Cleanup must become total
 
-A checked exception on `slice(...)` only describes obtaining its lens. It cannot
+A checked exception on `Vector.slice(...)` only describes obtaining its lens. It cannot
 represent a later failure while ending that lens, and cleanups cannot throw.
 Do not simply change `vectorUnsliced` into a throwing helper.
 

@@ -528,7 +528,30 @@ export class Checker {
                     ? definitionIdentity(this.unitId, ast.name)
                     : `${this.unitId}/expression/${this.nextExpression++}`;
             declaration &&= this.statedFor(ast, declaration);
-            ast = normalizeAssignments(normalizeNeeds(ast), this.policy.plainBindings);
+            // Operator syntax follows native identity even for an explicit custom environment,
+            // which deliberately does not install the qualified source prelude.
+            const negate = [...this.definitionIds].find(([, id]) => id === 'native/not')?.[0];
+            if (negate !== 'Bool.not') {
+                const syntax = (node: any): any => {
+                    if (!node || typeof node !== 'object') return node;
+                    if (Array.isArray(node)) return node.map(syntax);
+                    if (node.type === 'id' && node.invented && node.text === 'Bool.not')
+                        return { ...node, text: negate ?? 'not' };
+                    return Object.fromEntries(
+                        Object.entries(node).map(([key, value]) => [key, syntax(value)]),
+                    );
+                };
+                ast = syntax(ast);
+            }
+            ast = normalizeAssignments(
+                normalizeNeeds(ast),
+                this.policy.plainBindings,
+                new Set(
+                    [...this.definitionIds].flatMap(([name, definition]) =>
+                        definition === 'native/dup' || definition === 'native/size' ? [name] : [],
+                    ),
+                ),
+            );
             let plainBinders = new Set<number>();
             if (this.policy.plainBindings) ({ ast, plainBinders } = desugarPlain(ast));
             else {

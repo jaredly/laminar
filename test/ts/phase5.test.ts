@@ -31,20 +31,20 @@ const extra = [
     { name: 'vector float diagnostic', source: 'assertEqual([:1.0:],[:2.0:])' },
     {
         name: 'slice writes and independent dup',
-        source: '{let v = [:1,2,3,4:]\n {let s = ~slice(1,3,~v)\n let w = dup(~s)\n s[0] := 9\n w[1] := 8\n assertEqual(w,[:2,8:])}\n v}',
+        source: '{let v = [:1,2,3,4:]\n {let s = ~Vector.slice(1,3,~v)\n let w = dup(~s)\n s[0] := 9\n w[1] := 8\n assertEqual(w,[:2,8:])}\n v}',
     },
     {
         name: 'nested slice and swap',
-        source: '{let v = [:1,2,3,4:]\n {let s = ~slice(0,4,~v)\n let t = ~slice(1,3,~s)\n swapElements(0,1,~t)}\n v}',
+        source: '{let v = [:1,2,3,4:]\n {let s = ~Vector.slice(0,4,~v)\n let t = ~Vector.slice(1,3,~s)\n Vector.swapElements(0,1,~t)}\n v}',
     },
     {
         name: 'byte read write',
-        source: '{let v = readBytes("in")\n v[1] := toU8(255)\n writeBytes("out",~v)\n v}',
+        source: '{let v = readBytes("in")\n v[1] := U8.fromInteger(255)\n writeBytes("out",~v)\n v}',
         files: { in: [0, 128, 254, 10] },
     },
     {
         name: 'slice byte write',
-        source: '{let v = readBytes("in")\n writeBytes("out",~slice(1,3,~v))\n v}',
+        source: '{let v = readBytes("in")\n writeBytes("out",~Vector.slice(1,3,~v))\n v}',
         files: { in: [0, 128, 254, 10] },
     },
     {
@@ -54,12 +54,12 @@ const extra = [
     },
     { name: 'missing inherited filename', source: 'readBytes("constructor")' },
     { name: 'invalid byte', source: 'writeFile("out",[:0,256:])' },
-    { name: 'array resource limit', source: 'array(2147483647,0)' },
+    { name: 'array resource limit', source: 'Vector.array(2147483647,0)' },
     { name: 'unicode key bytes', source: '(waitKey(0),waitKey(0),waitKey(0))', stdin: 'é' },
     { name: 'invalid random bound', source: 'random(0)' },
     { name: 'missing read file', source: 'readBytes("missing")' },
-    { name: 'invalid slice', source: '{let v = [:1:]\n size(~slice(1,0,~v))}' },
-    { name: 'invalid swap index', source: '{let v = [:1:]\n swapElements(0,2,~v)}' },
+    { name: 'invalid slice', source: '{let v = [:1:]\n Vector.size(~Vector.slice(1,0,~v))}' },
+    { name: 'invalid swap index', source: '{let v = [:1:]\n Vector.swapElements(0,2,~v)}' },
     ...vectorFailures.map(([name, source]) => ({ name, source })),
 ];
 test('Phase 5 vectors, checked domain failures and host natives: strict batch, Bun/Node, both Int modes', () => {

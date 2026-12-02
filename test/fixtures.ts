@@ -1,3 +1,5 @@
+import { prepareFile } from '../src/frontend/dependencies.ts';
+import { builtinMemberBindings } from '../src/frontend/builtin-modules.ts';
 import { isTypeDecl } from '../src/frontend/ast.ts';
 import { Checker } from '../src/frontend/check.ts';
 import { Solver, TypeDiagnostic } from '../src/frontend/types.ts';
@@ -299,6 +301,25 @@ Ok we've got our items. Next step:
         failure?: Error | [string, string];
     }[] = [];
 
+    // The historical evaluator consumes native names, after the shared source resolver has
+    // recognized qualified builtin references. Keep its runtime keys and expected IR unchanged.
+    const members = builtinMemberBindings();
+    const nativeNames = (node: any): any => {
+        if (!node || typeof node !== 'object') return node;
+        if (Array.isArray(node)) return node.map(nativeNames);
+        if (node.type === 'id' && members.has(node.text))
+            return { ...node, text: members.get(node.text)!.definition.slice('native/'.length) };
+        return Object.fromEntries(
+            Object.entries(node).map(([key, value]) => [key, nativeNames(value)]),
+        );
+    };
+    const resolved = (ast: Linear): Linear => {
+        const prepared = prepareFile([ast]);
+        if (prepared.errors.length) throw prepared.errors[0]!.error;
+        const result = prepared.items[0]!.item as Linear;
+        return checker ? result : nativeNames(result);
+    };
+
     for (let item of items) {
         switch (item.type) {
             case 'comment': {
@@ -306,6 +327,7 @@ Ok we've got our items. Next step:
                 break;
             }
             case 'decl': {
+                item.impl.v = resolved(item.impl.v) as typeof item.impl.v;
                 if (item.decl) {
                     out.push(stringify(item.decl.node));
                 }
@@ -350,6 +372,8 @@ Ok we've got our items. Next step:
                 break;
             }
             case 'test': {
+                item.body.v = resolved(item.body.v);
+                item.expected.v = resolved(item.expected.v);
                 log = [];
                 // reset the heap
                 heap.lid = 0;

@@ -23,8 +23,8 @@ there. This is one uncontrolled arm64 macOS machine. Timings are informational.
 Before, allocation and cleanup belonged to the recursive batch scope:
 
 ```lm
-let mut a = array(n, (0, 0))
-let mut scratch = array(n, (0, 0))
+let mut a = Vector.array(n, (0, 0))
+let mut scratch = Vector.array(n, (0, 0))
 // fill, sort, digest
 if b == 1 then (a, d) else batch(b - 1, ~values, d)
 ```

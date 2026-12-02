@@ -47,15 +47,15 @@ fn escape(cr, ci, zr, zi, n) {
 // (blue, green, red): points that never escape are black
 fn shade(n) {
     if n >= limit() then (0, 0, 0) else {
-        let t = toFloat(n) / toFloat(limit())
+        let t = Float.fromInt(n) / Float.fromInt(limit())
         let u = 1 - t
-        (round(8.5 * u * u * u * t * 255), round(15 * u * u * t * t * 255), round(9 * u * t * t * t * 255))
+        (Float.round(8.5 * u * u * u * t * 255), Float.round(15 * u * u * t * t * 255), Float.round(9 * u * t * t * t * 255))
     }
 }
 
 fn paint(x, y, ~bytes) {
-    let cr = toFloat(x) * (3.0 / toFloat(width())) - 2.1
-    let ci = 1.2 - toFloat(y) * (2.4 / toFloat(height()))
+    let cr = Float.fromInt(x) * (3.0 / Float.fromInt(width())) - 2.1
+    let ci = 1.2 - Float.fromInt(y) * (2.4 / Float.fromInt(height()))
     let (blue, green, red) = shade(escape(cr, ci, 0, 0, 0))
     // bmp rows run bottom to top
     let at = headerBytes() + (height() - 1 - y) * rowBytes() + x * 3
@@ -79,7 +79,7 @@ fn paintRows(y, ~bytes) {
 }
 
 fn render() {
-    let mut bytes = array(headerBytes() + pixelBytes(), 0)
+    let mut bytes = Vector.array(headerBytes() + pixelBytes(), 0)
     header(~bytes)
     paintRows(0, ~bytes)
     writeFile("mandelbrot.bmp", bytes)

@@ -45,7 +45,7 @@ fn untilSpace(chars) {
     }
 }
 
-fn pathOf(request) { untilSpace(afterMethod(charList(request))) }
+fn pathOf(request) { untilSpace(afterMethod(String.charList(request))) }
 
 // ---- the pages ----
 
@@ -62,7 +62,7 @@ fn escape(cr, ci, zr, zi, n) {
 
 fn artRow(x, y) {
     if x >= 64 then "" else {
-        let steps = escape(toFloat(x) * 0.046875 - 2.2, 1.2 - toFloat(y) * 0.1, 0, 0, 0)
+        let steps = escape(Float.fromInt(x) * 0.046875 - 2.2, 1.2 - Float.fromInt(y) * 0.1, 0, 0, 0)
         "${glyph(steps)}${artRow(x + 1, y)}"
     }
 }

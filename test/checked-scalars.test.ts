@@ -9,16 +9,22 @@ const failures: [string, string][] = [
     ['1 / 0', 'DivisionByZero'],
     ['1 % 0', 'DivisionByZero'],
     ...['U8', 'U32', 'U64'].flatMap((t) =>
-        ['/', '%'].map((op) => [`to${t}(1) ${op} to${t}(0)`, 'DivisionByZero'] as [string, string]),
+        ['/', '%'].map(
+            (op) =>
+                [`${t}.fromInteger(1) ${op} ${t}.fromInteger(0)`, 'DivisionByZero'] as [
+                    string,
+                    string,
+                ],
+        ),
     ),
-    ['bitShiftLeft(toU8(1), -1)', 'NegativeShift(_)'],
-    ['bitShiftRight(toU64(1), -64)', 'NegativeShift(_)'],
-    ['charFromCode(-1)', 'InvalidCharCode(_)'],
-    ['charFromCode(55296)', 'InvalidCharCode(_)'],
-    ['charFromCode(1114112)', 'InvalidCharCode(_)'],
+    ['bitShiftLeft(U8.fromInteger(1), -1)', 'NegativeShift(_)'],
+    ['bitShiftRight(U64.fromInteger(1), -64)', 'NegativeShift(_)'],
+    ['Char.fromCode(-1)', 'InvalidCharCode(_)'],
+    ['Char.fromCode(55296)', 'InvalidCharCode(_)'],
+    ['Char.fromCode(1114112)', 'InvalidCharCode(_)'],
     ...['round', 'floor', 'ceil', 'trunc'].flatMap((op) =>
         ['9223372036854775808.0', '-9223372036854777856.0'].map(
-            (x) => [`${op}(${x})`, 'IntConversion(_)'] as [string, string],
+            (x) => [`Float.${op}(${x})`, 'IntConversion(_)'] as [string, string],
         ),
     ),
     ['random(0)', 'InvalidRandomBound(_)'],
@@ -59,7 +65,9 @@ it('checks unused failures and requires a handler at top level', () => {
 it('preserves the exact scalar failure payload', () => {
     expect(
         executeTypedProgram(
-            checkSource('try { bitShiftLeft(toU8(1), -7) } catch { NegativeShift(n) -> toU8(n) }'),
+            checkSource(
+                'try { bitShiftLeft(U8.fromInteger(1), -7) } catch { NegativeShift(n) -> U8.fromInteger(n) }',
+            ),
         ),
     ).toBe(249);
     expect(

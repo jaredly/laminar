@@ -116,27 +116,27 @@ backend restrictions listed below. That includes:
   and lenses.
 - User unions and the builtin `List` and `Option`: construction, matching,
   borrowed matching and constructor patterns.
-- Vectors: `[:a, b:]` literals, `array(n, init)`, `size(~v)` and index lenses
+- Vectors: `[:a, b:]` literals, `Vector.array(n, init)`, `Vector.size(~v)` and index lenses
   (`v[i] := x`, `dup(~v[i])`, `f(~v[i])`, `v[i][j]`). An index is an `Int` and must be
-  in range, and `array` needs a non-negative length; otherwise the program traps. A vector owns a heap element buffer (C: pointer, length and capacity,
+  in range, and `Vector.array` needs a non-negative length; otherwise the program traps. A vector owns a heap element buffer (C: pointer, length and capacity,
   allocated through the counted allocator; Go: a slice). `dup` copies every buffer
   it reaches.
 - Strings: literals, interpolation of `String`, `Char`, `Int`, `Float` (ECMAScript
   formatting, so `2.0` shows as `2`) and `Bool` parts, and literal patterns.
 - Every registered runtime import (`src/runtime-imports.ts`): arithmetic and
-  comparisons, the conversions `toFloat`, `round`, `floor`, `ceil`, `trunc`,
-  `charCode` and `charFromCode`, `heapsize`, `fst`, `dup`, `charList`, `print`,
-  `getInput`, `array`, `size`, `swapElements`, `slice`, `readBytes` and `writeBytes`, plus the vector syntax imports `[]`, `[::]` and
+  comparisons, the conversions `Float.fromInt`, `Float.round`, `Float.floor`, `Float.ceil`, `Float.trunc`,
+  `Char.code` and `Char.fromCode`, `heapsize`, `fst`, `dup`, `String.charList`, `print`,
+  `getInput`, `Vector.array`, `Vector.size`, `Vector.swapElements`, `Vector.slice`, `readBytes` and `writeBytes`, plus the vector syntax imports `[]`, `[::]` and
   `[:push:]`.
 
 ## Assigning from the vector being assigned to
 
 An index lens borrows its vector, so an assigned value cannot normally use the same vector.
-It can when it only reads it, through `dup(~place)` or `size(~place)`:
+It can when it only reads it, through `dup(~place)` or `Vector.size(~place)`:
 
 ```lm
 buf[i] := dup(~buf[j])
-v[size(~v) - 1] := dup(~v[0]) + dup(~v[1])
+v[Vector.size(~v) - 1] := dup(~v[0]) + dup(~v[1])
 ```
 
 Such an assignment means the same as reading first:
@@ -172,7 +172,7 @@ with all of its cleanup in place. It stays an ordinary call, using stack on each
   owns and does not pass on. Nothing yet moves that cleanup ahead of the call. Pass the value
   on, replace it before the call, or end its scope first. Go has no drops, so such a function
   may loop there and not in C;
-- a lens must be ended after it, as when it is given `~slice(...)`, `~v[i]` or another lens
+- a lens must be ended after it, as when it is given `~Vector.slice(...)`, `~v[i]` or another lens
   that has something to restore;
 - in C, it is given a lens on a local, which points into the frame that a loop would
   reuse. Go's local outlives its pass, so there the call loops;
@@ -199,7 +199,7 @@ move owned values, including values that could not be copied.
   full, so moving one out takes something to put in, such as an empty vector or a spare
   case of a union.
 
-- **Swap:** `swapElements(i, j, ~v)` exchanges two elements of one vector, or of a view.
+- **Swap:** `Vector.swapElements(i, j, ~v)` exchanges two elements of one vector, or of a view.
   It traps unless both indexes are in range, and equal indexes change nothing. It cannot be
   written as a function of two element lenses, which would borrow `v` twice. Two separate
   places need no import: with `fn replace` above, hold one while the other moves into it.
@@ -225,15 +225,15 @@ conversions between them, `Int` or `Float`. They are `Numeric` and `Ordered`.
 | `bitAnd(a, b)`, `bitOr(a, b)`, `bitXor(a, b)`, `bitNot(a)` | within the width |
 | `bitShiftLeft(a, n)`, `bitShiftRight(a, n)` | `n` is an `Int`; `bitShiftRight` fills with zeros; `n >= width` gives 0; `n < 0` traps |
 | `bitRotateLeft(a, n)`, `bitRotateRight(a, n)` | `n` is an `Int`, taken modulo the width; a negative `n` rotates the other way |
-| `toU8(x)`, `toU32(x)`, `toU64(x)`, `toInt(x)` | `x` is an `Int` or a word; the result equals it modulo 2 to the result's width |
+| `U8.fromInteger(x)`, `U32.fromInteger(x)`, `U64.fromInteger(x)`, `Int.fromInteger(x)` | `x` is an `Int` or a word; the result equals it modulo 2 to the result's width |
 
 Conversions never trap. Widening a word zero-extends it, widening an `Int` into a `U64`
-keeps its bits, so `toU64(-1)` is the largest `U64`, and `toInt` of that is `-1`. To turn a
-word into a `Float`, go through `Int`: `toFloat(toInt(x))`, which reads a `U64` of 2^63 or
+keeps its bits, so `U64.fromInteger(-1)` is the largest `U64`, and `Int.fromInteger` of that is `-1`. To turn a
+word into a `Float`, go through `Int`: `Float.fromInt(Int.fromInteger(x))`, which reads a `U64` of 2^63 or
 more as negative. There is no conversion from a `Float` to a word except through `Int`.
 
 A number literal without a point can be a word, as it can be an `Int` or a `Float`. It must
-be in the type's range, so `-1` is not a `U32`; write `toU32(-1)` or `0xffffffff`.
+be in the type's range, so `-1` is not a `U32`; write `U32.fromInteger(-1)` or `0xffffffff`.
 Literals keep their digits exactly through checking and compilation, over the whole `U64`
 range. Hexadecimal literals (`0xff`) are integer literals of any integer type. As for
 `Int`, a literal that nothing decides is an `Int`, so `fn low(x) { bitAnd(x, 0xff) }` needs
@@ -252,15 +252,15 @@ decoding:
 | --- | --- |
 | `readBytes(path)` | the bytes of the file, as a new `Vector(U8)`; traps if it cannot be read |
 | `writeBytes(path, ~bytes)` | replaces the file; only reads `bytes`, which may be a view |
-| `slice(start, end, ~v)` | a lens on elements `[start, end)` of `v`, for any element type |
+| `Vector.slice(start, end, ~v)` | a lens on elements `[start, end)` of `v`, for any element type |
 
 `writeFile` still takes a `Vector(Int)` of byte values.
 
 A view is a `Vector` over its owner's storage, so everything that reads or writes a
-vector's elements works on one: `size(~s)`, `s[i]`, a function taking `~s`, and another
-`slice`. Nothing is copied; `dup(~s)` is the explicit copy.
+vector's elements works on one: `Vector.size(~s)`, `s[i]`, a function taking `~s`, and another
+`Vector.slice`. Nothing is copied; `dup(~s)` is the explicit copy.
 
-- **Bounds:** `0 <= start <= end <= size(~v)`, else it traps. An empty view is allowed,
+- **Bounds:** `0 <= start <= end <= Vector.size(~v)`, else it traps. An empty view is allowed,
   including at the end and of an empty vector.
 - **Lifetime:** a view is a lens, so the ordinary lens rules apply. It cannot be stored,
   captured by a closure, moved out, or returned unless its owner is a `~` parameter.
@@ -269,7 +269,7 @@ vector's elements works on one: `size(~s)`, `s[i]`, a function taking `~s`, and 
   views of one vector cannot be live together, even if they do not overlap: to move bytes
   between two parts of a buffer, view one range that holds both.
 - **Mutation:** elements may be read and written. The view itself may not be replaced:
-  `s := array(n, x)`, where `s` is a view, type-checks like any vector assignment, since
+  `s := Vector.array(n, x)`, where `s` is a view, type-checks like any vector assignment, since
   the type does not say that `s` is a view, and traps at run time, whatever `n` is.
 
 Each view allocates a small header in C. Its elements are never copied.
@@ -279,10 +279,10 @@ Wider loads and stores are ordinary functions over bytes, as in `test/byte-buffe
 ```lm
 load32LE :: (Int, ~Vector(U8)) => U32
 fn load32LE(at, ~b) {
-    let b0 = toU32(dup(~b[at]))
-    let b1 = bitShiftLeft(toU32(dup(~b[at + 1])), 8)
-    let b2 = bitShiftLeft(toU32(dup(~b[at + 2])), 16)
-    let b3 = bitShiftLeft(toU32(dup(~b[at + 3])), 24)
+    let b0 = U32.fromInteger(dup(~b[at]))
+    let b1 = bitShiftLeft(U32.fromInteger(dup(~b[at + 1])), 8)
+    let b2 = bitShiftLeft(U32.fromInteger(dup(~b[at + 2])), 16)
+    let b3 = bitShiftLeft(U32.fromInteger(dup(~b[at + 3])), 24)
     bitOr(bitOr(b0, b1), bitOr(b2, b3))
 }
 ```

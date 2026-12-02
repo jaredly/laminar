@@ -5,24 +5,24 @@ process.env.LAMINAR_SEED = '7';
 export const runtimeImportSamples = [
     {
         name: 'round halves up',
-        source: '(round(2.5), round(0 - 2.5), round(1.4))',
+        source: '(Float.round(2.5), Float.round(0 - 2.5), Float.round(1.4))',
         expected: [3, -2, 1],
     },
     {
         name: 'round to zero',
-        source: '(round(0.0 - 0.4), round(0.0 - 0.5), round(0.4))',
+        source: '(Float.round(0.0 - 0.4), Float.round(0.0 - 0.5), Float.round(0.4))',
         expected: [0, 0, 0],
     },
     {
         name: 'round near a half',
-        source: 'round(0.49999999999999994)',
+        source: 'Float.round(0.49999999999999994)',
         expected: 0,
     },
-    { name: 'round as a value', source: '{let r = round\n r(1.6)}', expected: 2 },
+    { name: 'round as a value', source: '{let r = Float.round\n r(1.6)}', expected: 2 },
     { name: 'heapsize', source: 'heapsize()', expected: 0 },
     {
         name: 'round through a runtime join',
-        source: '{let f = match false {true -> fn (x) {floor(x) + 1}; false -> round}\n f(2.5)}',
+        source: '{let f = match false {true -> fn (x) {Float.floor(x) + 1}; false -> Float.round}\n f(2.5)}',
         expected: 3,
     },
     { name: 'print', source: 'print("hi")', expected: null, output: 'hi\n' },
@@ -56,7 +56,7 @@ export const runtimeImportSamples = [
     },
     {
         name: 'getInput unicode',
-        source: 'charList(getInput("> "))',
+        source: 'String.charList(getInput("> "))',
         expected: ['é', '😀'],
         stdin: 'é😀\n',
         output: '> ',

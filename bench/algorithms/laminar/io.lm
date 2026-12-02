@@ -2,21 +2,21 @@
 fn digits(xs, acc) {
     match xs {
         [] -> acc
-        [c, ...tail] -> digits(tail, acc * 10 + charCode(c) - 48)
+        [c, ...tail] -> digits(tail, acc * 10 + Char.code(c) - 48)
     }
 }
 fn readInt() {
-    match charList(getInput("")) {
+    match String.charList(getInput("")) {
         ['-', ...tail] -> -digits(tail, 0)
         xs -> digits(xs, 0)
     }
 }
 fn readValues(i, ~v) {
-    if i == size(~v) then () else {
+    if i == Vector.size(~v) then () else {
         v[i] := dup(readInt())
         readValues(i + 1, ~v)
     }
 }
 fn digest(i, ~v, acc) {
-    if i == size(~v) then acc else digest(i + 1, ~v, (acc * 131 + dup(~v[i]) + 3) % 1000000007)
+    if i == Vector.size(~v) then acc else digest(i + 1, ~v, (acc * 131 + dup(~v[i]) + 3) % 1000000007)
 }

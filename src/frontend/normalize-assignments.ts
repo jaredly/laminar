@@ -13,15 +13,19 @@ import type { Lens, Linear } from './ast.ts';
  * the destination focused, which is when its indexes are checked. Nothing holds an element
  * across the read, so equal and unequal indexes need no telling apart.
  *
- * A read is `dup(~place)` or `size(~place)`, which can neither resize, replace nor move what it
+ * A read is `dup(~place)` or `Vector.size(~place)`, which can neither resize, replace nor move what it
  * borrows. Any other use of the destination's root leaves the assignment as written, for the
  * borrow rules to refuse.
  *
  * `mutableTemporaries` is dual mode, where the value could not be assigned from a plain
  * binding. An index is only read, so its binding can be plain.
  */
-export function normalizeAssignments(source: Linear, mutableTemporaries: boolean): Linear {
-    // A program that gives `dup` or `size` another meaning gets no rewriting.
+export function normalizeAssignments(
+    source: Linear,
+    mutableTemporaries: boolean,
+    readers: ReadonlySet<string>,
+): Linear {
+    // A local that hides a native reader gets no rewriting.
     if (binds(source, readers)) return source;
     let next = 0;
     const visit = (n: any): any => {
@@ -36,7 +40,7 @@ export function normalizeAssignments(source: Linear, mutableTemporaries: boolean
         const destination = place(n.lens);
         if (!destination?.indexed) return n;
         const reads: Place[] = [];
-        if (!onlyReads(n.value, destination.root, reads)) return n;
+        if (!onlyReads(n.value, destination.root, reads, readers)) return n;
         // A read of a sibling field never needed the destination's borrow to wait.
         if (!reads.some((read) => overlaps(read.fields, destination.fields))) return n;
         const bindings: { name: string; value: any; mut: boolean; loc: number }[] = [];
@@ -70,8 +74,6 @@ export function normalizeAssignments(source: Linear, mutableTemporaries: boolean
     return visit(source);
 }
 
-const readers = new Set(['dup', 'size']);
-
 type Place = {
     root: string;
     /** The fields from the root to the first index, which say what part of it is borrowed. */
@@ -95,23 +97,29 @@ function place(n: any): Place | undefined {
 }
 
 /** Whether one path of fields leads to, or passes through, what the other does. */
-const overlaps = (a: string[], b: string[]) => a.every((field, i) => i >= b.length || field === b[i]);
+const overlaps = (a: string[], b: string[]) =>
+    a.every((field, i) => i >= b.length || field === b[i]);
 
 /** Whether every use of `root` in `n` is inside a read, collecting the places read. */
-function onlyReads(n: any, root: string, reads: Place[]): boolean {
+function onlyReads(n: any, root: string, reads: Place[], readers: ReadonlySet<string>): boolean {
     if (!n || typeof n !== 'object') return true;
-    if (Array.isArray(n)) return n.every((v) => onlyReads(v, root, reads));
-    if (n.type === 'apply' && n.fn?.type === 'id' && readers.has(n.fn.text) && n.args.length === 1) {
+    if (Array.isArray(n)) return n.every((v) => onlyReads(v, root, reads, readers));
+    if (
+        n.type === 'apply' &&
+        n.fn?.type === 'id' &&
+        readers.has(n.fn.text) &&
+        n.args.length === 1
+    ) {
         const argument = n.args[0];
         const read = argument?.type === 'lens' ? place(argument.lens) : undefined;
         if (read) {
             if (read.root === root) reads.push(read);
-            return read.indexes.every((index) => onlyReads(index, root, reads));
+            return read.indexes.every((index) => onlyReads(index, root, reads, readers));
         }
     }
     if ((n.type === 'id' || n.type === 'op') && n.text === root) return false;
     return Object.entries(n).every(
-        ([k, v]) => k === 'typ' || k === 'ann' || onlyReads(v, root, reads),
+        ([k, v]) => k === 'typ' || k === 'ann' || onlyReads(v, root, reads, readers),
     );
 }
 

@@ -48,7 +48,7 @@ const cases = [
     {
         operation: 'a heap allocation',
         // The vector's buffer is the first request over the limit.
-        source: 'try {let v = array(1000, 7)\n size(~v)} catch {_ -> -1}',
+        source: 'try {let v = Vector.array(1000, 7)\n Vector.size(~v)} catch {_ -> -1}',
     },
     {
         operation: 'string building',
@@ -71,7 +71,7 @@ for (const { operation, source } of cases)
 
 it('has no abort left behind a failed allocation', () => {
     const { code } = compileSource(
-        `{let v = [:1, 2:]\n let s = "\${1}"\n (charList(s), v)}`,
+        `{let v = [:1, 2:]\n let s = "\${1}"\n (String.charList(s), v)}`,
         { target: detectTarget('native') },
     );
     expect(code).not.toMatch(/if \(!(context|grown|points)\) \{\s*abort\(\);/);

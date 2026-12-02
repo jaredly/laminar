@@ -193,7 +193,7 @@ impl Stack {
 test "builtins" {
     let ${mut}v = [:1, 2:]
     print("outside")
-    assertEqual((size(~v), Stack.size(1), Stack.both(1)), (2, 101, 102))
+    assertEqual((Vector.size(~v), Stack.size(1), Stack.both(1)), (2, 101, 102))
 }`,
             mode,
         );
@@ -2481,7 +2481,7 @@ fn take(~x) ()
             refused('let l = ~c\n ()');
             refused('match ~P.origin { _ -> () }');
             refused('take(~(v, c))');
-            refused('size(~v)');
+            refused('Vector.size(~v)');
         });
     });
 
@@ -2943,7 +2943,8 @@ describe('capitalized function names', () => {
     });
 
     it('refuses a member, and nothing more', () => {
-        const source = 'type P := Int\nimpl P { fn Make(x) { x }\n fn ok() { 1 } }\nfn f() { P.ok() }';
+        const source =
+            'type P := Int\nimpl P { fn Make(x) { x }\n fn ok() { 1 } }\nfn f() { P.ok() }';
         expect(codes(source)).toEqual(['function-name']);
         expect(
             codes('type P := Int\nimpl P { type Q := Int\n impl Q { fn Make(x) { x } } }'),
@@ -2954,15 +2955,13 @@ describe('capitalized function names', () => {
         expect(codes('Make :: (Int) => Int\nfn Make(x) { x }\nfn f() { 1 }')).toEqual([
             'function-name',
         ]);
-        expect(
-            codes('type P := Int\nimpl P { Make :: (Int) => Int\n fn Make(x) { x } }'),
-        ).toEqual(['function-name']);
+        expect(codes('type P := Int\nimpl P { Make :: (Int) => Int\n fn Make(x) { x } }')).toEqual([
+            'function-name',
+        ]);
     });
 
     it('still takes lowercase and underscore names', () => {
-        expect(codes('fn _Make(x) { x }\nfn make(x) { x }\nfn f() { make(_Make(1)) }')).toEqual(
-            [],
-        );
+        expect(codes('fn _Make(x) { x }\nfn make(x) { x }\nfn f() { make(_Make(1)) }')).toEqual([]);
     });
 
     it('is refused in a rejects block as its last item', () => {

@@ -1,5 +1,5 @@
 fn f(x) {
-    toU8(x)
+    U8.fromInteger(x)
 }
 
 f(1.5)

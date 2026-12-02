@@ -4,7 +4,7 @@ Also how we gonna deal with side effects?
 For them, they just said "it's fine" basically.
 */
 fn nextGuess(direction, ~(min, max, lastGuess)) {
-    round(
+    Float.round(
         match direction {
             Higher() -> {(!max + !lastGuess) / 2}
             Lower() -> {(!lastGuess + !min) / 2}
@@ -13,7 +13,7 @@ fn nextGuess(direction, ~(min, max, lastGuess)) {
 }
 
 ir-> (direction0, (min1, max2, lastGuess3))=>(
-    round(
+    Float.round(
         (
             match direction0 {
                 Higher() -> /(+(block{let (r4, l5) = dup(max2)}{r4}{swap(max2, l5)}, block{let (r6, l7) = dup(lastGuess3)}{r6}{swap(lastGuess3, l7)}), 2)

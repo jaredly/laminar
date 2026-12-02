@@ -1,5 +1,5 @@
 type error [unbound-name]: Unbound name x
-  --> codes/unbound-name.lm:1:8
+  --> codes/unbound-name.lm:1:14
     |
-  1 | round(~x)
-    |        ^
+  1 | Float.round(~x)
+    |              ^

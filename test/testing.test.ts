@@ -65,7 +65,9 @@ test "still runs" { () }`;
     });
 
     it('runs no other top-level expression', () => {
-        const [report] = runTests('{try {print("program")} catch {IoError(_) -> ()}}\ntest "a" { () }\n{try {panic("program")} catch {Panic(_) -> ()}}');
+        const [report] = runTests(
+            '{try {print("program")} catch {IoError(_) -> ()}}\ntest "a" { () }\n{try {panic("program")} catch {Panic(_) -> ()}}',
+        );
         expect(report).toMatchObject({ output: '' });
         expect(report!.failure).toBeUndefined();
     });
@@ -208,7 +210,7 @@ test "a" { same(([1, 2], (1, 2)), ([1], (1, 3))) }`);
     }
 }`;
         expect(sides('tail([1, 2, 3])', 'tail([1])', prelude)).toEqual(['[2, 3]', '[]']);
-        expect(sides('charList("ab")', '[]')).toEqual(["['a', 'b']", '[]']);
+        expect(sides('String.charList("ab")', '[]')).toEqual(["['a', 'b']", '[]']);
     });
 
     it.each(['pure', 'dual'] as const)('has the operand rules of == in %s mode', (mode) => {
@@ -216,7 +218,7 @@ test "a" { same(([1, 2], (1, 2)), ([1], (1, 3))) }`);
             const source = `test "a" {
     let v = [:1:]
     ${compare}
-    assertEqual(size(~v), 1)
+    assertEqual(Vector.size(~v), 1)
 }`;
             try {
                 return outcomes(source, mode);
@@ -337,7 +339,6 @@ fn built() { base() }`;
     });
 });
 
-
 it('keeps the escaping failure origin after a cleanup handles another error', () => {
     const source = `fn hold(n) ~{
     lens value <- n
@@ -348,5 +349,9 @@ test "original" {
     panic("original")
 }`;
     const [report] = runTests(source);
-    expect(report!.failure).toMatchObject({code: 'panic', message: 'original', location: {line: 7, column: 5}});
+    expect(report!.failure).toMatchObject({
+        code: 'panic',
+        message: 'original',
+        location: { line: 7, column: 5 },
+    });
 });

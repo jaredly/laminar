@@ -128,7 +128,7 @@ fn play(player, turns, ~board) {
 }
 
 fn game() {
-    let mut board = array(9, Empty)
+    let mut board = Vector.array(9, Empty)
     let result = play(X, 0, ~board)
     match result {
         Won(who) -> print("${symbol(who)} wins!")

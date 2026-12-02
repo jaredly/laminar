@@ -431,7 +431,7 @@ Point.{...make(), y = 7}`,
     }
 }
 (name(""), name("a"), name("ab"))`,
-    'the characters of a string': `match charList("é😀") {
+    'the characters of a string': `match String.charList("é😀") {
     [first, ...rest] -> (first, rest)
     [] -> ('?', [])
 }`,
@@ -440,9 +440,9 @@ Point.{...make(), y = 7}`,
     (dup(~r), r)
 }`,
     'scalars of every kind': `{
-    let w = toU8(300)
+    let w = U8.fromInteger(300)
     let flipped = bitNot(dup(~w))
-    (w, flipped, -2.5, 'c', charCode('c'), 9007199254740993, "text", false)
+    (w, flipped, -2.5, 'c', Char.code('c'), 9007199254740993, "text", false)
 }`,
 };
 
@@ -979,7 +979,7 @@ const vectorPrograms: Record<string, string> = {
 {
     let v = [:1, 2:]
     at(0, ~v) := 7
-    (size(~v), dup(~v[1]), v)
+    (Vector.size(~v), dup(~v[1]), v)
 }`,
     'an element of an element': `{
     let v = [:[:1:], [:2, 3:]:]
@@ -989,14 +989,14 @@ const vectorPrograms: Record<string, string> = {
     'a slice, written and swapped through': `{
     let v = [:1, 2, 3, 4:]
     {
-        let s = ~slice(1, 3, ~v)
+        let s = ~Vector.slice(1, 3, ~v)
         s[0] := 20
-        swapElements(0, 1, ~s)
+        Vector.swapElements(0, 1, ~s)
     }
     v
 }`,
     'an array of copies': `{
-    let v = array(2, [:0:])
+    let v = Vector.array(2, [:0:])
     v[1][0] := 1
     v
 }`,
@@ -1041,21 +1041,21 @@ describe('natives that can fail', () => {
     const failures: [name: string, expression: string, label: string, shown: string][] = [
         ['division by zero', '1 / 0', 'DivisionByZero', ''],
         ['a remainder by zero', '1 % 0', 'DivisionByZero', ''],
-        ['a negative shift', 'bitShiftLeft(toU8(1), 0 - 1)', 'NegativeShift(n)', '${n}'],
-        ['a code that no Char has', 'charFromCode(0 - 1)', 'InvalidCharCode(n)', '${n}'],
-        ['a Float with no Int', 'round(toFloat(9000000000000000000) * 4.0)', 'IntConversion(f)', '${f}'], // prettier-ignore
+        ['a negative shift', 'bitShiftLeft(U8.fromInteger(1), 0 - 1)', 'NegativeShift(n)', '${n}'],
+        ['a code that no Char has', 'Char.fromCode(0 - 1)', 'InvalidCharCode(n)', '${n}'],
+        ['a Float with no Int', 'Float.round(Float.fromInt(9000000000000000000) * 4.0)', 'IntConversion(f)', '${f}'], // prettier-ignore
         ['a panic', 'panic("no")', 'Panic(text)', '${text}'],
         ['a failed assertion', 'assert(false)', 'AssertionFailed(text)', '${text}'],
-        ['a negative array length', 'array(0 - 1, 0)', 'InvalidArrayLength(n)', '${n}'],
-        ['an array too large', 'array(3000000000, 0)', 'ResourceLimit(text)', '${text}'],
+        ['a negative array length', 'Vector.array(0 - 1, 0)', 'InvalidArrayLength(n)', '${n}'],
+        ['an array too large', 'Vector.array(3000000000, 0)', 'ResourceLimit(text)', '${text}'],
         ['an index past the end', '{let v = [:1:]\n v[1] := 2}', 'IndexOutOfBounds(e)', '${e.index} of ${e.length}'], // prettier-ignore
-        ['a swap past the end', '{let v = [:1:]\n swapElements(0, 5, ~v)}', 'IndexOutOfBounds(e)', '${e.index} of ${e.length}'], // prettier-ignore
-        ['a slice that is not one', '{let v = [:1:]\n let s = ~slice(1, 0, ~v)\n ()}', 'InvalidSlice(e)', '${e.start} ${e.end} ${e.length}'], // prettier-ignore
+        ['a swap past the end', '{let v = [:1:]\n Vector.swapElements(0, 5, ~v)}', 'IndexOutOfBounds(e)', '${e.index} of ${e.length}'], // prettier-ignore
+        ['a slice that is not one', '{let v = [:1:]\n let s = ~Vector.slice(1, 0, ~v)\n ()}', 'InvalidSlice(e)', '${e.start} ${e.end} ${e.length}'], // prettier-ignore
     ];
     for (const [name, expression, label, shown] of failures)
         it(`gives the handler the error of ${name}`, () => {
             // `array` throws two errors, and a `catch` that names every one has no other arm.
-            const other = expression.startsWith('array') ? '\n    _ -> "another"' : '';
+            const other = expression.startsWith('Vector.array') ? '\n    _ -> "another"' : '';
             const source = `try {
     let _ = ${expression}
     "none"

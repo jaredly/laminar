@@ -278,7 +278,7 @@ For `2n`, in its own phase:
 
 - `mandelbrot.lm` mixes pixel counts with coordinates, so it still needs `toFloat` calls for
   values such as `n`, `x`, `y` and `width()`. Literals next to `Float` values need no change.
-- `guess-my-number.lm` uses `round((max + guess) / 2)`. With `Int`, `/` truncates. Either use
+- `guess-my-number.lm` uses `Float.round((max + guess) / 2)`. With `Int`, `/` truncates. Either use
   `(max + guess) / 2` and accept the different guesses, or convert to `Float` before rounding.
   The server examples' Mandelbrot code also needs checking.
 

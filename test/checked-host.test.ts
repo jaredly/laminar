@@ -29,7 +29,7 @@ const sources: [string, string, unknown][] = [
     ],
     [
         'borrow after failed write',
-        `// laminar: dual\n{ let mut bytes = [:toU8(1),toU8(2):]\ntry { writeBytes(${quote(directory)}, ~bytes) } catch { IoError(_) -> () }\nbytes }`,
+        `// laminar: dual\n{ let mut bytes = [:U8.fromInteger(1),U8.fromInteger(2):]\ntry { writeBytes(${quote(directory)}, ~bytes) } catch { IoError(_) -> () }\nbytes }`,
         [1, 2],
     ],
     [

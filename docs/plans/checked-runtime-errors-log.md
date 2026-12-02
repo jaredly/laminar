@@ -156,7 +156,7 @@
   its checked failure is reported as data (`CorpusFailed`) distinct from every
   successful result (`CorpusReturned`). Tests use it through
   `test/backend/checked-entry.ts`; production entry points are unchanged.
-- `array(n, x)` now raises `ResourceLimit` before allocating when the length or
+- `Vector.array(n, x)` now raises `ResourceLimit` before allocating when the length or
   byte count is beyond the supported limit, in the reference evaluator and in the
   C and Go native wrappers. `InvalidArrayLength` still covers negative lengths.
   Covered by `test/checked-resources.test.ts` (reference, native, Go, and Go and

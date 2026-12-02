@@ -38,15 +38,15 @@ fn operate(op, ~buf, ~count) {
     }
 }
 fn trace(i, ~ops, ~out, ~buf, ~count) {
-    if i == size(~ops) then () else {
+    if i == Vector.size(~ops) then () else {
         out[i] := dup(operate(dup(~ops[i]), ~buf, ~count))
         trace(i + 1, ~ops, ~out, ~buf, ~count)
     }
 }
 fn kernel(~ops) {
-    let mut buf = array(size(~ops), 0)
+    let mut buf = Vector.array(Vector.size(~ops), 0)
     let mut count = 0
-    let mut out = array(size(~ops), 0)
+    let mut out = Vector.array(Vector.size(~ops), 0)
     trace(0, ~ops, ~out, ~buf, ~count)
     let d = digest(0, ~out, 0)
     (out, d)
@@ -64,6 +64,6 @@ fn batch(b, ~ops, acc) {
 }
 { let n = readInt()
   let b = readInt()
-  let mut ops = array(n, 0)
+  let mut ops = Vector.array(n, 0)
   readValues(0, ~ops)
   batch(b, ~ops, 0) }

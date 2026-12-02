@@ -138,14 +138,34 @@ export function builtinMemberBindings(
     );
 }
 
-/** Source prelude, including temporary legacy aliases while the source corpus migrates. */
+/** Source prelude: retained globals, protected syntax natives and qualified members. */
 export function builtinSourceBindings(
     linearTypes = false,
 ): Map<string, { scheme: Scheme; definition: string }> {
+    const schemes = builtinTypes(linearTypes);
     return new Map([
-        ...[...builtinTypes(linearTypes)].map(
-            ([name, scheme]) => [name, { scheme, definition: `native/${name}` }] as const,
+        ...builtinSourceInventory.flatMap((entry) =>
+            entry.visibility === 'member'
+                ? []
+                : [
+                      [
+                          entry.native,
+                          {
+                              scheme: schemes.get(entry.native)!,
+                              definition: `native/${entry.native}`,
+                          },
+                      ] as const,
+                  ],
         ),
         ...builtinMemberBindings(linearTypes),
     ]);
 }
+
+/** Old spellings are diagnostic hints only, never source bindings. */
+export const movedBuiltinNames = new Map(
+    builtinSourceInventory.flatMap((entry) =>
+        entry.visibility === 'member'
+            ? [[entry.native, `${entry.owner}.${entry.member}`] as const]
+            : [],
+    ),
+);

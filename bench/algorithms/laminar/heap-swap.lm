@@ -3,7 +3,7 @@
 fn up(i, ~buf) {
     if i == 0 then () else {
         let p = (i - 1) / 2
-        if dup(~buf[i]) < dup(~buf[p]) then { swapElements(i, p, ~buf)
+        if dup(~buf[i]) < dup(~buf[p]) then { Vector.swapElements(i, p, ~buf)
  up(p, ~buf) } else ()
     }
 }
@@ -11,7 +11,7 @@ fn down(i, n, ~buf) {
     let l = 2 * i + 1
     if l >= n then () else {
         let j = if l + 1 < n then (if dup(~buf[l + 1]) < dup(~buf[l]) then l + 1 else l) else l
-        if dup(~buf[j]) < dup(~buf[i]) then { swapElements(i, j, ~buf)
+        if dup(~buf[j]) < dup(~buf[i]) then { Vector.swapElements(i, j, ~buf)
  down(j, n, ~buf) } else ()
     }
 }
@@ -31,15 +31,15 @@ fn operate(op, ~buf, ~count) {
     }
 }
 fn trace(i, ~ops, ~out, ~buf, ~count) {
-    if i == size(~ops) then () else {
+    if i == Vector.size(~ops) then () else {
         out[i] := dup(operate(dup(~ops[i]), ~buf, ~count))
         trace(i + 1, ~ops, ~out, ~buf, ~count)
     }
 }
 fn kernel(~ops) {
-    let mut buf = array(size(~ops), 0)
+    let mut buf = Vector.array(Vector.size(~ops), 0)
     let mut count = 0
-    let mut out = array(size(~ops), 0)
+    let mut out = Vector.array(Vector.size(~ops), 0)
     trace(0, ~ops, ~out, ~buf, ~count)
     let d = digest(0, ~out, 0)
     (out, d)
@@ -57,6 +57,6 @@ fn batch(b, ~ops, acc) {
 }
 { let n = readInt()
   let b = readInt()
-  let mut ops = array(n, 0)
+  let mut ops = Vector.array(n, 0)
   readValues(0, ~ops)
   batch(b, ~ops, 0) }

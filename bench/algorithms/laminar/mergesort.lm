@@ -2,7 +2,7 @@
 // records are (key, original position).
 fn min(a, b) { if a < b then a else b }
 fn fill(i, ~values, ~items) {
-    if i == size(~values) then () else {
+    if i == Vector.size(~values) then () else {
         items[i] := (dup(~values[i]), dup(i))
         fill(i + 1, ~values, ~items)
     }
@@ -42,15 +42,15 @@ fn passes(width, n, ~a, ~scratch) {
     }
 }
 fn recordDigest(i, ~a, acc) {
-    if i == size(~a) then acc else {
+    if i == Vector.size(~a) then acc else {
         let (k, pos) = dup(~a[i])
         recordDigest(i + 1, ~a, (acc * 131 + k * 17 + pos) % 1000000007)
     }
 }
 fn kernel(~values) {
-    let n = size(~values)
-    let mut a = array(n, (0, 0))
-    let mut scratch = array(n, (0, 0))
+    let n = Vector.size(~values)
+    let mut a = Vector.array(n, (0, 0))
+    let mut scratch = Vector.array(n, (0, 0))
     fill(0, ~values, ~a)
     passes(1, n, ~a, ~scratch)
     let d = recordDigest(0, ~a, 0)
@@ -69,6 +69,6 @@ fn batch(b, ~values, acc) {
 }
 { let n = readInt()
  let b = readInt()
- let mut values = array(n, 0)
+ let mut values = Vector.array(n, 0)
   readValues(0, ~values)
   batch(b, ~values, 0) }

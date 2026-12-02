@@ -78,7 +78,7 @@ describe('algorithm fixtures on typed-IR reference', () => {
             checkedEntry(
                 source +
                     `\n{ let n = readInt()
- let mut stream = array(n, 0)
+ let mut stream = Vector.array(n, 0)
  readValues(0, ~stream)
  match decode(~stream) { Some(bytes) -> bytes
  None -> [: -1 :] } }`,
@@ -219,10 +219,10 @@ test('packed zlib decoder accepts binary oracle streams and rejects corrupt leng
         source +
             `
 { let n = readInt()
-  let mut stream = array(n, toU8(0))
+  let mut stream = Vector.array(n, U8.fromInteger(0))
   readBytesValues(0, ~stream)
   match decode(~stream) { Some(bytes) -> (true, bytes)
-                         None -> (false, array(0, toU8(0))) } }`,
+                         None -> (false, Vector.array(0, U8.fromInteger(0))) } }`,
     );
     const decode = (stream: number[]) => {
         const lines = [stream.length, ...stream].map(String);

@@ -1,12 +1,11 @@
-import {checkedEntry, caughtEntry, successfulValue} from './backend/checked-entry.ts';
+import { checkedEntry, caughtEntry, successfulValue } from './backend/checked-entry.ts';
 import { describe, expect, it } from 'bun:test';
 import { checkSource } from '../src/compiler.ts';
 import { executeTypedProgram } from '../src/eval-typed.ts';
 import { expectRun, executionEnabled } from './backend/backends.ts';
 import { referenceRun } from './backend/reference-run.ts';
 
-const execution = (name: 'native' | 'go') =>
-    executionEnabled(name) ? it : it.skip;
+const execution = (name: 'native' | 'go') => (executionEnabled(name) ? it : it.skip);
 const code = (source: string) => {
     try {
         checkSource(source);
@@ -41,14 +40,14 @@ const ordered = dual(`fn trace(label, mut value) {
 }
 {
     let mut v = [:30, 20, 10:]
-    v[trace("destination", 2)] := trace("value", dup(~v[trace("source", 0)]) + size(~v))
-    let mut grid = array(2, array(2, 1))
+    v[trace("destination", 2)] := trace("value", dup(~v[trace("source", 0)]) + Vector.size(~v))
+    let mut grid = Vector.array(2, Vector.array(2, 1))
     grid[1][0] := dup(~grid[0][1]) + 5
-    grid[trace("outer", 0)][trace("inner", 1)] := trace("last", size(~grid[1])) * 10
-    let mut rows = array(2, [:1, 2:])
+    grid[trace("outer", 0)][trace("inner", 1)] := trace("last", Vector.size(~grid[1])) * 10
+    let mut rows = Vector.array(2, [:1, 2:])
     rows[1][0] := 9
     rows[0] := dup(~rows[1])
-    let old = rows[1] := [:size(~rows[0]):]
+    let old = rows[1] := [:Vector.size(~rows[0]):]
     (v, grid, rows, old)
 }`);
 const orderedOutput = [
@@ -66,7 +65,7 @@ const orderedText = 'destination\nsource\nvalue\nouter\ninner\nlast\n';
 const field = dual(`type Queue = {items: Vector(Int), head: Int}
 {
     let mut q = {items: [:2, 0, 7:], head: 0}
-    q.items[dup(~q.items[0])] := dup(~q.items[2]) + size(~q.items)
+    q.items[dup(~q.items[0])] := dup(~q.items[2]) + Vector.size(~q.items)
     q
 }`);
 const fieldOutput = [0, [2, 0, 10]];
@@ -74,7 +73,7 @@ const fieldOutput = [0, [2, 0, 10]];
 // The pure language assigns the same way, here from an owned result of a read.
 const pure = `{
     let v = [:1, 2, 3:]
-    v[0] := dup(~v[2]) + size(~v)
+    v[0] := dup(~v[2]) + Vector.size(~v)
     v
 }`;
 
@@ -131,12 +130,18 @@ describe('indexed assignment execution', () => {
     }
     it('reads the value before it checks the destination', () => {
         let output = '';
-        expect(executeTypedProgram(checkSource(caughtEntry(late, 'IndexOutOfBounds(_)')), { stdout: (text) => (output += text) })).toBe(true);
+        expect(
+            executeTypedProgram(checkSource(caughtEntry(late, 'IndexOutOfBounds(_)')), {
+                stdout: (text) => (output += text),
+            }),
+        ).toBe(true);
         expect(output).toBe('value\n');
     });
     it('catches checked bounds failures in the reference evaluator', () => {
         for (const source of [...traps, late])
-            expect(referenceRun(checkSource(caughtEntry(source, 'IndexOutOfBounds(_)'))).result).toBe(true);
+            expect(
+                referenceRun(checkSource(caughtEntry(source, 'IndexOutOfBounds(_)'))).result,
+            ).toBe(true);
     });
     for (const name of ['native', 'go'] as const)
         execution(name)(
@@ -169,9 +174,9 @@ describe('indexed assignment checking', () => {
         expect(body('v[0] := { v[1] := 5\n        4 }')).toBe('alias-conflict');
     });
     it('does not rewrite when `dup` or `size` means something else', () => {
-        expect(body('v[0] := { let size = fn (~w) { w := [::]\n        1 }\n        size(~v) }')).toBe(
-            'alias-conflict',
-        );
+        expect(
+            body('v[0] := { let size = fn (~w) { w := [::]\n        1 }\n        size(~v) }'),
+        ).toBe('alias-conflict');
     });
     it('still refuses a plain value in `mut` storage', () => {
         expect(

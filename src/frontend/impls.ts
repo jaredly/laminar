@@ -826,7 +826,10 @@ function notLiteral(
                 const callee = n.fn.type === 'id' ? n.fn : undefined;
                 // `-x` and `not x` are calls of these, which no source can name.
                 const operator =
-                    n.fn.type === 'op' || callee?.text === '~-' || callee?.text === 'not';
+                    n.fn.type === 'op' ||
+                    callee?.text === '~-' ||
+                    callee?.text === 'not' ||
+                    (callee?.invented && callee.text === 'Bool.not');
                 return refused(
                     n,
                     operator

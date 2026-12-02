@@ -7,7 +7,8 @@ import { goTarget } from '../../src/backend/target.ts';
 import { buildAndRunGo } from '../../src/backends/go/build.ts';
 import { checkedEntry, returned } from '../backend/checked-entry.ts';
 const print = (l: GoLocals, body: Statement[]) => printGoStatements(l.place(body)).join('\n');
-const emit = (source: string) => compileSource(checkedEntry(source), { target: goTarget('test') }).code;
+const emit = (source: string) =>
+    compileSource(checkedEntry(source), { target: goTarget('test') }).code;
 const execute = executionEnabled('go') ? it : it.skip;
 
 it('collapses immutable copies while leaving the original load before effects', () => {
@@ -119,7 +120,7 @@ for (const [name, source, expected, output] of [
     ],
     [
         'constant native operands',
-        '(1.0 / toFloat(heapsize()), 0.0 / toFloat(heapsize()))',
+        '(1.0 / Float.fromInt(heapsize()), 0.0 / Float.fromInt(heapsize()))',
         [{ number: 'Infinity' }, { number: 'NaN' }],
         '',
     ],

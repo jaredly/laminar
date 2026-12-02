@@ -6,14 +6,14 @@ fn slotKey(i, ~slots) { let (_, k, _) = ~slots[i]
 fn slotValue(i, ~slots) { let (_, _, v) = ~slots[i]
  dup(~v) }
 fn locate(key, i, steps, tomb, ~slots) {
-    if steps == size(~slots) then tomb else {
+    if steps == Vector.size(~slots) then tomb else {
         let s = status(i, ~slots)
-        if s == 0 then (if tomb >= 0 then tomb else i) else if s == 1 && slotKey(i, ~slots) == key then i else locate(key, (i + 1) % size(~slots), steps + 1, (if s == 2 && tomb < 0 then i else tomb), ~slots)
+        if s == 0 then (if tomb >= 0 then tomb else i) else if s == 1 && slotKey(i, ~slots) == key then i else locate(key, (i + 1) % Vector.size(~slots), steps + 1, (if s == 2 && tomb < 0 then i else tomb), ~slots)
     }
 }
-fn find(key, ~slots) { locate(key, (key * 17) % size(~slots), 0, -1, ~slots) }
+fn find(key, ~slots) { locate(key, (key * 17) % Vector.size(~slots), 0, -1, ~slots) }
 fn rehash(i, ~old, ~next) {
-    if i == size(~old) then () else {
+    if i == Vector.size(~old) then () else {
         if status(i, ~old) == 1 then {
             let k = slotKey(i, ~old)
             let at = find(k, ~next)
@@ -24,7 +24,7 @@ fn rehash(i, ~old, ~next) {
     }
 }
 fn grow(~slots) {
-    let mut next = array(size(~slots) * 2, (0, 0, 0))
+    let mut next = Vector.array(Vector.size(~slots) * 2, (0, 0, 0))
     rehash(0, ~slots, ~next)
     slots := next
     ()
@@ -33,7 +33,7 @@ fn operate(code, ~slots, ~count) {
     let op = code % 3
     let key = (code / 3) % 23
     let value = code / 69
-    if op == 0 && dup(~count) * 2 >= size(~slots) then grow(~slots) else ()
+    if op == 0 && dup(~count) * 2 >= Vector.size(~slots) then grow(~slots) else ()
     let at = find(key, ~slots)
     let present = if at < 0 then false else status(at, ~slots) == 1
     if op == 0 then {
@@ -53,15 +53,15 @@ fn operate(code, ~slots, ~count) {
     }
 }
 fn trace(i, ~ops, ~out, ~slots, ~count) {
-    if i == size(~ops) then () else {
+    if i == Vector.size(~ops) then () else {
         out[i] := dup(operate(dup(~ops[i]), ~slots, ~count))
         trace(i + 1, ~ops, ~out, ~slots, ~count)
     }
 }
 fn kernel(~ops) {
-    let mut slots = array(8, (0, 0, 0))
+    let mut slots = Vector.array(8, (0, 0, 0))
     let mut count = 0
-    let mut out = array(size(~ops), 0)
+    let mut out = Vector.array(Vector.size(~ops), 0)
     trace(0, ~ops, ~out, ~slots, ~count)
     let d = digest(0, ~out, 0)
     (out, d)
@@ -79,6 +79,6 @@ fn batch(b, ~ops, acc) {
 }
 { let n = readInt()
   let b = readInt()
-  let mut ops = array(n, 0)
+  let mut ops = Vector.array(n, 0)
   readValues(0, ~ops)
   batch(b, ~ops, 0) }

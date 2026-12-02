@@ -10,7 +10,11 @@ import { executeTypedProgram } from '../src/eval-typed.ts';
 import { compileConcreteProgram } from '../src/concrete-ir/lower-concrete.ts';
 import { verifyConcreteProgram } from '../src/concrete-ir/verify-concrete.ts';
 import { wasm32Emscripten } from '../src/backend/target.ts';
-import type { ConcreteBlock, ConcreteInstruction, ConcreteProgram } from '../src/concrete-ir/concrete-ir.ts';
+import type {
+    ConcreteBlock,
+    ConcreteInstruction,
+    ConcreteProgram,
+} from '../src/concrete-ir/concrete-ir.ts';
 import { verifyRepresentations } from '../src/representations/verify-representations.ts';
 import { printConcreteProgram } from '../src/concrete-ir/print-concrete.ts';
 import { emitC } from '../src/backends/c/emit.ts';
@@ -114,7 +118,11 @@ for (const mutation of ['target', 'import', 'ownership', 'abi'] as const)
         expect(() => emitC(c)).toThrow();
     });
 it('reifies registered natives such as round through runtime joins', () => {
-    const p = typedProgram(checkedEntry('{let f = match false {true -> fn (x) {floor(x) + 1}; false -> round}\n f(2.5)}'));
+    const p = typedProgram(
+        checkedEntry(
+            '{let f = match false {true -> fn (x) {Float.floor(x) + 1}; false -> Float.round}\n f(2.5)}',
+        ),
+    );
     const c = compileConcreteProgram(p, wasm32Emscripten('test'), [
         { unit: p.units.at(-1)!.id, arguments: [] },
     ]);

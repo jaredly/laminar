@@ -1,5 +1,5 @@
 import { executionEnabled } from './backend/backends.ts';
-import {checkedEntry, returned, successfulValue} from './backend/checked-entry.ts';
+import { checkedEntry, returned, successfulValue } from './backend/checked-entry.ts';
 /**
  * A closure that captured a `mut` value may change it, so two holders of one closure would see
  * each other's writes. In dual mode it is called once, and is never shared or copied
@@ -122,7 +122,7 @@ describe('pure mode: a function value is used once', () => {
         ['a capturing closure', '{\n let f = mk()\n let g = dup(~f)\n 0\n}'],
         ['a closure with no captures', '{\n let f = fn (x) { x }\n let g = dup(~f)\n 0\n}'],
         ['a definition held as a value', '{\n let f = inc\n let g = dup(~f)\n 0\n}'],
-        ['a built-in held as a value', '{\n let f = round\n let g = dup(~f)\n 0\n}'],
+        ['a built-in held as a value', '{\n let f = Float.round\n let g = dup(~f)\n 0\n}'],
         ['a tuple holding one', '{\n let t = (inc, 1)\n let g = dup(~t)\n 0\n}'],
         ['a record field', '{\n let t = {f: inc}\n let g = dup(~t.f)\n 0\n}'],
         ['a vector element', '{\n let t = [:inc:]\n let g = dup(~t[0])\n 0\n}'],
@@ -133,7 +133,7 @@ describe('pure mode: a function value is used once', () => {
             'a value copied by a generic function',
             'fn two(x) { (dup(~x), x) }\nfn outer(y) { two(y) }\n{\n outer(mk())\n 0\n}',
         ],
-        ['the elements of a new array', '{\n let a = array(2, inc)\n 0\n}'],
+        ['the elements of a new array', '{\n let a = Vector.array(2, inc)\n 0\n}'],
     ])('does not copy %s', (_, body) => {
         expect(code(pureTop + body)).toBe('function-copy');
     });
@@ -175,7 +175,7 @@ describe('pure mode: the only functions a dependency holds are top-level ones', 
     });
     it.each<[string, string, unknown]>([
         ['a definition', 'inject f = inc\n (#f(1), #f(2))', [2, 3]],
-        ['a built-in', 'inject f = round\n (#f(1.2), #f(2.8))', [1, 3]],
+        ['a built-in', 'inject f = Float.round\n (#f(1.2), #f(2.8))', [1, 3]],
         [
             'a record of definitions and data',
             'inject r = {f: inc, n: 4}\n let f = #r.f\n (f(1), #r.n)',
@@ -185,14 +185,16 @@ describe('pure mode: the only functions a dependency holds are top-level ones', 
         ['data from a call', 'inject n = inc(1)\n (#n, #n)', [2, 2]],
     ])('accepts %s', (_, statements, result) => {
         const checked = checkSource(checkedEntry(body(statements)));
-        expect(successfulValue(executeTypedProgram(checked, { stdout: () => {} }))).toEqual(result as never);
+        expect(successfulValue(executeTypedProgram(checked, { stdout: () => {} }))).toEqual(
+            result as never,
+        );
     });
 });
 
 describe('`array` copies its value', () => {
     it('so a linear one is refused', () => {
         const source =
-            '// laminar: dual\ntype linear H := Int\nfn go() {\n let mut a = array(2, H.(7))\n a\n}\ngo()';
+            '// laminar: dual\ntype linear H := Int\nfn go() {\n let mut a = Vector.array(2, H.(7))\n a\n}\ngo()';
         expect(code(source)).toBe('dup-linear');
     });
 });
@@ -231,7 +233,9 @@ const programs: [name: string, source: string, result: unknown][] = [
     ],
     [
         'spawned',
-        go(`${counter}let out = chanNew()\n spawn(fn () {chanSend(out, try {Some(m())} catch {IndexOutOfBounds(_) -> None})})\n match chanRecv(out) {Some(value) -> value\n None -> [:-1:]}`),
+        go(
+            `${counter}let out = chanNew()\n spawn(fn () {chanSend(out, try {Some(m())} catch {IndexOutOfBounds(_) -> None})})\n match chanRecv(out) {Some(value) -> value\n None -> [:-1:]}`,
+        ),
         [1],
     ],
     [
@@ -261,22 +265,30 @@ const programs: [name: string, source: string, result: unknown][] = [
 
 describe('stateful closures: allowed uses', () => {
     it.each(programs)('%s', (_, source, result) => {
-        expect(successfulValue(executeTypedProgram(checkSource(checkedEntry(source)), { stdout: () => {} }))).toEqual(
-            result as never,
-        );
+        expect(
+            successfulValue(
+                executeTypedProgram(checkSource(checkedEntry(source)), { stdout: () => {} }),
+            ),
+        ).toEqual(result as never);
     });
 });
 
 // Building needs the toolchains; opt in with LAMINAR_EXEC=1.
 describe('stateful closures: native execution', () => {
     for (const target of ['native', 'wasm32', 'go'] as const)
-        (executionEnabled(target) ? it : it.skip).each(programs.filter(([, s]) => target === 'go' || !s.includes('chanNew')))(
+        (executionEnabled(target) ? it : it.skip).each(
+            programs.filter(([, s]) => target === 'go' || !s.includes('chanNew')),
+        )(
             `${target}: %s`,
             (_, source, result) => {
                 const config = detectTarget(target);
-                const built = buildCompiled(compileSource(checkedEntry(source), { target: config }), config, {
-                    sanitize: target === 'native',
-                });
+                const built = buildCompiled(
+                    compileSource(checkedEntry(source), { target: config }),
+                    config,
+                    {
+                        sanitize: target === 'native',
+                    },
+                );
                 const run = spawnSync(built.command, built.args, { encoding: 'utf8' });
                 expect([run.status, run.stderr]).toEqual([0, '']);
                 const reported = run.stdout.slice(run.stdout.lastIndexOf('\u001e') + 1);

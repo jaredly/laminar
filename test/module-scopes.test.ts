@@ -212,10 +212,15 @@ it('keeps parser-created copy references protected inside imported implementatio
         expect(executeTypedProgram(p)).toEqual([[3], [3]]);
     }
 });
-it('rejects exposed builtin collisions and retains local builtin declaration rules', () => {
-    refusal('import Ops exposing [size]', 'import-conflict', {
-        '/app/Ops.lm': 'type Ops := Int\nimpl Ops { fn size(x) { x } }',
-    });
+it('allows moved builtin spellings and retains other builtin collision rules', () => {
+    expect(
+        executeTypedProgram(
+            check('import Ops exposing [size]\nsize(4)', {
+                '/app/Ops.lm': 'type Ops := Int\nimpl Ops { fn size(x) { x } }',
+            }),
+        ),
+    ).toBe(4);
+    refusal('fn print(x) { x }', 'duplicate-definition');
     refusal('type Int := Bool', 'duplicate-type');
-    refusal('fn size(x) { x }', 'duplicate-definition');
+    expect(executeTypedProgram(check('fn size(x) { x }\nsize(5)'))).toBe(5);
 });

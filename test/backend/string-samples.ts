@@ -50,7 +50,11 @@ export const stringSamples = [
         source: 'fn greet(name) {"hi ${name}"}\ngreet("bob")',
         expected: 'hi bob',
     },
-    { name: 'closure capture', source: '{let s = "cap"\n let f = fn (()) s\n f(())}', expected: 'cap' },
+    {
+        name: 'closure capture',
+        source: '{let s = "cap"\n let f = fn (()) s\n f(())}',
+        expected: 'cap',
+    },
     {
         name: 'captured interpolation',
         source: '{let s = "a"\n let f = fn (()) "${s}!"\n f(())}',
@@ -58,14 +62,22 @@ export const stringSamples = [
     },
     { name: 'dup', source: '{let s = "d"\n (dup(~s), s)}', expected: ['d', 'd'] },
     { name: 'swap', source: '{let s = "a"\n s := "${s}b"\n s}', expected: 'ab' },
-    { name: 'alias update', source: '{let x = "a"\n {let y = ~x\n y := "${y}b"}\n x}', expected: 'ab' },
+    {
+        name: 'alias update',
+        source: '{let x = "a"\n {let y = ~x\n y := "${y}b"}\n x}',
+        expected: 'ab',
+    },
     {
         name: 'dropped string',
         source: '{let s = "unused"\n let t = "kept"\n t}',
         expected: 'kept',
     },
     { name: 'list of strings', source: '["a", "b"]', expected: ['a', 'b'] },
-    { name: 'option of string', source: 'Some("x")', expected: { kind: 'variant', name: 'Some', items: ['x'] } },
+    {
+        name: 'option of string',
+        source: 'Some("x")',
+        expected: { kind: 'variant', name: 'Some', items: ['x'] },
+    },
     {
         name: 'user union payload',
         source: 'type Named := [Name(String)]\nmatch Name("al") {Name(n) -> "${n}?"}',
@@ -91,17 +103,21 @@ export const stringSamples = [
         source: '{let t = ("a", 1)\n match ~t {(h, n) -> {h := "c"}}\n t}',
         expected: ['c', 1],
     },
-    { name: 'charList', source: 'charList("héllo😀")', expected: ['h', 'é', 'l', 'l', 'o', '😀'] },
-    { name: 'empty charList', source: 'charList("")', expected: [] },
-    { name: 'charList value', source: '{let f = charList\n f("ab")}', expected: ['a', 'b'] },
+    {
+        name: 'charList',
+        source: 'String.charList("héllo😀")',
+        expected: ['h', 'é', 'l', 'l', 'o', '😀'],
+    },
+    { name: 'empty charList', source: 'String.charList("")', expected: [] },
+    { name: 'charList value', source: '{let f = String.charList\n f("ab")}', expected: ['a', 'b'] },
     {
         name: 'charList length',
-        source: 'fn len(l) {match l {[] -> 0; [x, ...rest] -> 1 + len(rest)}}\nlen(charList("abc"))',
+        source: 'fn len(l) {match l {[] -> 0; [x, ...rest] -> 1 + len(rest)}}\nlen(String.charList("abc"))',
         expected: 3,
     },
     {
         name: 'charList match',
-        source: 'match charList("xy") {[a, ...rest] -> "${a}!"; [] -> "none"}',
+        source: 'match String.charList("xy") {[a, ...rest] -> "${a}!"; [] -> "none"}',
         expected: 'x!',
     },
 ];

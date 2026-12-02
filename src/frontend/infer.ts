@@ -1,3 +1,4 @@
+import { movedBuiltinNames } from './builtin-modules.ts';
 import { constructorKey, tagOf, typeOf, decodeDeclarationIdentity } from './identity.ts';
 export { constructorKey, tagOf, typeOf } from './identity.ts';
 import { coversPatterns, coveredConstructors } from '../pattern-coverage.ts';
@@ -586,7 +587,7 @@ export class Inferencer {
               ? written[name][index]
               : operator
                 ? `the ${index ? 'right' : 'left'} side of \`${name}\``
-                : name === 'not'
+                : name === 'not' || name === 'Bool.not'
                   ? 'what `not` applies to'
                   : `argument ${index + 1} of ${name === undefined ? 'this call' : `\`${name}\``}`;
         const value = (t: FlowTy) => (t.tag === 'plain' ? t.value : t.read);
@@ -1068,6 +1069,13 @@ export class Inferencer {
                     : `There is no type \`${type}\`, so \`${name}\` names no member`,
             );
         }
+        const moved = movedBuiltinNames.get(name);
+        if (moved)
+            this.error(
+                'unbound-name',
+                loc,
+                `Unbound name ${name}. The builtin is now \`${moved}\`; write \`${moved}\``,
+            );
         const found = [...members].filter((v) => v.slice(v.lastIndexOf('.') + 1) === name);
         const owners = found.map((v) => `\`${v.slice(0, v.lastIndexOf('.'))}\``);
         this.error(

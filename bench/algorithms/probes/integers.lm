@@ -1,5 +1,5 @@
 // Values stay below JavaScript's exact-integer limit in shared fixtures.
-{ let v = array(2, 0)
+{ let v = Vector.array(2, 0)
   v[0] := 2147483647 + 1
   v[1] := 65535 * 65535
   (v, -7 % 3) }

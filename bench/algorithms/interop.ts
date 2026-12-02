@@ -14,7 +14,7 @@ const lm =
     `
 { let n = readInt()
   readInt()
-  let mut stream = array(n, 0)
+  let mut stream = Vector.array(n, 0)
   readValues(0, ~stream)
   match decode(~stream) { Some(bytes) -> bytes
                          None -> [: -1 :] } }

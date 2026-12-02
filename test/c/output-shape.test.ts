@@ -60,7 +60,7 @@ it('keeps a restoration context beside the other types', () => {
 
 const vector = '[:1, 2:]';
 const fill =
-    'fn fillRange(n, end, ~arr) {match (dup(~n) >= dup(~end)) {true -> (); false -> {arr[dup(~n)] := dup(~n)\n fillRange(n + 1, end, ~arr)}}}\n{let arr = array(3, 0)\n fillRange(0, 3, ~arr)\n arr}';
+    'fn fillRange(n, end, ~arr) {match (dup(~n) >= dup(~end)) {true -> (); false -> {arr[dup(~n)] := dup(~n)\n fillRange(n + 1, end, ~arr)}}}\n{let arr = Vector.array(3, 0)\n fillRange(0, 3, ~arr)\n arr}';
 
 it('attaches the * of a pointer declarator to its name', () => {
     const code = compile(checkedEntry(fill));

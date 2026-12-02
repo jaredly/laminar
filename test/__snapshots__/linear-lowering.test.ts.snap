@@ -1470,7 +1470,7 @@ entry =
 
 exports[`printed linear IR the characters of a string 1`] = `
 "
-match charList("é😀") {
+match String.charList("é😀") {
     [first, ...rest] -> (first, rest)
     [] -> ('?', [])
 }
@@ -1501,9 +1501,9 @@ entry =
 exports[`printed linear IR scalars of every kind 1`] = `
 "
 {
-    let w = toU8(300)
+    let w = U8.fromInteger(300)
     let flipped = bitNot(dup(~w))
-    (w, flipped, -2.5, 'c', charCode('c'), 9007199254740993, "text", false)
+    (w, flipped, -2.5, 'c', Char.code('c'), 9007199254740993, "text", false)
 }
 ---
 entry =
@@ -3198,7 +3198,7 @@ fn at(i, ~v) ~v[i]
 {
     let v = [:1, 2:]
     at(0, ~v) := 7
-    (size(~v), dup(~v[1]), v)
+    (Vector.size(~v), dup(~v[1]), v)
 }
 ---
 fn @at(i0, v0) =
@@ -3286,9 +3286,9 @@ exports[`printed linear IR a slice, written and swapped through 1`] = `
 {
     let v = [:1, 2, 3, 4:]
     {
-        let s = ~slice(1, 3, ~v)
+        let s = ~Vector.slice(1, 3, ~v)
         s[0] := 20
-        swapElements(0, 1, ~s)
+        Vector.swapElements(0, 1, ~s)
     }
     v
 }
@@ -3338,7 +3338,7 @@ entry =
 exports[`printed linear IR an array of copies 1`] = `
 "
 {
-    let v = array(2, [:0:])
+    let v = Vector.array(2, [:0:])
     v[1][0] := 1
     v
 }

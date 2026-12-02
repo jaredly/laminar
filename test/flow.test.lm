@@ -775,15 +775,15 @@ ir-> (*c0, *xs1)=>(
     }
 )
 
-split(" ", charList("One two"))
+split(" ", String.charList("One two"))
 
-(charList("One"), charList("two"))
+(String.charList("One"), String.charList("two"))
 
 ir-> split(" ", charList("One two"))
 
-split(" ", charList("nope"))
+split(" ", String.charList("nope"))
 
-(charList("nope"), [])
+(String.charList("nope"), [])
 
 ir-> split(" ", charList("nope"))
 
@@ -805,7 +805,7 @@ ir-> (*c0, *xs1)=>(
     }
 )
 
-{splitMany(" ", charList("A B C"))}
+{splitMany(" ", String.charList("A B C"))}
 
 (["A"], ["B"], ["C"])
 
@@ -822,12 +822,12 @@ fn lines(text) splitMany("\n", text)
 ir-> (*text0)=>splitMany("\n", *text0)
 
 // fileWords :: ~(World, Handle) -> Float
-fn fileWords(~(w, f)) length'(words(charList(readFile(~(w, f)))))
+fn fileWords(~(w, f)) length'(words(String.charList(readFile(~(w, f)))))
 
 ir-> (&(w0, f1))=>length'(words(charList(readFile(&(w0, f1)))))
 
 // fileLines :: ~(World, Handle) -> Float
-fn fileLines(~(w, f)) length'(lines(charList(readFile(~(w, f)))))
+fn fileLines(~(w, f)) length'(lines(String.charList(readFile(~(w, f)))))
 
 ir-> (&(w0, f1))=>length'(lines(charList(readFile(&(w0, f1)))))
 

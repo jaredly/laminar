@@ -33,7 +33,7 @@ fn digits(chars, total) {
 // a signature that lists errors is a limit on the body. without one they are inferred
 number :: (String) ={ParseError}> mut Int
 fn number(text) {
-    if text == "" then throw Empty else digits(charList(text), 0)
+    if text == "" then throw Empty else digits(String.charList(text), 0)
 }
 
 // ---- catching some of them ----

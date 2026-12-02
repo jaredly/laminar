@@ -356,9 +356,9 @@ failures, rather than defensive checks for malformed IR:
 | --- | --- | --- |
 | Int `/` and `%` | Zero divisor | `divisor != 0` |
 | `v[i]` | Negative or too-large index | `0 <= i`, `i < len(v)` |
-| `array(n, init)` | Negative length | `n >= 0`; allocation failure is separate |
+| `Vector.array(n, init)` | Negative length | `n >= 0`; allocation failure is separate |
 | `random(n)` | Unsupported bound | `1 <= n`, `n < 2^32` |
-| `charFromCode(n)` | Outside Unicode scalar values | `0 <= n <= 0x10ffff` and `(n < 0xd800 or n > 0xdfff)` |
+| `Char.fromCode(n)` | Outside Unicode scalar values | `0 <= n <= 0x10ffff` and `(n < 0xd800 or n > 0xdfff)` |
 | `round`, `floor`, `ceil`, `trunc` | Rounded integral result does not fit Int, including NaN/infinity | Result in `[-2^63, 2^63)`; input in that range is a straightforward sufficient contract |
 | `writeFile(path, values)` | An Int element is outside `[0, 255]` | Current API requires every element to be in range; migrate byte storage to ordinary `Byte` numeric values |
 | `assert(c)` | False condition | Proof of `c`, otherwise an explicit trap effect |
@@ -459,14 +459,14 @@ complete compiled-backend or external-host audit.
 
 Extend predicate operands with a trusted vector-length observation. Conceptually,
 an index is safe when `0 <= i` and `i < len(v)`; Laminar currently spells the runtime
-length operation `size(~v)`. Choose contract syntax that denotes this observation
+length operation `Vector.size(~v)`. Choose contract syntax that denotes this observation
 without evaluating an arbitrary lens call in a predicate. The upper bound alone
 is insufficient because Int indices can be negative.
 
 Associate length evidence with the exact vector owner and its current length
 version. Element replacement preserves that version; resizing, replacing the
 vector, or an unknown operation that might change its length invalidates it.
-Snapshotting `n = size(~v)` preserves the number `n`, but `i < n` proves a current
+Snapshotting `n = Vector.size(~v)` preserves the number `n`, but `i < n` proves a current
 access safe only while the connection between `n` and that vector's length remains
 valid. Facts about one vector cannot justify an access into another merely because
 their element types match. This is the initial, specifically permitted observation

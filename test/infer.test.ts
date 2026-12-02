@@ -1,3 +1,4 @@
+import { prepareFile } from '../src/frontend/dependencies.ts';
 import { isTypeDecl } from '../src/frontend/ast.ts';
 import { describe, expect, it } from 'bun:test';
 import { readLines } from '../parser-generator/lexer.ts';
@@ -30,7 +31,7 @@ function expression(source: string): Linear {
     if (isTypeDecl(n)) {
         throw new Error('not supported yet');
     }
-    return n;
+    return prepareFile([n]).items[0]!.item as Linear;
 }
 function type(source: string, checker = new Checker()): string {
     return printType(checker.check(expression(source)).type);
@@ -80,7 +81,7 @@ describe('AST inference', () => {
         rejects('1 + true', 'type-mismatch');
         // A capitalized constructor needs no declaration.
         expect(type('Missing(1)')).toBe('[Missing(Int), ...a]');
-        rejects('round(1, 2)', 'arity-mismatch');
+        rejects('Float.round(1, 2)', 'arity-mismatch');
     });
     it('keeps first-class functions affine while top-level schemes remain reusable', () => {
         rejects(
@@ -339,7 +340,7 @@ describe('AST inference', () => {
         expect(type('fn (f, ~x) {x := f(x)}')).toBe('((a) ={b, []}> c, a/c) ={b}> ()');
         expect(type('fn (~x, y) y')).toBe('(~a, b) => b');
         expect(type('fn (~x, ~y) ()')).toBe('(~a, ~b) => ()');
-        rejects('round(~x)', 'unbound-name');
+        rejects('Float.round(~x)', 'unbound-name');
     });
     it('instantiates higher-order flow functions and updates their arguments', () => {
         const checker = new Checker();
@@ -398,7 +399,10 @@ describe('checked compilation', () => {
     it('exports the declared contract when it is narrower than the implementation', () => {
         const checker = new Checker();
         const [decl, ast] = parse('id :: (Float) => Float\nfn id(x) x');
-        checker.define(ast as Linear & { type: 'fn' }, decl as import('../src/frontend/ast.ts').Decl);
+        checker.define(
+            ast as Linear & { type: 'fn' },
+            decl as import('../src/frontend/ast.ts').Decl,
+        );
         expect(type('id(1)', checker)).toBe('Float');
         rejects('id(true)', 'type-mismatch', checker);
     });
@@ -446,7 +450,9 @@ describe('checked compilation', () => {
             TypeDiagnostic,
         );
         expect(checkFile(parse('take :: (a/()) => a\nfn take(~x) {x := ()}')).ir).toHaveLength(1);
-        expect(checkFile(parse('inc :: (~Float) => ()\nfn inc(~x) {x := x + 1}')).ir).toHaveLength(1);
+        expect(checkFile(parse('inc :: (~Float) => ()\nfn inc(~x) {x := x + 1}')).ir).toHaveLength(
+            1,
+        );
     });
     it('diagnoses mismatched and orphan declarations without publishing failures', () => {
         expect(() => checkFile(parse('other :: (a) => a\nfn id(x) x'))).toThrow(TypeDiagnostic);
@@ -640,11 +646,15 @@ describe('vectors', () => {
         rejects('[:1, true:]', 'type-mismatch');
     });
     it('focuses elements through index lenses', () => {
-        expect(type('fn (~v) dup(~v[0])')).toBe('(~Vector(a)) ={[IndexOutOfBounds({index: Int, length: Int})]}> a');
+        expect(type('fn (~v) dup(~v[0])')).toBe(
+            '(~Vector(a)) ={[IndexOutOfBounds({index: Int, length: Int})]}> a',
+        );
         expect(type('fn (i, ~v) {v[i] := true}')).toBe(
             '(Int, ~Vector(Bool)) ={[IndexOutOfBounds({index: Int, length: Int})]}> Bool',
         );
-        expect(type('fn (~v) dup(~v[0][1])')).toBe('(~Vector(Vector(a))) ={[IndexOutOfBounds({index: Int, length: Int})]}> a');
+        expect(type('fn (~v) dup(~v[0][1])')).toBe(
+            '(~Vector(Vector(a))) ={[IndexOutOfBounds({index: Int, length: Int})]}> a',
+        );
         expect(
             type(`fn (~v) {
             let x = ~v[1]
@@ -652,11 +662,13 @@ describe('vectors', () => {
         }`),
         ).toBe('(~Vector(Int)) ={[IndexOutOfBounds({index: Int, length: Int})]}> Int');
         rejects('{let v = [:1:]\nlet x = ~v[0]\nv}', 'use-while-borrowed');
-        expect(type('fn () {array(3, "x")}')).toBe('() ={[InvalidArrayLength(Int), ResourceLimit(String)]}> Vector(String)');
+        expect(type('fn () {Vector.array(3, "x")}')).toBe(
+            '() ={[InvalidArrayLength(Int), ResourceLimit(String)]}> Vector(String)',
+        );
         expect(type('fn (~v) {v[dup(~v[0])] := 1}')).toBe(
             '(~Vector(Int)) ={[IndexOutOfBounds({index: Int, length: Int})]}> Int',
         );
-        expect(type('fn (~v) size(~v)')).toBe('(~Vector(a)) => Int');
+        expect(type('fn (~v) Vector.size(~v)')).toBe('(~Vector(a)) => Int');
     });
     it('keeps elements full and of the element type', () => {
         rejects('fn (v) v[0]', 'index-value');
@@ -678,13 +690,13 @@ describe('vectors', () => {
     }
 }
 fn range(n) {
-    let arr = array(dup(~n), 0)
+    let arr = Vector.array(dup(~n), 0)
     fillRange(0, n, ~arr)
     arr
 }
 try {range(10)} catch {_ -> [::]}`) as Linear[];
         const types = [fill, range].map((f) => {
-            const checked = checker.check(f);
+            const checked = checker.check(prepareFile([f]).items[0]!.item as Linear);
             checker.publish(checked);
             return printType(checked.type);
         });

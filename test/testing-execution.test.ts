@@ -29,7 +29,7 @@ const passing = [
     assertEqual([[1], [2, 3]], [[1], [2, 3]])
     assertEqual([:"a", "b":], [:"a", "b":])
     assertEqual(Some([1]), Some([1]))
-    assertEqual(charList("ab"), ['a', 'b'])
+    assertEqual(String.charList("ab"), ['a', 'b'])
 }`,
     },
     {
@@ -89,7 +89,8 @@ const summary = (reports: TestReport[]) =>
         failure: failure && {
             code: failure.code,
             // The reference report also displays the assertion operands.
-            message: failure.code === 'assert-equal' ? failure.message.split('\n')[0] : failure.message,
+            message:
+                failure.code === 'assert-equal' ? failure.message.split('\n')[0] : failure.message,
         },
         output: failure ? output : '',
     }));

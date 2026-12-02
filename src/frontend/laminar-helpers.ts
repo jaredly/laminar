@@ -161,7 +161,7 @@ export const infixOf = (parts: IfPart[], loc: Linear['loc']): Linear => {
         return s.negate
             ? {
                   type: 'apply',
-                  fn: { type: 'id', text: 'not', loc },
+                  fn: { type: 'id', text: 'Bool.not', invented: true, loc },
                   args: [value],
                   loc,
                   ...endOf(value),

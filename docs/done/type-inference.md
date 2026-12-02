@@ -45,8 +45,8 @@ const compiled = checkFile(file);
 ## Numbers and characters
 
 `Int` is a 64-bit signed integer, `Float` an IEEE-754 double, and `Char` a Unicode scalar
-value, written `'a'`. Nothing converts between them: use `toFloat`, `round`, `floor`, `ceil`,
-`trunc`, `charCode` and `charFromCode`.
+value, written `'a'`. Nothing converts between them: use `Float.fromInt`, `Float.round`, `Float.floor`, `Float.ceil`,
+`Float.trunc`, `Char.code` and `Char.fromCode`.
 
 `+ - * / %` and negation take two operands of one `Numeric` type (`Int` or `Float`), and
 `< > <= >=` two of one `Ordered` type (those and `Char`). `fn add(x, y) { x + y }` has the
@@ -794,7 +794,7 @@ differs from it.
 ## Vectors
 
 `[:a, b, c:]` builds a homogeneous `Vector<a>` (`[::]` is `Vector<a>`),
-`array(n, init)` makes one of length `n`, and `size(~v)` is its length. Elements
+`Vector.array(n, init)` makes one of length `n`, and `Vector.size(~v)` is its length. Elements
 are only reached through an index lens: `dup(~v[i])`, `v[i] := x`, `f(~v[i])`,
 `let x = ~v[i]`, and chains such as `v[i][j]`. A bare `v[i]` in value position is
 rejected (`index-value`).

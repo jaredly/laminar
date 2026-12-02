@@ -252,7 +252,7 @@ In pure mode no function value can be copied by `dup` or `array`. Dependencies a
 exception, since each `#name` read copies the entry: the only functions `inject` accepts are
 top-level ones, named at the `inject`.
 
-`array(n, value)` copies its value but had no copy requirement, so in dual mode it could duplicate a
+`Vector.array(n, value)` copies its value but had no copy requirement, so in dual mode it could duplicate a
 linear value. It now has the requirement `dup` has.
 
 ### No runtime code

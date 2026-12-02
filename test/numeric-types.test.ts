@@ -1,11 +1,12 @@
-import {checkedEntry, caughtEntry, successfulValue} from './backend/checked-entry.ts';
+import { checkedEntry, caughtEntry, successfulValue } from './backend/checked-entry.ts';
 import { describe, expect, it } from 'bun:test';
 import { checkSource } from '../src/compiler.ts';
 import { executeTypedProgram } from '../src/eval-typed.ts';
 import { goTarget, wasm32Emscripten } from '../src/backend/target.ts';
 import { specializeProgram } from '../src/specialize/specialize.ts';
 
-const run = (source: string) => successfulValue(executeTypedProgram(checkSource(checkedEntry(source))));
+const run = (source: string) =>
+    successfulValue(executeTypedProgram(checkSource(checkedEntry(source))));
 
 const code = (source: string): string | undefined => {
     try {
@@ -18,10 +19,10 @@ const code = (source: string): string | undefined => {
 
 describe('numeric types', () => {
     it('never converts between Int and Float', () => {
-        expect(code('fn f(x, y) { x + y }\n{let a = 1.0\n let b = toFloat(2)\n f(a, b)}')).toBe(
-            undefined,
-        );
-        expect(code('{1.0 + round(2.5)}')).toBe('type-mismatch');
+        expect(
+            code('fn f(x, y) { x + y }\n{let a = 1.0\n let b = Float.fromInt(2)\n f(a, b)}'),
+        ).toBe(undefined);
+        expect(code('{1.0 + Float.round(2.5)}')).toBe('type-mismatch');
         expect(code('{let v = [:1:]\n let i = 0.0\n dup(~v[i])}')).toBe('type-mismatch');
     });
 
@@ -39,7 +40,9 @@ describe('numeric types', () => {
 
     it('lets an operand, a signature, a pattern or a later use decide a literal', () => {
         expect(run('fn half(x) { x / 2.0 }\n{half(3)}')).toBe(1.5);
-        expect(run('half :: (Float) ={[DivisionByZero]}> Float\nfn half(x) { x / 2 }\n{half(3)}')).toBe(1.5);
+        expect(
+            run('half :: (Float) ={[DivisionByZero]}> Float\nfn half(x) { x / 2 }\n{half(3)}'),
+        ).toBe(1.5);
         expect(run('two :: () => Float\nfn two() { 2 }\n{two() / 4}')).toBe(0.5);
         expect(run('{let x = 2.0\n match x { 2 -> true\n _ -> false }}')).toBe(true);
         expect(run('{let h = 1 / 2\n h * 3.0}')).toBe(1.5);
@@ -75,11 +78,13 @@ describe('numeric types', () => {
     });
 
     it('converts explicitly and throws IntConversion when there is no Int', () => {
-        expect(run('{(round(2.5), round(-2.5), floor(-1.5), ceil(-1.5), trunc(-1.5))}')).toEqual([
-            3, -2, -2, -1, -1,
-        ]);
+        expect(
+            run(
+                '{(Float.round(2.5), Float.round(-2.5), Float.floor(-1.5), Float.ceil(-1.5), Float.trunc(-1.5))}',
+            ),
+        ).toEqual([3, -2, -2, -1, -1]);
         for (const bad of ['1.0 / 0.0', '0.0 / 0.0', '9223372036854775807.0'])
-            expect(run(caughtEntry(`{trunc(${bad})}`, 'IntConversion(_)'))).toBe(true);
+            expect(run(caughtEntry(`{Float.trunc(${bad})}`, 'IntConversion(_)'))).toBe(true);
     });
 
     it('makes a number nothing decides an Int, so specialization can still bound it', () => {

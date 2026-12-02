@@ -18,11 +18,14 @@ fn owns(f) { f("o") }
 reads :: ((String) => String) => String
 fn reads(f) { f("r") }
 `;
-const main = (body: string, top = '') =>
-    `${conversionPrelude}${top}fn go() {\n ${body}\n }\ngo()`;
+const main = (body: string, top = '') => `${conversionPrelude}${top}fn go() {\n ${body}\n }\ngo()`;
 
 export const conversionSamples: { name: string; source: string; expected: unknown }[] = [
-    { name: 'a definition that reads takes ownership', source: main('owns(show)'), expected: 'x o' },
+    {
+        name: 'a definition that reads takes ownership',
+        source: main('owns(show)'),
+        expected: 'x o',
+    },
     {
         name: 'a lambda that reads takes ownership',
         source: main('owns(fn (s) { "l ${s}" })'),
@@ -124,7 +127,7 @@ export const conversionSamples: { name: string; source: string; expected: unknow
     },
     {
         name: 'pure: a built-in that reads goes where a callback is inferred',
-        source: 'fn ap(f) { f(2.5) }\nap(round)',
+        source: 'fn ap(f) { f(2.5) }\nap(Float.round)',
         expected: 3,
     },
 ];

@@ -84,7 +84,7 @@ invalidated views; and separate representation-matched and practical comparisons
 
 **Implemented** ([semantics](../compiler.md#assigning-from-the-vector-being-assigned-to),
 `test/indexed-assignment.test.ts`), for values that read the destination's vector only through
-`dup(~place)` and `size(~place)`. The original benchmark sources keep their explicit temporaries; `heap-indexed` measures the direct-assignment form alongside them.
+`dup(~place)` and `Vector.size(~place)`. The original benchmark sources keep their explicit temporaries; `heap-indexed` measures the direct-assignment form alongside them.
 
 Allow an ordinary same-vector assignment such as:
 

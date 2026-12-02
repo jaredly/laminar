@@ -42,41 +42,41 @@ const probes: Record<string, string> = {
     '>=': '1 >= 2',
     '<=': '1 <= 2',
     '~-': '{let x = 1\n -x}',
-    toFloat: 'toFloat(1)',
-    charCode: "charCode('a')",
-    charFromCode: 'charFromCode(97)',
-    bitAnd: 'bitAnd(toU8(3), toU8(1))',
-    bitOr: 'bitOr(toU8(3), toU8(1))',
-    bitXor: 'bitXor(toU8(3), toU8(1))',
-    bitNot: 'bitNot(toU8(1))',
-    bitShiftLeft: 'bitShiftLeft(toU8(1), 1)',
-    bitShiftRight: 'bitShiftRight(toU8(1), 1)',
-    bitRotateLeft: 'bitRotateLeft(toU8(1), 1)',
-    bitRotateRight: 'bitRotateRight(toU8(1), 1)',
-    toU8: 'toU8(1)',
-    toU32: 'toU32(1)',
-    toU64: 'toU64(1)',
-    toInt: 'toInt(toU8(1))',
-    round: 'round(1.5)',
-    floor: 'floor(1.5)',
-    ceil: 'ceil(1.5)',
-    trunc: 'trunc(1.5)',
+    toFloat: 'Float.fromInt(1)',
+    charCode: "Char.code('a')",
+    charFromCode: 'Char.fromCode(97)',
+    bitAnd: 'bitAnd(U8.fromInteger(3), U8.fromInteger(1))',
+    bitOr: 'bitOr(U8.fromInteger(3), U8.fromInteger(1))',
+    bitXor: 'bitXor(U8.fromInteger(3), U8.fromInteger(1))',
+    bitNot: 'bitNot(U8.fromInteger(1))',
+    bitShiftLeft: 'bitShiftLeft(U8.fromInteger(1), 1)',
+    bitShiftRight: 'bitShiftRight(U8.fromInteger(1), 1)',
+    bitRotateLeft: 'bitRotateLeft(U8.fromInteger(1), 1)',
+    bitRotateRight: 'bitRotateRight(U8.fromInteger(1), 1)',
+    toU8: 'U8.fromInteger(1)',
+    toU32: 'U32.fromInteger(1)',
+    toU64: 'U64.fromInteger(1)',
+    toInt: 'Int.fromInteger(U8.fromInteger(1))',
+    round: 'Float.round(1.5)',
+    floor: 'Float.floor(1.5)',
+    ceil: 'Float.ceil(1.5)',
+    trunc: 'Float.trunc(1.5)',
     panic: '{if false then panic("never") else ()}',
     assert: 'assert(true)',
     assertEqual: 'assertEqual(1, 1)',
     heapsize: 'heapsize()',
     fst: '{let x = (1, 2)\n fst(~x) := true\n x}',
     dup: '{let x = 1\n dup(~x)}',
-    array: 'array(2, 0)',
-    swapElements: '{let v = [:1, 2:]\n swapElements(0, 1, ~v)}',
-    slice: '{let v = [:1, 2:]\n let s = ~slice(0, 1, ~v)\n size(~s)}',
+    array: 'Vector.array(2, 0)',
+    swapElements: '{let v = [:1, 2:]\n Vector.swapElements(0, 1, ~v)}',
+    slice: '{let v = [:1, 2:]\n let s = ~Vector.slice(0, 1, ~v)\n Vector.size(~s)}',
     readBytes: '{writeFile("probe.bin", [:0:])\n readBytes("probe.bin")}',
-    writeBytes: '{let v = [:toU8(0):]\n writeBytes("probe.bin", ~v)}',
-    size: '{let v = [:1:]\n size(~v)}',
+    writeBytes: '{let v = [:U8.fromInteger(0):]\n writeBytes("probe.bin", ~v)}',
+    size: '{let v = [:1:]\n Vector.size(~v)}',
     '[]': '{let v = [:1:]\n dup(~v[0])}',
     '[::]': '[::]',
     '[:push:]': '[:1:]',
-    charList: 'charList("ab")',
+    charList: 'String.charList("ab")',
     getInput: 'getInput("> ")',
     print: 'print("x")',
     write: 'write("x")',
@@ -139,7 +139,19 @@ for (const entry of runtimeImports)
     it(`implements ${entry.name} on every claimed backend`, () => {
         const source = probes[entry.name]!;
         if (entry.backends.includes('reference'))
-            expect(referenceRun(typedProgram(checkedEntry(source.replaceAll('"probe.bin"', JSON.stringify(join(directory, 'probe.bin'))))), 'line\n').result).toMatchObject({name: returned(null).name});
+            expect(
+                referenceRun(
+                    typedProgram(
+                        checkedEntry(
+                            source.replaceAll(
+                                '"probe.bin"',
+                                JSON.stringify(join(directory, 'probe.bin')),
+                            ),
+                        ),
+                    ),
+                    'line\n',
+                ).result,
+            ).toMatchObject({ name: returned(null).name });
         if (entry.backends.includes('c')) expect(() => emitC(compile(source))).not.toThrow();
         if (entry.backends.includes('go'))
             expect(() => emitGo(compile(source, goTarget('test')))).not.toThrow();
@@ -166,7 +178,9 @@ it('marks result lines only for programs that use host I/O', () => {
 });
 
 it('captures reference host output and input', () => {
-    expect<unknown>(referenceRun(typedProgram(checkedEntry('{print("a")\n getInput("? ")}')), 'b\n')).toEqual({
+    expect<unknown>(
+        referenceRun(typedProgram(checkedEntry('{print("a")\n getInput("? ")}')), 'b\n'),
+    ).toEqual({
         result: returned('b'),
         output: 'a\n? ',
     });

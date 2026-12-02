@@ -140,7 +140,7 @@ addressable, so every *address-taken* backing lives in linear memory:
 
 - **Non-escaping backing** gets a slot in a per-function frame on a shadow
   stack. A mutable global `$sp` grows downward. The prologue subtracts the
-  frame size (aligned to 16) and the epilogue restores it. Lowering is
+  frame Vector.size (aligned to 16) and the epilogue restores it. Lowering is
   structured and has no early returns, so one prologue and one epilogue per
   function are enough. A trap abandons the instance, so it never needs to
   unwind.

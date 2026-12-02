@@ -423,7 +423,7 @@ bindings, moves, duplication, replacement and tuple joins. A consumer requests o
 the components it needs. For example:
 
 ```laminar
-{let (a, _) = (1, charList("discarded"))
+{let (a, _) = (1, String.charList("discarded"))
  a}
 ```
 

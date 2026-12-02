@@ -1,6 +1,6 @@
 // laminar: dual
 fn repeat(n, size) {
-    let mut buffer = array(size, 0)
+    let mut buffer = Vector.array(size, 0)
     buffer[0] := dup(n)
     if n == 1 then dup(~buffer[0]) else repeat(n - 1, size)
 }

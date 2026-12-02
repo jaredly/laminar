@@ -163,7 +163,7 @@ fn run() {
         let _ = build(20)
         0
     } catch {
-        Done(why) -> size(~why)
+        Done(why) -> Vector.size(~why)
     }
 }
 run()`,
@@ -184,7 +184,7 @@ fn check(n) { if dup(~n) == 2 then throw Low([:"two":]) else () }
         bump(~count, 5)
         0
     } catch {
-        Low(why) -> size(~why)
+        Low(why) -> Vector.size(~why)
     }
     (seen, count)
 }`,
@@ -269,7 +269,7 @@ fn attempt(term) {
 }
 fn b(n) { if dup(~n) == 0 then throw Bad else a(n - 1) }
 fn attempt(n) {
-    try { a(n) } catch { Other(why) -> size(~why) }
+    try { a(n) } catch { Other(why) -> Vector.size(~why) }
 }
 (attempt(1), attempt(2), attempt(5))`,
             [2, 0, 2],

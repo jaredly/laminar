@@ -8,7 +8,7 @@ const entries: { name: string; n: number; ints: string; debug: boolean; source: 
 for (const n of [10000, 20000, 40000])
     for (const ints of ['default', 'exact'] as const)
         for (const debug of [false, true]) {
-            const source = `fn fill(n,end,~v) {if dup(~n) == dup(~end) then () else {v[dup(~n)] := dup(~n)\nfill(n + 1,end,~v)}}\n{let v = array(${n},0)\nfill(0,${n},~v)\ndup(~v[${n - 1}])}`;
+            const source = `fn fill(n,end,~v) {if dup(~n) == dup(~end) then () else {v[dup(~n)] := dup(~n)\nfill(n + 1,end,~v)}}\n{let v = Vector.array(${n},0)\nfill(0,${n},~v)\ndup(~v[${n - 1}])}`;
             const code = compileTs(checkSource(checkedEntry(source)), { ints, debug }).code.replace(
                 'export function main(',
                 'function programMain(',

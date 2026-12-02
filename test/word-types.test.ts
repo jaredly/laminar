@@ -5,8 +5,7 @@ import { checkSource } from '../src/compiler.ts';
 import { executeTypedProgram } from '../src/eval-typed.ts';
 import { expectRun, executionEnabled } from './backend/backends.ts';
 
-const execution = (name: 'native' | 'go') =>
-    executionEnabled(name) ? it : it.skip;
+const execution = (name: 'native' | 'go') => (executionEnabled(name) ? it : it.skip);
 /** A result with `bigint`s spelled in full, as a compiled program prints them. */
 const printed = (value: unknown): string =>
     Array.isArray(value)
@@ -14,7 +13,8 @@ const printed = (value: unknown): string =>
         : typeof value === 'string'
           ? JSON.stringify(value)
           : String(value);
-const reference = (source: string) => printed(successfulValue(executeTypedProgram(checkSource(checkedEntry(source)))));
+const reference = (source: string) =>
+    printed(successfulValue(executeTypedProgram(checkSource(checkedEntry(source)))));
 const code = (source: string) => {
     try {
         checkSource(source);
@@ -114,11 +114,11 @@ fn name(n) {
 }
 {
     let a = add()
-    let mut bytes = [:toU8(0), toU8(255), toU8(128):]
-    bytes[0] := toU8(511)
-    let text = "\${toU8(200)} \${toU32(-1)} \${toU64(-1)}"
-    let converted = (toInt(toU8(255)), toInt(toU64(-1)), toU64(toInt(toU32(-1))), toU8(-1), toU32(0x1ffffffff))
-    (a, name(toU64(-1)), name(0), name(7), text, converted, bytes)
+    let mut bytes = [:U8.fromInteger(0), U8.fromInteger(255), U8.fromInteger(128):]
+    bytes[0] := U8.fromInteger(511)
+    let text = "\${U8.fromInteger(200)} \${U32.fromInteger(-1)} \${U64.fromInteger(-1)}"
+    let converted = (Int.fromInteger(U8.fromInteger(255)), Int.fromInteger(U64.fromInteger(-1)), U64.fromInteger(Int.fromInteger(U32.fromInteger(-1))), U8.fromInteger(-1), U32.fromInteger(0x1ffffffff))
+    (a, name(U64.fromInteger(-1)), name(0), name(7), text, converted, bytes)
 }`;
 const constantsOutput =
     '[[0,4294967295,18446744073709551613,18446744073709551615,true,false],"max","zero","other",' +
@@ -126,7 +126,7 @@ const constantsOutput =
 
 // Known-answer hashes over the ASCII bytes of a message.
 const message = '123456789';
-const bytes = `[:${[...message].map((c) => `toU8(${c.charCodeAt(0)})`).join(', ')}:]`;
+const bytes = `[:${[...message].map((c) => `U8.fromInteger(${c.charCodeAt(0)})`).join(', ')}:]`;
 const hashes = `// laminar: dual
 crcBit :: (U32, Int) => U32
 fn crcBit(c, k) {
@@ -136,20 +136,20 @@ fn crcBit(c, k) {
     }
 }
 fn crc(i, c, ~data) {
-    if i == size(~data) then bitNot(c) else {
-        let next = crcBit(bitXor(c, toU32(dup(~data[i]))), 8)
+    if i == Vector.size(~data) then bitNot(c) else {
+        let next = crcBit(bitXor(c, U32.fromInteger(dup(~data[i]))), 8)
         crc(i + 1, next, ~data)
     }
 }
 fn fnv32(i, h, ~data) {
-    if i == size(~data) then h else {
-        let next = bitXor(h, toU32(dup(~data[i]))) * 16777619
+    if i == Vector.size(~data) then h else {
+        let next = bitXor(h, U32.fromInteger(dup(~data[i]))) * 16777619
         fnv32(i + 1, next, ~data)
     }
 }
 fn fnv64(i, h, ~data) {
-    if i == size(~data) then h else {
-        let next = bitXor(h, toU64(dup(~data[i]))) * 0x100000001b3
+    if i == Vector.size(~data) then h else {
+        let next = bitXor(h, U64.fromInteger(dup(~data[i]))) * 0x100000001b3
         fnv64(i + 1, next, ~data)
     }
 }
@@ -177,7 +177,7 @@ const primes = [
 ];
 /** The first 32 bits of the fraction of a root, as the standard defines its constants. */
 const fraction = (value: number) => Math.floor((value - Math.floor(value)) * 2 ** 32);
-const vector = (items: number[]) => `[:${items.map((n) => `toU32(${n})`).join(', ')}:]`;
+const vector = (items: number[]) => `[:${items.map((n) => `U32.fromInteger(${n})`).join(', ')}:]`;
 const sha = `// laminar: dual
 fn expand(i, ~w) {
     if i == 64 then () else {
@@ -202,13 +202,13 @@ fn rounds(i, a, b, c, d, e, f, g, h, ~w, ~k) {
 }
 {
     let mut k = ${vector(primes.map((p) => fraction(Math.cbrt(p))))}
-    let mut w = array(64, toU32(0))
-    w[0] := toU32(0x61626380)
-    w[15] := toU32(24)
+    let mut w = Vector.array(64, U32.fromInteger(0))
+    w[0] := U32.fromInteger(0x61626380)
+    w[15] := U32.fromInteger(24)
     expand(16, ~w)
     let start = (${primes
         .slice(0, 8)
-        .map((p) => `toU32(${fraction(Math.sqrt(p))})`)
+        .map((p) => `U32.fromInteger(${fraction(Math.sqrt(p))})`)
         .join(', ')})
     let (h0, h1, h2, h3, h4, h5, h6, h7) = start
     let (a, b, c, d, e, f, g, h) = rounds(0, h0, h1, h2, h3, h4, h5, h6, h7, ~w, ~k)
@@ -225,11 +225,11 @@ const programs = [
 ] as const;
 
 const traps = [
-    'fn d(a, b) { toU32(a) / toU32(b) }\n{let unused = d(1, 0)\n 2}',
-    'fn r(a, b) { toU64(a) % toU64(b) }\n{r(1, 0)}',
-    '{let unused = toU8(1) / toU8(0)\n 2}',
-    'fn s(n) { bitShiftLeft(toU8(1), n) }\n{let unused = s(-1)\n 2}',
-    'fn s(n) { bitShiftRight(toU64(1), n) }\n{s(-64)}',
+    'fn d(a, b) { U32.fromInteger(a) / U32.fromInteger(b) }\n{let unused = d(1, 0)\n 2}',
+    'fn r(a, b) { U64.fromInteger(a) % U64.fromInteger(b) }\n{r(1, 0)}',
+    '{let unused = U8.fromInteger(1) / U8.fromInteger(0)\n 2}',
+    'fn s(n) { bitShiftLeft(U8.fromInteger(1), n) }\n{let unused = s(-1)\n 2}',
+    'fn s(n) { bitShiftRight(U64.fromInteger(1), n) }\n{s(-64)}',
 ];
 
 describe('unsigned word execution', () => {
@@ -246,13 +246,21 @@ describe('unsigned word execution', () => {
             );
     }
     it('catches checked word failures in the reference evaluator', () => {
-        for (const [i, source] of traps.entries()) expect(reference(caughtEntry(source, i < 3 ? 'DivisionByZero' : 'NegativeShift(_)'))).toBe('true');
+        for (const [i, source] of traps.entries())
+            expect(
+                reference(caughtEntry(source, i < 3 ? 'DivisionByZero' : 'NegativeShift(_)')),
+            ).toBe('true');
     });
     for (const name of ['native', 'go'] as const)
         execution(name)(
             `catches checked word failures on ${name}`,
             async () => {
-                for (const [i, source] of traps.entries()) await expectRun(name, caughtEntry(source, i < 3 ? 'DivisionByZero' : 'NegativeShift(_)'), {expected: true});
+                for (const [i, source] of traps.entries())
+                    await expectRun(
+                        name,
+                        caughtEntry(source, i < 3 ? 'DivisionByZero' : 'NegativeShift(_)'),
+                        { expected: true },
+                    );
             },
             180000,
         );
@@ -260,7 +268,8 @@ describe('unsigned word execution', () => {
 
 describe('unsigned word types', () => {
     it('checks full-width literals exactly', () => {
-        const of = (type: string, literal: string) => `f :: () => ${type}\nfn f() { ${literal} }\n{1}`;
+        const of = (type: string, literal: string) =>
+            `f :: () => ${type}\nfn f() { ${literal} }\n{1}`;
         for (const [type, width] of Object.entries(widths)) {
             const max = (1n << width) - 1n;
             expect(code(of(type, String(max)))).toBe('ok');
@@ -274,19 +283,21 @@ describe('unsigned word types', () => {
         );
     });
     it('keeps the widths and the operations apart', () => {
-        expect(code('{toU8(1) + toU32(2)}')).toBe('type-mismatch');
-        expect(code('{toU32(1) + 1.5}')).toBe('type-mismatch');
-        expect(code('// laminar: dual\n{let mut v = [:1:]\n size(~v) + toU32(1)}')).toBe('type-mismatch');
+        expect(code('{U8.fromInteger(1) + U32.fromInteger(2)}')).toBe('type-mismatch');
+        expect(code('{U32.fromInteger(1) + 1.5}')).toBe('type-mismatch');
+        expect(
+            code('// laminar: dual\n{let mut v = [:1:]\n Vector.size(~v) + U32.fromInteger(1)}'),
+        ).toBe('type-mismatch');
         expect(code('{bitAnd(1, 2)}')).toBe('not-word');
         expect(code('{bitNot(1.5)}')).toBe('not-word');
         expect(code('fn f(x) { bitNot(x) }\n{f(1)}')).toBe('not-word');
-        expect(code('{toU8(1.5)}')).toBe('not-integer');
-        expect(code('{toFloat(toU8(1))}')).toBe('type-mismatch');
-        expect(code('{[:1, 2:][toU32(0)]}')).not.toBe('ok');
+        expect(code('{U8.fromInteger(1.5)}')).toBe('not-integer');
+        expect(code('{Float.fromInt(U8.fromInteger(1))}')).toBe('type-mismatch');
+        expect(code('{[:1, 2:][U32.fromInteger(0)]}')).not.toBe('ok');
     });
     it('keeps a generic definition generic over the words', () => {
         const source = `fn mix(a, b) { bitXor(a, b) }
-{(mix(toU8(0xf0), 0xff), mix(toU64(1), 3))}`;
+{(mix(U8.fromInteger(0xf0), 0xff), mix(U64.fromInteger(1), 3))}`;
         expect(reference(source)).toBe('[15,2]');
     });
     it('makes an undecided word of a closure nothing calls a U32', () => {

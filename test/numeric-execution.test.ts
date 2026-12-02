@@ -1,5 +1,5 @@
 import { executionEnabled } from './backend/backends.ts';
-import {checkedEntry, caughtEntry, successfulValue} from './backend/checked-entry.ts';
+import { checkedEntry, caughtEntry, successfulValue } from './backend/checked-entry.ts';
 import { describe, expect, it } from 'bun:test';
 import { spawnSync } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -63,10 +63,10 @@ fn name(n) {
 }
 {
     let mut v = [:10, 20, 30:]
-    let n = size(~v)
+    let n = Vector.size(~v)
     let third = dup(~v[2])
-    let edges = "\${flip(${least})} \${flip(5)} \${twice(21)} \${twice(1.5)} \${toFloat(7) / 2.0}"
-    let rounding = "\${round(2.5)} \${round(-2.5)} \${floor(-1.5)} \${ceil(-1.5)} \${trunc(-1.5)}"
+    let edges = "\${flip(${least})} \${flip(5)} \${twice(21)} \${twice(1.5)} \${Float.fromInt(7) / 2.0}"
+    let rounding = "\${Float.round(2.5)} \${Float.round(-2.5)} \${Float.floor(-1.5)} \${Float.ceil(-1.5)} \${Float.trunc(-1.5)}"
     let zeros = "\${flip(0.0)} \${1.0 / flip(0.0)} \${name(3)} \${name(${most})} \${name(4)}"
     (edges, rounding, zeros, n, third, flip(2) == -2, twice(2.5) == 5.0)
 }`;
@@ -78,12 +78,12 @@ const traps = [
     // The result is not used, which must not remove the trap.
     'fn div(a, b) { a / b }\n{let unused = div(1, 0)\n 2}',
     '{let unused = 1 % 0\n 2}',
-    'fn f(x) { trunc(x) }\n{f(1.0 / 0.0)}',
-    'fn f(x) { round(x) }\n{f(0.0 / 0.0)}',
-    `fn f(x) { floor(x) }\n{f(${most}.0)}`,
-    'fn f(x) { let unused = ceil(x)\n 1 }\n{f(1.0 / 0.0)}',
+    'fn f(x) { Float.trunc(x) }\n{f(1.0 / 0.0)}',
+    'fn f(x) { Float.round(x) }\n{f(0.0 / 0.0)}',
+    `fn f(x) { Float.floor(x) }\n{f(${most}.0)}`,
+    'fn f(x) { let unused = Float.ceil(x)\n 1 }\n{f(1.0 / 0.0)}',
     '{let v = [:1:]\n dup(~v[-1])}',
-    '{let v = array(-1, 0)\n size(~v)}',
+    '{let v = Vector.array(-1, 0)\n Vector.size(~v)}',
 ];
 
 const execute = (source: string, name: 'native' | 'go') => {
@@ -115,7 +115,9 @@ describe('Int execution', () => {
     for (const [label, source] of Object.entries(programs)) {
         const expected = outputs[label as keyof typeof outputs];
         it(`runs ${label} arithmetic in the reference evaluator`, () => {
-            expect(printed(successfulValue(executeTypedProgram(checkSource(checkedEntry(source)))))).toBe(expected);
+            expect(
+                printed(successfulValue(executeTypedProgram(checkSource(checkedEntry(source))))),
+            ).toBe(expected);
         });
         for (const name of ['native', 'go'] as const)
             (executionEnabled(name) ? it : it.skip)(
@@ -123,23 +125,55 @@ describe('Int execution', () => {
                 () => {
                     const run = execute(source, name);
                     expect(run.stderr).toBe('');
-                    expect(run.stdout.trim()).toBe(`{"kind":"variant","name":"CorpusReturned","items":[${expected}]}`);
+                    expect(run.stdout.trim()).toBe(
+                        `{"kind":"variant","name":"CorpusReturned","items":[${expected}]}`,
+                    );
                 },
                 60000,
             );
     }
 
     it('catches numeric domain failures in the reference evaluator', () => {
-        for (const [i, source] of traps.entries()) expect(executeTypedProgram(checkSource(caughtEntry(source, i < 4 ? 'DivisionByZero' : i < 8 ? 'IntConversion(_)' : i === 8 ? 'IndexOutOfBounds(_)' : 'InvalidArrayLength(_)')))).toBe(true);
+        for (const [i, source] of traps.entries())
+            expect(
+                executeTypedProgram(
+                    checkSource(
+                        caughtEntry(
+                            source,
+                            i < 4
+                                ? 'DivisionByZero'
+                                : i < 8
+                                  ? 'IntConversion(_)'
+                                  : i === 8
+                                    ? 'IndexOutOfBounds(_)'
+                                    : 'InvalidArrayLength(_)',
+                        ),
+                    ),
+                ),
+            ).toBe(true);
     });
     for (const name of ['native', 'go'] as const)
         (executionEnabled(name) ? it : it.skip)(
             `catches numeric domain failures on ${name}`,
             () => {
                 for (const [i, source] of traps.entries()) {
-                    const run = execute(caughtEntry(source, i < 4 ? 'DivisionByZero' : i < 8 ? 'IntConversion(_)' : i === 8 ? 'IndexOutOfBounds(_)' : 'InvalidArrayLength(_)'), name);
+                    const run = execute(
+                        caughtEntry(
+                            source,
+                            i < 4
+                                ? 'DivisionByZero'
+                                : i < 8
+                                  ? 'IntConversion(_)'
+                                  : i === 8
+                                    ? 'IndexOutOfBounds(_)'
+                                    : 'InvalidArrayLength(_)',
+                        ),
+                        name,
+                    );
                     expect(run.status).toBe(0);
-                    expect(run.stdout.trim()).toBe('{"kind":"variant","name":"CorpusReturned","items":[true]}');
+                    expect(run.stdout.trim()).toBe(
+                        '{"kind":"variant","name":"CorpusReturned","items":[true]}',
+                    );
                 }
             },
             180000,
@@ -161,8 +195,8 @@ const characters = `fn name(c) {
 }
 fn less(a, b) { a < b }
 fn same(a, b) { a == b }
-fn code(c) { charCode(c) }
-fn from(n) { charFromCode(n) }
+fn code(c) { Char.code(c) }
+fn from(n) { Char.fromCode(n) }
 fn spell(l) {
     match l {
         [] -> ""
@@ -172,8 +206,8 @@ fn spell(l) {
 {
     let names = "\${name('a')},\${name('\\n')},\${name('\\'')},\${name('(')},\${name('é')},\${name('😀')},\${name(')')}"
     let compared = "\${less('a', 'b')} \${less('é', 'z')} \${less('\\uE000', '😀')} \${same('x', 'x')} \${'a' < 'b'}"
-    let codes = "\${code('a')} \${code('é')} \${code('€')} \${code('😀')} \${charCode('z') + 1}"
-    let spelled = spell(charList("aé€😀 \\"\\\\"))
+    let codes = "\${code('a')} \${code('é')} \${code('€')} \${code('😀')} \${Char.code('z') + 1}"
+    let spelled = spell(String.charList("aé€😀 \\"\\\\"))
     (names, compared, codes, spelled, from(233), from(128512), '"', '\\\\', '\\t', 'u')
 }`.replace("'\\uE000'", "'\uE000'");
 const charactersOutput = JSON.stringify([
@@ -190,14 +224,18 @@ const charactersOutput = JSON.stringify([
 ]);
 
 const badCodes = ['-1', '55296', '57343', '1114112'].map(
-    (code) => `fn from(n) { charFromCode(n) }\n{from(${code})}`,
+    (code) => `fn from(n) { Char.fromCode(n) }\n{from(${code})}`,
 );
 
 describe('Char execution', () => {
     it('runs in the reference evaluator', () => {
-        expect(printed(successfulValue(executeTypedProgram(checkSource(checkedEntry(characters)))))).toBe(charactersOutput);
+        expect(
+            printed(successfulValue(executeTypedProgram(checkSource(checkedEntry(characters))))),
+        ).toBe(charactersOutput);
         for (const source of badCodes)
-            expect(executeTypedProgram(checkSource(caughtEntry(source, 'InvalidCharCode(_)')))).toBe(true);
+            expect(
+                executeTypedProgram(checkSource(caughtEntry(source, 'InvalidCharCode(_)'))),
+            ).toBe(true);
     });
     for (const name of ['native', 'go'] as const) {
         (executionEnabled(name) ? it : it.skip)(
@@ -205,7 +243,9 @@ describe('Char execution', () => {
             () => {
                 const run = execute(characters, name);
                 expect(run.stderr).toBe('');
-                expect(successfulValue(JSON.parse(run.stdout))).toEqual(JSON.parse(charactersOutput));
+                expect(successfulValue(JSON.parse(run.stdout))).toEqual(
+                    JSON.parse(charactersOutput),
+                );
             },
             60000,
         );
@@ -233,7 +273,7 @@ describe('Char types', () => {
         return 'ok';
     };
     it('is neither a String nor a number', () => {
-        expect(code("{'a' == \"a\"}")).toBe('type-mismatch');
+        expect(code('{\'a\' == "a"}')).toBe('type-mismatch');
         expect(code("{'a' == 97}")).toBe('type-mismatch');
         expect(code("fn add(a, b) { a + b }\n{add('a', 'b')}")).toBe('not-numeric');
     });
