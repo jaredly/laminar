@@ -1469,6 +1469,14 @@ export class Inferencer {
             this.inferOmitted = true;
         }
     }
+    /** Expand an already checked alias in its defining scope, including unused parameters. */
+    aliasBody(name: string): FlowTy {
+        const definition = this.typeDefinitions.get(name);
+        if (!definition || definition.kind !== 'alias') throw Error(`Not an alias: ${name}`);
+        const params = new Map(definition.params.map((param) => [param, this.solver.fresh()]));
+        return this.annotation(definition.body, params, true);
+    }
+
     /** Check what a declaration says of itself, before anything it refers to is read. */
     private reserveType(
         node: TypeDecl,
@@ -1607,12 +1615,7 @@ export class Inferencer {
             declare(name, [backing]);
         } else {
             const row = this.solver.prune(found.row);
-            if (row.tag !== 'record' || !row.fields.length)
-                this.error(
-                    'unsupported-backing',
-                    loc,
-                    `\`${name}\` cannot wrap the union with no cases yet`,
-                );
+            if (row.tag !== 'record') throw Error('Checked backing union is not closed');
             definition.cases = this.declaredOrder(node.backing);
             for (const tag of definition.cases) {
                 const payload = this.solver.prune(row.fields.find((f) => f.name === tag)!.type);

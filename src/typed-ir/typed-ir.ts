@@ -366,9 +366,12 @@ export function rewrapped(
     const pristine = nominalCase(imports, whole, whole.name)![0]!;
     return typeKey(pristine) === typeKey(held) ? whole : irCon(OPENED, whole, held);
 }
+/** Nominal properties that exist independently of constructors, including empty namespaces. */
+export type IRNominalType = { name: string; parameters: number; cases: string[]; linear?: true };
 export type TypedProgram = {
     schemaVersion: 1;
     ints?: 'default' | 'exact';
+    nominalTypes?: IRNominalType[];
     imports: IRScheme[];
     units: IRUnit[];
 };

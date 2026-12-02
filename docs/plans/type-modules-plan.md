@@ -1,6 +1,6 @@
 # Plan: type modules and imports
 
-Status: phases 1–3 delivered; phases 4–5 pending (2026-12-01). Implements phase 5 of the
+Status: phases 1–4 delivered; phase 5 pending (2026-12-01). Implements phase 5 of the
 [nominal types and type modules design](../nominal-types-and-type-modules.md#type-modules),
 after the completed [`impl` blocks plan](../done/impl-blocks-plan.md). Opaque types are phase 6.
 
@@ -403,6 +403,41 @@ impossible namespace construction and empty matches follow the language's uninha
 transparent construction, matching, record access and lenses across files; equality, copying,
 dropping and linearity in both modes. Include conflicting structural needs/errors to confirm
 imports have not silently namespaced their labels.
+
+Delivered in phase 4 (2026-12-01):
+
+- Settled P6/P7 as proposed. Public inferred/written value schemes, transparent nominal backing
+  types, and expanded public aliases reject remaining private nominal identities with
+  `private-type-leak`. The diagnostic points to the exported declaration, relates the private
+  nominal declaration, and retains dependency import-chain locations. Validation happens before
+  publishing any interface, implementation, or metadata; independent branches still report errors.
+- Alias expansion reuses the inferencer in the defining identity scope, including prelude types
+  and parameter substitution. Private aliases of public representations and erased unused alias
+  arguments are accepted. Private helper calls and unused private nominal types remain valid.
+  Public types carried through a transitive interface work without a direct source binding.
+- Empty nominal backing `[]` now declares no constructors, wrapper, or runtime value. Empty
+  namespace modules can export mutually recursive nested types, qualified or exposed. Existing
+  uninhabited-type syntax rules remain: empty `match` still reports `empty-case`, as it does for
+  structural empty unions; no empty-match elimination feature was added. Removed the obsolete
+  `unsupported-backing` diagnostic fixture and updated its former rejection tests.
+- Checked analysis and typed programs now carry optional `nominalTypes` metadata (identity,
+  parameter count, constructor cases, linear flag), independently of constructor imports.
+  `Checker.nominalTypes`, `analyzeUnit(...).nominalTypes`, and analyzed test records supply it;
+  `lowerTypedProgram` accepts it as the optional third argument. Single-source checking/tests
+  and `checkProgram` preserve it. The verifier checks constructor metadata consistency and
+  retains empty nominal domains and linear flags without inventing a callable constructor.
+- Added behavior tests for private leaks through inference, annotations, aliases, fields, case
+  payloads, needs and throws; alias scope/erasure; transitive types; empty namespace recursion;
+  transparent record construction, patterns and lenses; generic bounds, equality, copying and
+  dropping in both modes; transitive linear resources in dual mode; structural needs/error
+  conflicts; and failed-interface recovery. Tests preceded implementation. `bun test
+  test/module-interfaces.test.ts test/module-scopes.test.ts test/nominal-union.test.ts
+  test/impl.test.ts test/source-units.test.ts test/modules.test.ts test/diagnostics.test.ts
+  test/diagnostics-coverage.test.ts` passed (833 tests, 2 existing allocation-check skips);
+  `bunx tsc --noEmit` and `git diff --check` passed. No full-suite run was performed.
+- Phase 5 should preserve/merge `nominalTypes` when assembling dependency test programs and
+  routing compiler entry points. CLI/compiler integration, test selection, imported `rejects`
+  context, backend samples and language/CLI documentation remain phase 5 work.
 
 ### 5. CLI, tests, host exports and backends
 

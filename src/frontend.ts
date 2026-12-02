@@ -249,9 +249,9 @@ export type CheckedRejection = {
  * are `rejects` blocks, which are parsed but not checked.
  */
 export function checkSource(source: string, options: { mode?: Mode } = {}): TypedProgram {
-    const { elaborations, imports } = analyze(source, options);
+    const { elaborations, imports, nominalTypes } = analyze(source, options);
     try {
-        const program = lowerTypedProgram(elaborations, imports);
+        const program = lowerTypedProgram(elaborations, imports, nominalTypes);
         const ints = declaredInts(source);
         if (typeof ints === 'object')
             throw new CompileError('usage', 'unknown-ints', `Unknown integer mode ${ints.invalid}`);
@@ -276,9 +276,9 @@ export function checkTests(
     return tests.map((test) => {
         if ('rejects' in test)
             return settleRejection(source, test.rejects, test.checker, test.outer);
-        const { name, location, elaborations, imports } = test;
+        const { name, location, elaborations, imports, nominalTypes } = test;
         try {
-            const program = lowerTypedProgram(elaborations, imports);
+            const program = lowerTypedProgram(elaborations, imports, nominalTypes);
             return { name, location, program: ints ? { ...program, ints } : program };
         } catch (error) {
             throw backendError(error, source);
@@ -609,6 +609,7 @@ function analyze(
         | (Omit<CheckedTest, 'program'> & {
               elaborations: Elaboration[];
               imports: Checker['imports'];
+              nominalTypes: Checker['nominalTypes'];
           })
         | { rejects: RejectsItem; checker: Checker; outer: Names }
     )[] = [];
@@ -645,6 +646,7 @@ function analyze(
                     location: locate(source, item.loc),
                     elaborations: [...definitions, test.elaboration],
                     imports,
+                    nominalTypes: checker.nominalTypes,
                 });
                 continue;
             }
@@ -666,6 +668,7 @@ function analyze(
         elaborations: inOrder(),
         tests,
         imports: checker.imports,
+        nominalTypes: checker.nominalTypes,
         interface: checker.checkedInterface,
         names: prepared.names,
     };

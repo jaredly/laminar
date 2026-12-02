@@ -15,11 +15,12 @@ import {
     type Scope,
 } from './frontend/impls.ts';
 import { declarationIdentity, decodeDeclarationIdentity } from './frontend/identity.ts';
-import { builtinTypes } from './frontend/builtins.ts';
+import { builtinTypes, preludeTypes } from './frontend/builtins.ts';
 import { isBuiltinTypeName, isPreludeTypeName } from './frontend/type-names.ts';
 import { lowerTypedProgram } from './typed-ir/lower-typed.ts';
 import type { Elaboration } from './frontend/elaborated.ts';
-import { TypeDiagnostic } from './frontend/types.ts';
+import { TypeDiagnostic, mapFlow, mapType, type Ty } from './frontend/types.ts';
+import { Inferencer } from './frontend/infer.ts';
 import type { IRScheme } from './typed-ir/typed-ir.ts';
 
 type Export = { identity: string; kind: 'type' | 'value'; constant: boolean; loc: number };
@@ -223,6 +224,95 @@ export function analyzeProgram(root: SourceUnit, options: ModuleGraphOptions = {
                 scope,
                 transform,
             });
+            const exports = new Map<string, Export>();
+            if (unit.typeName) {
+                const add = (name: string, kind: Export['kind'], loc: number) => {
+                    if (name !== unit.typeName && !name.startsWith(`${unit.typeName}.`)) return;
+                    const path =
+                        name === unit.typeName ? '' : name.slice(unit.typeName!.length + 1);
+                    exports.set(path, {
+                        identity: identity(name),
+                        kind,
+                        loc,
+                        constant: originalNames!.constants.has(name),
+                    });
+                };
+                originalNames!.types.forEach((loc, name) => add(name, 'type', loc));
+                originalNames!.members.forEach((loc, name) => add(name, 'value', loc));
+            }
+            const publicValues = new Set(
+                [...exports.values()].filter((e) => e.kind === 'value').map((e) => e.identity),
+            );
+            // A public alias does not make its private target public. Only nominal declarations
+            // reachable by their declaring module's exported paths may occur after expansion.
+            const reachable = new Set([
+                ...[...interfaces.values()].flatMap((iface) =>
+                    [...iface.exports.values()]
+                        .filter((exp) => exp.kind === 'type')
+                        .map((exp) => exp.identity),
+                ),
+                ...[...exports.values()]
+                    .filter((exp) => exp.kind === 'type')
+                    .map((exp) => exp.identity),
+            ]);
+            const allTypes = new Map([
+                ...preludeTypes(),
+                ...metadata.types,
+                ...checked.interface.types,
+            ]);
+            const aliases = new Inferencer(undefined, undefined, undefined, allTypes);
+            const leaks: Diagnostic[] = [];
+            for (const [path, exp] of exports) {
+                const hidden = new Set<string>();
+                const inspect = (type: Ty) =>
+                    mapType(type, (t) => {
+                        if (
+                            t.tag === 'con' &&
+                            decodeDeclarationIdentity(t.name) &&
+                            !reachable.has(t.name)
+                        )
+                            hidden.add(t.name);
+                        return undefined;
+                    });
+                if (exp.kind === 'value')
+                    inspect(checked.interface.values.get(exp.identity)!.scheme.body);
+                else {
+                    const definition = checked.interface.types.get(exp.identity)!;
+                    if (definition.kind === 'nominal') inspect(definition.backing);
+                    else mapFlow(aliases.aliasBody(exp.identity), inspect);
+                }
+                for (const name of hidden) {
+                    const declaration = decodeDeclarationIdentity(name)!;
+                    const privateName = declaration.path.join('.');
+                    const loc = originalNames!.types.get(privateName);
+                    leaks.push({
+                        stage: 'type',
+                        code: 'private-type-leak',
+                        message: `Public \`${unit.typeName}${path ? '.' + path : ''}\` exposes private nominal type \`${privateName}\``,
+                        primary: {
+                            sourceId: unit.source.id,
+                            span: { start: exp.loc, end: exp.loc + 1 },
+                        },
+                        related:
+                            loc === undefined
+                                ? []
+                                : [
+                                      {
+                                          sourceId: declaration.sourceId,
+                                          span: {
+                                              start: loc,
+                                              end: loc + privateName.split('.').at(-1)!.length,
+                                          },
+                                          label: 'private nominal type declared here',
+                                      },
+                                  ],
+                        help: [
+                            'Expose the nominal declaration through its declaring module’s impl, or use a public type in this interface',
+                        ],
+                    });
+                }
+            }
+            if (leaks.length) throw CompileError.inSources(graph.sources, leaks);
             analyses.set(unit, checked);
             bindings.set(unit, {
                 values: new Map(
@@ -246,25 +336,6 @@ export function analyzeProgram(root: SourceUnit, options: ModuleGraphOptions = {
                 (metadata.types as Map<string, typeof value>).set(key, value);
             for (const [key, value] of checked.interface.constructors)
                 (metadata.constructors as Map<string, typeof value>).set(key, value);
-            const exports = new Map<string, Export>();
-            if (unit.typeName) {
-                const add = (name: string, kind: Export['kind'], loc: number) => {
-                    if (name !== unit.typeName && !name.startsWith(`${unit.typeName}.`)) return;
-                    const path =
-                        name === unit.typeName ? '' : name.slice(unit.typeName!.length + 1);
-                    exports.set(path, {
-                        identity: identity(name),
-                        kind,
-                        loc,
-                        constant: originalNames!.constants.has(name),
-                    });
-                };
-                originalNames!.types.forEach((loc, name) => add(name, 'type', loc));
-                originalNames!.members.forEach((loc, name) => add(name, 'value', loc));
-            }
-            const publicValues = new Set(
-                [...exports.values()].filter((e) => e.kind === 'value').map((e) => e.identity),
-            );
             interfaces.set(unit, {
                 source: unit.source,
                 exports,
@@ -360,7 +431,14 @@ export function analyzeProgram(root: SourceUnit, options: ModuleGraphOptions = {
 export function checkProgram(root: SourceUnit, options: ModuleGraphOptions = {}) {
     const checked = analyzeProgram(root, options);
     try {
-        const program = lowerTypedProgram(checked.elaborations, checked.imports);
+        const nominalTypes = new Map(
+            [...checked.analyses.values()].flatMap((a) =>
+                a.nominalTypes.map((t) => [t.name, t] as const),
+            ),
+        );
+        const program = lowerTypedProgram(checked.elaborations, checked.imports, [
+            ...nominalTypes.values(),
+        ]);
         return { ...program, ints: checked.graph.ints };
     } catch (e) {
         throw backendError(e, checked.graph.sources);

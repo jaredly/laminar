@@ -38,6 +38,7 @@ import {
     type SlotRef,
     type Instance,
     type IRScheme,
+    type IRNominalType,
     type Cleanup,
     typeKey,
     type ValueId,
@@ -1182,9 +1183,11 @@ export function lowerTypedUnit(e: Elaboration, imports: readonly IRScheme[]): IR
 export function lowerTypedProgram(
     elaborations: readonly Elaboration[],
     imports = defaultIRImports(),
+    nominalTypes?: IRNominalType[],
 ): TypedProgram {
     const program: TypedProgram = {
         schemaVersion: 1,
+        ...(nominalTypes ? { nominalTypes: structuredClone(nominalTypes) } : {}),
         imports: structuredClone(imports),
         units: elaborations.map((e) => lowerTypedUnit(e, imports)),
     };

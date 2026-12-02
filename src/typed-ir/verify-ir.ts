@@ -284,7 +284,7 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
         const row = p.type.tag === 'con' ? unwrapped(p.type) : p.type.row;
         const fields = row.tag === 'record' ? row.fields : [];
         const covered = coveredConstructors(
-            semanticDomain(p.type, program.imports),
+            semanticDomain(p.type, program.imports, program.nominalTypes),
             earlier.map(irPattern),
         );
         for (const name of p.excluded)
@@ -479,6 +479,17 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
     };
     const nominal = comparableUnions(program.imports);
     const linear = linearUnions(program.imports);
+    const nominalNames = new Set<string>();
+    for (const declared of program.nominalTypes ?? []) {
+        if (nominalNames.has(declared.name)) fail('Duplicate nominal type metadata');
+        nominalNames.add(declared.name);
+        if (!Number.isInteger(declared.parameters) || declared.parameters < 0)
+            fail('Invalid nominal type arity');
+        const tags = constructorsOfType(program.imports, declared.name);
+        if (JSON.stringify(tags) !== JSON.stringify(declared.cases))
+            fail('Nominal constructor metadata disagrees with imports');
+        if (declared.linear) linear.add(declared.name);
+    }
     const definitions = new Map<string, IRScheme>();
     for (const imported of program.imports) {
         if (definitions.has(imported.definition)) fail('Duplicate import');
@@ -595,7 +606,7 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
         });
         // Facts describe owned whole values only. Never infer them from mutable lens reads.
         const coverageDomain = (type: SemanticType, excluded?: ReadonlySet<string>) => {
-            const domain = semanticDomain(type, program.imports);
+            const domain = semanticDomain(type, program.imports, program.nominalTypes);
             const constructors = domain.constructors;
             return excluded?.size && constructors
                 ? {
@@ -1533,8 +1544,11 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
                         eq(out.write, write);
                         if (
                             out.replaceable !== false &&
-                            (semanticDomain(write, program.imports).constructors?.().length ??
-                                0) !== 1
+                            (semanticDomain(
+                                write,
+                                program.imports,
+                                program.nominalTypes,
+                            ).constructors?.().length ?? 0) !== 1
                         )
                             fail('A multi-constructor lens cannot be replaced');
                         result.cap = {
@@ -2089,7 +2103,11 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
             f.parameters.forEach((p, n) => {
                 const argument = f.type.args[n];
                 const input = argument.tag === 'flow' ? argument.read : argument.value;
-                if (!coversPatterns(semanticDomain(input, program.imports), [irPattern(p.pattern)]))
+                if (
+                    !coversPatterns(semanticDomain(input, program.imports, program.nominalTypes), [
+                        irPattern(p.pattern),
+                    ])
+                )
                     fail('Refutable parameter pattern', f.origin);
                 if (argument.tag === 'flow') {
                     if (!p.lensPlace) fail('Missing lens parameter place');

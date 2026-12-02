@@ -10,6 +10,7 @@ import { join } from 'node:path';
 // in modules.test.ts rather than single-source diagnostic fixtures.
 const moduleDiagnostics = new Set([
     'import-conflict',
+    'private-type-leak',
     'unknown-exposure',
     'import-path',
     'import-not-found',

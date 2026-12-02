@@ -31,6 +31,7 @@ import { importScheme, lowerTypedProgram, lowerTypedUnit } from '../typed-ir/low
 import {
     nominalCase,
     type IRScheme,
+    type IRNominalType,
     type IRUnit,
     type TypedProgram,
 } from '../typed-ir/typed-ir.ts';
@@ -128,6 +129,21 @@ export class Checker {
         });
     }
 
+    /** Includes uninhabited types, which intentionally have no constructor import. */
+    get nominalTypes(): IRNominalType[] {
+        return [...this.types].flatMap(([name, definition]) =>
+            definition.kind === 'nominal'
+                ? [
+                      {
+                          name,
+                          parameters: definition.params.length,
+                          cases: [...definition.cases],
+                          ...(definition.linear ? { linear: true as const } : {}),
+                      },
+                  ]
+                : [],
+        );
+    }
     private constructorImports(): IRScheme[] {
         return [...this.constructors].map(([name, scheme]) => {
             const entry = importScheme(`constructor/${name}`, scheme);
@@ -621,7 +637,12 @@ export class Checker {
         const units = stored.group.map((member) =>
             lowerTypedUnit(this.checked.get(member)!.elaboration, stored.imports),
         );
-        verifyTypedProgram({ schemaVersion: 1, imports: stored.imports, units });
+        verifyTypedProgram({
+            schemaVersion: 1,
+            imports: stored.imports,
+            units,
+            nominalTypes: this.nominalTypes,
+        });
         return units[stored.group.indexOf(expression)]!;
     }
     publish(expression: CheckedExpression): void {
@@ -729,6 +750,7 @@ export function checkTypedFile(
         program: lowerTypedProgram(
             expressions.map((e) => e.elaboration),
             checker.imports,
+            checker.nominalTypes,
         ),
         definitions: checker.definitions,
     };
