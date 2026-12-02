@@ -15,7 +15,8 @@ import {
     type Scope,
 } from './frontend/impls.ts';
 import { declarationIdentity, decodeDeclarationIdentity } from './frontend/identity.ts';
-import { builtinTypes, preludeTypes } from './frontend/builtins.ts';
+import { preludeTypes } from './frontend/builtins.ts';
+import { builtinSourceBindings } from './frontend/builtin-modules.ts';
 import { isBuiltinTypeName, isPreludeTypeName } from './frontend/type-names.ts';
 import { lowerTypedProgram } from './typed-ir/lower-typed.ts';
 import type { Elaboration } from './frontend/elaborated.ts';
@@ -33,6 +34,7 @@ export type ModuleInterface = {
 /** Check each file in its own scope, publishing successful interfaces only. */
 export function analyzeProgram(root: SourceUnit, options: ModuleGraphOptions = {}) {
     const graph = loadModuleGraph(root, options);
+    const builtinNames = new Set(builtinSourceBindings(graph.policy.linearTypes).keys());
     const interfaces = new Map<ModuleUnit, ModuleInterface>();
     const analyses = new Map<ModuleUnit, ReturnType<typeof analyzeUnit>>();
     const diagnostics: Diagnostic[] = [];
@@ -94,7 +96,7 @@ export function analyzeProgram(root: SourceUnit, options: ModuleGraphOptions = {
                 previous !== undefined ||
                 isBuiltinTypeName(name) ||
                 isPreludeTypeName(name) ||
-                builtinTypes(graph.policy.linearTypes).has(name)
+                builtinNames.has(name)
             ) {
                 fail(
                     'import-conflict',
@@ -160,7 +162,7 @@ export function analyzeProgram(root: SourceUnit, options: ModuleGraphOptions = {
                     throw new TypeDiagnostic('duplicate-type', loc, `Type ${name} already exists`);
             }
             for (const [name, loc] of expanded.names.values) {
-                if (!rejection && builtinTypes(graph.policy.linearTypes).has(name))
+                if (!rejection && builtinNames.has(name))
                     throw new TypeDiagnostic(
                         'duplicate-definition',
                         loc,
@@ -169,9 +171,7 @@ export function analyzeProgram(root: SourceUnit, options: ModuleGraphOptions = {
             }
             const localIdentity = (name: string) =>
                 rejection &&
-                (isBuiltinTypeName(name) ||
-                    isPreludeTypeName(name) ||
-                    builtinTypes(graph.policy.linearTypes).has(name))
+                (isBuiltinTypeName(name) || isPreludeTypeName(name) || builtinNames.has(name))
                     ? name
                     : identity(name);
             const localTypes = new Map(

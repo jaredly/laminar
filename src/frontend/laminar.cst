@@ -348,6 +348,8 @@ Lens {
 LensOp {
     ["" ["[" index:Term]] -> ({type: "index", index, loc: node.loc})
     ["" "."] -> ({type: "dot", loc: node.loc})
+    // `not` remains reserved as an operator, but is also the builtin Bool member.
+    ["" "not"] -> ({type: "name", text: "not", loc: node.loc})
     ["" name:id] -> ({type: "name", text: name.text, loc: node.loc})
 }
 
@@ -568,6 +570,8 @@ LinearOps {
     ["" ["{," first:SoleRecordItem ...items:RecordItem]] -> ({type: "braced", value: erecord([first, ...items], node.loc), loc: node.loc})
     ["" ["{" one:SoleRecordItem]] -> ({type: "braced", value: erecord([one], node.loc), loc: node.loc})
     ["" "."] -> ({type: "dot", loc: node.loc})
+    // `not` remains reserved as an operator, but is also the builtin Bool member.
+    ["" "not"] -> ({type: "name", text: "not", loc: node.loc})
     ["" name:id] -> ({type: "name", text: name.text, loc: node.loc})
 }
 

@@ -511,6 +511,7 @@ export const syntax: SyntaxDescription = {
         LensOp: [
             list('', wrapper('[', b('index', 'Term'))),
             list('', lit('.')),
+            list('', lit('not')),
             list('', b('name', 'id')),
         ],
         Linear: [
@@ -677,6 +678,7 @@ export const syntax: SyntaxDescription = {
             ),
             list('', wrapper('{', b('one', 'SoleRecordItem'))),
             list('', lit('.')),
+            list('', lit('not')),
             list('', b('name', 'id')),
         ],
         FnArg: [

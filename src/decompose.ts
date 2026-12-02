@@ -5,7 +5,7 @@ import { string } from '../parser-generator/grammar-lexer.ts';
 
 export type Scope = Record<
     string,
-    { type: 'builtin' } | { type: 'stack'; id: number } | { type: 'ref'; id: number }
+    { type: 'builtin'; name?: string } | { type: 'stack'; id: number } | { type: 'ref'; id: number }
 >;
 type Ctx = { scope: Scope; counter: { current: number } };
 
@@ -172,7 +172,7 @@ export const linearToExpr = (ctx: Ctx, lin: Linear): Expr => {
             const id = ctx.scope[lin.text];
             if (id == null) throw new Error(`unbound ${lin.text}`);
             if (id.type === 'builtin') {
-                return { ...lin, type: 'idd', id: -1 };
+                return { ...lin, text: id.name ?? lin.text, type: 'idd', id: -1 };
             }
             return { type: 'deref', loc: lin.loc, inner: { ...lin, type: 'idd', id: id.id } };
         }
@@ -387,7 +387,12 @@ export const lensAsRef = (ctx: Ctx, lens: Lens): Ref => {
             return {
                 type: 'ref',
                 loc: lens.loc,
-                inner: { ...lens, type: 'idd', id: id.type === 'builtin' ? -1 : id.id },
+                inner: {
+                    ...lens,
+                    text: id.type === 'builtin' ? (id.name ?? lens.text) : lens.text,
+                    type: 'idd',
+                    id: id.type === 'builtin' ? -1 : id.id,
+                },
             };
         }
         case 'aslens':
@@ -446,7 +451,15 @@ export const lensToRvalue = (
         case 'id': {
             const id = ctx.scope[lin.text];
             if (id == null) throw new Error(`unbound ${lin.text}`);
-            return inner({ ...lin, type: 'idd', id: id.type === 'builtin' ? -1 : id.id }, []);
+            return inner(
+                {
+                    ...lin,
+                    text: id.type === 'builtin' ? (id.name ?? lin.text) : lin.text,
+                    type: 'idd',
+                    id: id.type === 'builtin' ? -1 : id.id,
+                },
+                [],
+            );
         }
         case 'apply': {
             const tid = ctx.counter.current++;

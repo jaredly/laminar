@@ -2,7 +2,7 @@ import { Solver, con, fn, plain, reads, unionOf, type Scheme, type Ty } from './
 import { constructorKey, type NominalDefinition } from './infer.ts';
 import { checkConventions, checkReads, runtimeImports } from '../runtime-imports.ts';
 
-/** Source signatures, derived from the runtime import registry. */
+/** Native contracts keyed by runtime name, independent of public source spellings. */
 export function builtinTypes(linearTypes = false): Map<string, Scheme> {
     const s = new Solver(),
         result = new Map<string, Scheme>();

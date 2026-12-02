@@ -1895,6 +1895,12 @@ grammar.add('LensOp', [
         loc: node.loc,
     })),
     // LensOp:3
+    option(list('', lit('not')), ({ node }: { node: Node }): LensOp => ({
+        type: 'name',
+        text: 'not',
+        loc: node.loc,
+    })),
+    // LensOp:4
     option(list('', b('name', 'id')), ({ name, node }: { name: Id; node: Node }): LensOp => ({
         type: 'name',
         text: name.text,
@@ -2828,6 +2834,12 @@ grammar.add('LinearOps', [
         loc: node.loc,
     })),
     // LinearOps:7
+    option(list('', lit('not')), ({ node }: { node: Node }): LinearOps => ({
+        type: 'name',
+        text: 'not',
+        loc: node.loc,
+    })),
+    // LinearOps:8
     option(list('', b('name', 'id')), ({ name, node }: { name: Id; node: Node }): LinearOps => ({
         type: 'name',
         text: name.text,

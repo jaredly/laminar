@@ -1,6 +1,6 @@
 # Plan: builtins as type modules
 
-Status: phase 1 delivered (2026-12-02); phases 2–4 remain proposed. Implements phase 7 of the
+Status: phases 1–2 delivered (2026-12-02); phases 3–4 remain proposed. Implements phase 7 of the
 [nominal types and type modules design](../nominal-types-and-type-modules.md#builtins-and-operators),
 after the delivered [type modules plan](../done/type-modules-plan.md). The parent orders this
 after [opaque types](opaque-types-plan.md), but this work needs module scopes and identities,
@@ -188,7 +188,7 @@ Validation: registry coverage and scheme equivalence, including checked errors, 
 lens conventions and pure/dual policy differences. Check that no new native implementation or
 backend-support claim is introduced by a public alias.
 
-### 2. Resolve builtin members to existing natives
+### 2. Resolve builtin members to existing natives — delivered
 
 Separate source binding installation from native contract lookup and ID assignment. Install the
 builtin member interfaces in single-file and module-aware preparation, preserving lexical scope,
@@ -281,3 +281,42 @@ Validation passed:
 
 No backend execution gate was run for this metadata-only phase; source installation and execution
 fixtures remain in phases 2 and 4.
+
+
+## Phase 2 results (2026-12-02)
+
+`builtinSourceBindings` now installs the agreed qualified members alongside temporary legacy
+aliases, with schemes and native targets carried together. `builtinTypes` remains the native
+contract authority used by IR defaults and runtime checks; module collision checks now consult
+the source bindings instead. Default `Checker`, `checkFile` and `checkTypedFile` paths use the
+same source prelude. Explicit custom checker environments retain their original interpretation:
+each supplied name names its own native, with no inferred qualification or automatic aliases.
+
+The existing binder-aware member resolver already resolves builtin-qualified references in
+single-file preparation, user members, tests, `rejects` blocks and module bodies. No synthetic
+source modules, extra declarations, recursive-group entries or local exports are added. Checker
+IR imports are deduplicated by native identity, and legacy decomposition also preserves the
+native spelling. `Bool.not` needed a parser suffix rule because `not` remains a reserved operator;
+the generated parser and syntax tables were regenerated from `laminar.cst`.
+
+[`test/builtin-member-resolution.test.ts`](../../test/builtin-member-resolution.test.ts) verifies
+all 17 member references resolve directly to their existing native IDs without wrapper functions.
+It covers both modes, calls and first-class values, independent generic instantiations, qualified
+lens callees and results, local/member scopes, tests and `rejects`, imported bodies, transitive and
+diamond imports, builtin/prelude signature identities, unchanged constructor defaults, unknown
+member suggestions, forbidden extensions and type/import-name collisions. It also checks the
+single-file APIs need no loader and a supplied loader is never called for builtin references.
+
+Validation:
+
+- `bun test test/builtin-member-resolution.test.ts test/builtin-modules.test.ts test/module test/runtime-imports.test.ts test/typed-ir.test.ts test/testing.test.ts test/checked-vectors.test.ts`: 359 passed, 15 skipped, 0 failed (11 files).
+- The same command with `test/impl.test.ts` and `test/parser` added: 846 passed, 15 skipped,
+  5 failed (13 files). All five failures were reproduced on a clean archive of phase-1 HEAD
+  `f527b73`: four documentation-example tests require missing `docs/type-inference.md`, and
+  the parser-recovery compiler-bug propagation test uses an existing stale grammar-rule index.
+- `bunx --no-install tsc --noEmit`.
+- `bun run laminar-parser`, TypeScript formatting, and `git diff --check`.
+
+No source-corpus migration, legacy-name removal, backend-support changes or compiled execution
+gate was included. The 15 execution-gated module tests remain skipped without `LAMINAR_EXEC=1`;
+phases 3 and 4 retain that work.

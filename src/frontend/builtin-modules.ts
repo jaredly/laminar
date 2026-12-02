@@ -1,5 +1,5 @@
-// The agreed source API for builtin type modules. This inventory does not install source
-// bindings yet: file preparation and Checker still use the legacy builtin environment.
+// Public builtin spellings and their existing native identities. Runtime contracts remain
+// in builtins.ts, independent of which names the source prelude makes visible.
 import { runtimeImports, type RuntimeImport } from '../runtime-imports.ts';
 import { builtinTypes } from './builtins.ts';
 import { isBuiltinTypeName, isPreludeTypeName } from './type-names.ts';
@@ -113,7 +113,7 @@ export function validateBuiltinSourceInventory(
 }
 
 /**
- * Future source bindings, with contracts derived from the same policy-aware authority as
+ * Qualified source bindings, with contracts derived from the same policy-aware authority as
  * legacy globals. Definition IDs remain native IDs, even when a public spelling changes.
  */
 export function builtinMemberBindings(
@@ -136,4 +136,16 @@ export function builtinMemberBindings(
                 : [],
         ),
     );
+}
+
+/** Source prelude, including temporary legacy aliases while the source corpus migrates. */
+export function builtinSourceBindings(
+    linearTypes = false,
+): Map<string, { scheme: Scheme; definition: string }> {
+    return new Map([
+        ...[...builtinTypes(linearTypes)].map(
+            ([name, scheme]) => [name, { scheme, definition: `native/${name}` }] as const,
+        ),
+        ...builtinMemberBindings(linearTypes),
+    ]);
 }

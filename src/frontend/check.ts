@@ -22,7 +22,8 @@ import {
     type TypeDefinitions,
     type TypeEnvironment,
 } from './infer.ts';
-import { builtinTypes, preludeConstructors, preludeTypes } from './builtins.ts';
+import { preludeConstructors, preludeTypes } from './builtins.ts';
+import { builtinSourceBindings } from './builtin-modules.ts';
 import { TypeDiagnostic, NOWHERE, mapType, printType, type Scheme, type Ty } from './types.ts';
 import { desugarRecords } from './desugar-records.ts';
 import { verifyElaboration } from '../backend/verify-elaboration.ts';
@@ -90,10 +91,21 @@ export class Checker {
         /** Where the pure and dual languages differ; the checker consults it in later phases. */
         readonly policy: Policy = pureMode,
     ) {
+        // An explicit environment retains the legacy custom-native API: each supplied name
+        // is its native name. Only the default prelude installs public aliases with targets.
+        const bindings =
+            environment === undefined
+                ? builtinSourceBindings(policy.linearTypes)
+                : new Map(
+                      [...environment].map(
+                          ([name, scheme]) =>
+                              [name, { scheme, definition: `native/${name}` }] as const,
+                      ),
+                  );
         this.environment = structuredClone(
-            new Map(environment ?? builtinTypes(policy.linearTypes)),
+            new Map([...bindings].map(([name, { scheme }]) => [name, scheme])),
         );
-        for (const name of this.environment.keys()) this.definitionIds.set(name, `native/${name}`);
+        for (const [name, { definition }] of bindings) this.definitionIds.set(name, definition);
     }
     get definitions(): TypeEnvironment {
         return structuredClone(this.environment);
@@ -161,10 +173,19 @@ export class Checker {
     /** Typed-IR imports: the natives this checker started with, plus every constructor. */
     get imports(): IRScheme[] {
         return [
-            ...[...this.environment]
-                .filter(([name]) => this.definitionIds.get(name) === `native/${name}`)
-                .map(([name, scheme]) => importScheme(`native/${name}`, scheme)),
+            ...this.valueImports().filter((entry) => entry.definition.startsWith('native/')),
             ...this.constructorImports(),
+        ];
+    }
+    /** Public aliases share one IR contract, keyed by runtime identity. */
+    private valueImports(): IRScheme[] {
+        return [
+            ...new Map(
+                [...this.environment].map(([name, scheme]) => {
+                    const definition = this.definitionIds.get(name)!;
+                    return [definition, importScheme(definition, scheme)];
+                }),
+            ).values(),
         ];
     }
     private declaredLinear = (name: string): boolean => {
@@ -538,12 +559,7 @@ export class Checker {
             return this.policy.linearTypes ? this.dropRequirements(elaboration) : new Set<string>();
         });
         const droppable = this.policy.linearTypes ? inference.droppable(lost) : undefined;
-        const imports = [
-            ...[...this.environment].map(([name, scheme]) =>
-                importScheme(this.definitionIds.get(name)!, scheme),
-            ),
-            ...this.constructorImports(),
-        ];
+        const imports = [...this.valueImports(), ...this.constructorImports()];
         const checked: CheckedExpression[] = [];
         inference.members.forEach((member, i) => {
             const bounds: Bound[] = [...(member.scheme.bounds ?? [])];
@@ -615,7 +631,16 @@ export class Checker {
         if (stored.group.length > 1)
             throw new Error('The legacy decomposition cannot express mutual recursion');
         const scope: Scope = Object.fromEntries(
-            stored.names.map((name) => [name, { type: 'builtin' }]),
+            stored.names.map((name) => {
+                const definition = this.definitionIds.get(name);
+                return [
+                    name,
+                    {
+                        type: 'builtin',
+                        ...(definition?.startsWith('native/') ? { name: definition.slice(7) } : {}),
+                    },
+                ];
+            }),
         );
         if (stored.ast.type === 'fn' && stored.ast.name)
             scope[stored.ast.name] = { type: 'builtin' };
@@ -717,7 +742,7 @@ export class Checker {
  */
 export function checkFile(
     file: File,
-    environment: TypeEnvironment = builtinTypes(),
+    environment: TypeEnvironment | undefined = undefined,
     unitId = 'unit',
 ): {
     expressions: CheckedExpression[];
@@ -742,7 +767,7 @@ export function checkFile(
 /** Checked, verified generic IR, with no legacy decomposition or source re-inference. */
 export function checkTypedFile(
     file: File,
-    environment: TypeEnvironment = builtinTypes(),
+    environment: TypeEnvironment | undefined = undefined,
     unitId = 'unit',
 ): { program: TypedProgram; definitions: TypeEnvironment } {
     const { checker, expressions } = checkItems(file, environment, unitId);
@@ -758,7 +783,7 @@ export function checkTypedFile(
 
 function checkItems(
     file: File,
-    environment: TypeEnvironment,
+    environment: TypeEnvironment | undefined,
     unitId: string,
 ): { checker: Checker; expressions: CheckedExpression[]; refersAhead: boolean } {
     const checker = new Checker(environment, unitId);
