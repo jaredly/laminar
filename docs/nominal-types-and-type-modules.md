@@ -858,7 +858,7 @@ last item must fail, and the others check. See [type inference](type-inference.m
 
 ## Phases
 
-Phases 1 to 5 and 7 are complete. The rest remain an outline; sizes are relative guesses.
+Phases 1 to 7 are complete. The rest remain an outline; sizes are relative guesses.
 
 | # | Phase | Status | Size | Needs |
 | --- | --- | --- | --- | --- |
@@ -867,7 +867,7 @@ Phases 1 to 5 and 7 are complete. The rest remain an outline; sizes are relative
 | 3 | **Mutual recursion**: types, then values. | built | medium | nothing, ordered after 2 by choice |
 | 4 | **`impl` blocks and constants**, with qualified calls only. | built | medium | 2, 3 |
 | 5 | **Type modules**: loading, scopes, unique identity, file names in diagnostics. | built | medium to large | 4 |
-| 6 | **Opaque types.** | proposed | medium | 5 |
+| 6 | **Opaque types.** | built | medium | 5 |
 | 7 | **Builtins as type modules.** | built | medium, plus migration | 5 |
 | 8 | **Method calls** on receivers of known type, not through lenses. | proposed | medium | 4 |
 | 9 | **Explicit `where` clauses.** | proposed | large | 8 |
@@ -876,7 +876,8 @@ Phase 3 was delivered by the [mutual recursion plan](plans/mutual-recursion-plan
 by the [`impl` blocks plan](done/impl-blocks-plan.md#results). Phase 5 was delivered by the
 [type modules plan](done/type-modules-plan.md), including CLI/compiler loading, source-aware tests,
 root host exports and cross-backend execution.
-The [opaque types plan](plans/opaque-types-plan.md) follows it for phase 6.
+Phase 6 was delivered by the [opaque types plan](plans/opaque-types-plan.md), including equality
+opt-in, representation access restrictions and recursive automatic-output redaction.
 Phase 7 was delivered by the [builtin type modules plan](done/builtins-as-type-modules-plan.md),
 using phase 5's scopes without depending on opacity.
 

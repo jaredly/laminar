@@ -20,6 +20,9 @@ given that the `Raised` cases are all (drop some number of things, then return R
 
 That would significantly clarify the syntax.
 
+
+I also want to spin some cycles on shrinking down the generated C
+
 ---
 
 Before I publicize:
