@@ -1,6 +1,7 @@
 # Readable TypeScript output
 
-Status: proposed on 2026-12-02. This is a cleanup plan, not completed work.
+Status: implemented in Stages 0–5 on 2026-12-02. Validation and retained
+conservative boundaries are recorded below.
 Related: [TypeScript backend plan](ts-codegen-plan.md),
 [compiler output readability](compiler-output-readability.md), and
 [shared imperative backend core](shared-backend-core.md).
@@ -389,6 +390,51 @@ boundaries:
 Keep top-level program definitions before the entry adapters and nominal declarations in
 a stable, readable order. Do not move the large inlined runtime into the middle of program
 code, and do not let source comments alter evaluation or declaration reachability.
+
+Stage 5 implementation observation (2026-12-02): Boolean matches now use
+structured `if`/`else`; exhaustive distinct tag and string heads use structured
+`switch` statements, with an explicit default for open string domains. Payload
+guards and duplicate heads retain ordered `else if` tests and the unmatched-case
+trap unless an irrefutable arm closes the chain. Tail arms return directly, and
+non-tail arms assign their destination without a match IIFE. The existing arm
+setup, restoration, crossed-block cleanup, borrowed-call completion, and deferred
+lens ordering remain explicit optimization barriers. Native arithmetic and target
+member/call expressions use precedence-aware printing, including right-nested
+binary expressions and negative literals. Program definitions precede public entry
+adapters; nominal declaration order remains deterministic. CLI formatting now uses
+oxfmt after lowering, with the same settings as repository checks.
+
+The regenerated `examples/generic.ts` is 20 program-only lines: the additional
+blank line separates `program()` from its adapters. It still contains one local
+(`rt`) and zero casts, arrows, IIFEs, or optional function scaffolding. The active
+completion assertion, fresh CLI equality, repeated emission, strict independent
+runtime assembly, Bun/Node execution, and direct/suspending/library/JavaScript
+entry checks remain in place. Complex native, lens, and restoration bodies remain
+opaque barriers rather than being simplified without effect and lifetime proofs.
+
+Stage 5 final validation: `bun test test/ts` passed all 134 tests across 14
+files (12,670 assertions), including all 968 synchronous corpus programs, legacy
+lm enumeration, Phases 0–6/8/9, both integer modes, strict generated modules,
+Bun/Node execution, evaluator agreement, ownership/disposal, dependencies,
+exports, scheduler and JavaScript checks. `bun cli/laminar.ts emit
+examples/generic.lm --target ts --no-runtime -o /tmp/stage5-final-generic.ts`
+and `cmp examples/generic.ts /tmp/stage5-final-generic.ts` confirmed artifact
+freshness. `bunx oxfmt --check src/backends/ts/control.ts
+src/backends/ts/lower.ts src/backends/ts/scalars.ts src/backends/ts/syntax.ts
+cli/laminar.ts test/ts/control.test.ts test/ts/readability.test.ts
+examples/generic.ts` and `git diff --check` passed.
+
+The raw repository command `node node_modules/typescript/bin/tsc --noEmit`
+currently fails because the concurrent `a0a75cd` example-generation commit added
+no-runtime `examples/*.lm.ts` files to the repository compiler's default inputs.
+Those files lack the standalone runtime declarations and were left untouched.
+An equivalent clean-source check passed with
+`node node_modules/typescript/bin/tsc --noEmit -p .stage5-tsconfig.json`, using a
+temporary config extending `./tsconfig.json` and setting
+`exclude: ["examples/generic.ts", "examples/*.lm.ts"]`; the temporary config was
+removed afterward. Strict runtime-assembled generated-module checks in the test
+suite passed independently. The concurrent commit also included the regenerated
+20-line `generic.ts` artifact, so Stage 5's repeat emission is byte-identical to it.
 
 ## Validation matrix
 

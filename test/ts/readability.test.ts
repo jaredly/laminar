@@ -69,7 +69,7 @@ describe('TypeScript readability baseline', () => {
             "drain": 0,
             "entryContext": 0,
             "iifes": 0,
-            "lines": 19,
+            "lines": 20,
             "locals": 1,
             "ownedState": 0,
             "pending": 0,

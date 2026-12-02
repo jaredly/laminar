@@ -1,6 +1,7 @@
 import type { SemanticType, SemanticFlow } from '../../frontend/elaborated.ts';
 import type { Instance, EncodedLiteral } from '../../typed-ir/typed-ir.ts';
 import { BackendDiagnostic } from '../../backend/target.ts';
+import { printExpression } from './syntax.ts';
 import { requireImport } from '../../runtime-imports.ts';
 const q = JSON.stringify;
 const fail = (message: string): never => {
@@ -58,7 +59,20 @@ export function scalarLowering(
                 word = ['U8', 'U32', 'U64'].includes(ot.name);
             const left = word && !big ? `BigInt(${a})` : a,
                 right = word && !big ? `BigInt(${b})` : b;
-            const raw = n === '~-' ? `(-${left})` : `(${left} ${n} ${right})`;
+            const raw = printExpression(
+                n === '~-'
+                    ? {
+                          kind: 'unary',
+                          operator: '-',
+                          value: { kind: 'verbatim-literal', source: left },
+                      }
+                    : {
+                          kind: 'binary',
+                          operator: n as '+' | '-' | '*' | '/' | '%',
+                          left: { kind: 'verbatim-literal', source: left },
+                          right: { kind: 'verbatim-literal', source: right },
+                      },
+            );
             let result =
                 ot.name === 'Float'
                     ? raw

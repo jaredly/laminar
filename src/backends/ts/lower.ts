@@ -1,4 +1,5 @@
 import { reportingDescriptors, reportingDescriptor } from '../../reporting.ts';
+import { matchStatements } from './control.ts';
 import { patternLowering } from './patterns.ts';
 import { tsTypes } from './types.ts';
 import { TsNames, genericName, localNames } from './names.ts';
@@ -822,7 +823,7 @@ export function lowerTs(program: TypedProgram, options: TsOptions = {}): TsLower
                     continue;
                 }
                 values.set(i.out.id, i.out.type);
-                if (completion.kind === 'delegate' && b.result === i.out.id) {
+                if (completion.kind !== 'assign' && b.result === i.out.id) {
                     if (tail && i.op === 'inject' && declaration) {
                         // Keep the injected context across a loop iteration; its continuation
                         // restores/disposes only on normal return or a checked throw.
@@ -858,15 +859,42 @@ export function lowerTs(program: TypedProgram, options: TsOptions = {}): TsLower
                         emit(
                             `{const matched${annotation(i.op === 'case-focus' ? type((values.get(i.value) as SemanticFlow & { tag: 'flow' }).read) : flow(values.get(i.value)!))}=${cast(i.op === 'case-focus' ? `rt.read(${name(i.value)})` : name(i.value), i.op === 'case-focus' ? type((values.get(i.value) as SemanticFlow & { tag: 'flow' }).read) : flow(values.get(i.value)!))};`,
                         );
-                        emit(
-                            i.cases
-                                .map(
-                                    (c) =>
-                                        `if(${test(c.pattern, 'matched')}){${armStart(c, name(i.value))}${block(c.body, tail, { plain: actions(c.setup ?? []) + actions(c.restored ?? []) + cleanup(b) + after.plain, lens: actions(c.restored ?? []) + cleanup(b) + after.lens, prepare: actions(c.setup ?? []) + after.prepare })}}`,
-                                )
-                                .join(''),
+                        const matchedFlow = values.get(i.value)!;
+                        const matchedSemantic =
+                            matchedFlow.tag === 'flow' ? matchedFlow.read : matchedFlow.value;
+                        statements.push(
+                            ...matchStatements(
+                                matchedSemantic,
+                                program.imports,
+                                i.cases.map((c) => ({
+                                    pattern: c.pattern,
+                                    condition: {
+                                        kind: 'opaque',
+                                        source: test(c.pattern, 'matched'),
+                                    },
+                                    body: [
+                                        {
+                                            kind: 'opaque',
+                                            source:
+                                                armStart(c, name(i.value)) +
+                                                block(c.body, tail, {
+                                                    plain:
+                                                        actions(c.setup ?? []) +
+                                                        actions(c.restored ?? []) +
+                                                        cleanup(b) +
+                                                        after.plain,
+                                                    lens:
+                                                        actions(c.restored ?? []) +
+                                                        cleanup(b) +
+                                                        after.lens,
+                                                    prepare: actions(c.setup ?? []) + after.prepare,
+                                                }),
+                                        },
+                                    ],
+                                })),
+                            ),
                         );
-                        return code() + `throw new LaminarTrap('unmatched-case');}`;
+                        return code() + '}';
                     }
                     if (
                         tail &&
@@ -1134,32 +1162,61 @@ export function lowerTs(program: TypedProgram, options: TsOptions = {}): TsLower
                         );
                         continue;
                     case 'case':
-                    case 'case-focus':
-                        {
-                            const owner = name(i.value);
-                            const matchedType =
-                                values.get(i.value)?.tag === 'flow'
-                                    ? type(
-                                          (values.get(i.value) as SemanticFlow & { tag: 'flow' })
-                                              .read,
-                                      )
-                                    : flow(values.get(i.value)!);
-                            const value = cast(
-                                i.op === 'case-focus' ? `rt.read(${owner})` : owner,
-                                matchedType,
-                            );
-                            e = wrap(
-                                `const matched${annotation(values.get(i.value)?.tag === 'flow' ? type((values.get(i.value) as SemanticFlow & { tag: 'flow' }).read) : flow(values.get(i.value)!))}=${value};${i.cases
-                                    .map((c) => {
-                                        const start = armStart(c, owner);
-                                        const restored = actions(c.restored ?? []);
-                                        return `if(${test(c.pattern, 'matched')}){${start}const result=${wrap(block(c.body))};${actions(c.setup ?? [])}return ${i.out.type.tag === 'flow' && restored ? `rt.scoped(result,${closeFn(restored)})` : wrap(`${restored}return result;`)};}`;
-                                    })
-                                    .join('')}throw new LaminarTrap('unmatched-case');`,
-                            );
-                            break;
-                        }
-                        break;
+                    case 'case-focus': {
+                        const owner = name(i.value);
+                        const matchedType =
+                            values.get(i.value)?.tag === 'flow'
+                                ? type((values.get(i.value) as SemanticFlow & { tag: 'flow' }).read)
+                                : flow(values.get(i.value)!);
+                        const value = cast(
+                            i.op === 'case-focus' ? `rt.read(${owner})` : owner,
+                            matchedType,
+                        );
+                        emit(`let ${spelling(i.out.id)}${annotation(flow(i.out.type))};`);
+                        emit(`{const matched${annotation(matchedType)}=${value};`);
+                        const matchedFlow = values.get(i.value)!;
+                        statements.push(
+                            ...matchStatements(
+                                matchedFlow.tag === 'flow' ? matchedFlow.read : matchedFlow.value,
+                                program.imports,
+                                i.cases.map((c) => ({
+                                    pattern: c.pattern,
+                                    condition: {
+                                        kind: 'opaque',
+                                        source: test(c.pattern, 'matched'),
+                                    },
+                                    body: [
+                                        {
+                                            kind: 'opaque',
+                                            source:
+                                                armStart(c, owner) +
+                                                block(
+                                                    c.body,
+                                                    false,
+                                                    {
+                                                        plain:
+                                                            actions(c.setup ?? []) +
+                                                            actions(c.restored ?? []),
+                                                        lens: actions(c.restored ?? []),
+                                                        prepare: actions(c.setup ?? []),
+                                                    },
+                                                    { kind: 'assign', target: spelling(i.out.id) },
+                                                ),
+                                        },
+                                    ],
+                                })),
+                                false,
+                            ),
+                        );
+                        emit('}');
+                        const descriptor =
+                            i.out.type.tag === 'plain'
+                                ? reportingDescriptor(i.out.type.value, descriptors)
+                                : undefined;
+                        if (descriptor)
+                            emit(`markReported(${spelling(i.out.id)},${q(descriptor)});`);
+                        continue;
+                    }
                     case 'closure': {
                         const nested = u.functions.find((v) => v.id === i.function)!;
                         // A factory snapshots values, rather than closing over mutable places.
@@ -1357,8 +1414,8 @@ export function lowerTs(program: TypedProgram, options: TsOptions = {}): TsLower
     const entry =
         expressions.length > 0
             ? suspending
-                ? `${js ? '' : 'export '}function disposalCount() {return rt.disposalCount();}\n${expressions.length === 1 ? mains[0] : `function* program() {${steps}}`}\n${js ? '' : 'export '}function main(host${hostType}={}) {rt.setHost(host);return rt.runProgram(program());}\n${js ? '' : 'export '}function* startProgram(host${hostType}={}) {rt.setHost(host);return yield* rt.scheduleProgram(program());}`
-                : `${js ? '' : 'export '}function disposalCount() {return rt.disposalCount();}\n${expressions.length === 1 ? mains[0] : `function program() {${steps}}`}\n${js ? '' : 'export '}function main(host${hostType}={}) {rt.setHost(host);return program();}\n${js ? '' : 'export '}function* startProgram(host${hostType}={}) {rt.setHost(host);return program();}`
+                ? `${expressions.length === 1 ? mains[0] : `function* program() {${steps}}`}\n\n${js ? '' : 'export '}function disposalCount() {return rt.disposalCount();}\n${js ? '' : 'export '}function main(host${hostType}={}) {rt.setHost(host);return rt.runProgram(program());}\n${js ? '' : 'export '}function* startProgram(host${hostType}={}) {rt.setHost(host);return yield* rt.scheduleProgram(program());}`
+                : `${expressions.length === 1 ? mains[0] : `function program() {${steps}}`}\n\n${js ? '' : 'export '}function disposalCount() {return rt.disposalCount();}\n${js ? '' : 'export '}function main(host${hostType}={}) {rt.setHost(host);return program();}\n${js ? '' : 'export '}function* startProgram(host${hostType}={}) {rt.setHost(host);return program();}`
             : '';
     const declarationsPart = js
         ? ''

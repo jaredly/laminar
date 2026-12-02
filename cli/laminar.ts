@@ -54,10 +54,7 @@ import { printLinearProgram } from '../src/linear-ir/print-linear.ts';
 import { emitJs, runJs } from '../src/backends/js/emit.ts';
 import { lowerTs } from '../src/backends/ts/lower.ts';
 import { runtimeExportNames } from '../src/backends/ts/runtimeExportNames.ts';
-// @ts-ignore
-import prettier from 'prettier/standalone';
-// @ts-ignore
-import babel from 'prettier/parser-babel';
+import { format as formatTypeScript } from 'oxfmt';
 
 const usage = `usage: laminar check <file>
        laminar emit <file> [--target native|wasm32|go|ts] [-o <path>] [--export <name,...> --header <path>] [--concrete]
@@ -312,7 +309,7 @@ async function main(argv: string[]): Promise<number> {
                     runtimeExports: runtimeExportNames(),
                     ints: args.ints,
                 });
-                const code = refmtTS(lowered.code);
+                const code = await refmtTS(lowered.code);
                 if (args.output) writeFileSync(args.output, code);
                 else process.stdout.write(code);
                 return 0;
@@ -321,7 +318,7 @@ async function main(argv: string[]): Promise<number> {
                 ints: args.ints,
             });
             if (args.command === 'emit') {
-                const code = refmtTS(compiled.code);
+                const code = await refmtTS(compiled.code);
                 if (args.output) writeFileSync(args.output, code);
                 else process.stdout.write(code);
                 return 0;
@@ -406,10 +403,14 @@ async function main(argv: string[]): Promise<number> {
     }
 }
 
-const refmtTS = (code: string) =>
-    prettier.format(code, {
-        parser: 'babel-ts',
-        plugins: [babel],
+const refmtTS = async (code: string) => {
+    const formatted = await formatTypeScript('program.ts', code, {
+        tabWidth: 4,
+        singleQuote: true,
     });
+    if (formatted.errors.length)
+        throw new Error(formatted.errors.map((error) => error.message).join('\n'));
+    return formatted.code;
+};
 
 process.exit(await main(process.argv.slice(2)));

@@ -12,10 +12,11 @@ export type Expression =
     | { kind: 'call'; callee: Expression; args: Expression[]; types?: string[] }
     | {
           kind: 'binary';
-          operator: '+' | '-' | '*' | '===' | '!==';
+          operator: '+' | '-' | '*' | '/' | '%' | '===' | '!==';
           left: Expression;
           right: Expression;
       }
+    | { kind: 'unary'; operator: '-' | '!'; value: Expression }
     | { kind: 'assign'; target: Expression; value: Expression }
     | { kind: 'arrow'; parameters: Parameter[]; body: Expression | Statement[]; returns?: string };
 export type Parameter = { name: string; type?: string };
@@ -25,6 +26,12 @@ export type Statement =
     | { kind: 'variable'; name: string; mutable?: boolean; type?: string; value: Expression }
     | { kind: 'expression'; value: Expression }
     | { kind: 'return'; value?: Expression }
+    | { kind: 'throw'; value: Expression }
+    | {
+          kind: 'switch';
+          value: Expression;
+          cases: { value?: Expression; body: Statement[]; terminal?: boolean }[];
+      }
     | { kind: 'block'; body: Statement[] }
     | { kind: 'if'; condition: Expression; then: Statement[]; otherwise?: Statement[] }
     | {
@@ -72,7 +79,30 @@ export class Names {
 const annotation = (type?: string) => (type ? `: ${type}` : '');
 const parameters = (items: Parameter[]) =>
     items.map((p) => `${identifier(p.name)}${annotation(p.type)}`).join(', ');
-export function printExpression(e: Expression, depth = 0): string {
+/** Larger values bind more tightly. Opaque fragments are conservative boundaries. */
+function precedence(e: Expression): number {
+    if (e.kind === 'opaque' || e.kind === 'arrow' || e.kind === 'assign') return 1;
+    if (e.kind === 'unary') return 16;
+    if (e.kind === 'binary')
+        return ['*', '/', '%'].includes(e.operator)
+            ? 14
+            : e.operator === '+' || e.operator === '-'
+              ? 13
+              : 10;
+    if (
+        e.kind === 'literal' &&
+        typeof e.value === 'number' &&
+        (e.value < 0 || Object.is(e.value, -0))
+    )
+        return 16;
+    if (e.kind === 'object') return 1;
+    return 20;
+}
+export function printExpression(e: Expression, depth = 0, context = 0): string {
+    const source = expression(e, depth);
+    return precedence(e) < context ? `(${source})` : source;
+}
+function expression(e: Expression, depth: number): string {
     switch (e.kind) {
         case 'opaque':
         case 'verbatim-literal':
@@ -98,17 +128,19 @@ export function printExpression(e: Expression, depth = 0): string {
         case 'array':
             return `[${e.items.map((v) => printExpression(v, depth)).join(', ')}]`;
         case 'object':
-            return `({ ${e.fields.map((f) => `${JSON.stringify(f.name)}: ${printExpression(f.value, depth)}`).join(', ')} })`;
+            return `{ ${e.fields.map((f) => `${JSON.stringify(f.name)}: ${printExpression(f.value, depth)}`).join(', ')} }`;
         case 'member':
-            return `${printExpression(e.object, depth)}[${typeof e.key === 'string' ? JSON.stringify(e.key) : printExpression(e.key, depth)}]`;
+            return `${printExpression(e.object, depth, 19)}[${typeof e.key === 'string' ? JSON.stringify(e.key) : printExpression(e.key, depth)}]`;
         case 'call':
-            return `${printExpression(e.callee, depth)}${e.types?.length ? `<${e.types.join(', ')}>` : ''}(${e.args.map((v) => printExpression(v, depth)).join(', ')})`;
+            return `${printExpression(e.callee, depth, 19)}${e.types?.length ? `<${e.types.join(', ')}>` : ''}(${e.args.map((v) => printExpression(v, depth)).join(', ')})`;
+        case 'unary':
+            return `${e.operator}${printExpression(e.value, depth, 17)}`;
         case 'assign':
-            return `(${printExpression(e.target, depth)} = ${printExpression(e.value, depth)})`;
+            return `${printExpression(e.target, depth, 2)} = ${printExpression(e.value, depth, 1)}`;
         case 'binary':
-            return `(${printExpression(e.left, depth)} ${e.operator} ${printExpression(e.right, depth)})`;
+            return `${printExpression(e.left, depth, precedence(e))} ${e.operator} ${printExpression(e.right, depth, precedence(e) + 1)}`;
         case 'arrow':
-            return `((${parameters(e.parameters)})${annotation(e.returns)} => ${Array.isArray(e.body) ? block(e.body, depth) : printExpression(e.body, depth)})`;
+            return `(${parameters(e.parameters)})${annotation(e.returns)} => ${Array.isArray(e.body) ? block(e.body, depth) : printExpression(e.body, depth, e.body.kind === 'object' ? 2 : 0)}`;
     }
 }
 function block(body: Statement[], depth: number): string {
@@ -127,7 +159,13 @@ function statement(s: Statement, depth: number): string {
             text = `${s.mutable ? 'let' : 'const'} ${identifier(s.name)}${annotation(s.type)} = ${printExpression(s.value, depth)};`;
             break;
         case 'expression':
-            text = `${s.value.kind === 'opaque' ? `(${printExpression(s.value, depth)})` : printExpression(s.value, depth)};`;
+            text = `${s.value.kind === 'opaque' || s.value.kind === 'object' ? `(${printExpression(s.value, depth)})` : printExpression(s.value, depth)};`;
+            break;
+        case 'throw':
+            text = `throw ${printExpression(s.value, depth)};`;
+            break;
+        case 'switch':
+            text = `switch (${printExpression(s.value, depth)}) {\n${s.cases.map((c) => `${'    '.repeat(depth + 1)}${c.value ? `case ${printExpression(c.value, depth)}:` : 'default:'} ${block(c.terminal ? c.body : [...c.body, { kind: 'opaque', source: 'break;' }], depth + 1)}\n`).join('')}${indent}}`;
             break;
         case 'return':
             text = `return${s.value ? ` ${printExpression(s.value, depth)}` : ''};`;
@@ -136,7 +174,7 @@ function statement(s: Statement, depth: number): string {
             text = block(s.body, depth);
             break;
         case 'if':
-            text = `if (${printExpression(s.condition, depth)}) ${block(s.then, depth)}${s.otherwise ? ` else ${block(s.otherwise, depth)}` : ''}`;
+            text = `if (${printExpression(s.condition, depth)}) ${block(s.then, depth)}${s.otherwise ? ` else ${s.otherwise.length === 1 && s.otherwise[0]!.kind === 'if' ? statement(s.otherwise[0]!, depth).trim() : block(s.otherwise, depth)}` : ''}`;
             break;
         case 'function':
             text = `${s.exported ? 'export ' : ''}function ${identifier(s.name)}${s.generics?.length ? `<${s.generics.join(', ')}>` : ''}(${parameters(s.parameters)}): ${s.returns} ${block(s.body, depth)}`;
