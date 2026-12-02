@@ -37,22 +37,7 @@ type Backing_List_Int_d98167e7da struct {
 	read0 List_Int
 }
 
-func sum(xs List_Int) int64 {
-	var v5 int64
-	switch xs.tag {
-	case List_Int_nil:
-		v5 = int64(0)
-	case List_Int_cons:
-		v9 := *xs.v1
-		head := v9.item0
-		tail := v9.item1
-		v21 := sum(tail)
-		v5 = head + v21
-	}
-	return v5
-}
-
-func bump(xs Lens_List_Int) Unit {
+func _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fdual_u2d_share_u25_2Elm_u40_bump(xs Lens_List_Int) Unit {
 	for {
 		v4 := *xs.read
 		switch v4.tag {
@@ -66,6 +51,21 @@ func bump(xs Lens_List_Int) Unit {
 		}
 		return Unit{}
 	}
+}
+
+func _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fdual_u2d_share_u25_2Elm_u40_sum(xs List_Int) int64 {
+	var v5 int64
+	switch xs.tag {
+	case List_Int_nil:
+		v5 = int64(0)
+	case List_Int_cons:
+		v9 := *xs.v1
+		head := v9.item0
+		tail := v9.item1
+		v21 := _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fdual_u2d_share_u25_2Elm_u40_sum(tail)
+		v5 = head + v21
+	}
+	return v5
 }
 
 func entry() Tuple_Int_Int_Int {
@@ -82,11 +82,11 @@ func entry() Tuple_Int_Int_Int {
 	v24 := vector_dup_List_Int(xs)
 	var back1 Backing_List_Int_d98167e7da
 	back1.read0 = v24
-	bump(Lens_List_Int{read: &back1.read0})
-	v52 := sum(xs)
+	_u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fdual_u2d_share_u25_2Elm_u40_bump(Lens_List_Int{read: &back1.read0})
+	v52 := _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fdual_u2d_share_u25_2Elm_u40_sum(xs)
 	copy_2 := back1.read0
-	v55 := sum(copy_2)
-	v72 := sum(xs)
+	v55 := _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fdual_u2d_share_u25_2Elm_u40_sum(copy_2)
+	v72 := _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fdual_u2d_share_u25_2Elm_u40_sum(xs)
 	return Tuple_Int_Int_Int{item0: v52, item1: v55, item2: v72}
 }
 

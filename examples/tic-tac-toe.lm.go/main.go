@@ -3,9 +3,38 @@ package main
 import (
 	"bufio"
 	"fmt"
+	"io"
 	"math"
 	"os"
+	"unsafe"
 )
+
+type Tuple_Int_Int struct {
+	item0 int64
+	item1 int64
+}
+
+type Tuple_String_String_String struct {
+	item0 string
+	item1 string
+	item2 string
+}
+
+const Union_IndexOutOfBounds_InvalidArrayLength_IoError_ResourceLimit_Tuple__0cef722528_IndexOutOfBounds uint32 = 0
+
+const Union_IndexOutOfBounds_InvalidArrayLength_IoError_ResourceLimit_Tuple__0cef722528_InvalidArrayLength uint32 = 1
+
+const Union_IndexOutOfBounds_InvalidArrayLength_IoError_ResourceLimit_Tuple__0cef722528_IoError uint32 = 2
+
+const Union_IndexOutOfBounds_InvalidArrayLength_IoError_ResourceLimit_Tuple__0cef722528_ResourceLimit uint32 = 3
+
+type Union_IndexOutOfBounds_InvalidArrayLength_IoError_ResourceLimit_Tuple__0cef722528 struct {
+	tag uint32
+	v0 Tuple_Int_Int
+	v1 int64
+	v2 Tuple_String_String_String
+	v3 string
+}
 
 type Unit struct{}
 
@@ -48,6 +77,26 @@ type Option_Union_C0_C1_C2_C3_C4_C5_C6_C7_C8 struct {
 	tag uint32
 	v0 Union_C0_C1_C2_C3_C4_C5_C6_C7_C8
 	v1 Unit
+}
+
+const Union_InvalidArrayLength_ResourceLimit_Int_String_InvalidArrayLength uint32 = 0
+
+const Union_InvalidArrayLength_ResourceLimit_Int_String_ResourceLimit uint32 = 1
+
+type Union_InvalidArrayLength_ResourceLimit_Int_String struct {
+	tag uint32
+	v0 int64
+	v1 string
+}
+
+const Union_IndexOutOfBounds_IoError_Tuple_Int_Int_Tuple_String_String_String_IndexOutOfBounds uint32 = 0
+
+const Union_IndexOutOfBounds_IoError_Tuple_Int_Int_Tuple_String_String_String_IoError uint32 = 1
+
+type Union_IndexOutOfBounds_IoError_Tuple_Int_Int_Tuple_String_String_String struct {
+	tag uint32
+	v0 Tuple_Int_Int
+	v1 Tuple_String_String_String
 }
 
 const Union_Empty_O_X_Empty uint32 = 0
@@ -96,40 +145,78 @@ type Tuple_Tuple_Union_C0_C1_C2_C3_C4_C5_C6_C7_C8_Union_C0_C1_C2_C3_C4_C5_C_9afc
 	item1 List_Tuple_Union_C0_C1_C2_C3_C4_C5_C6_C7_C8_Union_C0_C1_C2_C3_C4_C5_C6_9ced49cead
 }
 
+const Union_Completed_Failed_Union_Draw_Won_Union_Empty_O_X_Union_IndexOutOf_b9127eedf8_Completed uint32 = 0
+
+const Union_Completed_Failed_Union_Draw_Won_Union_Empty_O_X_Union_IndexOutOf_b9127eedf8_Failed uint32 = 1
+
+type Union_Completed_Failed_Union_Draw_Won_Union_Empty_O_X_Union_IndexOutOf_b9127eedf8 struct {
+	tag uint32
+	v0 Union_Draw_Won_Union_Empty_O_X
+	v1 Union_IndexOutOfBounds_InvalidArrayLength_IoError_ResourceLimit_Tuple__0cef722528
+}
+
 type Lens_Vector_Union_Empty_O_X struct {
 	read *Vector_Union_Empty_O_X
 	restore Func_Vector_Union_Empty_O_X_to_Unit_73250dc71f
 	context any
 }
 
+type Lens_Union_Empty_O_X struct {
+	read *Union_Empty_O_X
+	restore Func_Union_Empty_O_X_to_Unit_9104ae46f7
+	context any
+}
+
+const Union_IoError_Tuple_String_String_String_IoError uint32 = 0
+
+type Union_IoError_Tuple_String_String_String struct {
+	tag uint32
+	v0 Tuple_String_String_String
+}
+
+const Union_IndexOutOfBounds_Tuple_Int_Int_IndexOutOfBounds uint32 = 0
+
+type Union_IndexOutOfBounds_Tuple_Int_Int struct {
+	tag uint32
+	v0 Tuple_Int_Int
+}
+
 type Func_Vector_Union_Empty_O_X_to_Unit_73250dc71f func(environment any, arg0 Vector_Union_Empty_O_X) Unit
+
+type Func_Union_Empty_O_X_to_Unit_9104ae46f7 func(environment any, arg0 Union_Empty_O_X) Unit
+
+var checkedStdin *bufio.Reader
 
 type Backing_Vector_Union_Empty_O_X_373a04a4d1 struct {
 	read0 Vector_Union_Empty_O_X
 }
 
-var stdin *bufio.Reader
-
-func render(board Lens_Vector_Union_Empty_O_X) Unit {
-	v3 := Union_C0_C1_C2_C3_C4_C5_C6_C7_C8{tag: Union_C0_C1_C2_C3_C4_C5_C6_C7_C8_C0, v0: Unit{}}
-	v4 := Union_C0_C1_C2_C3_C4_C5_C6_C7_C8{tag: Union_C0_C1_C2_C3_C4_C5_C6_C7_C8_C1, v1: Unit{}}
-	v5 := Union_C0_C1_C2_C3_C4_C5_C6_C7_C8{tag: Union_C0_C1_C2_C3_C4_C5_C6_C7_C8_C2, v2: Unit{}}
-	v8 := row(v3, v4, v5, board)
-	hostPrint_Unit(v8)
-	v17 := Union_C0_C1_C2_C3_C4_C5_C6_C7_C8{tag: Union_C0_C1_C2_C3_C4_C5_C6_C7_C8_C3, v3: Unit{}}
-	v18 := Union_C0_C1_C2_C3_C4_C5_C6_C7_C8{tag: Union_C0_C1_C2_C3_C4_C5_C6_C7_C8_C4, v4: Unit{}}
-	v19 := Union_C0_C1_C2_C3_C4_C5_C6_C7_C8{tag: Union_C0_C1_C2_C3_C4_C5_C6_C7_C8_C5, v5: Unit{}}
-	v22 := row(v17, v18, v19, board)
-	hostPrint_Unit(v22)
-	v31 := Union_C0_C1_C2_C3_C4_C5_C6_C7_C8{tag: Union_C0_C1_C2_C3_C4_C5_C6_C7_C8_C6, v6: Unit{}}
-	v32 := Union_C0_C1_C2_C3_C4_C5_C6_C7_C8{tag: Union_C0_C1_C2_C3_C4_C5_C6_C7_C8_C7, v7: Unit{}}
-	v33 := Union_C0_C1_C2_C3_C4_C5_C6_C7_C8{tag: Union_C0_C1_C2_C3_C4_C5_C6_C7_C8_C8, v8: Unit{}}
-	v36 := row(v31, v32, v33, board)
-	hostPrint_Unit(v36)
-	return Unit{}
+func _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Ftic_u2d_tac_u2d_toe_u25_2Elm_u40_slot(sq Union_C0_C1_C2_C3_C4_C5_C6_C7_C8) int64 {
+	var v5 int64
+	switch sq.tag {
+	case Union_C0_C1_C2_C3_C4_C5_C6_C7_C8_C0:
+		v5 = int64(0)
+	case Union_C0_C1_C2_C3_C4_C5_C6_C7_C8_C1:
+		v5 = int64(1)
+	case Union_C0_C1_C2_C3_C4_C5_C6_C7_C8_C2:
+		v5 = int64(2)
+	case Union_C0_C1_C2_C3_C4_C5_C6_C7_C8_C3:
+		v5 = int64(3)
+	case Union_C0_C1_C2_C3_C4_C5_C6_C7_C8_C4:
+		v5 = int64(4)
+	case Union_C0_C1_C2_C3_C4_C5_C6_C7_C8_C5:
+		v5 = int64(5)
+	case Union_C0_C1_C2_C3_C4_C5_C6_C7_C8_C6:
+		v5 = int64(6)
+	case Union_C0_C1_C2_C3_C4_C5_C6_C7_C8_C7:
+		v5 = int64(7)
+	case Union_C0_C1_C2_C3_C4_C5_C6_C7_C8_C8:
+		v5 = int64(8)
+	}
+	return v5
 }
 
-func winner(board Lens_Vector_Union_Empty_O_X) Union_Empty_O_X {
+func _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Ftic_u2d_tac_u2d_toe_u25_2Elm_u40_winner(board Lens_Vector_Union_Empty_O_X) (Union_Empty_O_X, Union_IndexOutOfBounds_Tuple_Int_Int, bool) {
 	v2 := Union_C0_C1_C2_C3_C4_C5_C6_C7_C8{tag: Union_C0_C1_C2_C3_C4_C5_C6_C7_C8_C0, v0: Unit{}}
 	v3 := Union_C0_C1_C2_C3_C4_C5_C6_C7_C8{tag: Union_C0_C1_C2_C3_C4_C5_C6_C7_C8_C1, v1: Unit{}}
 	v4 := Union_C0_C1_C2_C3_C4_C5_C6_C7_C8{tag: Union_C0_C1_C2_C3_C4_C5_C6_C7_C8_C2, v2: Unit{}}
@@ -179,10 +266,297 @@ func winner(board Lens_Vector_Union_Empty_O_X) Union_Empty_O_X {
 	v53 := new(Tuple_Tuple_Union_C0_C1_C2_C3_C4_C5_C6_C7_C8_Union_C0_C1_C2_C3_C4_C5_C_9afc0b6429)
 	*v53 = Tuple_Tuple_Union_C0_C1_C2_C3_C4_C5_C6_C7_C8_Union_C0_C1_C2_C3_C4_C5_C_9afc0b6429{item0: Tuple_Union_C0_C1_C2_C3_C4_C5_C6_C7_C8_Union_C0_C1_C2_C3_C4_C5_C6_C7_C_80842269df{item0: v2, item1: v3, item2: v4}, item1: v41}
 	v42 := List_Tuple_Union_C0_C1_C2_C3_C4_C5_C6_C7_C8_Union_C0_C1_C2_C3_C4_C5_C6_9ced49cead{tag: List_Tuple_Union_C0_C1_C2_C3_C4_C5_C6_C7_C8_Union_C0_C1_C2_C3_C4_C5_C6_9ced49cead_cons, v1: v53}
-	return winnerIn(v42, board)
+	raised0_value, raised0_error, raised0_failed := _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Ftic_u2d_tac_u2d_toe_u25_2Elm_u40_winnerIn(v42, board)
+	_, _ = raised0_value, raised0_error
+	if raised0_failed {
+		return Union_Empty_O_X{}, raised0_error, true
+	}
+	v45 := raised0_value
+	return v45, Union_IndexOutOfBounds_Tuple_Int_Int{}, false
 }
 
-func parseSquare(input string) Option_Union_C0_C1_C2_C3_C4_C5_C6_C7_C8 {
+func _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Ftic_u2d_tac_u2d_toe_u25_2Elm_u40_game() (Union_Draw_Won_Union_Empty_O_X, Union_IndexOutOfBounds_InvalidArrayLength_IoError_ResourceLimit_Tuple__0cef722528, bool) {
+	v2 := Union_Empty_O_X{tag: Union_Empty_O_X_Empty, v0: Unit{}}
+	raised1_value, raised1_error, raised1_failed := native0(nil, int64(9), v2)
+	_, _ = raised1_value, raised1_error
+	if raised1_failed {
+		return Union_Draw_Won_Union_Empty_O_X{}, convertError0(raised1_error), true
+	}
+	board := raised1_value
+	v9 := Union_Empty_O_X{tag: Union_Empty_O_X_X, v2: Unit{}}
+	var back0 Backing_Vector_Union_Empty_O_X_373a04a4d1
+	back0.read0 = board
+	raised2_value, raised2_error, raised2_failed := _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Ftic_u2d_tac_u2d_toe_u25_2Elm_u40_play(v9, int64(0), Lens_Vector_Union_Empty_O_X{read: &back0.read0})
+	_, _ = raised2_value, raised2_error
+	if raised2_failed {
+		return Union_Draw_Won_Union_Empty_O_X{}, convertError1(raised2_error), true
+	}
+	result_2 := raised2_value
+	switch result_2.tag {
+	case Union_Draw_Won_Union_Empty_O_X_Won:
+		v22 := result_2.v1
+		v30 := _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Ftic_u2d_tac_u2d_toe_u25_2Elm_u40_symbol(v22)
+		raised3_value, raised3_error, raised3_failed := native3(nil, v30 + " wins!")
+		_, _ = raised3_value, raised3_error
+		if raised3_failed {
+			return Union_Draw_Won_Union_Empty_O_X{}, convertError2(raised3_error), true
+		}
+	case Union_Draw_Won_Union_Empty_O_X_Draw:
+		raised4_value, raised4_error, raised4_failed := native3(nil, "It's a draw.")
+		_, _ = raised4_value, raised4_error
+		if raised4_failed {
+			return Union_Draw_Won_Union_Empty_O_X{}, convertError2(raised4_error), true
+		}
+	}
+	return result_2, Union_IndexOutOfBounds_InvalidArrayLength_IoError_ResourceLimit_Tuple__0cef722528{}, false
+}
+
+func _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Ftic_u2d_tac_u2d_toe_u25_2Elm_u40_play(player Union_Empty_O_X, turns int64, board Lens_Vector_Union_Empty_O_X) (Union_Draw_Won_Union_Empty_O_X, Union_IndexOutOfBounds_IoError_Tuple_Int_Int_Tuple_String_String_String, bool) {
+	raised5_value, raised5_error, raised5_failed := _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Ftic_u2d_tac_u2d_toe_u25_2Elm_u40_render(board)
+	_, _ = raised5_value, raised5_error
+	if raised5_failed {
+		return Union_Draw_Won_Union_Empty_O_X{}, raised5_error, true
+	}
+	raised6_value, raised6_error, raised6_failed := _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Ftic_u2d_tac_u2d_toe_u25_2Elm_u40_winner(board)
+	_, _ = raised6_value, raised6_error
+	if raised6_failed {
+		return Union_Draw_Won_Union_Empty_O_X{}, convertError3(raised6_error), true
+	}
+	v11 := raised6_value
+	var v14 Union_Draw_Won_Union_Empty_O_X
+	switch v11.tag {
+	case Union_Empty_O_X_Empty:
+		var v27 Union_Draw_Won_Union_Empty_O_X
+		if (turns == int64(9)) {
+			v27 = Union_Draw_Won_Union_Empty_O_X{tag: Union_Draw_Won_Union_Empty_O_X_Draw, v0: Unit{}}
+		} else {
+			raised7_value, raised7_error, raised7_failed := _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Ftic_u2d_tac_u2d_toe_u25_2Elm_u40_takeTurn(player, board)
+			_, _ = raised7_value, raised7_error
+			if raised7_failed {
+				return Union_Draw_Won_Union_Empty_O_X{}, raised7_error, true
+			}
+			v48 := _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Ftic_u2d_tac_u2d_toe_u25_2Elm_u40_other(player)
+			raised8_value, raised8_error, raised8_failed := _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Ftic_u2d_tac_u2d_toe_u25_2Elm_u40_play(v48, turns + int64(1), board)
+			_, _ = raised8_value, raised8_error
+			if raised8_failed {
+				return Union_Draw_Won_Union_Empty_O_X{}, raised8_error, true
+			}
+			v27 = raised8_value
+		}
+		v14 = v27
+	default:
+		v14 = Union_Draw_Won_Union_Empty_O_X{tag: Union_Draw_Won_Union_Empty_O_X_Won, v1: v11}
+	}
+	return v14, Union_IndexOutOfBounds_IoError_Tuple_Int_Int_Tuple_String_String_String{}, false
+}
+
+func _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Ftic_u2d_tac_u2d_toe_u25_2Elm_u40_cellAt(sq Union_C0_C1_C2_C3_C4_C5_C6_C7_C8, board Lens_Vector_Union_Empty_O_X) (Union_Empty_O_X, Union_IndexOutOfBounds_Tuple_Int_Int, bool) {
+	v8 := _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Ftic_u2d_tac_u2d_toe_u25_2Elm_u40_slot(sq)
+	raised9_value, raised9_error, raised9_failed := native1(nil, v8, Lens_Vector_Union_Empty_O_X{read: board.read})
+	_, _ = raised9_value, raised9_error
+	if raised9_failed {
+		return Union_Empty_O_X{}, raised9_error, true
+	}
+	v12 := raised9_value
+	v16 := *v12.read
+	v17 := *v12.read
+	if v12.restore != nil {
+		v12.restore(v12.context, v17)
+	} else {
+	}
+	return v16, Union_IndexOutOfBounds_Tuple_Int_Int{}, false
+}
+
+func _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Ftic_u2d_tac_u2d_toe_u25_2Elm_u40_takeTurn(player Union_Empty_O_X, board Lens_Vector_Union_Empty_O_X) (Unit, Union_IndexOutOfBounds_IoError_Tuple_Int_Int_Tuple_String_String_String, bool) {
+	for {
+		v7 := _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Ftic_u2d_tac_u2d_toe_u25_2Elm_u40_symbol(player)
+		raised10_value, raised10_error, raised10_failed := native2(nil, v7 + ", pick a square (1-9): ")
+		_, _ = raised10_value, raised10_error
+		if raised10_failed {
+			return Unit{}, convertError4(raised10_error), true
+		}
+		input := raised10_value
+		v20 := _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Ftic_u2d_tac_u2d_toe_u25_2Elm_u40_parseSquare(input)
+		switch v20.tag {
+		case Option_Union_C0_C1_C2_C3_C4_C5_C6_C7_C8_None:
+			raised11_value, raised11_error, raised11_failed := native3(nil, "Please pick a number from 1 to 9.")
+			_, _ = raised11_value, raised11_error
+			if raised11_failed {
+				return Unit{}, convertError4(raised11_error), true
+			}
+			continue
+		case Option_Union_C0_C1_C2_C3_C4_C5_C6_C7_C8_Some:
+			v42 := v20.v0
+			raised13_value, raised13_error, raised13_failed := _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Ftic_u2d_tac_u2d_toe_u25_2Elm_u40_cellAt(v42, board)
+			_, _ = raised13_value, raised13_error
+			if raised13_failed {
+				return Unit{}, convertError3(raised13_error), true
+			}
+			v52 := raised13_value
+			v53 := Union_Empty_O_X{tag: Union_Empty_O_X_Empty, v0: Unit{}}
+			if (!vector_equal_Union_Empty_O_X(v52, v53)) {
+				raised14_value, raised14_error, raised14_failed := native3(nil, "That square is taken.")
+				_, _ = raised14_value, raised14_error
+				if raised14_failed {
+					return Unit{}, convertError4(raised14_error), true
+				}
+				continue
+			} else {
+				v85 := _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Ftic_u2d_tac_u2d_toe_u25_2Elm_u40_slot(v42)
+				raised16_value, raised16_error, raised16_failed := native1(nil, v85, Lens_Vector_Union_Empty_O_X{read: board.read})
+				_, _ = raised16_value, raised16_error
+				if raised16_failed {
+					return Unit{}, convertError3(raised16_error), true
+				}
+				v89 := raised16_value
+				if v89.restore != nil {
+					v89.restore(v89.context, player)
+				} else {
+					*v89.read = player
+				}
+			}
+		}
+		return Unit{}, Union_IndexOutOfBounds_IoError_Tuple_Int_Int_Tuple_String_String_String{}, false
+	}
+}
+
+func _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Ftic_u2d_tac_u2d_toe_u25_2Elm_u40_lineOwner(a Union_C0_C1_C2_C3_C4_C5_C6_C7_C8, b Union_C0_C1_C2_C3_C4_C5_C6_C7_C8, c Union_C0_C1_C2_C3_C4_C5_C6_C7_C8, board Lens_Vector_Union_Empty_O_X) (Union_Empty_O_X, Union_IndexOutOfBounds_Tuple_Int_Int, bool) {
+	raised17_value, raised17_error, raised17_failed := _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Ftic_u2d_tac_u2d_toe_u25_2Elm_u40_cellAt(a, board)
+	_, _ = raised17_value, raised17_error
+	if raised17_failed {
+		return Union_Empty_O_X{}, raised17_error, true
+	}
+	first := raised17_value
+	v15 := Union_Empty_O_X{tag: Union_Empty_O_X_Empty, v0: Unit{}}
+	var v20 bool
+	if (!vector_equal_Union_Empty_O_X(first, v15)) {
+		raised18_value, raised18_error, raised18_failed := _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Ftic_u2d_tac_u2d_toe_u25_2Elm_u40_cellAt(b, board)
+		_, _ = raised18_value, raised18_error
+		if raised18_failed {
+			return Union_Empty_O_X{}, raised18_error, true
+		}
+		v34 := raised18_value
+		v20 = vector_equal_Union_Empty_O_X(first, v34)
+	} else {
+		v20 = false
+	}
+	var v42 bool
+	if v20 {
+		raised19_value, raised19_error, raised19_failed := _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Ftic_u2d_tac_u2d_toe_u25_2Elm_u40_cellAt(c, board)
+		_, _ = raised19_value, raised19_error
+		if raised19_failed {
+			return Union_Empty_O_X{}, raised19_error, true
+		}
+		v56 := raised19_value
+		v42 = vector_equal_Union_Empty_O_X(first, v56)
+	} else {
+		v42 = false
+	}
+	var v64 Union_Empty_O_X
+	if v42 {
+		v64 = first
+	} else {
+		v64 = Union_Empty_O_X{tag: Union_Empty_O_X_Empty, v0: Unit{}}
+	}
+	return v64, Union_IndexOutOfBounds_Tuple_Int_Int{}, false
+}
+
+func _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Ftic_u2d_tac_u2d_toe_u25_2Elm_u40_render(board Lens_Vector_Union_Empty_O_X) (Unit, Union_IndexOutOfBounds_IoError_Tuple_Int_Int_Tuple_String_String_String, bool) {
+	v3 := Union_C0_C1_C2_C3_C4_C5_C6_C7_C8{tag: Union_C0_C1_C2_C3_C4_C5_C6_C7_C8_C0, v0: Unit{}}
+	v4 := Union_C0_C1_C2_C3_C4_C5_C6_C7_C8{tag: Union_C0_C1_C2_C3_C4_C5_C6_C7_C8_C1, v1: Unit{}}
+	v5 := Union_C0_C1_C2_C3_C4_C5_C6_C7_C8{tag: Union_C0_C1_C2_C3_C4_C5_C6_C7_C8_C2, v2: Unit{}}
+	raised20_value, raised20_error, raised20_failed := _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Ftic_u2d_tac_u2d_toe_u25_2Elm_u40_row(v3, v4, v5, board)
+	_, _ = raised20_value, raised20_error
+	if raised20_failed {
+		return Unit{}, convertError3(raised20_error), true
+	}
+	v8 := raised20_value
+	raised21_value, raised21_error, raised21_failed := native3(nil, v8)
+	_, _ = raised21_value, raised21_error
+	if raised21_failed {
+		return Unit{}, convertError4(raised21_error), true
+	}
+	v17 := Union_C0_C1_C2_C3_C4_C5_C6_C7_C8{tag: Union_C0_C1_C2_C3_C4_C5_C6_C7_C8_C3, v3: Unit{}}
+	v18 := Union_C0_C1_C2_C3_C4_C5_C6_C7_C8{tag: Union_C0_C1_C2_C3_C4_C5_C6_C7_C8_C4, v4: Unit{}}
+	v19 := Union_C0_C1_C2_C3_C4_C5_C6_C7_C8{tag: Union_C0_C1_C2_C3_C4_C5_C6_C7_C8_C5, v5: Unit{}}
+	raised22_value, raised22_error, raised22_failed := _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Ftic_u2d_tac_u2d_toe_u25_2Elm_u40_row(v17, v18, v19, board)
+	_, _ = raised22_value, raised22_error
+	if raised22_failed {
+		return Unit{}, convertError3(raised22_error), true
+	}
+	v22 := raised22_value
+	raised23_value, raised23_error, raised23_failed := native3(nil, v22)
+	_, _ = raised23_value, raised23_error
+	if raised23_failed {
+		return Unit{}, convertError4(raised23_error), true
+	}
+	v31 := Union_C0_C1_C2_C3_C4_C5_C6_C7_C8{tag: Union_C0_C1_C2_C3_C4_C5_C6_C7_C8_C6, v6: Unit{}}
+	v32 := Union_C0_C1_C2_C3_C4_C5_C6_C7_C8{tag: Union_C0_C1_C2_C3_C4_C5_C6_C7_C8_C7, v7: Unit{}}
+	v33 := Union_C0_C1_C2_C3_C4_C5_C6_C7_C8{tag: Union_C0_C1_C2_C3_C4_C5_C6_C7_C8_C8, v8: Unit{}}
+	raised24_value, raised24_error, raised24_failed := _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Ftic_u2d_tac_u2d_toe_u25_2Elm_u40_row(v31, v32, v33, board)
+	_, _ = raised24_value, raised24_error
+	if raised24_failed {
+		return Unit{}, convertError3(raised24_error), true
+	}
+	v36 := raised24_value
+	raised25_value, raised25_error, raised25_failed := native3(nil, v36)
+	_, _ = raised25_value, raised25_error
+	if raised25_failed {
+		return Unit{}, convertError4(raised25_error), true
+	}
+	return Unit{}, Union_IndexOutOfBounds_IoError_Tuple_Int_Int_Tuple_String_String_String{}, false
+}
+
+func _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Ftic_u2d_tac_u2d_toe_u25_2Elm_u40_symbol(c Union_Empty_O_X) string {
+	var v5 string
+	switch c.tag {
+	case Union_Empty_O_X_Empty:
+		v5 = "."
+	case Union_Empty_O_X_X:
+		v5 = "X"
+	case Union_Empty_O_X_O:
+		v5 = "O"
+	}
+	return v5
+}
+
+func _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Ftic_u2d_tac_u2d_toe_u25_2Elm_u40_other(player Union_Empty_O_X) Union_Empty_O_X {
+	var v5 Union_Empty_O_X
+	switch player.tag {
+	case Union_Empty_O_X_X:
+		v5 = Union_Empty_O_X{tag: Union_Empty_O_X_O, v1: Unit{}}
+	default:
+		v5 = Union_Empty_O_X{tag: Union_Empty_O_X_X, v2: Unit{}}
+	}
+	return v5
+}
+
+func _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Ftic_u2d_tac_u2d_toe_u25_2Elm_u40_row(a Union_C0_C1_C2_C3_C4_C5_C6_C7_C8, b Union_C0_C1_C2_C3_C4_C5_C6_C7_C8, c Union_C0_C1_C2_C3_C4_C5_C6_C7_C8, board Lens_Vector_Union_Empty_O_X) (string, Union_IndexOutOfBounds_Tuple_Int_Int, bool) {
+	raised26_value, raised26_error, raised26_failed := _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Ftic_u2d_tac_u2d_toe_u25_2Elm_u40_cellAt(a, board)
+	_, _ = raised26_value, raised26_error
+	if raised26_failed {
+		return "", raised26_error, true
+	}
+	v9 := raised26_value
+	v12 := _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Ftic_u2d_tac_u2d_toe_u25_2Elm_u40_symbol(v9)
+	raised27_value, raised27_error, raised27_failed := _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Ftic_u2d_tac_u2d_toe_u25_2Elm_u40_cellAt(b, board)
+	_, _ = raised27_value, raised27_error
+	if raised27_failed {
+		return "", raised27_error, true
+	}
+	v22 := raised27_value
+	v25 := _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Ftic_u2d_tac_u2d_toe_u25_2Elm_u40_symbol(v22)
+	raised28_value, raised28_error, raised28_failed := _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Ftic_u2d_tac_u2d_toe_u25_2Elm_u40_cellAt(c, board)
+	_, _ = raised28_value, raised28_error
+	if raised28_failed {
+		return "", raised28_error, true
+	}
+	v35 := raised28_value
+	v38 := _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Ftic_u2d_tac_u2d_toe_u25_2Elm_u40_symbol(v35)
+	return v12 + " " + v25 + " " + v38, Union_IndexOutOfBounds_Tuple_Int_Int{}, false
+}
+
+func _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Ftic_u2d_tac_u2d_toe_u25_2Elm_u40_parseSquare(input string) Option_Union_C0_C1_C2_C3_C4_C5_C6_C7_C8 {
 	var v5 Option_Union_C0_C1_C2_C3_C4_C5_C6_C7_C8
 	switch input {
 	case "1":
@@ -218,137 +592,7 @@ func parseSquare(input string) Option_Union_C0_C1_C2_C3_C4_C5_C6_C7_C8 {
 	return v5
 }
 
-func cellAt(sq Union_C0_C1_C2_C3_C4_C5_C6_C7_C8, board Lens_Vector_Union_Empty_O_X) Union_Empty_O_X {
-	v8 := slot(sq)
-	v13 := vector_at_Vector_Union_Empty_O_X(*board.read, v8)
-	return *v13
-}
-
-func game() Union_Draw_Won_Union_Empty_O_X {
-	v2 := Union_Empty_O_X{tag: Union_Empty_O_X_Empty, v0: Unit{}}
-	board := vector_array_Vector_Union_Empty_O_X(int64(9), v2)
-	v9 := Union_Empty_O_X{tag: Union_Empty_O_X_X, v2: Unit{}}
-	var back0 Backing_Vector_Union_Empty_O_X_373a04a4d1
-	back0.read0 = board
-	result_2 := play(v9, int64(0), Lens_Vector_Union_Empty_O_X{read: &back0.read0})
-	switch result_2.tag {
-	case Union_Draw_Won_Union_Empty_O_X_Won:
-		v22 := result_2.v1
-		v30 := symbol(v22)
-		hostPrint_Unit(v30 + " wins!")
-	case Union_Draw_Won_Union_Empty_O_X_Draw:
-		hostPrint_Unit("It's a draw.")
-	}
-	return result_2
-}
-
-func symbol(c Union_Empty_O_X) string {
-	var v5 string
-	switch c.tag {
-	case Union_Empty_O_X_Empty:
-		v5 = "."
-	case Union_Empty_O_X_X:
-		v5 = "X"
-	case Union_Empty_O_X_O:
-		v5 = "O"
-	}
-	return v5
-}
-
-func play(player Union_Empty_O_X, turns int64, board Lens_Vector_Union_Empty_O_X) Union_Draw_Won_Union_Empty_O_X {
-	render(board)
-	v11 := winner(board)
-	var v14 Union_Draw_Won_Union_Empty_O_X
-	switch v11.tag {
-	case Union_Empty_O_X_Empty:
-		var v27 Union_Draw_Won_Union_Empty_O_X
-		if (turns == int64(9)) {
-			v27 = Union_Draw_Won_Union_Empty_O_X{tag: Union_Draw_Won_Union_Empty_O_X_Draw, v0: Unit{}}
-		} else {
-			takeTurn(player, board)
-			v48 := other(player)
-			v27 = play(v48, turns + int64(1), board)
-		}
-		v14 = v27
-	default:
-		v14 = Union_Draw_Won_Union_Empty_O_X{tag: Union_Draw_Won_Union_Empty_O_X_Won, v1: v11}
-	}
-	return v14
-}
-
-func slot(sq Union_C0_C1_C2_C3_C4_C5_C6_C7_C8) int64 {
-	var v5 int64
-	switch sq.tag {
-	case Union_C0_C1_C2_C3_C4_C5_C6_C7_C8_C0:
-		v5 = int64(0)
-	case Union_C0_C1_C2_C3_C4_C5_C6_C7_C8_C1:
-		v5 = int64(1)
-	case Union_C0_C1_C2_C3_C4_C5_C6_C7_C8_C2:
-		v5 = int64(2)
-	case Union_C0_C1_C2_C3_C4_C5_C6_C7_C8_C3:
-		v5 = int64(3)
-	case Union_C0_C1_C2_C3_C4_C5_C6_C7_C8_C4:
-		v5 = int64(4)
-	case Union_C0_C1_C2_C3_C4_C5_C6_C7_C8_C5:
-		v5 = int64(5)
-	case Union_C0_C1_C2_C3_C4_C5_C6_C7_C8_C6:
-		v5 = int64(6)
-	case Union_C0_C1_C2_C3_C4_C5_C6_C7_C8_C7:
-		v5 = int64(7)
-	case Union_C0_C1_C2_C3_C4_C5_C6_C7_C8_C8:
-		v5 = int64(8)
-	}
-	return v5
-}
-
-func other(player Union_Empty_O_X) Union_Empty_O_X {
-	var v5 Union_Empty_O_X
-	switch player.tag {
-	case Union_Empty_O_X_X:
-		v5 = Union_Empty_O_X{tag: Union_Empty_O_X_O, v1: Unit{}}
-	default:
-		v5 = Union_Empty_O_X{tag: Union_Empty_O_X_X, v2: Unit{}}
-	}
-	return v5
-}
-
-func lineOwner(a Union_C0_C1_C2_C3_C4_C5_C6_C7_C8, b Union_C0_C1_C2_C3_C4_C5_C6_C7_C8, c Union_C0_C1_C2_C3_C4_C5_C6_C7_C8, board Lens_Vector_Union_Empty_O_X) Union_Empty_O_X {
-	first := cellAt(a, board)
-	v15 := Union_Empty_O_X{tag: Union_Empty_O_X_Empty, v0: Unit{}}
-	var v20 bool
-	if (!vector_equal_Union_Empty_O_X(first, v15)) {
-		v34 := cellAt(b, board)
-		v20 = vector_equal_Union_Empty_O_X(first, v34)
-	} else {
-		v20 = false
-	}
-	var v42 bool
-	if v20 {
-		v56 := cellAt(c, board)
-		v42 = vector_equal_Union_Empty_O_X(first, v56)
-	} else {
-		v42 = false
-	}
-	var v64 Union_Empty_O_X
-	if v42 {
-		v64 = first
-	} else {
-		v64 = Union_Empty_O_X{tag: Union_Empty_O_X_Empty, v0: Unit{}}
-	}
-	return v64
-}
-
-func row(a Union_C0_C1_C2_C3_C4_C5_C6_C7_C8, b Union_C0_C1_C2_C3_C4_C5_C6_C7_C8, c Union_C0_C1_C2_C3_C4_C5_C6_C7_C8, board Lens_Vector_Union_Empty_O_X) string {
-	v9 := cellAt(a, board)
-	v12 := symbol(v9)
-	v22 := cellAt(b, board)
-	v25 := symbol(v22)
-	v35 := cellAt(c, board)
-	v38 := symbol(v35)
-	return v12 + " " + v25 + " " + v38
-}
-
-func winnerIn(lines List_Tuple_Union_C0_C1_C2_C3_C4_C5_C6_C7_C8_Union_C0_C1_C2_C3_C4_C5_C6_9ced49cead, board Lens_Vector_Union_Empty_O_X) Union_Empty_O_X {
+func _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Ftic_u2d_tac_u2d_toe_u25_2Elm_u40_winnerIn(lines List_Tuple_Union_C0_C1_C2_C3_C4_C5_C6_C7_C8_Union_C0_C1_C2_C3_C4_C5_C6_9ced49cead, board Lens_Vector_Union_Empty_O_X) (Union_Empty_O_X, Union_IndexOutOfBounds_Tuple_Int_Int, bool) {
 	var v5 Union_Empty_O_X
 	switch lines.tag {
 	case List_Tuple_Union_C0_C1_C2_C3_C4_C5_C6_C7_C8_Union_C0_C1_C2_C3_C4_C5_C6_9ced49cead_nil:
@@ -358,60 +602,58 @@ func winnerIn(lines List_Tuple_Union_C0_C1_C2_C3_C4_C5_C6_C7_C8_Union_C0_C1_C2_C
 		a := v8.item0.item0
 		b := v8.item0.item1
 		c := v8.item0.item2
-		v25 := lineOwner(a, b, c, board)
+		raised29_value, raised29_error, raised29_failed := _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Ftic_u2d_tac_u2d_toe_u25_2Elm_u40_lineOwner(a, b, c, board)
+		_, _ = raised29_value, raised29_error
+		if raised29_failed {
+			return Union_Empty_O_X{}, raised29_error, true
+		}
+		v25 := raised29_value
 		var v28 Union_Empty_O_X
 		switch v25.tag {
 		case Union_Empty_O_X_Empty:
 			rest := v8.item1
-			v28 = winnerIn(rest, board)
+			raised30_value, raised30_error, raised30_failed := _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Ftic_u2d_tac_u2d_toe_u25_2Elm_u40_winnerIn(rest, board)
+			_, _ = raised30_value, raised30_error
+			if raised30_failed {
+				return Union_Empty_O_X{}, raised30_error, true
+			}
+			v28 = raised30_value
 		default:
 			v28 = v25
 		}
 		v5 = v28
 	}
-	return v5
+	return v5, Union_IndexOutOfBounds_Tuple_Int_Int{}, false
 }
 
-func takeTurn(player Union_Empty_O_X, board Lens_Vector_Union_Empty_O_X) Unit {
-	for {
-		v7 := symbol(player)
-		input := hostInput(v7 + ", pick a square (1-9): ")
-		v20 := parseSquare(input)
-		switch v20.tag {
-		case Option_Union_C0_C1_C2_C3_C4_C5_C6_C7_C8_None:
-			hostPrint_Unit("Please pick a number from 1 to 9.")
-			continue
-		case Option_Union_C0_C1_C2_C3_C4_C5_C6_C7_C8_Some:
-			v42 := v20.v0
-			v52 := cellAt(v42, board)
-			v53 := Union_Empty_O_X{tag: Union_Empty_O_X_Empty, v0: Unit{}}
-			if (!vector_equal_Union_Empty_O_X(v52, v53)) {
-				hostPrint_Unit("That square is taken.")
-				continue
-			} else {
-				v85 := slot(v42)
-				v90 := vector_at_Vector_Union_Empty_O_X(*board.read, v85)
-				*v90 = player
-			}
+func entry() Union_Completed_Failed_Union_Draw_Won_Union_Empty_O_X_Union_IndexOutOf_b9127eedf8 {
+	v1 := Union_IndexOutOfBounds_InvalidArrayLength_IoError_ResourceLimit_Tuple__0cef722528{}
+	v2 := false
+	_ = v1
+	var v16 Union_Completed_Failed_Union_Draw_Won_Union_Empty_O_X_Union_IndexOutOf_b9127eedf8
+	caught31: for {
+		raised32_value, raised32_error, raised32_failed := _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Ftic_u2d_tac_u2d_toe_u25_2Elm_u40_game()
+		_, _ = raised32_value, raised32_error
+		if raised32_failed {
+			v1 = raised32_error
+			v2 = true
+			break caught31
 		}
-		return Unit{}
+		v5 := raised32_value
+		v16 = Union_Completed_Failed_Union_Draw_Won_Union_Empty_O_X_Union_IndexOutOf_b9127eedf8{tag: Union_Completed_Failed_Union_Draw_Won_Union_Empty_O_X_Union_IndexOutOf_b9127eedf8_Completed, v0: v5}
+		break caught31
 	}
-}
-
-func entry() Union_Draw_Won_Union_Empty_O_X {
-	return game()
-}
-
-func hostPrint_Unit(value string) Unit {
-	fmt.Print(value + "\n")
-	return Unit{}
-}
-
-func vector_at_Vector_Union_Empty_O_X(value Vector_Union_Empty_O_X, index int64) *Union_Empty_O_X {
-	if index < 0 || index >= int64(len(value)) {
-		panic("vector index out of bounds")
+	if v2 {
+		var v10 Union_Completed_Failed_Union_Draw_Won_Union_Empty_O_X_Union_IndexOutOf_b9127eedf8
+		error := v1
+		v10 = Union_Completed_Failed_Union_Draw_Won_Union_Empty_O_X_Union_IndexOutOf_b9127eedf8{tag: Union_Completed_Failed_Union_Draw_Won_Union_Empty_O_X_Union_IndexOutOf_b9127eedf8_Failed, v1: error}
+		v16 = v10
 	}
-	return &value[int(index)]
+	return v16
+}
+
+func printInt(x int64) {
+	fmt.Print(x)
 }
 
 func vector_array_Vector_Union_Empty_O_X(length int64, init Union_Empty_O_X) Vector_Union_Empty_O_X {
@@ -429,6 +671,103 @@ func vector_array_Vector_Union_Empty_O_X(length int64, init Union_Empty_O_X) Vec
 	return out
 }
 
+func native0(environment any, arg0 int64, arg1 Union_Empty_O_X) (Vector_Union_Empty_O_X, Union_InvalidArrayLength_ResourceLimit_Int_String, bool) {
+	if arg0 < 0 {
+		return Vector_Union_Empty_O_X{}, Union_InvalidArrayLength_ResourceLimit_Int_String{tag: Union_InvalidArrayLength_ResourceLimit_Int_String_InvalidArrayLength, v0: arg0}, true
+	}
+	elementBytes := uint64(unsafe.Sizeof(arg1))
+	if elementBytes == 0 {
+		elementBytes = 1
+	}
+	if arg0 > 2147483647 || uint64(arg0) > 2147483647 / elementBytes {
+		return Vector_Union_Empty_O_X{}, Union_InvalidArrayLength_ResourceLimit_Int_String{tag: Union_InvalidArrayLength_ResourceLimit_Int_String_ResourceLimit, v1: "array exceeds the supported collection size"}, true
+	}
+	return vector_array_Vector_Union_Empty_O_X(arg0, arg1), Union_InvalidArrayLength_ResourceLimit_Int_String{}, false
+}
+
+func native1(environment any, arg0 int64, arg1 Lens_Vector_Union_Empty_O_X) (Lens_Union_Empty_O_X, Union_IndexOutOfBounds_Tuple_Int_Int, bool) {
+	if arg0 < 0 || arg0 >= int64(len(*arg1.read)) {
+		return Lens_Union_Empty_O_X{}, Union_IndexOutOfBounds_Tuple_Int_Int{tag: Union_IndexOutOfBounds_Tuple_Int_Int_IndexOutOfBounds, v0: Tuple_Int_Int{item0: arg0, item1: int64(len(*arg1.read))}}, true
+	}
+	at := &(*arg1.read)[arg0]
+	return Lens_Union_Empty_O_X{read: at}, Union_IndexOutOfBounds_Tuple_Int_Int{}, false
+}
+
+func native2(environment any, arg0 string) (string, Union_IoError_Tuple_String_String_String, bool) {
+	outputText := arg0
+	written, err := io.WriteString(os.Stdout, outputText)
+	if err == nil && written != len(outputText) {
+		err = io.ErrShortWrite
+	}
+	if err != nil {
+		return "", Union_IoError_Tuple_String_String_String{tag: Union_IoError_Tuple_String_String_String_IoError, v0: Tuple_String_String_String{item0: err.Error(), item1: "getInput", item2: "stdout"}}, true
+	}
+	if checkedStdin == nil {
+		checkedStdin = bufio.NewReader(os.Stdin)
+	}
+	line, err := checkedStdin.ReadString('\n')
+	if err != nil && err != io.EOF {
+		return "", Union_IoError_Tuple_String_String_String{tag: Union_IoError_Tuple_String_String_String_IoError, v0: Tuple_String_String_String{item0: err.Error(), item1: "getInput", item2: "stdin"}}, true
+	}
+	if len(line) > 0 && line[len(line)-1] == '\n' {
+		line = line[:len(line)-1]
+	}
+	return line, Union_IoError_Tuple_String_String_String{}, false
+}
+
+func native3(environment any, arg0 string) (Unit, Union_IoError_Tuple_String_String_String, bool) {
+	outputText := arg0 + "\n"
+	written, err := io.WriteString(os.Stdout, outputText)
+	if err == nil && written != len(outputText) {
+		err = io.ErrShortWrite
+	}
+	if err != nil {
+		return Unit{}, Union_IoError_Tuple_String_String_String{tag: Union_IoError_Tuple_String_String_String_IoError, v0: Tuple_String_String_String{item0: err.Error(), item1: "print", item2: "stdout"}}, true
+	}
+	return Unit{}, Union_IoError_Tuple_String_String_String{}, false
+}
+
+func convertError0(from Union_InvalidArrayLength_ResourceLimit_Int_String) Union_IndexOutOfBounds_InvalidArrayLength_IoError_ResourceLimit_Tuple__0cef722528 {
+	if from.tag == Union_InvalidArrayLength_ResourceLimit_Int_String_InvalidArrayLength {
+		return Union_IndexOutOfBounds_InvalidArrayLength_IoError_ResourceLimit_Tuple__0cef722528{tag: Union_IndexOutOfBounds_InvalidArrayLength_IoError_ResourceLimit_Tuple__0cef722528_InvalidArrayLength, v1: from.v0}
+	}
+	if from.tag == Union_InvalidArrayLength_ResourceLimit_Int_String_ResourceLimit {
+		return Union_IndexOutOfBounds_InvalidArrayLength_IoError_ResourceLimit_Tuple__0cef722528{tag: Union_IndexOutOfBounds_InvalidArrayLength_IoError_ResourceLimit_Tuple__0cef722528_ResourceLimit, v3: from.v1}
+	}
+	panic("unmatched case")
+}
+
+func convertError1(from Union_IndexOutOfBounds_IoError_Tuple_Int_Int_Tuple_String_String_String) Union_IndexOutOfBounds_InvalidArrayLength_IoError_ResourceLimit_Tuple__0cef722528 {
+	if from.tag == Union_IndexOutOfBounds_IoError_Tuple_Int_Int_Tuple_String_String_String_IndexOutOfBounds {
+		return Union_IndexOutOfBounds_InvalidArrayLength_IoError_ResourceLimit_Tuple__0cef722528{tag: Union_IndexOutOfBounds_InvalidArrayLength_IoError_ResourceLimit_Tuple__0cef722528_IndexOutOfBounds, v0: from.v0}
+	}
+	if from.tag == Union_IndexOutOfBounds_IoError_Tuple_Int_Int_Tuple_String_String_String_IoError {
+		return Union_IndexOutOfBounds_InvalidArrayLength_IoError_ResourceLimit_Tuple__0cef722528{tag: Union_IndexOutOfBounds_InvalidArrayLength_IoError_ResourceLimit_Tuple__0cef722528_IoError, v2: from.v1}
+	}
+	panic("unmatched case")
+}
+
+func convertError2(from Union_IoError_Tuple_String_String_String) Union_IndexOutOfBounds_InvalidArrayLength_IoError_ResourceLimit_Tuple__0cef722528 {
+	if from.tag == Union_IoError_Tuple_String_String_String_IoError {
+		return Union_IndexOutOfBounds_InvalidArrayLength_IoError_ResourceLimit_Tuple__0cef722528{tag: Union_IndexOutOfBounds_InvalidArrayLength_IoError_ResourceLimit_Tuple__0cef722528_IoError, v2: from.v0}
+	}
+	panic("unmatched case")
+}
+
+func convertError3(from Union_IndexOutOfBounds_Tuple_Int_Int) Union_IndexOutOfBounds_IoError_Tuple_Int_Int_Tuple_String_String_String {
+	if from.tag == Union_IndexOutOfBounds_Tuple_Int_Int_IndexOutOfBounds {
+		return Union_IndexOutOfBounds_IoError_Tuple_Int_Int_Tuple_String_String_String{tag: Union_IndexOutOfBounds_IoError_Tuple_Int_Int_Tuple_String_String_String_IndexOutOfBounds, v0: from.v0}
+	}
+	panic("unmatched case")
+}
+
+func convertError4(from Union_IoError_Tuple_String_String_String) Union_IndexOutOfBounds_IoError_Tuple_Int_Int_Tuple_String_String_String {
+	if from.tag == Union_IoError_Tuple_String_String_String_IoError {
+		return Union_IndexOutOfBounds_IoError_Tuple_Int_Int_Tuple_String_String_String{tag: Union_IndexOutOfBounds_IoError_Tuple_Int_Int_Tuple_String_String_String_IoError, v1: from.v0}
+	}
+	panic("unmatched case")
+}
+
 func vector_equal_Union_Empty_O_X(left Union_Empty_O_X, right Union_Empty_O_X) bool {
 	if left.tag != right.tag {
 		return false
@@ -443,18 +782,6 @@ func vector_equal_Union_Empty_O_X(left Union_Empty_O_X, right Union_Empty_O_X) b
 		return (left.v2 == right.v2)
 	}
 	return true
-}
-
-func hostInput(prompt string) string {
-	fmt.Print(prompt)
-	if stdin == nil {
-		stdin = bufio.NewReader(os.Stdin)
-	}
-	line, _ := stdin.ReadString('\n')
-	if len(line) > 0 && line[len(line)-1] == '\n' {
-		line = line[:len(line)-1]
-	}
-	return line
 }
 
 func print_Union_Empty_O_X(value Union_Empty_O_X) {
@@ -481,9 +808,67 @@ func print_Union_Draw_Won_Union_Empty_O_X(value Union_Draw_Won_Union_Empty_O_X) 
 	}
 }
 
+func print_Union_IndexOutOfBounds_InvalidArrayLength_IoError_ResourceLimit_Tuple__0cef722528(value Union_IndexOutOfBounds_InvalidArrayLength_IoError_ResourceLimit_Tuple__0cef722528) {
+	if value.tag == Union_IndexOutOfBounds_InvalidArrayLength_IoError_ResourceLimit_Tuple__0cef722528_IndexOutOfBounds {
+		fmt.Print("{\"kind\":\"variant\",\"name\":\"IndexOutOfBounds\",\"items\":[")
+		fmt.Print("[")
+		printInt(value.v0.item0)
+		fmt.Print(",")
+		printInt(value.v0.item1)
+		fmt.Print("]")
+		fmt.Print("]}")
+	} else if value.tag == Union_IndexOutOfBounds_InvalidArrayLength_IoError_ResourceLimit_Tuple__0cef722528_InvalidArrayLength {
+		fmt.Print("{\"kind\":\"variant\",\"name\":\"InvalidArrayLength\",\"items\":[")
+		printInt(value.v1)
+		fmt.Print("]}")
+	} else if value.tag == Union_IndexOutOfBounds_InvalidArrayLength_IoError_ResourceLimit_Tuple__0cef722528_IoError {
+		fmt.Print("{\"kind\":\"variant\",\"name\":\"IoError\",\"items\":[")
+		fmt.Print("[")
+		printString(value.v2.item0)
+		fmt.Print(",")
+		printString(value.v2.item1)
+		fmt.Print(",")
+		printString(value.v2.item2)
+		fmt.Print("]")
+		fmt.Print("]}")
+	} else if value.tag == Union_IndexOutOfBounds_InvalidArrayLength_IoError_ResourceLimit_Tuple__0cef722528_ResourceLimit {
+		fmt.Print("{\"kind\":\"variant\",\"name\":\"ResourceLimit\",\"items\":[")
+		printString(value.v3)
+		fmt.Print("]}")
+	}
+}
+
+func print_Union_Completed_Failed_Union_Draw_Won_Union_Empty_O_X_Union_IndexOutOf_b9127eedf8(value Union_Completed_Failed_Union_Draw_Won_Union_Empty_O_X_Union_IndexOutOf_b9127eedf8) {
+	if value.tag == Union_Completed_Failed_Union_Draw_Won_Union_Empty_O_X_Union_IndexOutOf_b9127eedf8_Completed {
+		fmt.Print("{\"kind\":\"variant\",\"name\":\"Completed\",\"items\":[")
+		print_Union_Draw_Won_Union_Empty_O_X(value.v0)
+		fmt.Print("]}")
+	} else if value.tag == Union_Completed_Failed_Union_Draw_Won_Union_Empty_O_X_Union_IndexOutOf_b9127eedf8_Failed {
+		fmt.Print("{\"kind\":\"variant\",\"name\":\"Failed\",\"items\":[")
+		print_Union_IndexOutOfBounds_InvalidArrayLength_IoError_ResourceLimit_Tuple__0cef722528(value.v1)
+		fmt.Print("]}")
+	}
+}
+
+func printString(s string) {
+	out := []byte{'"'}
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if c == '"' || c == '\\' {
+			out = append(out, '\\', c)
+		} else if c < 32 {
+			out = append(out, fmt.Sprintf("\\u%04x", c)...)
+		} else {
+			out = append(out, c)
+		}
+	}
+	out = append(out, '"')
+	fmt.Print(string(out))
+}
+
 func main() {
 	result0 := entry()
 	fmt.Print("\x1e")
-	print_Union_Draw_Won_Union_Empty_O_X(result0)
+	print_Union_Completed_Failed_Union_Draw_Won_Union_Empty_O_X_Union_IndexOutOf_b9127eedf8(result0)
 	fmt.Println()
 }

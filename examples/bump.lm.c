@@ -3,6 +3,7 @@
 #include <math.h>
 #include <stdint.h>
 #include <stdbool.h>
+#include <errno.h>
 typedef struct Callable_Value_196fc0868a Callable_Value_196fc0868a;
 typedef struct Unit Unit;
 typedef struct List_Int List_Int;
@@ -18,16 +19,17 @@ struct Tuple_Int_List_Int { int64_t item0; List_Int item1; };
 struct Lens_List_Int { List_Int *read; Func_List_Int_to_Unit_5eb670d8da restore; void *context; };
 typedef struct { List_Int read0; } Backing_List_Int;
 static size_t live_contexts = 0;
+void laminar_out_of_memory(const char *operation);
 void *allocate_context(size_t size);
 void release_context(void *context);
 _Bool unique_context(void *context);
-Unit bump(void *environment, Lens_List_Int xs);
+Unit _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fbump_u25_2Elm_u40_bump(void *environment, Lens_List_Int xs);
 List_Int entry(void *environment);
 int64_t int_add(int64_t a, int64_t b);
 void print_int(int64_t value);
 void print_List_Int(List_Int value);
 Unit drop_List_Int(List_Int value);
-Unit bump(void *environment, Lens_List_Int xs) {
+Unit _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fbump_u25_2Elm_u40_bump(void *environment, Lens_List_Int xs) {
     for (;;) {
         (void)environment;
         List_Int v4 = *xs.read;
@@ -67,13 +69,21 @@ List_Int entry(void *environment) {
     Backing_List_Int back0 = {0};
     back0.read0 = x;
     Lens_List_Int v13 = (Lens_List_Int){.read=&back0.read0};
-    bump(NULL, v13);
+    _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fbump_u25_2Elm_u40_bump(NULL, v13);
     return back0.read0;
 }
+void laminar_out_of_memory(const char *operation) {
+    fflush(stdout);
+    fprintf(stderr, "laminar: out of memory during %s\n", operation);
+    exit(71);
+}
 void *allocate_context(size_t size) {
+    if (size > SIZE_MAX - 2 * sizeof(size_t)) {
+        laminar_out_of_memory("a heap allocation");
+    }
     size_t *context = malloc(size + 2 * sizeof *context);
     if (!context) {
-        abort();
+        laminar_out_of_memory("a heap allocation");
     }
     ++live_contexts;
     *context = 1;

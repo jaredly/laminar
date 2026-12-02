@@ -3,6 +3,7 @@
 #include <math.h>
 #include <stdint.h>
 #include <stdbool.h>
+#include <errno.h>
 typedef struct Callable_Value_196fc0868a Callable_Value_196fc0868a;
 typedef struct Unit Unit;
 typedef struct List_Int List_Int;
@@ -20,19 +21,45 @@ struct Tuple_Int_Int_Int { int64_t item0; int64_t item1; int64_t item2; };
 struct Lens_List_Int { List_Int *read; Func_List_Int_to_Unit_5eb670d8da restore; void *context; };
 typedef struct { List_Int read0; } Backing_List_Int;
 static size_t live_contexts = 0;
+void laminar_out_of_memory(const char *operation);
 void *allocate_context(size_t size);
 void release_context(void *context);
 void retain_context(void *context);
 _Bool unique_context(void *context);
-Unit bump(void *environment, Lens_List_Int xs);
-int64_t sum(void *environment, List_Int xs);
+int64_t _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fdual_u2d_share_u25_2Elm_u40_sum(void *environment, List_Int xs);
+Unit _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fdual_u2d_share_u25_2Elm_u40_bump(void *environment, Lens_List_Int xs);
 Tuple_Int_Int_Int entry(void *environment);
 List_Int share_List_Int(List_Int value);
 Unit drop_List_Int(List_Int value);
 List_Int dup_List_Int(List_Int value);
 int64_t int_add(int64_t a, int64_t b);
 void print_int(int64_t value);
-Unit bump(void *environment, Lens_List_Int xs) {
+int64_t _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fdual_u2d_share_u25_2Elm_u40_sum(void *environment, List_Int xs) {
+    (void)environment;
+    List_Int xs_2 = share_List_Int(xs);
+    int64_t v2 = 0;
+    switch (xs_2.tag) {
+        case List_Int_nil:
+        {
+            v2 = 0;
+            break;
+        }
+        case List_Int_cons:
+        {
+            Tuple_Int_List_Int v4 = (unique_context(xs_2.as.v1) ? *xs_2.as.v1 : (Tuple_Int_List_Int){(*xs_2.as.v1).item0, share_List_Int((*xs_2.as.v1).item1)});
+            release_context(xs_2.as.v1);
+            int64_t head = v4.item0;
+            List_Int tail = share_List_Int(v4.item1);
+            int64_t v11 = _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fdual_u2d_share_u25_2Elm_u40_sum(NULL, tail);
+            drop_List_Int(v4.item1);
+            v2 = int_add(head, v11);
+            break;
+        }
+    }
+    drop_List_Int(xs);
+    return v2;
+}
+Unit _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fdual_u2d_share_u25_2Elm_u40_bump(void *environment, Lens_List_Int xs) {
     for (;;) {
         (void)environment;
         List_Int v4 = *xs.read;
@@ -57,31 +84,6 @@ Unit bump(void *environment, Lens_List_Int xs) {
         return v3;
     }
 }
-int64_t sum(void *environment, List_Int xs) {
-    (void)environment;
-    List_Int xs_2 = share_List_Int(xs);
-    int64_t v2 = 0;
-    switch (xs_2.tag) {
-        case List_Int_nil:
-        {
-            v2 = 0;
-            break;
-        }
-        case List_Int_cons:
-        {
-            Tuple_Int_List_Int v4 = (unique_context(xs_2.as.v1) ? *xs_2.as.v1 : (Tuple_Int_List_Int){(*xs_2.as.v1).item0, share_List_Int((*xs_2.as.v1).item1)});
-            release_context(xs_2.as.v1);
-            int64_t head = v4.item0;
-            List_Int tail = share_List_Int(v4.item1);
-            int64_t v11 = sum(NULL, tail);
-            drop_List_Int(v4.item1);
-            v2 = int_add(head, v11);
-            break;
-        }
-    }
-    drop_List_Int(xs);
-    return v2;
-}
 Tuple_Int_Int_Int entry(void *environment) {
     (void)environment;
     List_Int v3 = (List_Int){.tag=List_Int_nil, .as.v0=(Unit){0}};
@@ -98,13 +100,13 @@ Tuple_Int_Int_Int entry(void *environment) {
     Backing_List_Int back0 = {0};
     back0.read0 = copy;
     Lens_List_Int v16 = (Lens_List_Int){.read=&back0.read0};
-    bump(NULL, v16);
+    _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fdual_u2d_share_u25_2Elm_u40_bump(NULL, v16);
     List_Int xs_2 = share_List_Int(xs);
-    int64_t v21 = sum(NULL, xs_2);
+    int64_t v21 = _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fdual_u2d_share_u25_2Elm_u40_sum(NULL, xs_2);
     List_Int copy_2 = back0.read0;
-    int64_t v23 = sum(NULL, copy_2);
+    int64_t v23 = _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fdual_u2d_share_u25_2Elm_u40_sum(NULL, copy_2);
     List_Int xs_3 = share_List_Int(xs);
-    int64_t v27 = sum(NULL, xs_3);
+    int64_t v27 = _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fdual_u2d_share_u25_2Elm_u40_sum(NULL, xs_3);
     Tuple_Int_Int_Int v28 = (Tuple_Int_Int_Int){v21, v23, v27};
     drop_List_Int(xs);
     return v28;
@@ -138,10 +140,18 @@ List_Int dup_List_Int(List_Int value) {
     }
     return copy;
 }
+void laminar_out_of_memory(const char *operation) {
+    fflush(stdout);
+    fprintf(stderr, "laminar: out of memory during %s\n", operation);
+    exit(71);
+}
 void *allocate_context(size_t size) {
+    if (size > SIZE_MAX - 2 * sizeof(size_t)) {
+        laminar_out_of_memory("a heap allocation");
+    }
     size_t *context = malloc(size + 2 * sizeof *context);
     if (!context) {
-        abort();
+        laminar_out_of_memory("a heap allocation");
     }
     ++live_contexts;
     *context = 1;

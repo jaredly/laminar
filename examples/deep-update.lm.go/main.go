@@ -50,7 +50,27 @@ type Backing_List_Int_d98167e7da struct {
 	read0 List_Int
 }
 
-func replace(needle int64, repl int64, lst Lens_List_Int) Unit {
+func _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fdeep_u2d_update_u25_2Elm_u40_find(needle int64, lst Lens_List_Int) Fields_Option_Int {
+	v4 := *lst.read
+	v34 := Fields_Option_Int{}
+	switch v4.tag {
+	case List_Int_cons:
+		v7 := v4.v1
+		one := ((*v7)).item0
+		v31 := Fields_Option_Int{}
+		if (one == needle) {
+			v31 = Fields_Option_Int{tag: Option_Int_Some, v0: &(*v7).item0}
+		} else {
+			v31 = _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fdeep_u2d_update_u25_2Elm_u40_find(needle, Lens_List_Int{read: &(*v7).item1})
+		}
+		v34 = v31
+	case List_Int_nil:
+		v34 = Fields_Option_Int{tag: Option_Int_None}
+	}
+	return v34
+}
+
+func _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fdeep_u2d_update_u25_2Elm_u40_replace(needle int64, repl int64, lst Lens_List_Int) Unit {
 	for {
 		v4 := *lst.read
 		switch v4.tag {
@@ -69,26 +89,6 @@ func replace(needle int64, repl int64, lst Lens_List_Int) Unit {
 	}
 }
 
-func find(needle int64, lst Lens_List_Int) Fields_Option_Int {
-	v4 := *lst.read
-	v34 := Fields_Option_Int{}
-	switch v4.tag {
-	case List_Int_cons:
-		v7 := v4.v1
-		one := ((*v7)).item0
-		v31 := Fields_Option_Int{}
-		if (one == needle) {
-			v31 = Fields_Option_Int{tag: Option_Int_Some, v0: &(*v7).item0}
-		} else {
-			v31 = find(needle, Lens_List_Int{read: &(*v7).item1})
-		}
-		v34 = v31
-	case List_Int_nil:
-		v34 = Fields_Option_Int{tag: Option_Int_None}
-	}
-	return v34
-}
-
 func entry() List_Int {
 	v4 := List_Int{tag: List_Int_nil, v0: Unit{}}
 	v22 := new(Tuple_Int_List_Int)
@@ -105,11 +105,11 @@ func entry() List_Int {
 	x := List_Int{tag: List_Int_cons, v1: v25}
 	var back2 Backing_List_Int_d98167e7da
 	back2.read0 = x
-	replace(int64(2), int64(5), Lens_List_Int{read: &back2.read0})
+	_u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fdeep_u2d_update_u25_2Elm_u40_replace(int64(2), int64(5), Lens_List_Int{read: &back2.read0})
 	back3 := new(Backing_List_Int_d98167e7da)
 	back3.read0 = back2.read0
 	v35 := Lens_List_Int{read: &back3.read0}
-	v34 := find(int64(3), v35)
+	v34 := _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fdeep_u2d_update_u25_2Elm_u40_find(int64(3), v35)
 	switch v34.tag {
 	case Option_Int_Some:
 		*v34.v0 = int64(3)
