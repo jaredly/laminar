@@ -129,11 +129,8 @@ export const phase3Coverage = {
         deferred: {},
     },
     linearWrapperSamples: {
-        claimed: ['an owned lens over a linear wrapper'],
-        deferred: {
-            'a channel of jobs held in a wrapper':
-                'unsupported-import: channel runtime requires Phase 9',
-        },
+        claimed: ['an owned lens over a linear wrapper', 'a channel of jobs held in a wrapper'],
+        deferred: {},
     },
     borrowedPatternSamples: {
         claimed: [

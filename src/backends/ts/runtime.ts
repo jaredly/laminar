@@ -62,11 +62,39 @@ export class LaminarThrow extends Error {
     }
 }
 
-/** Storage is erased inside this facade; read and write endpoints are independent. */
+/** Host services only the runtime's driver can answer. */
+export type HostRequest = { op: 'input' } | { op: 'key'; milliseconds: number };
+/** A host may answer a suspended request with a declared I/O failure. */
+export type HostReply = string | { kind: 'host-error'; message: string };
+/** What a suspending task asks of its scheduler. */
+export type Request =
+    | { op: 'send'; channel: Channel; value: unknown }
+    | { op: 'receive'; channel: Channel }
+    | { op: 'sleep'; milliseconds: number }
+    | HostRequest;
+/** Generated functions in suspending mode are generators of requests. */
+export type Run<T> = Generator<Request, T, unknown>;
+export type SchedulerTask = {
+    stack: Run<unknown>[];
+    context: ReadonlyMap<string, unknown>;
+};
+/** Unbuffered: whichever side arrives first waits here for the other. */
+export class Channel<T = unknown> {
+    senders: { task: SchedulerTask; value: unknown }[] = [];
+    receivers: SchedulerTask[] = [];
+}
+const isRun = (value: unknown): value is Run<unknown> =>
+    !!value &&
+    typeof value === 'object' &&
+    typeof (value as Run<unknown>).next === 'function' &&
+    typeof (value as Run<unknown>).throw === 'function';
+
+/** Storage is erased inside this facade; read and write endpoints are independent.
+ * A suspending lens can finish lazily, because restoration may run generated cleanup. */
 export interface Lens<R, W = R> {
     peek(): R | Empty;
     replace(value: W | Empty): R | Empty;
-    finish(): void;
+    finish(): void | Run<void>;
 }
 
 type TupleValue<T extends readonly unknown[]> = T extends readonly [] ? null : T;
@@ -122,10 +150,16 @@ export type TsHost = {
     readFileSync?: (path: string) => Uint8Array;
     writeFileSync?: (path: string, bytes: Uint8Array) => void;
 };
-export type RuntimeOptions = { debug?: boolean; onDisposeClosure?: () => void };
+export type RuntimeOptions = {
+    debug?: boolean;
+    onDisposeClosure?: () => void;
+    /** Emit-time suspending mode: functions, finishes and natives yield to a scheduler. */
+    suspending?: boolean;
+};
 
 export function createRuntime(options: RuntimeOptions = {}) {
     const debug = options.debug ?? false;
+    const suspending = options.suspending ?? false;
     let host: TsHost = {};
     let disposed = 0;
     type ClosureState = {
@@ -146,6 +180,8 @@ export function createRuntime(options: RuntimeOptions = {}) {
             }
         }
         if (value instanceof Vector) return new Vector(value.items.map(copy)) as T;
+        // A channel handle is shared, like a host resource, never duplicated.
+        if (value instanceof Channel) return value as T;
         if (value instanceof Char) return value;
         if (Array.isArray(value)) return value.map(copy) as T;
         if (value && typeof value === 'object')
@@ -198,11 +234,33 @@ export function createRuntime(options: RuntimeOptions = {}) {
             needs = before;
         }
     };
+    /** Invoke a callable with one convention: user generators delegate; plain natives return. */
+    const call = function* callImpl<R>(
+        fn: (...args: never[]) => unknown,
+        args: readonly unknown[],
+    ): Run<R> {
+        const result = (fn as (...values: unknown[]) => unknown)(...args);
+        if (isRun(result)) return (yield* result) as R;
+        return result as R;
+    } as <R>(fn: (...args: never[]) => unknown, args: readonly unknown[]) => Run<R>;
+    const underRun = function* <R>(context: ReadonlyMap<string, unknown>, run: Run<R>): Run<R> {
+        const before = needs;
+        needs = context;
+        try {
+            return yield* run;
+        } finally {
+            needs = before;
+        }
+    };
     const supply = <A extends unknown[], R>(
         fn: (...args: A) => R,
         context = new Map(needs),
     ): ((...args: A) => R) => {
-        const result = (...args: A): R => under(context, () => fn(...args));
+        const result = (suspending
+            ? function* (...args: A): Run<R> {
+                  return (yield* underRun(context, call(fn, args))) as R;
+              }
+            : (...args: A): R => under(context, () => fn(...args))) as unknown as (...args: A) => R;
         const state = closures.get(fn);
         if (state) {
             closures.set(result, state);
@@ -210,6 +268,11 @@ export function createRuntime(options: RuntimeOptions = {}) {
         }
         return result;
     };
+    /** Finish a lens, delegating any suspending restoration. */
+    const endLens = function* endLensImpl<R, W>(lens: Lens<R, W>): Run<void> {
+        const pending = lens.finish();
+        if (isRun(pending)) yield* pending;
+    } as <R, W>(lens: Lens<R, W>) => Run<void>;
     const checkFull = <T>(value: T | Empty, code = 'empty-place'): T => {
         if (debug && !full(value)) trap(code);
         return value as T;
@@ -261,7 +324,7 @@ export function createRuntime(options: RuntimeOptions = {}) {
         references.set(result, { base, path: steps });
         return result;
     };
-    const scoped = <R, W>(inner: Lens<R, W>, close: () => void): Lens<R, W> => {
+    const scoped = <R, W>(inner: Lens<R, W>, close: () => void | Run<void>): Lens<R, W> => {
         let finished = false;
         return {
             peek: () => inner.peek(),
@@ -269,8 +332,15 @@ export function createRuntime(options: RuntimeOptions = {}) {
             finish() {
                 if (debug && finished) trap('restoration-twice');
                 finished = true;
-                inner.finish();
-                close();
+                const ended = inner.finish();
+                if (isRun(ended))
+                    return (function* () {
+                        yield* ended;
+                        const next = close();
+                        if (isRun(next)) yield* next;
+                    })();
+                const next = close();
+                return isRun(next) ? next : undefined;
             },
         };
     };
@@ -314,7 +384,16 @@ export function createRuntime(options: RuntimeOptions = {}) {
         },
         // Aggregate children restore in source order, unlike a call's borrowed arguments.
         finish() {
-            for (const item of items) item.finish();
+            if (!suspending) {
+                for (const item of items) item.finish();
+                return;
+            }
+            return (function* () {
+                for (const item of items) {
+                    const ended = item.finish();
+                    if (isRun(ended)) yield* ended;
+                }
+            })();
         },
     });
     const tupleLens = <const L extends readonly unknown[]>(
@@ -361,6 +440,11 @@ export function createRuntime(options: RuntimeOptions = {}) {
         lens.finish();
         return logical(old) as R | null;
     };
+    const swapAsync = function* swapAsyncImpl<R, W>(lens: Lens<R, W>, value: W): Run<R | null> {
+        const old = lens.replace(value);
+        yield* endLens(lens);
+        return logical(old) as R | null;
+    } as <R, W>(lens: Lens<R, W>, value: W) => Run<R | null>;
     const finishBorrowed = (lenses: readonly Lens<unknown, never>[]): void => {
         for (let index = lenses.length - 1; index >= 0; index--) lenses[index].finish();
     };
@@ -372,6 +456,12 @@ export function createRuntime(options: RuntimeOptions = {}) {
                 held.set(name, lens);
             },
             give(name: string) {
+                const lens = held.get(name);
+                held.delete(name);
+                return lens;
+            },
+            /** Remove an owned lens without ending it, so a suspending caller can. */
+            take(name: string) {
                 const lens = held.get(name);
                 held.delete(name);
                 return lens;
@@ -389,6 +479,15 @@ export function createRuntime(options: RuntimeOptions = {}) {
             },
         };
     };
+    const endOwned = function* endOwnedImpl(
+        state: ReturnType<typeof ownedLenses>,
+        name: string,
+    ): Run<void> {
+        const lens = state.take(name);
+        if (!lens) return;
+        checkFull(lens.peek());
+        yield* endLens(lens);
+    } as (state: ReturnType<typeof ownedLenses>, name: string) => Run<void>;
     const affine = <Args extends unknown[], Result>(fn: (...args: Args) => Result) => {
         let used = false;
         const consume = () => {
@@ -488,6 +587,204 @@ export function createRuntime(options: RuntimeOptions = {}) {
             service('stdout')(text);
             return null;
         });
+    const injectSync = <R>(name: string, value: unknown, body: () => R): R => {
+        let result: R;
+        try {
+            result = under(new Map(needs).set(name, value), body);
+        } catch (error) {
+            if (error instanceof LaminarThrow) dispose(value);
+            throw error;
+        }
+        dispose(value);
+        return result;
+    };
+    const injectGen = function* injectGenImpl<R>(
+        name: string,
+        value: unknown,
+        body: () => Run<R>,
+    ): Run<R> {
+        try {
+            const result = yield* underRun(new Map(needs).set(name, value), body());
+            dispose(value);
+            return result;
+        } catch (error) {
+            if (error instanceof LaminarThrow) dispose(value);
+            throw error;
+        }
+    } as <R>(name: string, value: unknown, body: () => Run<R>) => Run<R>;
+
+    const getInputSync = (prompt: string): string => {
+        write(prompt, 'getInput');
+        return hostCall('getInput', 'stdin', () => service('stdin')());
+    };
+    const waitKeySync = (milliseconds: number | bigint): string =>
+        hostCall('waitKey', 'stdin', () => service('key')(Number(milliseconds)));
+
+    const chanNew = <T = unknown>(): Channel<T> => new Channel<T>();
+    const chanSend = function* chanSendImpl<T>(channel: Channel<T>, value: T): Run<null> {
+        yield { op: 'send', channel, value };
+        return null;
+    } as <T>(channel: Channel<T>, value: T) => Run<null>;
+    const chanRecv = function* chanRecvImpl<T>(channel: Channel<T>): Run<T> {
+        return (yield { op: 'receive', channel }) as T;
+    } as <T>(channel: Channel<T>) => Run<T>;
+    const sleepTask = function* sleepImpl(milliseconds: number | bigint): Run<null> {
+        yield { op: 'sleep', milliseconds: Number(milliseconds) };
+        return null;
+    } as (milliseconds: number | bigint) => Run<null>;
+    const replyText = (reply: HostReply, operation: string): string => {
+        if (typeof reply === 'string') return reply;
+        throw new LaminarThrow({
+            tag: 'IoError',
+            items: [{ message: reply.message, operation, resource: 'stdin' }],
+        });
+    };
+    const getInputTask = function* getInputImpl(prompt: string): Run<string> {
+        write(prompt, 'getInput');
+        const reply = (yield { op: 'input' }) as HostReply;
+        return replyText(reply, 'getInput');
+    } as (prompt: string) => Run<string>;
+    const waitKeyTask = function* waitKeyImpl(milliseconds: number | bigint): Run<string> {
+        const reply = (yield {
+            op: 'key',
+            milliseconds: Number(milliseconds),
+        }) as HostReply;
+        return replyText(reply, 'waitKey');
+    } as (milliseconds: number | bigint) => Run<string>;
+
+    /** Tasks and their saved ambient contexts; present only while the scheduler runs. */
+    let scheduler:
+        | {
+              ready: { task: SchedulerTask; received: unknown }[];
+              sleeping: { task: SchedulerTask; until: number }[];
+              now: number;
+          }
+        | undefined;
+    const spawnTask = (run: Run<unknown>): null => {
+        if (!scheduler)
+            return trap('missing-scheduler', 'A task was spawned outside the scheduler');
+        const context = new Map<string, unknown>();
+        for (const [name, value] of needs) context.set(name, copy(value));
+        scheduler.ready.push({ task: { stack: [run], context }, received: undefined });
+        return null;
+    };
+    /** The non-desugared `spawn(task)` form: read the task here, run it elsewhere. */
+    const spawn = (task: (...args: never[]) => Run<unknown>): null => {
+        spawnTask(call(task, []));
+        return null;
+    };
+    const hostFailure = (error: unknown): HostReply => ({
+        kind: 'host-error',
+        message: error instanceof Error ? error.message : String(error),
+    });
+    const driveHost = (request: HostRequest): HostReply => {
+        if (request.op === 'input') {
+            const stdin = service('stdin');
+            try {
+                return stdin();
+            } catch (error) {
+                return hostFailure(error);
+            }
+        }
+        const key = service('key');
+        try {
+            return key(request.milliseconds);
+        } catch (error) {
+            return hostFailure(error);
+        }
+    };
+    /** Cooperative scheduling in the evaluator's order: ready tasks run first in line. */
+    const scheduleProgram = function* scheduleProgramImpl(
+        main: Run<unknown>,
+    ): Generator<HostRequest, unknown, HostReply> {
+        const first: SchedulerTask = { stack: [main], context: new Map(needs) };
+        needs = first.context;
+        scheduler = {
+            ready: [{ task: first, received: undefined }],
+            sleeping: [],
+            now: 0,
+        };
+        const { ready, sleeping } = scheduler;
+        try {
+            for (;;) {
+                const next = ready.shift();
+                if (!next) {
+                    if (!sleeping.length)
+                        return trap('deadlock', 'Every task is blocked, so none can ever continue');
+                    // Time is simulated, and tasks due together wake in sleep order.
+                    let soonest = Infinity;
+                    for (const entry of sleeping) soonest = Math.min(soonest, entry.until);
+                    scheduler.now = soonest;
+                    for (let index = 0; index < sleeping.length;)
+                        if (sleeping[index]!.until === soonest) {
+                            ready.push({ task: sleeping[index]!.task, received: undefined });
+                            sleeping.splice(index, 1);
+                        } else index++;
+                    continue;
+                }
+                const task = next.task;
+                needs = task.context;
+                let resume: unknown = next.received;
+                running: while (task.stack.length) {
+                    const step = task.stack[task.stack.length - 1]!.next(resume);
+                    resume = undefined;
+                    // A step can enter or leave an injected context before it yields.
+                    task.context = needs;
+                    if (step.done) {
+                        task.stack.pop();
+                        if (!task.stack.length && task === first) return step.value;
+                        resume = step.value;
+                        continue;
+                    }
+                    const request = step.value;
+                    switch (request.op) {
+                        case 'send': {
+                            const receiver = request.channel.receivers.shift();
+                            if (receiver) ready.push({ task: receiver, received: request.value });
+                            else {
+                                request.channel.senders.push({ task, value: request.value });
+                                break running;
+                            }
+                            break;
+                        }
+                        case 'receive': {
+                            const sender = request.channel.senders.shift();
+                            if (!sender) {
+                                request.channel.receivers.push(task);
+                                break running;
+                            }
+                            ready.push({ task: sender.task, received: undefined });
+                            resume = sender.value;
+                            break;
+                        }
+                        case 'sleep':
+                            sleeping.push({
+                                task,
+                                until: scheduler.now + Math.max(0, request.milliseconds || 0),
+                            });
+                            break running;
+                        case 'input':
+                        case 'key':
+                            resume = yield request;
+                            break;
+                    }
+                }
+            }
+        } finally {
+            scheduler = undefined;
+            needs = new Map();
+        }
+    } as (main: Run<unknown>) => Generator<HostRequest, unknown, HostReply>;
+    const runProgram = (main: Run<unknown>): unknown => {
+        const schedule = scheduleProgram(main);
+        let reply: HostReply = '';
+        for (;;) {
+            const step = schedule.next(reply);
+            if (step.done) return step.value;
+            reply = driveHost(step.value);
+        }
+    };
+
     let rng = 0;
     return {
         need: <T>(name: string): T => {
@@ -507,17 +804,23 @@ export function createRuntime(options: RuntimeOptions = {}) {
                 dispose(value);
             };
         },
-        inject: <R>(name: string, value: unknown, body: () => R): R => {
-            let result: R;
-            try {
-                result = under(new Map(needs).set(name, value), body);
-            } catch (error) {
-                if (error instanceof LaminarThrow) dispose(value);
-                throw error;
-            }
-            dispose(value);
-            return result;
-        },
+        inject: (suspending ? injectGen : injectSync) as unknown as <R>(
+            name: string,
+            value: unknown,
+            body: () => R,
+        ) => R,
+        call,
+        endLens,
+        endOwned,
+        swapAsync,
+        chanNew,
+        chanSend,
+        chanRecv,
+        sleep: sleepTask,
+        spawn,
+        spawnTask,
+        runProgram,
+        scheduleProgram,
         element,
         slice,
         array: <T>(length: number | bigint, value: T): Vector<T> => {
@@ -555,12 +858,12 @@ export function createRuntime(options: RuntimeOptions = {}) {
             return v;
         },
         write,
-        getInput: (prompt: string): string => {
-            write(prompt, 'getInput');
-            return hostCall('getInput', 'stdin', () => service('stdin')());
-        },
-        waitKey: (milliseconds: number | bigint): string =>
-            hostCall('waitKey', 'stdin', () => service('key')(Number(milliseconds))),
+        getInput: (suspending ? getInputTask : getInputSync) as unknown as (
+            prompt: string,
+        ) => string,
+        waitKey: (suspending ? waitKeyTask : waitKeySync) as unknown as (
+            milliseconds: number | bigint,
+        ) => string,
         random: (bound: number | bigint, exact: boolean): number | bigint => {
             if (bound < 1 || bound >= 2 ** 32)
                 throw new LaminarThrow({ tag: 'InvalidRandomBound', items: [bound] });

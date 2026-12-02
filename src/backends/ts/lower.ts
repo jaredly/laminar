@@ -23,7 +23,6 @@ import { UNWRAP, type SemanticType, type SemanticFlow } from '../../frontend/ela
 import { BackendDiagnostic } from '../../backend/target.ts';
 import { requireImport } from '../../runtime-imports.ts';
 import { identifier } from './syntax.ts';
-import { runtimeExportNames } from './build.ts';
 /** One public definition. A generic definition that needs numeric dictionaries chooses
  * their types with `typeArguments`, in the definition's quantified order. */
 export type TsExport = { name: string; typeArguments?: readonly SemanticType[] };
@@ -32,6 +31,12 @@ export type TsOptions = {
     debug?: boolean;
     /** Emit a library module exporting these definitions instead of only a program entry. */
     exports?: readonly TsExport[];
+    /** Force generator/scheduler lowering; tasks select it automatically. */
+    suspending?: boolean;
+    /** Emit type-free JavaScript for an embedding host; the runtime is imported separately. */
+    javascript?: boolean;
+    /** Names the inlined runtime already exports, so a public definition may not reuse them. */
+    runtimeExports?: ReadonlySet<string>;
 };
 export type TsLowered = { code: string; castCount: number };
 
@@ -111,14 +116,33 @@ export function lowerTs(program: TypedProgram, options: TsOptions = {}): TsLower
         );
     const descriptors = reportingDescriptors(program.nominalTypes);
     const exact = (program.ints ?? options.ints) === 'exact';
+    const js = options.javascript ?? false;
     let castCount = 0;
     const cast = (value: string, type: string, erased = false): string => {
         castCount += erased ? 2 : 1;
-        return `${value} as ${erased ? 'unknown as ' : ''}${type}`;
+        return js ? value : `${value} as ${erased ? 'unknown as ' : ''}${type}`;
     };
+    const annotation = (type: string): string => (js ? '' : `: ${type}`);
+    const typeArgs = (types: readonly string[]): string =>
+        js || !types.length ? '' : `<${types.join(',')}>`;
+    const asConst = js ? '' : ' as const';
     const name = (id: string) => 'l_' + identifier(id);
     const exportSpecs = options.exports ?? [];
     const library = exportSpecs.length > 0;
+    const walk = (b: IRBlock): typeof b.instructions =>
+        b.instructions.flatMap((i) => [i, ...nestedBlocks(i).flatMap(walk)]);
+    const taskNatives = new Set(['spawn', 'chanNew', 'chanSend', 'chanRecv', 'sleep']);
+    const detectsTasks = program.units.some((u) =>
+        [...walk(u.entry), ...u.functions.flatMap((f) => walk(f.body))].some(
+            (i) =>
+                (i.op === 'call' && i.detached) ||
+                (i.op === 'global' &&
+                    i.instance.definition.startsWith('native/') &&
+                    taskNatives.has(i.instance.definition.slice(7))),
+        ),
+    );
+    const suspending = options.suspending ?? detectsTasks;
+    // Every callable value returns a run in suspending mode, including function fields.
     const { type, flow, declarations } = tsTypes(
         exact,
         program.imports,
@@ -126,11 +150,9 @@ export function lowerTs(program: TypedProgram, options: TsOptions = {}): TsLower
             ...program.units.flatMap((u) => u.signature.quantified),
             ...program.imports.flatMap((i) => i.quantified),
         ]),
-        { exportDeclarations: library },
+        { exportDeclarations: library, suspending },
     );
     const units = new Map(program.units.filter((u) => u.definition).map((u) => [u.definition!, u]));
-    const walk = (b: IRBlock): typeof b.instructions =>
-        b.instructions.flatMap((i) => [i, ...nestedBlocks(i).flatMap(walk)]);
     const roots: IRUnit[] = [];
     if (library) {
         const seen = new Set<string>();
@@ -164,17 +186,32 @@ export function lowerTs(program: TypedProgram, options: TsOptions = {}): TsLower
     };
     roots.forEach(visit);
     for (const id of units.keys()) if (!reached.has(id)) units.delete(id);
+    const reachable = [...units.values(), ...(library ? [] : roots)].flatMap((u) => [
+        ...walk(u.entry),
+        ...u.functions.flatMap((f) => walk(f.body)),
+    ]);
+    if (library && (suspending || js))
+        throw new BackendDiagnostic(
+            'ts-export',
+            'A library module cannot use tasks or JavaScript emission',
+        );
     // Diagnose unsupported services before rendering their channel/socket types.
-    for (const u of [...units.values(), ...(library ? [] : roots)])
-        for (const i of [...walk(u.entry), ...u.functions.flatMap((f) => walk(f.body))]) {
-            if (i.op === 'call' && i.detached)
+    for (const i of reachable) {
+        const task =
+            i.op === 'global' &&
+            i.instance.definition.startsWith('native/') &&
+            taskNatives.has(i.instance.definition.slice(7));
+        if ((i.op === 'call' && i.detached) || task) {
+            if (!suspending)
                 throw new BackendDiagnostic(
                     'unsupported-import',
-                    'Detached calls require suspending mode',
+                    'Tasks and channels require suspending mode',
                 );
-            if (i.op === 'global' && i.instance.definition.startsWith('native/'))
-                requireImport(i.instance.definition, 'ts');
+            if (i.op === 'call' && i.detached) continue;
         }
+        if (i.op === 'global' && i.instance.definition.startsWith('native/'))
+            requireImport(i.instance.definition, 'ts');
+    }
     const required = new Map<string, Set<string>>([...units].map(([id]) => [id, new Set()]));
 
     // Propagate only actual dictionary uses; a numeric bound alone adds no parameter.
@@ -211,7 +248,9 @@ export function lowerTs(program: TypedProgram, options: TsOptions = {}): TsLower
     // The export boundary is deliberately narrow: ordinary generic signatures over data,
     // with no lenses, thrown errors, dependencies, or returned linear closures. An exact
     // Int argument is wrapped to 64 bits; a default one must already be a safe integer.
-    const runtimeNames = library ? runtimeExportNames() : new Set<string>();
+    const runtimeNames = library
+        ? (options.runtimeExports ?? new Set<string>())
+        : new Set<string>();
     const exportNames = new Set<string>();
     const wrappers: string[] = [];
     for (const spec of exportSpecs) {
@@ -247,6 +286,8 @@ export function lowerTs(program: TypedProgram, options: TsOptions = {}): TsLower
             exportNames.has(publicName) ||
             publicName === 'main' ||
             publicName === 'disposalCount' ||
+            publicName === 'startProgram' ||
+            publicName === 'program' ||
             runtimeNames.has(publicName)
         )
             reject(`the public name ${publicName} is already taken`);
@@ -286,7 +327,7 @@ export function lowerTs(program: TypedProgram, options: TsOptions = {}): TsLower
         quantified.forEach((p, k) => (wrapper = wrapper.replaceAll(name(p), clean[k]!)));
         wrappers.push(wrapper);
     }
-    const { literal, native } = scalarLowering(exact, flow, dictionary, cast);
+    const { literal, native } = scalarLowering(exact, flow, dictionary, cast, suspending, js);
     const global = (i: Instance): string => {
         if (i.definition.startsWith('native/')) return native(i);
         const u = units.get(i.definition);
@@ -300,9 +341,9 @@ export function lowerTs(program: TypedProgram, options: TsOptions = {}): TsLower
             type(i.arguments.find((a) => a.parameter === p)!.type),
         );
         const captured = ds.map((_, k) => `dict${k}`);
-        const reference = `((${t.args.map((a, k) => `a${k}: ${flow(a)}`).join(',')}) => ${name(i.definition)}${ts.length ? `<${ts}>` : ''}(${[...captured, ...t.args.map((_, k) => `a${k}`)].join(',')}))`;
+        const reference = `((${t.args.map((a, k) => `a${k}${annotation(flow(a))}`).join(',')}) => ${name(i.definition)}${typeArgs(ts)}(${[...captured, ...t.args.map((_, k) => `a${k}`)].join(',')}))`;
         return ds.length
-            ? `((${[...required.get(i.definition)!].map((p, k) => `${captured[k]}: Num<${type(i.arguments.find((a) => a.parameter === p)!.type)}>`).join(',')})=>${reference})(${ds})`
+            ? `((${[...required.get(i.definition)!].map((p, k) => `${captured[k]}${annotation(`Num<${type(i.arguments.find((a) => a.parameter === p)!.type)}>`)}`).join(',')})=>${reference})(${ds})`
             : reference;
     };
     const functionCode = (u: IRUnit, f: IRFunction, declaration?: string): string => {
@@ -347,8 +388,9 @@ export function lowerTs(program: TypedProgram, options: TsOptions = {}): TsLower
             const storage = lensPlaces.has(s.place)
                 ? `(${cast(name(s.place), 'Lens<unknown,unknown>')})`
                 : undefined;
-            if (storage) return `rt.borrow<${type(t)},${type(w)}>(${storage},${q(pathOf(s))})`;
-            return `rt.project<${type(t)},${type(w)}>(rt.ref<unknown,unknown>(()=>${storage ? storage + '.peek()' : name(s.place)},v=>{${storage ? storage + '.replace(v)' : name(s.place) + '=v'}}),${q(pathOf(s))})`;
+            if (storage)
+                return `rt.borrow${typeArgs([type(t), type(w)])}(${storage},${q(pathOf(s))})`;
+            return `rt.project${typeArgs([type(t), type(w)])}(rt.ref${typeArgs(['unknown', 'unknown'])}(()=>${storage ? storage + '.peek()' : name(s.place)},v=>{${storage ? storage + '.replace(v)' : name(s.place) + '=v'}}),${q(pathOf(s))})`;
         };
         const { bind, test, view, rebuild } = patternLowering(
             literal,
@@ -374,11 +416,25 @@ export function lowerTs(program: TypedProgram, options: TsOptions = {}): TsLower
                 : t.tag === 'record'
                   ? `{...(${v}),${t.fields.map((f) => `[${q(f.name)}]:${materialize(`(${v})[${q(f.name)}]`, f.type)}`)}}`
                   : v;
+        // Suspended work yields; direct code calls the synchronous form.
+        const finishLens = (value: string) =>
+            suspending ? `yield* rt.endLens(${value});` : `${value}.finish();`;
+        const endOwned = (place: string) =>
+            suspending
+                ? `yield* rt.endOwned(ownedState,${q(place)});`
+                : `ownedState.end(${q(place)});`;
+        const wrap = (body: string) =>
+            suspending ? `yield* (function*(){${body}})()` : `(()=>{${body}})()`;
+        const closeFn = (body: string) => (suspending ? `function*(){${body}}` : `()=>{${body}}`);
+        const pendingEntry = (ok: string, lens: string, prepare: string, raised: string) =>
+            suspending
+                ? `pending.push({ok:function*(){${ok}},lens:function*(){${lens}},prepare:function*(){${prepare}},raised:function*(){${raised}}});`
+                : `pending.push({ok:()=>{${ok}},lens:()=>{${lens}},prepare:()=>{${prepare}},raised:()=>{${raised}}});`;
         const actions = (steps: IRBlock['cleanup']) =>
             steps
                 .map((c) =>
                     c.kind === 'release'
-                        ? `${options.debug ? `rt.read(${name(c.loan)});` : ''}${name(c.loan)}.finish();\n`
+                        ? `${options.debug ? `rt.read(${name(c.loan)});` : ''}${finishLens(name(c.loan))}\n`
                         : c.kind === 'restored'
                           ? options.debug
                               ? `rt.restored(${slot(c.slot, c.type)}.peek());`
@@ -386,7 +442,7 @@ export function lowerTs(program: TypedProgram, options: TsOptions = {}): TsLower
                           : c.kind === 'drop-place'
                             ? `rt.dispose(${slot(c.slot, { tag: 'tuple', items: [] })}.replace(EMPTY));`
                             : c.kind === 'end'
-                              ? `ownedState.end(${q(c.slot.place)});`
+                              ? endOwned(c.slot.place)
                               : fail('Cleanup'),
                 )
                 .join('');
@@ -395,7 +451,7 @@ export function lowerTs(program: TypedProgram, options: TsOptions = {}): TsLower
                 .map((c) =>
                     c.kind === 'discard'
                         ? values.get(c.value)?.tag === 'flow'
-                            ? `${name(c.value)}.finish();`
+                            ? finishLens(name(c.value))
                             : `rt.dispose(${name(c.value)});`
                         : actions([c]),
                 )
@@ -414,7 +470,8 @@ export function lowerTs(program: TypedProgram, options: TsOptions = {}): TsLower
             locals.add(c.place);
             placeTypes.set(c.place, focusViewType(c.pattern));
             const vt = type(focusViewType(c.pattern));
-            return `const held=rt.cell<${vt},unknown>(${cast(view(c.pattern, 'matched'), vt, true)});const ${name(c.loan)}=rt.scoped(held,()=>{${owner}.replace(${cast(rebuild(c.written, `(${cast('rt.read(held)', type(focusViewType(c.written)), true)})`), 'never', true)});${owner}.finish();});${name(c.place)}=${name(c.loan)};`;
+            const close = `${owner}.replace(${cast(rebuild(c.written, `(${cast('rt.read(held)', type(focusViewType(c.written)), true)})`), 'never', true)});${finishLens(owner)}`;
+            return `const held=rt.cell${typeArgs([vt, 'unknown'])}(${cast(view(c.pattern, 'matched'), vt, true)});const ${name(c.loan)}=rt.scoped(held,${closeFn(close)});${name(c.place)}=${name(c.loan)};`;
         };
         // `plain` orders all continuation work; lens results run `prepare` now
         // (arm setup) and defer `lens` (restoration and crossed block cleanup).
@@ -447,7 +504,7 @@ export function lowerTs(program: TypedProgram, options: TsOptions = {}): TsLower
                     if (i.op === 'inject' && declaration) {
                         // Keep the injected context across a loop iteration; its continuation
                         // restores/disposes only on normal return or a checked throw.
-                        code += `{const closeNeed=rt.enterNeed(${q(i.name)},${name(i.value)});pending.push({ok:()=>{closeNeed();${cleanup(b) + after.plain}},lens:()=>{${cleanup(b) + after.lens}},prepare:()=>{closeNeed();${after.prepare}},raised:()=>{closeNeed();}});`;
+                        code += `{const closeNeed=rt.enterNeed(${q(i.name)},${name(i.value)});${pendingEntry(`closeNeed();${cleanup(b) + after.plain}`, `${cleanup(b) + after.lens}`, `closeNeed();${after.prepare}`, 'closeNeed();')}`;
                         return code + block(i.body, true) + '}';
                     }
                     if (i.op === 'scope') {
@@ -459,7 +516,7 @@ export function lowerTs(program: TypedProgram, options: TsOptions = {}): TsLower
                         return code;
                     }
                     if (i.op === 'case' || i.op === 'case-focus') {
-                        code += `{const matched=${i.op === 'case-focus' ? `rt.read(${name(i.value)})` : `((v:${flow(values.get(i.value)!)})=>v)(${name(i.value)})`};`;
+                        code += `{const matched=${i.op === 'case-focus' ? `rt.read(${name(i.value)})` : `((v${annotation(flow(values.get(i.value)!))})=>v)(${name(i.value)})`};`;
                         code += i.cases
                             .map(
                                 (c) =>
@@ -479,14 +536,19 @@ export function lowerTs(program: TypedProgram, options: TsOptions = {}): TsLower
                             .reverse()
                             .map(
                                 (a) =>
-                                    `${options.debug ? `rt.read(${name(a)});` : ''}${name(a)}.finish();`,
+                                    `${options.debug ? `rt.read(${name(a)});` : ''}${finishLens(name(a))}`,
                             )
                             .join('');
                         const unwind = unwindActions(i.unwind ?? []);
                         // The invocation is tail-positioned, but its borrowed arguments and
                         // crossed scopes still end after the eventual result. Keep those
                         // continuations in heap storage rather than on the JavaScript stack.
-                        code += `pending.push({ok:()=>{${finish}${cleanup(b) + after.plain}},lens:()=>{${finish}${cleanup(b) + after.lens}},prepare:()=>{${after.prepare}},raised:()=>{${finish}${unwind}}});`;
+                        code += pendingEntry(
+                            `${finish}${cleanup(b) + after.plain}`,
+                            `${finish}${cleanup(b) + after.lens}`,
+                            after.prepare,
+                            `${finish}${unwind}`,
+                        );
                         code += i.args
                             .map((a, k) => {
                                 const t = values.get(a);
@@ -537,23 +599,27 @@ export function lowerTs(program: TypedProgram, options: TsOptions = {}): TsLower
                                       : `record[${q(p.name)}]=${name(p.value!)};`,
                             )
                             .join('');
-                        e = `(()=>{const record:Record<string,unknown>=Object.create(null);${parts}${options.debug ? 'rt.restored(record);' : ''}return ${cast('record', flow(i.out.type), true)};})()`;
+                        e = `(()=>{const record${annotation('Record<string,unknown>')}=Object.create(null);${parts}${options.debug ? 'rt.restored(record);' : ''}return ${cast('record', flow(i.out.type), true)};})()`;
                         break;
                     }
                     case 'global':
                         e = global(i.instance);
                         break;
                     case 'need':
-                        e = `rt.need<${flow(i.out.type)}>(${q(i.name)})`;
+                        e = `rt.need${typeArgs([flow(i.out.type)])}(${q(i.name)})`;
                         break;
                     case 'supply':
                         e = `rt.supply(${name(i.value)})`;
                         break;
                     case 'inject':
-                        e = `rt.inject(${q(i.name)},${name(i.value)},()=>{${block(i.body)}})`;
+                        e = suspending
+                            ? `yield* rt.inject(${q(i.name)},${name(i.value)},function*(){${block(i.body)}})`
+                            : `rt.inject(${q(i.name)},${name(i.value)},()=>{${block(i.body)}})`;
                         break;
                     case 'throw':
-                        e = `(()=>{${unwindActions(i.unwind)}throw new LaminarThrow(${name(i.value)});})()`;
+                        e = wrap(
+                            `${unwindActions(i.unwind)}throw new LaminarThrow(${name(i.value)});`,
+                        );
                         break;
                     case 'widen':
                         e = name(i.value);
@@ -563,7 +629,9 @@ export function lowerTs(program: TypedProgram, options: TsOptions = {}): TsLower
                         e = `{tag:${q(i.name)},items:[${i.items.map(name)}]}`;
                         break;
                     case 'try':
-                        e = `(()=>{try {${block(i.body)}} catch(error) {const ${name(i.caught.id)} = caughtValue<${flow(i.caught.type)}>(error);${block(i.handler)}}})()`;
+                        e = wrap(
+                            `try {${block(i.body)}} catch(error) {const ${name(i.caught.id)} = caughtValue${typeArgs([flow(i.caught.type)])}(error);${block(i.handler)}}`,
+                        );
                         break;
                     case 'move': {
                         const t = i.out.type;
@@ -583,10 +651,10 @@ export function lowerTs(program: TypedProgram, options: TsOptions = {}): TsLower
                     }
                     case 'lens-construct':
                     case 'lens-variant':
-                        e = `rt.constructorLens(${q(i.name)},[${i.items.map(name)}] as const,${q(reportingDescriptor(i.out.type.tag === 'flow' ? i.out.type.read : i.out.type.value, descriptors))})`;
+                        e = `rt.constructorLens(${q(i.name)},[${i.items.map(name)}]${asConst},${q(reportingDescriptor(i.out.type.tag === 'flow' ? i.out.type.read : i.out.type.value, descriptors))})`;
                         break;
                     case 'lens-tuple':
-                        e = `rt.tupleLens([${i.items.map(name)}] as const)`;
+                        e = `rt.tupleLens([${i.items.map(name)}]${asConst})`;
                         break;
                     case 'give':
                         e =
@@ -599,23 +667,49 @@ export function lowerTs(program: TypedProgram, options: TsOptions = {}): TsLower
                         if (t.tag !== 'flow') return fail('aslens type');
                         locals.add(i.backing);
                         placeTypes.set(i.backing, t.read);
-                        e = `(()=>{${name(i.backing)}=${name(i.initial)};return rt.scoped(${slot({ place: i.backing, path: [] }, t.read, t.write)},()=>{rt.dispose((()=>{${block(i.cleanup)}})());});})()`;
+                        e = wrap(
+                            `${name(i.backing)}=${name(i.initial)};return rt.scoped(${slot({ place: i.backing, path: [] }, t.read, t.write)},${closeFn(`rt.dispose(${suspending ? `yield* (function*(){${block(i.cleanup)}})()` : `(()=>{${block(i.cleanup)}})()`});`)});`,
+                        );
                         break;
                     }
                     case 'swap':
-                        e = cast(`rt.swap(${name(i.lens)},${name(i.value)})`, flow(i.out.type));
+                        e = cast(
+                            suspending
+                                ? `(yield* rt.swapAsync(${name(i.lens)},${name(i.value)}))`
+                                : `rt.swap(${name(i.lens)},${name(i.value)})`,
+                            flow(i.out.type),
+                        );
                         break;
                     case 'call': {
-                        if (i.detached)
-                            throw new BackendDiagnostic(
-                                'unsupported-import',
-                                'Detached calls require suspending mode',
-                            );
                         const callType = values.get(i.callee);
                         const signature =
                             callType?.tag === 'plain' && callType.value.tag === 'fn'
                                 ? callType.value
                                 : undefined;
+                        if (i.detached) {
+                            if (!suspending)
+                                throw new BackendDiagnostic(
+                                    'unsupported-import',
+                                    'Detached calls require suspending mode',
+                                );
+                            const returns = signature?.result;
+                            if (
+                                returns &&
+                                !(
+                                    returns.tag === 'plain' &&
+                                    (returns.value.tag === 'variable' ||
+                                        (returns.value.tag === 'tuple' &&
+                                            !returns.value.items.length))
+                                )
+                            )
+                                throw new BackendDiagnostic(
+                                    'ts-unsupported',
+                                    'A spawned task must return ()',
+                                );
+                            // Read the task and its arguments here; the call runs on its own.
+                            e = `rt.spawnTask(rt.call(${name(i.callee)},[${i.args.map(name).join(',')}]))`;
+                            break;
+                        }
                         const initialize = i.args
                             .map((a, k) => {
                                 const t = signature?.args[k];
@@ -624,7 +718,9 @@ export function lowerTs(program: TypedProgram, options: TsOptions = {}): TsLower
                                     : '';
                             })
                             .join('');
-                        e = `${name(i.callee)}(${i.args.map(name)})`;
+                        const invoke = suspending
+                            ? `yield* rt.call(${name(i.callee)},[${i.args.map(name).join(',')}])`
+                            : `${name(i.callee)}(${i.args.map(name)})`;
                         const borrowed = i.args.filter((a, k) => {
                             const t = signature?.args[k];
                             return t?.tag === 'flow' && !t.owned;
@@ -634,32 +730,42 @@ export function lowerTs(program: TypedProgram, options: TsOptions = {}): TsLower
                             .reverse()
                             .map(
                                 (a) =>
-                                    `${options.debug ? `rt.read(${name(a)});` : ''}${name(a)}.finish();`,
+                                    `${options.debug ? `rt.read(${name(a)});` : ''}${finishLens(name(a))}`,
                             )
                             .join('');
                         if (i.unwind?.length || borrowed.length) {
                             const unwind = unwindActions(i.unwind ?? []);
-                            e = `(()=>{let result: ${flow(i.out.type)};try {result=${e};}catch(error){if(!(error instanceof LaminarThrow))throw error;${finish}${unwind}throw error;}${i.out.type.tag === 'flow' ? 'return rt.scoped(result,()=>{' + finish + '});' : finish + 'return result;'}})()`;
+                            const body = `${initialize}let result${annotation(flow(i.out.type))};try {result=${invoke};}catch(error){if(!(error instanceof LaminarThrow))throw error;${finish}${unwind}throw error;}${i.out.type.tag === 'flow' ? `return rt.scoped(result,${closeFn(finish)});` : finish + 'return result;'}`;
+                            e = suspending
+                                ? `yield* (function*(){${body}})()`
+                                : `(()=>{${body}})()`;
+                        } else {
+                            e =
+                                suspending && initialize
+                                    ? `yield* (function*(){${initialize}return ${invoke};})()`
+                                    : initialize
+                                      ? `(()=>{${initialize}return ${invoke};})()`
+                                      : invoke;
                         }
-                        e = `(()=>{${initialize}return ${e};})()`;
                         break;
                     }
                     case 'scope':
-                        e = `(()=>{${block(i.body)}})()`;
+                        e = wrap(block(i.body));
                         break;
                     case 'case':
                     case 'case-focus':
                         {
                             const owner = name(i.value);
                             const value = i.op === 'case-focus' ? `rt.read(${owner})` : owner;
-                            e = `(()=>{const matched=((v:${values.get(i.value)?.tag === 'flow' ? type((values.get(i.value) as SemanticFlow & { tag: 'flow' }).read) : flow(values.get(i.value)!)})=>v)(${value});${i.cases
-                                .map((c) => {
-                                    let start = '';
-                                    start = armStart(c, owner);
-                                    const restored = actions(c.restored ?? []);
-                                    return `if(${test(c.pattern, 'matched')}){${start}const result=(()=>{${block(c.body)}})();${actions(c.setup ?? [])}return ${i.out.type.tag === 'flow' && restored ? `rt.scoped(result,()=>{${restored}})` : `(()=>{${restored}return result;})()`};}`;
-                                })
-                                .join('')}throw new LaminarTrap('unmatched-case');})()`;
+                            e = wrap(
+                                `const matched=((v${annotation(values.get(i.value)?.tag === 'flow' ? type((values.get(i.value) as SemanticFlow & { tag: 'flow' }).read) : flow(values.get(i.value)!))})=>v)(${value});${i.cases
+                                    .map((c) => {
+                                        const start = armStart(c, owner);
+                                        const restored = actions(c.restored ?? []);
+                                        return `if(${test(c.pattern, 'matched')}){${start}const result=${wrap(block(c.body))};${actions(c.setup ?? [])}return ${i.out.type.tag === 'flow' && restored ? `rt.scoped(result,${closeFn(restored)})` : wrap(`${restored}return result;`)};}`;
+                                    })
+                                    .join('')}throw new LaminarTrap('unmatched-case');`,
+                            );
                             break;
                         }
                         break;
@@ -667,10 +773,10 @@ export function lowerTs(program: TypedProgram, options: TsOptions = {}): TsLower
                         const nested = u.functions.find((v) => v.id === i.function)!;
                         // A factory snapshots values, rather than closing over mutable places.
                         // Dictionaries can change during a self-tail loop, so snapshot them too.
-                        e = `rt.closure((${nested.captures.map((c, k) => `capture${k}: ${c.lens ? `Lens<${type(c.type)},${type(c.lens.write)}>` : type(c.type)}`).join(',')})=>${functionCode(u, nested)},[${i.captures.map((c) => name(c.value))}] as const,${nested.captures.some((c) => c.lens)})`;
+                        e = `rt.closure((${nested.captures.map((c, k) => `capture${k}${annotation(c.lens ? `Lens<${type(c.type)},${type(c.lens.write)}>` : type(c.type))}`).join(',')})=>${functionCode(u, nested)},[${i.captures.map((c) => name(c.value))}]${asConst},${nested.captures.some((c) => c.lens)})`;
                         const ds = [...(declaration ? required.get(declaration)! : [])];
                         if (ds.length)
-                            e = `((${ds.map((p) => `num_${name(p)}:Num<${name(p)}>`).join(',')})=>${e})(${ds.map((p) => 'num_' + name(p))})`;
+                            e = `((${ds.map((p) => `num_${name(p)}${annotation(`Num<${name(p)}>`)}`).join(',')})=>${e})(${ds.map((p) => 'num_' + name(p))})`;
                         break;
                     }
                     default:
@@ -681,15 +787,18 @@ export function lowerTs(program: TypedProgram, options: TsOptions = {}): TsLower
                         ? reportingDescriptor(i.out.type.value, descriptors)
                         : undefined;
                 if (descriptor) e = `markReported(${e},${q(descriptor)})`;
-                code += `const ${name(i.out.id)}: ${flow(i.out.type)} = ${e};\n`;
+                code += `const ${name(i.out.id)}${annotation(flow(i.out.type))} = ${e};\n`;
             }
             const isLens = values.get(b.result)?.tag === 'flow';
             const close = cleanup(b) + (isLens ? after.lens : after.plain);
-            const result = tail && declaration ? `settle(${name(b.result)})` : name(b.result);
+            const settling = tail && declaration;
+            const result = settling
+                ? `${suspending ? 'yield* ' : ''}settle(${name(b.result)})`
+                : name(b.result);
             return (
                 code +
                 (isLens && close
-                    ? `${after.prepare}return ${tail && declaration ? 'settle(' : ''}rt.scoped(${name(b.result)},()=>{${close}})${tail && declaration ? ')' : ''};\n`
+                    ? `${after.prepare}return ${settling ? `${suspending ? 'yield* ' : ''}settle(` : ''}rt.scoped(${name(b.result)},${closeFn(close)})${settling ? ')' : ''};\n`
                     : (isLens ? after.prepare : '') + close + `return ${result};\n`)
             );
         };
@@ -712,17 +821,31 @@ export function lowerTs(program: TypedProgram, options: TsOptions = {}): TsLower
             )
             .join('');
         const ds = declaration
-            ? [...required.get(declaration)!].map((p) => `num_${name(p)}: Num<${name(p)}>`)
+            ? [...required.get(declaration)!].map(
+                  (p) => `num_${name(p)}${annotation(`Num<${name(p)}>`)}`,
+              )
             : [];
-        const args = [...ds, ...f.type.args.map((a, k) => `a${k}: ${flow(a)}`)].join(',');
+        const args = [...ds, ...f.type.args.map((a, k) => `a${k}${annotation(flow(a))}`)].join(',');
         const generic =
             declaration && u.signature.quantified.length
-                ? `<${u.signature.quantified.map(name)}>`
+                ? typeArgs(u.signature.quantified.map(name))
                 : '';
+        const signature = suspending
+            ? `${declaration ? `function* ${name(declaration)}${generic}` : 'function*'}(${args})${annotation(`Run<${flow(f.type.result)}>`)} {`
+            : `${declaration ? `function ${name(declaration)}${generic}` : ''}(${args})${annotation(flow(f.type.result))} ${declaration ? '' : '=>'}{`;
+        const nonNull = js ? '' : '!';
+        const prologue = !declaration
+            ? ''
+            : suspending
+              ? `const entryContext=rt.context();const pending${annotation('{ok:()=>Run<void>;lens:()=>Run<void>;prepare:()=>Run<void>;raised:()=>Run<void>}[]')}=[]; const drain=function* (raised${annotation('boolean')},lens=false){while(pending.length){const step=pending.pop()${nonNull};if(raised)yield* step.raised();else if(lens)yield* step.lens();else yield* step.ok();}};const settle=function* (result${annotation(flow(f.type.result))})${annotation(`Run<${flow(f.type.result)}>`)}{${f.type.result.tag === 'flow' ? `for(let k=pending.length-1;k>=0;k--)yield* pending[k]${nonNull}.prepare();return rt.scoped(result,function*(){yield* drain(false,true);});` : 'yield* drain(false);return result;'}};try {tail: while(true) {`
+              : `const entryContext=rt.context();const pending${annotation('{ok:()=>void;lens:()=>void;prepare:()=>void;raised:()=>void}[]')}=[]; const drain=(raised${annotation('boolean')},lens=false)=>{while(pending.length){const step=pending.pop()${nonNull};if(raised)step.raised();else if(lens)step.lens();else step.ok();}};const settle=(result${annotation(flow(f.type.result))})${annotation(flow(f.type.result))}=>{${f.type.result.tag === 'flow' ? `for(let k=pending.length-1;k>=0;k--)pending[k]${nonNull}.prepare();return rt.scoped(result,()=>drain(false,true));` : 'drain(false);return result;'}};try {tail: while(true) {`;
+        const epilogue = !declaration
+            ? ''
+            : `} }catch(error){if(error instanceof LaminarThrow)${suspending ? 'yield* ' : ''}drain(true);throw error;}finally{rt.restoreContext(entryContext);}`;
         // Place cells live inside each loop iteration: deferred continuations must
         // retain that iteration's storage rather than observe the next parameters.
         // Only LaminarThrow drains raised continuations; traps bypass all cleanup.
-        return `${declaration ? `function ${name(declaration)}${generic}` : ''}(${args}): ${flow(f.type.result)} ${declaration ? '' : '=>'}{${declaration ? `const entryContext=rt.context();const pending: {ok:()=>void;lens:()=>void;prepare:()=>void;raised:()=>void}[]=[]; const drain=(raised:boolean,lens=false)=>{while(pending.length){const step=pending.pop()!;if(raised)step.raised();else if(lens)step.lens();else step.ok();}};const settle=(result:${flow(f.type.result)}):${flow(f.type.result)}=>{${f.type.result.tag === 'flow' ? 'for(let k=pending.length-1;k>=0;k--)pending[k]!.prepare();return rt.scoped(result,()=>drain(false,true));' : 'drain(false);return result;'}};try {tail: while(true) {` : ''}${[...locals].map((p) => `let ${name(p)}: unknown;`).join('\n')}const ownedState=rt.ownedLenses();${captures}${params}${body}${declaration ? '} }catch(error){if(error instanceof LaminarThrow)drain(true);throw error;}finally{rt.restoreContext(entryContext);}' : ''}}`;
+        return `${signature}${prologue}${[...locals].map((p) => `let ${name(p)}${annotation('unknown')};`).join('\n')}const ownedState=rt.ownedLenses();${captures}${params}${body}${epilogue}}`;
     };
     const definitions = [...units.values()]
         .map((u) => {
@@ -749,10 +872,24 @@ export function lowerTs(program: TypedProgram, options: TsOptions = {}): TsLower
             body: u.entry,
         }),
     );
+    const steps = mains
+        .map(
+            (e, k) =>
+                `${k === mains.length - 1 ? 'return ' : ''}${suspending ? 'yield* ' : ''}(${e})();`,
+        )
+        .join('\n');
+    const hostType = annotation('TsHost');
     const entry =
         expressions.length > 0
-            ? `export function disposalCount() {return rt.disposalCount();}\nexport function main(host:TsHost={}) {rt.setHost(host);${mains.map((e, k) => `${k === mains.length - 1 ? 'return ' : ''}(${e})();`).join('\n')}}`
+            ? suspending
+                ? `${js ? '' : 'export '}function disposalCount() {return rt.disposalCount();}\nfunction* program() {${steps}}\n${js ? '' : 'export '}function main(host${hostType}={}) {rt.setHost(host);return rt.runProgram(program());}\n${js ? '' : 'export '}function* startProgram(host${hostType}={}) {rt.setHost(host);return yield* rt.scheduleProgram(program());}`
+                : `${js ? '' : 'export '}function disposalCount() {return rt.disposalCount();}\n${js ? '' : 'export '}function main(host${hostType}={}) {rt.setHost(host);${steps}}\n${js ? '' : 'export '}function* startProgram(host${hostType}={}) {rt.setHost(host);${steps}}`
             : '';
-    const code = `${declarations()}\n${expressions.flatMap((u) => u.signature.quantified.map((p) => `type ${name(p)} = unknown;`)).join('\n')}\nconst rt = createRuntime({debug:${options.debug ?? false}});\n${definitions}\n${wrappers.join('\n')}\n${entry}`;
+    const declarationsPart = js
+        ? ''
+        : `${declarations()}\n${expressions
+              .flatMap((u) => u.signature.quantified.map((p) => `type ${name(p)} = unknown;`))
+              .join('\n')}\n`;
+    const code = `${declarationsPart}const rt = createRuntime({debug:${options.debug ?? false}${suspending ? ',suspending:true' : ''}});\n${definitions}\n${wrappers.join('\n')}\n${entry}`;
     return { code, castCount };
 }

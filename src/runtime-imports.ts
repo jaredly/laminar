@@ -451,7 +451,7 @@ const importDefinitions: readonly RuntimeImport[] = [
         arguments: ['owned'],
         result: 'owned',
         capability: 'threads',
-        backends: ['reference', 'go'],
+        backends: ['reference', 'go', 'ts'],
         semantics:
             'Consumes a task and runs it concurrently, returning at once. The task owns everything it captured: a closure may move or share values but never borrow, so no two tasks reach the same mutable data',
     },
@@ -461,7 +461,7 @@ const importDefinitions: readonly RuntimeImport[] = [
         arguments: ['owned'],
         result: 'owned',
         capability: 'threads',
-        backends: ['reference', 'go'],
+        backends: ['reference', 'go', 'ts'],
         semantics: 'Blocks the calling task for the given milliseconds; other tasks keep running',
     },
     {
@@ -470,7 +470,7 @@ const importDefinitions: readonly RuntimeImport[] = [
         arguments: [],
         result: 'owned',
         capability: 'threads',
-        backends: ['reference', 'go'],
+        backends: ['reference', 'go', 'ts'],
         semantics:
             'A new unbuffered channel of values of one type, named by a handle. Sending and receiving block until the other side arrives',
     },
@@ -483,7 +483,7 @@ const importDefinitions: readonly RuntimeImport[] = [
         arguments: ['owned', 'owned'],
         result: 'owned',
         capability: 'threads',
-        backends: ['reference', 'go'],
+        backends: ['reference', 'go', 'ts'],
         semantics:
             'Moves a value onto a channel, blocking until a task receives it. A function sent this way must be called exactly once by whoever receives it',
     },
@@ -496,7 +496,7 @@ const importDefinitions: readonly RuntimeImport[] = [
         arguments: ['owned'],
         result: 'owned',
         capability: 'threads',
-        backends: ['reference', 'go'],
+        backends: ['reference', 'go', 'ts'],
         semantics: 'Receives a value from a channel, blocking until a task sends one',
     },
     {
@@ -696,6 +696,7 @@ const byName = new Map(runtimeImports.map((i) => [i.name, i]));
 export const runtimeCapabilities: Record<TargetConfig['runtime'], readonly HostCapability[]> = {
     native: ['stdout', 'stdin', 'files'],
     go: ['stdout', 'stdin', 'files', 'threads', 'network'],
+    js: ['stdout', 'stdin', 'files', 'network'],
     'emscripten-node': ['stdout', 'stdin', 'files'],
     // Browser builds have console output but no synchronous line input.
     'emscripten-browser': ['stdout'],

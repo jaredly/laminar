@@ -27,6 +27,8 @@ import { printC } from './backends/c/syntax.ts';
 import type { SemanticType } from './frontend/elaborated.ts';
 import { emitGo } from './backends/go/emit.ts';
 import { declaredInts, type Mode } from './frontend/mode.ts';
+import { emitTs } from './backends/ts/emit.ts';
+import { lowerTs } from './backends/ts/lower.ts';
 
 export { CompileError, checkSource, resolvePolicy } from './frontend.ts';
 export type { CompileStage, SourceLocation } from './frontend.ts';
@@ -39,7 +41,7 @@ export type CompileOptions = SourceOptions & {
 export type Compiled = {
     program: TypedProgram;
     concrete: ConcreteProgram;
-    language: 'c' | 'go';
+    language: 'c' | 'go' | 'ts';
     code: string;
 };
 

@@ -1,4 +1,4 @@
-import { goTarget, targetConfig, wasm32Emscripten } from '../src/backend/target.ts';
+import { goTarget, targetConfig, tsTarget, wasm32Emscripten } from '../src/backend/target.ts';
 
 // These are emission profiles, not claims about an installed native toolchain.
 export const backends = {
@@ -16,6 +16,7 @@ export const backends = {
             features: [],
         }),
     },
+    ts: { label: 'Typescript', extension: 'ts', target: tsTarget('preview') },
     go: { label: 'Go · 64-bit', extension: 'go', target: goTarget('preview') },
     wasm: {
         label: 'C · Wasm32',

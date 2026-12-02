@@ -12,7 +12,7 @@ import { createFilesystemModuleHost } from '../src/module-filesystem.ts';
  *                        [--optimize] [--sanitize]
  *   laminar run   <file> [--target native|wasm32|go|reference|js|ts] [--optimize] [--sanitize]
  *                        [--ints default|exact]
- *   laminar emit  <file> --target linear|js|ts [-o <path>] [--ints default|exact]
+ *   laminar emit  <file> --target linear|js|ts [-o <path>] [--no-runtime] [--ints default|exact]
  *
  * `emit` writes C (native, wasm32) or Go source without invoking a compiler. With
  * `--export`, it writes a C library exporting those definitions, and its header;
@@ -27,6 +27,7 @@ import { createFilesystemModuleHost } from '../src/module-filesystem.ts';
  * on the reference evaluator unless a compiled `--target` is given.
  * `--target ts` emits the generic TypeScript module (inlining the runtime) or runs it;
  * `--ints exact` selects 64-bit bigint integers there.
+ * `--no-runtime` skips prepending the runtime to the output source.
  */
 import { readFileSync, readSync, realpathSync, rmSync, writeFileSync, mkdtempSync } from 'node:fs';
 import { spawn, spawnSync } from 'node:child_process';
@@ -51,12 +52,18 @@ import { formatReports, runTests } from '../src/test-runner.ts';
 import { runCompiledTests } from '../src/compiled-test-runner.ts';
 import { printLinearProgram } from '../src/linear-ir/print-linear.ts';
 import { emitJs, runJs } from '../src/backends/js/emit.ts';
+import { lowerTs } from '../src/backends/ts/lower.ts';
+import { runtimeExportNames } from '../src/backends/ts/build.ts';
+// @ts-ignore
+import prettier from 'prettier/standalone';
+// @ts-ignore
+import babel from 'prettier/parser-babel';
 
 const usage = `usage: laminar check <file>
        laminar emit <file> [--target native|wasm32|go|ts] [-o <path>] [--export <name,...> --header <path>] [--concrete]
        laminar emit <file> --target linear|js|ts [-o <path>] [--ints default|exact]
        laminar run <file> [--target native|wasm32|go|reference|js|ts] [--optimize] [--sanitize]
-       laminar run <file> --target ts [--ints default|exact]
+       laminar run <file> --target ts [--no-runtime] [--ints default|exact]
        laminar build <file> [--target native|wasm32|go|reference|js] [--optimize] [--sanitize]
        laminar test <file> [--target reference|native|go] [--filter <text>] [--optimize] [--sanitize]
        emit/build/run: [--specialize-lenses <definition,...|*>] (default: off)
@@ -81,6 +88,7 @@ function parseArgs(argv: string[]) {
         sourceRoot: undefined as string | undefined,
         dependencies: false,
         ints: undefined as 'default' | 'exact' | undefined,
+        noRuntime: false,
     };
     for (let i = 0; i < rest.length; i++) {
         const arg = rest[i]!;
@@ -117,6 +125,8 @@ function parseArgs(argv: string[]) {
                     'usage',
                     `Unknown error format ${format}; expected full or short`,
                 );
+        } else if (arg === '--no-runtime') {
+            flags.noRuntime = true;
         } else if (arg === '--ints') {
             const ints = rest[++i] ?? '';
             if (ints !== 'default' && ints !== 'exact')
@@ -296,12 +306,24 @@ async function main(argv: string[]): Promise<number> {
         }
         // The typed-IR TypeScript backend has no target configuration or concrete IR.
         if (args.target === 'ts') {
-            const compiled = compileTs(checkSource(source, { mode: args.mode }), {
+            const program = checkSource(source, { mode: args.mode });
+            if (args.noRuntime && args.command === 'emit') {
+                const lowered = lowerTs(program, {
+                    runtimeExports: runtimeExportNames(),
+                    ints: args.ints,
+                });
+                const code = refmtTS(lowered.code);
+                if (args.output) writeFileSync(args.output, code);
+                else process.stdout.write(code);
+                return 0;
+            }
+            const compiled = compileTs(program, {
                 ints: args.ints,
             });
             if (args.command === 'emit') {
-                if (args.output) writeFileSync(args.output, compiled.code);
-                else process.stdout.write(compiled.code);
+                const code = refmtTS(compiled.code);
+                if (args.output) writeFileSync(args.output, code);
+                else process.stdout.write(code);
                 return 0;
             }
             return runTs(compiled.code);
@@ -383,5 +405,11 @@ async function main(argv: string[]): Promise<number> {
         return 1;
     }
 }
+
+const refmtTS = (code: string) =>
+    prettier.format(code, {
+        parser: 'babel-ts',
+        plugins: [babel],
+    });
 
 process.exit(await main(process.argv.slice(2)));

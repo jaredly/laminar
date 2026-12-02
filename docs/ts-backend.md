@@ -23,10 +23,10 @@ const { code } = compileTs(program);
 
 `compileTs(program, options)` accepts:
 
-| Option    | Meaning                                                                          |
-| :-------- | :------------------------------------------------------------------------------- |
-| `ints`    | `'default'` (checked `number`) or `'exact'` (64-bit `bigint`).                   |
-| `debug`   | Emit the debug checks in §10 of the plan. Tests use debug mode.                  |
+| Option    | Meaning                                                                         |
+| :-------- | :------------------------------------------------------------------------------ |
+| `ints`    | `'default'` (checked `number`) or `'exact'` (64-bit `bigint`).                  |
+| `debug`   | Emit the debug checks in §10 of the plan. Tests use debug mode.                 |
 | `exports` | Emit a **library module** exporting named definitions instead of only `main()`. |
 
 The file header pragma `// laminar: ints exact` (or `default`) is preserved as
@@ -54,7 +54,8 @@ A program module contains, in order:
 1. the inlined runtime and numeric dictionaries;
 2. nominal type declarations (`type N_Name<…> = …`) and any prelude declarations;
 3. one generic TypeScript function per reachable Laminar definition;
-4. `disposalCount()` and `main(host?: TsHost)`, which runs the program's entry.
+4. `disposalCount()`, `main(host?: TsHost)`, which runs the program's entry, and
+   `startProgram(host?)`, a generator that yields host requests for an embedding host.
 
 A library module (with `exports`) contains the same first three parts, followed by one
 `export function` per requested definition. It has no `main`/`disposalCount`, and
@@ -135,6 +136,35 @@ as `number`, exact `Int` as `bigint`.
 
 `Char` and `Vector` are exported by the inlined runtime, so a consumer can construct
 them (a `Char` takes a code point). Nominal type aliases are exported as `N_<Name>`.
+Library modules cannot use tasks or type-free JavaScript emission.
+
+## Tasks and suspending mode
+
+A program that spawns a task or uses `chanNew`, `chanSend`, `chanRecv`, or `sleep`
+compiles in **suspending mode** automatically; pass `{ suspending: true }` to select it
+for a host that cannot block synchronously (a browser). Every Laminar function and lens
+`finish` becomes a generator, and calls delegate through `rt.call`. The runtime holds a
+cooperative scheduler that matches the reference evaluator's order: a task runs until it
+blocks, ready tasks run in arrival order, channels are unbuffered, and `sleep` advances
+simulated time only when nothing is ready. When every task is blocked, the module traps
+`deadlock`; the program still ends when the main task returns.
+
+A spawned task receives a copy of the spawner's ambient dependency context, and the
+scheduler saves and restores each task's context when it switches. Self tail calls keep
+the iterative continuation, so a tail-recursive task does not grow the JavaScript stack.
+Network services (`listen` and friends) and sockets remain unsupported.
+
+### Embedding hosts
+
+Besides `main(host?)`, a generated program exports `startProgram(host?)`, a generator
+that yields `{ op: 'input' }` and `{ op: 'key', milliseconds }` requests. An embedding
+host drives it with `.next(reply)` exactly as it drives the evaluator, so browser input
+does not need a synchronous stdin. The web playground uses this to run compiled output.
+
+`compileTsJavaScript(program)` (in `src/backends/ts/javascript.ts`) emits the same
+program without type syntax and evaluates it against the runtime module. The embedding
+host supplies the runtime's exports as free variables, so no TypeScript transpiler is
+needed in a browser. It is what the playground's **Compiled TypeScript** run mode uses.
 
 ### Declarations and a package consumer
 
@@ -148,8 +178,8 @@ declarations and consumer output.
 ```ts
 import { add, keep, LaminarTrap } from 'laminar-ts-sample';
 
-add(2, 3);              // number
-keep(2 ** 60);          // throws LaminarTrap('int-range')
+add(2, 3); // number
+keep(2 ** 60); // throws LaminarTrap('int-range')
 ```
 
 ## Runtime and host
@@ -163,7 +193,8 @@ Host services arrive as `TsHost` (all optional): `stdout`, `stdin`, `key`, `seed
 `readFileSync`, `writeFileSync`. A missing service traps. `hosts/node.ts` implements
 the Node/Bun host with raw byte I/O, synchronous key input that blocks until a byte or
 EOF, and files. `hosts/browser.ts` takes synchronous input callbacks and optional
-virtual files; asynchronous browser input and scheduling are Phase 9.
+virtual files. A browser that cannot block synchronously drives `startProgram` instead;
+it answers `input` and `key` requests as the evaluator's host does.
 
 ## Checks
 
@@ -176,11 +207,11 @@ lenses leaked by a function. Traps bypass language cleanup and are never caught 
 
 ## Limits
 
-- **No tasks or channels yet.** Detached calls and `chanSend`, `chanRecv`, `sleep`,
-  and other task/channel/network services fail early with `unsupported-import`.
-  Suspending mode, a compiled playground, and the channel corpus are Phase 9. Sockets
-  remain out of scope.
-- **Direct style is synchronous.** `getInput` and `waitKey` need a synchronous host.
+- **Sockets are out of scope.** `listen` and the other network services still fail
+  early with `unsupported-import` in every mode. Channel and task services are supported
+  in suspending mode; forcing direct style (`{ suspending: false }`) rejects them.
+- **Direct style is synchronous.** Without a task, `getInput` and `waitKey` use the
+  synchronous host. Use suspending mode for a host that cannot block.
 - **JavaScript stack.** Self tail calls become loops, but deep non-self recursion
   still hits the JavaScript stack limit and is reported as `stack-overflow`.
 - **Lenses stay internal.** They are not part of a public export signature.
@@ -192,10 +223,13 @@ lenses leaked by a function. Traps bypass language cleanup and are never caught 
 - `test/ts/phase*.test.ts` are the per-phase gates. They lower the named corpus,
   strictly check generated modules in batches with the pinned `tsc`, and execute every
   module under Bun and Node against the reference evaluator in both integer modes.
-- `test/ts/phase6-corpus.test.ts` runs every non-task corpus family; its manifest
-  (`phase6-coverage.json`) enumerates claimed names and the explicit Phase 9 deferrals.
+- `test/ts/phase6-corpus.test.ts` runs every corpus family; its manifest
+  (`phase6-coverage.json`) enumerates claimed names with no remaining deferrals.
 - `test/ts/phase8.test.ts` covers exports, the declaration/package consumer, the CLI,
   and selection of the shared `ts` backend.
+- `test/ts/phase9.test.ts` covers all task samples in both integer modes and runtimes,
+  deep tail recursion in a task, the channel-wrapper case, deadlock traps, the
+  `startProgram` host protocol, and the type-free JavaScript embedding.
 - `buildTs` retains generated sources, `tsconfig.json`, `commands.json`, and
   `failure.txt` in a `laminar-ts-*` temporary directory on failure.
 - CI runs `bun test test/ts` as a required, never-skipped gate.

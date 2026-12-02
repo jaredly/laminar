@@ -564,12 +564,11 @@
             "inject in a match arm",
             "copy a needy closure",
             "dual: mut copy of a need",
-            "entry is record, field read twice"
+            "entry is record, field read twice",
+            "function sent over a channel needs the receiver",
+            "spawn passes ambient entries"
         ],
-        "deferred": {
-            "function sent over a channel needs the receiver": "unsupported-import: suspending task/channel runtime (Phase 9)",
-            "spawn passes ambient entries": "unsupported-import: suspending task/channel runtime (Phase 9)"
-        }
+        "deferred": {}
     },
     "execution-samples.ts:samples": {
         "claimed": [
@@ -1526,10 +1525,11 @@
         "deferred": {}
     },
     "nominal-union-samples.ts:linearWrapperSamples": {
-        "claimed": ["an owned lens over a linear wrapper"],
-        "deferred": {
-            "a channel of jobs held in a wrapper": "unsupported-import: suspending task/channel runtime (Phase 9)"
-        }
+        "claimed": [
+            "an owned lens over a linear wrapper",
+            "a channel of jobs held in a wrapper"
+        ],
+        "deferred": {}
     },
     "nominal-union-samples.ts:nominalRestSamples": {
         "claimed": [
@@ -1738,24 +1738,24 @@
         "deferred": {}
     },
     "task-samples.ts:taskSamples": {
-        "claimed": [],
-        "deferred": {
-            "a task answers over a channel": "unsupported-import: suspending task/channel runtime (Phase 9)",
-            "many tasks, one reply each": "unsupported-import: suspending task/channel runtime (Phase 9)",
-            "a task that owns its state": "unsupported-import: suspending task/channel runtime (Phase 9)",
-            "sleep lets other tasks run": "unsupported-import: suspending task/channel runtime (Phase 9)",
-            "a spawned task takes a connection and its cleanup": "unsupported-import: suspending task/channel runtime (Phase 9)",
-            "an accept loop gives each connection to its own task": "unsupported-import: suspending task/channel runtime (Phase 9)",
-            "the program ends while a task still waits": "unsupported-import: suspending task/channel runtime (Phase 9)",
-            "tasks wake in the order of their sleeps": "unsupported-import: suspending task/channel runtime (Phase 9)",
-            "a sender waits until someone receives": "unsupported-import: suspending task/channel runtime (Phase 9)",
-            "long-running workers are sent jobs that own connections": "unsupported-import: suspending task/channel runtime (Phase 9)",
-            "a channel of strings": "unsupported-import: suspending task/channel runtime (Phase 9)",
-            "a reply channel sent over a channel": "unsupported-import: suspending task/channel runtime (Phase 9)",
-            "the receiver changes its own copy of a sent vector": "unsupported-import: suspending task/channel runtime (Phase 9)",
-            "a job sent beside a number": "unsupported-import: suspending task/channel runtime (Phase 9)",
-            "a named function sent as a job": "unsupported-import: suspending task/channel runtime (Phase 9)"
-        }
+        "claimed": [
+            "a task answers over a channel",
+            "many tasks, one reply each",
+            "a task that owns its state",
+            "sleep lets other tasks run",
+            "a spawned task takes a connection and its cleanup",
+            "an accept loop gives each connection to its own task",
+            "the program ends while a task still waits",
+            "tasks wake in the order of their sleeps",
+            "a sender waits until someone receives",
+            "long-running workers are sent jobs that own connections",
+            "a channel of strings",
+            "a reply channel sent over a channel",
+            "the receiver changes its own copy of a sent vector",
+            "a job sent beside a number",
+            "a named function sent as a job"
+        ],
+        "deferred": {}
     },
     "throws-samples.ts:throwsSamples": {
         "claimed": [
@@ -1823,7 +1823,11 @@
         "deferred": {}
     },
     "vector-samples.ts:vectorFailures": {
-        "claimed": ["index past the end", "negative index", "negative array length"],
+        "claimed": [
+            "index past the end",
+            "negative index",
+            "negative array length"
+        ],
         "deferred": {}
     },
     "vector-samples.ts:vectorSamples": {
@@ -1917,7 +1921,9 @@
         "deferred": {}
     },
     "mutual-recursion-samples.ts:entryFirstSample": {
-        "claimed": ["mutual recursion: an expression before the definitions it uses"],
+        "claimed": [
+            "mutual recursion: an expression before the definitions it uses"
+        ],
         "deferred": {}
     },
     "impl-samples.ts:implSamples": {
