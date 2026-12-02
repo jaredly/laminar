@@ -148,6 +148,11 @@ export type Elaboration = {
     nodes: { id: NodeId; kind: string; loc?: number; type?: SemanticFlow }[];
     bindings: BindingRecord[];
     uses: { node: NodeId; binding: BindingId; mode: 'value' | 'lens' }[];
+    /**
+     * Dot calls that selected a member, as a qualified call would have: the apply node, and
+     * the callee occurrence to call with the receiver first. Absent when no call resolved.
+     */
+    methodCalls?: { node: NodeId; callee: NodeId }[];
     borrows: {
         id: string;
         node: NodeId;
@@ -257,6 +262,7 @@ export class ElaborationBuilder {
     private nextBorrow = 0;
     readonly bindings: (Omit<BindingRecord, 'initialType'> & { initialType: Ty })[] = [];
     readonly uses: Elaboration['uses'] = [];
+    readonly methodCalls: { node: NodeId; callee: NodeId }[] = [];
     readonly borrows: Elaboration['borrows'] = [];
     readonly temporaryLenses: {
         node: NodeId;
@@ -483,6 +489,7 @@ export class ElaborationBuilder {
             nodes: this.nodes.map((n) => ({ ...n, type: n.type ? flow(n.type) : undefined })),
             bindings: this.bindings.map((b) => ({ ...b, initialType: type(b.initialType) })),
             uses: this.uses,
+            ...(this.methodCalls.length ? { methodCalls: this.methodCalls } : {}),
             borrows: this.borrows,
             temporaryLenses: this.temporaryLenses.map((m) => ({
                 ...m,

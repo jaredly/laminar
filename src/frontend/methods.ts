@@ -35,32 +35,13 @@ export function resolveMethod(
 ): MethodTarget {
     const qualified = `${owner}.${member}`;
     const scheme = lookup.bindings.get(qualified);
-    if (scheme !== undefined) {
-        const body = scheme.body;
-        if (body.tag !== 'fn')
-            throw notCallable(
-                loc,
-                `\`${qualified}\` is not a function, so it cannot be called as a method`,
-                qualified,
-            );
-        if (body.args.length === 0)
-            throw notCallable(
-                loc,
-                `\`${qualified}\` takes no arguments, so it cannot be called as a method; write \`${qualified}()\``,
-                `${qualified}()`,
-            );
-        if (body.args[0]!.tag !== 'plain')
-            throw notCallable(
-                loc,
-                `\`${qualified}\` takes a lens first, so it cannot be called as a method; write \`${qualified}(~receiver, ...)\``,
-                `${qualified}(~receiver, ...)`,
-            );
-        return {
+    if (scheme !== undefined)
+        return methodTargetFromScheme(
             scheme,
-            definition: lookup.definitions.get(qualified) ?? qualified,
             qualified,
-        };
-    }
+            lookup.definitions.get(qualified) ?? qualified,
+            loc,
+        );
     if (!lookup.isType(owner))
         throw new TypeDiagnostic(
             'unknown-member',
@@ -79,6 +60,57 @@ export function resolveMethod(
         loc,
         `\`${owner}\` has no member \`${member}\`${meant ? `. Did you mean ${owner}.${meant}?` : ''}`,
     );
+}
+
+/**
+ * The member a visible binding selects, refusing one that is not a function taking a plain
+ * first argument. The checker selects from the environment; inference selects the same member
+ * from a group that is not published yet and validates it here.
+ */
+export function methodTargetFromScheme(
+    scheme: Scheme,
+    qualified: string,
+    definition: string,
+    loc: number,
+): MethodTarget {
+    const body = scheme.body;
+    if (body.tag !== 'fn')
+        throw notCallable(
+            loc,
+            `\`${qualified}\` is not a function, so it cannot be called as a method`,
+            qualified,
+        );
+    requireMethodEligibility(
+        body.args.length,
+        body.args[0] !== undefined && body.args[0].tag !== 'plain',
+        qualified,
+        loc,
+    );
+    return { scheme, definition, qualified };
+}
+
+/**
+ * A method needs a receiver argument it may read: at least one parameter, and a plain first
+ * one. A member still being checked has only its written parameters to say this.
+ */
+export function requireMethodEligibility(
+    count: number,
+    firstIsLens: boolean,
+    qualified: string,
+    loc: number,
+): void {
+    if (count === 0)
+        throw notCallable(
+            loc,
+            `\`${qualified}\` takes no arguments, so it cannot be called as a method; write \`${qualified}()\``,
+            `${qualified}()`,
+        );
+    if (firstIsLens)
+        throw notCallable(
+            loc,
+            `\`${qualified}\` takes a lens first, so it cannot be called as a method; write \`${qualified}(~receiver, ...)\``,
+            `${qualified}(~receiver, ...)`,
+        );
 }
 
 function notCallable(loc: number, message: string, spelling: string) {

@@ -620,6 +620,8 @@ export class Checker {
                     aliasDefinitions: this.implementationTypes,
                     plainBinders,
                     declaredNames: this.declaredNames,
+                    methodMember: (owner, member, loc) =>
+                        this.methodMember(owner, member, loc),
                 },
                 group,
             );

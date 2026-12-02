@@ -226,16 +226,64 @@ export function lowerTypedUnit(e: Elaboration, imports: readonly IRScheme[]): IR
         gives.push(moved);
         return emit(block, node, { op: 'give', from }, result);
     };
+    const typeById = (nodeId: string): SemanticFlow =>
+        e.nodes.find((n) => n.id === nodeId)?.type ??
+        fail('Missing occurrence type', { nodeId } as object);
+    const bindingById = (nodeId: string): BindingRecord => {
+        const found = e.uses.find((u) => u.node === nodeId)?.binding;
+        return (
+            e.bindings.find((v) => v.id === found) ??
+            fail('Missing resolved binding', { nodeId } as object)
+        );
+    };
+    const instanceById = (nodeId: string): Instance => {
+        const found = e.instantiations.find((i) => i.node === nodeId);
+        return found
+            ? { definition: found.definition, arguments: found.arguments, type: found.type }
+            : fail('Missing generic instantiation', { nodeId } as object);
+    };
+    const emitAt = (
+        block: IRBlock,
+        origin: string,
+        operation: Operation,
+        result: SemanticFlow,
+    ): IRValue => {
+        const out = { id: `${e.id}/v${next++}`, type: result };
+        types.set(out.id, result);
+        block.instructions.push({ ...operation, origin, out } as Producing);
+        return out;
+    };
     const emit = (
         block: IRBlock,
         node: object,
         operation: Operation,
         result = type(node),
-    ): IRValue => {
-        const out = { id: `${e.id}/v${next++}`, type: result };
-        types.set(out.id, result);
-        block.instructions.push({ ...operation, origin: id(node), out } as Producing);
-        return out;
+    ): IRValue => emitAt(block, id(node), operation, result);
+    /** A selected member occurrence, which no source node names on its own. */
+    const globalValue = (nodeId: string, b: IRBlock): IRValue => {
+        const bound = bindingById(nodeId);
+        if (!bound.definition)
+            return emitAt(b, nodeId, { op: 'move', slot: ref(bound) }, typeById(nodeId));
+        const global = instanceById(nodeId),
+            used = typeById(nodeId);
+        // One that needs nothing, used where its type has needs, gets an adapter. So does
+        // one used where it may throw more than it does.
+        if (
+            used.tag === 'plain' &&
+            used.value.tag === 'fn' &&
+            global.type.tag === 'fn' &&
+            ((used.value.needs && !global.type.needs) ||
+                rowKey(used.value.throws) !== rowKey(global.type.throws))
+        ) {
+            const value = emitAt(
+                b,
+                nodeId,
+                { op: 'global', instance: global },
+                { ...used, value: global.type } as SemanticFlow,
+            );
+            return emitAt(b, nodeId, { op: 'widen', value: value.id }, typeById(nodeId));
+        }
+        return emitAt(b, nodeId, { op: 'global', instance: global }, typeById(nodeId));
     };
     const block = (node: object): IRBlock => ({
         origin: id(node),
@@ -334,6 +382,8 @@ export function lowerTypedUnit(e: Elaboration, imports: readonly IRScheme[]): IR
             slot: { place, path: [] },
         }));
     const call = (n: (Linear | Lens) & { type: 'apply' }, b: IRBlock): IRValue => {
+        // A dot call that selected a member is a direct call of it, with the receiver first.
+        const selected = e.methodCalls?.find((m) => m.node === id(n));
         // Lenses are set up first, wherever they are written.
         const lenses = new Map<unknown, IRValue>();
         for (const a of n.args) {
@@ -341,8 +391,11 @@ export function lowerTypedUnit(e: Elaboration, imports: readonly IRScheme[]): IR
             const move = e.lensMoves.find((m) => m.node === id(a.lens));
             lenses.set(a, move ? give(b, a.lens, move.binding, type(a.lens)) : lens(a.lens, b));
         }
-        const callee = linear(n.fn, b);
+        const callee = selected ? globalValue(selected.callee, b) : linear(n.fn, b);
+        const receiver =
+            selected && n.fn.type === 'field' ? linear(n.fn.target, b).id : undefined;
         const args = n.args.map((a) => (a.type === 'lens' ? lenses.get(a)!.id : linear(a, b).id));
+        if (receiver !== undefined) args.unshift(receiver);
         return emit(b, n, {
             op: 'call',
             callee: callee.id,
@@ -452,28 +505,8 @@ export function lowerTypedUnit(e: Elaboration, imports: readonly IRScheme[]): IR
             case 'char':
                 return emit(b, n, { op: 'constant', value: { char: n.value } });
             case 'id':
-            case 'op': {
-                const bound = binding(n);
-                if (!bound.definition) return emit(b, n, { op: 'move', slot: ref(bound) });
-                const global = instance(n),
-                    used = type(n);
-                // One that needs nothing, used where its type has needs, gets an adapter. So does
-                // one used where it may throw more than it does.
-                if (
-                    used.tag === 'plain' &&
-                    used.value.tag === 'fn' &&
-                    global.type.tag === 'fn' &&
-                    ((used.value.needs && !global.type.needs) ||
-                        rowKey(used.value.throws) !== rowKey(global.type.throws))
-                ) {
-                    const value = emit(b, n, { op: 'global', instance: global }, {
-                        ...used,
-                        value: global.type,
-                    } as SemanticFlow);
-                    return emit(b, n, { op: 'widen', value: value.id });
-                }
-                return emit(b, n, { op: 'global', instance: global });
-            }
+            case 'op':
+                return globalValue(id(n), b);
             case 'string':
                 return emit(b, n, {
                     op: 'string',

@@ -204,6 +204,12 @@ export function verifyElaboration(e: Elaboration): void {
         node(u.node);
         binding(u.binding);
     });
+    e.methodCalls?.forEach((m) => {
+        node(m.node);
+        node(m.callee);
+        if (e.nodes.find((n) => n.id === m.callee)!.kind !== 'id')
+            fail('Method call target is not a member name', m.callee);
+    });
     e.instantiations.forEach((i) => {
         node(i.node);
         type(i.type);

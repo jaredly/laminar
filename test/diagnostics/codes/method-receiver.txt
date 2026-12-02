@@ -1,0 +1,6 @@
+type error [method-receiver]: The receiver of `.m` has type `(Int, Int)`, which is not a nominal type, so no method is selected
+  --> codes/method-receiver.lm:2:17
+    |
+  2 | fn f() { pair().m() }
+    |                 ^
+  = help: write the qualified member, or bind the receiver to call a record field

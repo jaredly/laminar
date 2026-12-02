@@ -336,6 +336,8 @@ Lens {
     // `C.first(~c)` calls a member of `C`. A capitalized name after the dot is a case.
     ["" of:re"^[A-Z]" "." name:re"^[a-z_]" ["(," ...args:Term]] -> ({type: "apply", fn: memberOf(constructorNamed(of), name.text, of.loc), args, loc: of.loc})
     ["" fn:Linear ["(," ...args:Term]] -> ({type: "apply", fn, args, loc: node.loc, ...(methodCandidate(fn) ? {method: methodCandidate(fn)} : {})})
+    // `r.m(~a)` in a lens position is the member call's lens result, not borrowing `r`.
+    ["" target:id "." name:re"^[a-z_]" ["(," ...args:Term]] -> ({type: "apply", fn: {type: "field", target: {type: "id", text: target.text, loc: target.loc} as Id, name: name.text, loc: name.loc}, args, loc: target.loc, method: {name: name.text, loc: name.loc}})
     ["" target:Lens ...ops:**LensOp] -> handleLensOps(target, ops, node.loc)
     // `G.R.A(a)`, `G.R.(a)` and `G.R.first(~c)`. Without parentheses, the rule above reads these.
     ["" first:re"^[A-Z]" "." second:re"^[A-Z]" ...parts:**LensPart] -> dottedLens(first, second, parts)

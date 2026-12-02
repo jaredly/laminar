@@ -12,6 +12,7 @@ import { captureUses } from '../src/frontend/captures.ts';
 import { checkingOrder, prepareFile } from '../src/frontend/dependencies.ts';
 import { resolveItem } from '../src/frontend/impls.ts';
 import { runTests } from '../src/test-runner.ts';
+import { executeTypedProgram } from '../src/eval-typed.ts';
 import { plain, con, type Scheme } from '../src/frontend/types.ts';
 import type { Linear, TopItem } from '../src/frontend/ast.ts';
 
@@ -100,10 +101,13 @@ describe('method candidates in the grammar', () => {
         expect(candidates(body).map((m) => m.name)).toEqual(['add', 'value']);
     });
 
-    it('does not read a leading `~` as borrowing the receiver', () => {
-        // A lens result is still written as the qualified lens call, which the grammar keeps.
-        expect(parseSource('fn f(r) { ~r.m() }').diagnostics).not.toEqual([]);
-        expect(candidates(parseSource('fn f(r) { ~T.m(~r) }').items[0])).toEqual([]);
+    it('reads a leading `~` as the call result, not as borrowing the receiver', () => {
+        const [item] = items('fn f(r) { ~r.m() }');
+        expect(item!.type).toBe('fn');
+        if (item!.type !== 'fn' || item!.body.type !== 'lens') return;
+        expect(item!.body.lens.type).toBe('apply');
+        expect(candidates(item!.body.lens)).toEqual([{ name: 'm', loc: 13 }]);
+        expect(candidates(items('fn f(r) { ~T.m(~r) }')[0])).toEqual([]);
     });
 
     it('resolves the member to the enclosing impl for the dependency graph', () => {
@@ -346,6 +350,237 @@ impl Counter {
             constructors: new Map(),
         });
         expect(lookup(checker, '@lib@T', 'value').code).toBe('method-not-callable');
+    });
+});
+
+describe('method calls in a single file', () => {
+    const counter = `type Counter := Int
+impl Counter {
+    fn make(n) { Counter.(n) }
+    fn add(Counter.(c), n) { Counter.(c + n) }
+    fn value(Counter.(c)) { c }
+}`;
+    const run = (source: string, mode: 'pure' | 'dual' = 'pure') =>
+        executeTypedProgram(checkSource(source, { mode }));
+
+    it.each(['pure', 'dual'] as const)('%s: resolves chains as direct calls', (mode) => {
+        expect(run(`${counter}\nCounter.make(4).add(3).add(2).value()`, mode)).toBe(9);
+        expect(
+            run(`${counter}\nfn bump(c: Counter) { c.add(1).value() }\nbump(Counter.make(4))`, mode),
+        ).toBe(5);
+    });
+
+    it('supports unions, nested generics and independent instantiations', () => {
+        expect(
+            run(`type Shape := [Circle(Int), Square(Int)]
+impl Shape {
+    fn area(s) { match s { Shape.Circle(r) -> r; Shape.Square(w) -> w } }
+}
+Shape.Circle(3).area()`),
+        ).toBe(3);
+        expect(
+            run(`type Box(a) := {value: a}
+impl Box {
+    fn get(Box.{value}) { value }
+    fn add(Box.{value}, n) { Box.{ value: (value + n) } }
+    fn map(Box.{value}, f) { Box.{ value: f(value) } }
+}
+(Box.{value: 3}.get(), Box.{value: "x"}.get(), Box.{value: 3}.add(1).map(fn (n) { n * 2 }).get())`),
+        ).toEqual([3, 'x', 8]);
+        expect(
+            run(`type Box(a) := {value: a}
+impl Box {
+    fn get(Box.{value}) { value }
+}
+Box.{value: Box.{value: 3}}.get().get()`),
+        ).toBe(3);
+    });
+
+    it('supports methods on nested types and records', () => {
+        expect(
+            run(`type Outer := Int
+impl Outer {
+    type Inner := {value: Int}
+    impl Inner {
+        fn get(Inner.{value}) { value }
+    }
+}
+fn f(i: Outer.Inner) { i.get() }
+f(Outer.Inner.{value: 7})`),
+        ).toBe(7);
+        expect(
+            run(`type Point := {x: Int, y: Int}
+impl Point {
+    fn sum(Point.{x, y}) { x + y }
+}
+Point.{x: 3, y: 4}.sum()`),
+        ).toBe(7);
+    });
+
+    it.each(['pure', 'dual'] as const)(
+        '%s: keeps structural and record function fields as field calls',
+        (mode) => {
+            expect(run('fn f(r) { r.f(1) }\nf({f: (fn (x) { x + 1 })})', mode)).toBe(2);
+            expect(
+                run(
+                    `type R := {f: (Int) => Int}
+fn call(r: R) { r.f(1) }
+call(R.{ f: (fn (x) { x + 1 }) })`,
+                    mode,
+                ),
+            ).toBe(2);
+            expect(
+                run(
+                    `type R := {f: (Int) => Int}
+fn call(r: R) { (r.f)(1) }
+call(R.{ f: (fn (x) { x + 1 }) })`,
+                    mode,
+                ),
+            ).toBe(2);
+        },
+    );
+
+    it('carries throws, dependencies and callbacks through the ordinary call path', () => {
+        expect(
+            run(`type T := Int
+impl T { fn fail(T.(n)) { throw Oops(n) } }
+fn f() { try { T.(1).fail() } catch { Oops(n) -> n } }
+f()`),
+        ).toBe(1);
+        expect(
+            run(`type T := Int
+impl T { fn read(T.(n)) { #setting + n } }
+{ inject setting = 4
+  T.(1).read() }`),
+        ).toBe(5);
+        expect(
+            run(`type Runner := Int
+impl Runner { fn run(Runner.(n), f) { f(n) } }
+Runner.(3).run(fn (n) { n + 1 })`),
+        ).toBe(4);
+    });
+
+    it('returns a lens from a method, borrowing and restoring its arguments', () => {
+        const source = (which: boolean) => `type Flag := Bool
+impl Flag {
+    fn pick(Flag.(f), ~a, ~b) ~{ match f { true -> a; false -> b } }
+}
+fn choose(f: Flag, ~a, ~b) ~{ f.pick(~a, ~b) }
+{ let mut x = 1
+  let mut y = 2
+  choose(Flag.(${which}), ~x, ~y) := 9
+  (x, y) }`;
+        expect(run(source(true), 'dual')).toEqual([9, 2]);
+        expect(run(source(false), 'dual')).toEqual([1, 9]);
+    });
+
+    it('consumes a plain receiver in pure mode, as a direct call does', () => {
+        expect(
+            only(`type Cell := Int
+impl Cell { fn take(Cell.(n)) { n } }
+fn f() {
+    let c = Cell.(4)
+    let a = c.take()
+    c.take()
+}`).code,
+        ).toBe('use-after-move');
+    });
+
+    it('moves an owned receiver and reads a shared one in dual mode', () => {
+        expect(
+            run(`type Cell := Int
+impl Cell { fn take(mut Cell.(n)) { n } }
+{ let mut c = Cell.(4)
+  c.take() }`, 'dual'),
+        ).toBe(4);
+        expect(
+            run(`type Cell := Int
+impl Cell {
+    fn value(Cell.(n)) { n }
+    fn add(Cell.(n), m) { n + m }
+}
+{ let c = Cell.(4)
+  (c.value(), c.add(1)) }`, 'dual'),
+        ).toEqual([4, 5]);
+    });
+
+    it('selects an opaque method on a temporary inside its impl', () => {
+        expect(
+            run(`type opaque Token := {secret: Int}
+impl Token {
+    fn make() { Token.{ secret: 3 } }
+    fn get(Token.{secret}) { secret }
+}
+Token.make().get()`),
+        ).toBe(3);
+    });
+
+    it('reports missing, ineligible and non-nominal receivers', () => {
+        expect(
+            only(`type Counter := Int
+impl Counter { fn step(c, n) n }
+fn f(c: Counter) { c.stpe(1) }`).message,
+        ).toContain('Did you mean Counter.step?');
+        expect(
+            only(`type Counter := Int
+impl Counter { fn zero() 0 }
+fn f(c: Counter) { c.zero() }`).code,
+        ).toBe('method-not-callable');
+        expect(
+            only(`type Counter := Int
+impl Counter { fn bump(~c) { c := !c + 1 } }
+fn f(c: Counter) { c.bump() }`).code,
+        ).toBe('method-not-callable');
+        expect(only('fn pair() { (1, 2) }\nfn f() { pair().m() }').code).toBe('method-receiver');
+    });
+
+    it('points at the argument as written after the receiver is inserted', () => {
+        const source = `type T := Int
+impl T { fn take(T.(n), x: String) { n } }
+fn f(t: T) { t.take(1) }`;
+        const found = only(source);
+        expect(found.code).toBe('type-mismatch');
+        expect(found.message).toContain('argument 2 of `T.take` must be `String`');
+        expect(found.primary?.span.start).toBe(source.lastIndexOf('1'));
+    });
+
+    it('lowers to the same direct calls as the qualified form, with no wrapper', () => {
+        const callees = (source: string) => {
+            const program = checkSource(source);
+            const unit = program.units.find((u) => u.id === 'unit/expression/0')!;
+            const instructions = unit.entry.instructions as {
+                op: string;
+                instance?: { definition: string };
+            }[];
+            return {
+                globals: instructions
+                    .filter((i) => i.op === 'global')
+                    .map((i) => i.instance!.definition)
+                    .sort(),
+                calls: instructions.filter((i) => i.op === 'call').length,
+            };
+        };
+        const direct = callees(`${counter}\nCounter.make(4).add(3).value()`);
+        expect(direct).toEqual({
+            globals: [
+                'unit/definition/Counter.add',
+                'unit/definition/Counter.make',
+                'unit/definition/Counter.value',
+            ],
+            calls: 3,
+        });
+        expect(callees(`${counter}\nCounter.value(Counter.add(Counter.make(4), 3))`)).toEqual(
+            direct,
+        );
+    });
+
+    it('reports the same failure from a rejects block', () => {
+        const [rejection] = runTests(`rejects "type-mismatch" {
+    type T := Int
+    impl T { fn take(T.(n), x: String) { n } }
+    fn f(t: T) { t.take(1) }
+}`);
+        expect(rejection!.failure).toBeUndefined();
     });
 });
 

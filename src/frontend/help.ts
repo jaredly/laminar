@@ -18,6 +18,7 @@ const help: Record<string, string> = {
     'linear-unconsumed': 'use it up on every path, by matching on it or passing it on',
     'member-field-collision': 'rename the method or the field',
     'method-not-callable': 'call it by its qualified name instead',
+    'method-receiver': 'write the qualified member, or bind the receiver to call a record field',
 };
 
 export const helpFor = (code: string): string[] => (Object.hasOwn(help, code) ? [help[code]!] : []);
