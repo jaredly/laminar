@@ -1,0 +1,186 @@
+/** Conservative local selection. Bun owns the static import graph; these rules own file reads. */
+import { spawnSync } from 'node:child_process';
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
+import { manifest } from '../bench/algorithms/manifest.ts';
+
+export type Change = { path: string; status: string };
+export type Selection = {
+    mode: 'selected' | 'full';
+    base: string;
+    changes: Change[];
+    reasons: string[];
+    commands: string[][];
+};
+
+function git(root: string, args: string[]) {
+    const result = spawnSync('git', args, { cwd: root, encoding: 'utf8' });
+    if (result.status !== 0) throw Error(result.stderr.trim() || 'Git inspection failed');
+    return result.stdout;
+}
+
+/** One diff includes committed branch changes, staged edits, and unstaged edits. */
+export function changedFiles(root: string, base: string): Change[] {
+    const revision = git(root, [
+        'rev-parse',
+        '--verify',
+        '--end-of-options',
+        `${base}^{commit}`,
+    ]).trim();
+    const fields = git(root, ['diff', '--name-status', '-z', '--no-renames', revision, '--']).split(
+        '\0',
+    );
+    const changes: Change[] = [];
+    for (let i = 0; i < fields.length - 1; i += 2)
+        changes.push({ status: fields[i], path: fields[i + 1] });
+    for (const path of git(root, ['ls-files', '--others', '--exclude-standard', '-z']).split('\0'))
+        if (path) changes.push({ status: '?', path });
+    return changes.sort((a, b) => a.path.localeCompare(b.path));
+}
+
+const tier = (name: string, ...args: string[]) => ['test/run-tier.ts', name, ...args];
+const corpus = ['./test/pointers.test.ts', './test/corpus.test.ts', './test/corpus/'];
+const diagnostics = ['./test/diagnostics.test.ts', './test/diagnostics-coverage.test.ts'];
+const examples = [
+    './test/examples.test.ts',
+    './test/diagnostics-mutations.test.ts',
+    './test/go/spawn.test.ts',
+];
+const benchmarkInputs = new Set([
+    ...['io', ...manifest.workloads].map((name) => `bench/algorithms/laminar/${name}.lm`),
+    'bench/algorithms/probes/integers.lm',
+    'bench/algorithms/probes/bitwise.lm',
+]);
+const shared = new Set([
+    'src/build.ts',
+    'src/build-cache.ts',
+    'src/compiled-test-runner.ts',
+    'src/test-runner.ts',
+    'src/value-passing/fixtures.ts',
+]);
+
+export function selectChanges(root: string, base: string, changes: Change[]): Selection {
+    const reasons: string[] = [];
+    const paths = new Set<string>();
+    let staticImports = false,
+        algorithms = false;
+    for (const { path, status } of changes) {
+        // The old import graph is unavailable after removals/renames. Never infer ownership.
+        if (!['M', 'A', '?'].includes(status)) {
+            reasons.push(`${path}: removed or unsupported Git status ${status}`);
+        } else if (
+            shared.has(path) ||
+            (path.startsWith('test/') && !path.endsWith('.test.ts') && path.endsWith('.ts'))
+        ) {
+            reasons.push(`${path}: shared test/build infrastructure`);
+        } else if (['src/systematic.test.lm', 'test/flow.test.lm'].includes(path)) {
+            corpus.forEach((p) => paths.add(p));
+        } else if (/^test\/diagnostics\/.+\.(lm|txt)$/.test(path)) {
+            diagnostics.forEach((p) => paths.add(p));
+        } else if (/^examples\/[^/]+\.lm$/.test(path)) {
+            examples.forEach((p) => paths.add(p));
+        } else if (path === 'parser-generator/self.cst') {
+            paths.add('./parser-generator/self.test.ts');
+        } else if (path === 'src/frontend/laminar.cst') {
+            // This grammar generates the shared frontend; validate all consumers after regeneration.
+            paths.add('./parser-generator/reconciliation.test.ts');
+            reasons.push(`${path}: shared grammar; regenerate with bun run laminar-parser`);
+        } else if (benchmarkInputs.has(path)) {
+            paths.add('./test/algorithm-benchmarks.test.ts');
+            algorithms = true;
+        } else if (path.endsWith('.snap')) {
+            const owner = path.replace('/__snapshots__/', '/').replace(/\.snap$/, '');
+            if (owner.endsWith('.test.ts') && existsSync(join(root, owner)))
+                paths.add(`./${owner}`);
+            else reasons.push(`${path}: snapshot without a known test owner`);
+        } else if (/^(src|parser-generator|test)\/.+\.ts$/.test(path)) {
+            staticImports = true;
+            // Ensure new/untracked tests run even if Bun cannot discover them through Git.
+            if (path.endsWith('.test.ts')) paths.add(`./${path}`);
+            // This guard reads source text rather than importing these modules.
+            if (
+                /^src\/frontend\/[^/]+\.ts$/.test(path) ||
+                [
+                    'src/frontend.ts',
+                    'src/throws.ts',
+                    'src/typed-ir/lower-typed.ts',
+                    'src/typed-ir/verify-ir.ts',
+                ].includes(path)
+            )
+                paths.add('./test/diagnostics-coverage.test.ts');
+            if (status !== 'M' && !path.endsWith('.test.ts'))
+                reasons.push(`${path}: new code without established import ownership`);
+        } else if (/^docs\/.+\.md$/.test(path) || /^(README|AGENTS)\.md$/.test(path)) {
+            // Prose is not a runtime input. Other file types, including toolchain/config files,
+            // deliberately fall through to full validation.
+        } else {
+            reasons.push(
+                `${path}: no reliable dependency rule (configuration, toolchain, or unknown input)`,
+            );
+        }
+    }
+    const commands = reasons.length
+        ? [tier('full')]
+        : [
+              ...(staticImports
+                  ? [tier('reference', `--changed=${base}`, '--pass-with-no-tests')]
+                  : []),
+              ...(paths.size ? [tier('reference', ...[...paths].sort())] : []),
+              ...(algorithms ? [tier('algorithms')] : []),
+          ];
+    return { mode: reasons.length ? 'full' : 'selected', base, changes, reasons, commands };
+}
+
+export function planChanges(root: string, base: string): Selection {
+    try {
+        return selectChanges(root, base, changedFiles(root, base));
+    } catch (error) {
+        return {
+            mode: 'full',
+            base,
+            changes: [],
+            reasons: [`Cannot inspect changes: ${String(error)}`],
+            commands: [tier('full')],
+        };
+    }
+}
+
+/** Stop on the first failure, including compiler/toolchain and assertion failures. */
+export async function runSelection(plan: Selection, run: (command: string[]) => Promise<number>) {
+    for (const command of plan.commands) {
+        const status = await run(command);
+        if (status !== 0) return status;
+    }
+    return 0;
+}
+
+if (import.meta.main) {
+    let base = 'HEAD',
+        dryRun = false;
+    const args = process.argv.slice(2);
+    for (let i = 0; i < args.length; i++) {
+        if (args[i] === '--dry-run') dryRun = true;
+        else if (args[i] === '--base' && args[i + 1]) base = args[++i];
+        else throw Error('Usage: bun run test:changed [--base <revision>] [--dry-run]');
+    }
+    const root = join(import.meta.dir, '..');
+    const plan = planChanges(root, base);
+    if (dryRun) console.log(JSON.stringify(plan, null, 2));
+    else {
+        console.log(`Change-aware local feedback against ${base}: ${plan.mode}`);
+        for (const reason of plan.reasons) console.log(`  ${reason}`);
+        if (!plan.commands.length)
+            console.log('No test inputs changed. Full validation: bun run test:full');
+        process.exitCode = await runSelection(plan, async (command) => {
+            console.log(`Running: bun ${command.join(' ')}`);
+            const child = Bun.spawn([process.execPath, ...command], {
+                cwd: root,
+                env: process.env,
+                stdin: 'inherit',
+                stdout: 'inherit',
+                stderr: 'inherit',
+            });
+            return child.exited;
+        });
+    }
+}

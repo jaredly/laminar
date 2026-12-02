@@ -1,6 +1,6 @@
 # Plan: faster test feedback and reusable backend builds
 
-Phases 1, 2, and 3 are complete. The initial investigation completed on 2026-11-30 at
+Phases 1, 2, 3, and 4 are complete. The initial investigation completed on 2026-11-30 at
 `9f83eb3`.
 
 ## Outcome
@@ -450,7 +450,7 @@ Completion validation reran the focused cache suite in a fresh worktree:
 concurrent publication, cross-worktree reuse, and cleanup isolation. TypeScript
 also passed. Fresh eight-case warm probes hit all 16 native artifacts and all
 eight Go artifacts, completing in 2.83 s and 1.80 s respectively (probe wall
-time, excluding process startup). Phase 4 remains deferred.
+time, excluding process startup). Phase 4 was not included in Phase 3.
 
 Reproduce full lanes sequentially (the named tiers retain their worker and Go
 subprocess budgets):
@@ -463,12 +463,12 @@ CI=true GOCACHE=/tmp/laminar-go-build-cache LAMINAR_BUILD_CACHE_DIR=/tmp/laminar
 
 ## Phase 4: change-aware local feedback
 
-- [ ] Document `bun test --changed=HEAD --parallel=4` for a local working-tree
+- [x] Document `bun test --changed=HEAD --parallel=4` for a local working-tree
   diff, and comparison against an explicit base revision for branch changes.
-- [ ] Add explicit dependency rules for dynamically read `.lm` files, grammar
+- [x] Add explicit dependency rules for dynamically read `.lm` files, grammar
   inputs, examples, and benchmark fixtures. Static imports alone do not describe
   all test inputs in this repository.
-- [ ] Fall back to full validation for changes to shared harnesses, runner
+- [x] Fall back to full validation for changes to shared harnesses, runner
   configuration, dependencies, toolchains, or inputs without reliable ownership.
   Shared compiler changes may legitimately select most tests.
 
@@ -477,6 +477,50 @@ tests. Retain a full CI gate until selection completeness is established. Defer
 persistent passing-result caches or a new task-graph framework: file workers,
 partitioning, and artifact reuse offer substantial benefits with fewer hidden
 dependencies.
+
+### Phase 4 implementation and validation
+
+`bun run test:changed` compares the working tree with `HEAD`, or with an
+explicit `--base <revision>`, and includes staged, unstaged, committed branch,
+and nonignored untracked changes. `--dry-run` prints the changed paths, reasons,
+and exact tier commands without executing them. The
+[test documentation](../architecture.md#change-aware-local-feedback) also
+records the raw Bun `--changed=HEAD`/explicit-base commands and their static
+import-graph limitation.
+
+The wrapper runs Bun's static selection and explicit fixture-owner selection
+as separate reference-tier passes. It covers both shared corpus inputs and all
+corpus batches, diagnostic inputs and expected messages, examples and the Go
+example checker, self-hosting grammar tests, snapshot owners, and the diagnostic
+coverage guard's source-text reads. Known algorithm sources select reference
+assertions and all standalone algorithm correctness/sanitizer gates. Shared
+frontend grammar changes require regeneration followed by full validation.
+
+Shared test/build helpers, dependencies, runner/toolchain configuration,
+removed/renamed paths, new non-test modules, unknown fixtures/probes, and failed
+Git inspection conservatively run the existing `test:full` command. Filters
+cannot narrow that fallback. Installed toolchain/environment changes need an
+explicit full run because Git cannot detect them. CI continues to run its full
+existing gates; this local tier does not establish selection completeness or
+cache passing results. Static and fixture passes may run a test twice.
+
+Validation uses temporary Git repositories, including staged/unstaged edits,
+committed branch changes against a base revision, untracked tests, filenames
+with spaces, renames, missing revisions, and an empty tree. A real Bun subprocess
+checks a mixed code/fixture edit: the static pass selects its importer and
+excludes an unrelated failing sentinel; the explicit fixture pass executes all
+three consumers and fails their current assertions. Failure propagation stops
+later commands. Focused rule checks cover all dynamic input categories and full
+fallback categories. The CLI's real worktree dry-run correctly chooses full
+validation for this change to package configuration and selection infrastructure.
+
+On 2026-12-01 with Bun 1.4.2, the six focused selector tests passed with
+109 assertions. `CI=true bun run test:reference` passed 5,979 tests with 603
+skips, zero failures, and 34,157 assertions across 168 files in 52.69 seconds.
+TypeScript (`bunx --no-install tsc --noEmit`) and `git diff --check` passed.
+The backend execution and standalone algorithm lanes were not rerun for this
+selection/tooling change; their existing commands and CI gates are unchanged.
+No Phase 4 speedup or remote CI performance claim was measured.
 
 ## References
 

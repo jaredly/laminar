@@ -58,6 +58,54 @@ CI runs the regression, native, Go, and algorithm jobs independently and
 requires all of them to pass. The regression job reuses compatible per-file
 timings to schedule work and publishes fresh timings on each run.
 
+### Change-aware local feedback
+
+`bun test --changed=HEAD --parallel=4` uses Bun's static import graph to select
+regressions for the current working-tree diff. Compare branch changes against an
+explicit base revision with `bun test --changed=<base-revision> --parallel=4`.
+For changes since the branch point, resolve that revision first, for example
+`bun test --changed="$(git merge-base HEAD origin/main)" --parallel=4` (substitute
+your integration branch). An explicit base includes committed branch changes as
+well as staged and unstaged changes; `HEAD` covers local edits only.
+
+Prefer `bun run test:changed` for repository work: it supplements static imports
+with the file-read dependencies below. Use
+`bun run test:changed --base <base-revision>` for branch changes, and append
+`--dry-run` to inspect JSON containing changed paths, commands, and fallback
+reasons without executing anything. The wrapper includes nonignored untracked
+files. Git inspection failures, including missing base revisions in shallow
+clones, select full validation.
+
+| Changed input | Additional coverage or fallback |
+| --- | --- |
+| `src/systematic.test.lm`, `test/flow.test.lm` | Legacy pointer snapshots, corpus classifications, every reference/C/Go corpus batch. |
+| `test/diagnostics/**/*.lm` or `.txt` | Diagnostic messages and diagnostic-code coverage. |
+| `examples/*.lm` | Reference examples, diagnostic mutations, and Go spawn/example checking. |
+| `parser-generator/self.cst` | Generator self-hosting tests. |
+| `src/frontend/laminar.cst` | Full validation; first regenerate the checked-in parser with `bun run laminar-parser`. Other grammar inputs without a narrow owner also require full validation. |
+| Algorithm workload `.lm` files, shared `laminar/io.lm`, and `probes/{integers,bitwise}.lm` | Algorithm reference assertions plus the differential, interoperability, and sanitizer gates. Unowned probes require full validation. |
+| Existing `.test.ts.snap` files | Their test file, including snapshots outside `test/`. |
+| Frontend/checker source text read by the diagnostics coverage guard | Diagnostic-code coverage in addition to Bun's static import selection. |
+
+The selected local tier pins the reference backend and runs C/Go emission;
+it does not enable compiled execution, except for the standalone algorithm gates
+when their fixtures change. Code and fixture selections run as separate passes
+so Bun's `--changed` filter cannot discard the explicit fixture owners. A test
+selected by both passes can run twice. Existing test edits and new test files
+are also selected directly. No passing test results are cached.
+
+Changes to shared test helpers, build/test runners, package dependencies,
+configuration, toolchain files, removed/renamed paths, new non-test modules, or
+any input without a reliable rule run `bun run test:full`. Documentation-only
+Markdown changes need no tests. The wrapper accepts only `--base` and `--dry-run`,
+so filters cannot narrow a full-validation fallback. Changes to installed
+toolchains or environment variables have no Git diff: run `bun run test:full`
+explicitly for those. Shared compiler changes can select most regression files.
+
+This is local feedback, with no claim of complete change selection. Keep
+`bun run test:full` before integration and retain the full CI gate. Maintain the
+rules in `test/changed.ts` whenever a test begins reading a new runtime input.
+
 ### Reusing backend builds
 
 The C and Go execution helpers and `buildCompiled` cache successful external
