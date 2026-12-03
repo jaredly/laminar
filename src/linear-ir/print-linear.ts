@@ -5,6 +5,7 @@
  * reading. So a binding is only folded into its use when there is exactly one use, after it.
  */
 import { displayChar, displayValue } from '../frontend/display.ts';
+import { reportingName } from '../reporting.ts';
 import {
     forEachUse,
     operands,
@@ -25,6 +26,43 @@ const indent = (text: string): string =>
         .split('\n')
         .map((line) => INDENT + line)
         .join('\n');
+
+/** Globals that print infix, with precedence (higher binds tighter) and associativity. */
+const INFIX: Record<string, { prec: number; assoc: 'left' | 'none' }> = {
+    '*': { prec: 6, assoc: 'left' },
+    '/': { prec: 6, assoc: 'left' },
+    '%': { prec: 6, assoc: 'left' },
+    '+': { prec: 5, assoc: 'left' },
+    '-': { prec: 5, assoc: 'left' },
+    '==': { prec: 4, assoc: 'none' },
+    '!=': { prec: 4, assoc: 'none' },
+    '<': { prec: 4, assoc: 'none' },
+    '>': { prec: 4, assoc: 'none' },
+    '<=': { prec: 4, assoc: 'none' },
+    '>=': { prec: 4, assoc: 'none' },
+};
+/** Globals that print as a prefix sign. */
+const PREFIX: Record<string, string> = { '~-': '-' };
+const PREFIX_PREC = 7;
+/** The indexing global: `xs[i]` prints the collection before the index. */
+const INDEX = '[]';
+/** As tight as any printing context, so an operand at this level is always parenthesised. */
+const TIGHTEST = 8;
+
+/**
+ * The source spelling of a global or top-level name. Definitions are identified by
+ * `<unit>/definition/<encoded declaration>`, which is noise in printed IR.
+ */
+function displayName(identity: string): string {
+    const marker = '/definition/';
+    const at = identity.lastIndexOf(marker);
+    if (at < 0) return reportingName(identity);
+    try {
+        return reportingName(decodeURIComponent(identity.slice(at + marker.length)));
+    } catch {
+        return identity;
+    }
+}
 
 export function printLiteral(value: Literal): string {
     if (typeof value === 'string') return displayValue(value, true);
@@ -132,6 +170,8 @@ class Printer {
     private readonly taken = new Set<string>();
     private readonly counts = new Map<string, number>();
     private readonly uses = new Map<string, number>();
+    /** The printed names of the globals this function names, so locals do not copy them. */
+    private readonly globals = new Set<string>();
     /** What a `drop` names is never folded away. */
     private readonly dropped: ReadonlySet<string>;
     /** A variable a `try` annotation names as added: folding it would print a literal there. */
@@ -146,6 +186,7 @@ class Printer {
         forEachUse(body, (v) => this.uses.set(v.id, (this.uses.get(v.id) ?? 0) + 1));
         this.dropped = new Set(droppedIds(body));
         this.collect(body);
+        for (const name of this.globals) this.taken.add(name);
         this.pinned = new Set(
             this.found.flatMap((view) =>
                 view.entries.filter((e) => e.tag === '+').map((e) => e.var.id),
@@ -162,6 +203,8 @@ class Printer {
         }
         for (const statement of block.statements) {
             if (statement.op === 'drop') continue;
+            if (statement.value.op === 'global')
+                this.globals.add(displayName(statement.value.name));
             if (statement.value.op === 'lambda') this.collect(statement.value.body);
             else if (statement.value.op === 'match')
                 statement.value.arms.forEach((arm) => this.collect(arm.body));
@@ -181,18 +224,44 @@ class Printer {
         const hint = v.hint.replace(/[^a-zA-Z0-9_']/g, '_') || 't';
         // `x1` numbered 0 would read as `x` numbered 10.
         const stem = /[0-9]$/.test(hint) ? `${hint}_` : hint;
-        let count = this.counts.get(stem) ?? 0;
-        while (this.taken.has(`${stem}${count}`)) count++;
-        const name = `${stem}${count}`;
-        this.counts.set(stem, count + 1);
+        // A name is only numbered where it would otherwise be a second binding.
+        let name = stem;
+        if (this.taken.has(name)) {
+            let count = this.counts.get(stem) ?? 1;
+            while (this.taken.has(`${stem}${count}`)) count++;
+            name = `${stem}${count}`;
+            this.counts.set(stem, count + 1);
+        }
         this.taken.add(name);
         this.names.set(v.id, name);
         return mark + name;
     }
 
+    /**
+     * Runs `print` with its own naming scope: a parameter or arm variable is numbered only
+     * against what is already in scope, not against a sibling that is gone by then.
+     */
+    private scoped<T>(print: () => T): T {
+        const taken = new Set(this.taken);
+        const counts = new Map(this.counts);
+        try {
+            return print();
+        } finally {
+            this.taken.clear();
+            for (const name of taken) this.taken.add(name);
+            this.counts.clear();
+            for (const [stem, count] of counts) this.counts.set(stem, count);
+        }
+    }
+
     private ref(v: Var): string {
+        return this.value(v, 0);
+    }
+
+    /** A variable's text, parenthesised if folding it needs to bind tighter than `minPrec`. */
+    private value(v: Var, minPrec: number): string {
         const expr = this.folded.get(v.id);
-        return expr ? this.expr(expr) : (this.names.get(v.id) ?? `?${v.hint}.${v.id}`);
+        return expr ? this.render(expr, minPrec) : (this.names.get(v.id) ?? `?${v.hint}.${v.id}`);
     }
 
     private list(items: Var[]): string {
@@ -237,15 +306,41 @@ class Printer {
             )
                 take(statement);
         }
+        /**
+         * Whether `id` is used by a statement after `at` without entering a nested block.
+         * A value with operands cannot move into a lambda or arm, where those would become
+         * free variables it did not capture.
+         */
+        const usedDirectly = (id: string, at: number): boolean => {
+            for (const statement of block.statements.slice(at + 1)) {
+                const operandsHere =
+                    statement.op === 'drop' ? [statement.value] : operands(statement.value);
+                if (operandsHere.some((v) => v.id === id)) return true;
+            }
+            return block.result.id === id;
+        };
         for (const [id, { statement, at }] of here) {
             const op = statement.value.op;
             // A `must` variable stays, so that its mark can be seen.
             // So does one named after something in the source.
+            const simple =
+                op === 'constant' ||
+                op === 'global' ||
+                op === 'string' ||
+                op === 'tuple' ||
+                op === 'construct' ||
+                op === 'record' ||
+                op === 'use';
             const plain =
-                (op === 'constant' || op === 'global') &&
-                !statement.pattern.var.must &&
-                statement.pattern.var.hint === 't';
-            if (plain && single(id) && usedAfter(id, at)) take(statement);
+                simple && !statement.pattern.var.must && statement.pattern.var.hint === 't';
+            const movable = operands(statement.value).length === 0 || usedDirectly(id, at);
+            // Moving the value later must not make a use before its binding look in order.
+            let early = false;
+            const none = { id: '', hint: '' };
+            forEachUse({ statements: [statement], result: none }, (used) => {
+                if ((here.get(used.id)?.at ?? -1) >= at) early = true;
+            });
+            if (plain && movable && !early && single(id) && usedAfter(id, at)) take(statement);
         }
         /** `v` is named by the result, or by something folded into it that is bound at `user`. */
         const result = (v: Var, user: number) => {
@@ -357,11 +452,16 @@ class Printer {
     }
 
     private expr(expr: Expr): string {
+        return this.render(expr, 0);
+    }
+
+    /** `expr`'s text, in parentheses where it binds less tightly than `minPrec`. */
+    private render(expr: Expr, minPrec: number): string {
         switch (expr.op) {
             case 'constant':
                 return printLiteral(expr.value);
             case 'use':
-                return this.ref(expr.value);
+                return this.value(expr.value, minPrec);
             case 'string':
                 return `"${stringText(expr.head)}${expr.parts
                     .map((p) => `\${${this.ref(p.value)}}${stringText(p.tail)}`)
@@ -378,23 +478,49 @@ class Printer {
             case 'construct':
                 return expr.items.length ? `${expr.name}(${this.list(expr.items)})` : expr.name;
             case 'global':
-                return `@${expr.name}`;
+                return displayName(expr.name);
             case 'lambda': {
-                const params = expr.params.map((p) => this.declare(p));
-                const head = params.length === 1 ? params[0]! : `(${params.join(', ')})`;
-                return `\\${head} -> ${this.body(expr.body)}`;
+                const text = this.scoped(() => {
+                    const params = expr.params.map((p) => this.declare(p));
+                    const head = params.length === 1 ? params[0]! : `(${params.join(', ')})`;
+                    return `\\${head} -> ${this.body(expr.body)}`;
+                });
+                return minPrec > 0 ? `(${text})` : text;
             }
-            case 'call':
+            case 'call': {
+                const callee = this.folded.get(expr.callee.id);
+                const name = callee?.op === 'global' ? callee.name : undefined;
+                if (name === INDEX && expr.args.length === 2) {
+                    // The global takes the index first, then the collection it indexes.
+                    return `${this.value(expr.args[1]!, TIGHTEST)}[${this.value(expr.args[0]!, 0)}]`;
+                }
+                const infix = name === undefined ? undefined : INFIX[name];
+                if (infix && expr.args.length === 2) {
+                    const leftMin = infix.assoc === 'left' ? infix.prec : infix.prec + 1;
+                    const left = this.value(expr.args[0]!, leftMin);
+                    const right = this.value(expr.args[1]!, infix.prec + 1);
+                    const text = `${left} ${name} ${right}`;
+                    return infix.prec < minPrec ? `(${text})` : text;
+                }
+                const prefix = name === undefined ? undefined : PREFIX[name];
+                if (prefix !== undefined && expr.args.length === 1) {
+                    const text = `${prefix}${this.value(expr.args[0]!, TIGHTEST)}`;
+                    return PREFIX_PREC < minPrec ? `(${text})` : text;
+                }
                 return `${this.ref(expr.callee)}(${this.list(expr.args)})`;
+            }
             case 'match': {
                 const value = this.ref(expr.value);
-                const arms = expr.arms.map((arm) => {
-                    const pattern = this.pattern(arm.pattern);
-                    return `${pattern} -> ${this.body(arm.body)}`;
-                });
-                return arms.length
+                const arms = expr.arms.map((arm) =>
+                    this.scoped(() => {
+                        const pattern = this.pattern(arm.pattern);
+                        return `${pattern} -> ${this.body(arm.body)}`;
+                    }),
+                );
+                const text = arms.length
                     ? `match ${value} {\n${indent(arms.join('\n'))}\n}`
                     : `match ${value} {}`;
+                return minPrec > 0 ? `(${text})` : text;
             }
         }
     }
@@ -409,11 +535,11 @@ function scope(params: Var[], body: Block) {
 
 export function printLinearFunction(fn: LinearFunction): string {
     const { declared, text } = scope(fn.params, fn.body);
-    return `fn @${fn.name}(${declared.join(', ')}) =\n${text}`;
+    return `fn ${displayName(fn.name)}(${declared.join(', ')}) =\n${text}`;
 }
 
 export function printLinearUnit(unit: LinearUnit): string {
-    const head = unit.name === undefined ? 'entry' : `entry @${unit.name}`;
+    const head = unit.name === undefined ? 'entry' : `entry ${displayName(unit.name)}`;
     return `${head} =\n${scope([], unit.entry).text}`;
 }
 

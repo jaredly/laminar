@@ -53,7 +53,7 @@ function functionProgram(params: Var[], body: Block): LinearProgram {
     return { functions: [{ name: 'f', params, body }], units: [] };
 }
 
-/** A function whose result is a match on `@check(<first param>)`. */
+/** A function whose result is a match on `check(<first param>)`. */
 function tryProgram(
     params: Var[],
     ok: { pattern: Pattern; body: Block },
@@ -68,10 +68,7 @@ function tryProgram(
             result,
             set(callee, global('check')),
             set(outcome, call(callee, params[0]!)),
-            set(
-                result,
-                match(outcome, arm(ok.pattern, ok.body), arm(raised.pattern, raised.body)),
-            ),
+            set(result, match(outcome, arm(ok.pattern, ok.body), arm(raised.pattern, raised.body))),
         ),
     );
 }
@@ -85,9 +82,7 @@ describe('try printing', () => {
             { pattern: constructP('Ok'), body: unitBody() },
             { pattern: constructP('Raised', bind(error)), body: reRaise(error, []) },
         );
-        expect(printLinearProgram(program)).toBe(
-            'fn @f(n0) =\n    let () = try{} @check(n0)\n    ()',
-        );
+        expect(printLinearProgram(program)).toBe('fn f(n) =\n    let () = try{} check(n)\n    ()');
     });
 
     it('drops a variable bound by the Raised pattern with -', () => {
@@ -103,7 +98,7 @@ describe('try printing', () => {
             },
         );
         expect(printLinearProgram(program)).toBe(
-            'fn @f(n0) =\n    let () = try{-p0} @check(n0)\n    ()',
+            'fn f(n) =\n    let () = try{-p} check(n)\n    ()',
         );
     });
 
@@ -120,7 +115,7 @@ describe('try printing', () => {
             },
         );
         expect(printLinearProgram(program)).toBe(
-            'fn @f(n0, b0) =\n    let () = try{--b0} @check(n0)\n    ()',
+            'fn f(n, b) =\n    let () = try{--b} check(n)\n    ()',
         );
     });
 
@@ -137,7 +132,7 @@ describe('try printing', () => {
             },
         );
         expect(printLinearProgram(program)).toBe(
-            'fn @f(n0, b0) =\n    let () = try{+b0} @check(n0)\n    ()',
+            'fn f(n, b) =\n    let () = try{+b} check(n)\n    ()',
         );
     });
 
@@ -154,7 +149,7 @@ describe('try printing', () => {
             },
         );
         expect(printLinearProgram(program)).toBe(
-            'fn @f(n0) =\n    let () = try{=p0} @check(n0)\n    ()',
+            'fn f(n) =\n    let () = try{=p} check(n)\n    ()',
         );
     });
 
@@ -174,8 +169,8 @@ describe('try printing', () => {
             },
         );
         expect(printLinearProgram(program)).toBe(
-            'fn @f(n0, foul0, what0) =\n' +
-                '    let () = try{-num0, --foul0, +what0, =bytes0} @check(n0)\n' +
+            'fn f(n, foul, what) =\n' +
+                '    let () = try{-num, --foul, +what, =bytes} check(n)\n' +
                 '    ()',
         );
     });
@@ -194,7 +189,7 @@ describe('try printing', () => {
             },
         );
         expect(printLinearProgram(program)).toBe(
-            'fn @f(n0, y0) =\n    let () = try{=x0, +y0} @check(n0)\n    ()',
+            'fn f(n, y) =\n    let () = try{=x, +y} check(n)\n    ()',
         );
     });
 
@@ -207,9 +202,7 @@ describe('try printing', () => {
             { pattern: constructP('Ok', bind(ok)), body: just(ok) },
             { pattern: constructP('Raised', bind(error)), body: reRaise(error, []) },
         );
-        expect(printLinearProgram(program)).toBe(
-            'fn @f(n0) =\n    let ok0 = try{} @check(n0)\n    ok0',
-        );
+        expect(printLinearProgram(program)).toBe('fn f(n) =\n    let ok = try{} check(n)\n    ok');
     });
 
     it('keeps a ! mark in the payload', () => {
@@ -223,7 +216,7 @@ describe('try printing', () => {
             { pattern: constructP('Raised', bind(error)), body: reRaise(error, []) },
         );
         expect(printLinearProgram(program)).toBe(
-            'fn @f(n0) =\n    let (t0, !back0) = try{} @check(n0)\n    t0',
+            'fn f(n) =\n    let (t, !back) = try{} check(n)\n    t',
         );
     });
 
@@ -254,7 +247,7 @@ describe('try printing', () => {
         );
         const text = printLinearProgram(program);
         expect(text).not.toContain('try{');
-        expect(text).toContain('match @check(n0)');
+        expect(text).toContain('match check(n)');
     });
 
     it('keeps a match whose Raised arm calls something', () => {
@@ -277,7 +270,7 @@ describe('try printing', () => {
         );
         const text = printLinearProgram(program);
         expect(text).not.toContain('try{');
-        expect(text).toContain('match @check(n0)');
+        expect(text).toContain('match check(n)');
     });
 
     it('keeps a match whose Raised arm builds a value before the re-raise', () => {
@@ -301,7 +294,7 @@ describe('try printing', () => {
         );
         const text = printLinearProgram(program);
         expect(text).not.toContain('try{');
-        expect(text).toContain('match @check(n0)');
+        expect(text).toContain('match check(n)');
     });
 
     it('keeps a match that drops a must variable', () => {
@@ -318,7 +311,7 @@ describe('try printing', () => {
         );
         const text = printLinearProgram(program);
         expect(text).not.toContain('try{');
-        expect(text).toContain('match @check(n0)');
+        expect(text).toContain('match check(n)');
     });
 
     it('keeps a catch handler', () => {
@@ -335,7 +328,7 @@ describe('try printing', () => {
         );
         const text = printLinearProgram(program);
         expect(text).not.toContain('try{');
-        expect(text).toContain('match @check(n0)');
+        expect(text).toContain('match check(n)');
     });
 
     it('keeps a match that consumes a variable twice', () => {
@@ -352,7 +345,7 @@ describe('try printing', () => {
         );
         const text = printLinearProgram(program);
         expect(text).not.toContain('try{');
-        expect(text).toContain('match @check(n0)');
+        expect(text).toContain('match check(n)');
     });
 
     it('keeps a match that leaves a Raised payload variable unused', () => {
@@ -369,7 +362,7 @@ describe('try printing', () => {
         );
         const text = printLinearProgram(program);
         expect(text).not.toContain('try{');
-        expect(text).toContain('match @check(n0)');
+        expect(text).toContain('match check(n)');
     });
 
     it('keeps an added variable declared even though it could be folded', () => {
@@ -397,10 +390,7 @@ describe('try printing', () => {
             ),
         );
         expect(printLinearProgram(program)).toBe(
-            'fn @f(n0) =\n' +
-                '    let t0 = 1\n' +
-                '    let () = try{+t0} @check(n0)\n' +
-                '    ()',
+            'fn f(n) =\n' + '    let t = 1\n' + '    let () = try{+t} check(n)\n' + '    ()',
         );
     });
 });

@@ -101,39 +101,41 @@ caller. Natives also have no known argument count.
 [`print-linear.ts`](../src/linear-ir/print-linear.ts) writes the text. There is no parser.
 
 ```
-fn @inc(x0) =
-    let x1 = @+(x0, 1)
+fn inc(x) =
+    let x1 = x + 1
     ((), x1)
 
 entry =
-    let m0 = (1, 5)
-    let (t0, !back0) = @fst(m0)
-    let (r0, t1) = @inc(t0)
-    drop r0
-    let m1 = back0(t1)
+    let m = (1, 5)
+    let (t, !back) = fst(m)
+    let (r, t1) = inc(t)
+    drop r
+    let m1 = back(t1)
     m1
 ```
 
-`@` marks a global and `!`, where it is bound, a must-use variable. A variable is named by its
-hint and a number, counted per hint in each function; a hint that ends in a digit gets a `_`
-first. A unit with a name prints as `entry @name =`. The hint `t` means that nothing in the
-source names the variable.
+`!`, where a variable is bound, marks a must-use variable. A global prints by its source name;
+the built-in operators print infix (`x + 1`), as a sign (`-x`), or as indexing (`xs[i]`). A
+variable is named by its hint, with a number only where that name is already taken in scope; a
+hint that ends in a digit gets a `_` first. A unit with a name prints as `entry name =`. The
+hint `t` means that nothing in the source names the variable.
 
-The printer folds a binding into its use in two cases: a constant or global that is used once
-and has the hint `t`, and the values that make up a block's result. Only values that are just
-built move this way, and a call or `match` only where it is the last statement, so no effect
-is reordered. A last call stays if its result is named. A `must` constant or global stays, so
-its mark can be seen, and so does anything that is dropped. A variable that a `try` annotation
-names as added stays too, so the annotation prints its name. Nothing is folded into a string,
-where a literal would be hard to read. In invalid IR, nothing is folded in a way that would
-hide the fault.
+The printer folds a binding into its use in two cases: a value that is just built, used once
+and has the hint `t`, and the values that make up a block's result. A value with operands only
+folds into a later statement's operand or the block's result, so it never becomes a free
+variable of a lambda or arm. A call or `match` only folds where it is the last statement, so
+no effect is reordered. A last call stays if its result is named. A `must` constant, global or
+other built value stays, so its mark can be seen, and so does anything that is dropped. A
+variable that a `try` annotation names as added stays too, so the annotation prints its name.
+Nothing is folded into a string, where a literal would be hard to read. In invalid IR, nothing
+is folded in a way that would hide the fault.
 
 A `match` on an outcome is laid out as straight-line code when its `Ok` arm is the
 continuation and its `Raised` arm only unwinds:
 
 ```
-let (t4, !back0) = try{+player1, =board5} @[](t3, board1)
-let (r6, player4) = @dup(player1)
+let (t4, !back) = try{+player1, =board5} board1[t3]
+let (r6, player4) = dup(player1)
 ...
 ```
 
@@ -187,7 +189,7 @@ is printed, only when the lens leaves its function body or joins the lenses of o
 | owned lens parameter `mut ~x` | takes the pair `(focus, back)` as one argument; see below |
 | several lens parameters | returns `(result, x', y', ...)`, in parameter order |
 | `x := v` | the old `x` is the result (unit if empty); `v` is the new `x` |
-| `dup(~x)` | a native with a lens parameter: `let (r, x1) = @dup(x0)` |
+| `dup(~x)` | a native with a lens parameter: `let (r, x1) = dup(x)` |
 | function returning a lens | returns `(focus, back)`; `back(new)` returns the lens parameters' final values: `()` for none, the value for one, a tuple for several |
 | call of one | `let (t, !back) = f(...)`, and `let (x1, ...) = back(new)` where the lens is put back |
 | `let y = ~f(~x)` | `y` is the focus until its scope ends, which calls `back` |
@@ -203,11 +205,11 @@ lens, runs the cleanup of the enclosing scopes and returns the lens parameters. 
 `match` gives the result, each arm ends the function, with a `back` of its own:
 
 ```
-fn @pick(side0, p0) =
-    let (a0, b0) = p0
-    match side0 {
-        true -> (a0, \v0 -> (v0, b0))
-        false -> (b0, \v1 -> (a0, v1))
+fn pick(side, p) =
+    let (a, b) = p
+    match side {
+        true -> (a, \v -> (v, b))
+        false -> (b, \v -> (a, v))
     }
 ```
 
@@ -274,7 +276,7 @@ arm's body follows.
 is known to be one gets no variable until something names it, so `x := x + 1` binds and drops
 nothing. The tuple that a `bundle` held, or that a swap takes out of a place in parts, is not
 built if it is only discarded. What a `back` would only drop is dropped outside it, and a
-`back` that only calls another is that one, so `fn f(~p) ~g(~p)` is `@g(p0)`. A pattern goes
+`back` that only calls another is that one, so `fn f(~p) ~g(~p)` is `g(p)`. A pattern goes
 straight into the statement that makes an unnamed value, and a function or arm that would end
 `let (r, x) = e` then `(r, x)` ends with `e`. The IR has no wildcard, so what a pattern
 discards is bound to `_` and dropped.
@@ -290,19 +292,19 @@ value is called at most once, and the checker refuses to copy one, which is why 
 JavaScript runtime can share a function where `dup` copies the data around it.
 
 ```
-fn @twice(f0, g0, x0) =
-    let (r0, x1) = f0(x0)
-    drop r0
-    g0(x1)
+fn twice(f, g, x) =
+    let (r, x1) = f(x)
+    drop r
+    g(x1)
 ```
 
 ### Owned lenses
 
 An owned lens is the pair `(focus, back)`, where `back` ends it: it takes what the lens holds
 at the end, and gives unit, since the lens borrows nothing. A `mut ~x` parameter takes the
-pair as one argument, `let (x0, !back0) = p0`. While a function or closure holds one, `x` is
+pair as one argument, `let (x, !back) = p`. While a function or closure holds one, `x` is
 a place holding the focus, and `back` is held beside it, so arms and put-back functions track
-both. Ending it, the typed `end` cleanup, is `let () = back0(x0)`.
+both. Ending it, the typed `end` cleanup, is `let () = back(x)`.
 
 `give` takes a lens out of its holder. From a parameter or capture it is the pair held. From
 a scope's loan, `back` first puts the value into the loan, then does what releasing the loan
@@ -314,12 +316,12 @@ That part of the general path is not tested. A closure captures the focus and th
 two variables:
 
 ```
-let (c0, !back0) = @connection(3)
-let !task0 = \() -> {
-    let t0 = (c0, back0)
-    @end(t0)
+let (c, !back) = connection(3)
+let !task = \() -> {
+    let t = (c, back)
+    end(t)
 }
-task0()
+task()
 ```
 
 Such a closure is marked where the `lambda` makes it. Where a call or a `match` then gives
@@ -354,24 +356,24 @@ the way out has to do: drop places and temporaries, release loans, which runs th
 cleanups, and end owned lenses, newest first. A `throw` is the same without the call.
 
 ```
-fn @deep(n0) =
-    let (a0, !back0) = @logged("a", 1)
-    let (b0, !back1) = @logged("b", 2)
-    match @check(n0) {
-        Ok(r0) -> {
-            drop r0
+fn deep(n) =
+    let (a, !back) = logged("a", 1)
+    let (b, !back1) = logged("b", 2)
+    match check(n) {
+        Ok(r) -> {
+            drop r
             ...
         }
-        Raised(e0) -> {
-            let () = back1(b0)
-            let () = back0(a0)
-            Raised(e0)
+        Raised(e) -> {
+            let () = back1(b)
+            let () = back(a)
+            Raised(e)
         }
     }
 ```
 
 A `match` on an outcome that would give it back as it is goes unwritten, so
-`fn apply(f, x) f(x)` is `f0(x0)`.
+`fn apply(f, x) f(x)` is `f(x)`.
 
 A `match` on an outcome whose `Ok` arm is the continuation and whose `Raised` arm only unwinds
 prints as a `try`; see [the `try` print](linear-try.md).
@@ -405,15 +407,15 @@ is named `_nothrow` where both are used. A definition that nothing uses is lower
 declared.
 
 ```
-fn @apply(f0, n0) =
-    f0(n0)
+fn apply(f, n) =
+    f(n)
 
-fn @apply_nothrow(f0, n0) =
-    f0(n0)
+fn apply_nothrow(f, n) =
+    f(n)
 ```
 
 The two bodies print alike where the function does nothing but pass the outcome on; the
-second's `f0` returns a bare value. A row that a unit does not quantify, which nothing can
+second's `f` returns a bare value. A row that a unit does not quantify, which nothing can
 fill, throws nothing, as the concrete backends have it. In a variant that throws nothing, an
 arm such as `...rest -> throw rest` takes a value that cannot exist, and is left out.
 

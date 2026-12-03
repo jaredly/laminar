@@ -5,9 +5,9 @@ exports[`printed linear IR of programs that throw a throw and a catch 1`] = `
 try {throw Bad(1)} catch {Bad(n) -> n}
 ---
 entry =
-    let e0 = Bad(1)
-    match e0 {
-        Bad(n0) -> n0
+    let e = Bad(1)
+    match e {
+        Bad(n) -> n
     }
 --- output
 "
@@ -22,19 +22,19 @@ fn twice(a, b) {
 (try {twice(1, 9)
  0} catch {Big(n) -> n})
 ---
-fn @twice(a0, b0) =
-    let r0 = try{--b0} @check(a0)
-    drop r0
-    @check(b0)
+fn twice(a, b) =
+    let r = try{--b} check(a)
+    drop r
+    check(b)
 
 entry =
-    match @twice(1, 9) {
-        Ok(r0) -> {
-            drop r0
+    match twice(1, 9) {
+        Ok(r) -> {
+            drop r
             0
         }
-        Raised(e0) -> match e0 {
-            Big(n0) -> n0
+        Raised(e) -> match e {
+            Big(n) -> n
         }
     }
 --- output
@@ -50,16 +50,16 @@ exports[`printed linear IR of programs that throw a lens parameter keeps what wa
 }
 ---
 entry =
-    let m0 = 1
-    let (t0, m3) = match @bump(m0, 9) {
-        Ok(r0, m1) -> (r0, m1)
-        Raised(e0, m2) -> {
-            drop e0
-            ((), m2)
+    let m = 1
+    let (t, m1) = match bump(m, 9) {
+        Ok(r, m1) -> (r, m1)
+        Raised(e, m1) -> {
+            drop e
+            ((), m1)
         }
     }
-    drop t0
-    m3
+    drop t
+    m1
 --- output
 "
 `;
@@ -76,28 +76,28 @@ fn run(n) {
 }
 (run(1), run(9))
 ---
-fn @run(n0) =
-    let m0 = 1
-    match @bump(m0, n0) {
-        Ok(r0, m1) -> {
-            drop r0
+fn run(n) =
+    let m = 1
+    match bump(m, n) {
+        Ok(r, m1) -> {
+            drop r
             ("done", m1)
         }
-        Raised(e0, m2) -> {
-            let t0 = match e0 {
-                Big(_0) -> {
-                    drop _0
+        Raised(e, m1) -> {
+            let t = match e {
+                Big(_) -> {
+                    drop _
                     "caught"
                 }
             }
-            (t0, m2)
+            (t, m1)
         }
     }
 
 entry =
-    let t0 = @run(1)
-    let t1 = @run(9)
-    (t0, t1)
+    let t = run(1)
+    let t1 = run(9)
+    (t, t1)
 --- output
 "
 `;
@@ -121,45 +121,45 @@ fn run(n) {
     run(9)
 }
 ---
-fn @deep(n0) =
-    let (a0, !back0) = @logged("a", 1)
-    let (b0, !back1) = @logged("b", 2)
-    match @check(n0) {
-        Ok(r0) -> {
-            drop r0
+fn deep(n) =
+    let (a, !back) = logged("a", 1)
+    let (b, !back1) = logged("b", 2)
+    match check(n) {
+        Ok(r) -> {
+            drop r
             let a1 = 10
-            drop a0
+            drop a
             let b1 = 20
-            drop b0
+            drop b
             let () = back1(b1)
-            let () = back0(a1)
+            let () = back(a1)
             Ok(())
         }
-        Raised(e0) -> {
-            let () = back1(b0)
-            let () = back0(a0)
-            Raised(e0)
+        Raised(e) -> {
+            let () = back1(b)
+            let () = back(a)
+            Raised(e)
         }
     }
 
-fn @run(n0) =
-    match @deep(n0) {
-        Ok(r0) -> {
-            drop r0
-            @say("returned")
+fn run(n) =
+    match deep(n) {
+        Ok(r) -> {
+            drop r
+            say("returned")
         }
-        Raised(e0) -> match e0 {
-            Big(_0) -> {
-                drop _0
-                @say("caught")
+        Raised(e) -> match e {
+            Big(_) -> {
+                drop _
+                say("caught")
             }
         }
     }
 
 entry =
-    let t0 = @run(1)
-    drop t0
-    @run(9)
+    let t = run(1)
+    drop t
+    run(9)
 --- output
 end b 20
 end a 10
@@ -193,46 +193,46 @@ fn run(flag, n) {
     run(false, 9)
 }
 ---
-fn @pick(flag0, n0) =
-    let (a0, !back0) = @logged("a", 1)
-    let t0 = match flag0 {
+fn pick(flag, n) =
+    let (a, !back) = logged("a", 1)
+    let t = match flag {
         true -> {
-            let r0 = try{} @check(n0)
-            drop r0
+            let r = try{} check(n)
+            drop r
             Ok(10)
         }
         false -> {
-            drop n0
+            drop n
             Ok(20)
         }
     }
-    match t0 {
-        Ok(r1) -> {
-            drop a0
-            let () = back0(r1)
+    match t {
+        Ok(r) -> {
+            drop a
+            let () = back(r)
             Ok(())
         }
-        Raised(e1) -> {
-            let () = back0(a0)
-            Raised(e1)
+        Raised(e) -> {
+            let () = back(a)
+            Raised(e)
         }
     }
 
-fn @run(flag0, n0) =
-    match @pick(flag0, n0) {
-        Ok(r0) -> r0
-        Raised(e0) -> {
-            drop e0
-            @say("caught")
+fn run(flag, n) =
+    match pick(flag, n) {
+        Ok(r) -> r
+        Raised(e) -> {
+            drop e
+            say("caught")
         }
     }
 
 entry =
-    let t0 = @run(true, 1)
-    drop t0
-    let t1 = @run(true, 9)
+    let t = run(true, 1)
+    drop t
+    let t1 = run(true, 9)
     drop t1
-    @run(false, 9)
+    run(false, 9)
 --- output
 end a 10
 end a 1
@@ -262,57 +262,57 @@ fn pick(flag, n) {
     try {pick(true, 1)} catch {_ -> say("caught")}
 }
 ---
-fn @pick(flag0, n0) =
-    let (a0, !back0) = @logged("outer", 1)
-    let t0 = match flag0 {
+fn pick(flag, n) =
+    let (a, !back) = logged("outer", 1)
+    let t = match flag {
         true -> {
-            let (b0, !back1) = @logged("inner", 2)
-            match @check(n0) {
-                Ok(r0) -> {
-                    drop r0
+            let (b, !back1) = logged("inner", 2)
+            match check(n) {
+                Ok(r) -> {
+                    drop r
                     let b1 = 3
-                    drop b0
+                    drop b
                     let () = back1(b1)
                     Ok
                 }
-                Raised(e0) -> {
-                    let () = back1(b0)
-                    Raised(e0)
+                Raised(e) -> {
+                    let () = back1(b)
+                    Raised(e)
                 }
             }
         }
         false -> {
-            drop n0
+            drop n
             Ok
         }
     }
-    match t0 {
+    match t {
         Ok -> {
             let a1 = 4
-            drop a0
-            let () = back0(a1)
+            drop a
+            let () = back(a1)
             Ok(())
         }
-        Raised(e1) -> {
-            let () = back0(a0)
-            Raised(e1)
+        Raised(e) -> {
+            let () = back(a)
+            Raised(e)
         }
     }
 
 entry =
-    let t0 = match @pick(true, 9) {
-        Ok(r0) -> r0
-        Raised(e0) -> {
-            drop e0
-            @say("caught")
+    let t = match pick(true, 9) {
+        Ok(r) -> r
+        Raised(e) -> {
+            drop e
+            say("caught")
         }
     }
-    drop t0
-    match @pick(true, 1) {
-        Ok(r1) -> r1
-        Raised(e1) -> {
-            drop e1
-            @say("caught")
+    drop t
+    match pick(true, 1) {
+        Ok(r) -> r
+        Raised(e) -> {
+            drop e
+            say("caught")
         }
     }
 --- output
@@ -342,33 +342,33 @@ fn run(n) {
     run(9)
 }
 ---
-fn @run(n0) =
-    let (a0, !back0) = @logged("a", 1)
-    let (b0, !back1) = @logged("b", 2)
-    let t0 = match @check(n0) {
-        Ok(r0) -> {
-            drop r0
+fn run(n) =
+    let (a, !back) = logged("a", 1)
+    let (b, !back1) = logged("b", 2)
+    let t = match check(n) {
+        Ok(r) -> {
+            drop r
             let b1 = 3
-            drop b0
+            drop b
             back1(b1)
         }
-        Raised(e0) -> {
-            let () = back1(b0)
-            drop e0
-            @say("caught")
+        Raised(e) -> {
+            let () = back1(b)
+            drop e
+            say("caught")
         }
     }
-    drop t0
+    drop t
     let a1 = 4
-    drop a0
-    let t1 = @say("end of run")
-    let () = back0(a1)
+    drop a
+    let t1 = say("end of run")
+    let () = back(a1)
     t1
 
 entry =
-    let t0 = @run(1)
-    drop t0
-    @run(9)
+    let t = run(1)
+    drop t
+    run(9)
 --- output
 end b 3
 end of run
@@ -393,38 +393,38 @@ fn run(a, b) {
 }
 (run(9, 1), run(1, 9), run(1, 1))
 ---
-fn @run(a0, b0) =
-    let m0 = 0
-    let t0 = match @bump(m0, a0) {
-        Ok(r0, m1) -> {
-            drop r0
-            let (r1, m2) = try{=m3} @bump(m1, b0)
+fn run(a, b) =
+    let m = 0
+    let t = match bump(m, a) {
+        Ok(r, m1) -> {
+            drop r
+            let (r1, m2) = try{=m3} bump(m1, b)
             drop r1
             Ok("none", m2)
         }
-        Raised(e1, m4) -> {
-            drop b0
-            Raised(e1, m4)
+        Raised(e, m1) -> {
+            drop b
+            Raised(e, m1)
         }
     }
-    match t0 {
-        Ok(r2, m5) -> (r2, m5)
-        Raised(e2, m6) -> {
-            let t1 = match e2 {
-                Big(_0) -> {
-                    drop _0
+    match t {
+        Ok(r, m1) -> (r, m1)
+        Raised(e, m1) -> {
+            let t1 = match e {
+                Big(_) -> {
+                    drop _
                     "caught"
                 }
             }
-            (t1, m6)
+            (t1, m1)
         }
     }
 
 entry =
-    let t0 = @run(9, 1)
-    let t1 = @run(1, 9)
-    let t2 = @run(1, 1)
-    (t0, t1, t2)
+    let t = run(9, 1)
+    let t1 = run(1, 9)
+    let t2 = run(1, 1)
+    (t, t1, t2)
 --- output
 "
 `;
@@ -445,48 +445,48 @@ fn run(n) {
     try {run(9)} catch {_ -> say("b")}
 }
 ---
-fn @run(n0) =
-    let (a0, !back0) = @logged("a", 1)
-    let t2 = match @check(n0) {
-        Ok(r0) -> Ok(r0)
-        Raised(e0) -> match e0 {
-            Big(v0) -> {
-                let t0 = @+(v0, 10)
-                let r1 = try{} @check(t0)
-                drop r1
-                let t1 = @say("not reached")
+fn run(n) =
+    let (a, !back) = logged("a", 1)
+    let t = match check(n) {
+        Ok(r) -> Ok(r)
+        Raised(e) -> match e {
+            Big(v) -> {
+                let t = v + 10
+                let r = try{} check(t)
+                drop r
+                let t1 = say("not reached")
                 Ok(t1)
             }
         }
     }
-    match t2 {
-        Ok(t3) -> {
-            drop t3
+    match t {
+        Ok(t1) -> {
+            drop t1
             let a1 = 2
-            drop a0
-            let () = back0(a1)
+            drop a
+            let () = back(a1)
             Ok(())
         }
-        Raised(e2) -> {
-            let () = back0(a0)
-            Raised(e2)
+        Raised(e) -> {
+            let () = back(a)
+            Raised(e)
         }
     }
 
 entry =
-    let t0 = match @run(1) {
-        Ok(r0) -> r0
-        Raised(e0) -> {
-            drop e0
-            @say("a")
+    let t = match run(1) {
+        Ok(r) -> r
+        Raised(e) -> {
+            drop e
+            say("a")
         }
     }
-    drop t0
-    match @run(9) {
-        Ok(r1) -> r1
-        Raised(e1) -> {
-            drop e1
-            @say("b")
+    drop t
+    match run(9) {
+        Ok(r) -> r
+        Raised(e) -> {
+            drop e
+            say("b")
         }
     }
 --- output
@@ -506,32 +506,32 @@ fn run(n) {
 }
 (run(1), run(9))
 ---
-fn @first(p0) =
-    let (a0, b0) = p0
-    (a0, \\v0 -> (v0, b0))
+fn first(p) =
+    let (a, b) = p
+    (a, \\v -> (v, b))
 
-fn @run(n0) =
-    let p0 = (1, 2)
-    let (t0, !back0) = @first(p0)
-    let (t4, p3) = match @bump(t0, n0) {
-        Ok(r0, t1) -> {
-            let p1 = back0(t1)
-            (r0, p1)
+fn run(n) =
+    let p = (1, 2)
+    let (t, !back) = first(p)
+    let (t1, p1) = match bump(t, n) {
+        Ok(r, t1) -> {
+            let p1 = back(t1)
+            (r, p1)
         }
-        Raised(e0, t2) -> {
-            let p2 = back0(t2)
-            drop e0
-            let t3 = @say("caught")
-            (t3, p2)
+        Raised(e, t1) -> {
+            let p1 = back(t1)
+            drop e
+            let t2 = say("caught")
+            (t2, p1)
         }
     }
-    drop t4
-    p3
+    drop t1
+    p1
 
 entry =
-    let t0 = @run(1)
-    let t1 = @run(9)
-    (t0, t1)
+    let t = run(1)
+    let t1 = run(9)
+    (t, t1)
 --- output
 caught
 "
@@ -551,32 +551,32 @@ fn run(n) {
 }
 (run(1), run(9))
 ---
-fn @guarded(n0, v0) =
-    let r0 = try{+v0} @check(n0)
-    drop r0
-    Ok(v0, \\v1 -> v1)
+fn guarded(n, v) =
+    let r = try{+v} check(n)
+    drop r
+    Ok(v, \\v1 -> v1)
 
-fn @run(n0) =
-    let m0 = 1
-    let (t2, m3) = match @guarded(n0, m0) {
-        Ok(t0, !back0) -> {
-            let m1 = back0(7)
-            drop t0
+fn run(n) =
+    let m = 1
+    let (t, m1) = match guarded(n, m) {
+        Ok(t, !back) -> {
+            let m1 = back(7)
+            drop t
             ((), m1)
         }
-        Raised(e0, m2) -> {
-            drop e0
-            let t1 = @say("caught")
-            (t1, m2)
+        Raised(e, m1) -> {
+            drop e
+            let t = say("caught")
+            (t, m1)
         }
     }
-    drop t2
-    m3
+    drop t
+    m1
 
 entry =
-    let t0 = @run(1)
-    let t1 = @run(9)
-    (t0, t1)
+    let t = run(1)
+    let t1 = run(9)
+    (t, t1)
 --- output
 caught
 "
@@ -602,41 +602,41 @@ fn run(flag, n) {
 }
 (run(true, 1), run(true, 9), run(false, 9))
 ---
-fn @run(flag0, n0) =
-    let a0 = 1
-    let b0 = 2
-    let t0 = match flag0 {
+fn run(flag, n) =
+    let a = 1
+    let b = 2
+    let t = match flag {
         true -> {
-            let r0 = try{+a0, +b0} @check(n0)
-            drop r0
-            Ok(a0, \\v0 -> (v0, b0))
+            let r = try{+a, +b} check(n)
+            drop r
+            Ok(a, \\v -> (v, b))
         }
         false -> {
-            drop n0
-            Ok(b0, \\v1 -> (a0, v1))
+            drop n
+            Ok(b, \\v -> (a, v))
         }
     }
-    let (t2, a3, b3) = match t0 {
-        Ok(x0, !back0) -> {
+    let (t1, a1, b1) = match t {
+        Ok(x, !back) -> {
             let x1 = 10
-            drop x0
-            let (a1, b1) = back0(x1)
+            drop x
+            let (a1, b1) = back(x1)
             ((), a1, b1)
         }
-        Raised(e1, a2, b2) -> {
-            drop e1
-            let t1 = @say("caught")
-            (t1, a2, b2)
+        Raised(e, a1, b1) -> {
+            drop e
+            let t1 = say("caught")
+            (t1, a1, b1)
         }
     }
-    drop t2
-    (a3, b3)
+    drop t1
+    (a1, b1)
 
 entry =
-    let t0 = @run(true, 1)
-    let t1 = @run(true, 9)
-    let t2 = @run(false, 9)
-    (t0, t1, t2)
+    let t = run(true, 1)
+    let t1 = run(true, 9)
+    let t2 = run(false, 9)
+    (t, t1, t2)
 --- output
 caught
 "
@@ -656,35 +656,35 @@ fn run(flag) {
 }
 (run(true), run(false))
 ---
-fn @pick(flag0, a0) =
-    let t0 = match flag0 {
+fn pick(flag, a) =
+    let t = match flag {
         true -> Ok
         false -> Raised(Big(2))
     }
-    let () = try{+a0} t0
-    Ok(a0, \\v0 -> v0)
+    let () = try{+a} t
+    Ok(a, \\v -> v)
 
-fn @run(flag0) =
-    let m0 = 1
-    let (t2, m3) = match @pick(flag0, m0) {
-        Ok(t0, !back0) -> {
-            let m1 = back0(5)
-            drop t0
+fn run(flag) =
+    let m = 1
+    let (t, m1) = match pick(flag, m) {
+        Ok(t, !back) -> {
+            let m1 = back(5)
+            drop t
             ((), m1)
         }
-        Raised(e0, m2) -> {
-            drop e0
-            let t1 = @say("caught")
-            (t1, m2)
+        Raised(e, m1) -> {
+            drop e
+            let t = say("caught")
+            (t, m1)
         }
     }
-    drop t2
-    m3
+    drop t
+    m1
 
 entry =
-    let t0 = @run(true)
-    let t1 = @run(false)
-    (t0, t1)
+    let t = run(true)
+    let t1 = run(false)
+    (t, t1)
 --- output
 caught
 "
@@ -710,41 +710,41 @@ fn run(n) {
 }
 (run(1), run(9))
 ---
-fn @poke(pair0, n0) =
-    let t0 = match pair0 {
-        Pair(a0, b0) -> {
-            let a1 = @+(n0, 0)
-            drop a0
-            let (r0, a2) = @dup(a1)
-            match @check(r0) {
+fn poke(pair, n) =
+    let t = match pair {
+        Pair(a, b) -> {
+            let a1 = n + 0
+            drop a
+            let (r, a2) = dup(a1)
+            match check(r) {
                 Ok(r1) -> {
                     drop r1
-                    drop b0
+                    drop b
                     Ok(Pair(a2, 7))
                 }
-                Raised(e0) -> Raised(e0, Pair(a2, b0))
+                Raised(e) -> Raised(e, Pair(a2, b))
             }
         }
     }
-    let pair1 = try{=pair2} t0
+    let pair1 = try{=pair2} t
     Ok((), pair1)
 
-fn @run(n0) =
-    let p0 = Pair(0, 0)
-    let (t0, p3) = match @poke(p0, n0) {
-        Ok(r0, p1) -> (r0, p1)
-        Raised(e0, p2) -> {
-            drop e0
-            ((), p2)
+fn run(n) =
+    let p = Pair(0, 0)
+    let (t, p1) = match poke(p, n) {
+        Ok(r, p1) -> (r, p1)
+        Raised(e, p1) -> {
+            drop e
+            ((), p1)
         }
     }
-    drop t0
-    p3
+    drop t
+    p1
 
 entry =
-    let t0 = @run(1)
-    let t1 = @run(9)
-    (t0, t1)
+    let t = run(1)
+    let t1 = run(9)
+    (t, t1)
 --- output
 "
 `;
@@ -765,31 +765,29 @@ fn run(n) {
     run(9)
 }
 ---
-fn @run(n0) =
-    let v0 = 1
-    match @check(n0) {
-        Ok(r0) -> {
-            drop r0
+fn run(n) =
+    let v = 1
+    match check(n) {
+        Ok(r) -> {
+            drop r
             let v1 = 2
-            drop v0
-            let t0 = "end temporary \${v1}"
-            let t1 = @say(t0)
-            drop t1
+            drop v
+            let t = say("end temporary \${v1}")
+            drop t
             ()
         }
-        Raised(e0) -> {
-            let t2 = "end temporary \${v0}"
-            let t3 = @say(t2)
-            drop t3
-            drop e0
-            @say("caught")
+        Raised(e) -> {
+            let t = say("end temporary \${v}")
+            drop t
+            drop e
+            say("caught")
         }
     }
 
 entry =
-    let t0 = @run(1)
-    drop t0
-    @run(9)
+    let t = run(1)
+    drop t
+    run(9)
 --- output
 end temporary 2
 end temporary 1
@@ -816,36 +814,36 @@ fn run(n) {
     run(9)
 }
 ---
-fn @set(a0, n0) =
-    drop a0
-    ((), n0)
+fn set(a, n) =
+    drop a
+    ((), n)
 
-fn @value(n0) =
-    let t0 = @+(n0, 0)
-    let r0 = try{} @check(t0)
-    drop r0
+fn value(n) =
+    let t = n + 0
+    let r = try{} check(t)
+    drop r
     Ok(0)
 
-fn @run(n0) =
-    let p0 = 0
-    let (t0, !back0) = @logged("arg", p0)
-    match @value(n0) {
-        Ok(r0) -> {
-            let (r1, t1) = @set(t0, r0)
-            let () = back0(t1)
+fn run(n) =
+    let p = 0
+    let (t, !back) = logged("arg", p)
+    match value(n) {
+        Ok(r) -> {
+            let (r1, t1) = set(t, r)
+            let () = back(t1)
             r1
         }
-        Raised(e0) -> {
-            let () = back0(t0)
-            drop e0
-            @say("caught")
+        Raised(e) -> {
+            let () = back(t)
+            drop e
+            say("caught")
         }
     }
 
 entry =
-    let t0 = @run(1)
-    drop t0
-    @run(9)
+    let t = run(1)
+    drop t
+    run(9)
 --- output
 end arg 0
 end arg 0
@@ -868,63 +866,63 @@ fn run(i) {
 }
 (run(0), run(5))
 ---
-fn @run(i0) =
-    let t0 = @[::]()
-    let t1 = @[:push:](t0, 1)
-    let t2 = @[:push:](t1, 2)
-    let v0 = @[:push:](t2, 3)
-    let t5 = match @slice(0, 2, v0) {
-        Ok(s0, !back0) -> match @[](1, s0) {
+fn run(i) =
+    let t = [::]()
+    let t1 = [:push:](t, 1)
+    let t2 = [:push:](t1, 2)
+    let v = [:push:](t2, 3)
+    let t3 = match slice(0, 2, v) {
+        Ok(s, !back) -> match s[1] {
             Ok(t3, !back1) -> {
                 let s1 = back1(10)
                 drop t3
-                match @[](i0, s1) {
+                match s1[i] {
                     Ok(t4, !back2) -> {
                         let s2 = back2(20)
                         drop t4
-                        let v1 = back0(s2)
+                        let v1 = back(s2)
                         Ok(v1)
                     }
-                    Raised(e0, s3) -> {
-                        let v2 = back0(s3)
-                        Raised(e0, v2)
+                    Raised(e, s2) -> {
+                        let v1 = back(s2)
+                        Raised(e, v1)
                     }
                 }
             }
-            Raised(e1, s4) -> {
-                let v3 = back0(s4)
-                drop i0
-                Raised(e1, v3)
+            Raised(e, s1) -> {
+                let v1 = back(s1)
+                drop i
+                Raised(e, v1)
             }
         }
-        Raised(e2, v4) -> {
-            drop i0
-            Raised(e2, v4)
+        Raised(e, v1) -> {
+            drop i
+            Raised(e, v1)
         }
     }
-    let (t7, v7) = match t5 {
-        Ok(v5) -> ((), v5)
-        Raised(e3, v6) -> {
-            let t6 = match e3 {
-                IndexOutOfBounds(_0) -> {
-                    drop _0
-                    @say("outside")
+    let (t4, v1) = match t3 {
+        Ok(v1) -> ((), v1)
+        Raised(e, v1) -> {
+            let t4 = match e {
+                IndexOutOfBounds(_) -> {
+                    drop _
+                    say("outside")
                 }
-                _1 -> {
-                    drop _1
-                    @say("other")
+                _ -> {
+                    drop _
+                    say("other")
                 }
             }
-            (t6, v6)
+            (t4, v1)
         }
     }
-    drop t7
-    v7
+    drop t4
+    v1
 
 entry =
-    let t0 = @run(0)
-    let t1 = @run(5)
-    (t0, t1)
+    let t = run(0)
+    let t1 = run(5)
+    (t, t1)
 --- output
 outside
 "
@@ -945,36 +943,36 @@ fn run(i) {
 }
 (run(1), run(4))
 ---
-fn @grow(v0, i0) =
-    let (t0, !back0) = try{--i0, =v6} @[](0, v0)
-    let v1 = back0(9)
-    drop t0
-    let (r0, v2) = try{=v5} @swapElements(0, i0, v1)
-    drop r0
-    let (t1, !back1) = try{=v4} @[](1, v2)
+fn grow(v, i) =
+    let (t, !back) = try{--i, =v6} v[0]
+    let v1 = back(9)
+    drop t
+    let (r, v2) = try{=v5} swapElements(0, i, v1)
+    drop r
+    let (t1, !back1) = try{=v4} v2[1]
     let v3 = back1(8)
     drop t1
     Ok((), v3)
 
-fn @run(i0) =
-    let t0 = @[::]()
-    let t1 = @[:push:](t0, 1)
-    let v0 = @[:push:](t1, 2)
-    let (t3, v3) = match @grow(v0, i0) {
-        Ok(r0, v1) -> (r0, v1)
-        Raised(e0, v2) -> {
-            drop e0
-            let t2 = @say("caught")
-            (t2, v2)
+fn run(i) =
+    let t = [::]()
+    let t1 = [:push:](t, 1)
+    let v = [:push:](t1, 2)
+    let (t2, v1) = match grow(v, i) {
+        Ok(r, v1) -> (r, v1)
+        Raised(e, v1) -> {
+            drop e
+            let t2 = say("caught")
+            (t2, v1)
         }
     }
-    drop t3
-    v3
+    drop t2
+    v1
 
 entry =
-    let t0 = @run(1)
-    let t1 = @run(4)
-    (t0, t1)
+    let t = run(1)
+    let t1 = run(4)
+    (t, t1)
 --- output
 caught
 "
@@ -992,24 +990,24 @@ fn run(n) {
 }
 (run(1), run(9))
 ---
-fn @run(n0) =
-    let m0 = 5
-    let task0 = \\() -> {
-        let r0 = try{--m0} @check(n0)
-        drop r0
-        Ok(m0)
+fn run(n) =
+    let m = 5
+    let task = \\() -> {
+        let r = try{--m} check(n)
+        drop r
+        Ok(m)
     }
-    match task0() {
-        Ok(r1) -> r1
-        Raised(e1) -> match e1 {
-            Big(v0) -> v0
+    match task() {
+        Ok(r) -> r
+        Raised(e) -> match e {
+            Big(v) -> v
         }
     }
 
 entry =
-    let t0 = @run(1)
-    let t1 = @run(9)
-    (t0, t1)
+    let t = run(1)
+    let t1 = run(9)
+    (t, t1)
 --- output
 "
 `;
@@ -1026,27 +1024,27 @@ fn apply(f, n) f(n)
     (a, b)
 }
 ---
-fn @apply(f0, n0) =
-    f0(n0)
+fn apply(f, n) =
+    f(n)
 
-fn @apply_nothrow(f0, n0) =
-    f0(n0)
+fn apply_nothrow(f, n) =
+    f(n)
 
 entry =
-    let t0 = \\x0 -> x0
-    let a0 = @apply_nothrow(t0, 3)
-    let t1 = \\x1 -> {
-        let r0 = try{} @check(x1)
-        drop r0
+    let t = \\x -> x
+    let a = apply_nothrow(t, 3)
+    let t1 = \\x -> {
+        let r = try{} check(x)
+        drop r
         Ok(7)
     }
-    let b0 = match @apply(t1, 9) {
-        Ok(r1) -> r1
-        Raised(e1) -> match e1 {
-            Big(v0) -> v0
+    let b = match apply(t1, 9) {
+        Ok(r) -> r
+        Raised(e) -> match e {
+            Big(v) -> v
         }
     }
-    (a0, b0)
+    (a, b)
 --- output
 "
 `;
@@ -1066,40 +1064,40 @@ fn run(which, n) {
 }
 (run(true, 9), run(false, 9), run(false, 2))
 ---
-fn @small(n0) =
-    n0
+fn small(n) =
+    n
 
-fn @big(n0) =
-    let r0 = try{} @check(n0)
-    drop r0
+fn big(n) =
+    let r = try{} check(n)
+    drop r
     Ok(7)
 
-fn @choose(which0) =
-    match which0 {
-        true -> \\x0 -> {
-            let r0 = @small(x0)
-            Ok(r0)
+fn choose(which) =
+    match which {
+        true -> \\x -> {
+            let r = small(x)
+            Ok(r)
         }
-        false -> @big
+        false -> big
     }
 
-fn @run(which0, n0) =
-    let t0 = @choose(which0)
-    match t0(n0) {
-        Ok(r0) -> r0
-        Raised(e0) -> match e0 {
-            Big(_0) -> {
-                drop _0
+fn run(which, n) =
+    let t = choose(which)
+    match t(n) {
+        Ok(r) -> r
+        Raised(e) -> match e {
+            Big(_) -> {
+                drop _
                 0
             }
         }
     }
 
 entry =
-    let t0 = @run(true, 9)
-    let t1 = @run(false, 9)
-    let t2 = @run(false, 2)
-    (t0, t1, t2)
+    let t = run(true, 9)
+    let t1 = run(false, 9)
+    let t2 = run(false, 2)
+    (t, t1, t2)
 --- output
 "
 `;
@@ -1109,15 +1107,15 @@ exports[`printed linear IR of programs that throw a native as a value that may t
 fn apply(f, a, b) f(a, b)
 (try {apply(fn (a, b) {a / b}, 6, 0)} catch {_ -> 100})
 ---
-fn @apply(f0, a0, b0) =
-    f0(a0, b0)
+fn apply(f, a, b) =
+    f(a, b)
 
 entry =
-    let t0 = \\(a0, b0) -> @/(a0, b0)
-    match @apply(t0, 6, 0) {
-        Ok(r0) -> r0
-        Raised(e0) -> {
-            drop e0
+    let t = \\(a, b) -> a / b
+    match apply(t, 6, 0) {
+        Ok(r) -> r
+        Raised(e) -> {
+            drop e
             100
         }
     }
@@ -1149,44 +1147,44 @@ fn run(n) {
 }
 (run(0), run(1), run(2))
 ---
-fn @fail(n0) =
-    let r0 = try{--n0} @check(0)
-    drop r0
-    match n0 {
+fn fail(n) =
+    let r = try{--n} check(0)
+    drop r
+    match n {
         0 -> Raised(A(1))
         1 -> Raised(B(2))
-        _0 -> {
-            drop _0
+        _ -> {
+            drop _
             Ok(0)
         }
     }
 
-fn @middle(n0) =
-    match @fail(n0) {
-        Ok(r0) -> Ok(r0)
-        Raised(e0) -> match e0 {
-            A(v0) -> Ok(v0)
-            rest0 -> Raised(rest0)
+fn middle(n) =
+    match fail(n) {
+        Ok(r) -> Ok(r)
+        Raised(e) -> match e {
+            A(v) -> Ok(v)
+            rest -> Raised(rest)
         }
     }
 
-fn @run(n0) =
-    match @middle(n0) {
-        Ok(r0) -> r0
-        Raised(e0) -> match e0 {
-            B(v0) -> v0
-            _0 -> {
-                drop _0
+fn run(n) =
+    match middle(n) {
+        Ok(r) -> r
+        Raised(e) -> match e {
+            B(v) -> v
+            _ -> {
+                drop _
                 99
             }
         }
     }
 
 entry =
-    let t0 = @run(0)
-    let t1 = @run(1)
-    let t2 = @run(2)
-    (t0, t1, t2)
+    let t = run(0)
+    let t1 = run(1)
+    let t2 = run(2)
+    (t, t1, t2)
 --- output
 "
 `;
@@ -1207,74 +1205,73 @@ fn run(n) {
 }
 (run(1), run(9))
 ---
-fn @make(n0) =
-    let r0 = try{} @check(n0)
-    drop r0
+fn make(n) =
+    let r = try{} check(n)
+    drop r
     Ok("new")
 
-fn @run(n0) =
-    let r0 = {name: "old", size: 1}
-    let (t1, r1) = match @make(n0) {
-        Ok(name0) -> {
-            let {name: name1, size: size0} = r0
+fn run(n) =
+    let r = {name: "old", size: 1}
+    let (t, r1) = match make(n) {
+        Ok(name) -> {
+            let {name: name1, size: size} = r
             drop name1
-            ((), {name: name0, size: size0})
+            ((), {name: name, size: size})
         }
-        Raised(e0) -> {
-            drop e0
-            let t0 = @say("caught")
-            (t0, r0)
+        Raised(e) -> {
+            drop e
+            let t = say("caught")
+            (t, r)
         }
     }
-    drop t1
+    drop t
     r1
 
 entry =
-    let t0 = @run(1)
-    let t1 = @run(9)
-    (t0, t1)
+    let t = run(1)
+    let t1 = run(9)
+    (t, t1)
 --- output
 caught
 "
 `;
 
 exports[`printed linear IR of programs that throw the functions they share 1`] = `
-"fn @say(text0) =
-    match @print(text0) {
-        Ok(r0) -> r0
-        Raised(e0) -> {
-            drop e0
+"fn say(text) =
+    match print(text) {
+        Ok(r) -> r
+        Raised(e) -> {
+            drop e
             ()
         }
     }
 
-fn @check(n0) =
-    let t0 = match @>(n0, 5) {
+fn check(n) =
+    let t = match n > 5 {
         true -> Raised(Big(1))
         false -> Ok
     }
-    let () = try{} t0
+    let () = try{} t
     Ok(())
 
-fn @logged(name0, v0) =
-    (v0, \\v1 -> {
-        let t0 = "end \${name0} \${v1}"
-        let t1 = match @print(t0) {
-            Ok(r0) -> r0
-            Raised(e0) -> {
-                drop e0
+fn logged(name, v) =
+    (v, \\v1 -> {
+        let t = match print("end \${name} \${v1}") {
+            Ok(r) -> r
+            Raised(e) -> {
+                drop e
                 ()
             }
         }
-        drop t1
+        drop t
         ()
     })
 
-fn @bump(x0, n0) =
-    let x1 = @+(x0, 1)
-    let r0 = try{+x1} @check(n0)
-    drop r0
-    let x2 = @+(x1, 1)
+fn bump(x, n) =
+    let x1 = x + 1
+    let r = try{+x1} check(n)
+    drop r
+    let x2 = x1 + 1
     Ok((), x2)"
 `;
 
@@ -1288,28 +1285,26 @@ fn use(mut ~c, mut now) {
     try {use(~connection(1), true)} catch {Bad -> say("caught")}
 }
 ---
-fn @use(p0, now0) =
-    let (c0, !back0) = p0
-    match @check(now0) {
-        Ok(r0) -> {
-            drop r0
-            let t0 = (c0, back0)
-            let t1 = @end(t0)
-            Ok(t1)
+fn use(p, now) =
+    let (c, !back) = p
+    match check(now) {
+        Ok(r) -> {
+            drop r
+            let t = end((c, back))
+            Ok(t)
         }
-        Raised(e0) -> {
-            let () = back0(c0)
-            Raised(e0)
+        Raised(e) -> {
+            let () = back(c)
+            Raised(e)
         }
     }
 
 entry =
-    let (t0, !back0) = @connection(1)
-    let t1 = (t0, back0)
-    match @use(t1, true) {
-        Ok(r0) -> r0
-        Raised(e0) -> match e0 {
-            Bad -> @say("caught")
+    let (t, !back) = connection(1)
+    match use((t, back), true) {
+        Ok(r) -> r
+        Raised(e) -> match e {
+            Bad -> say("caught")
         }
     }
 --- output
@@ -1333,46 +1328,45 @@ fn go(mut flag, mut now) {
     try {go(false, true)} catch {Bad -> say("caught")}
 }
 ---
-fn @go(flag0, now0) =
-    let (a0, !back0) = @connection(1)
-    let t2 = match flag0 {
+fn go(flag, now) =
+    let (a, !back) = connection(1)
+    let t = match flag {
         true -> {
-            let r0 = try{+back0, +a0} @check(now0)
-            drop r0
-            let t0 = (a0, back0)
-            let t1 = @end(t0)
-            Ok(t1)
+            let r = try{+back, +a} check(now)
+            drop r
+            let t = end((a, back))
+            Ok(t)
         }
         false -> {
-            drop now0
-            let () = back0(a0)
+            drop now
+            let () = back(a)
             Ok(())
         }
     }
-    match t2 {
-        Ok(t3) -> {
-            drop t3
-            let t4 = @say("after")
-            Ok(t4)
+    match t {
+        Ok(t1) -> {
+            drop t1
+            let t2 = say("after")
+            Ok(t2)
         }
-        Raised(e1, !back1, a1) -> {
+        Raised(e, !back1, a1) -> {
             let () = back1(a1)
-            Raised(e1)
+            Raised(e)
         }
     }
 
 entry =
-    let t0 = match @go(true, true) {
-        Ok(r0) -> r0
-        Raised(e0) -> match e0 {
-            Bad -> @say("caught")
+    let t = match go(true, true) {
+        Ok(r) -> r
+        Raised(e) -> match e {
+            Bad -> say("caught")
         }
     }
-    drop t0
-    match @go(false, true) {
-        Ok(r1) -> r1
-        Raised(e1) -> match e1 {
-            Bad -> @say("caught")
+    drop t
+    match go(false, true) {
+        Ok(r) -> r
+        Raised(e) -> match e {
+            Bad -> say("caught")
         }
     }
 --- output
@@ -1395,22 +1389,21 @@ exports[`printed linear IR of owned lenses that a throw ends a try that would ha
 }
 ---
 entry =
-    let (a0, !back0) = @connection(1)
-    let t1 = match @check(true) {
-        Ok(r0) -> {
-            drop r0
-            let t0 = (a0, back0)
-            @end(t0)
+    let (a, !back) = connection(1)
+    let t = match check(true) {
+        Ok(r) -> {
+            drop r
+            end((a, back))
         }
-        Raised(e0) -> {
-            let () = back0(a0)
-            match e0 {
-                Bad -> @say("caught")
+        Raised(e) -> {
+            let () = back(a)
+            match e {
+                Bad -> say("caught")
             }
         }
     }
-    drop t1
-    @say("after")
+    drop t
+    say("after")
 --- output
 close 1
 caught
@@ -1430,23 +1423,22 @@ exports[`printed linear IR of owned lenses that a throw ends a closure that hold
 }
 ---
 entry =
-    let (a0, !back0) = @connection(1)
-    let !task0 = \\() -> match @check(true) {
-        Ok(r0) -> {
-            drop r0
-            let t0 = (a0, back0)
-            let t1 = @end(t0)
-            Ok(t1)
+    let (a, !back) = connection(1)
+    let !task = \\() -> match check(true) {
+        Ok(r) -> {
+            drop r
+            let t = end((a, back))
+            Ok(t)
         }
-        Raised(e0) -> {
-            let () = back0(a0)
-            Raised(e0)
+        Raised(e) -> {
+            let () = back(a)
+            Raised(e)
         }
     }
-    match task0() {
-        Ok(r1) -> r1
-        Raised(e1) -> match e1 {
-            Bad -> @say("caught")
+    match task() {
+        Ok(r) -> r
+        Raised(e) -> match e {
+            Bad -> say("caught")
         }
     }
 --- output
