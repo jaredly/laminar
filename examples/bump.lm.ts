@@ -24,8 +24,6 @@ function bump(xs: Lens<List<number>, List<number>>): null {
     try {
         tail: while (true) {
             let xs_2: unknown;
-            let tmp_5: unknown;
-            let head: unknown;
             xs_2 = xs;
             const tmp: Lens<List<number>, List<number>> = rt.borrow<List<number>, List<number>>(
                 xs_2 as Lens<unknown, unknown>,
@@ -41,79 +39,65 @@ function bump(xs: Lens<List<number>, List<number>>): null {
                 const matched: List<number> = rt.read(tmp_3) as List<number>;
                 switch (matched['tag']) {
                     case 'nil': {
-                        const held = rt.cell<null, unknown>(null as unknown as null);
-                        const tmp_4 = rt.scoped(held, () => {
-                            tmp_3.replace(
-                                markReported(
-                                    { tag: 'nil', items: [] },
-                                    undefined,
-                                ) as unknown as never,
-                            );
-                            tmp_3.finish();
-                        });
-                        tmp_5 = tmp_4;
-                        tmp_4.finish();
+                        tmp_3.replace(
+                            markReported({ tag: 'nil', items: [] }, undefined) as unknown as never,
+                        );
+                        tmp_3.finish();
                         tmp_2.finish();
                         return settle(null);
                     }
                     case 'cons': {
-                        const held = rt.cell<readonly [number, List<number>], unknown>([
+                        let head: readonly [number, List<number>] | Empty = [
                             matched.items[0],
                             matched.items[1],
-                        ] as unknown as readonly [number, List<number>]);
-                        const tmp_6 = rt.scoped(held, () => {
+                        ] as readonly [number, List<number>];
+                        const tmp_5 = () => {
                             tmp_3.replace(
                                 markReported(
                                     {
                                         tag: 'cons',
                                         items: [
-                                            (
-                                                rt.read(held) as unknown as readonly [
-                                                    number,
-                                                    List<number>,
-                                                ]
-                                            )[0],
-                                            (
-                                                rt.read(held) as unknown as readonly [
-                                                    number,
-                                                    List<number>,
-                                                ]
-                                            )[1],
+                                            (head as readonly [number, List<number>])[0],
+                                            (head as readonly [number, List<number>])[1],
                                         ],
                                     },
                                     undefined,
                                 ) as unknown as never,
                             );
                             tmp_3.finish();
-                        });
-                        head = tmp_6;
-                        const tmp_7: Lens<null, number> = rt.borrow<null, number>(
-                            head as Lens<unknown, unknown>,
-                            [0],
+                        };
+                        const tmp_8 = rt.ref<readonly [number, List<number>]>(
+                            () => head,
+                            (v) => {
+                                head = v;
+                            },
                         );
-                        const tmp_8: number = rt.move(
-                            rt.borrow<number, number>(head as Lens<unknown, unknown>, [0]),
-                        );
-                        const tmp_9 = checkedInt(tmp_8 + 1);
-                        rt.swap(tmp_7, tmp_9) as null;
-                        const tmp_10: Lens<List<number>, List<number>> = rt.borrow<
+                        const tmp_6: number = rt.getPath(head, [0]) as number;
+                        head = rt.setPath(head, [0], EMPTY) as
+                            | readonly [number, List<number>]
+                            | Empty;
+                        const tmp_7 = checkedInt(tmp_6 + 1);
+                        head = rt.setPath(head, [0], tmp_7) as
+                            | readonly [number, List<number>]
+                            | Empty;
+                        const tmp_9: Lens<List<number>, List<number>> = rt.project<
                             List<number>,
                             List<number>
-                        >(head as Lens<unknown, unknown>, [1]);
-                        pending.push({
-                            ok: () => {
-                                tmp_6.finish();
+                        >(tmp_8, [1]);
+                        {
+                            const complete = () => {
+                                tmp_5();
                                 tmp_2.finish();
-                            },
-                            lens: () => {
-                                tmp_6.finish();
-                                tmp_2.finish();
-                            },
-                            prepare: () => {},
-                            raised: () => {},
-                        });
-                        tmp_10.replace(tmp_10.peek() as List<number> as unknown as List<number>);
-                        xs = tmp_10 as unknown as Lens<List<number>, List<number>>;
+                            };
+                            pending.push({
+                                ok: complete,
+                                lens: complete,
+                                prepare: () => {},
+                                raised: () => {},
+                            });
+                        }
+                        tmp_9.replace(tmp_9.peek() as List<number> as unknown as List<number>);
+                        xs = tmp_9 as unknown as Lens<List<number>, List<number>>;
                         continue tail;
                     }
                 }

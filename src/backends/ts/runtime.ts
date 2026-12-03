@@ -787,6 +787,9 @@ export function createRuntime(options: RuntimeOptions = {}) {
 
     let rng = 0;
     return {
+        // Shared immutable path operations also serve compiler-local symbolic views.
+        getPath,
+        setPath,
         need: <T>(name: string): T => {
             if (!needs.has(name)) return trap('missing-dependency', name);
             return copy(needs.get(name)) as T;

@@ -5,6 +5,7 @@ import { patternLowering } from './patterns.ts';
 import { tsTypes } from './types.ts';
 import { TsNames, genericName, localNames } from './names.ts';
 import { scalarLowering } from './scalars.ts';
+import { focusBacking, type SymbolicView } from './views.ts';
 import { prepareProgram } from '../../optimized-ir/optimize.ts';
 import { verifyOptimizedProgram } from '../../optimized-ir/verify.ts';
 import type { OptimizedProgram, OptimizationOptions } from '../../optimized-ir/optimized-ir.ts';
@@ -132,6 +133,12 @@ export function lowerOptimizedTs(optimized: OptimizedProgram, options: TsOptions
     verifyOptimizedProgram(optimized);
     const program = optimized.body;
     const instructionFacts = new Map(optimized.facts.instructions.map((f) => [f.instruction, f]));
+    const focusFacts = new Map(
+        optimized.facts.instructions.flatMap((f) =>
+            (f.focus ?? []).map((v) => [v.arm, v] as const),
+        ),
+    );
+    const symbolicViews = optimized.passesEnabled && !options.debug;
     if (program.ints && options.ints && program.ints !== options.ints)
         throw new BackendDiagnostic(
             'ints-mismatch',
@@ -546,6 +553,9 @@ export function lowerOptimizedTs(optimized: OptimizedProgram, options: TsOptions
             }
         });
         const lensPlaces = new Set(f.parameters.flatMap((p) => (p.lensPlace ? [p.lensPlace] : [])));
+        const symbolicPlaces = new Map<string, SymbolicView>();
+        const symbolicLoans = new Map<string, Extract<SymbolicView, { kind: 'focus' }>>();
+        const symbolicValues = new Map<string, SymbolicView>();
         const locals = new Set<string>(f.captures.map((c) => c.place));
         f.captures.filter((c) => c.lens).forEach((c) => lensPlaces.add(c.place));
         const placeTypes = new Map<string, SemanticType>();
@@ -582,7 +592,19 @@ export function lowerOptimizedTs(optimized: OptimizedProgram, options: TsOptions
             return path;
         };
         const slot = (s: SlotRef, t: SemanticType, w: SemanticType = t): string => {
-            if (!directLensParameters.has(s.place)) locals.add(s.place);
+            if (!directLensParameters.has(s.place) && !symbolicPlaces.has(s.place))
+                locals.add(s.place);
+            const symbolic = symbolicPlaces.get(s.place);
+            if (symbolic?.kind === 'focus') {
+                symbolic.adapter ??= {
+                    name: spelling(`${s.place}/view-adapter`),
+                    source: `rt.ref${typeArgs([type(symbolic.read)])}(()=>${name(s.place)},v=>{${name(s.place)}=v})`,
+                };
+                const root = symbolic.adapter.name;
+                return s.path.length
+                    ? `rt.project${typeArgs([type(t), type(w)])}(${root},${q(pathOf(s))})`
+                    : root;
+            }
             const storage = lensPlaces.has(s.place)
                 ? directLensParameters.has(s.place)
                     ? name(s.place)
@@ -625,6 +647,14 @@ export function lowerOptimizedTs(optimized: OptimizedProgram, options: TsOptions
         // Suspended work yields; direct code calls the synchronous form.
         const finishLens = (value: string) =>
             suspending ? `yield* rt.endLens(${value});` : `${value}.finish();`;
+        const finishView = (id: string): string => {
+            const v = symbolicValues.get(id);
+            return v?.kind === 'aggregate'
+                ? v.borrowed
+                    ? ''
+                    : v.items.map(finishView).join('')
+                : finishLens(name(id));
+        };
         const endOwned = (place: string) =>
             suspending
                 ? `yield* rt.endOwned(ownedState,${q(place)});`
@@ -632,15 +662,24 @@ export function lowerOptimizedTs(optimized: OptimizedProgram, options: TsOptions
         const wrap = (body: string) =>
             suspending ? `yield* (function*(){${body}})()` : `(()=>{${body}})()`;
         const closeFn = (body: string) => (suspending ? `function*(){${body}}` : `()=>{${body}}`);
-        const pendingEntry = (ok: string, lens: string, prepare: string, raised: string) =>
-            suspending
-                ? `pending.push({ok:function*(){${ok}},lens:function*(){${lens}},prepare:function*(){${prepare}},raised:function*(){${raised}}});`
-                : `pending.push({ok:()=>{${ok}},lens:()=>{${lens}},prepare:()=>{${prepare}},raised:()=>{${raised}}});`;
+        const pendingEntry = (
+            ok: string,
+            lens: string,
+            prepare: string,
+            raised: string,
+            sameCompletion = false,
+        ) =>
+            symbolicViews && sameCompletion
+                ? `{const complete=${closeFn(ok)};pending.push({ok:complete,lens:complete,prepare:${closeFn(prepare)},raised:${closeFn(raised)}});}`
+                : suspending
+                  ? `pending.push({ok:function*(){${ok}},lens:function*(){${lens}},prepare:function*(){${prepare}},raised:function*(){${raised}}});`
+                  : `pending.push({ok:()=>{${ok}},lens:()=>{${lens}},prepare:()=>{${prepare}},raised:()=>{${raised}}});`;
         const actions = (steps: IRBlock['cleanup']) =>
             steps
                 .map((c) =>
                     c.kind === 'release'
-                        ? `${options.debug ? `rt.read(${name(c.loan)});` : ''}${finishLens(name(c.loan))}\n`
+                        ? (symbolicLoans.get(c.loan)?.close ??
+                          `${options.debug ? `rt.read(${name(c.loan)});` : ''}${finishView(c.loan)}\n`)
                         : c.kind === 'restored'
                           ? options.debug
                               ? `rt.restored(${slot(c.slot, c.type)}.peek());`
@@ -751,6 +790,11 @@ export function lowerOptimizedTs(optimized: OptimizedProgram, options: TsOptions
         const valueUses = new Map<string, number>();
         countUses(f.body, valueUses);
         const directSwaps = new Map<string, SlotRef>();
+        const functionalPlaces = new Set(
+            [...focusFacts.values()]
+                .filter((f) => focusBacking(f, !symbolicViews) === 'functional')
+                .map((f) => f.arm.place),
+        );
         const swapUsers = new Map(
             functionInstructions.flatMap((i) => (i.op === 'swap' ? [[i.lens, i] as const] : [])),
         );
@@ -758,8 +802,8 @@ export function lowerOptimizedTs(optimized: OptimizedProgram, options: TsOptions
             for (const i of functionInstructions) {
                 if (
                     i.op !== 'acquire' ||
-                    i.slot.path.length ||
-                    i.slot.permit ||
+                    ((i.slot.path.length || i.slot.permit) &&
+                        !functionalPlaces.has(i.slot.place)) ||
                     valueUses.get(i.out.id) !== 1 ||
                     instructionFacts.get(i)?.completion !== 'empty'
                 )
@@ -775,15 +819,102 @@ export function lowerOptimizedTs(optimized: OptimizedProgram, options: TsOptions
                     directSwaps.set(i.out.id, i.slot);
             }
         const usedValues = new Set(firstClass);
+        const focusedValues = new Set(
+            functionInstructions.flatMap((i) =>
+                i.op === 'case-focus' && i.cases.every((c) => functionalPlaces.has(c.place))
+                    ? [i.value]
+                    : [],
+            ),
+        );
         for (const i of functionInstructions) if (i.op === 'call') usedValues.add(i.callee);
         const callee = (id: string): string => {
             const instance = directGlobals.get(id);
             return instance ? global(instance) : name(id);
         };
-        // A focus owns a separate view cell. Rebuilding the written tree restores
-        // its owner only when the arm loan finishes, including returned sublenses.
-        const armStart = (c: { pattern: IRPattern } | FocusArm, owner: string): string => {
+        // Immutable backing requires reconstruction, but not a runtime cell or
+        // scoped lens. Keep the typed payload and completion until an ABI escape.
+        const readView = (id: string): string => {
+            const v = symbolicValues.get(id);
+            if (v?.kind === 'root' && symbolicPlaces.get(v.root)?.kind === 'focus')
+                return cast(`rt.getPath(${name(v.root)},${q(v.path)})`, type(v.read));
+            return v?.kind === 'aggregate'
+                ? v.tag === undefined
+                    ? v.items.length
+                        ? `[${v.items.map(readView)}]`
+                        : 'null'
+                    : `{tag:${q(v.tag)},items:[${v.items.map(readView)}]}`
+                : `rt.read(${name(id)})`;
+        };
+        const restoreView = (id: string, value: string, written: SemanticType): string => {
+            const v = symbolicValues.get(id);
+            if (v?.kind === 'root') {
+                const root = symbolicPlaces.get(v.root);
+                if (root?.kind === 'focus')
+                    return `${name(v.root)}=${cast(`rt.setPath(${name(v.root)},${q(v.path)},${value})`, `${type(root.read)} | Empty`)};`;
+            }
+            if (v?.kind !== 'aggregate')
+                // Generic aggregate ABI types exclude Empty at each child. The
+                // verified shape maps the complete rebuilt value to that ABI;
+                // TS cannot reduce Exclude<T, Empty> for a quantified T.
+                return `${name(id)}.replace(${cast(value, 'never', true)});${finishLens(name(id))}`;
+            // The aggregate wrapper has no storage or host effects of its own.
+            // Keep source-order writes and then source-order child completion.
+            return `{const restored=${cast(value, type(written))};${v.items
+                .map((item, k) => {
+                    const child = values.get(item);
+                    const projected =
+                        v.tag === undefined ? `restored[${k}]` : `restored.items[${k}]`;
+                    return `${name(item)}.replace(${child?.tag === 'flow' ? cast(projected, type(child.write), true) : projected});`;
+                })
+                .join('')}${v.borrowed ? '' : v.items.map(finishView).join('')}}`;
+        };
+        const armStart = (
+            c: { pattern: IRPattern } | FocusArm,
+            owner: string,
+            ownerId: string,
+        ): string => {
             if (!('place' in c)) return bind(c.pattern, 'matched');
+            const fact = focusFacts.get(c as FocusArm);
+            if (focusBacking(fact, !symbolicViews) === 'functional' && fact) {
+                const read = focusViewType(c.pattern),
+                    write = focusViewType(c.written);
+                placeTypes.set(c.place, read);
+                typedPlaces.set(c.place, read);
+                const reconstruction = restoreView(
+                    ownerId,
+                    rebuild(c.written, `(${cast(name(c.place), type(write))})`),
+                    c.written.type,
+                );
+                // Branches share one ordered update plan. This is real immutable
+                // reconstruction, retained by an escaping selected view; it is
+                // neither a payload cell nor a runtime scoped-lens adapter.
+                const restore = fact.read.fields.length ? spelling(`${c.loan}/restore`) : undefined;
+                const close = restore
+                    ? `${suspending ? 'yield* ' : ''}${restore}();`
+                    : reconstruction;
+                const descriptor: Extract<SymbolicView, { kind: 'focus' }> = {
+                    kind: 'focus',
+                    place: c.place,
+                    read,
+                    write,
+                    ownership: fact.view,
+                    close,
+                };
+                symbolicPlaces.set(c.place, descriptor);
+                symbolicLoans.set(c.loan, descriptor);
+                const needsPayload =
+                    fact.read.fields.length ||
+                    walk(c.body).some(
+                        (i) =>
+                            ('slot' in i && i.slot.place === c.place) ||
+                            (i.op === 'give' && 'loan' in i.from && i.from.loan === c.loan),
+                    );
+                return (
+                    (needsPayload
+                        ? `let ${name(c.place)}${annotation(`${type(read)} | Empty`)}=${cast(view(c.pattern, 'matched'), type(read))};`
+                        : '') + (restore ? `const ${restore}=${closeFn(reconstruction)};` : '')
+                );
+            }
             lensPlaces.add(c.place);
             locals.add(c.place);
             placeTypes.set(c.place, focusViewType(c.pattern));
@@ -791,13 +922,30 @@ export function lowerOptimizedTs(optimized: OptimizedProgram, options: TsOptions
             const close = `${owner}.replace(${cast(rebuild(c.written, `(${cast('rt.read(held)', type(focusViewType(c.written)), true)})`), 'never', true)});${finishLens(owner)}`;
             return `const held=rt.cell${typeArgs([vt, 'unknown'])}(${cast(view(c.pattern, 'matched'), vt, true)});const ${name(c.loan)}=rt.scoped(held,${closeFn(close)});${name(c.place)}=${name(c.loan)};`;
         };
+        const armBody = (
+            c: { pattern: IRPattern } | FocusArm,
+            owner: string,
+            ownerId: string,
+            render: () => string,
+        ) => {
+            const start = armStart(c, owner, ownerId);
+            const body = render();
+            const view = 'place' in c ? symbolicPlaces.get(c.place) : undefined;
+            const adapter = view?.kind === 'focus' ? view.adapter : undefined;
+            return start + (adapter ? `const ${adapter.name}=${adapter.source};` : '') + body;
+        };
         // `plain` orders all continuation work; lens results run `prepare` now
         // (arm setup) and defer `lens` (restoration and crossed block cleanup).
         const blockTrees = new Map<IRBlock, Statement[]>();
         const block = (
             b: IRBlock,
             tail = false,
-            after = { plain: '', lens: '', prepare: '' },
+            after: { plain: string; lens: string; prepare: string; sameCompletion?: boolean } = {
+                plain: '',
+                lens: '',
+                prepare: '',
+                sameCompletion: true,
+            },
             completion: { kind: 'return' | 'delegate' } | { kind: 'assign'; target: string } = {
                 kind: tail ? 'delegate' : 'return',
             },
@@ -820,8 +968,21 @@ export function lowerOptimizedTs(optimized: OptimizedProgram, options: TsOptions
                     continue;
                 }
                 if (i.op === 'borrow') {
-                    emit(`const ${name(i.loan)} = ${name(i.lens)};\n`);
                     const loan = u.loans.find((l) => l.id === i.loan)!;
+                    const symbolic = symbolicValues.get(i.lens);
+                    if (symbolic?.kind === 'aggregate') {
+                        symbolicValues.set(i.loan, symbolic);
+                        recipes.set(i.loan, reference(i.lens));
+                        if (loan.owners) {
+                            symbolicPlaces.set(loan.place, symbolic);
+                            lensPlaces.add(loan.place);
+                            recipes.set(loan.place, reference(i.lens));
+                            const t = values.get(i.lens);
+                            if (t?.tag === 'flow') placeTypes.set(loan.place, t.read);
+                        }
+                        continue;
+                    }
+                    emit(`const ${name(i.loan)} = ${name(i.lens)};\n`);
                     if (loan.owners) {
                         lensPlaces.add(loan.place);
                         locals.add(loan.place);
@@ -833,6 +994,17 @@ export function lowerOptimizedTs(optimized: OptimizedProgram, options: TsOptions
                     continue;
                 }
                 values.set(i.out.id, i.out.type);
+                if (i.op === 'call')
+                    for (const a of i.args) {
+                        if (symbolicValues.get(a)?.kind === 'aggregate' && recipes.has(a)) {
+                            // Calls are an ABI boundary. Bind once before initialization,
+                            // invocation and completion reuse this adapter.
+                            emit(
+                                `const ${spelling(a)}${annotation(flow(values.get(a)!))}=${name(a)};`,
+                            );
+                            recipes.delete(a);
+                        }
+                    }
                 if (completion.kind !== 'assign' && b.result === i.out.id) {
                     if (tail && i.op === 'inject' && declaration) {
                         // Keep the injected context across a loop iteration; its continuation
@@ -861,6 +1033,7 @@ export function lowerOptimizedTs(optimized: OptimizedProgram, options: TsOptions
                                 plain: cleanup(b) + after.plain,
                                 lens: cleanup(b) + after.lens,
                                 prepare: after.prepare,
+                                sameCompletion: after.sameCompletion,
                             }),
                         );
                         return code();
@@ -903,7 +1076,7 @@ export function lowerOptimizedTs(optimized: OptimizedProgram, options: TsOptions
                     }
                     if (i.op === 'case' || i.op === 'case-focus') {
                         emit(
-                            `{const matched${annotation(i.op === 'case-focus' ? type((values.get(i.value) as SemanticFlow & { tag: 'flow' }).read) : flow(values.get(i.value)!))}=${cast(i.op === 'case-focus' ? `rt.read(${name(i.value)})` : name(i.value), i.op === 'case-focus' ? type((values.get(i.value) as SemanticFlow & { tag: 'flow' }).read) : flow(values.get(i.value)!))};`,
+                            `{const matched${annotation(i.op === 'case-focus' ? type((values.get(i.value) as SemanticFlow & { tag: 'flow' }).read) : flow(values.get(i.value)!))}=${cast(i.op === 'case-focus' ? readView(i.value) : name(i.value), i.op === 'case-focus' ? type((values.get(i.value) as SemanticFlow & { tag: 'flow' }).read) : flow(values.get(i.value)!))};`,
                         );
                         const matchedFlow = values.get(i.value)!;
                         const matchedSemantic =
@@ -921,8 +1094,7 @@ export function lowerOptimizedTs(optimized: OptimizedProgram, options: TsOptions
                                     body: [
                                         {
                                             kind: 'opaque',
-                                            source:
-                                                armStart(c, name(i.value)) +
+                                            source: armBody(c, name(i.value), i.value, () =>
                                                 block(c.body, tail, {
                                                     plain:
                                                         actions(c.setup ?? []) +
@@ -934,7 +1106,11 @@ export function lowerOptimizedTs(optimized: OptimizedProgram, options: TsOptions
                                                         cleanup(b) +
                                                         after.lens,
                                                     prepare: actions(c.setup ?? []) + after.prepare,
+                                                    sameCompletion:
+                                                        !c.setup?.length &&
+                                                        after.sameCompletion !== false,
                                                 }),
+                                            ),
                                         },
                                     ],
                                 })),
@@ -973,6 +1149,7 @@ export function lowerOptimizedTs(optimized: OptimizedProgram, options: TsOptions
                                     `${finish}${cleanup(b) + after.lens}`,
                                     after.prepare,
                                     `${finish}${unwind}`,
+                                    after.sameCompletion !== false,
                                 ),
                             );
                         emit(
@@ -1080,7 +1257,20 @@ export function lowerOptimizedTs(optimized: OptimizedProgram, options: TsOptions
                         }
                         const t = i.out.type;
                         if (t.tag !== 'plain') return fail('Lens move');
-                        if (!directLensParameters.has(i.slot.place)) locals.add(i.slot.place);
+                        const symbolic = symbolicPlaces.get(i.slot.place);
+                        if (symbolic?.kind === 'focus') {
+                            const root = name(i.slot.place),
+                                path = q(pathOf(i.slot));
+                            emit(
+                                `const ${spelling(i.out.id)}${annotation(type(t.value))}=${cast(`rt.getPath(${root},${path})`, type(t.value))};${root}=${cast(`rt.setPath(${root},${path},EMPTY)`, `${type(symbolic.read)} | Empty`)};`,
+                            );
+                            continue;
+                        }
+                        if (
+                            !directLensParameters.has(i.slot.place) &&
+                            !symbolicPlaces.has(i.slot.place)
+                        )
+                            locals.add(i.slot.place);
                         e =
                             i.slot.path.length || lensPlaces.has(i.slot.place)
                                 ? `rt.move(${!options.debug && !i.slot.path.length && directLensParameters.has(i.slot.place) ? name(i.slot.place) : slot(i.slot, t.value)})`
@@ -1109,7 +1299,11 @@ export function lowerOptimizedTs(optimized: OptimizedProgram, options: TsOptions
                             recipes.set(i.out.id, reference(i.slot.place));
                             continue;
                         }
-                        if (plan.cells.has(i.slot.place) && !directLensParameters.has(i.slot.place))
+                        if (
+                            plan.cells.has(i.slot.place) &&
+                            !directLensParameters.has(i.slot.place) &&
+                            !symbolicPlaces.has(i.slot.place)
+                        )
                             locals.add(i.slot.place);
                         const base = lensPlaces.has(i.slot.place)
                             ? `(${cast(name(i.slot.place), 'Lens<unknown,unknown>')}).peek()`
@@ -1139,24 +1333,102 @@ export function lowerOptimizedTs(optimized: OptimizedProgram, options: TsOptions
                         break;
                     }
                     case 'acquire': {
-                        if (directSwaps.has(i.out.id)) continue;
                         const t = i.out.type;
                         if (t.tag !== 'flow') return fail('Acquire type');
+                        const aggregate = symbolicPlaces.get(i.slot.place);
+                        if (aggregate?.kind === 'aggregate' && !i.slot.path.length) {
+                            symbolicValues.set(i.out.id, {
+                                ...aggregate,
+                                borrowed: true,
+                                ownership: instructionFacts.get(i)?.ownership,
+                            });
+                            recipes.set(i.out.id, {
+                                kind: 'opaque',
+                                source: `rt.borrow${typeArgs([type(t.read), type(t.write)])}(${name(i.slot.place)},[])`,
+                            });
+                            continue;
+                        }
+                        symbolicValues.set(i.out.id, {
+                            kind: 'root',
+                            root: i.slot.place,
+                            path: pathOf(i.slot),
+                            read: t.read,
+                            ownership: instructionFacts.get(i)?.ownership,
+                        });
+                        if (directSwaps.has(i.out.id)) continue;
                         e = slot(i.slot, t.read, t.write);
+                        if (
+                            symbolicPlaces.get(i.slot.place)?.kind === 'focus' &&
+                            focusedValues.has(i.out.id) &&
+                            valueUses.get(i.out.id) === 1 &&
+                            instructionFacts.get(i)?.completion === 'empty'
+                        ) {
+                            recipes.set(i.out.id, {
+                                kind: 'opaque',
+                                source: `(${cast(e, flow(i.out.type))})`,
+                            });
+                            continue;
+                        }
                         break;
                     }
                     case 'lens-construct':
                     case 'lens-variant':
                         e = `rt.constructorLens(${q(i.name)},[${i.items.map(name)}]${asConst},${q(reportingDescriptor(i.out.type.tag === 'flow' ? i.out.type.read : i.out.type.value, descriptors))})`;
+                        if (symbolicViews) {
+                            symbolicValues.set(i.out.id, {
+                                kind: 'aggregate',
+                                tag: i.name,
+                                items: i.items,
+                                children: i.items.map(
+                                    (id) =>
+                                        symbolicValues.get(id) ?? {
+                                            kind: 'runtime',
+                                            value: name(id),
+                                            ownership: instructionFacts.get(i)?.ownership,
+                                        },
+                                ),
+                                ownership: instructionFacts.get(i)?.ownership,
+                            });
+                            // Creating the aggregate adapter has no reads or effects. Its
+                            // children are already evaluated immutable lens references;
+                            // defer this public ABI wrapper until it is actually consumed.
+                            recipes.set(i.out.id, {
+                                kind: 'opaque',
+                                source: `(${cast(e, flow(i.out.type))})`,
+                            });
+                            continue;
+                        }
                         break;
                     case 'lens-tuple':
                         e = `rt.tupleLens([${i.items.map(name)}]${asConst})`;
+                        if (symbolicViews) {
+                            symbolicValues.set(i.out.id, {
+                                kind: 'aggregate',
+                                items: i.items,
+                                children: i.items.map(
+                                    (id) =>
+                                        symbolicValues.get(id) ?? {
+                                            kind: 'runtime',
+                                            value: name(id),
+                                        },
+                                ),
+                                ownership: instructionFacts.get(i)?.ownership,
+                            });
+                            recipes.set(i.out.id, { kind: 'opaque', source: e });
+                            continue;
+                        }
                         break;
                     case 'give':
-                        e =
-                            'loan' in i.from
-                                ? name(i.from.loan)
-                                : cast(`ownedState.give(${q(i.from.place)})`, flow(i.out.type));
+                        if ('loan' in i.from && symbolicValues.has(i.from.loan))
+                            symbolicValues.set(i.out.id, symbolicValues.get(i.from.loan)!);
+                        if ('loan' in i.from && symbolicLoans.has(i.from.loan)) {
+                            const v = symbolicLoans.get(i.from.loan)!;
+                            e = `rt.scoped(${slot({ place: v.place, path: [] }, v.read, v.write)},${closeFn(v.close)})`;
+                        } else
+                            e =
+                                'loan' in i.from
+                                    ? name(i.from.loan)
+                                    : cast(`ownedState.give(${q(i.from.place)})`, flow(i.out.type));
                         break;
                     case 'aslens': {
                         const t = i.out.type;
@@ -1171,7 +1443,12 @@ export function lowerOptimizedTs(optimized: OptimizedProgram, options: TsOptions
                     case 'swap': {
                         const direct = directSwaps.get(i.lens);
                         if (direct) {
-                            if (lensPlaces.has(direct.place)) {
+                            const symbolic = symbolicPlaces.get(direct.place);
+                            if (symbolic?.kind === 'focus') {
+                                emit(
+                                    `${name(direct.place)}=${cast(`rt.setPath(${name(direct.place)},${q(pathOf(direct))},${name(i.value)})`, `${type(symbolic.read)} | Empty`)};`,
+                                );
+                            } else if (lensPlaces.has(direct.place)) {
                                 statements.push({
                                     kind: 'expression',
                                     value: {
@@ -1399,7 +1676,7 @@ export function lowerOptimizedTs(optimized: OptimizedProgram, options: TsOptions
                                 ? type((values.get(i.value) as SemanticFlow & { tag: 'flow' }).read)
                                 : flow(values.get(i.value)!);
                         const value = cast(
-                            i.op === 'case-focus' ? `rt.read(${owner})` : owner,
+                            i.op === 'case-focus' ? readView(i.value) : owner,
                             matchedType,
                         );
                         emit(`let ${spelling(i.out.id)}${annotation(flow(i.out.type))};`);
@@ -1418,8 +1695,7 @@ export function lowerOptimizedTs(optimized: OptimizedProgram, options: TsOptions
                                     body: [
                                         {
                                             kind: 'opaque',
-                                            source:
-                                                armStart(c, owner) +
+                                            source: armBody(c, owner, i.value, () =>
                                                 block(
                                                     c.body,
                                                     false,
@@ -1429,9 +1705,11 @@ export function lowerOptimizedTs(optimized: OptimizedProgram, options: TsOptions
                                                             actions(c.restored ?? []),
                                                         lens: actions(c.restored ?? []),
                                                         prepare: actions(c.setup ?? []),
+                                                        sameCompletion: !c.setup?.length,
                                                     },
                                                     { kind: 'assign', target: spelling(i.out.id) },
                                                 ),
+                                            ),
                                         },
                                     ],
                                 })),

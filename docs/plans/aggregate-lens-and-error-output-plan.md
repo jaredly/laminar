@@ -268,6 +268,70 @@ restoration. Prove whether constant auxiliary storage is achieved; if blocked by
 the backing strategy, record the exact remaining obligation and its measured
 cost. Hiding the same closure stack in a helper does not meet that objective.
 
+Stage 2 implementation (2026-12-03): TS now keeps typed root/path, selected
+focus, aggregate and opaque descriptors with Stage 1 ownership facts. A selected
+identity-shaped focus uses a lexical typed payload and one shared ordered update
+plan. `focusBacking` explicitly chooses functional storage: the current readonly
+JS payloads do not establish private mutable backing. No readonly mutation or
+language-copy change is authorized. Debug, inexact and type-changing shapes keep
+the existing runtime focus path.
+
+Direct projected moves and dead-old-result swaps reuse the runtime's immutable
+`getPath`/`setPath` algorithms without constructing a lens. The existing TS path
+mapping translates semantic wrapper projections to `items` paths. A runtime root
+adapter is emitted only when a view needs an ABI operation, and is shared by its
+projections. Empty nil arms allocate neither a held payload cell nor a scoped
+focus. Known aggregates retain their children and source-order completion;
+reborrowing clears their own completion and retains the parent's obligations.
+Calls materialize a typed aggregate adapter once, preserving quantified element
+types. Opaque incoming and returned lenses keep the public `Lens<R,W>` ABI and
+their observable replacement/completion behavior. In particular, a returned
+`find` view retains its lexical backing and defers its update plan until its
+consumer ends it. Generic `dup` still copies `T`; its call scaffolding is Stage 3.
+
+Immutable reconstruction remains actual work. Tail planning retains every
+per-cons restoration continuation; none is empty after view lowering. Identical
+normal/lens continuations share their callback, while branch exits share one
+focus update plan. This is not constant auxiliary storage: a 10,000-element
+Bun/Node execution records exactly 10,000 pending pushes, and a trap at element
+256 records 255 pushes without restoring the incoming root. Each pending entry
+retains that iteration's payload and reconstruction closure. Escaping finds
+add the existing deferred completion adapters; no closure stack was hidden in a
+runtime helper. The original input objects remain unchanged across updates.
+
+`aggregate-stage2.json` preserves the Stage 0 decomposition and enabled/disabled
+measurements. The dedicated capture command refreshes only the TS review modules;
+C/Go and `errors` output are unchanged in this stage. Program-only measurements:
+
+| Example       | Stage 0 lines/bytes | Stage 2 lines/bytes |
+| ------------- | ------------------: | ------------------: |
+| `bump`        |         161 / 6,409 |         145 / 5,550 |
+| `deep-update` |        449 / 19,045 |        419 / 17,531 |
+
+The `bump`, `replace`, and `find` declarations shrink from 5,169 / 7,140 / 7,562
+bytes to 4,310 / 6,504 / 7,261 respectively. Focus cell sites are zero in both
+examples; `rt.scoped` sites fall from 2 to 0 and 10 to 4. The four retained sites
+in `deep-update` implement actual deferred restoration/returned-lens completion.
+Plain/lens/generic controls remain byte-for-byte unchanged, including the 30/32
+line controls. Tests compare each aggregate function body against its historical
+Stage 0 size without applying a universal line budget.
+
+Stage 2 validation includes the release borrowed-pattern, nominal, returned-lens,
+storage-join, captured-cleanup and deferred/scattered continuation witnesses under
+strict TS and Bun/Node in both integer modes; debug uses its existing path.
+Dedicated witnesses cover empty/singleton lists, generic copying and duplicate
+list isolation, replace/find hit/miss writes, incoming host replace/finish effects,
+long traversal, halfway arithmetic traps and forced generator completion. The
+five aggregate examples/failure injections also pass executing C (sanitized and
+optimized), Go, enabled/disabled TS, and the original evaluator, including the
+exact cleanup stdout and injected host IO failure.
+All 129 optimized-IR tests and 140 TS tests (including the full 968-case corpus)
+pass. The final seven Stage 2 tests pass independently after the last emission
+change. Type checking, targeted formatting and `git diff --check` pass. No shared
+typed/specialization/concrete/linear operation or verifier contract changed here;
+their Stage 1 coverage remains applicable. Known-red broad native/Go gates remain
+Stage 6 work as recorded above.
+
 ### 3. Canonicalize generic copy reads and more known calls
 
 Generalize scalar-read recognition to an explicit copy-read of a known place or
