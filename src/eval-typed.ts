@@ -1320,6 +1320,7 @@ function* runTypedProgram(
                 case 'move':
                     result = move(reference(f, i.slot));
                     break;
+                case 'copy-read':
                 case 'scalar-read':
                     result = copy(owned(reference(f, i.slot).peek()));
                     break;

@@ -10,8 +10,8 @@ import type {
 } from '../typed-ir/typed-ir.ts';
 
 /** Pass selection is independent of backend/debug/integer realization. Disabled passes
- * still clone, index and verify the semantic body. v1 canonicalizes supported scalar
- * natives and proven scalar copies; descriptive facts remain conservative. */
+ * still clone, index and verify the semantic body. v2 canonicalizes supported known
+ * natives and place copy reads (with a stronger scalar identity form); descriptive facts remain conservative. */
 export type OptimizationOptions = { optimize?: boolean };
 export type InstructionFacts = {
     readonly instruction: Instruction;
@@ -39,13 +39,21 @@ export type ProgramIndex = {
     readonly nodes: readonly object[];
     readonly units: readonly IRUnit[];
     readonly blocks: readonly IRBlock[];
+    readonly uses: readonly {
+        readonly root: IRBlock;
+        readonly values: readonly {
+            readonly value: string;
+            readonly computational: number;
+            readonly cleanup: number;
+        }[];
+    }[];
     readonly storage: readonly StorageFacts[];
     readonly completions: readonly CompletionSummary[];
     readonly instructions: readonly InstructionFacts[];
 };
 export type OptimizedProgram = {
     readonly format: 'laminar-optimized';
-    readonly version: 1;
+    readonly version: 2;
     /** Runtime immutable, including metadata. TypedProgram retains its existing DTO API. */
     readonly body: TypedProgram;
     readonly passesEnabled: boolean;

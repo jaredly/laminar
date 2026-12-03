@@ -84,7 +84,7 @@ test('substitution reruns scalar recognition without treating generic T as scala
     ]);
     const ops = instructions(semantic.program);
     expect(ops.filter((i) => i.op === 'scalar-read')).toHaveLength(1);
-    expect(ops.some((i) => i.op === 'global' && i.instance.definition === 'native/dup')).toBe(true);
+    expect(ops.some((i) => i.op === 'copy-read')).toBe(true);
     const analysis = inferRepresentations(semantic);
     expect(() =>
         verifyRepresentations(semantic, JSON.parse(JSON.stringify(analysis))),

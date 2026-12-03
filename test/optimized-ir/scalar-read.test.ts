@@ -121,7 +121,11 @@ test('only unused direct loans are retired, including unwind releases and metada
         checkSource(cases.find(([name]) => name === 'scoped restoration remains owned')![1]),
     );
     expect(instructions(scoped.body).some((i) => i.op === 'aslens')).toBe(true);
-    expect(instructions(scoped.body).some((i) => i.op === 'call')).toBe(true);
+    expect(
+        instructions(scoped.body).some(
+            (i) => i.op === 'native' && i.instance.definition === 'native/dup',
+        ),
+    ).toBe(true);
 });
 
 test('non-scalar, opaque and unconstrained generic copies retain their original semantics', () => {
@@ -133,11 +137,9 @@ test('non-scalar, opaque and unconstrained generic copies retain their original 
     ]) {
         const original = checkSource(source);
         expect(reads(prepareProgram(original).body)).toHaveLength(0);
-        expect(
-            instructions(prepareProgram(original).body).some(
-                (i) => i.op === 'global' && i.instance.definition === 'native/dup',
-            ),
-        ).toBe(true);
+        expect(instructions(prepareProgram(original).body).some((i) => i.op === 'copy-read')).toBe(
+            true,
+        );
         const compared = differential(original, (p) => prepareProgram(p).body);
         expect(compared.after).toEqual(compared.before);
     }

@@ -23,7 +23,7 @@ function usedIds(roots: readonly IRBlock[]): Set<ValueId> {
 function expandBlock(b: IRBlock, ids: Set<ValueId>): void {
     const instructions: Instruction[] = [];
     for (const i of b.instructions) {
-        if (i.op === 'scalar-read') {
+        if (i.op === 'scalar-read' || i.op === 'copy-read') {
             const fresh = (suffix: string) => {
                 let id = `${i.out.id}/${suffix}`;
                 for (let n = 2; ids.has(id); n++) id = `${i.out.id}/${suffix}#${n}`;

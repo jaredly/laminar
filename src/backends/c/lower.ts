@@ -3303,6 +3303,7 @@ export function lowerC(
                             expr = cc`(${type(id)}){${joinCode(i.items.map(value), ', ') || '0'}}`;
                             removable = true;
                             break;
+                        case 'copy-read':
                         case 'scalar-read': {
                             // Language scalars include immutable String. Its C backing
                             // still requires owned-copy or shared-retain semantics.
@@ -3954,7 +3955,13 @@ export function lowerC(
                             } else {
                                 args = i.args.map((v, n) => {
                                     if (!lenses.has(v)) return value(v);
-                                    if (movesArgument(calleeId(), n))
+                                    if (
+                                        i.op === 'native'
+                                            ? i.instance.type.tag === 'fn' &&
+                                              i.instance.type.args[n]?.tag === 'flow' &&
+                                              !!i.instance.type.args[n]?.owned
+                                            : movesArgument(calleeId(), n)
+                                    )
                                         // The callee ends it: hand over its whole restoration
                                         // and run nothing here after the call.
                                         return closureLens(

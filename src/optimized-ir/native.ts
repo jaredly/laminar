@@ -56,6 +56,7 @@ export function operands(i: Instruction): readonly ValueId[] {
         case 'constant':
         case 'need':
         case 'global':
+        case 'copy-read':
         case 'scalar-read':
         case 'move':
         case 'acquire':
@@ -66,21 +67,35 @@ export function operands(i: Instruction): readonly ValueId[] {
     }
 }
 
-/** Uses of a value in a whole function root, including nested blocks and exceptional edges. */
-export function countUses(root: IRBlock, uses: Map<ValueId, number>): void {
-    const count = (id: ValueId) => uses.set(id, (uses.get(id) ?? 0) + 1);
+/** Uses are classified independently: cleanup edges must remain valid even when a
+ * value has only one computational consumer. */
+export function useIndex(root: IRBlock): {
+    computational: Map<ValueId, number>;
+    cleanup: Map<ValueId, number>;
+} {
+    const computational = new Map<ValueId, number>();
+    const cleanup = new Map<ValueId, number>();
+    const count = (map: Map<ValueId, number>, id: ValueId) => map.set(id, (map.get(id) ?? 0) + 1);
     const walk = (b: IRBlock): void => {
-        count(b.result);
+        count(computational, b.result);
         for (const i of b.instructions) {
-            operands(i).forEach(count);
+            operands(i).forEach((id) => count(computational, id));
             if ('unwind' in i)
                 i.unwind?.forEach((step) => {
-                    if (step.kind === 'discard') count(step.value);
+                    if (step.kind === 'discard') count(cleanup, step.value);
                 });
             nestedBlocks(i).forEach(walk);
         }
     };
     walk(root);
+    return { computational, cleanup };
+}
+
+/** Conservative combined uses for transformations that cannot discharge cleanup. */
+export function countUses(root: IRBlock, uses: Map<ValueId, number>): void {
+    const index = useIndex(root);
+    for (const map of [index.computational, index.cleanup])
+        for (const [id, n] of map) uses.set(id, (uses.get(id) ?? 0) + n);
 }
 
 function directNative(
@@ -126,20 +141,32 @@ function rewriteBlock(b: IRBlock, uses: Map<ValueId, number>): void {
         }
         instructions.push(i);
     }
+    const retired = new Set([...dropped].map((i) => ('out' in i ? i.out.id : '')));
+    const discharge = (block: IRBlock): void => {
+        for (const i of block.instructions) {
+            if ('unwind' in i && i.unwind)
+                i.unwind = i.unwind.filter((s) => s.kind !== 'discard' || !retired.has(s.value));
+            nestedBlocks(i).forEach(discharge);
+        }
+    };
+    // These globals are capture-free native definitions, never affine closures. Disposing
+    // them is inert in the evaluator and both runtime policies. No argument, captured
+    // function, incoming lens, or user cleanup is discharged by this rule.
     b.instructions = instructions.filter((i) => !dropped.has(i));
+    discharge(b);
     b.instructions.forEach((i) => nestedBlocks(i).forEach((nested) => rewriteBlock(nested, uses)));
 }
 
 function canonicalizeFunction(f: IRFunction): void {
     const uses = new Map<ValueId, number>();
-    countUses(f.body, uses);
+    useIndex(f.body).computational.forEach((n, id) => uses.set(id, n));
     rewriteBlock(f.body, uses);
 }
 
 export function canonicalizeNativeCalls(program: TypedProgram): void {
     for (const unit of program.units) {
         const uses = new Map<ValueId, number>();
-        countUses(unit.entry, uses);
+        useIndex(unit.entry).computational.forEach((n, id) => uses.set(id, n));
         rewriteBlock(unit.entry, uses);
         unit.functions.forEach(canonicalizeFunction);
     }

@@ -1529,6 +1529,7 @@ class Lowering {
             }
             case 'call':
                 return this.call(i);
+            case 'copy-read':
             case 'scalar-read':
                 return unsupported(
                     'canonical scalar reads (expand before linear lowering)',

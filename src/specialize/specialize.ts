@@ -1,4 +1,4 @@
-import { canonicalizeScalarReads } from '../optimized-ir/scalar-read.ts';
+import { canonicalizeCopyReads } from '../optimized-ir/copy-read.ts';
 import { canonicalizeNativeCalls } from '../optimized-ir/native.ts';
 import { prepareProgram } from '../optimized-ir/optimize.ts';
 import { verifyOptimizedProgram } from '../optimized-ir/verify.ts';
@@ -380,7 +380,7 @@ export function specializeOptimizedProgram(
     // Substitution can prove scalar copies that were unknown for generic T. Reuse
     // the semantic recognizers before deriving instance-local representations.
     if (optimized.passesEnabled) {
-        canonicalizeScalarReads(program);
+        canonicalizeCopyReads(program);
         canonicalizeNativeCalls(program);
     }
     // Self recursion is visible before verification of a unit; dependencies precede consumers.

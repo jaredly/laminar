@@ -496,6 +496,7 @@ export function inferRepresentations(
                     out = reaching.length ? join(reaching, true) : typeRep(i.out.type.value);
                     break;
                 }
+                case 'copy-read':
                 case 'scalar-read':
                 case 'constant':
                 case 'string':

@@ -761,6 +761,7 @@ export function lowerOptimizedTs(optimized: OptimizedProgram, options: TsOptions
                 case 'constant':
                 case 'need':
                 case 'global':
+                case 'copy-read':
                 case 'scalar-read':
                 case 'move':
                 case 'acquire':
@@ -1287,10 +1288,28 @@ export function lowerOptimizedTs(optimized: OptimizedProgram, options: TsOptions
                             };
                         break;
                     }
+                    case 'copy-read':
                     case 'scalar-read': {
                         const t = i.out.type;
                         if (t.tag !== 'plain') return fail('Scalar read type');
+                        if (i.op === 'copy-read' && lensPlaces.has(i.slot.place)) {
+                            // An opaque incoming lens may observe replace even when the
+                            // preparation is identity-shaped. Keep its ABI preparation;
+                            // the borrowed adapter owns no parent completion.
+                            const adapter = spelling(`${i.out.id}/copy-view`);
+                            emit(`const ${adapter}=${slot(i.slot, t.value)};`);
+                            emit(
+                                `${adapter}.replace(${cast(materialize(`(${cast(adapter + '.peek()', type(t.value))})`, t.value), type(t.value), true)});`,
+                            );
+                            e = `rt.copy(rt.read(${adapter}))`;
+                            if (options.debug) {
+                                emit(`const ${name(i.out.id)}=${e};rt.read(${adapter});`);
+                                continue;
+                            }
+                            break;
+                        }
                         if (
+                            i.op === 'scalar-read' &&
                             !options.debug &&
                             !i.slot.path.length &&
                             !lensPlaces.has(i.slot.place) &&
@@ -1330,6 +1349,14 @@ export function lowerOptimizedTs(optimized: OptimizedProgram, options: TsOptions
                                     : []),
                             ],
                         };
+                        if (i.op === 'copy-read') {
+                            e = `rt.copy(${e})`;
+                            structured = {
+                                kind: 'call',
+                                callee: { kind: 'verbatim-literal', source: 'rt.copy' },
+                                args: [structured!],
+                            };
+                        }
                         break;
                     }
                     case 'acquire': {
@@ -1482,13 +1509,17 @@ export function lowerOptimizedTs(optimized: OptimizedProgram, options: TsOptions
                         );
                         break;
                     }
+                    case 'native':
                     case 'call': {
-                        const callType = values.get(i.callee);
+                        const callType =
+                            i.op === 'native'
+                                ? { tag: 'plain' as const, value: i.instance.type }
+                                : values.get(i.callee);
                         const signature =
                             callType?.tag === 'plain' && callType.value.tag === 'fn'
                                 ? callType.value
                                 : undefined;
-                        if (i.detached) {
+                        if (i.op === 'call' && i.detached) {
                             if (!suspending)
                                 throw new BackendDiagnostic(
                                     'unsupported-import',
@@ -1523,9 +1554,14 @@ export function lowerOptimizedTs(optimized: OptimizedProgram, options: TsOptions
                                     : '';
                             })
                             .join('');
-                        const invoke = suspending
-                            ? `yield* rt.call(${callee(i.callee)},[${i.args.map(name).join(',')}])`
-                            : `${callee(i.callee)}(${i.args.map(name)})`;
+                        const invoke =
+                            i.op === 'native'
+                                ? printExpression(
+                                      nativeExpression(i.instance, i.args.map(reference)),
+                                  )
+                                : suspending
+                                  ? `yield* rt.call(${callee(i.callee)},[${i.args.map(name).join(',')}])`
+                                  : `${callee(i.callee)}(${i.args.map(name)})`;
                         const borrowed = i.args.filter((a, k) => {
                             const t = signature?.args[k];
                             return t?.tag === 'flow' && !t.owned;
@@ -1539,31 +1575,41 @@ export function lowerOptimizedTs(optimized: OptimizedProgram, options: TsOptions
                                               `${options.debug ? `rt.read(${name(a)});` : ''}${finishLens(name(a))}`,
                                       )
                                       .join('');
-                        if (!initialize && !finish && directGlobals.has(i.callee)) {
-                            const invocation: Expression = suspending
-                                ? {
-                                      kind: 'delegate',
-                                      value: {
-                                          kind: 'call',
-                                          callee: { kind: 'verbatim-literal', source: 'rt.call' },
-                                          types: js ? undefined : [flow(i.out.type)],
-                                          args: [
-                                              {
-                                                  kind: 'verbatim-literal',
-                                                  source: callee(i.callee),
-                                              },
-                                              { kind: 'array', items: i.args.map(reference) },
-                                          ],
-                                      },
-                                  }
-                                : {
-                                      kind: 'call',
-                                      callee: {
-                                          kind: 'verbatim-literal',
-                                          source: callee(i.callee),
-                                      },
-                                      args: i.args.map(reference),
-                                  };
+                        if (
+                            !initialize &&
+                            !finish &&
+                            (i.op === 'native' || directGlobals.has(i.callee))
+                        ) {
+                            const invocation: Expression =
+                                i.op === 'native'
+                                    ? nativeExpression(i.instance, i.args.map(reference))
+                                    : suspending
+                                      ? {
+                                            kind: 'delegate',
+                                            value: {
+                                                kind: 'call',
+                                                callee: {
+                                                    kind: 'verbatim-literal',
+                                                    source: 'rt.call',
+                                                },
+                                                types: js ? undefined : [flow(i.out.type)],
+                                                args: [
+                                                    {
+                                                        kind: 'verbatim-literal',
+                                                        source: callee(i.callee),
+                                                    },
+                                                    { kind: 'array', items: i.args.map(reference) },
+                                                ],
+                                            },
+                                        }
+                                      : {
+                                            kind: 'call',
+                                            callee: {
+                                                kind: 'verbatim-literal',
+                                                source: callee(i.callee),
+                                            },
+                                            args: i.args.map(reference),
+                                        };
                             if (!i.unwind?.length) structured = invocation;
                             else if (
                                 i.out.type.tag === 'plain' &&
@@ -1613,53 +1659,6 @@ export function lowerOptimizedTs(optimized: OptimizedProgram, options: TsOptions
                                       ? `(()=>{${initialize}return ${invoke};})()`
                                       : invoke;
                         }
-                        break;
-                    }
-                    case 'native': {
-                        if (i.share || i.detached) return fail('Unsupported direct native call');
-                        const nativeValue = nativeExpression(i.instance, i.args.map(reference));
-                        const expression = printExpression(nativeValue);
-                        if (!i.unwind?.length) structured = nativeValue;
-                        // A checked throw unwinds language cleanup; a trap bypasses it.
-                        if (
-                            i.unwind?.length &&
-                            i.out.type.tag === 'plain' &&
-                            !reportingDescriptor(i.out.type.value, descriptors)
-                        ) {
-                            statements.push(
-                                {
-                                    kind: 'declare',
-                                    spelling: spelling(i.out.id),
-                                    type: js ? undefined : flow(i.out.type),
-                                },
-                                {
-                                    kind: 'try',
-                                    body: [
-                                        {
-                                            kind: 'expression',
-                                            value: {
-                                                kind: 'assign',
-                                                target: reference(i.out.id),
-                                                value: nativeValue,
-                                            },
-                                        },
-                                    ],
-                                    caught: 'error',
-                                    handler: [
-                                        {
-                                            kind: 'opaque',
-                                            source: `if(!(error instanceof LaminarThrow))throw error;${unwindActions(i.unwind)}throw error;`,
-                                        },
-                                    ],
-                                },
-                            );
-                            continue;
-                        }
-                        e = i.unwind?.length
-                            ? wrap(
-                                  `try {return ${expression};}catch(error){if(!(error instanceof LaminarThrow))throw error;${unwindActions(i.unwind)}throw error;}`,
-                              )
-                            : expression;
                         break;
                     }
                     case 'scope':

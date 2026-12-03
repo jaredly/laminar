@@ -357,6 +357,69 @@ forwarding arrow just to copy a known view. `digits`'s addition is direct despit
 cleanup-only callee references. Both arithmetic checks and evaluation order stay
 intact. C/Go consume the canonical forms; remove superseded recognition code.
 
+Stage 3 implementation (2026-12-03): the shared recognizer now emits `copy-read`
+for known generic/aggregate/closure places and symbolic focus paths. `scalar-read`
+remains a separate stronger permission; substitution upgrades a copy read only
+when its actual type proves scalar identity. Reads stay at the original call's
+sequencing point, including across intervening writes. Typed verification,
+reference execution, specialization, representation/concrete verification,
+printing, and verified linear expansion all accept the canonical form. The
+original typed oracle remains immutable. The optimized contract is version 2 for
+the new executable vocabulary and verified use index.
+
+TS emits the language `rt.copy` for generic reads. Opaque incoming lens reads
+retain their ABI preparation adapter and observable `replace`, without taking
+the parent's `finish`; lexical focus reads need neither a runtime lens nor a
+forwarding native arrow. C consumes the form with its existing owned-copy/shared
+retain operations. Go shares one copy/snapshot implementation with opaque `dup`,
+including deep copies of owned vector/boxed storage; a snapshot alone would alias
+mutable buffers and is not a language copy.
+
+The verified shared index separates computational and unwind-discard references.
+Known, capture-free native globals with one computational call can become direct
+operations even when earlier exceptional edges mention their disposal. Only
+those stateless native references are discharged, under both release and debug;
+affine closures, arguments, incoming lenses and user cleanup remain executable.
+`dup`, character-list conversion, print and element access now join the eligible
+native set. Direct invocation does not imply purity: instance dictionaries,
+checked rows, argument order, reverse completion, deferred returned-lens
+completion, and trap behavior remain intact. TS now uses the ordinary call's
+materialization/completion emitter for native calls too, removing the earlier
+separate scalar-only invocation path. Both effect-polymorphic calls in `twice`
+remain indirect.
+
+`aggregate-stage3.json` preserves the earlier decomposed records and enabled /
+disabled measurements; the Stage 3 capture command refreshes affected review
+modules through the CLI. Program-only TS lines/bytes change as follows:
+
+| Example       | Stage 2 lines/bytes | Stage 3 lines/bytes |
+| ------------- | ------------------: | ------------------: |
+| `bump`        |         145 / 5,550 |         145 / 5,550 |
+| `deep-update` |        419 / 17,531 |        385 / 15,779 |
+| `errors`      |      1,384 / 63,733 |      1,003 / 44,498 |
+
+`digits` shrinks from 2,942 to 1,616 bytes and its addition becomes direct despite
+cleanup-only references. Generic equality operands use explicit copy reads.
+`twice` shrinks from 2,438 to 958 bytes while retaining both callback calls and
+their open effects. The C `errors` module falls from 1,353 / 60,404 to
+1,332 / 59,120 lines/bytes; Go stays at 905 lines and falls from 29,164 to 29,146
+bytes. These are the same API decomposition as the historical records; CLI path
+names remain Stage 5 work. Plain/lens/generic controls and `bump` are unchanged.
+No general cleanup-elision or checked-edge normalization is implemented here.
+
+Stage 3 validation: 139 optimized-IR tests pass, including all ten final
+copy/native witnesses and the new index/shape checks.
+All 360 selected typed, specialization, representation, concrete and linear
+verification tests pass. Executing C/Go aggregate/failure and lens-staging /
+writeback witnesses pass 83 focused tests, including enabled/disabled copies,
+C sanitizers and optimized C. The new witnesses cover vector/closure copy
+isolation, opaque incoming replacement/completion, direct print/character lists,
+checked element failure, generic equality, both `twice` calls, arithmetic
+sequencing, forged scalar proof and stale use-index rejection. All 141 TS tests pass, including all 968 corpus cases, strict generated TS,
+both integer modes and Bun/Node execution. Type checking, targeted formatting
+and `git diff --check` pass. The previously documented broad native/Go and Wasm baseline failures
+remain Stage 6 work.
+
 ### 4. Normalize checked-error edges and effective cleanup
 
 Add shared summaries of possible checked errors, handlers/residual rows, live

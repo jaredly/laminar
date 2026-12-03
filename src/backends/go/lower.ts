@@ -2008,6 +2008,33 @@ ${joinCode(
             return result;
         };
 
+        /** Language copy at this sequencing point, shared by canonical reads and
+         * opaque native dup. Heap leaves must copy before a later write can run. */
+        const copyRead = (
+            data: Data,
+            id: string,
+            body: Statement[],
+            name: string,
+            shared: boolean,
+        ): Data => {
+            const source = snapshot(data, id, body, name);
+            const copy = (data: Data, layoutId: string): Data =>
+                Array.isArray(data)
+                    ? data.map((d, n) =>
+                          copy(d, (layout(layoutId).fields[n] as { layout: string }).layout),
+                      )
+                    : reachesHeap(layoutId)
+                      ? defer(
+                            layoutId,
+                            () => copyValue(read(data, layoutId), layoutId),
+                            body,
+                            fresh(),
+                            true,
+                        )
+                      : data;
+            return !shared && reachesHeap(id) ? copy(source, id) : source;
+        };
+
         /** A copy of what `data` holds now, which later writes to its storage leave alone. */
         const copied = (data: Data, body: Statement[]): Data =>
             Array.isArray(data)
@@ -3335,8 +3362,15 @@ ${joinCode(
                         };
                         break;
                     }
+                    case 'copy-read':
                     case 'scalar-read': {
-                        const copied = snapshot(storage.get(ref(i.slot)), id, body, name);
+                        const copied = copyRead(
+                            storage.get(ref(i.slot)),
+                            id,
+                            body,
+                            name,
+                            i.out.type.tag === 'plain' && i.out.type.mode === 'shared',
+                        );
                         dataValues.set(i.out.id, copied);
                         values.set(i.out.id, () => read(copied, id));
                         continue;
@@ -3638,36 +3672,9 @@ ${joinCode(
                         }
                         let args: Expr[] = [];
                         let duplicate: Data | undefined;
-                        if (native?.name === 'dup' && !i.share && reachesHeap(id)) {
-                            // Each leaf that reaches heap data is copied lazily, so a field the
-                            // program never reads is never copied. Copying is allocation only.
+                        if (native?.name === 'dup') {
                             const lens = lenses.get(i.args[0]!)!;
-                            const copy = (data: Data, layoutId: string): Data =>
-                                Array.isArray(data)
-                                    ? data.map((d, n) =>
-                                          copy(
-                                              d,
-                                              (layout(layoutId).fields[n] as { layout: string })
-                                                  .layout,
-                                          ),
-                                      )
-                                    : reachesHeap(layoutId)
-                                      ? defer(
-                                            layoutId,
-                                            () => copyValue(read(data, layoutId), layoutId),
-                                            body,
-                                            fresh(),
-                                            true,
-                                        )
-                                      : data;
-                            duplicate = copy(snapshot(storage.get(lens.view), id, body, name), id);
-                            expr = () => read(duplicate!, id);
-                            adapters.push({ finish: lens.finish });
-                        } else if (native?.name === 'dup') {
-                            // A shared read aliases the data (it is never written, and the GC
-                            // reclaims it); a scalar dup has nothing to copy.
-                            const lens = lenses.get(i.args[0]!)!;
-                            duplicate = snapshot(storage.get(lens.view), id, body, name);
+                            duplicate = copyRead(storage.get(lens.view), id, body, name, !!i.share);
                             expr = () => read(duplicate!, id);
                             adapters.push({ finish: lens.finish });
                         } else if (native?.name === 'size') {
@@ -3786,7 +3793,13 @@ ${joinCode(
                         } else {
                             args = i.args.map((v, n) => {
                                 if (!lenses.has(v)) return value(v);
-                                if (movesArgument(calleeId(), n))
+                                if (
+                                    i.op === 'native'
+                                        ? i.instance.type.tag === 'fn' &&
+                                          i.instance.type.args[n]?.tag === 'flow' &&
+                                          !!i.instance.type.args[n]?.owned
+                                        : movesArgument(calleeId(), n)
+                                )
                                     // The callee ends it: hand over its whole restoration and
                                     // run nothing here after the call.
                                     return closureLens(

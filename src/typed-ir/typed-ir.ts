@@ -169,10 +169,12 @@ export type Instruction =
       })
     | (Output & { op: 'move'; slot: SlotRef })
     | (Output & { op: 'acquire'; slot: SlotRef })
-    /** Non-consuming scalar snapshot at this sequencing point, including the ordinary
+    /** Non-consuming copy snapshot at this sequencing point, including the ordinary
      * fullness observation. `copy` retains the verified dup instance for expansion;
-     * the slot reference owns no restoration, even for an incoming/scoped source. */
-    | (Output & { op: 'scalar-read'; slot: SlotRef; copy: Instance })
+     * copy-read preserves the full language copy, including generic/aggregate/closure copies.
+     * scalar-read additionally proves scalar identity in the TS representation.
+     * The slot reference owns no restoration, even for an incoming/scoped source. */
+    | (Output & { op: 'scalar-read' | 'copy-read'; slot: SlotRef; copy: Instance })
     | (Output & { op: 'lens-tuple'; items: ValueId[] })
     /**
      * A constructor of lenses: a tag plus one lens per field, with no storage of its own.

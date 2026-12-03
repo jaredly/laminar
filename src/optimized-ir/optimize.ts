@@ -2,7 +2,7 @@ import { verifyTypedProgram } from '../typed-ir/verify-ir.ts';
 import type { TypedProgram } from '../typed-ir/typed-ir.ts';
 import type { OptimizedProgram, OptimizationOptions } from './optimized-ir.ts';
 import { simplifyProgram } from './simplify.ts';
-import { canonicalizeScalarReads } from './scalar-read.ts';
+import { canonicalizeCopyReads } from './copy-read.ts';
 import { canonicalizeNativeCalls } from './native.ts';
 import { graphNodes, indexProgram } from './walk.ts';
 import { verifyOptimizedProgram } from './verify.ts';
@@ -20,12 +20,12 @@ export function optimizeTypedProgram(
         // Alias cleanup must precede recognizers so newly direct operations are
         // canonical in this envelope, rather than only on a second optimization.
         simplifyProgram(body);
-        canonicalizeScalarReads(body);
+        canonicalizeCopyReads(body);
         canonicalizeNativeCalls(body);
     }
     const result: OptimizedProgram = {
         format: 'laminar-optimized',
-        version: 1,
+        version: 2,
         body,
         passesEnabled: options.optimize !== false,
         facts: indexProgram(body),

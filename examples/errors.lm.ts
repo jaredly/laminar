@@ -55,21 +55,9 @@ function digits(chars: List<Char>, total: number): number {
         let rest: unknown;
         chars_2 = chars;
         total_2 = total;
-        const tmp: Lens<List<Char>, List<Char>> = rt.ref<List<Char>, List<Char>>(
-            () => chars_2 as List<Char> | Empty,
-            (v) => {
-                chars_2 = v;
-            },
-        );
-        const tmp_2: (a0: Lens<List<Char>, List<Char>>) => List<Char> = (
-            a0: Lens<List<Char>, List<Char>>,
-        ): List<Char> => rt.copy(rt.read(a0));
-        const tmp_3: List<Char> = (() => {
-            tmp.replace(tmp.peek() as List<Char> as unknown as List<Char>);
-            return tmp_2(tmp);
-        })();
+        const tmp: List<Char> = rt.copy(rt.scalarRead<List<Char>>(chars_2));
         {
-            const matched: List<Char> = tmp_3 as List<Char>;
+            const matched: List<Char> = tmp as List<Char>;
             switch (matched['tag']) {
                 case 'nil': {
                     return checkedInt(rt.scalarRead<number>(total_2) * 1);
@@ -77,40 +65,23 @@ function digits(chars: List<Char>, total: number): number {
                 case 'cons': {
                     c = matched.items[0];
                     rest = matched.items[1];
-                    const tmp_6: Lens<List<Char>, List<Char>> = rt.ref<List<Char>, List<Char>>(
-                        () => rest as List<Char> | Empty,
-                        (v) => {
-                            rest = v;
-                        },
-                    );
-                    const tmp_7: (a0: Lens<List<Char>, List<Char>>) => List<Char> = (
-                        a0: Lens<List<Char>, List<Char>>,
-                    ): List<Char> => rt.copy(rt.read(a0));
-                    const tmp_8: List<Char> = (() => {
-                        tmp_6.replace(tmp_6.peek() as List<Char> as unknown as List<Char>);
-                        return tmp_7(tmp_6);
-                    })();
-                    const tmp_9: (a0: number, a1: number) => number = (
-                        a0: number,
-                        a1: number,
-                    ): number => checkedInt(a0 + a1);
-                    const tmp_10 = rt.scalarRead<number>(total_2);
-                    const tmp_11 = checkedInt(tmp_10 * 10);
-                    const tmp_12 = rt.scalarRead<Char>(c);
-                    let tmp_13: number;
+                    const tmp_4: List<Char> = rt.copy(rt.scalarRead<List<Char>>(rest));
+                    const tmp_5 = rt.scalarRead<number>(total_2);
+                    const tmp_6 = checkedInt(tmp_5 * 10);
+                    const tmp_7 = rt.scalarRead<Char>(c);
+                    let tmp_8: number;
                     try {
-                        tmp_13 = digit(tmp_12);
+                        tmp_8 = digit(tmp_7);
                     } catch (error) {
                         if (!(error instanceof LaminarThrow)) throw error;
-                        rt.dispose(tmp_11);
-                        rt.dispose(tmp_9);
-                        rt.dispose(tmp_8);
+                        rt.dispose(tmp_6);
+                        rt.dispose(tmp_4);
                         rt.dispose(digits);
                         throw error;
                     }
-                    const tmp_14: number = tmp_9(tmp_11, tmp_13);
-                    chars = tmp_8 as unknown as List<Char>;
-                    total = tmp_14 as unknown as number;
+                    const tmp_9 = checkedInt(tmp_6 + tmp_8);
+                    chars = tmp_4 as unknown as List<Char>;
+                    total = tmp_9 as unknown as number;
                     continue tail;
                 }
             }
@@ -133,17 +104,16 @@ function _kw_number(text: string): number {
         })();
         return tmp_5;
     } else {
-        const tmp_6: (a0: string) => List<Char> = (a0: string): List<Char> => stringChars(a0);
-        const tmp_7 = rt.scalarRead<string>(text_2);
-        const tmp_8: List<Char> = tmp_6(tmp_7);
-        let tmp_9: number;
+        const tmp_6 = rt.scalarRead<string>(text_2);
+        const tmp_7: List<Char> = stringChars(tmp_6);
+        let tmp_8: number;
         try {
-            tmp_9 = digits(tmp_8, 0);
+            tmp_8 = digits(tmp_7, 0);
         } catch (error) {
             if (!(error instanceof LaminarThrow)) throw error;
             throw error;
         }
-        return tmp_9;
+        return tmp_8;
     }
 }
 function numberOrZero(text: string): number {
@@ -218,7 +188,7 @@ function describe(text: string): string {
 function log<T, U>(lines: T): Lens<T, Vector<U>> {
     let tmp: unknown;
     let open: unknown;
-    const tmp_12: Lens<T, Vector<U>> = (() => {
+    const tmp_9: Lens<T, Vector<U>> = (() => {
         tmp = lines;
         return rt.scoped(
             rt.ref<T, Vector<U>>(
@@ -238,58 +208,44 @@ function log<T, U>(lines: T): Lens<T, Vector<U>> {
                         open = tmp_2;
 
                         try {
-                            const tmp_3: (a0: string) => null = (a0: string): null => (
-                                rt.print(a0),
-                                null
-                            );
-                            const tmp_4: Lens<Vector<U>, Vector<U>> = rt.ref<Vector<U>, Vector<U>>(
+                            const tmp_3: Lens<Vector<U>, Vector<U>> = rt.ref<Vector<U>, Vector<U>>(
                                 () => open as Vector<U> | Empty,
                                 (v) => {
                                     open = v;
                                 },
                             );
-                            const tmp_5: (
-                                a0: number,
-                                a1: Lens<Vector<U>, Vector<U>>,
-                            ) => Lens<U, U> = (
-                                a0: number,
-                                a1: Lens<Vector<U>, Vector<U>>,
-                            ): Lens<U, U> => rt.element(a0, a1, false);
-                            const tmp_6: Lens<U, U> = (() => {
-                                tmp_4.replace(tmp_4.peek() as Vector<U> as unknown as Vector<U>);
+                            const tmp_4: Lens<U, U> = (() => {
+                                tmp_3.replace(tmp_3.peek() as Vector<U> as unknown as Vector<U>);
                                 let result: Lens<U, U>;
                                 try {
-                                    result = tmp_5(0, tmp_4);
+                                    result = rt.element(0, tmp_3, false);
                                 } catch (error) {
                                     if (!(error instanceof LaminarThrow)) throw error;
-                                    tmp_4.finish();
-                                    rt.dispose(tmp_3);
+                                    tmp_3.finish();
                                     throw error;
                                 }
                                 return rt.scoped(result, () => {
-                                    tmp_4.finish();
+                                    tmp_3.finish();
                                 });
                             })();
-                            const tmp_7: (a0: Lens<U, U>) => U = (a0: Lens<U, U>): U =>
-                                rt.copy(rt.read(a0));
-                            const tmp_8: U = (() => {
-                                tmp_6.replace(tmp_6.peek() as U as unknown as U);
+                            const tmp_5: U = (() => {
+                                tmp_4.replace(tmp_4.peek() as U as unknown as U);
                                 let result: U;
                                 try {
-                                    result = tmp_7(tmp_6);
+                                    result = rt.copy(rt.read(tmp_4));
                                 } catch (error) {
                                     if (!(error instanceof LaminarThrow)) throw error;
-                                    tmp_6.finish();
+                                    tmp_4.finish();
                                     throw error;
                                 }
-                                tmp_6.finish();
+                                tmp_4.finish();
                                 return result;
                             })();
-                            const tmp_9: string = 'closing the log, ' + scalarDisplay(tmp_8) + '';
-                            const tmp_10: null = tmp_3(tmp_9);
-                            return tmp_10;
+                            const tmp_6: string = 'closing the log, ' + scalarDisplay(tmp_5) + '';
+                            const tmp_7: null = (rt.print(tmp_6), null);
+                            return tmp_7;
                         } catch (error) {
-                            const tmp_11:
+                            const tmp_8:
                                 | {
                                       readonly tag: 'IndexOutOfBounds';
                                       readonly items: readonly [
@@ -340,7 +296,7 @@ function log<T, U>(lines: T): Lens<T, Vector<U>> {
                                                   readonly resource: string;
                                               },
                                           ];
-                                      } = tmp_11 as
+                                      } = tmp_8 as
                                     | {
                                           readonly tag: 'IndexOutOfBounds';
                                           readonly items: readonly [
@@ -374,7 +330,7 @@ function log<T, U>(lines: T): Lens<T, Vector<U>> {
             },
         );
     })();
-    return tmp_12;
+    return tmp_9;
 }
 function record_2<T>(text: string, out: Lens<Vector<string>, Vector<string>>): null {
     let text_2: unknown;
@@ -384,15 +340,11 @@ function record_2<T>(text: string, out: Lens<Vector<string>, Vector<string>>): n
         out,
         [],
     );
-    const tmp_2: (a0: number, a1: Lens<Vector<string>, Vector<string>>) => Lens<string, string> = (
-        a0: number,
-        a1: Lens<Vector<string>, Vector<string>>,
-    ): Lens<string, string> => rt.element(a0, a1, false);
-    const tmp_3: Lens<string, string> = (() => {
+    const tmp_2: Lens<string, string> = (() => {
         tmp.replace(tmp.peek() as Vector<string> as unknown as Vector<string>);
         let result: Lens<string, string>;
         try {
-            result = tmp_2(0, tmp);
+            result = rt.element(0, tmp, false);
         } catch (error) {
             if (!(error instanceof LaminarThrow)) throw error;
             tmp.finish();
@@ -402,44 +354,40 @@ function record_2<T>(text: string, out: Lens<Vector<string>, Vector<string>>): n
             tmp.finish();
         });
     })();
-    const tmp_4 = rt.scalarRead<string>(text_2);
-    const tmp_5: string = "reading '" + scalarDisplay(tmp_4) + "'";
-    rt.swap(tmp_3, tmp_5) as string;
-    const tmp_6 = rt.scalarRead<string>(text_2);
-    let tmp_7: number;
+    const tmp_3 = rt.scalarRead<string>(text_2);
+    const tmp_4: string = "reading '" + scalarDisplay(tmp_3) + "'";
+    rt.swap(tmp_2, tmp_4) as string;
+    const tmp_5 = rt.scalarRead<string>(text_2);
+    let tmp_6: number;
     try {
-        tmp_7 = _kw_number(tmp_6);
+        tmp_6 = _kw_number(tmp_5);
     } catch (error) {
         if (!(error instanceof LaminarThrow)) throw error;
         throw error;
     }
-    n = tmp_7;
+    n = tmp_6;
 
-    const tmp_8: Lens<Vector<string>, Vector<string>> = rt.borrow<Vector<string>, Vector<string>>(
+    const tmp_7: Lens<Vector<string>, Vector<string>> = rt.borrow<Vector<string>, Vector<string>>(
         out,
         [],
     );
-    const tmp_9: (a0: number, a1: Lens<Vector<string>, Vector<string>>) => Lens<string, string> = (
-        a0: number,
-        a1: Lens<Vector<string>, Vector<string>>,
-    ): Lens<string, string> => rt.element(a0, a1, false);
-    const tmp_10: Lens<string, string> = (() => {
-        tmp_8.replace(tmp_8.peek() as Vector<string> as unknown as Vector<string>);
+    const tmp_8: Lens<string, string> = (() => {
+        tmp_7.replace(tmp_7.peek() as Vector<string> as unknown as Vector<string>);
         let result: Lens<string, string>;
         try {
-            result = tmp_9(0, tmp_8);
+            result = rt.element(0, tmp_7, false);
         } catch (error) {
             if (!(error instanceof LaminarThrow)) throw error;
-            tmp_8.finish();
+            tmp_7.finish();
             throw error;
         }
         return rt.scoped(result, () => {
-            tmp_8.finish();
+            tmp_7.finish();
         });
     })();
-    const tmp_11 = rt.scalarRead<number>(n);
-    const tmp_12: string = 'read ' + scalarDisplay(tmp_11) + '';
-    rt.swap(tmp_10, tmp_12) as string;
+    const tmp_9 = rt.scalarRead<number>(n);
+    const tmp_10: string = 'read ' + scalarDisplay(tmp_9) + '';
+    rt.swap(tmp_8, tmp_10) as string;
     return null;
 }
 function session(text: string): string {
@@ -563,116 +511,69 @@ function twice<T, U, V>(f: (a0: T) => T, x: T): T {
     let first: unknown;
     f_2 = f;
     x_2 = x;
-    const tmp: Lens<(a0: T) => T, (a0: T) => T> = rt.ref<(a0: T) => T, (a0: T) => T>(
-        () => f_2 as ((a0: T) => T) | Empty,
-        (v) => {
-            f_2 = v;
-        },
-    );
-    const tmp_2: (a0: Lens<(a0: T) => T, (a0: T) => T>) => (a0: T) => T = (
-        a0: Lens<(a0: T) => T, (a0: T) => T>,
-    ): ((a0: T) => T) => rt.copy(rt.read(a0));
-    const tmp_3: (a0: T) => T = (() => {
-        tmp.replace(tmp.peek() as (a0: T) => T as unknown as (a0: T) => T);
-        return tmp_2(tmp);
-    })();
-    const tmp_4: Lens<T, T> = rt.ref<T, T>(
-        () => x_2 as T | Empty,
-        (v) => {
-            x_2 = v;
-        },
-    );
-    const tmp_5: (a0: Lens<T, T>) => T = (a0: Lens<T, T>): T => rt.copy(rt.read(a0));
-    const tmp_6: T = (() => {
-        tmp_4.replace(tmp_4.peek() as T as unknown as T);
-        return tmp_5(tmp_4);
-    })();
-    const tmp_7: T = (() => {
+    const tmp: (a0: T) => T = rt.copy(rt.scalarRead<(a0: T) => T>(f_2));
+    const tmp_2: T = rt.copy(rt.scalarRead<T>(x_2));
+    const tmp_3: T = (() => {
         let result: T;
         try {
-            result = tmp_3(tmp_6);
+            result = tmp(tmp_2);
         } catch (error) {
             if (!(error instanceof LaminarThrow)) throw error;
             throw error;
         }
         return result;
     })();
-    first = tmp_7;
+    first = tmp_3;
 
-    const tmp_8: Lens<(a0: T) => T, (a0: T) => T> = rt.ref<(a0: T) => T, (a0: T) => T>(
-        () => f_2 as ((a0: T) => T) | Empty,
-        (v) => {
-            f_2 = v;
-        },
-    );
-    const tmp_9: (a0: Lens<(a0: T) => T, (a0: T) => T>) => (a0: T) => T = (
-        a0: Lens<(a0: T) => T, (a0: T) => T>,
-    ): ((a0: T) => T) => rt.copy(rt.read(a0));
-    const tmp_10: (a0: T) => T = (() => {
-        tmp_8.replace(tmp_8.peek() as (a0: T) => T as unknown as (a0: T) => T);
-        return tmp_9(tmp_8);
-    })();
-    const tmp_11: Lens<T, T> = rt.ref<T, T>(
-        () => first as T | Empty,
-        (v) => {
-            first = v;
-        },
-    );
-    const tmp_12: (a0: Lens<T, T>) => T = (a0: Lens<T, T>): T => rt.copy(rt.read(a0));
-    const tmp_13: T = (() => {
-        tmp_11.replace(tmp_11.peek() as T as unknown as T);
-        return tmp_12(tmp_11);
-    })();
-    const tmp_14: T = (() => {
+    const tmp_4: (a0: T) => T = rt.copy(rt.scalarRead<(a0: T) => T>(f_2));
+    const tmp_5: T = rt.copy(rt.scalarRead<T>(first));
+    const tmp_6: T = (() => {
         let result: T;
         try {
-            result = tmp_10(tmp_13);
+            result = tmp_4(tmp_5);
         } catch (error) {
             if (!(error instanceof LaminarThrow)) throw error;
             throw error;
         }
         return result;
     })();
-    return tmp_14;
+    return tmp_6;
 }
 function halve(n: number): number {
     let n_2: unknown;
     n_2 = n;
-    const tmp: (a0: number, a1: number) => boolean = (a0: number, a1: number): boolean =>
-        !scalarEqual(a0, a1);
-    const tmp_2 = rt.scalarRead<number>(n_2);
-    let tmp_3: number;
+    const tmp = rt.scalarRead<number>(n_2);
+    let tmp_2: number;
     try {
-        tmp_3 = Object.is(2, 0) ? scalarError('DivisionByZero') : checkedInt(tmp_2 % 2);
+        tmp_2 = Object.is(2, 0) ? scalarError('DivisionByZero') : checkedInt(tmp % 2);
     } catch (error) {
         if (!(error instanceof LaminarThrow)) throw error;
-        rt.dispose(tmp);
         throw error;
     }
-    const tmp_4: boolean = tmp(tmp_3, 0);
-    if (tmp_4) {
-        const tmp_5 = rt.scalarRead<number>(n_2);
-        const tmp_6 = checkedInt(tmp_5 * 1);
-        const tmp_7: { readonly tag: 'Odd'; readonly items: readonly [number] } = {
+    const tmp_3: boolean = !scalarEqual(tmp_2, 0);
+    if (tmp_3) {
+        const tmp_4 = rt.scalarRead<number>(n_2);
+        const tmp_5 = checkedInt(tmp_4 * 1);
+        const tmp_6: { readonly tag: 'Odd'; readonly items: readonly [number] } = {
             tag: 'Odd',
-            items: [tmp_6],
+            items: [tmp_5],
         };
-        const tmp_8: number = (() => {
-            throw new LaminarThrow(tmp_7);
+        const tmp_7: number = (() => {
+            throw new LaminarThrow(tmp_6);
         })();
-        return tmp_8;
+        return tmp_7;
     } else {
-        const tmp_9 = rt.scalarRead<number>(n_2);
-        let tmp_10: number;
+        const tmp_8 = rt.scalarRead<number>(n_2);
+        let tmp_9: number;
         try {
-            tmp_10 = Object.is(2, 0)
+            tmp_9 = Object.is(2, 0)
                 ? scalarError('DivisionByZero')
-                : checkedInt(Math.trunc(tmp_9 / 2));
+                : checkedInt(Math.trunc(tmp_8 / 2));
         } catch (error) {
             if (!(error instanceof LaminarThrow)) throw error;
             throw error;
         }
-        return tmp_10;
+        return tmp_9;
     }
 }
 
@@ -709,61 +610,35 @@ function program():
           };
       }[keyof T_2] {
     let n_2: unknown;
-    let tmp_38: unknown;
+    let tmp_29: unknown;
     let error_2: unknown;
     try {
-        const tmp: (a0: string) => null = (a0: string): null => (rt.print(a0), null);
-        const tmp_2: string = '42';
-        const tmp_3 = describe(tmp_2);
-        tmp(tmp_3);
-        let tmp_4: null;
+        const tmp: string = '42';
+        const tmp_2 = describe(tmp);
+        (rt.print(tmp_2), null);
+        let tmp_3: null;
         {
-            const tmp_5: (a0: string) => null = (a0: string): null => (rt.print(a0), null);
-            const tmp_6: string = '';
-            const tmp_7 = describe(tmp_6);
-            tmp_5(tmp_7);
-            let tmp_8: null;
+            const tmp_4: string = '';
+            const tmp_5 = describe(tmp_4);
+            (rt.print(tmp_5), null);
+            let tmp_6: null;
             {
-                const tmp_9: (a0: string) => null = (a0: string): null => (rt.print(a0), null);
-                const tmp_10: string = '4x2';
-                const tmp_11 = describe(tmp_10);
-                tmp_9(tmp_11);
-                let tmp_12: null;
+                const tmp_7: string = '4x2';
+                const tmp_8 = describe(tmp_7);
+                (rt.print(tmp_8), null);
+                let tmp_9: null;
                 {
-                    const tmp_13: (a0: string) => null = (a0: string): null => (rt.print(a0), null);
-                    const tmp_14: string = '7';
-                    let tmp_15: string;
-                    try {
-                        tmp_15 = attempt(tmp_14);
-                    } catch (error) {
-                        if (!(error instanceof LaminarThrow)) throw error;
-                        rt.dispose(tmp_13);
-                        throw error;
-                    }
-                    tmp_13(tmp_15);
-                    let tmp_16: null;
+                    const tmp_10: string = '7';
+                    const tmp_11 = attempt(tmp_10);
+                    (rt.print(tmp_11), null);
+                    let tmp_12: null;
                     {
-                        const tmp_17: (a0: string) => null = (a0: string): null => (
-                            rt.print(a0),
-                            null
-                        );
-                        const tmp_18: string = 'seven';
-                        let tmp_19: string;
-                        try {
-                            tmp_19 = attempt(tmp_18);
-                        } catch (error) {
-                            if (!(error instanceof LaminarThrow)) throw error;
-                            rt.dispose(tmp_17);
-                            throw error;
-                        }
-                        tmp_17(tmp_19);
-                        let tmp_20: null;
+                        const tmp_13: string = 'seven';
+                        const tmp_14 = attempt(tmp_13);
+                        (rt.print(tmp_14), null);
+                        let tmp_15: null;
                         {
-                            const tmp_21: (a0: string) => null = (a0: string): null => (
-                                rt.print(a0),
-                                null
-                            );
-                            const tmp_22: (a0: number) => number = rt.closure(
+                            const tmp_16: (a0: number) => number = rt.closure(
                                 () =>
                                     (n: number): number => {
                                         let n_2: unknown;
@@ -773,58 +648,36 @@ function program():
                                 [] as const,
                                 false,
                             );
-                            const tmp_23 = twice<number, unknown, {}>(tmp_22, 2);
-                            const tmp_24: string = '' + scalarDisplay(tmp_23) + '';
-                            tmp_21(tmp_24);
-                            let tmp_25: null;
+                            const tmp_17 = twice<number, unknown, {}>(tmp_16, 2);
+                            const tmp_18: string = '' + scalarDisplay(tmp_17) + '';
+                            (rt.print(tmp_18), null);
+                            let tmp_19: null;
                             {
-                                const tmp_41: null = (() => {
+                                const tmp_32: null = (() => {
                                     try {
-                                        const tmp_26: (a0: string) => null = (a0: string): null => (
-                                            rt.print(a0),
-                                            null
-                                        );
-                                        let tmp_27: number;
-                                        try {
-                                            tmp_27 = twice<
-                                                number,
-                                                unknown,
-                                                {
-                                                    readonly DivisionByZero: null;
-                                                    readonly Odd: readonly [number];
-                                                }
-                                            >(halve, 12);
-                                        } catch (error) {
-                                            if (!(error instanceof LaminarThrow)) throw error;
-                                            rt.dispose(tmp_26);
-                                            throw error;
-                                        }
-                                        const tmp_28: string = '' + scalarDisplay(tmp_27) + '';
-                                        tmp_26(tmp_28);
-                                        const tmp_29: (a0: string) => null = (a0: string): null => (
-                                            rt.print(a0),
-                                            null
-                                        );
-                                        let tmp_30: number;
-                                        try {
-                                            tmp_30 = twice<
-                                                number,
-                                                unknown,
-                                                {
-                                                    readonly DivisionByZero: null;
-                                                    readonly Odd: readonly [number];
-                                                }
-                                            >(halve, 6);
-                                        } catch (error) {
-                                            if (!(error instanceof LaminarThrow)) throw error;
-                                            rt.dispose(tmp_29);
-                                            throw error;
-                                        }
-                                        const tmp_31: string = '' + scalarDisplay(tmp_30) + '';
-                                        const tmp_32: null = tmp_29(tmp_31);
-                                        return tmp_32;
+                                        const tmp_20 = twice<
+                                            number,
+                                            unknown,
+                                            {
+                                                readonly DivisionByZero: null;
+                                                readonly Odd: readonly [number];
+                                            }
+                                        >(halve, 12);
+                                        const tmp_21: string = '' + scalarDisplay(tmp_20) + '';
+                                        (rt.print(tmp_21), null);
+                                        const tmp_22 = twice<
+                                            number,
+                                            unknown,
+                                            {
+                                                readonly DivisionByZero: null;
+                                                readonly Odd: readonly [number];
+                                            }
+                                        >(halve, 6);
+                                        const tmp_23: string = '' + scalarDisplay(tmp_22) + '';
+                                        const tmp_24: null = (rt.print(tmp_23), null);
+                                        return tmp_24;
                                     } catch (error) {
-                                        const tmp_33 = caughtValue<
+                                        const tmp_25 = caughtValue<
                                             | {
                                                   readonly tag: 'DivisionByZero';
                                                   readonly items: readonly [];
@@ -863,7 +716,7 @@ function program():
                                                 | {
                                                       readonly tag: 'Odd';
                                                       readonly items: readonly [number];
-                                                  } = tmp_33 as
+                                                  } = tmp_25 as
                                                 | {
                                                       readonly tag: 'DivisionByZero';
                                                       readonly items: readonly [];
@@ -885,28 +738,22 @@ function program():
                                             switch (matched['tag']) {
                                                 case 'Odd': {
                                                     n_2 = matched.items[0];
-                                                    const tmp_34: (a0: string) => null = (
-                                                        a0: string,
-                                                    ): null => (rt.print(a0), null);
-                                                    const tmp_35 = rt.scalarRead<number>(n_2);
-                                                    const tmp_36: string =
-                                                        '' + scalarDisplay(tmp_35) + ' is odd';
-                                                    const tmp_37: null = (() => {
-                                                        let result: null;
-                                                        try {
-                                                            result = tmp_34(tmp_36);
-                                                        } catch (error) {
-                                                            if (!(error instanceof LaminarThrow))
-                                                                throw error;
+                                                    const tmp_26 = rt.scalarRead<number>(n_2);
+                                                    const tmp_27: string =
+                                                        '' + scalarDisplay(tmp_26) + ' is odd';
+                                                    let tmp_28: null;
+                                                    try {
+                                                        tmp_28 = (rt.print(tmp_27), null);
+                                                    } catch (error) {
+                                                        if (!(error instanceof LaminarThrow))
                                                             throw error;
-                                                        }
-                                                        return result;
-                                                    })();
-                                                    return tmp_37;
+                                                        throw error;
+                                                    }
+                                                    return tmp_28;
                                                 }
                                                 default: {
-                                                    tmp_38 = matched;
-                                                    const tmp_39:
+                                                    tmp_29 = matched;
+                                                    const tmp_30:
                                                         | {
                                                               readonly tag: 'DivisionByZero';
                                                               readonly items: readonly [];
@@ -921,7 +768,7 @@ function program():
                                                                   },
                                                               ];
                                                           } = (() => {
-                                                        const value = tmp_38 as
+                                                        const value = tmp_29 as
                                                             | {
                                                                   readonly tag: 'DivisionByZero';
                                                                   readonly items: readonly [];
@@ -936,31 +783,31 @@ function program():
                                                                       },
                                                                   ];
                                                               };
-                                                        tmp_38 = EMPTY;
+                                                        tmp_29 = EMPTY;
                                                         return value;
                                                     })();
-                                                    const tmp_40: null = (() => {
-                                                        throw new LaminarThrow(tmp_39);
+                                                    const tmp_31: null = (() => {
+                                                        throw new LaminarThrow(tmp_30);
                                                     })();
-                                                    return tmp_40;
+                                                    return tmp_31;
                                                 }
                                             }
                                         }
                                     }
                                 })();
-                                tmp_25 = tmp_41;
+                                tmp_19 = tmp_32;
                             }
-                            tmp_20 = tmp_25;
+                            tmp_15 = tmp_19;
                         }
-                        tmp_16 = tmp_20;
+                        tmp_12 = tmp_15;
                     }
-                    tmp_12 = tmp_16;
+                    tmp_9 = tmp_12;
                 }
-                tmp_8 = tmp_12;
+                tmp_6 = tmp_9;
             }
-            tmp_4 = tmp_8;
+            tmp_3 = tmp_6;
         }
-        const tmp_42:
+        const tmp_33:
             | { readonly tag: 'Completed'; readonly items: readonly [null] }
             | {
                   readonly tag: 'Failed';
@@ -993,10 +840,10 @@ function program():
                             ? T_2[K]
                             : never;
                   };
-              }[keyof T_2] = { tag: 'Completed', items: [tmp_4] };
-        return tmp_42;
+              }[keyof T_2] = { tag: 'Completed', items: [tmp_3] };
+        return tmp_33;
     } catch (error) {
-        const tmp_43:
+        const tmp_34:
             | { readonly tag: 'DivisionByZero'; readonly items: readonly [] }
             | {
                   readonly tag: 'IndexOutOfBounds';
@@ -1046,7 +893,7 @@ function program():
                               readonly resource: string;
                           },
                       ];
-                  } = tmp_43 as
+                  } = tmp_34 as
                 | { readonly tag: 'DivisionByZero'; readonly items: readonly [] }
                 | {
                       readonly tag: 'IndexOutOfBounds';
@@ -1067,7 +914,7 @@ function program():
             switch (matched['tag']) {
                 default: {
                     error_2 = matched;
-                    const tmp_44: Lens<
+                    const tmp_35:
                         | { readonly tag: 'DivisionByZero'; readonly items: readonly [] }
                         | {
                               readonly tag: 'IndexOutOfBounds';
@@ -1084,256 +931,28 @@ function program():
                                       readonly resource: string;
                                   },
                               ];
-                          },
-                        | { readonly tag: 'DivisionByZero'; readonly items: readonly [] }
-                        | {
-                              readonly tag: 'IndexOutOfBounds';
-                              readonly items: readonly [
-                                  { readonly index: number; readonly length: number },
-                              ];
-                          }
-                        | {
-                              readonly tag: 'IoError';
-                              readonly items: readonly [
-                                  {
-                                      readonly message: string;
-                                      readonly operation: string;
-                                      readonly resource: string;
-                                  },
-                              ];
-                          }
-                    > = rt.ref<
-                        | { readonly tag: 'DivisionByZero'; readonly items: readonly [] }
-                        | {
-                              readonly tag: 'IndexOutOfBounds';
-                              readonly items: readonly [
-                                  { readonly index: number; readonly length: number },
-                              ];
-                          }
-                        | {
-                              readonly tag: 'IoError';
-                              readonly items: readonly [
-                                  {
-                                      readonly message: string;
-                                      readonly operation: string;
-                                      readonly resource: string;
-                                  },
-                              ];
-                          },
-                        | { readonly tag: 'DivisionByZero'; readonly items: readonly [] }
-                        | {
-                              readonly tag: 'IndexOutOfBounds';
-                              readonly items: readonly [
-                                  { readonly index: number; readonly length: number },
-                              ];
-                          }
-                        | {
-                              readonly tag: 'IoError';
-                              readonly items: readonly [
-                                  {
-                                      readonly message: string;
-                                      readonly operation: string;
-                                      readonly resource: string;
-                                  },
-                              ];
-                          }
-                    >(
-                        () =>
-                            error_2 as
-                                | (
-                                      | {
-                                            readonly tag: 'DivisionByZero';
-                                            readonly items: readonly [];
-                                        }
-                                      | {
-                                            readonly tag: 'IndexOutOfBounds';
-                                            readonly items: readonly [
-                                                { readonly index: number; readonly length: number },
-                                            ];
-                                        }
-                                      | {
-                                            readonly tag: 'IoError';
-                                            readonly items: readonly [
-                                                {
-                                                    readonly message: string;
-                                                    readonly operation: string;
-                                                    readonly resource: string;
-                                                },
-                                            ];
-                                        }
-                                  )
-                                | Empty,
-                        (v) => {
-                            error_2 = v;
-                        },
+                          } = rt.copy(
+                        rt.scalarRead<
+                            | { readonly tag: 'DivisionByZero'; readonly items: readonly [] }
+                            | {
+                                  readonly tag: 'IndexOutOfBounds';
+                                  readonly items: readonly [
+                                      { readonly index: number; readonly length: number },
+                                  ];
+                              }
+                            | {
+                                  readonly tag: 'IoError';
+                                  readonly items: readonly [
+                                      {
+                                          readonly message: string;
+                                          readonly operation: string;
+                                          readonly resource: string;
+                                      },
+                                  ];
+                              }
+                        >(error_2),
                     );
-                    const tmp_45: (
-                        a0: Lens<
-                            | { readonly tag: 'DivisionByZero'; readonly items: readonly [] }
-                            | {
-                                  readonly tag: 'IndexOutOfBounds';
-                                  readonly items: readonly [
-                                      { readonly index: number; readonly length: number },
-                                  ];
-                              }
-                            | {
-                                  readonly tag: 'IoError';
-                                  readonly items: readonly [
-                                      {
-                                          readonly message: string;
-                                          readonly operation: string;
-                                          readonly resource: string;
-                                      },
-                                  ];
-                              },
-                            | { readonly tag: 'DivisionByZero'; readonly items: readonly [] }
-                            | {
-                                  readonly tag: 'IndexOutOfBounds';
-                                  readonly items: readonly [
-                                      { readonly index: number; readonly length: number },
-                                  ];
-                              }
-                            | {
-                                  readonly tag: 'IoError';
-                                  readonly items: readonly [
-                                      {
-                                          readonly message: string;
-                                          readonly operation: string;
-                                          readonly resource: string;
-                                      },
-                                  ];
-                              }
-                        >,
-                    ) =>
-                        | { readonly tag: 'DivisionByZero'; readonly items: readonly [] }
-                        | {
-                              readonly tag: 'IndexOutOfBounds';
-                              readonly items: readonly [
-                                  { readonly index: number; readonly length: number },
-                              ];
-                          }
-                        | {
-                              readonly tag: 'IoError';
-                              readonly items: readonly [
-                                  {
-                                      readonly message: string;
-                                      readonly operation: string;
-                                      readonly resource: string;
-                                  },
-                              ];
-                          } = (
-                        a0: Lens<
-                            | { readonly tag: 'DivisionByZero'; readonly items: readonly [] }
-                            | {
-                                  readonly tag: 'IndexOutOfBounds';
-                                  readonly items: readonly [
-                                      { readonly index: number; readonly length: number },
-                                  ];
-                              }
-                            | {
-                                  readonly tag: 'IoError';
-                                  readonly items: readonly [
-                                      {
-                                          readonly message: string;
-                                          readonly operation: string;
-                                          readonly resource: string;
-                                      },
-                                  ];
-                              },
-                            | { readonly tag: 'DivisionByZero'; readonly items: readonly [] }
-                            | {
-                                  readonly tag: 'IndexOutOfBounds';
-                                  readonly items: readonly [
-                                      { readonly index: number; readonly length: number },
-                                  ];
-                              }
-                            | {
-                                  readonly tag: 'IoError';
-                                  readonly items: readonly [
-                                      {
-                                          readonly message: string;
-                                          readonly operation: string;
-                                          readonly resource: string;
-                                      },
-                                  ];
-                              }
-                        >,
-                    ):
-                        | { readonly tag: 'DivisionByZero'; readonly items: readonly [] }
-                        | {
-                              readonly tag: 'IndexOutOfBounds';
-                              readonly items: readonly [
-                                  { readonly index: number; readonly length: number },
-                              ];
-                          }
-                        | {
-                              readonly tag: 'IoError';
-                              readonly items: readonly [
-                                  {
-                                      readonly message: string;
-                                      readonly operation: string;
-                                      readonly resource: string;
-                                  },
-                              ];
-                          } => rt.copy(rt.read(a0));
-                    const tmp_46:
-                        | { readonly tag: 'DivisionByZero'; readonly items: readonly [] }
-                        | {
-                              readonly tag: 'IndexOutOfBounds';
-                              readonly items: readonly [
-                                  { readonly index: number; readonly length: number },
-                              ];
-                          }
-                        | {
-                              readonly tag: 'IoError';
-                              readonly items: readonly [
-                                  {
-                                      readonly message: string;
-                                      readonly operation: string;
-                                      readonly resource: string;
-                                  },
-                              ];
-                          } = (() => {
-                        tmp_44.replace(
-                            tmp_44.peek() as
-                                | { readonly tag: 'DivisionByZero'; readonly items: readonly [] }
-                                | {
-                                      readonly tag: 'IndexOutOfBounds';
-                                      readonly items: readonly [
-                                          { readonly index: number; readonly length: number },
-                                      ];
-                                  }
-                                | {
-                                      readonly tag: 'IoError';
-                                      readonly items: readonly [
-                                          {
-                                              readonly message: string;
-                                              readonly operation: string;
-                                              readonly resource: string;
-                                          },
-                                      ];
-                                  } as unknown as
-                                | { readonly tag: 'DivisionByZero'; readonly items: readonly [] }
-                                | {
-                                      readonly tag: 'IndexOutOfBounds';
-                                      readonly items: readonly [
-                                          { readonly index: number; readonly length: number },
-                                      ];
-                                  }
-                                | {
-                                      readonly tag: 'IoError';
-                                      readonly items: readonly [
-                                          {
-                                              readonly message: string;
-                                              readonly operation: string;
-                                              readonly resource: string;
-                                          },
-                                      ];
-                                  },
-                        );
-                        return tmp_45(tmp_44);
-                    })();
-                    const tmp_47:
+                    const tmp_36:
                         | { readonly tag: 'Completed'; readonly items: readonly [null] }
                         | {
                               readonly tag: 'Failed';
@@ -1366,8 +985,8 @@ function program():
                                         ? T_2[K]
                                         : never;
                               };
-                          }[keyof T_2] = { tag: 'Failed', items: [tmp_46] };
-                    return tmp_47;
+                          }[keyof T_2] = { tag: 'Failed', items: [tmp_35] };
+                    return tmp_36;
                 }
             }
         }

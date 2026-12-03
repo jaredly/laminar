@@ -26,6 +26,7 @@ export function instructionSlots(i: Instruction): readonly SlotRef[] {
     switch (i.op) {
         case 'move':
         case 'acquire':
+        case 'copy-read':
         case 'scalar-read':
             return [i.slot];
         case 'record':
@@ -142,7 +143,10 @@ function analyzeRoot(
                 release.add(s.place);
                 debug.add(s.place);
                 if (
-                    (i.op !== 'move' && i.op !== 'scalar-read' && !safeAcquires.has(i)) ||
+                    (i.op !== 'move' &&
+                        i.op !== 'copy-read' &&
+                        i.op !== 'scalar-read' &&
+                        !safeAcquires.has(i)) ||
                     s.path.length ||
                     s.permit ||
                     deferred

@@ -1,3 +1,4 @@
+import { useIndex } from './native.ts';
 import { analyzeViews } from './focus.ts';
 import { analyzeStorage } from './permissions.ts';
 import { analyzeBlock } from './provenance.ts';
@@ -78,6 +79,21 @@ export function indexProgram(body: TypedProgram): ProgramIndex {
     const described = instructions.map((f) => ({ ...f, ...views.instructions.get(f.instruction) }));
     return {
         body,
+        uses: body.units
+            .flatMap((u) => [u.entry, ...u.functions.map((f) => f.body)])
+            .map((root) => {
+                const { computational, cleanup } = useIndex(root);
+                return {
+                    root,
+                    values: [...new Set([...computational.keys(), ...cleanup.keys()])]
+                        .sort()
+                        .map((value) => ({
+                            value,
+                            computational: computational.get(value) ?? 0,
+                            cleanup: cleanup.get(value) ?? 0,
+                        })),
+                };
+            }),
         completions: views.summaries,
         storage: analyzeStorage(body, instructions),
         nodes: graphNodes(body),

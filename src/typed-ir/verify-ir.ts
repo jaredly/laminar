@@ -1548,9 +1548,13 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
                         write(s, i.slot, irUnit(), true);
                         break;
                     }
+                    case 'copy-read':
                     case 'scalar-read': {
                         lexicalPlace(i.slot.place);
-                        if (i.out.type.tag !== 'plain' || !scalarCopyType(i.out.type.value))
+                        if (
+                            i.out.type.tag !== 'plain' ||
+                            (i.op === 'scalar-read' && !scalarCopyType(i.out.type.value))
+                        )
                             fail('Scalar read requires a scalar result', i.origin);
                         if (!full(s, i.slot)) fail('Use after move', i.origin);
                         fits(irPlain(focus(s, i.slot)), i.out.type);
@@ -1733,7 +1737,7 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
                     }
                     case 'native': {
                         // The direct form is deliberately a subset: the optimizer only produces
-                        // scalar, non-detached, non-shared natives whose instance is the call.
+                        // supported non-detached, non-shared natives whose instance is the call.
                         if (!i.instance.definition.startsWith('native/'))
                             fail('A direct native call names a non-native definition', i.origin);
                         if (i.share || i.detached)
@@ -1816,6 +1820,7 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
                                 } else if (
                                     instruction.op === 'move' ||
                                     instruction.op === 'scalar-read' ||
+                                    instruction.op === 'copy-read' ||
                                     instruction.op === 'acquire'
                                 )
                                     refs.push(instruction.slot);

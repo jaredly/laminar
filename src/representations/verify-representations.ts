@@ -500,6 +500,7 @@ export function verifyRepresentations(
                             requireEqual(v, handled, '`try` result representation mismatch');
                         break;
                     }
+                    case 'copy-read':
                     case 'scalar-read':
                     case 'constant':
                     case 'string':

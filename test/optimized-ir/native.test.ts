@@ -187,7 +187,7 @@ test('the verifier rejects malformed direct calls', () => {
     const unsupported = structuredClone(body);
     firstNative(unsupported).instance = {
         ...firstNative(unsupported).instance,
-        definition: 'native/dup',
+        definition: 'native/slice',
     };
     expect(() => verifyTypedProgram(unsupported)).toThrow('Unsupported direct native operation');
 

@@ -81,6 +81,11 @@ export function printOptimizedProgram(input: OptimizedProgram): string {
                 `  block ${input.facts.blocks.indexOf(root)}: ${detail(summary)}`,
         ),
         '}',
+        'uses {',
+        ...input.facts.uses.map(
+            ({ root, values }) => `  block ${input.facts.blocks.indexOf(root)}: ${json(values)}`,
+        ),
+        '}',
         'storage {',
         ...storage,
         '}',

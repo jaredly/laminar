@@ -221,6 +221,7 @@ export function ltyped(program: TypedProgram): Node {
                         ...(i.unwind ? [unwind(i.unwind)] : []),
                     );
                     break;
+                case 'copy-read':
                 case 'scalar-read':
                 case 'move':
                 case 'acquire':

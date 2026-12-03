@@ -279,7 +279,7 @@ const table = semantics({
     },
     '[]': {
         category: 'collection',
-        directCall: false,
+        directCall: true,
         mayThrow: true,
         suspends: false,
         hostIo: false,
@@ -314,7 +314,7 @@ const table = semantics({
     },
     charList: {
         category: 'collection',
-        directCall: false,
+        directCall: true,
         mayThrow: false,
         suspends: false,
         hostIo: false,
@@ -335,12 +335,12 @@ const table = semantics({
     },
     dup: {
         category: 'collection',
-        directCall: false,
+        directCall: true,
         mayThrow: false,
         suspends: false,
         hostIo: false,
     },
-    print: { category: 'io', directCall: false, mayThrow: false, suspends: false, hostIo: true },
+    print: { category: 'io', directCall: true, mayThrow: true, suspends: false, hostIo: true },
     write: { category: 'io', directCall: false, mayThrow: false, suspends: false, hostIo: true },
     writeFile: {
         category: 'io',

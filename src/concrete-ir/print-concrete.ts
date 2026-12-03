@@ -494,8 +494,9 @@ export function lconcrete(program: ConcreteProgram, options: ConcretePrintOption
                         block(i.handler),
                     );
                     break;
+                case 'copy-read':
                 case 'scalar-read':
-                    expression = words('scalar-read', slot(i.slot));
+                    expression = words(i.op, slot(i.slot));
                     break;
                 case 'native':
                     expression = words(

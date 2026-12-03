@@ -14,7 +14,7 @@ export type LensProvenance =
     | { kind: 'reference' | 'reborrow'; slot: SlotRef }
     | { kind: 'aggregate'; children: readonly LensProvenance[] }
     | { kind: 'scoped'; backing: string };
-export type Observation = 'mutable-read' | 'debug-fullness';
+export type Observation = 'mutable-read' | 'debug-fullness' | 'language-copy';
 
 /** Transfer of the direct/bundle/scope distinction used by linear lowering. Nested
  * regions get independent maps: no optimistic facts flow through joins or handlers.
@@ -56,8 +56,11 @@ export function analyzeBlock(
             effects = [];
             if (uses.get(instruction.out.id) === 1 && copied.has(instruction.out.id))
                 escape = 'none';
-        } else if (instruction.op === 'scalar-read') {
-            effects = ['mutable-read', 'debug-fullness'];
+        } else if (instruction.op === 'scalar-read' || instruction.op === 'copy-read') {
+            effects =
+                instruction.op === 'copy-read'
+                    ? ['mutable-read', 'debug-fullness', 'language-copy']
+                    : ['mutable-read', 'debug-fullness'];
             escape = 'none';
             completion = 'empty';
         } else if (instruction.op === 'aslens') {

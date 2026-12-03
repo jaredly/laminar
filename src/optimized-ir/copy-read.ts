@@ -21,6 +21,12 @@ function rewriteRoot(root: IRBlock): void {
         block.instructions = block.instructions
             .map((i): Instruction => {
                 if ('out' in i) definitions.set(i.out.id, i);
+                if (
+                    i.op === 'copy-read' &&
+                    i.out.type.tag === 'plain' &&
+                    scalarCopyType(i.out.type.value)
+                )
+                    return { ...i, op: 'scalar-read' };
                 if (i.op !== 'call' || i.detached || i.unwind || i.args.length !== 1) return i;
                 const callee = definitions.get(i.callee),
                     lens = definitions.get(i.args[0]!);
@@ -29,10 +35,8 @@ function rewriteRoot(root: IRBlock): void {
                     callee.instance.definition !== 'native/dup' ||
                     lens?.op !== 'acquire' ||
                     lens.out.type.tag !== 'flow' ||
-                    !scalarCopyType(lens.out.type.read) ||
                     typeKey(lens.out.type.read) !== typeKey(lens.out.type.write) ||
                     i.out.type.tag !== 'plain' ||
-                    !scalarCopyType(i.out.type.value) ||
                     typeKey(i.out.type.value) !== typeKey(lens.out.type.read) ||
                     callee.out.type.tag !== 'plain' ||
                     typeKey(callee.out.type.value) !== typeKey(callee.instance.type) ||
@@ -43,7 +47,7 @@ function rewriteRoot(root: IRBlock): void {
                 removed.add(callee);
                 removed.add(lens);
                 return {
-                    op: 'scalar-read',
+                    op: scalarCopyType(i.out.type.value) ? 'scalar-read' : 'copy-read',
                     origin: i.origin,
                     out: i.out,
                     slot: lens.slot,
@@ -57,7 +61,7 @@ function rewriteRoot(root: IRBlock): void {
 }
 
 /** Retire an unused direct lexical loan as one transaction. All remaining permissions
- * must be scalar reads; unwind/normal release edges and metadata disappear together.
+ * must be copy reads; unwind/normal release edges and metadata disappear together.
  * Computed/scoped owners and any child loan are deliberately retained. */
 function retireReadLoans(unit: IRUnit): void {
     for (const loan of [...unit.loans].reverse()) {
@@ -71,7 +75,14 @@ function retireReadLoans(unit: IRUnit): void {
         );
         if (!acquire) continue;
         const slots = nodes.filter((n) => n.permit === loan.id);
-        if (slots.some((slot) => !nodes.some((n) => n.op === 'scalar-read' && n.slot === slot)))
+        if (
+            slots.some(
+                (slot) =>
+                    !nodes.some(
+                        (n) => (n.op === 'scalar-read' || n.op === 'copy-read') && n.slot === slot,
+                    ),
+            )
+        )
             continue;
         // No give, focus arm, or other loan identity consumer may remain.
         if (nodes.some((n) => n.loan === loan.id && n !== borrow && n.kind !== 'release')) continue;
@@ -101,7 +112,7 @@ function retireReadLoans(unit: IRUnit): void {
         unit.loans = unit.loans.filter((l) => l !== loan);
     }
 }
-export function canonicalizeScalarReads(program: TypedProgram): void {
+export function canonicalizeCopyReads(program: TypedProgram): void {
     for (const unit of program.units) {
         rewriteRoot(unit.entry);
         unit.functions.forEach((f) => rewriteRoot(f.body));
