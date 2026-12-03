@@ -1,3 +1,4 @@
+import type { CheckedAnalysis } from './errors.ts';
 import type { CompletionSummary, CompletionEdges, FocusFact, ViewOwnership } from './focus.ts';
 import type { StorageFacts } from './permissions.ts';
 import type { Completion, LensProvenance, Observation } from './provenance.ts';
@@ -10,8 +11,8 @@ import type {
 } from '../typed-ir/typed-ir.ts';
 
 /** Pass selection is independent of backend/debug/integer realization. Disabled passes
- * still clone, index and verify the semantic body. v2 canonicalizes supported known
- * natives and place copy reads (with a stronger scalar identity form); descriptive facts remain conservative. */
+ * still clone, index and verify the semantic body. v3 adds checked-edge cleanup
+ * permissions and semantic error-row routing; v2 introduced canonical natives/copy reads. */
 export type OptimizationOptions = { optimize?: boolean };
 export type InstructionFacts = {
     readonly instruction: Instruction;
@@ -47,13 +48,14 @@ export type ProgramIndex = {
             readonly cleanup: number;
         }[];
     }[];
+    readonly checked: CheckedAnalysis;
     readonly storage: readonly StorageFacts[];
     readonly completions: readonly CompletionSummary[];
     readonly instructions: readonly InstructionFacts[];
 };
 export type OptimizedProgram = {
     readonly format: 'laminar-optimized';
-    readonly version: 2;
+    readonly version: 3;
     /** Runtime immutable, including metadata. TypedProgram retains its existing DTO API. */
     readonly body: TypedProgram;
     readonly passesEnabled: boolean;

@@ -72,7 +72,7 @@ test('reject foreign/stale facts, invalid versions, mutable envelopes and fabric
     );
     expect(() => verifyOptimizedProgram({ ...a })).toThrow('immutable');
     expect(() =>
-        verifyOptimizedProgram({ ...a, version: 3 } as unknown as OptimizedProgram),
+        verifyOptimizedProgram({ ...a, version: 2 } as unknown as OptimizedProgram),
     ).toThrow('format/version');
     const wrongNode = freeze({ ...a, facts: { ...a.facts, nodes: b.facts.nodes } });
     expect(() => verifyOptimizedProgram(wrongNode)).toThrow('Foreign or stale');

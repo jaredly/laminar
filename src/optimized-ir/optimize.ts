@@ -25,7 +25,7 @@ export function optimizeTypedProgram(
     }
     const result: OptimizedProgram = {
         format: 'laminar-optimized',
-        version: 2,
+        version: 3,
         body,
         passesEnabled: options.optimize !== false,
         facts: indexProgram(body),

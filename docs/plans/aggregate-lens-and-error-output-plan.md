@@ -447,6 +447,72 @@ errors, checked unwinding closes the log once, and traps follow their existing
 cleanup policy. C/Go avoid provably redundant routing/conversion chains while
 retaining their existing error ABI.
 
+Stage 4 implementation (2026-12-03): optimized contract version 3 adds
+recomputed checked-edge, handler and execution-root summaries. Edges retain
+possible and destination rows, the nearest handler, ordered unwind steps,
+release-observation permissions, live value/place/loan operands, borrowed
+argument obligations, deferred cleanup roots and trap/debug policy. Declared
+user/native/callback signatures remain conservative call contracts; open rows
+and opaque or potentially failing completion remain explicitly unknown. Body
+summaries do not narrow any exported or annotated throws type. Deferred cleanup
+is analyzed at its own execution root, including its local handlers.
+
+Shared cleanup permissions distinguish plain disposal/fullness observations
+from ending lenses and executing restoration. TS filters release observations
+before deciding to allocate catches, pending continuations or first-class callee
+values. Debug retains the original lists and closure/leak diagnostics. Discarded
+pattern expressions and cleanup results still execute; only their release
+`dispose` calls disappear. Of the 34 indexed unwind steps in optimized `errors`,
+33 are release-only observations and the remaining step ends the escaping log
+lens. Borrowed argument completion is queried separately
+from a returned lens's own deferred completion, so a returned lens does not by
+itself require an empty argument-finishing adapter. The `log` cleanup and source
+handlers remain executable. `errors` has no release `rt.dispose` sites; its
+observed catch sites fall from 19 to 8 and rethrow tokens from 26 to 4.
+
+Semantic row mappings describe identities, injections and residual domains and
+compose by case identity, including cancellation of an injection followed by a
+residual projection. A shared symbolic handler proof recognizes an unchanged
+error moved/repackaged through a partial handler, including specialization's
+union-erasure conversion. It rejects calls, copying, reads, changed payloads and
+other handler work. Concrete lowering recomputes and verifies the permission
+against the specialized body. C/Go bypass an intermediate caught union only when
+every possible source case forwards with the same ordered cleanup; external
+cleanup and ownership moves remain intact. Both targets consume the shared row
+mapping for remaining physical tag conversions, preserving their ABI, caches,
+boxed storage releases and differing tag numbers. There is no universal error
+union or target-text rewrite.
+
+`aggregate-stage4.json` preserves earlier records and the enabled/disabled
+capture; the dedicated CLI capture refreshes the affected review modules. The
+plain/lens/generic controls and `bump` are byte-for-byte unchanged. Program-only
+measurements:
+
+| Example / target | Stage 3 lines/bytes | Stage 4 lines/bytes |
+| ---------------- | ------------------: | ------------------: |
+| `deep-update` TS |        385 / 15,779 |        372 / 15,309 |
+| `errors` TS      |      1,003 / 44,498 |        912 / 40,922 |
+| `errors` Go      |        905 / 29,146 |        898 / 28,745 |
+| `errors` C       |      1,332 / 59,120 |      1,325 / 58,583 |
+
+The remaining TS throw IIFEs, repeated row declarations and target presentation
+work remain Stage 5. Immutable aggregate restoration retains Stage 2's measured
+per-cons cost. Unknown cleanup and open callback errors retain their fallback.
+
+Stage 4 validation: all 148 optimized-IR tests, all 141 TS tests (including the
+full 968-case corpus, strict generated TS, both integer modes and Bun/Node), and
+377 selected specialization/representation/concrete/linear verification tests
+pass. The five aggregate/failure witnesses pass executing enabled/disabled TS,
+C with sanitizers and optimization, Go, and the original oracle. All 81 focused
+C/Go staging/writeback/tail/constructor-lens tests pass with execution enabled.
+The nine new checked-edge tests cover row composition, callback/partial-handler
+facts, release/debug output, unchanged contracts, forwarding payloads, observable
+handlers, and rejection of forged generic/concrete permissions; their four
+routing witnesses also pass executing C/Go in both optimization modes. Type
+checking, targeted formatting and `git diff --check` pass. The previously recorded
+broad native/Go and Wasm baseline failures remain Stage 6 work; those known-red
+exhaustive tiers were not repeated here.
+
 ### 5. Finish target structure and declaration reuse
 
 This can start alongside Stages 1–2 after Stage 0; it does not depend on proving

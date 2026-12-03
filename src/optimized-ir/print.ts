@@ -86,6 +86,20 @@ export function printOptimizedProgram(input: OptimizedProgram): string {
             ({ root, values }) => `  block ${input.facts.blocks.indexOf(root)}: ${json(values)}`,
         ),
         '}',
+        'checked-errors {',
+        ...input.facts.checked.edges.map(
+            ({ instruction, handler, cleanup, ...edge }) =>
+                `  ${ordinals.get(instruction)}: ${detail({ ...edge, handler: handler ? input.facts.blocks.indexOf(handler) : undefined, cleanup: cleanup.map(({ step, ...permission }) => ({ ...permission, step })) })}`,
+        ),
+        ...input.facts.checked.handlers.map(
+            ({ instruction, ...handler }) =>
+                `  handler ${ordinals.get(instruction)}: ${detail(handler)}`,
+        ),
+        ...input.facts.checked.summaries.map(
+            ({ root, possible }) =>
+                `  block ${input.facts.blocks.indexOf(root)}: ${json(possible)}`,
+        ),
+        '}',
         'storage {',
         ...storage,
         '}',

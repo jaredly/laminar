@@ -7,7 +7,7 @@ export function verifyOptimizedProgram(input: OptimizedProgram): void {
     const fail = (message: string): never => {
         throw new BackendDiagnostic('invalid-optimized-ir', message);
     };
-    if (input.format !== 'laminar-optimized' || input.version !== 2)
+    if (input.format !== 'laminar-optimized' || input.version !== 3)
         fail('Unsupported optimized IR format/version');
     verifyTypedProgram(input.body);
     if (typeof input.passesEnabled !== 'boolean') fail('Missing optimization policy');
@@ -45,6 +45,8 @@ export function verifyOptimizedProgram(input: OptimizedProgram): void {
             )
         );
     };
+    if (!sameFact(input.facts.checked, expected.checked))
+        fail('Foreign or stale checked-error permissions');
     if (!sameFact(input.facts.uses, expected.uses)) fail('Foreign or stale use index');
     if (!sameFact(input.facts.storage, expected.storage))
         fail('Foreign or stale storage permissions');

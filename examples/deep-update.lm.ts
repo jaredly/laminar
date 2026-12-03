@@ -229,7 +229,6 @@ function find<T>(needle: T, lst: Lens<List<T>, List<T>>): Lens<Option<T>, Option
                                 })();
                                 {
                                     const complete = () => {
-                                        tmp_10.finish();
                                         tmp_4();
                                         tmp_2.finish();
                                     };
@@ -237,9 +236,7 @@ function find<T>(needle: T, lst: Lens<List<T>, List<T>>): Lens<Option<T>, Option
                                         ok: complete,
                                         lens: complete,
                                         prepare: () => {},
-                                        raised: () => {
-                                            tmp_10.finish();
-                                        },
+                                        raised: () => {},
                                     });
                                 }
                                 tmp_10.replace(tmp_10.peek() as List<T> as unknown as List<T>);
@@ -306,17 +303,7 @@ function program(): List<number> {
     );
     const tmp_8: Lens<Option<number>, Option<number>> = (() => {
         tmp_7.replace(tmp_7.peek() as List<number> as unknown as List<number>);
-        let result: Lens<Option<number>, Option<number>>;
-        try {
-            result = find<number>(3, tmp_7);
-        } catch (error) {
-            if (!(error instanceof LaminarThrow)) throw error;
-            tmp_7.finish();
-            throw error;
-        }
-        return rt.scoped(result, () => {
-            tmp_7.finish();
-        });
+        return find<number>(3, tmp_7);
     })();
     let tmp_9: null;
     {

@@ -1,4 +1,4 @@
-import type { SemanticType } from '../frontend/elaborated.ts';
+import type { SemanticFlow, SemanticType } from '../frontend/elaborated.ts';
 import { scalarCopyType } from '../typed-ir/place-semantics.ts';
 import { countUses } from './native.ts';
 import type { InstructionFacts } from './optimized-ir.ts';
@@ -10,6 +10,7 @@ import {
     type IRFunction,
     type SlotRef,
     type TypedProgram,
+    type UnwindStep,
 } from '../typed-ir/typed-ir.ts';
 
 export type StorageFacts = {
@@ -224,4 +225,38 @@ export function analyzeStorage(
         analyzeRoot(u.entry, factByInstruction),
         ...u.functions.map((f) => analyzeRoot(f.body, factByInstruction, f)),
     ]);
+}
+
+export type CleanupPermission = {
+    readonly step: UnwindStep;
+    /** Plain-value disposal/fullness are debug observations. Storage reclamation
+     * remains the concrete backend's responsibility, even for these steps. */
+    readonly observation: 'discard' | 'fullness' | 'completion';
+    readonly release: 'elide-observation' | 'retain';
+};
+/** These permissions delete observations, never evaluation of their operands, lens
+ * ending, user restoration, or concrete storage releases. Debug uses the original list. */
+export function cleanupPermissions(
+    steps: readonly UnwindStep[],
+    types: ReadonlyMap<string, SemanticFlow>,
+): readonly CleanupPermission[] {
+    return steps.map((step) => {
+        const plainDiscard = step.kind === 'discard' && types.get(step.value)?.tag === 'plain';
+        const observation =
+            step.kind === 'discard'
+                ? 'discard'
+                : step.kind === 'restored'
+                  ? 'fullness'
+                  : step.kind === 'drop-place'
+                    ? 'discard'
+                    : 'completion';
+        return {
+            step,
+            observation,
+            release:
+                plainDiscard || step.kind === 'drop-place' || step.kind === 'restored'
+                    ? 'elide-observation'
+                    : 'retain',
+        };
+    });
 }

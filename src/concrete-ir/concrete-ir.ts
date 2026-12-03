@@ -110,6 +110,7 @@ export type ConcreteInstruction =
           /** The value the handler is given: the error, in the layout of everything caught. */
           caught: { id: string; layout: string };
           handler: ConcreteBlock;
+          forwarding: readonly import('../optimized-ir/errors.ts').ErrorRoute[];
       } & ConcreteOutput)
     | ({
           op: 'case';

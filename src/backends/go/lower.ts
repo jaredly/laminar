@@ -1,3 +1,4 @@
+import { errorRowMapping, forwardedErrorCleanup } from '../../optimized-ir/errors.ts';
 import { nativeCallOperation } from '../../backend/native-call.ts';
 import { borrowedCompletionOrder } from '../../typed-ir/place-semantics.ts';
 import { reportingDescriptors, layoutReportingDescriptor, reportingName } from '../../reporting.ts';
@@ -520,11 +521,15 @@ ${joinCode(
                 (name = packageNames.unique(goText`convertError${conversions.size}`)),
             );
             const target = layout(to).fields;
+            const mapping = errorRowMapping(
+                layout(from).fields.map((f) => f.name),
+                target.map((f) => f.name),
+            );
             helpers.push({
                 signature: goText`func ${name}(from ${type(from)}) ${type(to)}`,
                 body: [
                     ...layout(from).fields.map((f, n): Statement => {
-                        const at = target.findIndex((g) => g.name === f.name);
+                        const at = mapping.cases[n]!.to;
                         if (at < 0) return unsupported('An error its handler does not expect');
                         return {
                             head: goText`if from.tag == ${tagValue(from, n)}`,
@@ -2890,6 +2895,7 @@ ${joinCode(
             error: string;
             failed: string;
             layout: string;
+            forwarding: readonly import('../../optimized-ir/errors.ts').ErrorRoute[];
             /** Each way into the handler, with the storage it arrives with. */
             edges: {
                 nested: Statement[];
@@ -3095,6 +3101,25 @@ ${joinCode(
                 } else if (step.kind === 'discard') lenses.get(step.value)?.finish(way);
             }
             const handler = handlers[handlers.length - 1];
+            const forwarded =
+                handler &&
+                forwardedErrorCleanup(
+                    handler.forwarding,
+                    layout(from).fields.map((f) => f.name),
+                );
+            if (handler && forwarded) {
+                // Compose source -> caught -> residual -> outer before allocating a
+                // caught value. The original payload and ownership move directly.
+                handlers.pop();
+                leave(error, from, forwarded, way);
+                handlers.push(handler);
+                storage.reset(saved);
+                for (const [map, entries] of pendingLenses) {
+                    map.clear();
+                    entries.forEach(([key, lens]) => map.set(key, lens));
+                }
+                return;
+            }
             if (handler) {
                 way.push(locals.assign(handler.error, converted(error, from, handler.layout)));
                 way.push(locals.assign(handler.failed, 'true'));
@@ -3963,6 +3988,7 @@ ${joinCode(
                             error: fresh(),
                             failed: fresh(),
                             layout: caught,
+                            forwarding: i.forwarding,
                             edges: [],
                         };
                         /** Declared here, so both sides of the join can assign them. */

@@ -154,8 +154,7 @@ Unit drop_List_Char(List_Char value);
 Union_DivisionByZero_IndexOutOfBounds_IoError_Tuple_Int_Int_Tuple_String_String_String convert_error8(Union_IoError_Tuple_String_String_String from);
 Union_DivisionByZero_IndexOutOfBounds_IoError_Tuple_Int_Int_Tuple_String_String_String convert_error9(Union_IndexOutOfBounds_Tuple_Int_Int from);
 Union_DivisionByZero_IoError_Odd_Tuple_String_String_String_Int convert_error10(Union_DivisionByZero_Odd_Int from);
-Union_DivisionByZero_IoError_Odd_Tuple_String_String_String_Int convert_error11(Union_IoError_Tuple_String_String_String from);
-Union_DivisionByZero_IndexOutOfBounds_IoError_Tuple_Int_Int_Tuple_String_String_String convert_error12(Union_DivisionByZero_IoError_Tuple_String_String_String from);
+Union_DivisionByZero_IndexOutOfBounds_IoError_Tuple_Int_Int_Tuple_String_String_String convert_error11(Union_DivisionByZero_IoError_Tuple_String_String_String from);
 Union_DivisionByZero_IndexOutOfBounds_IoError_Tuple_Int_Int_Tuple_String_String_String share_Union_DivisionByZero_IndexOutOfBounds_IoError_Tuple_Int_Int_Tuple_String_String_String(Union_DivisionByZero_IndexOutOfBounds_IoError_Tuple_Int_Int_Tuple_String_String_String value);
 Unit drop_Union_DivisionByZero_IndexOutOfBounds_IoError_Tuple_Int_Int_Tuple_String_String_String(Union_DivisionByZero_IndexOutOfBounds_IoError_Tuple_Int_Int_Tuple_String_String_String value);
 int64_t int_add(int64_t a, int64_t b);
@@ -673,8 +672,8 @@ Union_Completed_Failed_Unit_Union_DivisionByZero_IndexOutOfBounds_IoEr_7fc60c86f
             String v41 = builder_finish(&v42);
             Outcome7 raised31 = native2(NULL, v41);
             if (__builtin_expect(raised31.failed, 0)) {
-                v36 = convert_error11(raised31.as.error);
-                goto catch29;
+                v1 = convert_error8(raised31.as.error);
+                goto catch20;
             }
             Callable_int64_t_to_int64_t_b14e13d862 v46 = (Callable_int64_t_to_int64_t_b14e13d862){.environment=NULL, .invoke0=_u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Ferrors_u25_2Elm_u40_halve};
             Outcome6 raised32 = _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Ferrors_u25_2Elm_u40_twice_function(NULL, v46, 6);
@@ -690,8 +689,8 @@ Union_Completed_Failed_Unit_Union_DivisionByZero_IndexOutOfBounds_IoEr_7fc60c86f
             String v49 = builder_finish(&v50);
             Outcome7 raised33 = native2(NULL, v49);
             if (__builtin_expect(raised33.failed, 0)) {
-                v36 = convert_error11(raised33.as.error);
-                goto catch29;
+                v1 = convert_error8(raised33.as.error);
+                goto catch20;
             }
             v35 = raised33.as.ok;
             goto caught29;
@@ -740,7 +739,7 @@ Union_Completed_Failed_Unit_Union_DivisionByZero_IndexOutOfBounds_IoEr_7fc60c86f
                     }
                     Union_DivisionByZero_IoError_Tuple_String_String_String v61 = v57;
                     Union_DivisionByZero_IoError_Tuple_String_String_String v63 = v61;
-                    v1 = convert_error12(v63);
+                    v1 = convert_error11(v63);
                     goto catch20;
                     break;
                 }
@@ -1050,13 +1049,7 @@ Union_DivisionByZero_IoError_Odd_Tuple_String_String_String_Int convert_error10(
     }
     abort();
 }
-Union_DivisionByZero_IoError_Odd_Tuple_String_String_String_Int convert_error11(Union_IoError_Tuple_String_String_String from) {
-    if (from.tag == Union_IoError_Tuple_String_String_String_IoError) {
-        return (Union_DivisionByZero_IoError_Odd_Tuple_String_String_String_Int){.tag = Union_DivisionByZero_IoError_Odd_Tuple_String_String_String_Int_IoError, .as.v1 = from.as.v0};
-    }
-    abort();
-}
-Union_DivisionByZero_IndexOutOfBounds_IoError_Tuple_Int_Int_Tuple_String_String_String convert_error12(Union_DivisionByZero_IoError_Tuple_String_String_String from) {
+Union_DivisionByZero_IndexOutOfBounds_IoError_Tuple_Int_Int_Tuple_String_String_String convert_error11(Union_DivisionByZero_IoError_Tuple_String_String_String from) {
     if (from.tag == Union_DivisionByZero_IoError_Tuple_String_String_String_DivisionByZero) {
         return (Union_DivisionByZero_IndexOutOfBounds_IoError_Tuple_Int_Int_Tuple_String_String_String){.tag = Union_DivisionByZero_IndexOutOfBounds_IoError_Tuple_Int_Int_Tuple_String_String_String_DivisionByZero, .as.v0 = from.as.v0};
     }

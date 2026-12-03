@@ -1,7 +1,7 @@
 // Bun Snapshot v1, https://bun.sh/docs/test/snapshots
 
 exports[`printer exposes version, unchanged semantic body, conservative facts and policy 1`] = `
-"optimized v2 passes=enabled
+"optimized v3 passes=enabled
 typed-ir 1
 unit entry0 : Int {
     entry {
@@ -17,6 +17,9 @@ completions {
 }
 uses {
   block 0: [{"cleanup":0,"computational":1,"value":"unit/expression/0/v0"}]
+}
+checked-errors {
+  block 0: {"cases":[],"open":false}
 }
 storage {
   block 0: {"debugCells":[],"releaseCells":[],"releaseDirectPlaces":[],"releaseTerminalMoves":[],"releaseTypedPlaces":[]}

@@ -1,3 +1,4 @@
+import { cleanupPermissions } from '../../optimized-ir/permissions.ts';
 import { borrowedCompletionOrder } from '../../typed-ir/place-semantics.ts';
 import { reportingDescriptors, reportingDescriptor } from '../../reporting.ts';
 import { matchStatements } from './control.ts';
@@ -133,6 +134,13 @@ export function lowerOptimizedTs(optimized: OptimizedProgram, options: TsOptions
     verifyOptimizedProgram(optimized);
     const program = optimized.body;
     const instructionFacts = new Map(optimized.facts.instructions.map((f) => [f.instruction, f]));
+    const checkedEdges = new Map(optimized.facts.checked.edges.map((e) => [e.instruction, e]));
+    const effectiveUnwind = (i: Instruction): readonly UnwindStep[] =>
+        options.debug || !optimized.passesEnabled
+            ? 'unwind' in i
+                ? (i.unwind ?? [])
+                : []
+            : (checkedEdges.get(i)?.release ?? ('unwind' in i ? (i.unwind ?? []) : []));
     const focusFacts = new Map(
         optimized.facts.instructions.flatMap((f) =>
             (f.focus ?? []).map((v) => [v.arm, v] as const),
@@ -461,7 +469,9 @@ export function lowerOptimizedTs(optimized: OptimizedProgram, options: TsOptions
             plan.cells.add(p),
         );
         const active = (steps: IRBlock['cleanup']) =>
-            steps.some((c) => c.kind === 'release' || c.kind === 'end' || !!options.debug);
+            cleanupPermissions(steps, new Map()).some(
+                (c) => c.release === 'retain' || !!options.debug,
+            );
         const instances = new Map(
             instructions.flatMap((i) =>
                 i.op === 'global' ? [[i.out.id, i.instance] as const] : [],
@@ -488,10 +498,11 @@ export function lowerOptimizedTs(optimized: OptimizedProgram, options: TsOptions
                 const t = instances.get(i.callee)!.type;
                 if (
                     close ||
-                    ((options.debug || instructionFacts.get(i)?.call?.normal !== 'empty') &&
+                    ((options.debug ||
+                        instructionFacts.get(i)?.call?.checkedThrow.arguments !== 'empty') &&
                         t.tag === 'fn' &&
                         t.args.some((a) => a.tag === 'flow' && !a.owned)) ||
-                    (i.unwind ?? []).some((c) => c.kind === 'discard' || active([c]))
+                    effectiveUnwind(i).some((c) => c.kind === 'discard' || active([c]))
                 ) {
                     plan.pending = true;
                     plan.continuations.add(i.out.id);
@@ -630,6 +641,7 @@ export function lowerOptimizedTs(optimized: OptimizedProgram, options: TsOptions
                 locals.add(place);
             },
             (t) => reportingDescriptor(t, descriptors),
+            (e) => (options.debug || !optimized.passesEnabled ? `rt.dispose(${e});` : `${e};`),
         );
         const values = new Map<string, SemanticFlow>();
         for (const i of functionInstructions) {
@@ -675,7 +687,12 @@ export function lowerOptimizedTs(optimized: OptimizedProgram, options: TsOptions
                   ? `pending.push({ok:function*(){${ok}},lens:function*(){${lens}},prepare:function*(){${prepare}},raised:function*(){${raised}}});`
                   : `pending.push({ok:()=>{${ok}},lens:()=>{${lens}},prepare:()=>{${prepare}},raised:()=>{${raised}}});`;
         const actions = (steps: IRBlock['cleanup']) =>
-            steps
+            (options.debug
+                ? steps
+                : cleanupPermissions(steps, values)
+                      .filter((c) => c.release === 'retain')
+                      .map((c) => c.step as IRBlock['cleanup'][number])
+            )
                 .map((c) =>
                     c.kind === 'release'
                         ? (symbolicLoans.get(c.loan)?.close ??
@@ -781,7 +798,7 @@ export function lowerOptimizedTs(optimized: OptimizedProgram, options: TsOptions
                 if (options.debug || i.op !== 'bind' || i.pattern.kind !== 'drop')
                     operands(i).forEach((v) => firstClass.add(v));
                 if ('unwind' in i)
-                    i.unwind?.forEach((c) => {
+                    effectiveUnwind(i).forEach((c) => {
                         if (c.kind === 'discard') firstClass.add(c.value);
                     });
                 nestedBlocks(i).forEach(collectUses);
@@ -1131,7 +1148,8 @@ export function lowerOptimizedTs(optimized: OptimizedProgram, options: TsOptions
                             return t?.tag === 'flow' && !t.owned;
                         });
                         const finish =
-                            !options.debug && instructionFacts.get(i)?.call?.normal === 'empty'
+                            !options.debug &&
+                            instructionFacts.get(i)?.call?.checkedThrow.arguments === 'empty'
                                 ? ''
                                 : borrowedCompletionOrder(borrowed)
                                       .map(
@@ -1139,7 +1157,7 @@ export function lowerOptimizedTs(optimized: OptimizedProgram, options: TsOptions
                                               `${options.debug ? `rt.read(${name(a)});` : ''}${finishLens(name(a))}`,
                                       )
                                       .join('');
-                        const unwind = unwindActions(i.unwind ?? []);
+                        const unwind = unwindActions(effectiveUnwind(i));
                         // The invocation is tail-positioned, but its borrowed arguments and
                         // crossed scopes still end after the eventual result. Keep those
                         // continuations in heap storage rather than on the JavaScript stack.
@@ -1236,7 +1254,7 @@ export function lowerOptimizedTs(optimized: OptimizedProgram, options: TsOptions
                         break;
                     case 'throw':
                         e = wrap(
-                            `${unwindActions(i.unwind)}throw new LaminarThrow(${name(i.value)});`,
+                            `${unwindActions(effectiveUnwind(i))}throw new LaminarThrow(${name(i.value)});`,
                         );
                         break;
                     case 'widen':
@@ -1463,7 +1481,7 @@ export function lowerOptimizedTs(optimized: OptimizedProgram, options: TsOptions
                         locals.add(i.backing);
                         placeTypes.set(i.backing, t.read);
                         e = wrap(
-                            `${name(i.backing)}=${name(i.initial)};return rt.scoped(${slot({ place: i.backing, path: [] }, t.read, t.write)},${closeFn(`rt.dispose(${suspending ? `yield* (function*(){${block(i.cleanup)}})()` : `(()=>{${block(i.cleanup)}})()`});`)});`,
+                            `${name(i.backing)}=${name(i.initial)};return rt.scoped(${slot({ place: i.backing, path: [] }, t.read, t.write)},${closeFn(`${options.debug ? 'rt.dispose(' : ''}${suspending ? `yield* (function*(){${block(i.cleanup)}})()` : `(()=>{${block(i.cleanup)}})()`}${options.debug ? ')' : ''};`)});`,
                         );
                         break;
                     }
@@ -1567,7 +1585,8 @@ export function lowerOptimizedTs(optimized: OptimizedProgram, options: TsOptions
                             return t?.tag === 'flow' && !t.owned;
                         });
                         const finish =
-                            !options.debug && instructionFacts.get(i)?.call?.normal === 'empty'
+                            !options.debug &&
+                            instructionFacts.get(i)?.call?.checkedThrow.arguments === 'empty'
                                 ? ''
                                 : borrowedCompletionOrder(borrowed)
                                       .map(
@@ -1610,7 +1629,7 @@ export function lowerOptimizedTs(optimized: OptimizedProgram, options: TsOptions
                                             },
                                             args: i.args.map(reference),
                                         };
-                            if (!i.unwind?.length) structured = invocation;
+                            if (!effectiveUnwind(i).length) structured = invocation;
                             else if (
                                 i.out.type.tag === 'plain' &&
                                 !reportingDescriptor(i.out.type.value, descriptors)
@@ -1637,7 +1656,7 @@ export function lowerOptimizedTs(optimized: OptimizedProgram, options: TsOptions
                                         handler: [
                                             {
                                                 kind: 'opaque',
-                                                source: `if(!(error instanceof LaminarThrow))throw error;${unwindActions(i.unwind)}throw error;`,
+                                                source: `if(!(error instanceof LaminarThrow))throw error;${unwindActions(effectiveUnwind(i))}throw error;`,
                                             },
                                         ],
                                     },
@@ -1645,8 +1664,8 @@ export function lowerOptimizedTs(optimized: OptimizedProgram, options: TsOptions
                                 continue;
                             }
                         }
-                        if (i.unwind?.length || finish) {
-                            const unwind = unwindActions(i.unwind ?? []);
+                        if (effectiveUnwind(i).length || finish) {
+                            const unwind = unwindActions(effectiveUnwind(i));
                             const body = `${initialize}let result${annotation(flow(i.out.type))};try {result=${invoke};}catch(error){if(!(error instanceof LaminarThrow))throw error;${finish}${unwind}throw error;}${i.out.type.tag === 'flow' ? `return rt.scoped(result,${closeFn(finish)});` : finish + 'return result;'}`;
                             e = suspending
                                 ? `yield* (function*(){${body}})()`

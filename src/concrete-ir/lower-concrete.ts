@@ -1,3 +1,5 @@
+import { forwardingErrorRoutes } from '../optimized-ir/errors.ts';
+import { erasedCases } from '../frontend/erase-unions.ts';
 import { focusShape } from '../optimized-ir/focus.ts';
 import { prepareProgram } from '../optimized-ir/optimize.ts';
 import { verifyOptimizedProgram } from '../optimized-ir/verify.ts';
@@ -499,6 +501,15 @@ export function lowerConcreteProgram(
                         body: lower(i.body),
                         caught: { id: i.caught.id, layout: layout(values.get(i.caught.id)!) },
                         handler: lower(i.handler),
+                        forwarding: forwardingErrorRoutes(
+                            i.handler,
+                            i.caught.id,
+                            i.caught.type.tag === 'plain'
+                                ? [...(erasedCases(i.caught.type.value) ?? [])].map(
+                                      ([name, items]) => ({ name, arity: items.length }),
+                                  )
+                                : [],
+                        ),
                     };
                 if (i.op === 'case-focus')
                     return {

@@ -13,9 +13,10 @@ export function patternLowering(
     name: (id: string) => string,
     bindPlace: (place: string, type: SemanticType) => string | void,
     reporting: (type: SemanticType) => { opaque: string } | undefined,
+    discard: (expression: string) => string,
 ) {
     const bind = (p: IRPattern, e: string): string => {
-        if (p.kind === 'drop') return `rt.dispose(${e});`;
+        if (p.kind === 'drop') return discard(e);
         if (p.kind === 'literal') return '';
         if (p.kind === 'bind') {
             const declaration = bindPlace(p.slot.place, p.type) ?? '';

@@ -616,9 +616,9 @@ func entry() Union_Completed_Failed_Unit_Union_DivisionByZero_IndexOutOfBounds_I
 			raised31_value, raised31_error, raised31_failed := native2(nil, strconv.FormatInt(v70, 10))
 			_, _ = raised31_value, raised31_error
 			if raised31_failed {
-				v62 = convertError11(raised31_error)
-				v63 = true
-				break caught29
+				v1 = convertError8(raised31_error)
+				v2 = true
+				break caught20
 			}
 			raised32_value, raised32_error, raised32_failed := _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Ferrors_u25_2Elm_u40_twice_function_2(Callable_int64_to_int64_25d0c6e1a4{environment: nil, invoke0: _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Ferrors_u25_2Elm_u40_halve_callable}, int64(6))
 			_, _ = raised32_value, raised32_error
@@ -631,9 +631,9 @@ func entry() Union_Completed_Failed_Unit_Union_DivisionByZero_IndexOutOfBounds_I
 			raised33_value, raised33_error, raised33_failed := native2(nil, strconv.FormatInt(v83, 10))
 			_, _ = raised33_value, raised33_error
 			if raised33_failed {
-				v62 = convertError11(raised33_error)
-				v63 = true
-				break caught29
+				v1 = convertError8(raised33_error)
+				v2 = true
+				break caught20
 			}
 			break caught29
 		}
@@ -662,7 +662,7 @@ func entry() Union_Completed_Failed_Unit_Union_DivisionByZero_IndexOutOfBounds_I
 				}
 				v105 := v99
 				v107 := v105
-				v1 = convertError12(v107)
+				v1 = convertError11(v107)
 				v2 = true
 				break caught20
 			}
@@ -827,14 +827,7 @@ func convertError10(from Union_DivisionByZero_Odd_Int) Union_DivisionByZero_IoEr
 	panic("unmatched case")
 }
 
-func convertError11(from Union_IoError_Tuple_String_String_String) Union_DivisionByZero_IoError_Odd_Tuple_String_String_String_Int {
-	if from.tag == Union_IoError_Tuple_String_String_String_IoError {
-		return Union_DivisionByZero_IoError_Odd_Tuple_String_String_String_Int{tag: Union_DivisionByZero_IoError_Odd_Tuple_String_String_String_Int_IoError, v1: from.v0}
-	}
-	panic("unmatched case")
-}
-
-func convertError12(from Union_DivisionByZero_IoError_Tuple_String_String_String) Union_DivisionByZero_IndexOutOfBounds_IoError_Tuple_Int_Int_Tuple_String_String_String {
+func convertError11(from Union_DivisionByZero_IoError_Tuple_String_String_String) Union_DivisionByZero_IndexOutOfBounds_IoError_Tuple_Int_Int_Tuple_String_String_String {
 	if from.tag == Union_DivisionByZero_IoError_Tuple_String_String_String_DivisionByZero {
 		return Union_DivisionByZero_IndexOutOfBounds_IoError_Tuple_Int_Int_Tuple_String_String_String{tag: Union_DivisionByZero_IndexOutOfBounds_IoError_Tuple_Int_Int_Tuple_String_String_String_DivisionByZero, v0: from.v0}
 	}

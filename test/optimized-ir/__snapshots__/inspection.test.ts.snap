@@ -1,7 +1,7 @@
 // Bun Snapshot v1, https://bun.sh/docs/test/snapshots
 
 exports[`scalar-native: optimized print fixture agrees across inspection backends 1`] = `
-"optimized v2 passes=enabled
+"optimized v3 passes=enabled
 typed-ir 1
 unit unit/definition/plus : (Int) -> Int {
     fn lambda0 : (Int) -> Int captures () parameters ($p0: Int) {
@@ -43,6 +43,11 @@ uses {
   block 1: [{"cleanup":0,"computational":1,"value":"unit/definition/plus/v3"},{"cleanup":0,"computational":1,"value":"unit/definition/plus/v4"},{"cleanup":0,"computational":1,"value":"unit/definition/plus/v5"}]
   block 2: [{"cleanup":0,"computational":1,"value":"unit/expression/0/v0"},{"cleanup":0,"computational":1,"value":"unit/expression/0/v1"},{"cleanup":0,"computational":1,"value":"unit/expression/0/v2"}]
 }
+checked-errors {
+  block 0: {"cases":[],"open":false}
+  block 1: {"cases":[],"open":false}
+  block 2: {"cases":[],"open":false}
+}
 storage {
   block 0: {"debugCells":[],"releaseCells":[],"releaseDirectPlaces":[],"releaseTerminalMoves":[],"releaseTypedPlaces":[]}
   block 1: {"debugCells":["unit/definition/plus/p65"],"releaseCells":["unit/definition/plus/p65"],"releaseDirectPlaces":[],"releaseTerminalMoves":[],"releaseTypedPlaces":[]}
@@ -52,7 +57,7 @@ storage {
 `;
 
 exports[`incoming-lens: optimized print fixture agrees across inspection backends 1`] = `
-"optimized v2 passes=enabled
+"optimized v3 passes=enabled
 typed-ir 1
 unit unit/definition/inc : (Int / Int) -> () {
     fn lambda0 : (Int / Int) -> () captures () parameters (lens $p0 $p0: Int) {
@@ -115,6 +120,11 @@ uses {
   block 1: [{"cleanup":0,"computational":1,"value":"unit/definition/inc/v0"},{"cleanup":0,"computational":1,"value":"unit/definition/inc/v2"},{"cleanup":0,"computational":1,"value":"unit/definition/inc/v3"},{"cleanup":0,"computational":1,"value":"unit/definition/inc/v4"},{"cleanup":0,"computational":1,"value":"unit/definition/inc/v5"}]
   block 2: [{"cleanup":0,"computational":1,"value":"unit/expression/0/v0"},{"cleanup":0,"computational":1,"value":"unit/expression/0/v1"},{"cleanup":0,"computational":1,"value":"unit/expression/0/v2"},{"cleanup":0,"computational":1,"value":"unit/expression/0/v3"},{"cleanup":0,"computational":1,"value":"unit/expression/0/v4"},{"cleanup":0,"computational":1,"value":"unit/expression/0/v5"},{"cleanup":0,"computational":1,"value":"unit/expression/0/v6"}]
 }
+checked-errors {
+  block 0: {"cases":[],"open":false}
+  block 1: {"cases":[],"open":false}
+  block 2: {"cases":[],"open":false}
+}
 storage {
   block 0: {"debugCells":[],"releaseCells":[],"releaseDirectPlaces":[],"releaseTerminalMoves":[],"releaseTypedPlaces":[]}
   block 1: {"debugCells":["unit/definition/inc/p65"],"releaseCells":["unit/definition/inc/p65"],"releaseDirectPlaces":[],"releaseTerminalMoves":[],"releaseTypedPlaces":[]}
@@ -124,7 +134,7 @@ storage {
 `;
 
 exports[`checked-cleanup: optimized print fixture agrees across inspection backends 1`] = `
-"optimized v2 passes=enabled
+"optimized v3 passes=enabled
 typed-ir 1
 unit entry0 : Int {
     entry {
@@ -160,6 +170,11 @@ completions {
 uses {
   block 0: [{"cleanup":0,"computational":1,"value":"unit/expression/0/v0"},{"cleanup":0,"computational":1,"value":"unit/expression/0/v1"},{"cleanup":0,"computational":1,"value":"unit/expression/0/v2"},{"cleanup":0,"computational":1,"value":"unit/expression/0/v3"},{"cleanup":0,"computational":1,"value":"unit/expression/0/v4"},{"cleanup":0,"computational":1,"value":"unit/expression/0/v5"},{"cleanup":0,"computational":1,"value":"unit/expression/0/v6"}]
 }
+checked-errors {
+  3: {"argumentCompletion":[],"cleanup":[],"cleanupErrors":"none","debug":"retain-original-observations","destination":{"cases":["Boom"],"open":false},"handler":2,"liveLoans":[],"livePlaces":[],"liveValues":[],"mapping":{"cases":[{"from":0,"name":"Boom","to":0}],"kind":"identity","source":["Boom"],"target":["Boom"]},"possible":{"cases":["Boom"],"open":false},"release":[],"trap":"bypass-cleanup"}
+  handler 0: {"caught":{"cases":["Boom"],"open":false},"forwarding":[],"mapping":{"cases":[],"kind":"residual","source":[],"target":[]},"residual":{"cases":[],"open":false}}
+  block 0: {"cases":[],"open":false}
+}
 storage {
   block 0: {"debugCells":["unit/expression/0/p64"],"releaseCells":["unit/expression/0/p64"],"releaseDirectPlaces":[],"releaseTerminalMoves":[],"releaseTypedPlaces":[]}
 }
@@ -167,7 +182,7 @@ storage {
 `;
 
 exports[`scoped-restoration: optimized print fixture agrees across inspection backends 1`] = `
-"optimized v2 passes=enabled
+"optimized v3 passes=enabled
 typed-ir 1
 unit unit/definition/shifted : (Int / Int) -> Int / Int {
     fn lambda0 : (Int / Int) -> Int / Int captures () parameters (lens $p0 $p0: Int) {
@@ -248,6 +263,12 @@ uses {
   block 0: [{"cleanup":0,"computational":1,"value":"unit/definition/shifted/v12"}]
   block 1: [{"cleanup":0,"computational":1,"value":"unit/definition/shifted/v1"},{"cleanup":0,"computational":1,"value":"unit/definition/shifted/v10"},{"cleanup":0,"computational":1,"value":"unit/definition/shifted/v11"},{"cleanup":0,"computational":1,"value":"unit/definition/shifted/v2"},{"cleanup":0,"computational":1,"value":"unit/definition/shifted/v3"},{"cleanup":0,"computational":1,"value":"unit/definition/shifted/v4"},{"cleanup":0,"computational":1,"value":"unit/definition/shifted/v5"},{"cleanup":0,"computational":1,"value":"unit/definition/shifted/v7"},{"cleanup":0,"computational":1,"value":"unit/definition/shifted/v8"},{"cleanup":0,"computational":1,"value":"unit/definition/shifted/v9"}]
   block 3: [{"cleanup":0,"computational":1,"value":"unit/expression/0/v0"},{"cleanup":0,"computational":1,"value":"unit/expression/0/v1"},{"cleanup":0,"computational":1,"value":"unit/expression/0/v2"},{"cleanup":0,"computational":1,"value":"unit/expression/0/v3"},{"cleanup":0,"computational":1,"value":"unit/expression/0/v4"},{"cleanup":0,"computational":1,"value":"unit/expression/0/v5"},{"cleanup":0,"computational":1,"value":"unit/expression/0/v6"},{"cleanup":0,"computational":1,"value":"unit/expression/0/v7"},{"cleanup":0,"computational":1,"value":"unit/expression/0/v8"}]
+}
+checked-errors {
+  block 0: {"cases":[],"open":false}
+  block 2: {"cases":[],"open":false}
+  block 1: {"cases":[],"open":false}
+  block 3: {"cases":[],"open":false}
 }
 storage {
   block 0: {"debugCells":[],"releaseCells":[],"releaseDirectPlaces":[],"releaseTerminalMoves":[],"releaseTypedPlaces":[]}

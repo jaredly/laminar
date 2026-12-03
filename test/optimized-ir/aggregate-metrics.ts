@@ -80,6 +80,17 @@ export function aggregateIrMetrics(program: TypedProgram, optimize: boolean) {
         ops,
         focusArms,
         unwindSteps,
+        checkedEdges: prepared.facts.checked.edges.length,
+        checkedCleanupSteps: prepared.facts.checked.edges.reduce((n, e) => n + e.cleanup.length, 0),
+        effectiveReleaseCleanupSteps: prepared.facts.checked.edges.reduce(
+            (n, e) => n + (optimize ? e.release.length : e.cleanup.length),
+            0,
+        ),
+        forwardingHandlerCases: prepared.facts.checked.handlers.reduce(
+            (n, h) => n + h.forwarding.length,
+            0,
+        ),
+        openCheckedEdges: prepared.facts.checked.edges.filter((e) => e.possible.open).length,
         completionObligations: prepared.facts.instructions.reduce(
             (n, f) => n + (Array.isArray(f.completion) ? f.completion.length : 0),
             0,

@@ -1,3 +1,5 @@
+import { forwardingErrorRoutes } from '../optimized-ir/errors.ts';
+import { erasedCases } from '../frontend/erase-unions.ts';
 import { focusShape } from '../optimized-ir/focus.ts';
 import { handleStorage, isScalarStorage, isScalarType, scalarTypes } from '../scalars.ts';
 import {
@@ -700,6 +702,19 @@ export function verifyConcreteProgram(p: ConcreteProgram): void {
                             },
                         },
                         '`try` contract changed',
+                    );
+                    eq(
+                        o.forwarding,
+                        forwardingErrorRoutes(
+                            i.handler,
+                            i.caught.id,
+                            i.caught.type.tag === 'plain'
+                                ? [...(erasedCases(i.caught.type.value) ?? [])].map(
+                                      ([name, items]) => ({ name, arity: items.length }),
+                                  )
+                                : [],
+                        ),
+                        'Forged error forwarding permission',
                     );
                     walk(i.body, o.body);
                     walk(i.handler, o.handler);

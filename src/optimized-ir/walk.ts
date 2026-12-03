@@ -1,3 +1,4 @@
+import { analyzeCheckedErrors } from './errors.ts';
 import { useIndex } from './native.ts';
 import { analyzeViews } from './focus.ts';
 import { analyzeStorage } from './permissions.ts';
@@ -79,6 +80,7 @@ export function indexProgram(body: TypedProgram): ProgramIndex {
     const described = instructions.map((f) => ({ ...f, ...views.instructions.get(f.instruction) }));
     return {
         body,
+        checked: analyzeCheckedErrors(body, described),
         uses: body.units
             .flatMap((u) => [u.entry, ...u.functions.map((f) => f.body)])
             .map((root) => {
