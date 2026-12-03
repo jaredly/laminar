@@ -123,9 +123,22 @@ The printer folds a binding into its use in two cases: a constant or global that
 and has the hint `t`, and the values that make up a block's result. Only values that are just
 built move this way, and a call or `match` only where it is the last statement, so no effect
 is reordered. A last call stays if its result is named. A `must` constant or global stays, so
-its mark can be seen, and so does anything that is dropped. Nothing is folded into a string,
+its mark can be seen, and so does anything that is dropped. A variable that a `try` annotation
+names as added stays too, so the annotation prints its name. Nothing is folded into a string,
 where a literal would be hard to read. In invalid IR, nothing is folded in a way that would
 hide the fault.
+
+A `match` on an outcome is laid out as straight-line code when its `Ok` arm is the
+continuation and its `Raised` arm only unwinds:
+
+```
+let (t4, !back0) = try{+player1, =board5} @[](t3, board1)
+let (r6, player4) = @dup(player1)
+...
+```
+
+The form is described in [the `try` print](linear-try.md). It is a printing form only: the
+`match` is still the IR.
 
 ## Lowering
 
@@ -359,6 +372,9 @@ fn @deep(n0) =
 
 A `match` on an outcome that would give it back as it is goes unwritten, so
 `fn apply(f, x) f(x)` is `f0(x0)`.
+
+A `match` on an outcome whose `Ok` arm is the continuation and whose `Raised` arm only unwinds
+prints as a `try`; see [the `try` print](linear-try.md).
 
 **Inside a `match`.** The IR has no jump, so an error leaves a `match` as part of what the
 `match` gives. If anything in an arm may throw, every arm gives `Ok` of its result and the

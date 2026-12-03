@@ -1,7 +1,7 @@
 import type { SemanticType, SemanticFlow } from '../../frontend/elaborated.ts';
 import type { Instance, EncodedLiteral } from '../../typed-ir/typed-ir.ts';
 import { BackendDiagnostic } from '../../backend/target.ts';
-import { printExpression } from './syntax.ts';
+import { printExpression, type Expression } from './syntax.ts';
 import { requireImport } from '../../runtime-imports.ts';
 import { nativeNamesInCategory } from '../../native-semantics.ts';
 const q = JSON.stringify;
@@ -33,7 +33,14 @@ export function scalarLowering(
         return v.number === '-0' ? '-0' : v.number;
     };
     /** The operation itself. Used both for a first-class native and for a direct call. */
-    const nativeCall = (instance: Instance, operands: readonly string[]): string => {
+    const nativeExpression = (instance: Instance, values: readonly Expression[]): Expression => {
+        const operands = values.map((v) => printExpression(v));
+        const text = (source: string): Expression => ({ kind: 'verbatim-literal', source });
+        const call = (source: string, args: Expression[]): Expression => ({
+            kind: 'call',
+            callee: text(source),
+            args,
+        });
         requireImport(instance.definition, 'ts');
         const n = instance.definition.slice(7),
             t = instance.type;
@@ -53,37 +60,35 @@ export function scalarLowering(
         if (arithmetic.has(n) && ot?.tag === 'con') {
             const big = ot.name === 'U64' || (ot.name === 'Int' && exact),
                 word = ['U8', 'U32', 'U64'].includes(ot.name);
-            const left = word && !big ? `BigInt(${a})` : a,
-                right = word && !big ? `BigInt(${b})` : b;
-            const raw = printExpression(
+            const left = word && !big ? call('BigInt', [values[0]!]) : values[0]!;
+            const right = word && !big ? call('BigInt', [values[1]!]) : values[1]!;
+            const raw: Expression =
                 n === '~-'
-                    ? {
-                          kind: 'unary',
-                          operator: '-',
-                          // A direct call may inline a negative literal; keep the signs apart.
-                          value: { kind: 'verbatim-literal', source: `(${left})` },
-                      }
-                    : {
-                          kind: 'binary',
-                          operator: n as '+' | '-' | '*' | '/' | '%',
-                          left: { kind: 'verbatim-literal', source: left },
-                          right: { kind: 'verbatim-literal', source: right },
-                      },
-            );
+                    ? { kind: 'unary', operator: '-', value: left }
+                    : { kind: 'binary', operator: n as '+' | '-' | '*' | '/' | '%', left, right };
             let result =
                 ot.name === 'Float'
                     ? raw
                     : ot.name === 'Int' && !exact
-                      ? `checkedInt(${n === '/' ? `Math.trunc(${raw})` : raw})`
-                      : word
-                        ? `BigInt.asUintN(${ot.name === 'U8' ? 8 : ot.name === 'U32' ? 32 : 64},${raw})`
-                        : `BigInt.asIntN(64,${raw})`;
-            if (word && !big) result = `Number(${result})`;
-            e =
-                (n === '/' || n === '%') && ot.name !== 'Float'
-                    ? // Object.is keeps a literal operand from narrowing to a literal type.
-                      `(Object.is(${b}, ${big ? '0n' : '0'}) ? scalarError('DivisionByZero') : ${result})`
-                    : result;
+                      ? call('checkedInt', [n === '/' ? call('Math.trunc', [raw]) : raw])
+                      : call(word ? 'BigInt.asUintN' : 'BigInt.asIntN', [
+                            text(
+                                word
+                                    ? ot.name === 'U8'
+                                        ? '8'
+                                        : ot.name === 'U32'
+                                          ? '32'
+                                          : '64'
+                                    : '64',
+                            ),
+                            raw,
+                        ]);
+            if (word && !big) result = call('Number', [result]);
+            // Conditional diagnostics duplicate operands only after they have been
+            // materialized; leave these complex operations at an opaque boundary.
+            if ((n === '/' || n === '%') && ot.name !== 'Float')
+                e = `(Object.is(${b}, ${big ? '0n' : '0'}) ? scalarError('DivisionByZero') : ${printExpression(result)})`;
+            else return result;
         } else if (arithmetic.has(n)) {
         } else if (['==', '!=', 'assertEqual'].includes(n))
             e =
@@ -93,7 +98,14 @@ export function scalarLowering(
         else if (['<', '>', '<=', '>='].includes(n) && ot?.tag === 'variable')
             e = `scalarOrder(${q(n)},${a},${b})`;
         else if (['<', '>', '<=', '>='].includes(n))
-            e = `(${a}${ot?.tag === 'con' && ot.name === 'Char' ? '.code' : ''} ${n} ${b}${ot?.tag === 'con' && ot.name === 'Char' ? '.code' : ''})`;
+            if (ot?.tag === 'con' && ot.name === 'Char') e = `(${a}.code ${n} ${b}.code)`;
+            else
+                return {
+                    kind: 'binary',
+                    operator: n as '<' | '>' | '<=' | '>=',
+                    left: values[0]!,
+                    right: values[1]!,
+                };
         else if (n === 'not') e = `!${a}`;
         else if (n === 'assert')
             e = `(${a} ? null : scalarError('AssertionFailed','The condition is false'))`;
@@ -143,8 +155,15 @@ export function scalarLowering(
         else if (n === 'writeFile') e = `rt.writeBytes(${a},${b},true,${exact})`;
         else if (n === 'dup') e = `rt.copy(rt.read(${a}))`;
         else return fail(`Native ${n} is not supported in Phase 1`);
-        return e;
+        return { kind: 'opaque', source: e };
     };
+    const nativeCall = (instance: Instance, operands: readonly string[]): string =>
+        printExpression(
+            nativeExpression(
+                instance,
+                operands.map((source) => ({ kind: 'verbatim-literal', source })),
+            ),
+        );
     const native = (instance: Instance): string => {
         requireImport(instance.definition, 'ts');
         const n = instance.definition.slice(7),
@@ -175,5 +194,5 @@ export function scalarLowering(
             ? `((${dictionary(ot)}${javascript ? '' : `: Num<${flow({ tag: 'plain', value: ot })}>`})=>${reference})(${dictionary(ot)})`
             : reference;
     };
-    return { literal, native, nativeCall };
+    return { literal, native, nativeCall, nativeExpression };
 }

@@ -1,3 +1,4 @@
+import { fuseAdjacent } from './fusion.ts';
 import {
     Code,
     binaryRank,
@@ -431,37 +432,38 @@ export class Locals {
                     else flat.push(isScope(s) ? mapScope(s, (e) => e, adjacent) : s);
                 });
             flatten(array);
-            for (let n = 0; n + 1 < flat.length; n++) {
-                const d = flat[n]!,
-                    next = flat[n + 1]!;
-                if (
-                    !isLocal(d) ||
-                    d.kind !== 'local' ||
-                    d.value === undefined ||
-                    blocked.has(d.name) ||
-                    occurrences.get(d.name) !== 1
-                )
-                    continue;
-                if (isLocal(next) && next.kind === 'set') {
-                    const r = this.recipe(next.value);
-                    if (r.kind === 'ref' && r.name === d.name) {
-                        flat[n + 1] = { ...next, value: d.value };
-                        flat.splice(n--, 1);
-                    }
-                } else if (isExpr(next)) {
-                    const r = this.recipe(next);
-                    if (
-                        r.kind === 'compose' &&
-                        r.returns &&
-                        r.parts.length === 1 &&
-                        r.parts[0]!.kind === 'ref' &&
-                        r.parts[0]!.name === d.name
-                    ) {
-                        flat[n + 1] = this.returnValue(d.value);
-                        flat.splice(n--, 1);
-                    }
-                }
-            }
+            flat.splice(
+                0,
+                flat.length,
+                ...fuseAdjacent(flat, {
+                    definition: (d) =>
+                        isLocal(d) &&
+                        d.kind === 'local' &&
+                        d.value !== undefined &&
+                        !blocked.has(d.name) &&
+                        occurrences.get(d.name) === 1
+                            ? { id: d.name, value: d.value }
+                            : undefined,
+                    reads: (s) => contents(s as Single).flatMap(refs),
+                    substitute: (next, id, value) => {
+                        if (isLocal(next) && next.kind === 'set') {
+                            const r = this.recipe(next.value);
+                            if (r.kind === 'ref' && r.name === id) return { ...next, value };
+                        } else if (isExpr(next)) {
+                            const r = this.recipe(next);
+                            if (
+                                r.kind === 'compose' &&
+                                r.returns &&
+                                r.parts.length === 1 &&
+                                r.parts[0]!.kind === 'ref' &&
+                                r.parts[0]!.name === id
+                            )
+                                return this.returnValue(value);
+                        }
+                        return undefined;
+                    },
+                }),
+            );
             // A suffix of single-use snapshot loads can flow into a return
             // consisting only of aggregates and stable values. Cross no other
             // statements, calls or control-flow boundaries, and keep load order.

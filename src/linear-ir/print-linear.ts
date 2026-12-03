@@ -49,6 +49,75 @@ const builds = (expr: Expr): boolean => expr.op !== 'call' && expr.op !== 'match
 type Binding = Statement & { op: 'let'; pattern: Pattern & { kind: 'bind' } };
 const isBinding = (s: Statement): s is Binding => s.op === 'let' && s.pattern.kind === 'bind';
 
+/** What happens to one variable on the `Raised` path: dropped, or put into the raised form. */
+type TryEntry = { tag: '-' | '--' | '+' | '='; var: Var };
+/** A `match` on an outcome that prints as a `try`. */
+type TryView = {
+    value: Var;
+    /** The `Ok` arm's pattern; its items are the payload. */
+    okPattern: Pattern & { kind: 'construct' };
+    /** The `Raised` arm's pattern, whose variables the entries name. */
+    raisedPattern: Pattern & { kind: 'construct' };
+    okBody: Block;
+    entries: TryEntry[];
+};
+
+/**
+ * The view of a `match` that prints as a `try`, if the block's result is one. The shape is
+ * the error protocol's: `Ok(...) -> continuation` and `Raised(error, ...) ->` drops then a
+ * re-raise. Everything else, including malformed IR, keeps the `match`.
+ */
+const tryView = (block: Block, uses: ReadonlyMap<string, number>): TryView | undefined => {
+    const last = block.statements.at(-1);
+    if (!last || !isBinding(last) || last.value.op !== 'match') return undefined;
+    const bound = last.pattern.var;
+    if (block.result.id !== bound.id || uses.get(bound.id) !== 1) return undefined;
+    const { value, arms } = last.value;
+    if (arms.length !== 2) return undefined;
+    const okArm = arms[0]!,
+        raisedArm = arms[1]!;
+    if (okArm.pattern.kind !== 'construct' || okArm.pattern.name !== 'Ok') return undefined;
+    if (raisedArm.pattern.kind !== 'construct' || raisedArm.pattern.name !== 'Raised')
+        return undefined;
+    const [errorPattern, ...payloadPatterns] = raisedArm.pattern.items;
+    if (!errorPattern || errorPattern.kind !== 'bind') return undefined;
+    if (payloadPatterns.some((p) => p.kind !== 'bind')) return undefined;
+    const error = errorPattern.var;
+    const payload = payloadPatterns as (Pattern & { kind: 'bind' })[];
+    const patternIds = new Set([error.id, ...payload.map((p) => p.var.id)]);
+    const raisedBody = raisedArm.body;
+    const final = raisedBody.statements.at(-1);
+    if (!final || final.op !== 'let' || final.pattern.kind !== 'bind') return undefined;
+    if (raisedBody.result.id !== final.pattern.var.id) return undefined;
+    if (final.value.op !== 'construct' || final.value.name !== 'Raised') return undefined;
+    const [errorUse, ...out] = final.value.items;
+    if (!errorUse || errorUse.id !== error.id) return undefined;
+    // Only drops may come before the re-raise.
+    const dropped: Var[] = [];
+    for (const statement of raisedBody.statements.slice(0, -1)) {
+        if (statement.op !== 'drop' || statement.value.must) return undefined;
+        dropped.push(statement.value);
+    }
+    // The whole arm is the drops and the re-raise, each variable consumed once.
+    const consumed = [error, ...out, ...dropped];
+    if (new Set(consumed.map((v) => v.id)).size !== consumed.length) return undefined;
+    if (payload.some((p) => !consumed.some((v) => v.id === p.var.id))) return undefined;
+    const entries: TryEntry[] = [
+        ...dropped.filter((v) => patternIds.has(v.id)).map((v): TryEntry => ({ tag: '-', var: v })),
+        ...dropped
+            .filter((v) => !patternIds.has(v.id))
+            .map((v): TryEntry => ({ tag: '--', var: v })),
+        ...out.map((v): TryEntry => ({ tag: patternIds.has(v.id) ? '=' : '+', var: v })),
+    ];
+    return {
+        value,
+        okPattern: okArm.pattern,
+        raisedPattern: raisedArm.pattern,
+        okBody: okArm.body,
+        entries,
+    };
+};
+
 const droppedIds = (block: Block): string[] =>
     block.statements.flatMap((s) => {
         if (s.op === 'drop') return [s.value.id];
@@ -65,12 +134,43 @@ class Printer {
     private readonly uses = new Map<string, number>();
     /** What a `drop` names is never folded away. */
     private readonly dropped: ReadonlySet<string>;
+    /** A variable a `try` annotation names as added: folding it would print a literal there. */
+    private readonly pinned: ReadonlySet<string>;
+    /** The matches that print as a `try`, by the match expression. */
+    private readonly views = new WeakMap<Expr, TryView>();
+    private readonly found: TryView[] = [];
     /** Bindings folded into their use, by the id of what they bind. */
     private readonly folded = new Map<string, Expr>();
 
     constructor(body: Block) {
         forEachUse(body, (v) => this.uses.set(v.id, (this.uses.get(v.id) ?? 0) + 1));
         this.dropped = new Set(droppedIds(body));
+        this.collect(body);
+        this.pinned = new Set(
+            this.found.flatMap((view) =>
+                view.entries.filter((e) => e.tag === '+').map((e) => e.var.id),
+            ),
+        );
+    }
+
+    /** Records the `try` view of every block, before anything is laid out or folded. */
+    private collect(block: Block): void {
+        const view = tryView(block, this.uses);
+        if (view) {
+            this.views.set((block.statements.at(-1) as Binding).value, view);
+            this.found.push(view);
+        }
+        for (const statement of block.statements) {
+            if (statement.op === 'drop') continue;
+            if (statement.value.op === 'lambda') this.collect(statement.value.body);
+            else if (statement.value.op === 'match')
+                statement.value.arms.forEach((arm) => this.collect(arm.body));
+        }
+    }
+
+    private viewOf(block: Block): TryView | undefined {
+        const last = block.statements.at(-1);
+        return last && isBinding(last) ? this.views.get(last.value) : undefined;
     }
 
     declare(v: Var): string {
@@ -113,7 +213,8 @@ class Printer {
             folded.add(statement);
             this.folded.set(statement.pattern.var.id, statement.value);
         };
-        const single = (id: string) => this.uses.get(id) === 1 && !this.dropped.has(id);
+        const single = (id: string) =>
+            this.uses.get(id) === 1 && !this.dropped.has(id) && !this.pinned.has(id);
         /** Whether the one use of `id` is somewhere after statement `at`. */
         const usedAfter = (id: string, at: number): boolean => {
             let found = false;
@@ -175,20 +276,54 @@ class Printer {
         return folded;
     }
 
+    /** One statement's line. */
+    private statementLine(statement: Statement): string {
+        if (statement.op === 'drop') return `drop ${this.ref(statement.value)}`;
+        // The value is printed first: its own bindings are numbered before the pattern's.
+        const value = this.expr(statement.value);
+        return `let ${this.pattern(statement.pattern)} = ${value}`;
+    }
+
     /** A block's lines: its statements, then its result. */
     lines(block: Block): string[] {
         const folded = this.fold(block);
+        const view = this.viewOf(block);
+        if (view) return this.tryLines(block, view, folded);
         const lines: string[] = [];
         for (const statement of block.statements) {
             if (folded.has(statement)) continue;
-            if (statement.op === 'drop') lines.push(`drop ${this.ref(statement.value)}`);
-            else {
-                // The value is printed first: its own bindings are numbered before the pattern's.
-                const value = this.expr(statement.value);
-                lines.push(`let ${this.pattern(statement.pattern)} = ${value}`);
-            }
+            lines.push(this.statementLine(statement));
         }
         lines.push(this.ref(block.result));
+        return lines;
+    }
+
+    /**
+     * A block whose result is a `try` match. The statements before the match, then the
+     * continuation, with what the failure path does in the braces.
+     */
+    private tryLines(block: Block, view: TryView, folded: Set<Statement>): string[] {
+        const lines: string[] = [];
+        const last = block.statements.at(-1);
+        for (const statement of block.statements) {
+            if (statement === last || folded.has(statement)) continue;
+            lines.push(this.statementLine(statement));
+        }
+        // The payload is the `Ok` pattern without its wrapper, declared before the continuation.
+        const items = view.okPattern.items;
+        const payload =
+            items.length === 0
+                ? '()'
+                : items.length === 1
+                  ? this.pattern(items[0]!)
+                  : `(${items.map((p) => this.pattern(p)).join(', ')})`;
+        const body = this.lines(view.okBody);
+        // The `Raised` variables keep the names the `match` print gave them, though only the
+        // entries show them.
+        for (const pattern of view.raisedPattern.items) this.pattern(pattern);
+        const entries = view.entries.map((e) => `${e.tag}${this.ref(e.var)}`).join(', ');
+        lines.push(`let ${payload} = try{${entries}} ${this.ref(view.value)}`);
+        lines.push(...body);
         return lines;
     }
 

@@ -1,9 +1,11 @@
 # Generic optimization contract and Stage 0 audit
 
-Stages 0–2, 2026-12-02. This document fixes the contracts for the implementation in
+Stages 0–5, 2026-12-02. This document fixes the contracts for the implementation in
 [the staged plan](plans/shared-generic-optimization-plan.md). Stage 1 implements the
 verified optimization boundary; Stage 2 adds the direct native form and its first
-canonicalization pass. Later semantic rewrite passes remain pending.
+canonicalization pass. Stage 3 adds shared provenance and scalar-read canonicalization.
+Stage 4 adds shared simplification and lowering permissions; Stage 5 consumes them in
+TypeScript representation and shared target-local passes. Native adoption remains Stage 6.
 
 ## Program and fact ownership
 
@@ -236,3 +238,199 @@ boundary; Stage 6 should remove the expansion once C/Go consume the canonical id
 The same optimized generic body therefore feeds both direct TypeScript and
 specialization-based C/Go compilation. Stage 2 tests live in
 `test/optimized-ir/native.test.ts`.
+
+## Stage 3 scalar reads and shared provenance
+
+`scalar-read` is a non-consuming scalar snapshot at its instruction, not a recipe
+for a later load. It carries a `SlotRef`, the original copy call's `origin` and
+output (including shared/owned mode), and `copy`, the original `native/dup`
+`Instance`. The instance is semantic compatibility data, not a target dictionary.
+The verifier checks the native instance, scalar identity, matching read/write and
+result types, lexical visibility, active loan permissions, and fullness. Scalars
+come from the central scalar table; generic variables, aggregates, closures,
+vectors and opaque nominal wrappers cannot acquire scalar-copy identity through
+their representation.
+
+The pass recognizes a same-block direct `acquire` and unadapted `global native/dup`
+whose only consumers are that nondetached copy call. Whole-root uses include nested
+blocks and unwind discards. It replaces the call at its original sequencing point,
+then removes only the now unused acquired reference and global. It does not move
+reads across writes, calls, branches or cleanup. An alias through a computed,
+scoped, joined, aggregate or unknown lens value keeps the original copy graph;
+a direct reborrow into an existing computed/scoped owner may still be read because
+that reference does not own its owner's restoration.
+
+A direct lexical loan used solely by scalar reads can also be retired. Its source
+must be one direct acquisition, with no computed owners, surviving child loans,
+give/focus consumers or other permitted operations. The pass replaces each read's
+permission with the parent permission and removes the source acquire, borrow,
+normal/exceptional release edges and unit loan entry together. Computed loan
+backing and its cleanup remain intact. Every transformed graph is reverified and
+its facts recomputed before freezing; bindings, origins and nominal metadata stay
+available even when a loan is removed.
+
+`typed-ir/place-semantics.ts` extracts linear lowering's `Shape`, `shapeOf`,
+`stepAt`, `partAt` and direct-lens distinction as `PlaceShape`, `placeShape` and
+`directLens`. Linear lowering uses the shared queries and retains SSA/storage
+transfer emission. Typed verification now uses `placeComponent`, built from those
+same semantic record/tuple/wrapper paths. This extraction preserves open record
+remainders and `UNWRAP`; it introduces no positional assumption into generic IR.
+
+The instruction index now includes recomputable descriptive effects, escape,
+provenance and completion. Scalar reads report mutable-read/debug-fullness effects,
+no lens escape, and empty completion. Acquired references/reborrows have empty
+completion independently of their source's restoration; a unique nondetached dup
+consumer proves that reference does not escape. Other uses stay unknown. Scoped
+lenses carry their exact cleanup block as an obligation; aggregates concatenate
+known child obligations in source order. Incoming source restoration, unknown
+calls, returned lenses, joins, capture retention and recursive summaries stay
+unknown. Each nested region, including deferred cleanup and handlers, is analyzed
+independently; facts never flow optimistically through a join. These facts grant
+no permission to remove executable cleanup. Verification checks embedded body
+identities as well as fact contents, rejecting structurally equal foreign blocks.
+
+The evaluator performs the same scalar copy through the existing copy/owned
+semantics. TS emits a snapshot local through `rt.scalarRead`, which uses the
+existing `getPath` and `checkFull` implementations with the original projection and
+empty-place diagnostics; it constructs no lens for a scalar read. Incoming storage
+is peeked without ending it. `expandNativeProgram`/`expandNativeUnit` now expand
+both canonical forms: a scalar read becomes a deterministic fresh acquire/global/
+call sequence with its retained dup instance and sharing mode. Specialization,
+linear lowering and consequently C/Go use this verified compatibility boundary.
+Native consumption of the canonical forms themselves remains Stage 6 work.
+
+`test/optimized-ir/scalar-read.test.ts` covers original/transformed/expanded
+execution, enabled/disabled TS passes in both integer modes and debug settings,
+read snapshots around mutation and calls, captures, joins, record projections,
+lexical and computed loans, cleanup bodies, checked unwind, incoming restoration
+and overflow traps, sharing, non-scalar/opaque/generic counterexamples, malformed
+reads, stale facts, ordered aggregate obligations, deterministic optimization and
+selected C/Go/TS backend execution. Historical Stage 0 snapshots stay unchanged;
+`examples/1-plain-fns.lm.ts` is refreshed from the real CLI.
+
+## Stage 4 simplification and lowering permissions
+
+`optimized-ir/simplify.ts` performs strictly shrinking rewrites. An exact-flow
+`widen` is an immutable value alias: its value operands, region results and checked
+unwind discards are retargeted without touching place, binding, loan or origin
+identities. Portable scalar constants and their explicit discard bindings can disappear
+because these values have no allocation identity or disposal observation. Calls,
+checked arithmetic, scalar reads, closures, and cleanup are retained even when a
+result is discarded. Unknown effects never qualify for deletion. Integer literals outside the common safe
+range retain their target-dependent range diagnostics, including in otherwise
+unreachable arms.
+
+A same-block literal Bool test may select a literal-only arm and replace the case
+with that arm's scope. It keeps the selected block and cleanup. Arms with setup,
+restoration, divergence, bindings or a lens result are excluded. In particular,
+lens cases retain their joined target/loan protection proof; selecting one target
+without rebuilding computed-loan ownership metadata would be invalid. Branches
+that always throw remain unchanged rather than requiring a new divergence pass.
+
+`optimized-ir/permissions.ts` indexes explicit semantic place operands and cleanup
+steps, excluding storage introductions and type metadata. Each independently bound
+root has `releaseCells`, `debugCells`, `releaseDirectPlaces`, and identity-bound
+`releaseTerminalMoves`. A backward may-liveness analysis joins alternative branches
+and propagates checked-handler observations into the protected body. Incoming
+lenses, captures, projections, address taking, permitted aliases, deferred cleanup
+and lexical release obligations block invalidation elision. Lexical releases are
+currently a whole-root barrier. No optimistic retained-alias or recursion summary
+is assumed. Debug observations retain storage and every move's invalidation.
+
+The semantic move always remains in the body and in evaluator execution. The
+release permission only allows a backend to omit its physical emptying when no
+later normal or checked path can observe that storage. A direct storage permission
+also requires every move from the place to be terminal on its own path. TS consumes
+these facts instead of its former `placeUsage`/`simpleMoves` heuristics and arbitrary
+object-property slot scans. Its tail-loop, continuation and owned-lens machinery
+can impose additional representation barriers. Representation choices and broader
+local fusion remain Stage 5 work.
+
+Instruction call facts distinguish scalar argument materialization identity from
+unknown generic/aggregate preparation. Borrowed argument completion concatenates
+known obligations in reverse argument order; aggregate obligations still have their
+original source order. Normal completion defers lens-valued results, while the
+checked-throw edge completes borrowed arguments before its original ordered unwind
+steps. Traps explicitly bypass cleanup. Detached/unknown callees and unproven lens
+provenance retain unknown completion. Incoming source restoration is never inferred
+empty from an empty reborrow. Debug fullness, disposal and restoration observations
+remain separate from release completion. These descriptive call facts do not yet
+remove TS call wrappers; Stage 5 will consume them.
+
+The optimizer recomputes all facts after simplification. Verification recomputes
+storage and call facts, validates embedded instruction/block identities against the
+final body, and rejects forged or stale permissions. The entire envelope and its
+facts remain frozen. `test/optimized-ir/permissions.test.ts` covers shrinking
+rewrites, retained effectful operations, branching terminal moves, alias/capture/
+incoming-lens barriers, debug storage, reverse call completion, checked unwind,
+trap bypass, returned-lens deferral, and selected C/Go/TS execution. The actual CLI
+plain-function artifact reflects the newly shared terminal-move permission; it
+still contains scalar-read helpers and intermediate target locals until Stage 5.
+
+## Stage 5 TypeScript representation and shared target passes
+
+`StorageFacts.releaseTypedPlaces` binds each eligible scalar root to its stable
+semantic type. It requires root-only operations, unchanged read/write types and
+single-consumer acquisitions used by swaps or calls with proven empty normal
+completion. Projections, permitted aliases, retained/deferred lenses, owned roots,
+captures and type changes retain erased storage. Terminal-move analysis can now
+look past these completed scalar borrows; the ordinary semantic move remains in
+the checked graph, and a mutable/addressed root retains its actual cell. Debug
+storage and cleanup are unchanged. The verifier recomputes these identity-bound
+permissions against the final body.
+
+The TS lowerer uses these permissions for `T | Empty` mutable storage and uses
+parameter identities directly when no cell is required. A scalar-read from such
+an immutable parameter becomes the parameter expression in release mode. Debug
+reads retain `rt.scalarRead` and its fullness diagnostics. Other scalar snapshots
+are structural calls at their original sequencing points, so they cannot cross a
+write, an earlier call operand or an opaque control/cleanup region.
+
+Root boundary lenses use `rt.ref<R,W>` without a projection for an empty path.
+Incoming parameters can retain their typed lens representation rather than an
+erased alias cell. A single-consumer root acquire used by a swap may disappear
+when completion is proven empty and its old value is discarded or has unit type.
+The root becomes an assignment; a borrowed incoming root becomes `.replace`,
+which preserves the incoming owner's restoration. Swaps with meaningful old
+results retain their runtime implementation. A move from an incoming lens still
+calls `rt.move` before checked arithmetic; overflow leaves the lens empty and
+never finishes its owner. This behavior is checked through an independently
+constructed lens passed to the retained function ABI on Bun and Node.
+
+Call materialization facts now describe scalar lens read types as identity
+materializations too. Release calls use those facts to omit self-copy preparation,
+and use empty normal/checked completion facts to omit finish/catch wrappers when
+there are no unwind obligations. Tail continuation planning consumes the same
+facts. Debug materialization/finish observations remain. Incoming/scoped cleanup,
+returned-lens deferral, aggregate restoration and unknown completions keep their
+existing runtime machinery.
+
+`backend/imperative/fusion.ts` extracts adjacent, single-use local forwarding from
+`Locals.simplify`; C and Go use it through their existing statement adapter. TS
+uses the same algorithm with an evaluation-order adapter in `syntax.ts`, replacing
+the former independent TS fusion loop and `completeReturn` recognizer. The adapter
+tracks stable identities and explicit return/assignment/discard destinations.
+Supported arithmetic, scalar reads, direct calls, writes, Boolean branches,
+checked-unwind try/catch and generator delegation are structural nodes. Generator
+calls carry explicit result type arguments because `rt.call` deliberately erases
+its callable's return type. Complex closures, dictionary factories and restoration
+regions remain opaque migration barriers. TS does not invoke C/Go's numeric
+folding: both checked additions and exact-integer wrapping remain explicit, with
+no reassociation or literal arithmetic folding.
+
+Both CLI review artifacts meet the output contracts. The plain example has nested
+checked additions, direct `if (n < 2)` and no program casts, forwarding arrows,
+parameter cells or runtime read lenses. The lens example has one boundary ref,
+typed scalar storage, direct writes and no borrowed-call IIFE/catch/self-copy.
+`generic.lm.ts` remains unchanged. `test/optimized-ir/stage5-metrics.json` records
+program-only observations (including the runtime instance local): the formatted
+plain/lens bodies have 30/32 lines, 1/3 locals, no IIFEs and no casts. Reproduce
+with `bun test/optimized-ir/capture-stage5.ts`; historical Stage 0 metrics remain
+unchanged. Structural assertions, rather than line budgets, define acceptance.
+
+Focused coverage is in `test/optimized-ir/representation.test.ts`, alongside the
+existing scalar-read/permission and TS corpus suites. It includes renamed
+examples, original/transformed evaluator comparison, passes enabled/disabled,
+default/exact integers, debug/release, direct/suspending execution, strict Bun/Node
+assembly, old swap values, consumed RHS, snapshots, type changes, deferred lenses,
+checked cleanup, unknown aliases, fusion order and move-before-overflow ownership.

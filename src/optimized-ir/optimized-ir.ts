@@ -1,19 +1,41 @@
-import type { TypedProgram, Instruction, IRBlock, IRUnit } from '../typed-ir/typed-ir.ts';
+import type { StorageFacts } from './permissions.ts';
+import type { Completion, LensProvenance, Observation } from './provenance.ts';
+import type {
+    TypedProgram,
+    Instruction,
+    IRBlock,
+    IRUnit,
+    UnwindStep,
+} from '../typed-ir/typed-ir.ts';
 
 /** Pass selection is independent of backend/debug/integer realization. Disabled passes
  * still clone, index and verify the semantic body. v1 canonicalizes supported scalar
- * natives into the direct `native` form; facts remain conservative. */
+ * natives and proven scalar copies; descriptive facts remain conservative. */
 export type OptimizationOptions = { optimize?: boolean };
 export type InstructionFacts = {
     readonly instruction: Instruction;
-    readonly effects: 'unknown';
-    readonly completion: 'unknown';
+    readonly effects: 'unknown' | readonly Observation[];
+    readonly completion: Completion;
+    readonly provenance: LensProvenance;
+    readonly call?: {
+        readonly materialization: readonly ('scalar-identity' | 'unknown')[];
+        readonly normal: Completion;
+        readonly checkedThrow: {
+            readonly arguments: Completion;
+            readonly unwind: readonly UnwindStep[];
+        };
+        readonly returnedLens: 'deferred' | 'none';
+        readonly debug: readonly ('fullness' | 'disposal' | 'restoration')[];
+        readonly trap: 'bypass-cleanup';
+    };
+    readonly escape: 'unknown' | 'none';
 };
 export type ProgramIndex = {
     readonly body: TypedProgram;
     readonly nodes: readonly object[];
     readonly units: readonly IRUnit[];
     readonly blocks: readonly IRBlock[];
+    readonly storage: readonly StorageFacts[];
     readonly instructions: readonly InstructionFacts[];
 };
 export type OptimizedProgram = {

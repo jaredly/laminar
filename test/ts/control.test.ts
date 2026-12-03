@@ -14,7 +14,7 @@ const guarded =
 
 test('Boolean and exhaustive tag/string matches have source-shaped control flow', () => {
     const boolean = code('fn choose(x) {if x then 1 else 2}\n(choose(true),choose(false))');
-    expect(boolean).toContain('if (matched)');
+    expect(boolean).toContain('if (x)');
     expect(boolean).toContain('else');
     expect(boolean).toContain('return 1;');
     expect(boolean).not.toContain('unmatched-case');

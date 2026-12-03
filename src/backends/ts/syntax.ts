@@ -1,3 +1,4 @@
+import { fuseAdjacent } from '../../backend/imperative/fusion.ts';
 /** Small target syntax tree. Type annotations are target type syntax, never Laminar source. */
 export type Expression =
     // Migration boundaries are never assumed pure or duplicated by target passes.
@@ -12,10 +13,11 @@ export type Expression =
     | { kind: 'call'; callee: Expression; args: Expression[]; types?: string[] }
     | {
           kind: 'binary';
-          operator: '+' | '-' | '*' | '/' | '%' | '===' | '!==';
+          operator: '+' | '-' | '*' | '/' | '%' | '===' | '!==' | '<' | '>' | '<=' | '>=';
           left: Expression;
           right: Expression;
       }
+    | { kind: 'delegate'; value: Expression }
     | { kind: 'unary'; operator: '-' | '!'; value: Expression }
     | { kind: 'assign'; target: Expression; value: Expression }
     | { kind: 'arrow'; parameters: Parameter[]; body: Expression | Statement[]; returns?: string };
@@ -23,10 +25,12 @@ export type Parameter = { name: string; type?: string };
 export type Statement =
     | { kind: 'opaque'; source: string }
     | { kind: 'local'; id: string; spelling: string; type?: string; value: Expression }
+    | { kind: 'declare'; spelling: string; type?: string }
     | { kind: 'variable'; name: string; mutable?: boolean; type?: string; value: Expression }
     | { kind: 'expression'; value: Expression }
     | { kind: 'return'; value?: Expression }
     | { kind: 'throw'; value: Expression }
+    | { kind: 'try'; body: Statement[]; caught: string; handler: Statement[] }
     | {
           kind: 'switch';
           value: Expression;
@@ -82,6 +86,7 @@ const parameters = (items: Parameter[]) =>
 /** Larger values bind more tightly. Opaque fragments are conservative boundaries. */
 function precedence(e: Expression): number {
     if (e.kind === 'opaque' || e.kind === 'arrow' || e.kind === 'assign') return 1;
+    if (e.kind === 'delegate') return 2;
     if (e.kind === 'unary') return 16;
     if (e.kind === 'binary')
         return ['*', '/', '%'].includes(e.operator)
@@ -133,8 +138,12 @@ function expression(e: Expression, depth: number): string {
             return `${printExpression(e.object, depth, 19)}[${typeof e.key === 'string' ? JSON.stringify(e.key) : printExpression(e.key, depth)}]`;
         case 'call':
             return `${printExpression(e.callee, depth, 19)}${e.types?.length ? `<${e.types.join(', ')}>` : ''}(${e.args.map((v) => printExpression(v, depth)).join(', ')})`;
+        case 'delegate':
+            return `yield* ${printExpression(e.value, depth, 2)}`;
         case 'unary':
-            return `${e.operator}${printExpression(e.value, depth, 17)}`;
+            return e.operator === '-'
+                ? `-(${printExpression(e.value, depth)})`
+                : `!${printExpression(e.value, depth, 17)}`;
         case 'assign':
             return `${printExpression(e.target, depth, 2)} = ${printExpression(e.value, depth, 1)}`;
         case 'binary':
@@ -155,11 +164,17 @@ function statement(s: Statement, depth: number): string {
         case 'local':
             text = `const ${s.spelling}${annotation(s.type)} = ${printExpression(s.value, depth)};`;
             break;
+        case 'declare':
+            text = `let ${s.spelling}${annotation(s.type)};`;
+            break;
         case 'variable':
             text = `${s.mutable ? 'let' : 'const'} ${identifier(s.name)}${annotation(s.type)} = ${printExpression(s.value, depth)};`;
             break;
         case 'expression':
             text = `${s.value.kind === 'opaque' || s.value.kind === 'object' ? `(${printExpression(s.value, depth)})` : printExpression(s.value, depth)};`;
+            break;
+        case 'try':
+            text = `try ${block(s.body, depth)} catch (${s.caught}) ${block(s.handler, depth)}`;
             break;
         case 'throw':
             text = `throw ${printExpression(s.value, depth)};`;
@@ -186,89 +201,128 @@ export function printModule(module: TsModule): string {
     return module.statements.map((s) => statement(s, 0)).join('\n');
 }
 
-/** Stable local identities, rather than display spellings, control forwarding. An
- * opaque expression is forwarded only at its original evaluation point: the last
- * declaration immediately followed by its return. No trap, cleanup or read moves. */
-export function completeReturn(
-    body: Statement[],
-    value: Expression,
-    contextual = true,
-): Statement[] {
-    const last = body.at(-1);
-    if (
-        last?.kind === 'local' &&
-        value.kind === 'reference' &&
-        last.id === value.id &&
-        (!last.type ||
-            (last.value.kind !== 'opaque' && (contextual || last.value.kind !== 'array')))
-    ) {
-        return [...body.slice(0, -1), { kind: 'return', value: last.value }];
-    }
-    return [...body, { kind: 'return', value }];
-}
 export function printStatements(body: Statement[]): string {
     return body.map((s) => statement(s, 0)).join('');
 }
 
-/** Fuse only adjacent, single-use expressions whose evaluation order is explicit.
- * Unknown/native fragments are barriers, including their unknown reads and traps. */
-export function simplifyValues(body: Statement[], contextual = true): Statement[] {
-    const result = [...body];
-    const children = (e: Expression): Expression[] =>
-        e.kind === 'array' ? e.items : e.kind === 'call' ? [e.callee, ...e.args] : [];
-    const reads = (e: Expression, id: string): number =>
-        e.kind === 'reference'
-            ? Number(e.id === id)
-            : children(e).reduce((n, c) => n + reads(c, id), 0);
-    const hasOpaque = (e: Expression): boolean =>
-        e.kind === 'array' || e.kind === 'call'
-            ? children(e).some(hasOpaque)
-            : !['reference', 'literal', 'verbatim-literal'].includes(e.kind);
-    const stable = (e: Expression): boolean =>
-        e.kind === 'reference' || e.kind === 'literal' || e.kind === 'verbatim-literal';
-    const substitute = (e: Expression, id: string, value: Expression): Expression | undefined => {
-        if (e.kind === 'reference' && e.id === id) return value;
-        const parts = children(e);
-        let prefixStable = true;
-        for (let k = 0; k < parts.length; k++) {
-            if (reads(parts[k]!, id)) {
-                if (!prefixStable) return;
-                const replaced = substitute(parts[k]!, id, value);
-                if (!replaced) return;
-                const copy = parts.slice();
-                copy[k] = replaced;
-                return e.kind === 'array'
-                    ? { ...e, items: copy }
-                    : e.kind === 'call'
-                      ? { ...e, callee: copy[0]!, args: copy.slice(1) }
-                      : undefined;
-            }
-            prefixStable &&= stable(parts[k]!);
-        }
-    };
-    for (let k = result.length - 2; k >= 0; k--) {
-        const current = result[k]!,
-            next = result[k + 1]!;
-        if (current.kind !== 'local' || !['local', 'return'].includes(next.kind)) continue;
-        if (
-            current.type &&
-            (current.value.kind === 'opaque' || (!contextual && current.value.kind === 'array'))
-        )
-            continue;
-        // The trailing tree is the entire remaining observation region. Opaque
-        // statements and nested scopes prevent proving that a read is unique.
-        if (result.slice(k + 1).some((s) => s.kind !== 'local' && s.kind !== 'return')) continue;
-        const expressionOf = (s: Statement) =>
-            s.kind === 'local' || s.kind === 'return' ? s.value : undefined;
-        const trailing = result.slice(k + 1).map(expressionOf);
-        if (trailing.some((e) => !e || hasOpaque(e))) continue;
-        if (trailing.reduce((n, e) => n + reads(e!, current.id), 0) !== 1) continue;
-        const value = expressionOf(next);
-        if (!value || reads(value, current.id) !== 1) continue;
-        const replaced = substitute(value, current.id, current.value);
-        if (!replaced) continue;
-        result[k + 1] = { ...next, value: replaced } as Statement;
-        result.splice(k, 1);
+/** Structural traversal deliberately stops at closures and opaque migration
+ * boundaries. Those regions can capture arbitrary locals and forbid forwarding. */
+function expressionParts(e: Expression): Expression[] | undefined {
+    switch (e.kind) {
+        case 'reference':
+        case 'literal':
+        case 'verbatim-literal':
+        case 'name':
+            return [];
+        case 'array':
+            return e.items;
+        case 'call':
+            return [e.callee, ...e.args];
+        case 'binary':
+            return [e.left, e.right];
+        case 'unary':
+        case 'delegate':
+            return [e.value];
+        default:
+            return undefined;
     }
-    return result;
+}
+function expressionReads(e: Expression): string[] | undefined {
+    if (e.kind === 'reference') return [e.id];
+    const parts = expressionParts(e);
+    if (!parts) return;
+    const reads = parts.map(expressionReads);
+    return reads.some((r) => !r) ? undefined : reads.flatMap((r) => r!);
+}
+function replacePart(e: Expression, parts: Expression[]): Expression {
+    switch (e.kind) {
+        case 'array':
+            return { ...e, items: parts };
+        case 'call':
+            return { ...e, callee: parts[0]!, args: parts.slice(1) };
+        case 'binary':
+            return { ...e, left: parts[0]!, right: parts[1]! };
+        case 'unary':
+        case 'delegate':
+            return { ...e, value: parts[0]! };
+        default:
+            return e;
+    }
+}
+const stable = (e: Expression): boolean =>
+    ['reference', 'name', 'literal', 'verbatim-literal'].includes(e.kind);
+/** Forward only into the first evaluating operand. All preceding operands must
+ * be stable: a call/trap/read must retain its position relative to every effect. */
+function substitute(e: Expression, id: string, value: Expression): Expression | undefined {
+    if (e.kind === 'reference' && e.id === id) return value;
+    const parts = expressionParts(e);
+    if (!parts) return;
+    for (let n = 0; n < parts.length; n++) {
+        const reads = expressionReads(parts[n]!);
+        if (!reads) return;
+        if (reads.includes(id)) {
+            const replaced = substitute(parts[n]!, id, value);
+            if (!replaced) return;
+            return replacePart(
+                e,
+                parts.map((p, k) => (k === n ? replaced : p)),
+            );
+        }
+        if (!stable(parts[n]!)) return;
+    }
+}
+function statementReads(s: Statement): string[] | undefined {
+    if (s.kind === 'local' || s.kind === 'return' || s.kind === 'expression')
+        return s.value && expressionReads(s.value);
+    if (s.kind === 'if') {
+        const reads = [
+            expressionReads(s.condition),
+            ...s.then.map(statementReads),
+            ...(s.otherwise ?? []).map(statementReads),
+        ];
+        return reads.some((r) => !r) ? undefined : reads.flatMap((r) => r!);
+    }
+    return undefined;
+}
+/** TS adapter for the shared imperative adjacent-local pass. Numeric folding is
+ * absent; checked arithmetic, throws and generator delegation remain ordered. */
+export function simplifyValues(body: Statement[], contextual = true): Statement[] {
+    const nested = body.map((s): Statement => {
+        if (s.kind === 'block') return { ...s, body: simplifyValues(s.body, contextual) };
+        if (s.kind === 'if')
+            return {
+                ...s,
+                then: simplifyValues(s.then, contextual),
+                otherwise: s.otherwise && simplifyValues(s.otherwise, contextual),
+            };
+        if (s.kind === 'try')
+            return {
+                ...s,
+                body: simplifyValues(s.body, contextual),
+                handler: simplifyValues(s.handler, contextual),
+            };
+        return s;
+    });
+    return fuseAdjacent(nested, {
+        definition: (s) =>
+            s.kind === 'local' &&
+            (!s.type || (s.value.kind !== 'opaque' && (contextual || s.value.kind !== 'array')))
+                ? { id: s.id, value: s.value }
+                : undefined,
+        reads: statementReads,
+        substitute: (s, id, value) => {
+            if (
+                s.kind !== 'local' &&
+                s.kind !== 'return' &&
+                s.kind !== 'expression' &&
+                s.kind !== 'if'
+            )
+                return;
+            const original = s.kind === 'if' ? s.condition : s.value;
+            if (!original) return;
+            const replaced = substitute(original, id, value);
+            if (replaced)
+                return s.kind === 'if' ? { ...s, condition: replaced } : { ...s, value: replaced };
+        },
+    });
 }

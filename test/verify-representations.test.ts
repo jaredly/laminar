@@ -2,7 +2,10 @@ import { expect, it } from 'bun:test';
 import { typedProgram } from './backend/typed-program.ts';
 import { backendCorpus } from './backend/corpus.ts';
 import { specializeProgram } from '../src/specialize/specialize.ts';
-import { inferRepresentations, type RepresentationAnalysis } from '../src/representations/infer-representations.ts';
+import {
+    inferRepresentations,
+    type RepresentationAnalysis,
+} from '../src/representations/infer-representations.ts';
 import { verifyRepresentations } from '../src/representations/verify-representations.ts';
 import { wasm32Emscripten, BackendDiagnostic } from '../src/backend/target.ts';
 const target = wasm32Emscripten('test');
@@ -260,7 +263,7 @@ it('rejects a coherent thin substitute for an explicit scattered lens tuple', ()
 });
 it('rejects a same-type branch whose code is not a listed member', () => {
     const text =
-        'fn id(x) x\nfn other(x) x\n(other(1), {let f = match true {true -> id; false -> id}\n f(1)})';
+        'fn id(x) x\nfn other(x) x\n(other(1), {let b = true\nlet f = match b {true -> id; false -> id}\n f(1)})';
     const { source: original, analysis } = fixture(text);
     const source = structuredClone(original);
     const other = source.instances.find((v) => v.source.endsWith('/other'))!;

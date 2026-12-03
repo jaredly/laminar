@@ -79,14 +79,13 @@ export const linearNatives = [
 ] as const;
 export type LinearNative = (typeof linearNatives)[number];
 
-/**
- * What the parts of a value taken apart are parts of. A record's are its fields in name
- * order and then, if it is open, the record of the others. A wrapper has the one.
- */
-type Shape =
-    | { kind: 'tuple' }
-    | { kind: 'record'; names: string[]; open: boolean }
-    | { kind: 'wrapper'; whole: SemanticType & { tag: 'con' } };
+import {
+    type PlaceShape as Shape,
+    stepAt,
+    partAt,
+    placeShape,
+    directLens,
+} from '../typed-ir/place-semantics.ts';
 
 /** What a place holds. Moving part of a value out takes it apart. */
 type Held =
@@ -94,21 +93,6 @@ type Held =
     | { kind: 'empty'; lent?: true }
     | { kind: 'whole'; var: Var; type: SemanticType }
     | { kind: 'parts'; shape: Shape; items: Held[] };
-
-/** The step from a value of this shape to its part `n`. The others of a record have none. */
-const stepAt = (shape: Shape, n: number): Step | undefined =>
-    shape.kind === 'tuple' ? n : shape.kind === 'record' ? shape.names[n] : UNWRAP;
-/** Which part `step` goes to. */
-const partAt = (shape: Shape, step: Step): number =>
-    shape.kind === 'tuple'
-        ? typeof step === 'number'
-            ? step
-            : -1
-        : shape.kind === 'record'
-          ? shape.names.indexOf(step as string)
-          : step === UNWRAP || step === 0
-            ? 0
-            : -1;
 
 /**
  * A lens before it is used, which is no code yet: how to get its focus, and the code its
@@ -808,29 +792,7 @@ class Lowering {
 
     /** The parts of a value of type `type`, with what each holds. */
     private shapeOf(type: SemanticType): { shape: Shape; types: SemanticType[] } {
-        switch (type.tag) {
-            case 'tuple':
-                return { shape: { kind: 'tuple' }, types: type.items };
-            case 'record':
-                return {
-                    shape: {
-                        kind: 'record',
-                        names: type.fields.map((f) => f.name),
-                        open: !!type.rest,
-                    },
-                    types: [...type.fields.map((f) => f.type), ...(type.rest ? [type.rest] : [])],
-                };
-            case 'con': {
-                const wrapper = wrapperStep(this.imports, type, UNWRAP);
-                if (!wrapper) return broken(`a path into a ${type.name}, which is not a wrapper`);
-                return {
-                    shape: { kind: 'wrapper', whole: wrapper.whole },
-                    types: [wrapper.held],
-                };
-            }
-            default:
-                return broken(`a path into a value of ${type.tag} type`);
-        }
+        return placeShape(this.imports, type) ?? broken(`a path into a value of ${type.tag} type`);
     }
 
     /** The pattern that takes a value of this shape apart into `parts`. */
@@ -1548,7 +1510,7 @@ class Lowering {
             }
             case 'acquire':
                 this.available(i.slot, i.origin);
-                return { kind: 'lens', lens: { kind: 'direct', slot: i.slot } };
+                return { kind: 'lens', lens: directLens(i.slot) };
             case 'lens-tuple':
                 return {
                     kind: 'lens',
@@ -1567,6 +1529,11 @@ class Lowering {
             }
             case 'call':
                 return this.call(i);
+            case 'scalar-read':
+                return unsupported(
+                    'canonical scalar reads (expand before linear lowering)',
+                    i.origin,
+                );
             case 'native':
                 return unsupported('direct native calls', i.origin);
             case 'scope': {

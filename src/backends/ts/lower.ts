@@ -27,12 +27,12 @@ import {
 import { UNWRAP, type SemanticType, type SemanticFlow } from '../../frontend/elaborated.ts';
 import { BackendDiagnostic } from '../../backend/target.ts';
 import { requireImport } from '../../runtime-imports.ts';
+import { countUses } from '../../optimized-ir/native.ts';
 import { nativeNamesInCategory } from '../../native-semantics.ts';
 import {
     identifier,
     printExpression,
     printStatements,
-    completeReturn,
     simplifyValues,
     type Expression,
     type Statement,
@@ -130,6 +130,7 @@ export function lowerTs(program: TypedProgram, options: TsOptions = {}): TsLower
 export function lowerOptimizedTs(optimized: OptimizedProgram, options: TsOptions = {}): TsLowered {
     verifyOptimizedProgram(optimized);
     const program = optimized.body;
+    const instructionFacts = new Map(optimized.facts.instructions.map((f) => [f.instruction, f]));
     if (program.ints && options.ints && program.ints !== options.ints)
         throw new BackendDiagnostic(
             'ints-mismatch',
@@ -384,7 +385,7 @@ export function lowerOptimizedTs(optimized: OptimizedProgram, options: TsOptions
             .join(', ')}): ${flow(subFlow(fn.result))} { return ${call}; }`;
         wrappers.push(wrapper);
     }
-    const { literal, native, nativeCall } = scalarLowering(
+    const { literal, native, nativeExpression } = scalarLowering(
         exact,
         flow,
         dictionary,
@@ -447,23 +448,10 @@ export function lowerOptimizedTs(optimized: OptimizedProgram, options: TsOptions
             continuations: new Set(),
             cells: new Set(f.captures.map((c) => c.place)),
         };
-        // A binding that is never projected, moved, or restored needs no erased
-        // mutable cell. Slot operations retain their existing storage semantics.
-        const collectSlots = (value: unknown): void => {
-            if (!value || typeof value !== 'object') return;
-            if (
-                !options.debug &&
-                'kind' in value &&
-                (value.kind === 'drop-place' || value.kind === 'restored')
-            )
-                return;
-            if ('place' in value && 'path' in value && typeof value.place === 'string')
-                plan.cells.add(value.place);
-            for (const [key, child] of Object.entries(value))
-                if (key !== 'pattern' && key !== 'written') collectSlots(child);
-        };
-        // Pattern slots introduce bindings; all other SlotRefs require cells.
-        collectSlots(f.body);
+        const storage = optimized.facts.storage.find((s) => s.root === f.body)!;
+        (options.debug ? storage.debugCells : storage.releaseCells).forEach((p) =>
+            plan.cells.add(p),
+        );
         const active = (steps: IRBlock['cleanup']) =>
             steps.some((c) => c.kind === 'release' || c.kind === 'end' || !!options.debug);
         const instances = new Map(
@@ -492,7 +480,9 @@ export function lowerOptimizedTs(optimized: OptimizedProgram, options: TsOptions
                 const t = instances.get(i.callee)!.type;
                 if (
                     close ||
-                    (t.tag === 'fn' && t.args.some((a) => a.tag === 'flow' && !a.owned)) ||
+                    ((options.debug || instructionFacts.get(i)?.call?.normal !== 'empty') &&
+                        t.tag === 'fn' &&
+                        t.args.some((a) => a.tag === 'flow' && !a.owned)) ||
                     (i.unwind ?? []).some((c) => c.kind === 'discard' || active([c]))
                 ) {
                     plan.pending = true;
@@ -510,6 +500,7 @@ export function lowerOptimizedTs(optimized: OptimizedProgram, options: TsOptions
         entryName?: string,
     ): string => {
         const plan = functionPlan(f, declaration);
+        const functionInstructions = walk(f.body);
         const { names: localsNames, parameters: parameterNames } = localNames(moduleNames, u, f);
         const spelling = (id: string) =>
             typeNames.get(id) ?? moduleNames.names.get(id) ?? localsNames.get(id);
@@ -517,69 +508,18 @@ export function lowerOptimizedTs(optimized: OptimizedProgram, options: TsOptions
         const reference = (id: string): Expression =>
             recipes.get(id) ?? { kind: 'reference', id, spelling: spelling(id) };
         const name = (id: string): string => printExpression(reference(id));
-        // Count actual place observations, including nested blocks and restoration.
-        // Pattern slots introduce storage, rather than observing its previous state.
-        type PlaceUsage = { reads: number; writes: number; escapes: boolean; projected: boolean };
-        const placeUsage = new Map<string, PlaceUsage>();
-        const observe = (value: unknown, operation?: string): void => {
-            if (!value || typeof value !== 'object') return;
-            if (
-                'kind' in value &&
-                !options.debug &&
-                (value.kind === 'drop-place' || value.kind === 'restored')
-            )
-                return;
-            const op =
-                'op' in value && typeof value.op === 'string'
-                    ? value.op
-                    : 'kind' in value && typeof value.kind === 'string'
-                      ? value.kind
-                      : operation;
-            if ('place' in value && 'path' in value && typeof value.place === 'string') {
-                const use = placeUsage.get(value.place) ?? {
-                    reads: 0,
-                    writes: 0,
-                    escapes: false,
-                    projected: false,
-                };
-                // Move reads the old value and invalidates the cell. Any address-taking
-                // operation can expose both reads and writes to deferred restoration.
-                if (operation !== 'drop-place') use.reads++;
-                if (operation !== 'restored') use.writes++;
-                use.escapes ||=
-                    operation !== 'move' && operation !== 'restored' && operation !== 'drop-place';
-                use.projected ||= Array.isArray(value.path) && value.path.length > 0;
-                placeUsage.set(value.place, use);
-            }
-            for (const [key, child] of Object.entries(value))
-                if (key !== 'pattern' && key !== 'written') observe(child, op);
-        };
-        observe(f.body);
-        const simpleMoves = new Set<string>();
-        const simpleBindings = new Set([
-            ...f.parameters.flatMap((p) =>
-                !p.lensPlace && p.pattern.kind === 'bind' ? [p.pattern.slot.place] : [],
-            ),
-            ...walk(f.body).flatMap((i) =>
-                i.op === 'bind' && i.pattern.kind === 'bind' ? [i.pattern.slot.place] : [],
-            ),
-        ]);
-        if (!options.debug && !plan.tail && !plan.pending && !plan.owned)
-            for (const i of walk(f.body)) {
-                if (i.op !== 'move' || !simpleBindings.has(i.slot.place)) continue;
-                const use = placeUsage.get(i.slot.place)!;
-                if (
-                    use.reads === 1 &&
-                    use.writes === 1 &&
-                    !use.escapes &&
-                    !use.projected &&
-                    !f.captures.some((c) => c.place === i.slot.place) &&
-                    !f.parameters.some((p) => p.lensPlace === i.slot.place)
-                ) {
-                    simpleMoves.add(i.slot.place);
-                    plan.cells.delete(i.slot.place);
-                }
-            }
+        const terminalMoves = new Set<Instruction>();
+        if (!options.debug && !plan.tail && !plan.pending && !plan.owned) {
+            const storage = optimized.facts.storage.find((s) => s.root === f.body)!;
+            storage.releaseTerminalMoves.forEach((i) => terminalMoves.add(i));
+            storage.releaseDirectPlaces.forEach((place) => plan.cells.delete(place));
+        }
+        const storageFacts = optimized.facts.storage.find((s) => s.root === f.body)!;
+        const typedPlaces = new Map(
+            !options.debug && !plan.tail && !plan.owned
+                ? storageFacts.releaseTypedPlaces.map((p) => [p.place, p.type] as const)
+                : [],
+        );
         const directParameters = new Set<string>();
         f.parameters.forEach((p, k) => {
             if (
@@ -591,6 +531,17 @@ export function lowerOptimizedTs(optimized: OptimizedProgram, options: TsOptions
                 const id = p.pattern.slot.place;
                 directParameters.add(id);
                 recipes.set(id, { kind: 'reference', id, spelling: parameterNames[k]! });
+            }
+        });
+        const directLensParameters = new Set<string>();
+        f.parameters.forEach((p, k) => {
+            if (p.lensPlace && !options.debug && !plan.tail && !plan.owned) {
+                directLensParameters.add(p.lensPlace);
+                recipes.set(p.lensPlace, {
+                    kind: 'reference',
+                    id: p.lensPlace,
+                    spelling: parameterNames[k]!,
+                });
             }
         });
         const lensPlaces = new Set(f.parameters.flatMap((p) => (p.lensPlace ? [p.lensPlace] : [])));
@@ -630,10 +581,17 @@ export function lowerOptimizedTs(optimized: OptimizedProgram, options: TsOptions
             return path;
         };
         const slot = (s: SlotRef, t: SemanticType, w: SemanticType = t): string => {
-            locals.add(s.place);
+            if (!directLensParameters.has(s.place)) locals.add(s.place);
             const storage = lensPlaces.has(s.place)
-                ? `(${cast(name(s.place), 'Lens<unknown,unknown>')})`
+                ? directLensParameters.has(s.place)
+                    ? name(s.place)
+                    : `(${cast(name(s.place), 'Lens<unknown,unknown>')})`
                 : undefined;
+            if (!s.path.length && !s.permit) {
+                if (storage) return `rt.borrow${typeArgs([type(t), type(w)])}(${storage},[])`;
+                const typed = typedPlaces.get(s.place);
+                return `rt.ref${typeArgs([type(t), type(w)])}(()=>${typed ? name(s.place) : cast(name(s.place), `(${type(t)}) | Empty`)},v=>{${name(s.place)}=v})`;
+            }
             if (storage)
                 return `rt.borrow${typeArgs([type(t), type(w)])}(${storage},${q(pathOf(s))})`;
             return `rt.project${typeArgs([type(t), type(w)])}(rt.ref${typeArgs(['unknown', 'unknown'])}(()=>${storage ? storage + '.peek()' : name(s.place)},v=>{${storage ? storage + '.replace(v)' : name(s.place) + '=v'}}),${q(pathOf(s))})`;
@@ -651,7 +609,7 @@ export function lowerOptimizedTs(optimized: OptimizedProgram, options: TsOptions
             (t) => reportingDescriptor(t, descriptors),
         );
         const values = new Map<string, SemanticFlow>();
-        for (const i of walk(f.body)) {
+        for (const i of functionInstructions) {
             if ('out' in i) values.set(i.out.id, i.out.type);
             if (i.op === 'try') values.set(i.caught.id, i.caught.type);
         }
@@ -707,7 +665,7 @@ export function lowerOptimizedTs(optimized: OptimizedProgram, options: TsOptions
                 .join('');
         const cleanup = (b: IRBlock) => actions(b.cleanup);
         const instances = new Map(
-            walk(f.body).flatMap((i) =>
+            functionInstructions.flatMap((i) =>
                 i.op === 'global' ? [[i.out.id, i.instance] as const] : [],
             ),
         );
@@ -763,6 +721,7 @@ export function lowerOptimizedTs(optimized: OptimizedProgram, options: TsOptions
                 case 'constant':
                 case 'need':
                 case 'global':
+                case 'scalar-read':
                 case 'move':
                 case 'acquire':
                 case 'give':
@@ -788,8 +747,34 @@ export function lowerOptimizedTs(optimized: OptimizedProgram, options: TsOptions
             }
         };
         collectUses(f.body);
+        const valueUses = new Map<string, number>();
+        countUses(f.body, valueUses);
+        const directSwaps = new Map<string, SlotRef>();
+        const swapUsers = new Map(
+            functionInstructions.flatMap((i) => (i.op === 'swap' ? [[i.lens, i] as const] : [])),
+        );
+        if (!options.debug)
+            for (const i of functionInstructions) {
+                if (
+                    i.op !== 'acquire' ||
+                    i.slot.path.length ||
+                    i.slot.permit ||
+                    valueUses.get(i.out.id) !== 1 ||
+                    instructionFacts.get(i)?.completion !== 'empty'
+                )
+                    continue;
+                const swap = swapUsers.get(i.out.id);
+                if (
+                    swap?.op === 'swap' &&
+                    (!firstClass.has(swap.out.id) ||
+                        (swap.out.type.tag === 'plain' &&
+                            swap.out.type.value.tag === 'tuple' &&
+                            !swap.out.type.value.items.length))
+                )
+                    directSwaps.set(i.out.id, i.slot);
+            }
         const usedValues = new Set(firstClass);
-        for (const i of walk(f.body)) if (i.op === 'call') usedValues.add(i.callee);
+        for (const i of functionInstructions) if (i.op === 'call') usedValues.add(i.callee);
         const callee = (id: string): string => {
             const instance = directGlobals.get(id);
             return instance ? global(instance) : name(id);
@@ -807,6 +792,7 @@ export function lowerOptimizedTs(optimized: OptimizedProgram, options: TsOptions
         };
         // `plain` orders all continuation work; lens results run `prepare` now
         // (arm setup) and defer `lens` (restoration and crossed block cleanup).
+        const blockTrees = new Map<IRBlock, Statement[]>();
         const block = (
             b: IRBlock,
             tail = false,
@@ -819,7 +805,10 @@ export function lowerOptimizedTs(optimized: OptimizedProgram, options: TsOptions
             const emit = (source: string) => {
                 if (source) statements.push({ kind: 'opaque', source });
             };
-            const code = () => printStatements(statements);
+            const code = () => {
+                const tree = simplifyValues(statements, completion.kind === 'delegate');
+                return printStatements(tree);
+            };
             for (const i of b.instructions) {
                 if (i.op === 'bind') {
                     if (!options.debug && i.pattern.kind === 'drop') continue;
@@ -875,6 +864,42 @@ export function lowerOptimizedTs(optimized: OptimizedProgram, options: TsOptions
                         );
                         return code();
                     }
+                    if (
+                        i.op === 'case' &&
+                        i.cases.length === 2 &&
+                        values.get(i.value)?.tag === 'plain' &&
+                        i.cases.every(
+                            (c) =>
+                                c.pattern.kind === 'literal' &&
+                                typeof c.pattern.value === 'boolean' &&
+                                !c.setup?.length &&
+                                !c.restored?.length,
+                        ) &&
+                        i.cases[0]!.pattern.kind === 'literal' &&
+                        i.cases[1]!.pattern.kind === 'literal' &&
+                        i.cases[0]!.pattern.value !== i.cases[1]!.pattern.value &&
+                        !cleanup(b) &&
+                        !after.plain &&
+                        !after.lens &&
+                        !after.prepare
+                    ) {
+                        const bodies = i.cases.map((c) => {
+                            const source = block(c.body, tail, after, completion);
+                            return blockTrees.get(c.body) ?? [{ kind: 'opaque' as const, source }];
+                        });
+                        const positive = i.cases[0]!.pattern.value === true;
+                        statements.push({
+                            kind: 'if',
+                            condition: reference(i.value),
+                            then: bodies[positive ? 0 : 1]!,
+                            otherwise: bodies[positive ? 1 : 0]!,
+                        });
+                        blockTrees.set(
+                            b,
+                            simplifyValues(statements, completion.kind === 'delegate'),
+                        );
+                        return code();
+                    }
                     if (i.op === 'case' || i.op === 'case-focus') {
                         emit(
                             `{const matched${annotation(i.op === 'case-focus' ? type((values.get(i.value) as SemanticFlow & { tag: 'flow' }).read) : flow(values.get(i.value)!))}=${cast(i.op === 'case-focus' ? `rt.read(${name(i.value)})` : name(i.value), i.op === 'case-focus' ? type((values.get(i.value) as SemanticFlow & { tag: 'flow' }).read) : flow(values.get(i.value)!))};`,
@@ -927,14 +952,17 @@ export function lowerOptimizedTs(optimized: OptimizedProgram, options: TsOptions
                             const t = inst.type.tag === 'fn' ? inst.type.args[k] : values.get(a);
                             return t?.tag === 'flow' && !t.owned;
                         });
-                        const finish = borrowed
-                            .slice()
-                            .reverse()
-                            .map(
-                                (a) =>
-                                    `${options.debug ? `rt.read(${name(a)});` : ''}${finishLens(name(a))}`,
-                            )
-                            .join('');
+                        const finish =
+                            !options.debug && instructionFacts.get(i)?.call?.normal === 'empty'
+                                ? ''
+                                : borrowed
+                                      .slice()
+                                      .reverse()
+                                      .map(
+                                          (a) =>
+                                              `${options.debug ? `rt.read(${name(a)});` : ''}${finishLens(name(a))}`,
+                                      )
+                                      .join('');
                         const unwind = unwindActions(i.unwind ?? []);
                         // The invocation is tail-positioned, but its borrowed arguments and
                         // crossed scopes still end after the eventual result. Keep those
@@ -952,7 +980,10 @@ export function lowerOptimizedTs(optimized: OptimizedProgram, options: TsOptions
                             i.args
                                 .map((a, k) => {
                                     const t = values.get(a);
-                                    return t?.tag === 'flow'
+                                    return t?.tag === 'flow' &&
+                                        (options.debug ||
+                                            instructionFacts.get(i)?.call?.materialization[k] !==
+                                                'scalar-identity')
                                         ? `${name(a)}.replace(${cast(materialize(`(${cast(name(a) + '.peek()', type(t.read))})`, t.read), type(t.write), true)});`
                                         : '';
                                 })
@@ -1044,20 +1075,72 @@ export function lowerOptimizedTs(optimized: OptimizedProgram, options: TsOptions
                         );
                         break;
                     case 'move': {
-                        if (simpleMoves.has(i.slot.place)) {
+                        if (terminalMoves.has(i)) {
                             recipes.set(i.out.id, reference(i.slot.place));
                             continue;
                         }
                         const t = i.out.type;
                         if (t.tag !== 'plain') return fail('Lens move');
-                        locals.add(i.slot.place);
+                        if (!directLensParameters.has(i.slot.place)) locals.add(i.slot.place);
                         e =
                             i.slot.path.length || lensPlaces.has(i.slot.place)
-                                ? `rt.move(${slot(i.slot, t.value)})`
+                                ? `rt.move(${!options.debug && !i.slot.path.length && directLensParameters.has(i.slot.place) ? name(i.slot.place) : slot(i.slot, t.value)})`
                                 : `(()=>{const value=${cast(name(i.slot.place), type(t.value))};${options.debug ? `rt.restored(value);` : ''}${name(i.slot.place)}=EMPTY;return value;})()`;
+                        if (
+                            !options.debug &&
+                            !i.slot.path.length &&
+                            directLensParameters.has(i.slot.place)
+                        )
+                            structured = {
+                                kind: 'call',
+                                callee: { kind: 'verbatim-literal', source: 'rt.move' },
+                                args: [reference(i.slot.place)],
+                            };
+                        break;
+                    }
+                    case 'scalar-read': {
+                        const t = i.out.type;
+                        if (t.tag !== 'plain') return fail('Scalar read type');
+                        if (
+                            !options.debug &&
+                            !i.slot.path.length &&
+                            !lensPlaces.has(i.slot.place) &&
+                            !plan.cells.has(i.slot.place)
+                        ) {
+                            recipes.set(i.out.id, reference(i.slot.place));
+                            continue;
+                        }
+                        if (plan.cells.has(i.slot.place) && !directLensParameters.has(i.slot.place))
+                            locals.add(i.slot.place);
+                        const base = lensPlaces.has(i.slot.place)
+                            ? `(${cast(name(i.slot.place), 'Lens<unknown,unknown>')}).peek()`
+                            : name(i.slot.place);
+                        e = `rt.scalarRead${typeArgs([type(t.value)])}(${base}${i.slot.path.length ? ',' + q(pathOf(i.slot)) : ''})`;
+                        structured = {
+                            kind: 'call',
+                            callee: { kind: 'verbatim-literal', source: 'rt.scalarRead' },
+                            types: js ? undefined : [type(t.value)],
+                            args: [
+                                lensPlaces.has(i.slot.place)
+                                    ? { kind: 'opaque', source: base }
+                                    : reference(i.slot.place),
+                                ...(i.slot.path.length
+                                    ? [
+                                          {
+                                              kind: 'array' as const,
+                                              items: pathOf(i.slot).map((value) => ({
+                                                  kind: 'literal' as const,
+                                                  value,
+                                              })),
+                                          },
+                                      ]
+                                    : []),
+                            ],
+                        };
                         break;
                     }
                     case 'acquire': {
+                        if (directSwaps.has(i.out.id)) continue;
                         const t = i.out.type;
                         if (t.tag !== 'flow') return fail('Acquire type');
                         e = slot(i.slot, t.read, t.write);
@@ -1086,7 +1169,35 @@ export function lowerOptimizedTs(optimized: OptimizedProgram, options: TsOptions
                         );
                         break;
                     }
-                    case 'swap':
+                    case 'swap': {
+                        const direct = directSwaps.get(i.lens);
+                        if (direct) {
+                            if (lensPlaces.has(direct.place)) {
+                                statements.push({
+                                    kind: 'expression',
+                                    value: {
+                                        kind: 'call',
+                                        callee: {
+                                            kind: 'verbatim-literal',
+                                            source: `${directLensParameters.has(direct.place) ? name(direct.place) : `(${cast(name(direct.place), 'Lens<unknown,unknown>')})`}.replace`,
+                                        },
+                                        args: [reference(i.value)],
+                                    },
+                                });
+                            } else {
+                                locals.add(direct.place);
+                                statements.push({
+                                    kind: 'expression',
+                                    value: {
+                                        kind: 'assign',
+                                        target: reference(direct.place),
+                                        value: reference(i.value),
+                                    },
+                                });
+                            }
+                            recipes.set(i.out.id, { kind: 'literal', value: null });
+                            continue;
+                        }
                         e = cast(
                             suspending
                                 ? `(yield* rt.swapAsync(${name(i.lens)},${name(i.value)}))`
@@ -1094,6 +1205,7 @@ export function lowerOptimizedTs(optimized: OptimizedProgram, options: TsOptions
                             flow(i.out.type),
                         );
                         break;
+                    }
                     case 'call': {
                         const callType = values.get(i.callee);
                         const signature =
@@ -1124,10 +1236,13 @@ export function lowerOptimizedTs(optimized: OptimizedProgram, options: TsOptions
                             e = `rt.spawnTask(rt.call(${callee(i.callee)},[${i.args.map(name).join(',')}]))`;
                             break;
                         }
+                        const callFacts = instructionFacts.get(i)?.call;
                         const initialize = i.args
                             .map((a, k) => {
                                 const t = signature?.args[k];
-                                return t?.tag === 'flow'
+                                return t?.tag === 'flow' &&
+                                    (options.debug ||
+                                        callFacts?.materialization[k] !== 'scalar-identity')
                                     ? `${name(a)}.replace(${cast(materialize(`(${cast(name(a) + '.peek()', type(t.read))})`, t.read), type(t.write), true)});`
                                     : '';
                             })
@@ -1139,27 +1254,78 @@ export function lowerOptimizedTs(optimized: OptimizedProgram, options: TsOptions
                             const t = signature?.args[k];
                             return t?.tag === 'flow' && !t.owned;
                         });
-                        const finish = borrowed
-                            .slice()
-                            .reverse()
-                            .map(
-                                (a) =>
-                                    `${options.debug ? `rt.read(${name(a)});` : ''}${finishLens(name(a))}`,
-                            )
-                            .join('');
-                        if (
-                            !suspending &&
-                            !initialize &&
-                            !i.unwind?.length &&
-                            !borrowed.length &&
-                            directGlobals.has(i.callee)
-                        )
-                            structured = {
-                                kind: 'call',
-                                callee: { kind: 'verbatim-literal', source: callee(i.callee) },
-                                args: i.args.map(reference),
-                            };
-                        if (i.unwind?.length || borrowed.length) {
+                        const finish =
+                            !options.debug && instructionFacts.get(i)?.call?.normal === 'empty'
+                                ? ''
+                                : borrowed
+                                      .slice()
+                                      .reverse()
+                                      .map(
+                                          (a) =>
+                                              `${options.debug ? `rt.read(${name(a)});` : ''}${finishLens(name(a))}`,
+                                      )
+                                      .join('');
+                        if (!initialize && !finish && directGlobals.has(i.callee)) {
+                            const invocation: Expression = suspending
+                                ? {
+                                      kind: 'delegate',
+                                      value: {
+                                          kind: 'call',
+                                          callee: { kind: 'verbatim-literal', source: 'rt.call' },
+                                          types: js ? undefined : [flow(i.out.type)],
+                                          args: [
+                                              {
+                                                  kind: 'verbatim-literal',
+                                                  source: callee(i.callee),
+                                              },
+                                              { kind: 'array', items: i.args.map(reference) },
+                                          ],
+                                      },
+                                  }
+                                : {
+                                      kind: 'call',
+                                      callee: {
+                                          kind: 'verbatim-literal',
+                                          source: callee(i.callee),
+                                      },
+                                      args: i.args.map(reference),
+                                  };
+                            if (!i.unwind?.length) structured = invocation;
+                            else if (
+                                i.out.type.tag === 'plain' &&
+                                !reportingDescriptor(i.out.type.value, descriptors)
+                            ) {
+                                statements.push(
+                                    {
+                                        kind: 'declare',
+                                        spelling: spelling(i.out.id),
+                                        type: js ? undefined : flow(i.out.type),
+                                    },
+                                    {
+                                        kind: 'try',
+                                        body: [
+                                            {
+                                                kind: 'expression',
+                                                value: {
+                                                    kind: 'assign',
+                                                    target: reference(i.out.id),
+                                                    value: invocation,
+                                                },
+                                            },
+                                        ],
+                                        caught: 'error',
+                                        handler: [
+                                            {
+                                                kind: 'opaque',
+                                                source: `if(!(error instanceof LaminarThrow))throw error;${unwindActions(i.unwind)}throw error;`,
+                                            },
+                                        ],
+                                    },
+                                );
+                                continue;
+                            }
+                        }
+                        if (i.unwind?.length || finish) {
                             const unwind = unwindActions(i.unwind ?? []);
                             const body = `${initialize}let result${annotation(flow(i.out.type))};try {result=${invoke};}catch(error){if(!(error instanceof LaminarThrow))throw error;${finish}${unwind}throw error;}${i.out.type.tag === 'flow' ? `return rt.scoped(result,${closeFn(finish)});` : finish + 'return result;'}`;
                             e = suspending
@@ -1177,8 +1343,44 @@ export function lowerOptimizedTs(optimized: OptimizedProgram, options: TsOptions
                     }
                     case 'native': {
                         if (i.share || i.detached) return fail('Unsupported direct native call');
-                        const expression = nativeCall(i.instance, i.args.map(name));
+                        const nativeValue = nativeExpression(i.instance, i.args.map(reference));
+                        const expression = printExpression(nativeValue);
+                        if (!i.unwind?.length) structured = nativeValue;
                         // A checked throw unwinds language cleanup; a trap bypasses it.
+                        if (
+                            i.unwind?.length &&
+                            i.out.type.tag === 'plain' &&
+                            !reportingDescriptor(i.out.type.value, descriptors)
+                        ) {
+                            statements.push(
+                                {
+                                    kind: 'declare',
+                                    spelling: spelling(i.out.id),
+                                    type: js ? undefined : flow(i.out.type),
+                                },
+                                {
+                                    kind: 'try',
+                                    body: [
+                                        {
+                                            kind: 'expression',
+                                            value: {
+                                                kind: 'assign',
+                                                target: reference(i.out.id),
+                                                value: nativeValue,
+                                            },
+                                        },
+                                    ],
+                                    caught: 'error',
+                                    handler: [
+                                        {
+                                            kind: 'opaque',
+                                            source: `if(!(error instanceof LaminarThrow))throw error;${unwindActions(i.unwind)}throw error;`,
+                                        },
+                                    ],
+                                },
+                            );
+                            continue;
+                        }
                         e = i.unwind?.length
                             ? wrap(
                                   `try {return ${expression};}catch(error){if(!(error instanceof LaminarThrow))throw error;${unwindActions(i.unwind)}throw error;}`,
@@ -1300,6 +1502,7 @@ export function lowerOptimizedTs(optimized: OptimizedProgram, options: TsOptions
                         : { kind: 'literal', value: null };
                 const inferred =
                     !!structured &&
+                    structured.kind !== 'opaque' &&
                     i.out.type.tag === 'plain' &&
                     i.out.type.value.tag === 'con' &&
                     ['Int', 'Float', 'Bool', 'U8', 'U32', 'U64', 'Char', 'String'].includes(
@@ -1331,17 +1534,14 @@ export function lowerOptimizedTs(optimized: OptimizedProgram, options: TsOptions
                 );
                 return code();
             }
-            if (!close && !settling && !after.prepare)
-                return printStatements(
-                    simplifyValues(
-                        completeReturn(
-                            statements,
-                            reference(b.result),
-                            completion.kind === 'delegate',
-                        ),
-                        completion.kind === 'delegate',
-                    ),
+            if (!close && !settling && !after.prepare) {
+                const tree = simplifyValues(
+                    [...statements, { kind: 'return', value: reference(b.result) }],
+                    completion.kind === 'delegate',
                 );
+                blockTrees.set(b, tree);
+                return printStatements(tree);
+            }
             return (
                 code() +
                 (isLens && close
@@ -1355,6 +1555,7 @@ export function lowerOptimizedTs(optimized: OptimizedProgram, options: TsOptions
                     return p.pattern.kind === 'bind' && directParameters.has(p.pattern.slot.place)
                         ? ''
                         : bind(p.pattern, parameterNames[k]!);
+                if (directLensParameters.has(p.lensPlace)) return '';
                 locals.add(p.lensPlace);
                 return `${name(p.lensPlace)} = ${parameterNames[k]};${f.type.args[k]?.tag === 'flow' && f.type.args[k].owned ? `ownedState.hold(${q(p.lensPlace)},${parameterNames[k]});` : ''}\n`;
             })
@@ -1403,7 +1604,7 @@ export function lowerOptimizedTs(optimized: OptimizedProgram, options: TsOptions
         // Place cells live inside each loop iteration: deferred continuations must
         // retain that iteration's storage rather than observe the next parameters.
         // Only LaminarThrow drains raised continuations; traps bypass all cleanup.
-        return `${signature}${prologue}${[...locals].map((p) => `let ${name(p)}${annotation('unknown')};`).join('\n')}${plan.owned ? 'const ownedState=rt.ownedLenses();' : ''}${captures}${params}${body}${epilogue}}`;
+        return `${signature}${prologue}${[...locals].map((p) => `let ${name(p)}${annotation(typedPlaces.has(p) ? `${type(typedPlaces.get(p)!)} | Empty` : 'unknown')};`).join('\n')}${plan.owned ? 'const ownedState=rt.ownedLenses();' : ''}${captures}${params}${body}${epilogue}}`;
     };
     const definitions = [...units.values()]
         .map((u) => {

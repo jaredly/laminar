@@ -1,8 +1,8 @@
 # Shared generic optimization before backend lowering
 
-Status: implementation in progress, 2026-12-02. Stages 0–2 are complete; Stages 3–7
-remain pending. The shared optimizer canonicalizes supported scalar natives into a direct
-form; TypeScript lowers those operands into one expression without a forwarding value.
+Status: implementation in progress, 2026-12-02. Stages 0–5 are complete; Stages 6–7
+remain pending. The shared optimizer canonicalizes supported scalar natives and scalar
+copy reads; TypeScript lowers them without forwarding values or read lenses.
 
 Supersedes [TypeScript readability: native operations and simple lenses](ts-output-readability-followup-plan.md).
 Builds on [Readable TypeScript output](ts-output-readability-plan.md),
@@ -47,14 +47,14 @@ containing `main` and `startProgram`, not an IR stage. Keep that name and API in
 
 Existing work to reuse:
 
-| Component | Existing capability | Integration decision |
-| --- | --- | --- |
-| `backend/storage.ts` | Generic logical cells, views, projection, snapshots, and replacement. | Reuse for backend storage where suitable; adapt semantic `Step` paths explicitly. Do not pretend its positional paths already handle generic records and wrappers. |
-| `backend/imperative/{code,statements,locals}.ts` | Tracked references, structured expressions/control flow, local pruning, fusion, and declaration placement shared by C/Go. | Extract reusable traversal/local algorithms or provide a TS adapter after auditing effects. Avoid a second expanding TS-only local optimizer. |
-| `backend/imperative/writeback.ts` | Shared terminal write-back planning. | Keep concrete write-back there; share neutral completion sequencing if it can be separated cleanly. |
-| `backend/names.ts`, `backend/local-names.ts` | Source bindings and common naming support. | Continue sharing provenance; keep target reservations/spelling separate. |
-| C/Go `lower.ts` | Symbolic lens views, direct native handling, snapshots, finish actions. | Extract semantic queries and ordered completion data; retain concrete adaptation, allocation, and ownership emission in backends. |
-| `linear-ir/lower-linear.ts` | Generic place state and symbolic lenses, with mutation becoming new bindings. | Audit its transfer rules and exception-state handling first. Extract reusable logic or tests; do not independently rediscover the same rules. |
+| Component                                        | Existing capability                                                                                                       | Integration decision                                                                                                                                               |
+| ------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `backend/storage.ts`                             | Generic logical cells, views, projection, snapshots, and replacement.                                                     | Reuse for backend storage where suitable; adapt semantic `Step` paths explicitly. Do not pretend its positional paths already handle generic records and wrappers. |
+| `backend/imperative/{code,statements,locals}.ts` | Tracked references, structured expressions/control flow, local pruning, fusion, and declaration placement shared by C/Go. | Extract reusable traversal/local algorithms or provide a TS adapter after auditing effects. Avoid a second expanding TS-only local optimizer.                      |
+| `backend/imperative/writeback.ts`                | Shared terminal write-back planning.                                                                                      | Keep concrete write-back there; share neutral completion sequencing if it can be separated cleanly.                                                                |
+| `backend/names.ts`, `backend/local-names.ts`     | Source bindings and common naming support.                                                                                | Continue sharing provenance; keep target reservations/spelling separate.                                                                                           |
+| C/Go `lower.ts`                                  | Symbolic lens views, direct native handling, snapshots, finish actions.                                                   | Extract semantic queries and ordered completion data; retain concrete adaptation, allocation, and ownership emission in backends.                                  |
+| `linear-ir/lower-linear.ts`                      | Generic place state and symbolic lenses, with mutation becoming new bindings.                                             | Audit its transfer rules and exception-state handling first. Extract reusable logic or tests; do not independently rediscover the same rules.                      |
 
 The linear path currently rejects dual mode (`compileLinear`), so adopting it as
 the universal optimization IR would require a broader language-support project.
@@ -146,10 +146,10 @@ enabling their production.
 
 The initial candidates are:
 
-| Form | Meaning and obligations |
-| --- | --- |
+| Form                     | Meaning and obligations                                                                                                                                                                                                                                                                               |
+| ------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Direct native invocation | `Instance`, ordered value arguments, result flow, applicable share/detached semantics, and unwind information. Same language operation as the original global/call pair. It does not imply purity or authorize argument reordering. Initially canonicalize only supported nondetached scalar natives. |
-| Scalar place read | A non-consuming read of a verified scalar place at this instruction's sequencing point, with its type and required diagnostic observations. Replaces only a proven scalar-copy borrow pattern. It does not become a delayed recipe across writes or calls. |
+| Scalar place read        | A non-consuming read of a verified scalar place at this instruction's sequencing point, with its type and required diagnostic observations. Replaces only a proven scalar-copy borrow pattern. It does not become a delayed recipe across writes or calls.                                            |
 
 Specify each form in IR documentation, verification, printing, and evaluator
 execution before its optimizer pass lands. Prefer calling the existing native
@@ -239,7 +239,9 @@ non-consuming scalar reads, with no lens graph for `!n`. Final release TS core:
 function add5(x: number): number {
     return checkedInt(checkedInt(x + 2) + 3);
 }
-function width(): number { return 20; }
+function width(): number {
+    return 20;
+}
 function fib(n: number): number {
     if (n < 2) return 1;
     else return checkedInt(fib(checkedInt(n - 1)) + n);
@@ -262,7 +264,14 @@ function inc(x: Lens<number, number>): null {
 function program(): number {
     let x: number | Empty = 2;
     x = 3;
-    inc(rt.ref<number, number>(() => x, value => { x = value; }));
+    inc(
+        rt.ref<number, number>(
+            () => x,
+            (value) => {
+                x = value;
+            },
+        ),
+    );
     return x as number;
 }
 ```
@@ -456,6 +465,60 @@ Exit: `!n` in `fib` no longer needs a semantic runtime-lens construction. Test r
 snapshots around writes and calls, captures, branch joins, scoped restoration,
 non-scalar copy counterexamples, opaque types, and dual-mode shared/owned values.
 
+Completed 2026-12-02. `scalar-read` now represents a verified non-consuming
+scalar snapshot at the original dup call, retaining output ownership, source origin
+and the native instance for deterministic compatibility expansion. Same-block
+single-consumer direct references and scalar dup calls lose their obsolete lens
+and function values. Read-only direct lexical loans retire atomically with their
+permissions, normal/checked-unwind releases and unit metadata; computed owners,
+scoped cleanup, incoming restoration and unknown lens graphs remain conservative.
+`fib` and its renamed witness contain two scalar reads and no acquire instructions.
+
+`typed-ir/place-semantics.ts` extracts semantic shape/path queries and the direct
+lens distinction from linear lowering. Both linear lowering and typed verification
+consume these shared queries. The optimized instruction index now describes
+reference/reborrow/scoped/aggregate provenance, ordered known completion
+obligations, scalar-read effects, and proven nonescaping dup references, retaining
+explicit unknown facts for joins, captures, calls and unproven restoration. Nested
+cleanup and exceptional regions are included without optimistic cross-region facts.
+Fact verification checks embedded body identities and recomputes the facts.
+
+The typed verifier, printer, evaluator and TS lowerer implement scalar reads;
+`rt.scalarRead` shares existing projection/fullness diagnostics and snapshots the
+value without a runtime lens. The compatibility expander reconstructs verified
+acquire/global/dup calls for specialization and linear consumers. The original
+checked program remains unchanged and executable. More precise permissions and
+representation/local simplification remain Stages 4–6. Details and conservative
+boundaries are recorded in [optimized IR](../optimized-ir.md).
+
+Validation: `bun test test/optimized-ir test/web-inspect.test.ts
+test/ts/readability.test.ts` passed 87 tests, 739 assertions and two snapshots.
+The new scalar-read suite covers original/transformed/expanded evaluation and
+both TS integer/debug modes with passes enabled/disabled, including deferred
+cleanup, nested loan retirement, permissions retained by writing loans, malformed
+reads, snapshots after intervening mutation and incoming-restoration overflow.
+The full `bun test test/ts` run passed 134 tests and 12,669 assertions, including
+all 968 synchronous corpus witnesses on Bun/Node in both integer modes.
+
+The typed verification/printing, specialization, concrete, representation and
+linear suites passed 774 tests, 101,373 assertions and 167 snapshots. Selected
+native C, Go and TS execution of the scalar-read suite passed 24 tests and 168
+assertions; it includes C ASan/UBSan and optimized builds, Go execution, and strict
+TS execution on Bun/Node for the plain example, mutation/call snapshots, scoped
+restoration and computed aliases. The final repository `tsc --noEmit`, targeted
+oxfmt checks and `git diff --check` all pass. CLI freshness tests validate the
+refreshed plain-function artifact and unchanged little-lens artifact.
+
+Reproduction for the selected execution gate:
+
+```sh
+LAMINAR_EXEC=1 LAMINAR_BACKENDS=native,go,ts GOFLAGS=-p=1 GOMAXPROCS=2 TMPDIR=/private/tmp bun test test/optimized-ir/scalar-read.test.ts
+```
+
+C/Go still receive scalar reads through verified expansion, and unknown effects,
+escapes and restoration stay explicit. Native canonical-form adoption and more
+precise liveness/completion permissions remain assigned to the later stages.
+
 ### Stage 4: generic simplification and lowering permissions
 
 Add effect-aware dead-value and immutable-alias cleanup, conservative branch
@@ -471,6 +534,59 @@ Exit: semantic decisions formerly encoded by TS `placeUsage`/`simpleMoves` come 
 shared analysis; negative tests prove aliases, captures, debug observations, and
 restoration prevent unsafe permissions. Both normal and checked exceptional edges
 are represented; traps cannot accidentally acquire cleanup.
+
+Completed 2026-12-02. `optimized-ir/simplify.ts` removes exact-flow immutable
+widen aliases and observation-free portable scalar constant/discard pairs. Literal
+Bool cases simplify only when arm setup/restoration, divergent control flow and
+lens-valued loan protection remain unaffected. Native calls, scalar diagnostic
+reads, allocation/disposal and cleanup remain conservative. Literals requiring a
+target-dependent range diagnostic remain present. Alias cleanup precedes native
+and scalar-read recognition, so exposed operations are canonical in the same pass.
+
+`optimized-ir/permissions.ts` now owns explicit place indexing and backward
+structured liveness across alternatives and checked handlers. Identity-bound
+release terminal-move and direct-storage permissions leave the semantic moves
+unchanged. Captures, incoming lenses, projected/permitted aliases, deferred cleanup
+and lexical releases prevent unsafe permissions; debug storage stays separate.
+TS consumes these facts, replacing its `placeUsage`/`simpleMoves` heuristics and
+arbitrary object-property slot scans. Tail, continuation and owned-lens emission
+retain their additional target barriers.
+
+Call facts describe scalar materialization identity, reverse borrowed-argument
+completion with source-ordered aggregate children, normal returned-lens deferral,
+checked completion before exact unwind steps, separate debug observations and
+trap bypass. Detached calls, unknown incoming restoration, generic materialization
+and unproven lens provenance stay unknown. Fact verification recomputes both call
+and storage facts against final body identities after every rewrite. Wrapper
+removal and broader representation/local optimization remain Stage 5 work.
+
+The plain-function CLI artifact now uses the shared permission for `fib`'s terminal
+move. Two linear inspection snapshots reflect literal-branch simplification, and
+representation-join tests use a bound Bool so they still exercise an actual generic
+join. Details and the retained boundaries are in [optimized IR](../optimized-ir.md).
+
+Validation: `bun test test/optimized-ir test/web-inspect.test.ts
+ test/ts/readability.test.ts` passed 99 tests, 812 assertions and two snapshots.
+The full `bun test test/ts` run passed 134 tests and 12,669 assertions, including
+all 968 synchronous corpus witnesses on Bun/Node in both integer modes. The typed
+verification/printing, specialization, concrete, representation and linear suites
+passed 881 tests, 100,554 assertions and 179 snapshots. The selected native C,
+Go and TS permission suite passed 12 tests and 73 assertions, including C
+ASan/UBSan and optimized builds plus strict TS execution on Bun/Node:
+
+```sh
+LAMINAR_EXEC=1 LAMINAR_BACKENDS=native,go,ts GOFLAGS=-p=1 GOMAXPROCS=2 TMPDIR=/private/tmp bun test test/optimized-ir/permissions.test.ts
+```
+
+Repository `tsc --noEmit`, targeted formatter checks and `git diff --check`
+pass, as does typechecking an isolated archive of the exact committed tree. An
+independent transient linear-IR `try` edit temporarily caused exhaustiveness
+errors during validation; it was no longer present at final verification and was
+not included in this stage. An additional full linear-corpus audit exposes seven existing
+`getInput` host/coverage-ratchet failures; identical missing-host behavior is
+reproducible with optimization explicitly disabled. That host-harness work remains
+outside this stage. The relevant 16 shared-IR suites above pass without changing
+that unrelated runtime behavior.
 
 ### Stage 5: TypeScript representation and shared target passes
 
@@ -495,6 +611,59 @@ Opaque migration barriers remain valid for unsupported complex paths.
 Exit: both examples meet the output contracts; generic remains clean; debug and
 suspending modes remain correct. Remove superseded TS-only semantic heuristics once
 their shared replacements are active, rather than leaving competing sources of truth.
+
+Completed 2026-12-02. TypeScript consumes identity-bound typed scalar storage,
+terminal-move, materialization and completion facts. Both release examples meet
+their structural contracts: the plain functions have nested checked arithmetic,
+direct scalar parameter reads and a direct Boolean branch; the lens example keeps
+one actual boundary ref and the real incoming lens ABI, uses direct scalar root
+assignments and incoming `.replace`, and has no borrowed-call wrapper or self-copy.
+Debug observations and meaningful old swap results remain executable.
+
+The shared imperative adjacent-local fusion algorithm now lives in
+`backend/imperative/fusion.ts` and is consumed by C/Go and the TS structural adapter.
+The old independent TS fusion loop and `completeReturn` recognizer are removed.
+Supported calls, reads, assignments, branches, checked-unwind try/catch and generator
+delegation are structural; unsupported cleanup/closure regions stay opaque.
+TypeScript numeric folding is disabled. More details and the explicit retained
+boundaries are in [optimized IR](../optimized-ir.md).
+
+The actual CLI plain/lens artifacts are refreshed. Program-only formatted metrics
+are recorded in `test/optimized-ir/stage5-metrics.json`: 30/32 lines, 1/3 locals,
+zero IIFEs and zero casts. The generic artifact remains unchanged. New regressions
+cover renamed forms, all TS integer/debug/suspending and pass modes, stale facts,
+old swap values, snapshots, type changes, checked cleanup, deferred restoration,
+ordering barriers and incoming-lens emptiness after overflow on Bun/Node.
+
+Validation: `bun test test/optimized-ir test/ts/readability.test.ts` passed
+105 tests, 1188 assertions and two snapshots. The selected C/Go/TS gate below
+passed 87 tests and 342 assertions, including C ASan/UBSan and optimized builds,
+Go execution, strict Bun/Node TS execution and the installed Emscripten gate.
+Emscripten's cache was copied to a writable temporary directory because its
+Homebrew cache cannot create lock files inside the sandbox:
+
+```sh
+EM_CACHE=/private/tmp/laminar-stage5-em-cache LAMINAR_EXEC=1 LAMINAR_BACKENDS=native,go,ts GOFLAGS=-p=1 GOMAXPROCS=2 TMPDIR=/private/tmp bun test test/c/locals.test.ts test/go/locals.test.ts test/c/optimize.test.ts test/go/simplify.test.ts test/optimized-ir/permissions.test.ts test/optimized-ir/scalar-read.test.ts
+```
+
+The complete `bun test --parallel=4 test/ts` run passed 134 tests and 12,670
+assertions, including all 968 synchronous corpus witnesses on Bun/Node in both
+integer modes. Debug ownership, checked-throw unwinding, tasks/channels, generator
+host requests and exact-integer boundaries all pass.
+
+The shared imperative, specialization, concrete, representation and linear gate
+completed with 714 passing tests, 17 skips, 99,083 assertions and 194 passing
+snapshots. Seven concrete-printer snapshots fail identically on an isolated archive
+of Stage 4 commit `a9628024fe92e9626e7312d6c2dfe0112870e5bf`; they reflect the
+already-landed native expansion ordering and literal-branch simplification.
+`bun test /private/tmp/laminar-stage5-base/test/print-concrete.test.ts` reproduces
+exactly those seven failures on that unmodified base. They remain outside Stage 5;
+no snapshots were updated to hide them. The Stage 4 linear-corpus host-harness
+limitations also remain outside this stage.
+
+Repository `tsc --noEmit`, targeted oxfmt checks and `git diff --check` pass.
+CLI freshness tests validate both refreshed review artifacts and the unchanged
+generic artifact. The new metric capture script reproduces its checked-in JSON.
 
 ### Stage 6: specialization and C/Go adoption
 
@@ -542,16 +711,16 @@ do not mask semantic differences such as bigint versus floating-point rounding.
 Use existing integer-mode-specific oracles where native and TS numeric policies
 differ; do not assert equivalence outside a shared semantic domain.
 
-| Area | Required witnesses |
-| --- | --- |
-| Verification | Malformed direct calls, type mismatch, stale facts, illegal reads, dangling loans, wrong cleanup ownership, invalid joins. Rewrites and compatibility expansion pass verification. |
-| Values and natives | Generic identity, first-class/aliased natives, dictionaries, arithmetic boundaries, zero division, Float `-0`/NaN, words, effectful operands evaluated once. |
-| Storage | Read-before-write snapshots, captures, nonescaping and escaping borrows, terminal moves after borrows, old swap results, partial records, projections, type-changing flow. |
-| Restoration | Reverse borrowed-argument order, source-order aggregate completion, scoped cleanup, returned lens deferral, incoming effectful restoration, owned lens give/end. |
-| Failure | Checked throws versus traps, overflow after move, nested handlers, unwind through branch/scope, debug empty/fullness and affine diagnostics. |
-| Control/runtime | Tail and type-changing recursion, dependency context, tasks/channels, suspension inside restoration, lazy `startProgram`, JavaScript embedding. |
-| API/metadata | Export-only roots, generic declarations, imported modules, opaque nominals, source locations, deterministic names/IDs, nominal/reporting metadata. |
-| Adoption | TS direct/standalone/external runtime paths and native/library paths all use the boundary; linear tooling handles new forms or verified expansion. |
+| Area               | Required witnesses                                                                                                                                                                 |
+| ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Verification       | Malformed direct calls, type mismatch, stale facts, illegal reads, dangling loans, wrong cleanup ownership, invalid joins. Rewrites and compatibility expansion pass verification. |
+| Values and natives | Generic identity, first-class/aliased natives, dictionaries, arithmetic boundaries, zero division, Float `-0`/NaN, words, effectful operands evaluated once.                       |
+| Storage            | Read-before-write snapshots, captures, nonescaping and escaping borrows, terminal moves after borrows, old swap results, partial records, projections, type-changing flow.         |
+| Restoration        | Reverse borrowed-argument order, source-order aggregate completion, scoped cleanup, returned lens deferral, incoming effectful restoration, owned lens give/end.                   |
+| Failure            | Checked throws versus traps, overflow after move, nested handlers, unwind through branch/scope, debug empty/fullness and affine diagnostics.                                       |
+| Control/runtime    | Tail and type-changing recursion, dependency context, tasks/channels, suspension inside restoration, lazy `startProgram`, JavaScript embedding.                                    |
+| API/metadata       | Export-only roots, generic declarations, imported modules, opaque nominals, source locations, deterministic names/IDs, nominal/reporting metadata.                                 |
+| Adoption           | TS direct/standalone/external runtime paths and native/library paths all use the boundary; linear tooling handles new forms or verified expansion.                                 |
 
 Use targeted optimizer and affected backend tests for each stage. Final validation
 runs the complete TS backend suite, relevant specialization/representation/concrete

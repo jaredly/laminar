@@ -1,3 +1,5 @@
+import { analyzeStorage } from './permissions.ts';
+import { analyzeBlock } from './provenance.ts';
 import {
     nestedBlocks,
     type TypedProgram,
@@ -53,13 +55,30 @@ export function indexProgram(body: TypedProgram): ProgramIndex {
     const block = (b: IRBlock) => {
         blocks.push(b);
         for (const instruction of b.instructions) {
-            instructions.push({ instruction, effects: 'unknown', completion: 'unknown' });
             nestedBlocks(instruction).forEach(block);
         }
     };
     for (const unit of body.units) {
+        analyzeBlock(unit.entry, (f) => instructions.push(f));
+        unit.functions.forEach((fn) =>
+            analyzeBlock(
+                fn.body,
+                (f) => instructions.push(f),
+                new Set([
+                    ...fn.parameters.flatMap((p) => (p.lensPlace ? [p.lensPlace] : [])),
+                    ...fn.captures.filter((c) => c.lens).map((c) => c.place),
+                ]),
+            ),
+        );
         block(unit.entry);
         unit.functions.forEach((fn) => block(fn.body));
     }
-    return { body, nodes: graphNodes(body), units: [...body.units], blocks, instructions };
+    return {
+        body,
+        storage: analyzeStorage(body, instructions),
+        nodes: graphNodes(body),
+        units: [...body.units],
+        blocks,
+        instructions,
+    };
 }

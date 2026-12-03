@@ -1,3 +1,4 @@
+import { placeComponent, scalarCopyType } from './place-semantics.ts';
 import { stronglyConnected } from '../frontend/dependencies.ts';
 import { coversPatterns, coveredConstructors } from '../pattern-coverage.ts';
 import { semanticDomain, irPattern } from './pattern-coverage.ts';
@@ -248,16 +249,7 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
         t: SemanticType,
         step: Step,
     ): { type: SemanticType; at: number } | undefined => {
-        const wrapper = wrapperStep(program.imports, t, step);
-        if (wrapper) return { type: wrapper.held, at: 0 };
-        if (typeof step === 'string') {
-            if (t.tag !== 'record') return undefined;
-            const at = t.fields.findIndex((f) => f.name === step);
-            return at < 0 ? undefined : { type: t.fields[at]!.type, at };
-        }
-        if (t.tag !== 'tuple') return undefined;
-        const type = t.items[step];
-        return type && { type, at: step };
+        return placeComponent(program.imports, t, step);
     };
     /** Whether `i` is the constructor `name`: a declared one, or one of an erased union. */
     const constructs = (i: Instance, name: string): boolean => {
@@ -1554,6 +1546,25 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
                         if (!i.slot.path.length && !i.slot.permit)
                             result.excluded = access(s, i.slot).excluded;
                         write(s, i.slot, irUnit(), true);
+                        break;
+                    }
+                    case 'scalar-read': {
+                        lexicalPlace(i.slot.place);
+                        if (i.out.type.tag !== 'plain' || !scalarCopyType(i.out.type.value))
+                            fail('Scalar read requires a scalar result', i.origin);
+                        if (!full(s, i.slot)) fail('Use after move', i.origin);
+                        fits(irPlain(focus(s, i.slot)), i.out.type);
+                        if (i.copy.definition !== 'native/dup')
+                            fail('Scalar read requires dup', i.origin);
+                        const f = functionType(instantiate(i.copy));
+                        const arg = f.args[0];
+                        if (arg?.tag !== 'flow')
+                            return fail('Invalid scalar copy signature', i.origin);
+                        if (f.args.length !== 1 || arg.owned || f.throws || f.needs)
+                            fail('Invalid scalar copy signature', i.origin);
+                        eq(arg.read, focus(s, i.slot));
+                        eq(arg.write, arg.read);
+                        fits(f.result, i.out.type);
                         break;
                     }
                     case 'acquire':
