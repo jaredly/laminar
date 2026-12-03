@@ -1,7 +1,8 @@
 # Lexer papercuts: contextual colon precedence and trailing whitespace
 
-Status: proposal. No code changes yet; the design below was validated against a
-throwaway copy of `parser-generator/lexer.ts`.
+Status: implemented on `lexer-papercuts`. The design below was validated against a
+throwaway copy of `parser-generator/lexer.ts` before the change. The brace lookahead
+in section 3 was added during implementation to keep single-line blocks tight.
 
 ## Summary
 
@@ -143,9 +144,29 @@ That is the whole "contextual" rule:
 - A colon or space join leaves the mode alone, so `x: <expr>` stays in the
   record mode for the value, and `return: Type` stays in statement mode.
 
-This is deliberately one bit of state, not an AST walk. It is what makes
-`fn f(x): String { ... }` work: the body is a block, its first join is `\n`, and
-its statements are tight.
+A plain `{` needs one more signal, because a block can open on the same line as
+its brace: `{ let g = fn (x: R): R x }`. For a `{` wrapper, look at the gap after
+the first token. If that gap is `:`, the brace is a record (`{x: 2 + 3}`) and it
+stays loose. Otherwise it is a block of statements and the mode is tight.
+Interpolations (`${...}`) and `{:` wrappers are excluded and stay loose.
+
+```ts
+const braceBlock =
+    expected !== undefined &&
+    text[opener] === '{' &&
+    text[opener + 1] !== ':' &&
+    text[opener - 1] !== '$';
+// ...
+if (contextual && braceBlock && firstJoin && node.child) {
+    // The gap after the first token tells a record from a block.
+    firstJoin = false;
+    statementTight = levels[level] !== ':';
+}
+```
+
+This is deliberately one bit of state plus one lookahead, not an AST walk. It is
+what makes `fn f(x): String { ... }` and `fn f() { let g = fn (x: R): R x }`
+work: the brace is a block, so its statements are tight.
 
 ### 4. Replace `listLevels` with the active ordering in the gap loop
 
@@ -218,14 +239,16 @@ Leave these alone (they intentionally start loose):
 | `readLine` (lexer.ts:236)           | pass `parentKind = '\n'`                                               |
 | `readLines` (lexer.ts:266)          | pass `parentKind = '\n'`                                               |
 | `readLinesTolerant` (lexer.ts:497)  | pass `parentKind = '\n'`                                               |
-| `readUntilCloser` (lexer.ts:507)    | new parameter, `statementTight`, `levels`, newline rule, join update, `pendingLevel` kind, `addToWrapper` calls (lines 603, 623) |
+| `readUntilCloser` (lexer.ts:507)    | new parameter, `statementTight`, `braceBlock` lookahead, `levels`, newline rule, join update, `pendingLevel` kind, `addToWrapper` calls |
+| `TypeField` (laminar.cst:174)       | keep only `[":" name:id type:Type]`; the tight-shape fields are unreachable |
+| `FnArg` (laminar.cst:687)           | infer `mut` from a kinded function type; drop the unreachable kind rules |
 
 No changes to `scanSource`, `readString`, `readChar`, or `read_`'s wrapper
 branch.
 
 ## Tests
 
-### Update the two tests that encode the old shape
+### Update the test that encodes the old shape
 
 `parser-generator/lexer.test.ts`:
 
@@ -235,20 +258,9 @@ branch.
   "["[ ",["(,",[":","a",[" ","b","/","m"]],[":","c","d"]],"=>","e","+","f"]"
   ```
 
-- `should handle strings in context` — the legacy `{case "Hello": return}`
-  shape becomes a record-like colon list:
-
-  ```ts
-  expect(compact(read('{case "Hello": return}'))).toEqual([
-      '{:',
-      [' ', 'case', ['"', 'Hello']],
-      'return',
-  ]);
-  ```
-
-  This test is about strings, not the legacy `case` syntax; if that syntax is
-  gone, drop the case and use a neutral record instead.
-
+- `should handle strings in context` keeps its old shape: `{case "Hello": ...}`
+  is a block (its first gap is a space, not `:`), so it stays tight. The brace
+  lookahead is what preserves this.
 - Uncomment and correct the `should do record with op` test (lexer.test.ts:35):
 
   ```ts
@@ -312,30 +324,44 @@ A scratch copy of `lexer.ts` with the changes above was compared against HEAD:
 - Grammar acceptance over the `.lm` corpus showed no regressions; `{x: 2 + 3}`
   and its comma variant newly parse.
 
+## Implementation result
+
+Implemented in `parser-generator/lexer.ts` and `parser-generator/lexer.test.ts`,
+with grammar adjustments in `src/frontend/laminar.cst` and regenerated parsers:
+
+- `FnArg` infers `mut: true` from a kinded function type in its general rule
+  (`f: once () => a`), and the tight-shape alternatives that no longer match were
+  removed. `TypeField` kept only the general `[":" name:id type:Type]` rule.
+- New lexer tests cover record fields, statement colons, single-line blocks,
+  trailing whitespace, and `grammarConfig`.
+- `bun test parser-generator/lexer.test.ts` → 29 pass.
+- Targeted suites (parser-generator, function-type syntax, impl, ownership,
+  diagnostics, examples, highlight, recovery, syntax) all pass.
+- The corpus comparison still shows only `duplicate-dependency.lm` changed.
+- `web-format.test.ts` fails on `examples/flow.lm` with both the HEAD and the new
+  lexer. It is a pre-existing formatter bug (a multi-line block comment is
+  emitted as `*/ test` on one line), not a regression.
+
 ## Risks and caveats
 
 - **Grammar DSL must set `colonPrecedence: 'tight'`.** Forgetting it breaks
-  every `.cst` pattern. Add the test above so this cannot regress silently.
-- **A wrapper's first item decides the mode via its first join.** A record
-  written as `{ x: <expr>` (first field on the brace line) is loose and fixed.
-  A wrapper that opens and immediately newlines (a block) switches to tight
-  after the first gap. A pathological `{ x:\n 2 + 3 }` with the newline *inside*
-  the field value would make the continuation tight; this is rare and can be
-  revisited with a root-kind lookahead (see follow-ups).
-- **Single-line brace blocks with a colon** (`fn f(): X { label: "x" }`) now
-  read `label`/`"x"` as a loose field rather than a tight colon. This is the
-  intended record reading, but highlighters and formatters that assumed the old
-  grouping should be spot-checked.
+  every `.cst` pattern. The new lexer test covers this.
+- **A brace is classified once, from its first field.** A `{` whose first gap is
+  `:` is a record; it stays loose until a comma or semicolon, and records use
+  commas between fields. Any other brace is a block of statements and stays
+  tight. A block statement that began with `name:` would be misclassified, but no
+  such statement form exists.
+- **`{:` wrappers and interpolations are excluded from the lookahead** and stay
+  loose.
 - **`grammar-lexer.ts` and `highlight.ts` rank list kinds with `listLevels`.**
   `grammar-lexer.ts` is generated and only parses nodes read with
   `grammarConfig`, so it is unaffected. `highlight.ts` is also used on language
   source (`src/highlight.ts`), whose wrapper contents can now be loose. Its
-  level comparison is a view heuristic, not parsing, but it should be checked
-  against a record with a spaced value; if it matters, pass the active ordering
-  into `captureSyntax` instead of importing `listLevels`.
+  level comparison is a view heuristic, not parsing; the targeted highlight tests
+  pass. If a mismatch turns up, pass the active ordering into `captureSyntax`
+  instead of importing `listLevels`.
 - **Recovery mode** (`readLinesTolerant`) uses the same loop; skipped spans keep
-  their level and the mode rules above still apply. Include a malformed record in
-  a targeted test to make sure recovery diagnostics do not change.
+  their level and the mode rules above still apply.
 
 ## Follow-ups
 
@@ -343,9 +369,11 @@ A scratch copy of `lexer.ts` with the changes above was compared against HEAD:
   `a \nb` is **spaced** and `a : b c` groups `a : b`; after this change the
   first is `newline` and the colon rule depends on statement context. The
   external scanner is a second implementation of these rules, so it must mirror
-  `statementTight`, `looseLevels` and the newline rule, and the differential
-  test should cover record fields and trailing spaces.
-- Consider a root-kind lookahead for wrappers whose first field is split across
-  a newline, if real code hits that case.
+  `statementTight`, `looseLevels`, the brace lookahead and the newline rule, and
+  the differential test should cover record fields and trailing spaces.
+- Fix the pre-existing `web-format.test.ts` failure: a multi-line block comment
+  should end on its own line rather than `*/ test`.
+- Consider replacing the `levels === listLevels` identity checks with a named
+  boolean (`tight` mode) for readability.
 - Consider replacing the `levels === listLevels` identity checks with a named
   boolean (`tight` mode) for readability.

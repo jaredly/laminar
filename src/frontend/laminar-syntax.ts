@@ -343,21 +343,6 @@ export const syntax: SyntaxDescription = {
             list('', wrapper('(', list(',', many('args', 'Lens')))),
         ],
         TypeField: [
-            list(
-                ' ',
-                list(':', b('name', 'id'), wrapper('(', list(',', many('args', 'Type')))),
-                lit('=>'),
-                rest('body', 'Type', false),
-            ),
-            list(
-                ' ',
-                list(':', b('name', 'id'), wrapper('(', list(',', many('args', 'Type')))),
-                list('', lit('='), b('needs', 'Needs'), lit('>')),
-                rest('body', 'Type', false),
-            ),
-            list(' ', list(':', b('name', 'id'), lit('once')), rest('value', 'Type', false)),
-            list(' ', list(':', b('name', 'id'), lit('linear')), rest('value', 'Type', false)),
-            list(' ', list(':', b('name', 'id'), lit('mut')), rest('value', 'Type', false)),
             list('', lit('...'), lit('_')),
             list('', lit('...'), b('rest', 'id')),
             list(
@@ -765,20 +750,6 @@ export const syntax: SyntaxDescription = {
             list(':', b('pat', 'Pat'), b('typ', 'Type')),
             list(' ', lit('mut'), b('pat', 'Pat')),
             list(':', list(' ', lit('mut'), b('pat', 'Pat')), b('typ', 'Type')),
-            list(' ', list(':', b('pat', 'Pat'), lit('once')), rest('value', 'Type', false)),
-            list(' ', list(':', b('pat', 'Pat'), lit('linear')), rest('value', 'Type', false)),
-            list(
-                ' ',
-                lit('mut'),
-                list(':', b('pat', 'Pat'), lit('once')),
-                rest('value', 'Type', false),
-            ),
-            list(
-                ' ',
-                lit('mut'),
-                list(':', b('pat', 'Pat'), lit('linear')),
-                rest('value', 'Type', false),
-            ),
             list(
                 ' ',
                 list(':', b('pat', 'Pat'), wrapper('(', list(',', many('args', 'Type')))),

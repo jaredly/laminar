@@ -130,6 +130,12 @@ export type Config = {
     quotes: string;
     lineComment?: RegExp;
     multiComment?: RegExp;
+    /**
+     * How far a `:` outranks a space. `contextual` (language source) lets a colon
+     * bind tighter than a space only on a statement line. `tight` keeps the grammar
+     * DSL reading, where `name:Rule` must always be a colon list.
+     */
+    colonPrecedence?: 'contextual' | 'tight';
     onComment?: (text: string, loc: number, multi: boolean) => void;
 };
 
@@ -143,7 +149,12 @@ export const defaultConfig: Config = {
 };
 
 // Grammar actions contain JavaScript single-quoted strings, which are not Laminar Char literals.
-export const grammarConfig: Config = { ...defaultConfig, id: /[0-9a-zA-Z_']+/y };
+// Patterns bind with `name:Rule`, so they keep the tight colon reading.
+export const grammarConfig: Config = {
+    ...defaultConfig,
+    id: /[0-9a-zA-Z_']+/y,
+    colonPrecedence: 'tight',
+};
 
 /** A mistake the lexer found, with the source it is about. */
 export class LexError extends Error {
@@ -233,7 +244,7 @@ export const read = (text: string, config = defaultConfig) => {
 };
 
 export const readLine = (text: string, config = defaultConfig): Node => {
-    const result = readUntilCloser(0, text, config, '\n');
+    const result = readUntilCloser(0, text, config, '\n', 0, undefined, '\n');
     if (result.i < text.length - 1) {
         throw new LexError(result.i + 1, `unexpected text after the end of the line`, text.length);
     }
@@ -263,7 +274,7 @@ export const readLines = (
     config = defaultConfig,
 ): { nodes: Node[]; pos: (loc: number) => { line: number; char: number } } => {
     const pos = locLines(text.split('\n'));
-    const { node, i } = readUntilCloser(0, text, config);
+    const { node, i } = readUntilCloser(0, text, config, undefined, 0, undefined, '\n');
     if (i !== text.length) throw new LexError(i, `unexpected text`);
     if (!node) throw new LexError(0, `there is nothing here to compile`, text.length);
     return {
@@ -284,13 +295,18 @@ export const readFile = (
     };
 };
 
-const addToWrapper = (wrapper: { child?: Node }, sep: ListKind, next: Node) => {
-    const level = listLevels.indexOf(sep);
+const addToWrapper = (
+    wrapper: { child?: Node },
+    sep: ListKind,
+    next: Node,
+    levels: ListKind[],
+) => {
+    const level = levels.indexOf(sep);
     if (
         !wrapper.child ||
         wrapper.child.type !== 'list' ||
         wrapper.child.kind === '"' ||
-        listLevels.indexOf(wrapper.child.kind) > level
+        levels.indexOf(wrapper.child.kind) > level
     ) {
         wrapper.child = wrapper.child
             ? {
@@ -316,7 +332,7 @@ const addToWrapper = (wrapper: { child?: Node }, sep: ListKind, next: Node) => {
         if (
             lastChild.type !== 'list' ||
             lastChild.kind === '"' ||
-            listLevels.indexOf(lastChild.kind) > level
+            levels.indexOf(lastChild.kind) > level
         ) {
             parent.children[parent.children.length - 1] = {
                 type: 'list',
@@ -444,6 +460,12 @@ const read_ = (
 
 export const listLevels: ListKind[] = ['\n', ';', ',', ' ', ':', ''];
 
+/**
+ * Records, argument lists and interpolations, where a space binds tighter than a
+ * colon so that `x: 2 + 3` is a field `x` with the spaced value `2 + 3`.
+ */
+const looseLevels: ListKind[] = ['\n', ';', ',', ':', ' ', ''];
+
 /** Reader repairs are side metadata; strict nodes and grammar acceptance stay unchanged. */
 export type ReaderRecovery =
     | { kind: 'skipped'; span: { start: number; end: number }; diagnosticId: number }
@@ -494,7 +516,7 @@ export function readLinesTolerant(
         damagedOpeners: new Map(),
         options: { maxDepth: 128, maxSteps: 100_000, maxRepairs: 200, ...options },
     };
-    const { node } = readUntilCloser(0, text, config, undefined, 0, state);
+    const { node } = readUntilCloser(0, text, config, undefined, 0, state, '\n');
     return {
         nodes: !node ? [] : node.type === 'list' && node.kind === '\n' ? node.children : [node],
         errors: state.errors,
@@ -511,22 +533,36 @@ const readUntilCloser = (
     expected?: string,
     opener = 0,
     state?: ReaderState,
+    parentKind?: ListKind,
 ): { i: number; node?: Node; closed?: boolean } => {
     const node: { child?: Node } = {};
+    const contextual = config.colonPrecedence !== 'tight';
+    // A plain `{` is a record when its first field is `name: value`, and a block of
+    // statements otherwise. Interpolations and `{:` wrappers stay loose.
+    const braceBlock =
+        expected !== undefined &&
+        text[opener] === '{' &&
+        text[opener + 1] !== ':' &&
+        text[opener - 1] !== '$';
+    // A colon is tighter than a space only on a statement line. A wrapper is not one,
+    // unless what it holds starts after a newline (a block).
+    let statementTight = !contextual || parentKind === '\n';
+    let firstJoin = true;
     const finish = (closed: boolean) => {
         if (node.child) closeLists(node.child);
         return { i, node: node.child, closed };
     };
     if (expected) state?.stack.push(expected);
     try {
-        let pendingLevel = listLevels.length - 1;
+        let pendingLevel: ListKind = '';
         while (i < text.length) {
             if (expected && text.startsWith(expected, i)) {
                 i += expected.length - 1;
                 return finish(true);
             }
             const from = i;
-            let level = pendingLevel;
+            const levels = statementTight ? listLevels : looseLevels;
+            let level = levels.indexOf(pendingLevel);
             try {
                 if (
                     state &&
@@ -543,32 +579,37 @@ const readUntilCloser = (
                 }
                 let lc;
                 [i, lc] = skipComments(i, text, config);
-                level = lc ? listLevels.indexOf('\n') : pendingLevel;
-                pendingLevel = listLevels.length - 1;
+                level = lc ? levels.indexOf('\n') : levels.indexOf(pendingLevel);
+                pendingLevel = '';
                 while (i < text.length) {
                     if (expected && text.startsWith(expected, i)) break;
                     if (text[i] === '\r' || text[i] === '\t') {
-                        if (text[i] === '\t') level = Math.min(level, listLevels.indexOf(' '));
+                        if (text[i] === '\t') level = Math.min(level, levels.indexOf(' '));
                         i++;
                         continue;
                     }
-                    if (!listLevels.includes(text[i] as '')) break;
+                    if (!levels.includes(text[i] as ListKind)) break;
                     if (text[i] === ':') {
                         config.aftercolon.lastIndex = i + 1;
                         if (config.aftercolon.exec(text)) break;
                         // A two-character closer belongs to a wrapper, never a separator.
                         if (state && /^:[)\]}]/.test(text.slice(i, i + 2))) break;
                     }
-                    if (level === listLevels.length - 2 && text[i] === ' ') {
-                        // A colon binds across spaces.
-                    } else if (level === listLevels.indexOf(' ') && text[i] === ':') {
-                        level = listLevels.indexOf(':');
-                    } else if (level < listLevels.length - 1 && text[i] === '\n') {
-                        // An explicit separator binds across a newline.
+                    if (levels === listLevels && levels[level] === ':' && text[i] === ' ') {
+                        // On a statement line, a colon binds across spaces.
+                    } else if (levels === listLevels && levels[level] === ' ' && text[i] === ':') {
+                        level = levels.indexOf(':');
+                    } else if (
+                        levels[level] !== ' ' &&
+                        level < levels.length - 1 &&
+                        text[i] === '\n'
+                    ) {
+                        // An explicit separator binds across a newline. A space does not, so
+                        // trailing spaces on a line cannot change how the next line joins.
                     } else {
-                        if (text[i] === ':' && level < listLevels.indexOf(':'))
+                        if (text[i] === ':' && level < levels.indexOf(':'))
                             throw new LexError(i, `a ':' cannot be here`);
-                        level = Math.min(level, listLevels.indexOf(text[i] as ''));
+                        level = Math.min(level, levels.indexOf(text[i] as ListKind));
                     }
                     i++;
                     // The default comment regexes can look across whitespace. Re-running
@@ -579,6 +620,16 @@ const readUntilCloser = (
                         config.multiComment !== multiCommentrx
                     )
                         i = skipComments(i, text, config)[0];
+                }
+                if (contextual && braceBlock && firstJoin && node.child) {
+                    // The gap after the first token tells a record from a block.
+                    firstJoin = false;
+                    statementTight = levels[level] !== ':';
+                }
+                if (contextual) {
+                    const join = levels[level];
+                    if (join === '\n') statementTight = true;
+                    else if (join === ',' || join === ';') statementTight = false;
                 }
                 if (i >= text.length) break;
                 if (expected && text.startsWith(expected, i)) {
@@ -595,12 +646,12 @@ const readUntilCloser = (
                     skipped(state, error, i, i + found.length);
                     if (expected) state.damagedOpeners.set(opener, state.errors.length - 1);
                     i += found.length;
-                    pendingLevel = level;
+                    pendingLevel = levels[level];
                     continue;
                 }
                 const next = read_(i, text, config, state);
                 if (!next) throw unexpected(text, i, expected, opener);
-                addToWrapper(node, listLevels[level], next.node);
+                addToWrapper(node, levels[level], next.node, levels);
                 i = next.i;
             } catch (error) {
                 if (!state || !(error instanceof LexError)) throw error;
@@ -620,14 +671,19 @@ const readUntilCloser = (
                 // Retain suffix evidence even when no normal source node could be read.
                 if (suffix) {
                     state.complete = false;
-                    addToWrapper(node, listLevels[level], {
-                        type: 'id',
-                        text: text.slice(error.loc, end),
-                        loc: error.loc,
-                        end,
-                    });
+                    addToWrapper(
+                        node,
+                        levels[level],
+                        {
+                            type: 'id',
+                            text: text.slice(error.loc, end),
+                            loc: error.loc,
+                            end,
+                        },
+                        levels,
+                    );
                 }
-                pendingLevel = level;
+                pendingLevel = levels[level];
                 i = end;
             }
         }
