@@ -36,6 +36,7 @@ export function useInspection(source: string, backend: Backend): Pick<State, 'pe
                         linear: '',
                         concrete: '',
                         code: '',
+                        items: [],
                         error: `Compiler worker failed: ${detail}${location}`,
                     });
                     worker?.terminate();
@@ -48,6 +49,7 @@ export function useInspection(source: string, backend: Backend): Pick<State, 'pe
                     linear: '',
                     concrete: '',
                     code: '',
+                    items: [],
                     error: String(error),
                 });
             }
