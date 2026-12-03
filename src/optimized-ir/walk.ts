@@ -1,3 +1,4 @@
+import { analyzeViews } from './focus.ts';
 import { analyzeStorage } from './permissions.ts';
 import { analyzeBlock } from './provenance.ts';
 import {
@@ -73,12 +74,15 @@ export function indexProgram(body: TypedProgram): ProgramIndex {
         block(unit.entry);
         unit.functions.forEach((fn) => block(fn.body));
     }
+    const views = analyzeViews(body);
+    const described = instructions.map((f) => ({ ...f, ...views.instructions.get(f.instruction) }));
     return {
         body,
+        completions: views.summaries,
         storage: analyzeStorage(body, instructions),
         nodes: graphNodes(body),
         units: [...body.units],
         blocks,
-        instructions,
+        instructions: described,
     };
 }

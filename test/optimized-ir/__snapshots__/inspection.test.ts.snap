@@ -28,10 +28,15 @@ facts {
   0: closure effects=unknown completion=unknown
   1: scalar-read effects=["mutable-read","debug-fullness"] completion=empty escape=none
   2: constant effects=unknown completion=unknown
-  3: native effects=unknown completion=unknown call={"checkedThrow":{"arguments":"empty","unwind":[]},"debug":["fullness","disposal"],"materialization":["scalar-identity","scalar-identity"],"normal":"empty","returnedLens":"none","trap":"bypass-cleanup"}
+  3: native effects=unknown completion=unknown call={"checkedThrow":{"arguments":"empty","unwind":[]},"debug":["fullness","disposal"],"materialization":["scalar-identity","scalar-identity"],"normal":"empty","returnedLens":"none","trap":"bypass-cleanup"} completion-edges={"checkedThrow":[],"debug":["fullness","disposal","restoration"],"deferred":[],"normal":[],"trap":"bypass-cleanup"}
   4: global effects=unknown completion=unknown
   5: constant effects=unknown completion=unknown
-  6: call effects=unknown completion=unknown call={"checkedThrow":{"arguments":"empty","unwind":[]},"debug":["fullness","disposal"],"materialization":["scalar-identity"],"normal":"empty","returnedLens":"none","trap":"bypass-cleanup"}
+  6: call effects=unknown completion=unknown call={"checkedThrow":{"arguments":"empty","unwind":[]},"debug":["fullness","disposal"],"materialization":["scalar-identity"],"normal":"empty","returnedLens":"none","trap":"bypass-cleanup"} completion-edges={"checkedThrow":[],"debug":["fullness","disposal","restoration"],"deferred":[],"normal":[],"trap":"bypass-cleanup"}
+}
+completions {
+  block 0: {"calls":"unknown","result":{"completion":"unknown","owner":"unknown","path":"unknown","retained":"unknown","root":"unknown","version":"unknown"}}
+  block 1: {"calls":"unknown","result":{"completion":"unknown","owner":"unknown","path":"unknown","retained":"unknown","root":"unknown","version":"unknown"}}
+  block 2: {"calls":"unknown","result":{"completion":"unknown","owner":"unknown","path":"unknown","retained":"unknown","root":"unknown","version":"unknown"}}
 }
 storage {
   block 0: {"debugCells":[],"releaseCells":[],"releaseDirectPlaces":[],"releaseTerminalMoves":[],"releaseTypedPlaces":[]}
@@ -80,20 +85,25 @@ unit entry1 : Int {
 }
 facts {
   0: closure effects=unknown completion=unknown
-  1: acquire effects=[] completion=empty provenance={"kind":"reborrow","slot":{"path":[],"place":"unit/definition/inc/p65"}}
+  1: acquire effects=[] completion=empty provenance={"kind":"reborrow","slot":{"path":[],"place":"unit/definition/inc/p65"}} ownership={"completion":[],"owner":"unit/definition/inc/p65","path":[],"retained":[{"kind":"incoming","place":"unit/definition/inc/p65"}],"root":{"path":[],"place":"unit/definition/inc/p65"},"version":"unknown"}
   2: move effects=unknown completion=unknown
   3: constant effects=unknown completion=unknown
-  4: native effects=unknown completion=unknown call={"checkedThrow":{"arguments":"empty","unwind":[]},"debug":["fullness","disposal"],"materialization":["scalar-identity","scalar-identity"],"normal":"empty","returnedLens":"none","trap":"bypass-cleanup"}
+  4: native effects=unknown completion=unknown call={"checkedThrow":{"arguments":"empty","unwind":[]},"debug":["fullness","disposal"],"materialization":["scalar-identity","scalar-identity"],"normal":"empty","returnedLens":"none","trap":"bypass-cleanup"} completion-edges={"checkedThrow":[],"debug":["fullness","disposal","restoration"],"deferred":[],"normal":[],"trap":"bypass-cleanup"}
   5: swap effects=unknown completion=unknown
   6: constant effects=unknown completion=unknown
   7: scope effects=unknown completion=unknown
   8: bind effects=unknown completion=unknown
-  9: acquire effects=[] completion=empty provenance={"kind":"reference","slot":{"path":[],"place":"unit/expression/0/p65"}}
+  9: acquire effects=[] completion=empty provenance={"kind":"reference","slot":{"path":[],"place":"unit/expression/0/p65"}} ownership={"completion":[],"owner":"unit/expression/0/p65","path":[],"retained":[],"root":{"path":[],"place":"unit/expression/0/p65"},"version":"unit/expression/0/v1"}
   10: global effects=unknown completion=unknown
-  11: call effects=unknown completion=unknown call={"checkedThrow":{"arguments":"empty","unwind":[]},"debug":["fullness","disposal","restoration"],"materialization":["scalar-identity"],"normal":"empty","returnedLens":"none","trap":"bypass-cleanup"}
+  11: call effects=unknown completion=unknown call={"checkedThrow":{"arguments":"empty","unwind":[]},"debug":["fullness","disposal","restoration"],"materialization":["scalar-identity"],"normal":"empty","returnedLens":"none","trap":"bypass-cleanup"} completion-edges={"checkedThrow":[],"debug":["fullness","disposal","restoration"],"deferred":[],"normal":[],"trap":"bypass-cleanup"}
   12: scope effects=unknown completion=unknown
   13: bind effects=unknown completion=unknown
   14: move effects=unknown completion=unknown
+}
+completions {
+  block 0: {"calls":"unknown","result":{"completion":"unknown","owner":"unknown","path":"unknown","retained":"unknown","root":"unknown","version":"unknown"}}
+  block 1: {"calls":"unknown","result":{"completion":"unknown","owner":"unknown","path":"unknown","retained":"unknown","root":"unknown","version":"unknown"}}
+  block 2: {"calls":"unknown","result":{"completion":"unknown","owner":"unknown","path":"unknown","retained":"unknown","root":"unknown","version":"unknown"}}
 }
 storage {
   block 0: {"debugCells":[],"releaseCells":[],"releaseDirectPlaces":[],"releaseTerminalMoves":[],"releaseTypedPlaces":[]}
@@ -133,6 +143,9 @@ facts {
   3: throw effects=unknown completion=unknown
   4: case effects=unknown completion=unknown
   5: move effects=unknown completion=unknown
+}
+completions {
+  block 0: {"calls":"unknown","result":{"completion":"unknown","owner":"unknown","path":"unknown","retained":"unknown","root":"unknown","version":"unknown"}}
 }
 storage {
   block 0: {"debugCells":["unit/expression/0/p64"],"releaseCells":["unit/expression/0/p64"],"releaseDirectPlaces":[],"releaseTerminalMoves":[],"releaseTypedPlaces":[]}
@@ -192,26 +205,31 @@ facts {
   0: closure effects=unknown completion=unknown
   1: move effects=unknown completion=unknown
   2: constant effects=unknown completion=unknown
-  3: native effects=unknown completion=unknown call={"checkedThrow":{"arguments":"empty","unwind":[]},"debug":["fullness","disposal"],"materialization":["scalar-identity","scalar-identity"],"normal":"empty","returnedLens":"none","trap":"bypass-cleanup"}
-  4: aslens effects=unknown completion=[{"block":2,"kind":"cleanup"}] provenance={"backing":"unit/definition/shifted/p66","kind":"scoped"}
+  3: native effects=unknown completion=unknown call={"checkedThrow":{"arguments":"empty","unwind":[]},"debug":["fullness","disposal"],"materialization":["scalar-identity","scalar-identity"],"normal":"empty","returnedLens":"none","trap":"bypass-cleanup"} completion-edges={"checkedThrow":[],"debug":["fullness","disposal","restoration"],"deferred":[],"normal":[],"trap":"bypass-cleanup"}
+  4: aslens effects=unknown completion=[{"block":2,"kind":"cleanup"}] provenance={"backing":"unit/definition/shifted/p66","kind":"scoped"} ownership={"completion":[{"backing":"unit/definition/shifted/p66","body":{"block":2},"kind":"user"}],"owner":"unit/definition/shifted/v11","path":[],"retained":[],"root":{"path":[],"place":"unit/definition/shifted/p66"},"version":"unit/definition/shifted/v11"}
   5: move effects=unknown completion=unknown
   6: bind effects=unknown completion=unknown
-  7: acquire effects=[] completion=empty provenance={"kind":"reborrow","slot":{"path":[],"place":"unit/definition/shifted/p65"}}
+  7: acquire effects=[] completion=empty provenance={"kind":"reborrow","slot":{"path":[],"place":"unit/definition/shifted/p65"}} ownership={"completion":[],"owner":"unit/definition/shifted/p65","path":[],"retained":[{"kind":"incoming","place":"unit/definition/shifted/p65"}],"root":{"path":[],"place":"unit/definition/shifted/p65"},"version":"unknown"}
   8: move effects=unknown completion=unknown
   9: constant effects=unknown completion=unknown
-  10: native effects=unknown completion=unknown call={"checkedThrow":{"arguments":"empty","unwind":[]},"debug":["fullness","disposal"],"materialization":["scalar-identity","scalar-identity"],"normal":"empty","returnedLens":"none","trap":"bypass-cleanup"}
+  10: native effects=unknown completion=unknown call={"checkedThrow":{"arguments":"empty","unwind":[]},"debug":["fullness","disposal"],"materialization":["scalar-identity","scalar-identity"],"normal":"empty","returnedLens":"none","trap":"bypass-cleanup"} completion-edges={"checkedThrow":[],"debug":["fullness","disposal","restoration"],"deferred":[],"normal":[],"trap":"bypass-cleanup"}
   11: swap effects=unknown completion=unknown
   12: constant effects=unknown completion=unknown
   13: scope effects=unknown completion=unknown
   14: bind effects=unknown completion=unknown
-  15: acquire effects=[] completion=empty provenance={"kind":"reference","slot":{"path":[],"place":"unit/expression/0/p65"}}
+  15: acquire effects=[] completion=empty provenance={"kind":"reference","slot":{"path":[],"place":"unit/expression/0/p65"}} ownership={"completion":[],"owner":"unit/expression/0/p65","path":[],"retained":[],"root":{"path":[],"place":"unit/expression/0/p65"},"version":"unit/expression/0/v1"}
   16: global effects=unknown completion=unknown
-  17: call effects=unknown completion=unknown call={"checkedThrow":{"arguments":"empty","unwind":[]},"debug":["fullness","disposal","restoration"],"materialization":["scalar-identity"],"normal":"unknown","returnedLens":"deferred","trap":"bypass-cleanup"}
+  17: call effects=unknown completion=unknown call={"checkedThrow":{"arguments":"empty","unwind":[]},"debug":["fullness","disposal","restoration"],"materialization":["scalar-identity"],"normal":"unknown","returnedLens":"deferred","trap":"bypass-cleanup"} ownership={"completion":[{"kind":"unknown"}],"owner":"unknown","path":"unknown","retained":"unknown","root":"unknown","version":"unknown"} completion-edges={"checkedThrow":[],"debug":["fullness","disposal","restoration"],"deferred":[],"normal":[],"trap":"bypass-cleanup"}
   18: constant effects=unknown completion=unknown
   19: swap effects=unknown completion=unknown
   20: scope effects=unknown completion=unknown
   21: bind effects=unknown completion=unknown
   22: move effects=unknown completion=unknown
+}
+completions {
+  block 0: {"calls":"unknown","result":{"completion":"unknown","owner":"unknown","path":"unknown","retained":"unknown","root":"unknown","version":"unknown"}}
+  block 1: {"calls":"unknown","result":{"completion":[{"backing":"unit/definition/shifted/p66","body":{"block":2},"kind":"user"},{"kind":"observe","step":{"kind":"restored","slot":{"path":[],"place":"unit/definition/shifted/p65"},"type":{"args":[],"name":"Int","tag":"con"}}}],"owner":"unit/definition/shifted/v11","path":[],"retained":[],"root":{"path":[],"place":"unit/definition/shifted/p66"},"version":"unit/definition/shifted/v11"}}
+  block 3: {"calls":"unknown","result":{"completion":"unknown","owner":"unknown","path":"unknown","retained":"unknown","root":"unknown","version":"unknown"}}
 }
 storage {
   block 0: {"debugCells":[],"releaseCells":[],"releaseDirectPlaces":[],"releaseTerminalMoves":[],"releaseTypedPlaces":[]}

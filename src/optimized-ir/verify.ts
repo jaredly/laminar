@@ -47,11 +47,16 @@ export function verifyOptimizedProgram(input: OptimizedProgram): void {
     };
     if (!sameFact(input.facts.storage, expected.storage))
         fail('Foreign or stale storage permissions');
+    if (!sameFact(input.facts.completions, expected.completions))
+        fail('Foreign or stale completion summaries');
     for (let i = 0; i < expected.instructions.length; i++) {
         const fact = input.facts.instructions[i];
         if (
             !fact ||
             fact.instruction !== expected.instructions[i]!.instruction ||
+            !sameFact(fact.completionEdges, expected.instructions[i]!.completionEdges) ||
+            !sameFact(fact.ownership, expected.instructions[i]!.ownership) ||
+            !sameFact(fact.focus, expected.instructions[i]!.focus) ||
             !sameFact(fact.call, expected.instructions[i]!.call) ||
             !sameFact(fact.effects, expected.instructions[i]!.effects) ||
             !sameFact(fact.completion, expected.instructions[i]!.completion) ||

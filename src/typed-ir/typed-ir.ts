@@ -255,30 +255,69 @@ export type FocusArm = {
     setup?: Cleanup[];
     restored?: Cleanup[];
 };
-/** The parts of a pattern that a focus view covers one by one. */
-const viewParts = (
-    p: IRPattern & { kind: 'tuple' | 'constructor' | 'variant' | 'record' },
-): IRPattern[] => (p.kind === 'record' ? p.fields.map((f) => f.pattern) : p.items);
-/**
- * The type of what a focus arm borrows: the tree the pattern names, with each constructor
- * of one field standing for that field.
- */
-export function focusViewType(p: IRPattern): SemanticType {
-    switch (p.kind) {
-        case 'drop':
-        case 'bind':
-        case 'others':
-            return p.type;
-        case 'literal':
-            return { tag: 'tuple', items: [] };
-        default: {
-            const parts = viewParts(p);
-            return (p.kind === 'constructor' || p.kind === 'variant') && parts.length === 1
-                ? focusViewType(parts[0]!)
-                : { tag: 'tuple', items: parts.map(focusViewType) };
+/** A semantic source path, before representation/layout lowering. Constructor
+ * fields are distinct from tuple positions and record names. */
+export type FocusPathStep = number | string | { constructor: string; field: number };
+export type FocusPatternView = {
+    type: SemanticType;
+    fields: { source: FocusPathStep[]; view: number[]; type: SemanticType }[];
+    preserved: { path: FocusPathStep[]; kind: 'tag' | 'literal' | 'omitted'; value?: unknown }[];
+    /** Partial/open records cannot be reconstructed as the same complete value. */
+    complete: boolean;
+};
+/** The single semantic pattern-to-view mapping. A one-field constructor unwraps;
+ * tuples and records retain their product positions, including literal unit slots.
+ * `others` borrows the whole value, rather than narrowing its representation. */
+export function focusPatternView(p: IRPattern): FocusPatternView {
+    const fields: FocusPatternView['fields'] = [];
+    const preserved: FocusPatternView['preserved'] = [];
+    let complete = true;
+    const walk = (p: IRPattern, source: FocusPathStep[], view: number[]): SemanticType => {
+        switch (p.kind) {
+            case 'drop':
+            case 'bind':
+            case 'others':
+                fields.push({ source, view, type: p.type });
+                return p.type;
+            case 'literal':
+                preserved.push({ path: source, kind: 'literal', value: p.value });
+                return { tag: 'tuple', items: [] };
+            default: {
+                const parts = p.kind === 'record' ? p.fields.map((f) => f.pattern) : p.items;
+                const wrapped = p.kind === 'constructor' || p.kind === 'variant';
+                if (wrapped) preserved.push({ path: source, kind: 'tag', value: p.name });
+                if (p.kind === 'record') {
+                    if (p.type.tag !== 'record' || p.type.rest || p.rest) complete = false;
+                    if (p.type.tag === 'record')
+                        for (const field of p.type.fields)
+                            if (!p.fields.some((f) => f.name === field.name)) {
+                                complete = false;
+                                preserved.push({ path: [...source, field.name], kind: 'omitted' });
+                            }
+                }
+                const types = parts.map((part, n) =>
+                    walk(
+                        part,
+                        [
+                            ...source,
+                            p.kind === 'record'
+                                ? p.fields[n]!.name
+                                : wrapped
+                                  ? { constructor: p.name, field: n }
+                                  : n,
+                        ],
+                        wrapped && parts.length === 1 ? view : [...view, n],
+                    ),
+                );
+                return wrapped && types.length === 1 ? types[0]! : { tag: 'tuple', items: types };
+            }
         }
-    }
+    };
+    const type = walk(p, [], []);
+    return { type, fields, preserved, complete };
 }
+/** What a focus borrows; also used by typed verification and reference execution. */
+export const focusViewType = (p: IRPattern): SemanticType => focusPatternView(p).type;
 /** The blocks an instruction holds. */
 export function nestedBlocks(i: Instruction): IRBlock[] {
     switch (i.op) {

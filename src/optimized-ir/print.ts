@@ -21,6 +21,15 @@ export function printOptimizedProgram(input: OptimizedProgram): string {
         typeof value === 'string'
             ? value
             : value.map((c) => ({ kind: c.kind, block: input.facts.blocks.indexOf(c.body) }));
+    const detail = (value: unknown): string =>
+        json(
+            JSON.parse(
+                JSON.stringify(value, (_key, node) => {
+                    const block = input.facts.blocks.indexOf(node);
+                    return block < 0 ? node : { block };
+                }),
+            ),
+        );
     const facts = input.facts.instructions.map((fact, i) => {
         const effects = typeof fact.effects === 'string' ? fact.effects : json(fact.effects);
         const completed = completion(fact.completion);
@@ -38,7 +47,19 @@ export function printOptimizedProgram(input: OptimizedProgram): string {
                   },
               })}`
             : '';
-        return `  ${i}: ${fact.instruction.op} effects=${effects} completion=${printedCompletion}${provenance}${escape}${call}`;
+        const ownership = fact.ownership ? ` ownership=${detail(fact.ownership)}` : '';
+        const focus = fact.focus
+            ? ` focus=${detail(
+                  fact.focus.map(({ arm, ...f }) => ({
+                      ...f,
+                      arm: input.facts.blocks.indexOf(arm.body),
+                  })),
+              )}`
+            : '';
+        const edges = fact.completionEdges
+            ? ` completion-edges=${detail(fact.completionEdges)}`
+            : '';
+        return `  ${i}: ${fact.instruction.op} effects=${effects} completion=${printedCompletion}${provenance}${escape}${call}${ownership}${focus}${edges}`;
     });
     const ordinals = new Map(input.facts.instructions.map((fact, i) => [fact.instruction, i]));
     const storage = input.facts.storage.map(
@@ -53,6 +74,12 @@ export function printOptimizedProgram(input: OptimizedProgram): string {
         printTypedProgram(input.body),
         'facts {',
         ...facts,
+        '}',
+        'completions {',
+        ...input.facts.completions.map(
+            ({ root, ...summary }) =>
+                `  block ${input.facts.blocks.indexOf(root)}: ${detail(summary)}`,
+        ),
         '}',
         'storage {',
         ...storage,

@@ -187,6 +187,46 @@ cleanup for all three list functions. Concrete lowering consumes the shared
 shape permission and adds its physical checks; remove its duplicate semantic
 test. Unknown/type-changing/restoring cases retain the existing fallback.
 
+Stage 1 implementation (2026-12-03): `typed-ir/focusPatternView` now supplies
+both the existing view type query and semantic source/view paths, constructor
+and literal preservation, and explicit partial-record coverage. Shared
+`optimized-ir/focus.ts` classifies reconstruction independently of user/incoming
+cleanup. The audit follows evaluator `viewOf`/`rebuild` and linear `view`/`unview`:
+one-field constructors unwrap, tuples/records retain positions, literal tests
+produce unit views, and `others` keeps the whole value. Inexact records remain
+ineligible; the frontend/linear restrictions are unchanged.
+
+The immutable index records root snapshots, loan owners, source-order aggregate
+completion, reverse borrowed argument completion, parent-owned retained cleanup,
+and deferred block cleanup on returned views. Inspection prints cleanup bodies
+by block ordinal. Verification recomputes these facts against the exact body.
+Different joins, recursive calls and callbacks use explicit unknown summaries;
+there is no optimistic recursion assumption. Incoming completion is explicitly
+opaque. Traps bypass completion, checked errors run the existing unwind protocol,
+and debug observations remain recorded and executable. A throwing cleanup still
+follows its original propagation policy; these facts do not authorize elision.
+
+Concrete lowering recomputes the shared shape permission after specialization,
+then checks physical layout identity. Its verifier uses the same semantic
+classifier. The old duplicated whole-pattern type comparison is gone. No JS
+mutation, restoration removal, or target allocation changes are enabled here;
+those remain Stage 2 work. Stage 0 output/metrics remain unchanged.
+
+Stage 1 validation: all 129 optimized-IR tests, 134 TS tests (including all 968
+corpus cases), and 1,745 affected typed/specialization/representation/concrete/
+linear and ownership tests pass. All 110 focused C/Go staging, writeback,
+tail-call, constructor-lens and naming tests pass with execution enabled, including
+C sanitizers and optimized execution. Type checking and targeted formatting pass.
+The broad native/Go tiers also expose existing test debt: three C printer
+expectations, ten callable-join expectations, and one CLI target-list expectation
+fail identically in an isolated archive of Stage 0. Emscripten execution is
+additionally blocked by its Homebrew cache lock permissions in this sandbox;
+a Stage 0 Wasm witness reproduces the same error. These are not Stage 1
+regressions or repaired by this stage.
+The known-red exhaustive runs were stopped after 6,685 native and 5,155 Go
+passes; native had the 14 baseline failures plus 69 Wasm cache failures, and Go
+had the same 14 baseline failures. Final exhaustive gates remain Stage 6 work.
+
 ### 2. Lower symbolic views before allocating runtime lenses
 
 Give TS lowering a typed symbolic lens descriptor: direct root/path, selected

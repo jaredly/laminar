@@ -1,3 +1,4 @@
+import type { CompletionSummary, CompletionEdges, FocusFact, ViewOwnership } from './focus.ts';
 import type { StorageFacts } from './permissions.ts';
 import type { Completion, LensProvenance, Observation } from './provenance.ts';
 import type {
@@ -14,6 +15,9 @@ import type {
 export type OptimizationOptions = { optimize?: boolean };
 export type InstructionFacts = {
     readonly instruction: Instruction;
+    readonly ownership?: ViewOwnership;
+    readonly completionEdges?: CompletionEdges;
+    readonly focus?: readonly FocusFact[];
     readonly effects: 'unknown' | readonly Observation[];
     readonly completion: Completion;
     readonly provenance: LensProvenance;
@@ -36,6 +40,7 @@ export type ProgramIndex = {
     readonly units: readonly IRUnit[];
     readonly blocks: readonly IRBlock[];
     readonly storage: readonly StorageFacts[];
+    readonly completions: readonly CompletionSummary[];
     readonly instructions: readonly InstructionFacts[];
 };
 export type OptimizedProgram = {

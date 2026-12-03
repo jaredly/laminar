@@ -1,3 +1,4 @@
+import { focusShape } from '../optimized-ir/focus.ts';
 import { handleStorage, isScalarStorage, isScalarType, scalarTypes } from '../scalars.ts';
 import {
     layoutDefinitionsKey,
@@ -751,8 +752,7 @@ export function verifyConcreteProgram(p: ConcreteProgram): void {
                             // changes layout. Copying is always sound.
                             if (
                                 made.form !== 'rebuild' &&
-                                (made.form !== 'in-place' ||
-                                    typeKey(focus.pattern.type) !== typeKey(focus.written.type))
+                                (made.form !== 'in-place' || !focusShape(focus).identityShaped)
                             )
                                 fail('Invalid focus form');
                             walk(c.body, made.body);

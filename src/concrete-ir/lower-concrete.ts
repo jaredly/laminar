@@ -1,3 +1,4 @@
+import { focusShape } from '../optimized-ir/focus.ts';
 import { prepareProgram } from '../optimized-ir/optimize.ts';
 import { verifyOptimizedProgram } from '../optimized-ir/verify.ts';
 import type { OptimizedProgram, OptimizationOptions } from '../optimized-ir/optimized-ir.ts';
@@ -508,7 +509,8 @@ export function lowerConcreteProgram(
                             body: lower(c.body),
                             // With every field keeping its type, the owner keeps its layout.
                             form:
-                                typeKey(c.pattern.type) === typeKey(c.written.type)
+                                focusShape(c).identityShaped &&
+                                table.data(c.pattern.type) === table.data(c.written.type)
                                     ? ('in-place' as const)
                                     : ('rebuild' as const),
                         })),

@@ -12,6 +12,9 @@ unit entry0 : Int {
 facts {
   0: constant effects=unknown completion=unknown
 }
+completions {
+  block 0: {"calls":"unknown","result":{"completion":"unknown","owner":"unknown","path":"unknown","retained":"unknown","root":"unknown","version":"unknown"}}
+}
 storage {
   block 0: {"debugCells":[],"releaseCells":[],"releaseDirectPlaces":[],"releaseTerminalMoves":[],"releaseTypedPlaces":[]}
 }
