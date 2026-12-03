@@ -6195,8 +6195,13 @@ export class Inferencer {
             if (other) this.group.silentTasks.push(() => this.requireSilentTask(thrown, n.loc));
             else this.requireSilentTask(thrown, n.loc);
         } else {
+            // An operator is spelled by its `op` node, which names a builtin intrinsic
+            // (`/` is `native//`), so it resolves the same way a named callee does.
             const name =
-                global ?? (calleeNode.type === 'id' ? calleeNode.text : undefined);
+                global ??
+                (calleeNode.type === 'id' || calleeNode.type === 'op'
+                    ? calleeNode.text
+                    : undefined);
             const definition =
                 target?.builder.context.id ??
                 this.calleeDefinitions.get(calleeNode) ??

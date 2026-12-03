@@ -319,13 +319,18 @@ For a call, resolve the callee once, before `include`:
 
 ```ts
 const name =
-    global ?? (calleeNode.type === 'id' ? calleeNode.text : undefined);
+    global ??
+    (calleeNode.type === 'id' || calleeNode.type === 'op'
+        ? calleeNode.text
+        : undefined);
 const definition =
     target?.builder.context.id ?? (name && this.options.definitions?.get(name));
 const callee = name ? { name, definition } : undefined;
 ```
 
 - `global` is already computed at `src/frontend/infer.ts:6047`.
+- An `op` node names an intrinsic (`/` is `native//`), so operators resolve through the
+  same `options.definitions` lookup rather than appearing as anonymous callees.
 - `target` is the mutual-group member at ~6051; its `builder.context.id` is the in-flight
   stable identity even before the member publishes.
 - Prior local definitions, builtins and imports resolve through
@@ -484,27 +489,29 @@ second disclosure level:
     route is `declared` (`declared in the signature; never thrown here`);
   - `aria-expanded`; click toggles the case, `stopPropagation` so it does not jump the
     editor.
-- When a case is open, render each `ProvenancePath` leaf-first (reverse `steps`), so the
-  actual throw line reads first. Resolve each step's `owner` through the graph's
-  `DefinitionProvenance.name` once per render:
+- When a case is open, the default is only its **first level**: the immediate sites of
+  the item's own definition, from `throwProvenanceSites(graph, item.id, case)`:
 
   ```text
-  line 1  thrown here
-  line 2  `beta` calls `alpha`
+  line 1  `gamma` throws here
   line 3  `gamma` calls `beta`
-
-  line 7  `gamma` calls builtin `panic`
-  line 9  `gamma` calls imported `fs.readFile`
+  line 7  `gamma` uses builtin operator `/`
   ```
 
-  Each row is a button calling `onJump(step.site.loc)`; the terminal builtin/imported
-  row jumps to its call site. For `cycle`, show `throws through a recursive call` with
-  no jump; for `declared`, show the description with no jump.
+  Each row is a button calling `onJump(site.loc)`. An operator intrinsic is labeled by
+  its spelling (`uses builtin operator \`/\``) rather than as an unnamed function.
+- A `Show final sites` toggle switches the same disclosure to the deduplicated ends from
+  `throwProvenanceLeaves(graph, item.id, case)`. Routes that reach the same final call
+  collapse into one row, which shows a `×N` count when several did. Each leaf names its
+  final throw or call line, or says that the callee declares the case without throwing
+  it (`declared`) or re-enters a route (`cycle`). The toggle only appears when it would
+  show something the first level does not. No full-route view is rendered.
 - Reuse the existing `focusAt` path. Every `ThrowSite.loc` is a source offset; no editor
   API changes.
 - CSS: extend the `.type-exceptions` block with `.type-exception`,
-  `.type-site-count`, and `.type-throw-sites`; indent the second level and keep the
-  existing red error palette and 12px monospace grid.
+  `.type-site-count`, `.type-throw-sites`, `.type-site`, `.type-route-count`, and
+  `.type-leaf-toggle`; indent the second level and keep the existing red error palette
+  and 12px monospace grid.
 
 Click behavior stays: the item row jumps to the definition; the two badge buttons only
 disclose.

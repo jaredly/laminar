@@ -125,6 +125,24 @@ it('ends a builtin call at the builtin and keeps its call line', () => {
     expect(paths[0]!.end).toEqual({ kind: 'builtin', id: 'native/panic', name: 'panic' });
 });
 
+it('names an operator builtin by its spelling', () => {
+    for (const [source, id, name] of [
+        ['fn f() { 7 % 4 }\n{0}', 'native/%', '%'],
+        ['fn f(x, y) { x / y }\n{0}', 'native//', '/'],
+    ] as const) {
+        const result = inspectSource(source, 'c');
+        const item = result.items[0]!;
+        expect(item.throws).toEqual([{ name: 'DivisionByZero', type: 'DivisionByZero' }]);
+        const paths = throwProvenancePaths(result.throwProvenance, item.id!, 'DivisionByZero');
+        expect(paths).toHaveLength(1);
+        expect(paths[0]!.steps[0]!.site).toMatchObject({
+            kind: 'call',
+            callee: { kind: 'builtin', id, name },
+        });
+        expect(paths[0]!.end).toEqual({ kind: 'builtin', id, name });
+    }
+});
+
 it('reports a declared case with no throw site', () => {
     const source =
         'fail :: (Bool) ={[Boom, Zap]}> Int\nfn fail(x) { if x then throw Boom else 1 }\n{0}';

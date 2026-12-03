@@ -72,8 +72,67 @@ export type ProvenancePath = {
     end: ProvenanceEnd;
 };
 
+/** A route's end, deduplicated across routes that reach the same final site. */
+export type ProvenanceLeaf = {
+    end: ProvenanceEnd;
+    /** The final site, when the leaf is reached through a call or throw. */
+    site?: ThrowSite;
+    /** The definition whose body holds `site`, or the declared/cycle definition. */
+    owner?: DefinitionId;
+    /** How many routes reach this same leaf. */
+    count: number;
+};
+
 /** How many routes a single query reports, so a diamond-shaped recursion stays legible. */
 export const provenancePathLimit = 100;
+
+/** The immediate places `definition` sees `caseName`, without following calls. */
+export function throwProvenanceSites(
+    graph: ThrowProvenanceGraph,
+    definition: DefinitionId,
+    caseName: string,
+): ThrowSite[] {
+    return (
+        graph.definitions
+            .find((node) => node.id === definition)
+            ?.cases.find((entry) => entry.name === caseName)?.sites ?? []
+    );
+}
+
+/**
+ * The distinct places routes end. Several routes through the same final call collapse into
+ * one leaf, so a diamond does not repeat the same throw or builtin call.
+ */
+export function throwProvenanceLeaves(
+    graph: ThrowProvenanceGraph,
+    definition: DefinitionId,
+    caseName: string,
+): ProvenanceLeaf[] {
+    const leaves = new Map<string, ProvenanceLeaf>();
+    for (const path of throwProvenancePaths(graph, definition, caseName)) {
+        const end = path.end;
+        const last = path.steps.at(-1);
+        // Declared and cycle ends are about a definition, not a line; every route to one is
+        // the same leaf. Other ends name the exact final call or throw.
+        const identity =
+            'id' in end ? end.id : 'definition' in end ? end.definition : (end.name ?? '');
+        const site = end.kind === 'declared' || end.kind === 'cycle' ? undefined : last?.site;
+        const key = `${end.kind}\0${identity}\0${site?.loc ?? ''}`;
+        const found = leaves.get(key);
+        if (found) {
+            found.count += 1;
+            continue;
+        }
+        // A throw or rethrow site belongs to the definition the route ended in; a cycle or
+        // declared leaf names the definition the message is about.
+        const owner = 'definition' in end ? end.definition : last?.owner;
+        const leaf: ProvenanceLeaf = { end, count: 1 };
+        if (site) leaf.site = site;
+        if (owner !== undefined) leaf.owner = owner;
+        leaves.set(key, leaf);
+    }
+    return [...leaves.values()];
+}
 
 /** Build the graph from one checked source file. */
 export function buildThrowProvenance(input: {

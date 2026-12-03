@@ -35,12 +35,18 @@ import { lowerTs } from './backends/ts/lower.ts';
 
 export { CompileError, checkSource, checkSourceWithItems, resolvePolicy } from './frontend.ts';
 export type { TopLevelItem, ThrownCase } from './frontend.ts';
-export { throwProvenancePaths, provenancePathLimit } from './throw-provenance.ts';
+export {
+    throwProvenancePaths,
+    throwProvenanceSites,
+    throwProvenanceLeaves,
+    provenancePathLimit,
+} from './throw-provenance.ts';
 export type {
     CalleeRef,
     DefinitionId,
     DefinitionProvenance,
     ProvenanceEnd,
+    ProvenanceLeaf,
     ProvenancePath,
     ProvenanceStep,
     ThrowCaseProvenance,

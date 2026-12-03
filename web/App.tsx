@@ -8,12 +8,16 @@ import { useInspection } from './useInspection.ts';
 import './editor.css';
 import { declaredMode } from '../src/frontend/mode.ts';
 import type {
-    ProvenanceEnd,
-    ProvenanceStep,
+    ProvenanceLeaf,
     ThrowProvenanceGraph,
+    ThrowSite,
     TopLevelItem,
 } from '../src/compiler-core.ts';
-import { throwProvenancePaths } from '../src/compiler-core.ts';
+import {
+    throwProvenanceLeaves,
+    throwProvenancePaths,
+    throwProvenanceSites,
+} from '../src/compiler-core.ts';
 import { formatSource } from './format-source.ts';
 
 type View = 'code' | 'concrete' | 'linear' | 'optimized' | 'typed' | 'types';
@@ -391,43 +395,38 @@ export function App() {
     );
 }
 
-/** What a hop along a route says, with the callee named for a reader rather than an id. */
-function stepLabel(step: ProvenanceStep, names: ReadonlyMap<string, string>): string {
-    const owner = names.get(step.owner) ?? step.owner;
-    const { site } = step;
-    if (site.kind === 'throw') return `\`${owner}\` throws here`;
-    if (site.kind === 'rethrow') return `\`${owner}\` rethrows here`;
+/** Whether a builtin is spelled as an operator, rather than as a named function. */
+const isOperator = (name: string) => name.length > 0 && /^[^\p{L}\p{N}_']+$/u.test(name);
+
+/** What a site says, with the callee named for a reader rather than an id. */
+function siteLabel(owner: string, site: ThrowSite, names: ReadonlyMap<string, string>): string {
+    const at = names.get(owner) ?? owner;
+    if (site.kind === 'throw') return `\`${at}\` throws here`;
+    if (site.kind === 'rethrow') return `\`${at}\` rethrows here`;
     const callee = site.callee;
     switch (callee.kind) {
         case 'builtin':
-            return `\`${owner}\` calls builtin \`${callee.name}\``;
+            return isOperator(callee.name)
+                ? `\`${at}\` uses builtin operator \`${callee.name}\``
+                : `\`${at}\` calls builtin \`${callee.name}\``;
         case 'imported':
-            return `\`${owner}\` calls imported \`${callee.name}\``;
+            return `\`${at}\` calls imported \`${callee.name}\``;
         case 'definition':
-            return `\`${owner}\` calls \`${names.get(callee.id) ?? callee.name}\``;
+            return `\`${at}\` calls \`${names.get(callee.id) ?? callee.name}\``;
         case 'unknown':
-            return callee.name
-                ? `\`${owner}\` calls \`${callee.name}\``
-                : `\`${owner}\` calls a function`;
+            return callee.name ? `\`${at}\` calls \`${callee.name}\`` : `\`${at}\` calls a function`;
     }
 }
 
-/** Where a route ends, when the end is not one of the steps already shown. */
-function endLabel(end: ProvenanceEnd): string | undefined {
-    switch (end.kind) {
-        case 'builtin':
-            return `the compiler stops at builtin \`${end.name}\``;
-        case 'imported':
-            return `the compiler stops at imported \`${end.name}\``;
-        case 'cycle':
-            return 'throws through a recursive call';
-        case 'declared':
-            return 'declared in the signature; never thrown here';
-        case 'unknown':
-            return `stops at ${end.name ? `\`${end.name}\`` : 'a call'} with no stable definition`;
-        default:
-            return undefined;
-    }
+/** A leaf that ends without a final site: a declared-only case or a recursion cycle. */
+function leafLabel(leaf: ProvenanceLeaf, names: ReadonlyMap<string, string>): string {
+    const owner = leaf.owner ? (names.get(leaf.owner) ?? leaf.owner) : undefined;
+    if (leaf.end.kind === 'declared')
+        return owner
+            ? `\`${owner}\` declares it in its signature but never throws it`
+            : 'declared in the signature; never thrown here';
+    if (leaf.end.kind === 'cycle') return `recursive call back into \`${owner ?? leaf.end.definition}\``;
+    return 'no further site';
 }
 
 function InferredTypes({
@@ -444,6 +443,8 @@ function InferredTypes({
     onJump: (offset: number) => void;
 }) {
     const [expandedCase, setExpandedCase] = React.useState<string | null>(null);
+    /** The case whose disclosure is showing final sites rather than immediate ones. */
+    const [leafView, setLeafView] = React.useState<string | null>(null);
     const names = new Map(
         throwProvenance.definitions.map((definition) => [definition.id, definition.name]),
     );
@@ -513,12 +514,35 @@ function InferredTypes({
                                               thrown.name,
                                           )
                                         : [];
+                                    const sites = item.id
+                                        ? throwProvenanceSites(
+                                              throwProvenance,
+                                              item.id,
+                                              thrown.name,
+                                          )
+                                        : [];
+                                    const leaves = item.id
+                                        ? throwProvenanceLeaves(
+                                              throwProvenance,
+                                              item.id,
+                                              thrown.name,
+                                          )
+                                        : [];
                                     const declaredOnly =
                                         paths.length > 0 &&
                                         paths.every((path) => path.end.kind === 'declared');
                                     const count = declaredOnly
                                         ? 'declared in the signature; never thrown here'
                                         : `${paths.length} route${paths.length === 1 ? '' : 's'}`;
+                                    const showLeaves = leafView === caseKey;
+                                    // A toggle only helps when a route leaves this body or ends
+                                    // somewhere other than the immediate site it shows.
+                                    const canToggle = paths.some(
+                                        (path) =>
+                                            path.steps.length > 1 ||
+                                            path.end.kind === 'declared' ||
+                                            path.end.kind === 'cycle',
+                                    );
                                     return (
                                         <li key={thrown.name}>
                                             <button
@@ -527,6 +551,7 @@ function InferredTypes({
                                                 disabled={!item.id}
                                                 onClick={(event) => {
                                                     event.stopPropagation();
+                                                    if (caseOpen && showLeaves) setLeafView(null);
                                                     setExpandedCase((current) =>
                                                         current === caseKey
                                                             ? null
@@ -543,35 +568,97 @@ function InferredTypes({
                                                 )}
                                             </button>
                                             {caseOpen && (
-                                                <ul className="type-throw-sites">
-                                                    {paths.map((path, route) => (
-                                                        <li key={route} className="type-route">
-                                                            {[...path.steps]
-                                                                .reverse()
-                                                                .map((step, at) => (
+                                                <div className="type-sites">
+                                                    {showLeaves ? (
+                                                        <ul className="type-throw-sites">
+                                                            {leaves.map((leaf, at) => (
+                                                                <li key={at}>
+                                                                    {leaf.site ? (
+                                                                        <button
+                                                                            className="type-site"
+                                                                            title="Jump to this site"
+                                                                            onClick={() =>
+                                                                                onJump(
+                                                                                    leaf.site!.loc,
+                                                                                )
+                                                                            }
+                                                                        >
+                                                                            <span className="type-site-line">
+                                                                                line{' '}
+                                                                                {leaf.site.line}
+                                                                            </span>
+                                                                            {siteLabel(
+                                                                                leaf.owner ??
+                                                                                    item.id!,
+                                                                                leaf.site,
+                                                                                names,
+                                                                            )}
+                                                                            {leaf.count > 1 && (
+                                                                                <span className="type-route-count">
+                                                                                    ×{leaf.count}
+                                                                                </span>
+                                                                            )}
+                                                                        </button>
+                                                                    ) : (
+                                                                        <span className="type-site-end">
+                                                                            {leafLabel(
+                                                                                leaf,
+                                                                                names,
+                                                                            )}
+                                                                        </span>
+                                                                    )}
+                                                                </li>
+                                                            ))}
+                                                        </ul>
+                                                    ) : sites.length ? (
+                                                        <ul className="type-throw-sites">
+                                                            {sites.map((site, at) => (
+                                                                <li key={at}>
                                                                     <button
-                                                                        key={at}
                                                                         className="type-site"
                                                                         title="Jump to this site"
                                                                         onClick={() =>
-                                                                            onJump(step.site.loc)
+                                                                            onJump(site.loc)
                                                                         }
                                                                     >
                                                                         <span className="type-site-line">
-                                                                            line{' '}
-                                                                            {step.site.line}
+                                                                            line {site.line}
                                                                         </span>
-                                                                        {stepLabel(step, names)}
+                                                                        {siteLabel(
+                                                                            item.id!,
+                                                                            site,
+                                                                            names,
+                                                                        )}
                                                                     </button>
-                                                                ))}
-                                                            {endLabel(path.end) && (
-                                                                <span className="type-site-end">
-                                                                    {endLabel(path.end)}
-                                                                </span>
-                                                            )}
-                                                        </li>
-                                                    ))}
-                                                </ul>
+                                                                </li>
+                                                            ))}
+                                                        </ul>
+                                                    ) : (
+                                                        <span className="type-site-end">
+                                                            declared in the signature; never
+                                                            thrown here
+                                                        </span>
+                                                    )}
+                                                    {canToggle && (
+                                                        <button
+                                                            className="type-leaf-toggle"
+                                                            aria-pressed={showLeaves}
+                                                            onClick={(event) => {
+                                                                event.stopPropagation();
+                                                                setLeafView(
+                                                                    showLeaves ? null : caseKey,
+                                                                );
+                                                            }}
+                                                            onKeyDown={(event) =>
+                                                                event.stopPropagation()
+                                                            }
+                                                        >
+                                                            {showLeaves
+                                                                ? 'Show first level'
+                                                                : 'Show final sites'}
+                                                        </button>
+                                                    )}
+                                                </div>
                                             )}
                                         </li>
                                     );

@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'bun:test';
 import {
     provenancePathLimit,
+    throwProvenanceLeaves,
     throwProvenancePaths,
+    throwProvenanceSites,
     type CalleeRef,
     type DefinitionProvenance,
     type ThrowProvenanceGraph,
@@ -150,5 +152,69 @@ describe('throwProvenancePaths', () => {
             'E',
         );
         expect(paths).toHaveLength(provenancePathLimit);
+    });
+});
+
+describe('throwProvenanceSites', () => {
+    it('reports only the immediate sites of the definition', () => {
+        const sites = throwProvenanceSites(
+            graph(node('f', [callSite(4, ref('g'))]), node('g', [throwSite(9)])),
+            id('f'),
+            'E',
+        );
+        expect(sites).toEqual([callSite(4, ref('g'))]);
+    });
+});
+
+describe('throwProvenanceLeaves', () => {
+    it('collapses routes that reach the same final call', () => {
+        const leaves = throwProvenanceLeaves(
+            graph(
+                node('f', [callSite(4, ref('g')), callSite(8, ref('g'))]),
+                node('g', [throwSite(12)]),
+            ),
+            id('f'),
+            'E',
+        );
+        expect(leaves).toEqual([
+            {
+                end: { kind: 'throw', definition: id('g') },
+                site: throwSite(12),
+                owner: id('g'),
+                count: 2,
+            },
+        ]);
+    });
+
+    it('keeps distinct final calls apart', () => {
+        const leaves = throwProvenanceLeaves(
+            graph(
+                node('f', [
+                    callSite(1, { kind: 'builtin', id: 'native/panic', name: 'panic' }),
+                    callSite(2, { kind: 'builtin', id: 'native//', name: '/' }),
+                ]),
+            ),
+            id('f'),
+            'E',
+        );
+        expect(leaves.map((leaf) => leaf.end)).toEqual([
+            { kind: 'builtin', id: 'native/panic', name: 'panic' },
+            { kind: 'builtin', id: 'native//', name: '/' },
+        ]);
+    });
+
+    it('attributes a declared leaf to the declared definition', () => {
+        const leaves = throwProvenanceLeaves(
+            graph(node('f', [callSite(2, ref('g'))]), {
+                id: id('g'),
+                name: 'g',
+                cases: [{ name: 'E', sites: [] }],
+            }),
+            id('f'),
+            'E',
+        );
+        expect(leaves).toEqual([
+            { end: { kind: 'declared', definition: id('g') }, owner: id('g'), count: 1 },
+        ]);
     });
 });
