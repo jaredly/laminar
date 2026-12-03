@@ -6110,3 +6110,24 @@ test/optimized-ir/native-adoption.test.ts:
 test/corpus/go-1.test.ts:
 (pass) go corpus > go: vector: branch on a vector [8460.63ms]
 (pass) go corpus > go: shared closure: a vector capture shared by three calls [7859.52ms]
+
+test/optimized-ir/native-adoption.test.ts:
+(pass) Stage 6 adoption: substituted cleanup retains captured String protection [16567.93ms]
+
+test/corpus/go-1.test.ts:
+(pass) go corpus > go: captured cleanup parameter [8720.21ms]
+(pass) go corpus > go: captured cleanup returns owned closure [8136.84ms]
+
+test/optimized-ir/native-adoption.test.ts:
+(pass) Stage 6 adoption: substituted scalar and aggregate [17154.86ms]
+
+test/corpus/go-1.test.ts:
+(pass) go corpus > go: selected captured cleanup false [8986.36ms]
+(pass) go corpus > go: indirect returned lens [8077.80ms]
+
+test/optimized-ir/native-adoption.test.ts:
+(pass) Stage 6 adoption: incoming scalar snapshot before write [17076.76ms]
+
+test/corpus/go-1.test.ts:
+(pass) go corpus > go: dropped tuple closure with unconstrained parameter [9018.40ms]
+(pass) go corpus > go: unused joined closure false [8039.80ms]
