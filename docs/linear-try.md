@@ -5,10 +5,10 @@ prints as straight-line code. The printed linear IR shows a guarded call that ma
 `let`:
 
 ```
-match @[](t3, board1) {
-    Ok(t4, !back0) -> {
-        let (r6, player4) = @dup(player1)
-        let board4 = back0(r6)
+match board1[t3] {
+    Ok(t4, !back) -> {
+        let (r6, player4) = dup(player1)
+        let board4 = back(r6)
         drop t4
         Ok((), player4, board4)
     }
@@ -19,9 +19,9 @@ match @[](t3, board1) {
 prints as
 
 ```
-let (t4, !back0) = try{+player1, =board5} @[](t3, board1)
-let (r6, player4) = @dup(player1)
-let board4 = back0(r6)
+let (t4, !back) = try{+player1, =board5} board1[t3]
+let (r6, player4) = dup(player1)
+let board4 = back(r6)
 drop t4
 Ok((), player4, board4)
 ```
@@ -52,14 +52,14 @@ let <payload> = try{<entries>} <outcome>
 A chain of guards flattens, with no braces:
 
 ```
-let (r7, bytes9) = try{=bytes14} @putLE(28, 24, 2, bytes8)
+let (r7, bytes9) = try{=bytes14} putLE(28, 24, 2, bytes8)
 drop r7
-let r8 = try{+bytes9} @pixelBytes()
-let (r9, bytes10) = try{=bytes13} @putLE(34, r8, 4, bytes9)
+let r8 = try{+bytes9} pixelBytes()
+let (r9, bytes10) = try{=bytes13} putLE(34, r8, 4, bytes9)
 drop r9
-let (r10, bytes11) = try{=bytes12} @putLE(38, 2835, 4, bytes10)
+let (r10, bytes11) = try{=bytes12} putLE(38, 2835, 4, bytes10)
 drop r10
-@putLE(42, 2835, 4, bytes11)
+putLE(42, 2835, 4, bytes11)
 ```
 
 ## Entries
@@ -110,7 +110,7 @@ Additionally `t` must have exactly one use (the block result). `U` must be exact
 
 Every var in `out` and every dropped var must be consumed exactly once, and the consumed set
 must equal `{e} ∪ ps ∪ free(U)`. No value may be bound inside `U` except `r`: a statement such
-as `let () = back0(a0)` or `let t = Pair(a2, b0)` before the construct disqualifies the match.
+as `let () = back(a)` or `let t = Pair(a2, b)` before the construct disqualifies the match.
 A dropped variable that is marked `must` also disqualifies it, so the fault stays visible.
 
 `free(U)` is the set of variables `U` names that are neither the pattern's nor `r`. Since the
@@ -132,11 +132,11 @@ the IR.
 - **Guard matches** from `splitOn` in [`lower-linear.ts`](../src/linear-ir/lower-linear.ts),
   where the `Ok` body is the continuation. This is the main case.
 - **Second matches over a body's outcome** from `closeBranches`/`attempt`, when the `Raised`
-  arm is a pure drop and re-raise. The scrutinee prints as a variable. Example: the `@poke`
-  snapshot ends `match t0 { Ok(pair1) -> Ok((), pair1); Raised(e1, pair2) ->
+  arm is a pure drop and re-raise. The scrutinee prints as a variable. Example: the `poke`
+  snapshot ends `match t { Ok(pair1) -> Ok((), pair1); Raised(e1, pair2) ->
   Raised(e1, pair2) }`, which prints
   ```
-  let pair1 = try{=pair2} t0
+  let pair1 = try{=pair2} t
   Ok((), pair1)
   ```
 - Pass-on matches that `removePassingOn` leaves in place qualify the same way.
@@ -162,9 +162,9 @@ the enclosing block and the folding needs to know which variables the entries na
 These keep the `match` print:
 
 - a `Raised` arm with any statement other than a drop or the final `Raised` construct:
-  owned-lens put-backs (`let () = back1(b0)`), release cleanups, or a value built before the
-  re-raise (`let t = Pair(a2, b0); Raised(e, t)`);
-- a catch or translate handler: the error is dropped, inspected (`match e0 { Big(n) -> n }`)
+  owned-lens put-backs (`let () = back1(b)`), release cleanups, or a value built before the
+  re-raise (`let t = Pair(a2, b); Raised(e, t)`);
+- a catch or translate handler: the error is dropped, inspected (`match e { Big(n) -> n }`)
   or replaced;
 - a match whose result is not the enclosing block's result, such as one later destructured and
   joined (`let (t2, a3, b3) = match ...; drop t2; (a3, b3)`);

@@ -153,16 +153,16 @@ describe('printing', () => {
     it("prints the plan's first example", () => {
         expect(printLinearProgram(incrementFirst())).toBe(
             [
-                'fn @inc(x0) =',
-                '    let x1 = @+(x0, 1)',
+                'fn inc(x) =',
+                '    let x1 = x + 1',
                 '    ((), x1)',
                 '',
                 'entry =',
-                '    let m0 = (1, 5)',
-                '    let (t0, !back0) = @fst(m0)',
-                '    let (r0, t1) = @inc(t0)',
-                '    drop r0',
-                '    let m1 = back0(t1)',
+                '    let m = (1, 5)',
+                '    let (t, !back) = fst(m)',
+                '    let (r, t1) = inc(t)',
+                '    drop r',
+                '    let m1 = back(t1)',
                 '    m1',
             ].join('\n'),
         );
@@ -174,11 +174,11 @@ describe('printing', () => {
         expect(verifies({ functions: [fn], units: [] })).not.toThrow();
         expect(printLinearFunction(fn)).toBe(
             [
-                'fn @pick(side0, p0) =',
-                '    let (a0, b0) = p0',
-                '    match side0 {',
-                '        true -> (a0, \\v0 -> (v0, b0))',
-                '        false -> (b0, \\v1 -> (a0, v1))',
+                'fn pick(side, p) =',
+                '    let (a, b) = p',
+                '    match side {',
+                '        true -> (a, \\v -> (v, b))',
+                '        false -> (b, \\v -> (a, v))',
                 '    }',
             ].join('\n'),
         );
@@ -244,8 +244,8 @@ describe('printing', () => {
         expect(printLinearProgram(program)).toBe(
             [
                 'entry =',
-                '    let t0 = 1',
-                '    let t1 = (t0, t0, ?t.' + late.id + ')',
+                '    let t = 1',
+                '    let t1 = (t, t, ?t.' + late.id + ')',
                 '    let t2 = 2',
                 '    (t1,)',
             ].join('\n'),
@@ -307,7 +307,7 @@ describe('verification', () => {
         const x = v('x');
         rejects(
             entry(block(x, set(x, constant(1n)), drop(x), set(x, constant(2n)))),
-            /x0 is bound twice/,
+            /x is bound twice/,
         );
     });
 
@@ -349,7 +349,7 @@ describe('verification', () => {
             out = v('t');
         rejects(
             entry(block(out, set(x, constant(1n)), set(out, tuple(x, x)))),
-            /in entry: x0 is used twice/,
+            /in entry: x is used twice/,
         );
     });
 
@@ -358,7 +358,7 @@ describe('verification', () => {
             out = v('t');
         rejects(
             entry(block(out, set(x, constant(1n)), set(out, tuple()))),
-            /x0 is never used or dropped/,
+            /x is never used or dropped/,
         );
     });
 
@@ -370,14 +370,14 @@ describe('verification', () => {
                 functions: [{ name: 'f', params: [p], body: block(out, set(out, tuple())) }],
                 units: [],
             },
-            /in @f: p0 is never used or dropped/,
+            /in @f: p is never used or dropped/,
         );
         const pair = v('t'),
             a = v('a'),
             b = v('b');
         rejects(
             entry(block(a, set(pair, tuple()), set(tupleP(a, b), use(pair)))),
-            /b0 is never used or dropped/,
+            /b is never used or dropped/,
         );
     });
 
@@ -402,7 +402,7 @@ describe('verification', () => {
                     ),
                 ),
             ),
-            /x0 is used by some arms of a match and not others/,
+            /x is used by some arms of a match and not others/,
         );
     });
 
@@ -419,7 +419,7 @@ describe('verification', () => {
                     set(out, tuple(f, x)),
                 ),
             ),
-            /x0 is used twice/,
+            /x is used twice/,
         );
     });
 
@@ -435,14 +435,14 @@ describe('verification', () => {
                     set(f, lambda([], block(pair, set(pair, tuple(x, x))))),
                 ),
             ),
-            /x0 is used twice/,
+            /x is used twice/,
         );
         const p = v('p'),
             g = v('g'),
             unit = v('t');
         rejects(
             entry(block(g, set(g, lambda([p], block(unit, set(unit, tuple())))))),
-            /p0 is never used or dropped/,
+            /p is never used or dropped/,
         );
     });
 
@@ -462,7 +462,7 @@ describe('verification', () => {
             out = v('t');
         rejects(
             entry(block(out, set(back, global('f')), drop(back), set(out, tuple()))),
-            /back0 must be used, and is dropped/,
+            /back must be used, and is dropped/,
         );
     });
 
@@ -483,7 +483,7 @@ describe('verification', () => {
     it('7: rejects a droppable lambda that captures a must variable', () => {
         rejects(
             capturing((wrapped, out) => [drop(wrapped), set(out, tuple())]),
-            /a lambda captures back0, which must be used/,
+            /a lambda captures back, which must be used/,
         );
     });
 
@@ -508,7 +508,7 @@ describe('verification', () => {
         for (const name of ['Some', 'Raised'])
             rejects(
                 capturing((wrapped, out) => [set(out, constructed(name, [wrapped]))]),
-                /a lambda captures back0, which must be used/,
+                /a lambda captures back, which must be used/,
             );
     });
 
@@ -520,7 +520,7 @@ describe('verification', () => {
                 drop(held),
                 set(out, tuple()),
             ]),
-            /a lambda captures back0, which must be used/,
+            /a lambda captures back, which must be used/,
         );
     });
 
@@ -624,8 +624,8 @@ describe('verification', () => {
 
     it('consumes the rest of a record like any other operand', () => {
         expect(verifies(extending('x'))).not.toThrow();
-        expect(printLinearProgram(extending('x'))).toContain('{x: 1, ..rest0}');
-        rejects(extending('x', true), /rest0 is used twice/);
+        expect(printLinearProgram(extending('x'))).toContain('{x: 1, ..rest}');
+        rejects(extending('x', true), /rest is used twice/);
     });
 
     it('traps, when run, rather than lose a field that the rest already has', () => {

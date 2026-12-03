@@ -47,9 +47,9 @@ exports[`printed linear IR tuple let 1`] = `
 }
 ---
 entry =
-    let (x0, y0) = (1, 2)
-    drop y0
-    x0
+    let (x, y) = (1, 2)
+    drop y
+    x
 "
 `;
 
@@ -74,8 +74,8 @@ exports[`printed linear IR shadowing 1`] = `
 }
 ---
 entry =
-    let x0 = 2
-    drop x0
+    let x = 2
+    drop x
     3
 "
 `;
@@ -92,8 +92,8 @@ exports[`printed linear IR an inner block shadowing 1`] = `
 }
 ---
 entry =
-    let x0 = 2
-    drop x0
+    let x = 2
+    drop x
     1
 "
 `;
@@ -107,8 +107,8 @@ exports[`printed linear IR swap 1`] = `
 }
 ---
 entry =
-    let x0 = 2
-    drop x0
+    let x = 2
+    drop x
     3
 "
 `;
@@ -122,8 +122,8 @@ exports[`printed linear IR an update 1`] = `
 }
 ---
 entry =
-    let x0 = 1
-    let x1 = @+(x0, 1)
+    let x = 1
+    let x1 = x + 1
     x1
 "
 `;
@@ -153,8 +153,8 @@ exports[`printed linear IR assigning through an alias 1`] = `
 }
 ---
 entry =
-    let x0 = 1
-    drop x0
+    let x = 1
+    drop x
     2
 "
 `;
@@ -174,8 +174,8 @@ exports[`printed linear IR two aliases, swapping through each other 1`] = `
 }
 ---
 entry =
-    let x0 = 1
-    drop x0
+    let x = 1
+    drop x
     (4, 2)
 "
 `;
@@ -193,10 +193,10 @@ exports[`printed linear IR aliases of the parts of a tuple 1`] = `
 }
 ---
 entry =
-    let m0 = (1, 5)
-    let (x0, y0) = m0
-    drop x0
-    ((2, 4), y0)
+    let m = (1, 5)
+    let (x, y) = m
+    drop x
+    ((2, 4), y)
 "
 `;
 
@@ -210,11 +210,11 @@ exports[`printed linear IR assigning a tuple of places 1`] = `
 }
 ---
 entry =
-    let x0 = 1
-    let y0 = 2
+    let x = 1
+    let y = 2
     let (x1, y1) = (4, 5)
-    drop x0
-    drop y0
+    drop x
+    drop y
     (x1, y1)
 "
 `;
@@ -227,14 +227,14 @@ fn inc(~x) {x := x + 1}
     (inc(~m), m)
 }
 ---
-fn @inc(x0) =
-    let x1 = @+(x0, 1)
+fn inc(x) =
+    let x1 = x + 1
     ((), x1)
 
 entry =
-    let m0 = 5
-    let (r0, m1) = @inc(m0)
-    (r0, m1)
+    let m = 5
+    let (r, m1) = inc(m)
+    (r, m1)
 "
 `;
 
@@ -247,14 +247,14 @@ fn inc(~x) {x := x + 1}
     m
 }
 ---
-fn @inc(x0) =
-    let x1 = @+(x0, 1)
+fn inc(x) =
+    let x1 = x + 1
     ((), x1)
 
 entry =
-    let m0 = 1
-    let (r0, m1) = @inc(m0)
-    drop r0
+    let m = 1
+    let (r, m1) = inc(m)
+    drop r
     m1
 "
 `;
@@ -271,16 +271,16 @@ fn inc(~x) {x := x + 1}
     m
 }
 ---
-fn @inc(x0) =
-    let x1 = @+(x0, 1)
+fn inc(x) =
+    let x1 = x + 1
     ((), x1)
 
 entry =
-    let m0 = (1, 5)
-    let (a0, b0) = m0
-    let (r0, a1) = @inc(a0)
-    drop r0
-    (a1, b0)
+    let m = (1, 5)
+    let (a, b) = m
+    let (r, a1) = inc(a)
+    drop r
+    (a1, b)
 "
 `;
 
@@ -298,17 +298,16 @@ fn rotate(~(a, b, c)) {
     (x, y, z)
 }
 ---
-fn @rotate(p0) =
-    let (a0, b0, c0) = p0
-    ((), (b0, c0, a0))
+fn rotate(p) =
+    let (a, b, c) = p
+    ((), (b, c, a))
 
 entry =
-    let x0 = 1
-    let y0 = 2
-    let z0 = 3
-    let t0 = (x0, y0, z0)
-    let (r0, (x1, y1, z1)) = @rotate(t0)
-    drop r0
+    let x = 1
+    let y = 2
+    let z = 3
+    let (r, (x1, y1, z1)) = rotate((x, y, z))
+    drop r
     (x1, y1, z1)
 "
 `;
@@ -326,14 +325,14 @@ fn swap_both(~a, n, ~b) {
     (r, x, y)
 }
 ---
-fn @swap_both(a0, n0, b0) =
-    (n0, b0, a0)
+fn swap_both(a, n, b) =
+    (n, b, a)
 
 entry =
-    let x0 = 1
-    let y0 = 2
-    let (r0, x1, y1) = @swap_both(x0, 3, y0)
-    (r0, x1, y1)
+    let x = 1
+    let y = 2
+    let (r, x1, y1) = swap_both(x, 3, y)
+    (r, x1, y1)
 "
 `;
 
@@ -350,19 +349,19 @@ fn twice(~x) {
     n
 }
 ---
-fn @inc(x0) =
-    let x1 = @+(x0, 1)
+fn inc(x) =
+    let x1 = x + 1
     ((), x1)
 
-fn @twice(x0) =
-    let (r0, x1) = @inc(x0)
-    drop r0
-    @inc(x1)
+fn twice(x) =
+    let (r, x1) = inc(x)
+    drop r
+    inc(x1)
 
 entry =
-    let n0 = 0
-    let (r0, n1) = @twice(n0)
-    drop r0
+    let n = 0
+    let (r, n1) = twice(n)
+    drop r
     n1
 "
 `;
@@ -372,14 +371,13 @@ exports[`printed linear IR an owned pattern parameter 1`] = `
 fn second((_, b), c) (b, c)
 second((1, 2), 3)
 ---
-fn @second(p0, c0) =
-    let (_0, b0) = p0
-    drop _0
-    (b0, c0)
+fn second(p, c) =
+    let (_, b) = p
+    drop _
+    (b, c)
 
 entry =
-    let t0 = (1, 2)
-    @second(t0, 3)
+    second((1, 2), 3)
 "
 `;
 
@@ -392,14 +390,12 @@ match [1] {
 }
 ---
 entry =
-    let t0 = nil
-    let t1 = cons(1, t0)
-    match t1 {
+    match cons(1, nil) {
         nil -> 5
-        cons(a0, nil) -> @+(a0, 1)
-        cons(a1, b0) -> {
-            drop a1
-            drop b0
+        cons(a, nil) -> a + 1
+        cons(a, b) -> {
+            drop a
+            drop b
             7
         }
     }
@@ -415,8 +411,8 @@ exports[`printed linear IR constructors 1`] = `
 }
 ---
 entry =
-    let x0 = Some(2)
-    drop x0
+    let x = Some(2)
+    drop x
     None
 "
 `;
@@ -440,20 +436,19 @@ exports[`printed linear IR a match that updates one of two places 1`] = `
 }
 ---
 entry =
-    let a0 = 1
-    let b0 = 2
-    let t0 = Some(3)
-    let (name0, a1, b1) = match t0 {
-        Some(n0) -> {
-            drop a0
-            ("some", n0, b0)
+    let a = 1
+    let b = 2
+    let (name, a1, b1) = match Some(3) {
+        Some(n) -> {
+            drop a
+            ("some", n, b)
         }
         None -> {
-            drop b0
-            ("none", a0, 9)
+            drop b
+            ("none", a, 9)
         }
     }
-    (a1, b1, name0)
+    (a1, b1, name)
 "
 `;
 
@@ -474,9 +469,9 @@ fn clamp(~x) {
     n
 }
 ---
-fn @clamp(x0) =
-    let (r0, x1) = @dup(x0)
-    let x2 = match @>(r0, 10) {
+fn clamp(x) =
+    let (r, x1) = dup(x)
+    let x2 = match r > 10 {
         true -> {
             drop x1
             10
@@ -486,9 +481,9 @@ fn @clamp(x0) =
     ((), x2)
 
 entry =
-    let n0 = 12
-    let (r0, n1) = @clamp(n0)
-    drop r0
+    let n = 12
+    let (r, n1) = clamp(n)
+    drop r
     n1
 "
 `;
@@ -503,22 +498,20 @@ fn pick(c, a, b) {
 }
 pick(true, (1, 2), (3, 4))
 ---
-fn @pick(c0, a0, b0) =
-    match c0 {
+fn pick(c, a, b) =
+    match c {
         true -> {
-            drop b0
-            a0
+            drop b
+            a
         }
         false -> {
-            drop a0
-            b0
+            drop a
+            b
         }
     }
 
 entry =
-    let t0 = (1, 2)
-    let t1 = (3, 4)
-    @pick(true, t0, t1)
+    pick(true, (1, 2), (3, 4))
 "
 `;
 
@@ -541,10 +534,10 @@ exports[`printed linear IR a match that updates part of a tuple 1`] = `
 }
 ---
 entry =
-    let pair0 = (1, 2)
-    let (a0, b0) = pair0
-    drop a0
-    drop b0
+    let pair = (1, 2)
+    let (a, b) = pair
+    drop a
+    drop b
     (5, 7)
 "
 `;
@@ -565,13 +558,12 @@ exports[`printed linear IR a match that takes a tuple apart on one side 1`] = `
 }
 ---
 entry =
-    let t0 = (1, 2)
-    let pair0 = (t0, 3)
-    let (pair1, z0) = pair0
-    let (x0, z1) = @dup(z0)
+    let pair = ((1, 2), 3)
+    let (pair1, z) = pair
+    let (x, z1) = dup(z)
     let (x1, pair2) = pair1
     drop x1
-    ((x0, pair2), z1)
+    ((x, pair2), z1)
 "
 `;
 
@@ -586,21 +578,21 @@ fn name(n) {
 }
 (name(0), name(1), name(5))
 ---
-fn @name(n0) =
-    match n0 {
+fn name(n) =
+    match n {
         0 -> "zero"
         1 -> "one"
-        _0 -> {
-            drop _0
+        _ -> {
+            drop _
             "many"
         }
     }
 
 entry =
-    let t0 = @name(0)
-    let t1 = @name(1)
-    let t2 = @name(5)
-    (t0, t1, t2)
+    let t = name(0)
+    let t1 = name(1)
+    let t2 = name(5)
+    (t, t1, t2)
 "
 `;
 
@@ -614,22 +606,22 @@ fn count(n) {
 }
 count(3)
 ---
-fn @count(n0) =
-    let (r0, n1) = @dup(n0)
-    match r0 {
+fn count(n) =
+    let (r, n1) = dup(n)
+    match r {
         0 -> {
             drop n1
             0
         }
-        _0 -> {
-            drop _0
-            let t0 = @-(n1, 1)
-            @count(t0)
+        _ -> {
+            drop _
+            let t = n1 - 1
+            count(t)
         }
     }
 
 entry =
-    @count(3)
+    count(3)
 "
 `;
 
@@ -650,26 +642,26 @@ fn add_up(n, ~total) {
     total
 }
 ---
-fn @add_up(n0, total0) =
-    let (r0, n1) = @dup(n0)
-    match r0 {
+fn add_up(n, total) =
+    let (r, n1) = dup(n)
+    match r {
         0 -> {
             drop n1
-            ((), total0)
+            ((), total)
         }
-        _0 -> {
-            drop _0
-            let (r1, n2) = @dup(n1)
-            let total1 = @+(total0, r1)
-            let t0 = @-(n2, 1)
-            @add_up(t0, total1)
+        _ -> {
+            drop _
+            let (r1, n2) = dup(n1)
+            let total1 = total + r1
+            let t = n2 - 1
+            add_up(t, total1)
         }
     }
 
 entry =
-    let total0 = 0
-    let (r0, total1) = @add_up(4, total0)
-    drop r0
+    let total = 0
+    let (r, total1) = add_up(4, total)
+    drop r
     total1
 "
 `;
@@ -690,34 +682,34 @@ fn odd(n) {
 }
 even(4)
 ---
-fn @even(n0) =
-    let (r0, n1) = @dup(n0)
-    match @==(r0, 0) {
+fn even(n) =
+    let (r, n1) = dup(n)
+    match r == 0 {
         true -> {
             drop n1
             true
         }
         false -> {
-            let t0 = @-(n1, 1)
-            @odd(t0)
+            let t = n1 - 1
+            odd(t)
         }
     }
 
-fn @odd(n0) =
-    let (r0, n1) = @dup(n0)
-    match @==(r0, 0) {
+fn odd(n) =
+    let (r, n1) = dup(n)
+    match r == 0 {
         true -> {
             drop n1
             false
         }
         false -> {
-            let t0 = @-(n1, 1)
-            @even(t0)
+            let t = n1 - 1
+            even(t)
         }
     }
 
 entry =
-    @even(4)
+    even(4)
 "
 `;
 
@@ -734,17 +726,16 @@ fn set(~(x, y)) {
     (a, b)
 }
 ---
-fn @set(p0) =
-    let (x0, y0) = p0
-    drop x0
-    ((), (true, y0))
+fn set(p) =
+    let (x, y) = p
+    drop x
+    ((), (true, y))
 
 entry =
-    let a0 = 1
-    let b0 = 3
-    let t0 = (a0, b0)
-    let (r0, (a1, b1)) = @set(t0)
-    drop r0
+    let a = 1
+    let b = 3
+    let (r, (a1, b1)) = set((a, b))
+    drop r
     (a1, b1)
 "
 `;
@@ -775,8 +766,8 @@ exports[`printed linear IR a record pattern that names every field 1`] = `
 }
 ---
 entry =
-    let {y: y0, x: x0} = {x: 1, y: 2}
-    (y0, x0)
+    let {y: y, x: x} = {x: 1, y: 2}
+    (y, x)
 "
 `;
 
@@ -788,9 +779,9 @@ exports[`printed linear IR a record pattern that leaves fields out 1`] = `
 }
 ---
 entry =
-    let {b: b0, .._0} = {a: 1, b: 2, c: 3}
-    drop _0
-    b0
+    let {b: b, .._} = {a: 1, b: 2, c: 3}
+    drop _
+    b
 "
 `;
 
@@ -802,8 +793,8 @@ exports[`printed linear IR a record pattern that binds the other fields 1`] = `
 }
 ---
 entry =
-    let {a: a0, ..others0} = {a: 1, b: 2, c: 3}
-    (a0, others0)
+    let {a: a, ..others} = {a: 1, b: 2, c: 3}
+    (a, others)
 "
 `;
 
@@ -812,14 +803,13 @@ exports[`printed linear IR a field of a record that may have more 1`] = `
 fn get_x(r) r.x
 get_x({x: 1, y: 2})
 ---
-fn @get_x(r0) =
-    let {x: x0, ..rest0} = r0
-    drop rest0
-    x0
+fn get_x(r) =
+    let {x: x, ..rest} = r
+    drop rest
+    x
 
 entry =
-    let t0 = {x: 1, y: 2}
-    @get_x(t0)
+    get_x({x: 1, y: 2})
 "
 `;
 
@@ -833,25 +823,23 @@ fn show(r) {
 }
 (show({a: 0, b: "x"}), show({a: 1, b: "y"}))
 ---
-fn @show(r0) =
-    match r0 {
-        {a: 0, b: _0, .._1} -> {
-            drop _0
+fn show(r) =
+    match r {
+        {a: 0, b: _, .._1} -> {
+            drop _
             drop _1
             "zero"
         }
-        {a: a0, b: b0, .._2} -> {
-            drop _2
-            "\${a0}, \${b0}"
+        {a: a, b: b, .._} -> {
+            drop _
+            "\${a}, \${b}"
         }
     }
 
 entry =
-    let t0 = {a: 0, b: "x"}
-    let t1 = @show(t0)
-    let t2 = {a: 1, b: "y"}
-    let t3 = @show(t2)
-    (t1, t3)
+    let t = show({a: 0, b: "x"})
+    let t1 = show({a: 1, b: "y"})
+    (t, t1)
 "
 `;
 
@@ -863,11 +851,10 @@ exports[`printed linear IR moving fields out of a record 1`] = `
 }
 ---
 entry =
-    let t0 = {b: 7}
-    let r0 = {a: t0, c: 2}
-    let {a: a0, c: c0} = r0
-    let {b: b0} = a0
-    (c0, b0)
+    let r = {a: {b: 7}, c: 2}
+    let {a: a, c: c} = r
+    let {b: b} = a
+    (c, b)
 "
 `;
 
@@ -881,9 +868,9 @@ exports[`printed linear IR moving a field out and putting one back 1`] = `
 }
 ---
 entry =
-    let r0 = {name: "a", other: "b"}
-    let {name: name0, other: other0} = r0
-    {name: "\${name0}!", other: other0}
+    let r = {name: "a", other: "b"}
+    let {name: name, other: other} = r
+    {name: "\${name}!", other: other}
 "
 `;
 
@@ -896,9 +883,9 @@ exports[`printed linear IR exchanging two fields 1`] = `
 }
 ---
 entry =
-    let p0 = {a: 1, b: 2}
-    let {a: a0, b: b0} = p0
-    let (a1, b1) = (b0, a0)
+    let p = {a: 1, b: 2}
+    let {a: a, b: b} = p
+    let (a1, b1) = (b, a)
     {a: a1, b: b1}
 "
 `;
@@ -913,17 +900,17 @@ fn inc(~x) {x := x + 1}
     r
 }
 ---
-fn @inc(x0) =
-    let x1 = @+(x0, 1)
+fn inc(x) =
+    let x1 = x + 1
     ((), x1)
 
 entry =
-    let r0 = {x: 1, y: 10}
-    let {x: x0, y: y0} = r0
-    let (r1, x1) = @inc(x0)
+    let r = {x: 1, y: 10}
+    let {x: x, y: y} = r
+    let (r1, x1) = inc(x)
     drop r1
-    let x2 = @+(x1, 5)
-    {x: x2, y: y0}
+    let x2 = x1 + 5
+    {x: x2, y: y}
 "
 `;
 
@@ -939,9 +926,9 @@ exports[`printed linear IR aliases of the fields of a record 1`] = `
 }
 ---
 entry =
-    let r0 = {x: 1, y: 10}
-    let {x: x0, y: y0} = r0
-    {x: y0, y: x0}
+    let r = {x: 1, y: 10}
+    let {x: x, y: y} = r
+    {x: y, y: x}
 "
 `;
 
@@ -957,19 +944,19 @@ fn bump_x(~{x, y}) {
     (bump_x(~r), r)
 }
 ---
-fn @inc(x0) =
-    let x1 = @+(x0, 1)
+fn inc(x) =
+    let x1 = x + 1
     ((), x1)
 
-fn @bump_x(p0) =
-    let {x: x0, y: y0, ..rest0} = p0
-    let (r0, x1) = @inc(x0)
-    drop r0
-    (2, {x: x1, y: y0, ..rest0})
+fn bump_x(p) =
+    let {x: x, y: y, ..rest} = p
+    let (r, x1) = inc(x)
+    drop r
+    (2, {x: x1, y: y, ..rest})
 
 entry =
-    let r0 = {x: 1, y: 10}
-    let (r1, r2) = @bump_x(r0)
+    let r = {x: 1, y: 10}
+    let (r1, r2) = bump_x(r)
     (r1, r2)
 "
 `;
@@ -986,18 +973,18 @@ fn bump(~r) {
     r
 }
 ---
-fn @inc(x0) =
-    let x1 = @+(x0, 1)
+fn inc(x) =
+    let x1 = x + 1
     ((), x1)
 
-fn @bump(r0) =
-    let {x: x0, ..rest0} = r0
-    let (r1, x1) = @inc(x0)
-    (r1, {x: x1, ..rest0})
+fn bump(r) =
+    let {x: x, ..rest} = r
+    let (r1, x1) = inc(x)
+    (r1, {x: x1, ..rest})
 
 entry =
-    let r0 = {x: 1, y: 2}
-    let (r1, r2) = @bump(r0)
+    let r = {x: 1, y: 2}
+    let (r1, r2) = bump(r)
     drop r1
     r2
 "
@@ -1011,10 +998,10 @@ exports[`printed linear IR updating a record 1`] = `
 }
 ---
 entry =
-    let r0 = {x: 1, y: 2}
-    let {x: x0, y: y0} = r0
-    drop x0
-    {x: 10, y: y0, z: 3}
+    let r = {x: 1, y: 2}
+    let {x: x, y: y} = r
+    drop x
+    {x: 10, y: y, z: 3}
 "
 `;
 
@@ -1023,14 +1010,13 @@ exports[`printed linear IR updating a record that may have more fields 1`] = `
 fn reset(r) {...r, x = 0}
 reset({x: 2, y: 3})
 ---
-fn @reset(r0) =
-    let {x: x0, ..rest0} = r0
-    drop x0
-    {x: 0, ..rest0}
+fn reset(r) =
+    let {x: x, ..rest} = r
+    drop x
+    {x: 0, ..rest}
 
 entry =
-    let t0 = {x: 2, y: 3}
-    @reset(t0)
+    reset({x: 2, y: 3})
 "
 `;
 
@@ -1039,12 +1025,11 @@ exports[`printed linear IR adding a field to a record that may have any 1`] = `
 fn tag(r) {...r, z: 1}
 tag({y: 3})
 ---
-fn @tag(r0) =
-    {z: 1, ..r0}
+fn tag(r) =
+    {z: 1, ..r}
 
 entry =
-    let t0 = {y: 3}
-    @tag(t0)
+    tag({y: 3})
 "
 `;
 
@@ -1053,14 +1038,13 @@ exports[`printed linear IR removing a field from a record that may have more 1`]
 fn without(r) {...r, -x}
 without({x: 2, y: 3})
 ---
-fn @without(r0) =
-    let {x: x0, ..rest0} = r0
-    drop x0
-    rest0
+fn without(r) =
+    let {x: x, ..rest} = r
+    drop x
+    rest
 
 entry =
-    let t0 = {x: 2, y: 3}
-    @without(t0)
+    without({x: 2, y: 3})
 "
 `;
 
@@ -1073,11 +1057,11 @@ exports[`printed linear IR merging records 1`] = `
 }
 ---
 entry =
-    let a0 = {x: 1}
-    let b0 = {y: 2}
-    let {x: x0} = a0
-    let {y: y0} = b0
-    {x: x0, y: y0, z: 3}
+    let a = {x: 1}
+    let b = {y: 2}
+    let {x: x} = a
+    let {y: y} = b
+    {x: x, y: y, z: 3}
 "
 `;
 
@@ -1090,12 +1074,11 @@ exports[`printed linear IR an update that replaces a partly moved field 1`] = `
 }
 ---
 entry =
-    let t0 = {c: "c", d: "d"}
-    let r0 = {a: t0, b: "b"}
-    let {a: a0, b: b0} = r0
-    let {c: c0, d: d0} = a0
-    drop d0
-    (c0, {b: b0})
+    let r = {a: {c: "c", d: "d"}, b: "b"}
+    let {a: a, b: b} = r
+    let {c: c, d: d} = a
+    drop d
+    (c, {b: b})
 "
 `;
 
@@ -1114,21 +1097,21 @@ fn set(c) {
 }
 (set(true), set(false))
 ---
-fn @set(c0) =
-    let r0 = {a: 1, b: 2}
-    match c0 {
+fn set(c) =
+    let r = {a: 1, b: 2}
+    match c {
         true -> {
-            let {a: a0, b: b0} = r0
-            drop a0
-            {a: 5, b: b0}
+            let {a: a, b: b} = r
+            drop a
+            {a: 5, b: b}
         }
-        false -> r0
+        false -> r
     }
 
 entry =
-    let t0 = @set(true)
-    let t1 = @set(false)
-    (t0, t1)
+    let t = set(true)
+    let t1 = set(false)
+    (t, t1)
 "
 `;
 
@@ -1143,26 +1126,26 @@ fn pick(c) {
 }
 (pick(true), pick(false))
 ---
-fn @pick(c0) =
-    let r0 = {a: "a", b: "b"}
-    let (t0, b2) = match c0 {
+fn pick(c) =
+    let r = {a: "a", b: "b"}
+    let (t, b) = match c {
         true -> {
-            let {a: a0, b: b0} = r0
-            (a0, b0)
+            let {a: a, b: b} = r
+            (a, b)
         }
         false -> {
-            let {a: a1, b: b1} = r0
-            drop a1
-            ("no", b1)
+            let {a: a, b: b} = r
+            drop a
+            ("no", b)
         }
     }
-    drop b2
-    t0
+    drop b
+    t
 
 entry =
-    let t0 = @pick(true)
-    let t1 = @pick(false)
-    (t0, t1)
+    let t = pick(true)
+    let t1 = pick(false)
+    (t, t1)
 "
 `;
 
@@ -1182,23 +1165,23 @@ fn set(c) {
 }
 (set(true), set(false))
 ---
-fn @set(c0) =
-    let r0 = {a: 1, b: 2}
-    let {a: a0, b: b0} = r0
-    drop b0
-    let a1 = match c0 {
+fn set(c) =
+    let r = {a: 1, b: 2}
+    let {a: a, b: b} = r
+    drop b
+    let a1 = match c {
         true -> {
-            drop a0
+            drop a
             5
         }
-        false -> a0
+        false -> a
     }
     {a: a1, b: 3}
 
 entry =
-    let t0 = @set(true)
-    let t1 = @set(false)
-    (t0, t1)
+    let t = set(true)
+    let t1 = set(false)
+    (t, t1)
 "
 `;
 
@@ -1212,12 +1195,11 @@ type Point := {x: Int, y: Int}
 }
 ---
 entry =
-    let t0 = {x: 1, y: 2}
-    let p0 = Point(t0)
-    let Point(p1) = p0
-    let {x: x0, y: y0} = p1
-    let (r0, y1) = @dup(y0)
-    let x1 = @+(x0, r0)
+    let p = Point({x: 1, y: 2})
+    let Point(p1) = p
+    let {x: x, y: y} = p1
+    let (r, y1) = dup(y)
+    let x1 = x + r
     Point({x: x1, y: y1})
 "
 `;
@@ -1232,26 +1214,20 @@ fn sum(l) {
 }
 sum(Line.{from: {x: 1, y: 2}, to: {x: 3, y: 4}})
 ---
-fn @sum(l0) =
-    let Line(l1) = l0
-    let {from: from0, to: to0} = l1
-    let Point(from1) = from0
-    let {x: x0, y: y0} = from1
-    let Point(to1) = to0
+fn sum(l) =
+    let Line(l1) = l
+    let {from: from, to: to} = l1
+    let Point(from1) = from
+    let {x: x, y: y} = from1
+    let Point(to1) = to
     let {x: x1, y: y1} = to1
-    let t0 = @+(x0, y1)
-    drop y0
+    let t = x + y1
+    drop y
     drop x1
-    t0
+    t
 
 entry =
-    let t0 = {x: 1, y: 2}
-    let t1 = Point(t0)
-    let t2 = {x: 3, y: 4}
-    let t3 = Point(t2)
-    let t4 = {from: t1, to: t3}
-    let t5 = Line(t4)
-    @sum(t5)
+    sum(Line({from: Point({x: 1, y: 2}), to: Point({x: 3, y: 4})}))
 "
 `;
 
@@ -1270,27 +1246,22 @@ fn go(~l) {
     l
 }
 ---
-fn @inc(x0) =
-    let x1 = @+(x0, 1)
+fn inc(x) =
+    let x1 = x + 1
     ((), x1)
 
-fn @go(l0) =
-    let Line(l1) = l0
-    let {from: from0, to: to0} = l1
-    let Point(from1) = from0
-    let {x: x0, y: y0} = from1
-    let (r0, x1) = @inc(x0)
-    (r0, Line({from: Point({x: x1, y: y0}), to: to0}))
+fn go(l) =
+    let Line(l1) = l
+    let {from: from, to: to} = l1
+    let Point(from1) = from
+    let {x: x, y: y} = from1
+    let (r, x1) = inc(x)
+    (r, Line({from: Point({x: x1, y: y}), to: to}))
 
 entry =
-    let t0 = {x: 1, y: 2}
-    let t1 = Point(t0)
-    let t2 = {x: 3, y: 4}
-    let t3 = Point(t2)
-    let t4 = {from: t1, to: t3}
-    let l0 = Line(t4)
-    let (r0, l1) = @go(l0)
-    drop r0
+    let l = Line({from: Point({x: 1, y: 2}), to: Point({x: 3, y: 4})})
+    let (r, l1) = go(l)
+    drop r
     l1
 "
 `;
@@ -1306,15 +1277,13 @@ fn sum(p) {
 }
 sum(Point.{x: 1, y: 2})
 ---
-fn @sum(p0) =
-    match p0 {
-        Point({x: x0, y: y0}) -> @+(x0, y0)
+fn sum(p) =
+    match p {
+        Point({x: x, y: y}) -> x + y
     }
 
 entry =
-    let t0 = {x: 1, y: 2}
-    let t1 = Point(t0)
-    @sum(t1)
+    sum(Point({x: 1, y: 2}))
 "
 `;
 
@@ -1324,14 +1293,14 @@ type Point := {x: Int, y: Int}
 fn make() { Point.{x: 1, y: 2} }
 Point.{...make(), y = 7}
 ---
-fn @make() =
+fn make() =
     Point({x: 1, y: 2})
 
 entry =
-    let Point(t0) = @make()
-    let {x: x0, y: y0} = t0
-    drop y0
-    Point({x: x0, y: 7})
+    let Point(t) = make()
+    let {x: x, y: y} = t
+    drop y
+    Point({x: x, y: 7})
 "
 `;
 
@@ -1346,12 +1315,11 @@ type Pair := {a: String, b: String}
 }
 ---
 entry =
-    let t0 = {a: "a", b: "b"}
-    let p0 = Pair(t0)
-    let Pair(p1) = p0
-    let {a: a0, b: b0} = p1
-    drop b0
-    Pair({a: "\${a0}!", b: "c"})
+    let p = Pair({a: "a", b: "b"})
+    let Pair(p1) = p
+    let {a: a, b: b} = p1
+    drop b
+    Pair({a: "\${a}!", b: "c"})
 "
 `;
 
@@ -1375,26 +1343,25 @@ fn change(c) {
 }
 (change(true), change(false))
 ---
-fn @change(c0) =
-    let t0 = {x: 1, y: 2}
-    let p0 = Point(t0)
-    match c0 {
+fn change(c) =
+    let p = Point({x: 1, y: 2})
+    match c {
         true -> {
-            let Point(p1) = p0
-            let {x: x0, y: y0} = p1
-            let x1 = @+(x0, 1)
-            Point({x: x1, y: y0})
+            let Point(p1) = p
+            let {x: x, y: y} = p1
+            let x1 = x + 1
+            Point({x: x1, y: y})
         }
         false -> {
-            drop p0
+            drop p
             Point({x: 0, y: 0})
         }
     }
 
 entry =
-    let t0 = @change(true)
-    let t1 = @change(false)
-    (t0, t1)
+    let t = change(true)
+    let t1 = change(false)
+    (t, t1)
 "
 `;
 
@@ -1407,9 +1374,9 @@ exports[`printed linear IR interpolating values of every kind 1`] = `
 }
 ---
 entry =
-    let s0 = "in"
-    let n0 = 3
-    "<\${s0}> \${n0} \${'c'} \${true} \${2.5} \\\${literal}"
+    let s = "in"
+    let n = 3
+    "<\${s}> \${n} \${'c'} \${true} \${2.5} \\\${literal}"
 "
 `;
 
@@ -1422,8 +1389,8 @@ exports[`printed linear IR extending a string 1`] = `
 }
 ---
 entry =
-    let s0 = "a"
-    "\${s0}b"
+    let s = "a"
+    "\${s}b"
 "
 `;
 
@@ -1438,21 +1405,21 @@ fn name(s) {
 }
 (name(""), name("a"), name("ab"))
 ---
-fn @name(s0) =
-    match s0 {
+fn name(s) =
+    match s {
         "" -> 0
         "a" -> 1
-        _0 -> {
-            drop _0
+        _ -> {
+            drop _
             2
         }
     }
 
 entry =
-    let t0 = @name("")
-    let t1 = @name("a")
-    let t2 = @name("ab")
-    (t0, t1, t2)
+    let t = name("")
+    let t1 = name("a")
+    let t2 = name("ab")
+    (t, t1, t2)
 "
 `;
 
@@ -1464,8 +1431,8 @@ match String.charList("é😀") {
 }
 ---
 entry =
-    match @charList("é😀") {
-        cons(first0, rest0) -> (first0, rest0)
+    match charList("é😀") {
+        cons(first, rest) -> (first, rest)
         nil -> ('?', nil)
     }
 "
@@ -1479,9 +1446,8 @@ exports[`printed linear IR copying a record 1`] = `
 }
 ---
 entry =
-    let t0 = (2, "c")
-    let r0 = {a: 1, b: t0}
-    let (r1, r2) = @dup(r0)
+    let r = {a: 1, b: (2, "c")}
+    let (r1, r2) = dup(r)
     (r1, r2)
 "
 `;
@@ -1495,11 +1461,11 @@ exports[`printed linear IR scalars of every kind 1`] = `
 }
 ---
 entry =
-    let w0 = @toU8(300)
-    let (r0, w1) = @dup(w0)
-    let flipped0 = @bitNot(r0)
-    let t0 = @charCode('c')
-    (w1, flipped0, -2.5, 'c', t0, 9007199254740993, "text", false)
+    let w = toU8(300)
+    let (r, w1) = dup(w)
+    let flipped = bitNot(r)
+    let t = charCode('c')
+    (w1, flipped, -2.5, 'c', t, 9007199254740993, "text", false)
 "
 `;
 
@@ -1512,16 +1478,16 @@ fn inc(~x) {x := x + 1}
     m
 }
 ---
-fn @inc(x0) =
-    let x1 = @+(x0, 1)
+fn inc(x) =
+    let x1 = x + 1
     ((), x1)
 
 entry =
-    let m0 = (1, 5)
-    let (t0, !back0) = @fst(m0)
-    let (r0, t1) = @inc(t0)
-    let m1 = back0(t1)
-    drop r0
+    let m = (1, 5)
+    let (t, !back) = fst(m)
+    let (r, t1) = inc(t)
+    let m1 = back(t1)
+    drop r
     m1
 "
 `;
@@ -1539,19 +1505,19 @@ fn pick(side, ~(a, b)) ~(match side {
     m
 }
 ---
-fn @pick(side0, p0) =
-    let (a0, b0) = p0
-    match side0 {
-        true -> (a0, \\v0 -> (v0, b0))
-        false -> (b0, \\v1 -> (a0, v1))
+fn pick(side, p) =
+    let (a, b) = p
+    match side {
+        true -> (a, \\v -> (v, b))
+        false -> (b, \\v -> (a, v))
     }
 
 entry =
-    let m0 = (1, 5)
-    let (t0, !back0) = @pick(true, m0)
-    let m1 = back0(20)
-    drop t0
-    let (t1, !back1) = @pick(false, m1)
+    let m = (1, 5)
+    let (t, !back) = pick(true, m)
+    let m1 = back(20)
+    drop t
+    let (t1, !back1) = pick(false, m1)
     let m2 = back1(30)
     drop t1
     m2
@@ -1572,23 +1538,21 @@ fn f(side, ~(a, b)) ~(match side {
     x
 }
 ---
-fn @f(side0, p0) =
-    let (a0, b0) = p0
-    match side0 {
-        Left -> (a0, \\v0 -> (v0, b0))
-        Right -> (b0, \\v1 -> (a0, v1))
+fn f(side, p) =
+    let (a, b) = p
+    match side {
+        Left -> (a, \\v -> (v, b))
+        Right -> (b, \\v -> (a, v))
     }
 
 entry =
-    let x0 = (1, 5)
-    let t0 = Left
-    let (t1, !back0) = @f(t0, x0)
-    let x1 = back0(10)
-    drop t1
-    let t2 = Right
-    let (t3, !back1) = @f(t2, x1)
+    let x = (1, 5)
+    let (t, !back) = f(Left, x)
+    let x1 = back(10)
+    drop t
+    let (t1, !back1) = f(Right, x1)
     let x2 = back1(20)
-    drop t3
+    drop t1
     x2
 "
 `;
@@ -1603,18 +1567,17 @@ fn inc(~x) {x := x + 1}
     (a, b)
 }
 ---
-fn @inc(x0) =
-    let x1 = @+(x0, 1)
+fn inc(x) =
+    let x1 = x + 1
     ((), x1)
 
 entry =
-    let a0 = 1
-    let b0 = 5
-    let t0 = (a0, b0)
-    let (t1, !back0) = @fst(t0)
-    let (r0, t2) = @inc(t1)
-    let (a1, b1) = back0(t2)
-    drop r0
+    let a = 1
+    let b = 5
+    let (t, !back) = fst((a, b))
+    let (r, t1) = inc(t)
+    let (a1, b1) = back(t1)
+    drop r
     (a1, b1)
 "
 `;
@@ -1629,22 +1592,21 @@ fn inc(~x) {x := x + 1}
     (a, b)
 }
 ---
-fn @inc(x0) =
-    let x1 = @+(x0, 1)
+fn inc(x) =
+    let x1 = x + 1
     ((), x1)
 
 entry =
-    let a0 = (1, 2)
-    let b0 = (5, 6)
-    let (t0, !back0) = @fst(a0)
-    let (t1, !back1) = @fst(b0)
-    let t2 = (t0, t1)
-    let (t3, !back2) = @fst(t2)
-    let (r0, t4) = @inc(t3)
-    let (t5, t6) = back2(t4)
-    let a1 = back0(t5)
-    let b1 = back1(t6)
-    drop r0
+    let a = (1, 2)
+    let b = (5, 6)
+    let (t, !back) = fst(a)
+    let (t1, !back1) = fst(b)
+    let (t2, !back2) = fst((t, t1))
+    let (r, t3) = inc(t2)
+    let (t4, t5) = back2(t3)
+    let a1 = back(t4)
+    let b1 = back1(t5)
+    drop r
     (a1, b1)
 "
 `;
@@ -1658,10 +1620,10 @@ exports[`printed linear IR the old value of a \`fst\` 1`] = `
 }
 ---
 entry =
-    let m0 = (1, 2)
-    let (n0, !back0) = @fst(m0)
-    let m1 = back0(5)
-    (m1, n0)
+    let m = (1, 2)
+    let (n, !back) = fst(m)
+    let m1 = back(5)
+    (m1, n)
 "
 `;
 
@@ -1675,20 +1637,20 @@ fn inc(~x) {x := x + 1}
     m
 }
 ---
-fn @first(p0) =
-    let (x0, y0) = p0
-    (x0, \\v0 -> (v0, y0))
+fn first(p) =
+    let (x, y) = p
+    (x, \\v -> (v, y))
 
-fn @inc(x0) =
-    let x1 = @+(x0, 1)
+fn inc(x) =
+    let x1 = x + 1
     ((), x1)
 
 entry =
-    let m0 = (3, 5)
-    let (t0, !back0) = @first(m0)
-    let (r0, t1) = @inc(t0)
-    let m1 = back0(t1)
-    drop r0
+    let m = (3, 5)
+    let (t, !back) = first(m)
+    let (r, t1) = inc(t)
+    let m1 = back(t1)
+    drop r
     m1
 "
 `;
@@ -1703,18 +1665,18 @@ fn again(~p) ~first(~p)
     m
 }
 ---
-fn @first(p0) =
-    let (x0, y0) = p0
-    (x0, \\v0 -> (v0, y0))
+fn first(p) =
+    let (x, y) = p
+    (x, \\v -> (v, y))
 
-fn @again(p0) =
-    @first(p0)
+fn again(p) =
+    first(p)
 
 entry =
-    let m0 = (1, 2)
-    let (t0, !back0) = @again(m0)
-    let m1 = back0(3)
-    drop t0
+    let m = (1, 2)
+    let (t, !back) = again(m)
+    let m1 = back(3)
+    drop t
     m1
 "
 `;
@@ -1730,30 +1692,29 @@ fn deep(~p) ~first(~first(~p))
     m
 }
 ---
-fn @first(p0) =
-    let (x0, y0) = p0
-    (x0, \\v0 -> (v0, y0))
+fn first(p) =
+    let (x, y) = p
+    (x, \\v -> (v, y))
 
-fn @inc(x0) =
-    let x1 = @+(x0, 1)
+fn inc(x) =
+    let x1 = x + 1
     ((), x1)
 
-fn @deep(p0) =
-    let (t0, !back0) = @first(p0)
-    let (t1, !back1) = @first(t0)
-    (t1, \\v0 -> {
-        let t2 = back1(v0)
-        let p1 = back0(t2)
+fn deep(p) =
+    let (t, !back) = first(p)
+    let (t1, !back1) = first(t)
+    (t1, \\v -> {
+        let t2 = back1(v)
+        let p1 = back(t2)
         p1
     })
 
 entry =
-    let t0 = (3, 5)
-    let m0 = (t0, 6)
-    let (t1, !back0) = @deep(m0)
-    let (r0, t2) = @inc(t1)
-    let m1 = back0(t2)
-    drop r0
+    let m = ((3, 5), 6)
+    let (t, !back) = deep(m)
+    let (r, t1) = inc(t)
+    let m1 = back(t1)
+    drop r
     m1
 "
 `;
@@ -1768,16 +1729,16 @@ fn fresh() ~{lens v <- 2
     (m, old)
 }
 ---
-fn @fresh() =
-    (2, \\v0 -> {
-        drop v0
+fn fresh() =
+    (2, \\v -> {
+        drop v
         ()
     })
 
 entry =
-    let (old0, !back0) = @fresh()
-    let () = back0(4)
-    (1, old0)
+    let (old, !back) = fresh()
+    let () = back(4)
+    (1, old)
 "
 `;
 
@@ -1794,22 +1755,22 @@ fn at_first(~(a, n)) ~{
     p
 }
 ---
-fn @inc(x0) =
-    let x1 = @+(x0, 1)
+fn inc(x) =
+    let x1 = x + 1
     ((), x1)
 
-fn @at_first(p0) =
-    let (a0, n0) = p0
-    let (r0, n1) = @inc(n0)
-    drop r0
-    (a0, \\v0 -> (v0, n1))
+fn at_first(p) =
+    let (a, n) = p
+    let (r, n1) = inc(n)
+    drop r
+    (a, \\v -> (v, n1))
 
 entry =
-    let p0 = (1, 2)
-    let (t0, !back0) = @at_first(p0)
-    let (r0, t1) = @inc(t0)
-    let p1 = back0(t1)
-    drop r0
+    let p = (1, 2)
+    let (t, !back) = at_first(p)
+    let (r, t1) = inc(t)
+    let p1 = back(t1)
+    drop r
     p1
 "
 `;
@@ -1827,22 +1788,21 @@ fn counted(~(p, count)) ~{
     (p, count)
 }
 ---
-fn @counted(p0) =
-    let (p1, count0) = p0
-    let count1 = @+(count0, 1)
-    let (t0, !back0) = @fst(p1)
-    (t0, \\v0 -> {
-        let p2 = back0(v0)
+fn counted(p) =
+    let (p1, count) = p
+    let count1 = count + 1
+    let (t, !back) = fst(p1)
+    (t, \\v -> {
+        let p2 = back(v)
         (p2, count1)
     })
 
 entry =
-    let p0 = (1, 2)
-    let count0 = 0
-    let t0 = (p0, count0)
-    let (t1, !back0) = @counted(t0)
-    let (p1, count1) = back0(10)
-    drop t1
+    let p = (1, 2)
+    let count = 0
+    let (t, !back) = counted((p, count))
+    let (p1, count1) = back(10)
+    drop t
     (p1, count1)
 "
 `;
@@ -1859,15 +1819,15 @@ fn first(~(x, y)) ~x
     pair
 }
 ---
-fn @first(p0) =
-    let (x0, y0) = p0
-    (x0, \\v0 -> (v0, y0))
+fn first(p) =
+    let (x, y) = p
+    (x, \\v -> (v, y))
 
 entry =
-    let pair0 = (1, 2)
-    let (focus0, !back0) = @first(pair0)
-    let focus1 = @+(focus0, 6)
-    let pair1 = back0(focus1)
+    let pair = (1, 2)
+    let (focus, !back) = first(pair)
+    let focus1 = focus + 6
+    let pair1 = back(focus1)
     pair1
 "
 `;
@@ -1885,12 +1845,12 @@ exports[`printed linear IR a loan on a tuple of places 1`] = `
 }
 ---
 entry =
-    let x0 = 1
-    let y0 = 2
-    let m0 = (4, 5)
-    let (x1, y1) = m0
-    drop x0
-    drop y0
+    let x = 1
+    let y = 2
+    let m = (4, 5)
+    let (x1, y1) = m
+    drop x
+    drop y
     (x1, y1)
 "
 `;
@@ -1908,18 +1868,18 @@ fn scoped(~p) ~{
     m
 }
 ---
-fn @first(p0) =
-    let (x0, y0) = p0
-    (x0, \\v0 -> (v0, y0))
+fn first(p) =
+    let (x, y) = p
+    (x, \\v -> (v, y))
 
-fn @scoped(p0) =
-    @first(p0)
+fn scoped(p) =
+    first(p)
 
 entry =
-    let m0 = (1, 2)
-    let (t0, !back0) = @scoped(m0)
-    let m1 = back0(3)
-    drop t0
+    let m = (1, 2)
+    let (t, !back) = scoped(m)
+    let m1 = back(3)
+    drop t
     m1
 "
 `;
@@ -1934,11 +1894,11 @@ exports[`printed linear IR assigning a tuple of places 2`] = `
 }
 ---
 entry =
-    let x0 = 1
-    let y0 = 2
+    let x = 1
+    let y = 2
     let (x1, y1) = (4, 5)
-    drop x0
-    drop y0
+    drop x
+    drop y
     (x1, y1)
 "
 `;
@@ -1959,14 +1919,14 @@ exports[`printed linear IR a joined lens bound to a name 1`] = `
 }
 ---
 entry =
-    let x0 = 1
-    let y0 = 2
-    let (f0, !back0) = match true {
-        true -> (x0, \\v0 -> (v0, y0))
-        false -> (y0, \\v1 -> (x0, v1))
+    let x = 1
+    let y = 2
+    let (f, !back) = match true {
+        true -> (x, \\v -> (v, y))
+        false -> (y, \\v -> (x, v))
     }
-    let f1 = @+(f0, 10)
-    let (x1, y1) = back0(f1)
+    let f1 = f + 10
+    let (x1, y1) = back(f1)
     (x1, y1)
 "
 `;
@@ -1988,19 +1948,19 @@ exports[`printed linear IR a joined lens whose arm does something first 1`] = `
 }
 ---
 entry =
-    let x0 = 1
-    let y0 = 2
-    let count0 = 0
-    let (t0, !back0, count2) = match false {
-        true -> (x0, \\v0 -> (v0, y0), count0)
+    let x = 1
+    let y = 2
+    let count = 0
+    let (t, !back, count1) = match false {
+        true -> (x, \\v -> (v, y), count)
         false -> {
-            let count1 = @+(count0, 1)
-            (y0, \\v1 -> (x0, v1), count1)
+            let count1 = count + 1
+            (y, \\v -> (x, v), count1)
         }
     }
-    let (x1, y1) = back0(7)
-    drop t0
-    (x1, y1, count2)
+    let (x1, y1) = back(7)
+    drop t
+    (x1, y1, count1)
 "
 `;
 
@@ -2022,15 +1982,15 @@ exports[`printed linear IR a sibling of the owners changes while a joined lens i
 }
 ---
 entry =
-    let p0 = (1, 2, 3)
-    let (a0, b0, c0) = p0
-    let (t0, !back0) = match true {
-        true -> (a0, \\v0 -> (v0, b0))
-        false -> (b0, \\v1 -> (a0, v1))
+    let p = (1, 2, 3)
+    let (a, b, c) = p
+    let (t, !back) = match true {
+        true -> (a, \\v -> (v, b))
+        false -> (b, \\v -> (a, v))
     }
-    let c1 = @+(c0, 1)
-    let (a1, b1) = back0(4)
-    drop t0
+    let c1 = c + 1
+    let (a1, b1) = back(4)
+    drop t
     (a1, b1, c1)
 "
 `;
@@ -2048,32 +2008,32 @@ fn first(~(x, y)) ~x
     (a, b)
 }
 ---
-fn @first(p0) =
-    let (x0, y0) = p0
-    (x0, \\v0 -> (v0, y0))
+fn first(p) =
+    let (x, y) = p
+    (x, \\v -> (v, y))
 
 entry =
-    let a0 = (1, 2)
-    let b0 = (3, 4)
-    let (t2, !back2) = match false {
+    let a = (1, 2)
+    let b = (3, 4)
+    let (t, !back) = match false {
         true -> {
-            let (t0, !back0) = @first(a0)
-            (t0, \\v0 -> {
-                let a1 = back0(v0)
-                (a1, b0)
+            let (t, !back) = first(a)
+            (t, \\v -> {
+                let a1 = back(v)
+                (a1, b)
             })
         }
         false -> {
-            let (t1, !back1) = @first(b0)
-            (t1, \\v1 -> {
-                let b1 = back1(v1)
-                (a0, b1)
+            let (t, !back) = first(b)
+            (t, \\v -> {
+                let b1 = back(v)
+                (a, b1)
             })
         }
     }
-    let (a2, b2) = back2(10)
-    drop t2
-    (a2, b2)
+    let (a1, b1) = back(10)
+    drop t
+    (a1, b1)
 "
 `;
 
@@ -2092,24 +2052,23 @@ fn whole_or_swapped(b, ~p) ~{match b {
     pair
 }
 ---
-fn @whole_or_swapped(b0, p0) =
-    match b0 {
-        true -> (p0, \\v0 -> v0)
+fn whole_or_swapped(b, p) =
+    match b {
+        true -> (p, \\v -> v)
         false -> {
-            let (x0, y0) = p0
-            ((y0, x0), \\v1 -> {
-                let (y1, x1) = v1
+            let (x, y) = p
+            ((y, x), \\v -> {
+                let (y1, x1) = v
                 (x1, y1)
             })
         }
     }
 
 entry =
-    let pair0 = (1, 2)
-    let (t0, !back0) = @whole_or_swapped(false, pair0)
-    let t1 = (3, 4)
-    let pair1 = back0(t1)
-    drop t0
+    let pair = (1, 2)
+    let (t, !back) = whole_or_swapped(false, pair)
+    let pair1 = back((3, 4))
+    drop t
     pair1
 "
 `;
@@ -2130,27 +2089,27 @@ fn nested(i, j, ~(a, b), ~c) ~{match i {
     (p, c)
 }
 ---
-fn @nested(i0, j0, p0, c0) =
-    match i0 {
+fn nested(i, j, p, c) =
+    match i {
         true -> {
-            let (a0, b0) = p0
-            match j0 {
-                true -> (a0, \\v0 -> ((v0, b0), c0))
-                false -> (b0, \\v1 -> ((a0, v1), c0))
+            let (a, b) = p
+            match j {
+                true -> (a, \\v -> ((v, b), c))
+                false -> (b, \\v -> ((a, v), c))
             }
         }
         false -> {
-            drop j0
-            (c0, \\v2 -> (p0, v2))
+            drop j
+            (c, \\v -> (p, v))
         }
     }
 
 entry =
-    let p0 = (1, 2)
-    let c0 = 3
-    let (t0, !back0) = @nested(true, false, p0, c0)
-    let (p1, c1) = back0(20)
-    drop t0
+    let p = (1, 2)
+    let c = 3
+    let (t, !back) = nested(true, false, p, c)
+    let (p1, c1) = back(20)
+    drop t
     (p1, c1)
 "
 `;
@@ -2167,15 +2126,15 @@ exports[`printed linear IR a field chosen by a match 1`] = `
 }
 ---
 entry =
-    let r0 = {x: 1, y: 2, z: 3}
-    let {x: x0, y: y0, z: z0} = r0
-    let (t0, !back0) = match true {
-        true -> (x0, \\v0 -> (v0, y0))
-        false -> (y0, \\v1 -> (x0, v1))
+    let r = {x: 1, y: 2, z: 3}
+    let {x: x, y: y, z: z} = r
+    let (t, !back) = match true {
+        true -> (x, \\v -> (v, y))
+        false -> (y, \\v -> (x, v))
     }
-    let (r1, z1) = @dup(z0)
-    let (x1, y1) = back0(r1)
-    drop t0
+    let (r1, z1) = dup(z)
+    let (x1, y1) = back(r1)
+    drop t
     {x: x1, y: y1, z: z1}
 "
 `;
@@ -2189,15 +2148,15 @@ fn get_x(~r) ~r.x
     r
 }
 ---
-fn @get_x(r0) =
-    let {x: x0, ..rest0} = r0
-    (x0, \\v0 -> {x: v0, ..rest0})
+fn get_x(r) =
+    let {x: x, ..rest} = r
+    (x, \\v -> {x: v, ..rest})
 
 entry =
-    let r0 = {x: 1, y: 2}
-    let (t0, !back0) = @get_x(r0)
-    let r1 = back0(10)
-    drop t0
+    let r = {x: 1, y: 2}
+    let (t, !back) = get_x(r)
+    let r1 = back(10)
+    drop t
     r1
 "
 `;
@@ -2214,14 +2173,13 @@ fn reset(~c) {
     a
 }
 ---
-fn @reset(c0) =
-    (c0, Count(0))
+fn reset(c) =
+    (c, Count(0))
 
 entry =
-    let a0 = 5
-    let t0 = Count(a0)
-    let (r0, Count(a1)) = @reset(t0)
-    drop r0
+    let a = 5
+    let (r, Count(a1)) = reset(Count(a))
+    drop r
     a1
 "
 `;
@@ -2239,19 +2197,19 @@ fn bump(~Count.(n)) {
     c
 }
 ---
-fn @bump(p0) =
-    let t0 = match p0 {
-        Count(n0) -> {
-            let n1 = @+(n0, 1)
+fn bump(p) =
+    let t = match p {
+        Count(n) -> {
+            let n1 = n + 1
             Count(n1)
         }
     }
-    ((), t0)
+    ((), t)
 
 entry =
-    let c0 = Count(1)
-    let (r0, c1) = @bump(c0)
-    drop r0
+    let c = Count(1)
+    let (r, c1) = bump(c)
+    drop r
     c1
 "
 `;
@@ -2271,10 +2229,10 @@ exports[`printed linear IR a borrowed match 1`] = `
 }
 ---
 entry =
-    let x0 = Some(1)
-    match x0 {
-        Some(n0) -> {
-            let n1 = @+(n0, 1)
+    let x = Some(1)
+    match x {
+        Some(n) -> {
+            let n1 = n + 1
             Some(n1)
         }
         None -> None
@@ -2294,23 +2252,20 @@ fn inc(~x) {x := x + 1}
     x
 }
 ---
-fn @inc(x0) =
-    let x1 = @+(x0, 1)
+fn inc(x) =
+    let x1 = x + 1
     ((), x1)
 
 entry =
-    let t0 = nil
-    let t1 = cons(5, t0)
-    let t2 = cons(3, t1)
-    let x0 = cons(1, t2)
-    let (t4, x1) = match x0 {
+    let x = cons(1, cons(3, cons(5, nil)))
+    let (t, x1) = match x {
         nil -> ((), nil)
-        cons(a0, t3) -> {
-            let (r0, a1) = @inc(a0)
-            (r0, cons(a1, t3))
+        cons(a, t) -> {
+            let (r, a1) = inc(a)
+            (r, cons(a1, t))
         }
     }
-    drop t4
+    drop t
     x1
 "
 `;
@@ -2332,23 +2287,20 @@ fn bump(~xs) {
     a
 }
 ---
-fn @bump(xs0) =
-    match xs0 {
+fn bump(xs) =
+    match xs {
         nil -> ((), nil)
-        cons(h0, t0) -> {
-            let h1 = @+(h0, 1)
-            let (r0, t1) = @bump(t0)
-            (r0, cons(h1, t1))
+        cons(h, t) -> {
+            let h1 = h + 1
+            let (r, t1) = bump(t)
+            (r, cons(h1, t1))
         }
     }
 
 entry =
-    let t0 = nil
-    let t1 = cons(3, t0)
-    let t2 = cons(2, t1)
-    let a0 = cons(1, t2)
-    let (r0, a1) = @bump(a0)
-    drop r0
+    let a = cons(1, cons(2, cons(3, nil)))
+    let (r, a1) = bump(a)
+    drop r
     a1
 "
 `;
@@ -2366,18 +2318,18 @@ fn get(~o, ~d) ~{match ~o {
     (o, d)
 }
 ---
-fn @get(o0, d0) =
-    match o0 {
-        Some(n0) -> (n0, \\v0 -> (Some(v0), d0))
-        None -> (d0, \\v1 -> (None, v1))
+fn get(o, d) =
+    match o {
+        Some(n) -> (n, \\v -> (Some(v), d))
+        None -> (d, \\v -> (None, v))
     }
 
 entry =
-    let o0 = Some(1)
-    let d0 = 0
-    let (t0, !back0) = @get(o0, d0)
-    let (o1, d1) = back0(5)
-    drop t0
+    let o = Some(1)
+    let d = 0
+    let (t, !back) = get(o, d)
+    let (o1, d1) = back(5)
+    drop t
     (o1, d1)
 "
 `;
@@ -2398,25 +2350,23 @@ fn second(~xs, ~d) ~{
     (x, d)
 }
 ---
-fn @inc(x0) =
-    let x1 = @+(x0, 1)
+fn inc(x) =
+    let x1 = x + 1
     ((), x1)
 
-fn @second(xs0, d0) =
-    match xs0 {
-        cons(t0, cons(h0, t1)) -> (h0, \\v0 -> (cons(t0, cons(v0, t1)), d0))
-        t2 -> (d0, \\v1 -> (t2, v1))
+fn second(xs, d) =
+    match xs {
+        cons(t, cons(h, t1)) -> (h, \\v -> (cons(t, cons(v, t1)), d))
+        t -> (d, \\v -> (t, v))
     }
 
 entry =
-    let t0 = nil
-    let t1 = cons(3, t0)
-    let x0 = cons(1, t1)
-    let d0 = 0
-    let (t2, !back0) = @second(x0, d0)
-    let (r0, t3) = @inc(t2)
-    let (x1, d1) = back0(t3)
-    drop r0
+    let x = cons(1, cons(3, nil))
+    let d = 0
+    let (t, !back) = second(x, d)
+    let (r, t1) = inc(t)
+    let (x1, d1) = back(t1)
+    drop r
     (x1, d1)
 "
 `;
@@ -2431,9 +2381,9 @@ exports[`printed linear IR a temporary lens 1`] = `
 }
 ---
 entry =
-    let seen0 = 0
-    let v0 = 10
-    let seen1 = @+(seen0, v0)
+    let seen = 0
+    let v = 10
+    let seen1 = seen + v
     seen1
 "
 `;
@@ -2448,18 +2398,17 @@ fn flipped(~x) ~{lens (a, b) <- x
     x
 }
 ---
-fn @flipped(x0) =
-    (x0, \\v0 -> {
-        let (a0, b0) = v0
-        (b0, a0)
+fn flipped(x) =
+    (x, \\v -> {
+        let (a, b) = v
+        (b, a)
     })
 
 entry =
-    let x0 = (1, 2)
-    let (t0, !back0) = @flipped(x0)
-    let t1 = (3, 4)
-    let x1 = back0(t1)
-    drop t0
+    let x = (1, 2)
+    let (t, !back) = flipped(x)
+    let x1 = back((3, 4))
+    drop t
     x1
 "
 `;
@@ -2477,9 +2426,9 @@ exports[`printed linear IR a temporary lens that is never written 1`] = `
 }
 ---
 entry =
-    let count0 = 0
-    let v0 = 1
-    let count1 = @+(count0, v0)
+    let count = 0
+    let v = 1
+    let count1 = count + v
     count1
 "
 `;
@@ -2498,12 +2447,12 @@ exports[`printed linear IR an alias of a temporary lens, assigned through other 
 }
 ---
 entry =
-    let seen0 = 0
-    let y0 = 10
-    let (x0, y1) = @dup(y0)
-    drop seen0
+    let seen = 0
+    let y = 10
+    let (x, y1) = dup(y)
+    drop seen
     drop y1
-    (x0, 2)
+    (x, 2)
 "
 `;
 
@@ -2521,26 +2470,26 @@ exports[`printed linear IR temporary lenses in the arms of a match 1`] = `
 }
 ---
 entry =
-    let seen0 = 0
-    let (t0, !back0) = match true {
+    let seen = 0
+    let (t, !back) = match true {
         true -> {
-            drop seen0
-            (1, \\v0 -> {
-                let seen1 = @+(v0, 1)
+            drop seen
+            (1, \\v -> {
+                let seen1 = v + 1
                 seen1
             })
         }
         false -> {
-            drop seen0
-            (2, \\v1 -> {
-                let seen2 = @+(v1, 10)
-                seen2
+            drop seen
+            (2, \\v -> {
+                let seen1 = v + 10
+                seen1
             })
         }
     }
-    let seen3 = back0(4)
-    drop t0
-    seen3
+    let seen1 = back(4)
+    drop t
+    seen1
 "
 `;
 
@@ -2558,27 +2507,26 @@ fn logged(n) ~{lens v <- n
     a
 }
 ---
-fn @logged(n0) =
-    (n0, \\v0 -> {
-        let t0 = "done \${v0}"
-        let t1 = match @print(t0) {
-            Ok(r0) -> r0
-            Raised(e0) -> {
-                drop e0
+fn logged(n) =
+    (n, \\v -> {
+        let t = match print("done \${v}") {
+            Ok(r) -> r
+            Raised(e) -> {
+                drop e
                 ()
             }
         }
-        drop t1
+        drop t
         ()
     })
 
 entry =
-    let (a0, !back0) = @logged(1)
-    let (t0, !back1) = @logged(2)
+    let (a, !back) = logged(1)
+    let (t, !back1) = logged(2)
     let () = back1(3)
-    drop t0
-    let () = back0(4)
-    a0
+    drop t
+    let () = back(4)
+    a
 "
 `;
 
@@ -2591,9 +2539,9 @@ exports[`printed linear IR a closure that captures a value 1`] = `
 }
 ---
 entry =
-    let k0 = 2
-    let scale0 = \\x0 -> @*(x0, k0)
-    scale0(21)
+    let k = 2
+    let scale = \\x -> x * k
+    scale(21)
 "
 `;
 
@@ -2605,8 +2553,8 @@ exports[`printed linear IR a closure that captures nothing and takes nothing 1`]
 }
 ---
 entry =
-    let make0 = \\() -> 1
-    make0()
+    let make = \\() -> 1
+    make()
 "
 `;
 
@@ -2622,12 +2570,12 @@ exports[`printed linear IR a capture that the body does not use 1`] = `
 }
 ---
 entry =
-    let s0 = "gone"
-    let f0 = \\() -> {
-        drop s0
+    let s = "gone"
+    let f = \\() -> {
+        drop s
         1
     }
-    f0()
+    f()
 "
 `;
 
@@ -2644,13 +2592,13 @@ exports[`printed linear IR a closure that moves a record in and changes it 1`] =
 }
 ---
 entry =
-    let r0 = {a: 1, b: "s"}
-    let f0 = \\() -> {
-        let {a: a0, b: b0} = r0
-        drop a0
-        {a: 5, b: b0}
+    let r = {a: 1, b: "s"}
+    let f = \\() -> {
+        let {a: a, b: b} = r
+        drop a
+        {a: 5, b: b}
     }
-    f0()
+    f()
 "
 `;
 
@@ -2663,18 +2611,16 @@ exports[`printed linear IR patterns as the parameters of a closure 1`] = `
 }
 ---
 entry =
-    let k0 = 1
-    let f0 = \\(p0, p1) -> {
-        let (a0, _0) = p0
-        drop _0
-        let {x: x0, y: y0} = p1
-        let t0 = @+(a0, x0)
-        let t1 = @+(t0, y0)
-        @+(t1, k0)
+    let k = 1
+    let f = \\(p, p1) -> {
+        let (a, _) = p
+        drop _
+        let {x: x, y: y} = p1
+        let t = a + x
+        let t1 = t + y
+        t1 + k
     }
-    let t2 = (1, 2)
-    let t3 = {x: 3, y: 4}
-    f0(t2, t3)
+    f((1, 2), {x: 3, y: 4})
 "
 `;
 
@@ -2692,15 +2638,15 @@ exports[`printed linear IR a closure with lens parameters and a capture 1`] = `
 }
 ---
 entry =
-    let k0 = 1
-    let f0 = \\(a0, n0, b0) -> {
-        let t0 = @+(n0, k0)
-        (t0, b0, a0)
+    let k = 1
+    let f = \\(a, n, b) -> {
+        let t = n + k
+        (t, b, a)
     }
-    let x0 = 1
-    let y0 = 2
-    let (r0, x1, y1) = f0(x0, 5, y0)
-    (r0, x1, y1)
+    let x = 1
+    let y = 2
+    let (r, x1, y1) = f(x, 5, y)
+    (r, x1, y1)
 "
 `;
 
@@ -2713,18 +2659,18 @@ fn double(n) { n * 2 }
     (apply(double, 4), apply(fn (y) { y + k }, 4))
 }
 ---
-fn @apply(f0, x0) =
-    f0(x0)
+fn apply(f, x) =
+    f(x)
 
-fn @double(n0) =
-    @*(n0, 2)
+fn double(n) =
+    n * 2
 
 entry =
-    let k0 = 5
-    let t0 = @apply(@double, 4)
-    let t1 = \\y0 -> @+(y0, k0)
-    let t2 = @apply(t1, 4)
-    (t0, t2)
+    let k = 5
+    let t = apply(double, 4)
+    let t1 = \\y -> y + k
+    let t2 = apply(t1, 4)
+    (t, t2)
 "
 `;
 
@@ -2742,24 +2688,24 @@ fn inc(~x) {x := x + 1}
     n
 }
 ---
-fn @twice(f0, g0, x0) =
-    let (r0, x1) = f0(x0)
-    drop r0
-    g0(x1)
+fn twice(f, g, x) =
+    let (r, x1) = f(x)
+    drop r
+    g(x1)
 
-fn @inc(x0) =
-    let x1 = @+(x0, 1)
+fn inc(x) =
+    let x1 = x + 1
     ((), x1)
 
 entry =
-    let n0 = 0
-    let step0 = 5
-    let t0 = \\y0 -> {
-        let y1 = @+(y0, step0)
+    let n = 0
+    let step = 5
+    let t = \\y -> {
+        let y1 = y + step
         ((), y1)
     }
-    let (r0, n1) = @twice(@inc, t0, n0)
-    drop r0
+    let (r, n1) = twice(inc, t, n)
+    drop r
     n1
 "
 `;
@@ -2772,12 +2718,12 @@ fn adder(k) { fn (x) { x + k } }
     add(4)
 }
 ---
-fn @adder(k0) =
-    \\x0 -> @+(x0, k0)
+fn adder(k) =
+    \\x -> x + k
 
 entry =
-    let add0 = @adder(3)
-    add0(4)
+    let add = adder(3)
+    add(4)
 "
 `;
 
@@ -2794,13 +2740,13 @@ exports[`printed linear IR closures inside closures 1`] = `
 }
 ---
 entry =
-    let a0 = 1
-    let b0 = 2
-    let f0 = \\() -> {
-        let g0 = \\() -> @+(a0, b0)
-        g0()
+    let a = 1
+    let b = 2
+    let f = \\() -> {
+        let g = \\() -> a + b
+        g()
     }
-    f0()
+    f()
 "
 `;
 
@@ -2820,27 +2766,27 @@ fn build(n) {
     f(0)
 }
 ---
-fn @build(n0) =
-    let (r0, n1) = @dup(n0)
-    match @==(r0, 0) {
+fn build(n) =
+    let (r, n1) = dup(n)
+    match r == 0 {
         true -> {
             drop n1
-            \\x0 -> x0
+            \\x -> x
         }
         false -> {
-            let (r1, n2) = @dup(n1)
-            let t0 = @-(r1, 1)
-            let rest0 = @build(t0)
-            \\x1 -> {
-                let t1 = @+(x1, n2)
-                rest0(t1)
+            let (r1, n2) = dup(n1)
+            let t = r1 - 1
+            let rest = build(t)
+            \\x -> {
+                let t1 = x + n2
+                rest(t1)
             }
         }
     }
 
 entry =
-    let f0 = @build(2)
-    f0(0)
+    let f = build(2)
+    f(0)
 "
 `;
 
@@ -2857,25 +2803,25 @@ fn pick(flag) {
 }
 (pick(true), pick(false))
 ---
-fn @pick(flag0) =
-    let s0 = "a"
-    let t0 = "b"
-    let f0 = match flag0 {
+fn pick(flag) =
+    let s = "a"
+    let t = "b"
+    let f = match flag {
         true -> {
-            drop t0
-            \\() -> s0
+            drop t
+            \\() -> s
         }
         false -> {
-            drop s0
-            \\() -> t0
+            drop s
+            \\() -> t
         }
     }
-    f0()
+    f()
 
 entry =
-    let t0 = @pick(true)
-    let t1 = @pick(false)
-    (t0, t1)
+    let t = pick(true)
+    let t1 = pick(false)
+    (t, t1)
 "
 `;
 
@@ -2888,10 +2834,10 @@ exports[`printed linear IR a native with a lens parameter as a value 1`] = `
 }
 ---
 entry =
-    let copy0 = @dup
-    let m0 = (1, 2)
-    let (r0, m1) = copy0(m0)
-    (r0, m1)
+    let copy = dup
+    let m = (1, 2)
+    let (r, m1) = copy(m)
+    (r, m1)
 "
 `;
 
@@ -2905,11 +2851,11 @@ exports[`printed linear IR a native whose result is a lens as a value 1`] = `
 }
 ---
 entry =
-    let get0 = @fst
-    let m0 = (1, 2)
-    let (t0, !back0) = get0(m0)
-    let m1 = back0(3)
-    drop t0
+    let get = fst
+    let m = (1, 2)
+    let (t, !back) = get(m)
+    let m1 = back(3)
+    drop t
     m1
 "
 `;
@@ -2924,18 +2870,18 @@ fn through(f, ~p) ~f(~p)
     m
 }
 ---
-fn @first(p0) =
-    let (x0, y0) = p0
-    (x0, \\v0 -> (v0, y0))
+fn first(p) =
+    let (x, y) = p
+    (x, \\v -> (v, y))
 
-fn @through(f0, p0) =
-    f0(p0)
+fn through(f, p) =
+    f(p)
 
 entry =
-    let m0 = (1, 2)
-    let (t0, !back0) = @through(@first, m0)
-    let m1 = back0(7)
-    drop t0
+    let m = (1, 2)
+    let (t, !back) = through(first, m)
+    let m1 = back(7)
+    drop t
     m1
 "
 `;
@@ -2950,14 +2896,14 @@ exports[`printed linear IR a closure that returns a lens 1`] = `
 }
 ---
 entry =
-    let second0 = \\p0 -> {
-        let (a0, b0) = p0
-        (b0, \\v0 -> (a0, v0))
+    let second = \\p -> {
+        let (a, b) = p
+        (b, \\v -> (a, v))
     }
-    let m0 = (1, 2)
-    let (t0, !back0) = second0(m0)
-    let m1 = back0(5)
-    drop t0
+    let m = (1, 2)
+    let (t, !back) = second(m)
+    let m1 = back(5)
+    drop t
     m1
 "
 `;
@@ -2973,17 +2919,17 @@ fn mapped(~x, f) ~{lens v <- dup(~x)
     m
 }
 ---
-fn @mapped(x0, f0) =
-    let (r0, x1) = @dup(x0)
+fn mapped(x, f) =
+    let (r, x1) = dup(x)
     drop x1
-    (r0, f0)
+    (r, f)
 
 entry =
-    let m0 = 1
-    let n0 = 100
-    let t0 = \\y0 -> @+(y0, n0)
-    let (t1, !back0) = @mapped(m0, t0)
-    let m1 = back0(5)
+    let m = 1
+    let n = 100
+    let t = \\y -> y + n
+    let (t1, !back) = mapped(m, t)
+    let m1 = back(5)
     drop t1
     m1
 "
@@ -3003,29 +2949,29 @@ fn at(flag, ~(a, b), k) ~{match flag {
     p
 }
 ---
-fn @at(flag0, p0, k0) =
-    let (a0, b0) = p0
-    match flag0 {
+fn at(flag, p, k) =
+    let (a, b) = p
+    match flag {
         true -> {
-            let (r0, a1) = @dup(a0)
+            let (r, a1) = dup(a)
             drop a1
-            (r0, \\v0 -> {
-                let a2 = k0(v0)
-                (a2, b0)
+            (r, \\v -> {
+                let a2 = k(v)
+                (a2, b)
             })
         }
         false -> {
-            drop k0
-            (b0, \\v1 -> (a0, v1))
+            drop k
+            (b, \\v -> (a, v))
         }
     }
 
 entry =
-    let p0 = (1, 2)
-    let n0 = 10
-    let t0 = \\x0 -> @+(x0, n0)
-    let (t1, !back0) = @at(true, p0, t0)
-    let p1 = back0(5)
+    let p = (1, 2)
+    let n = 10
+    let t = \\x -> x + n
+    let (t1, !back) = at(true, p, t)
+    let p1 = back(5)
     drop t1
     p1
 "
@@ -3042,20 +2988,20 @@ fn first(~(x, y)) ~x
     (n, f())
 }
 ---
-fn @first(p0) =
-    let (x0, y0) = p0
-    (x0, \\v0 -> (v0, y0))
+fn first(p) =
+    let (x, y) = p
+    (x, \\v -> (v, y))
 
 entry =
-    let k0 = 3
-    let t0 = \\() -> k0
-    let p0 = (1, t0)
-    let (t1, !back0) = @first(p0)
-    let p1 = back0(5)
+    let k = 3
+    let t = \\() -> k
+    let p = (1, t)
+    let (t1, !back) = first(p)
+    let p1 = back(5)
     drop t1
-    let (n0, f0) = p1
-    let t2 = f0()
-    (n0, t2)
+    let (n, f) = p1
+    let t2 = f()
+    (n, t2)
 "
 `;
 
@@ -3073,17 +3019,17 @@ fn wrap(~f) {
     g(5)
 }
 ---
-fn @wrap(f0) =
-    ((), \\x0 -> {
-        let t0 = f0(x0)
-        @+(t0, 1)
+fn wrap(f) =
+    ((), \\x -> {
+        let t = f(x)
+        t + 1
     })
 
 entry =
-    let g0 = \\x0 -> @*(x0, 2)
-    let (r0, g1) = @wrap(g0)
-    drop r0
-    let (r1, g2) = @wrap(g1)
+    let g = \\x -> x * 2
+    let (r, g1) = wrap(g)
+    drop r
+    let (r1, g2) = wrap(g1)
     drop r1
     g2(5)
 "
@@ -3105,18 +3051,18 @@ exports[`printed linear IR a closure in a constructor, matched by reference 1`] 
 }
 ---
 entry =
-    let k0 = 2
-    let t0 = \\() -> k0
-    let o0 = Some(t0)
-    let (t2, o1) = match o0 {
-        Some(f0) -> {
-            let t1 = f0()
+    let k = 2
+    let t = \\() -> k
+    let o = Some(t)
+    let (t1, o1) = match o {
+        Some(f) -> {
+            let t1 = f()
             (t1, Some(\\() -> 9))
         }
         None -> (0, None)
     }
     drop o1
-    t2
+    t1
 "
 `;
 
@@ -3133,18 +3079,18 @@ exports[`printed linear IR a closure that moves a vector in and changes it 1`] =
 }
 ---
 entry =
-    let t0 = @[::]()
-    let t1 = @[:push:](t0, 1)
-    let v0 = @[:push:](t1, 2)
-    let set0 = \\n0 -> {
-        let (t2, !back0) = try{-w1, --n0} @[](0, v0)
-        let w0 = back0(n0)
+    let t = [::]()
+    let t1 = [:push:](t, 1)
+    let v = [:push:](t1, 2)
+    let set = \\n -> {
+        let (t2, !back) = try{-w1, --n} v[0]
+        let w = back(n)
         drop t2
-        Ok(w0)
+        Ok(w)
     }
-    match set0(9) {
-        Ok(r0) -> CorpusReturned(r0)
-        Raised(e1) -> CorpusFailed(e1)
+    match set(9) {
+        Ok(r) -> CorpusReturned(r)
+        Raised(e) -> CorpusFailed(e)
     }
 "
 `;
@@ -3158,17 +3104,17 @@ exports[`printed linear IR writing an element of a vector 1`] = `
 }
 ---
 entry =
-    let t0 = @[::]()
-    let t1 = @[:push:](t0, 1)
-    let v0 = @[:push:](t1, 2)
-    match @[](1, v0) {
-        Ok(old0, !back0) -> {
-            let v1 = back0(5)
-            CorpusReturned((old0, v1))
+    let t = [::]()
+    let t1 = [:push:](t, 1)
+    let v = [:push:](t1, 2)
+    match v[1] {
+        Ok(old, !back) -> {
+            let v1 = back(5)
+            CorpusReturned((old, v1))
         }
-        Raised(e0, v2) -> {
-            drop v2
-            CorpusFailed(e0)
+        Raised(e, v1) -> {
+            drop v1
+            CorpusFailed(e)
         }
     }
 "
@@ -3183,31 +3129,31 @@ fn at(i, ~v) ~v[i]
     (Vector.size(~v), dup(~v[1]), v)
 }
 ---
-fn @at(i0, v0) =
-    @[](i0, v0)
+fn at(i, v) =
+    v[i]
 
 entry =
-    let t0 = @[::]()
-    let t1 = @[:push:](t0, 1)
-    let v0 = @[:push:](t1, 2)
-    let t5 = match @at(0, v0) {
-        Ok(t2, !back0) -> {
-            let v1 = back0(7)
+    let t = [::]()
+    let t1 = [:push:](t, 1)
+    let v = [:push:](t1, 2)
+    let t2 = match at(0, v) {
+        Ok(t2, !back) -> {
+            let v1 = back(7)
             drop t2
-            let (r0, v2) = @size(v1)
-            let (t3, !back1) = try{-v4, --r0} @[](1, v2)
-            let (r1, t4) = @dup(t3)
+            let (r, v2) = size(v1)
+            let (t3, !back1) = try{-v4, --r} v2[1]
+            let (r1, t4) = dup(t3)
             let v3 = back1(t4)
-            Ok(CorpusReturned((r0, r1, v3)))
+            Ok(CorpusReturned((r, r1, v3)))
         }
-        Raised(e1, v5) -> {
-            drop v5
-            Raised(e1)
+        Raised(e, v1) -> {
+            drop v1
+            Raised(e)
         }
     }
-    match t5 {
-        Ok(r2) -> r2
-        Raised(e2) -> CorpusFailed(e2)
+    match t2 {
+        Ok(r) -> r
+        Raised(e) -> CorpusFailed(e)
     }
 "
 `;
@@ -3221,36 +3167,36 @@ exports[`printed linear IR an element of an element 1`] = `
 }
 ---
 entry =
-    let t0 = @[::]()
-    let t1 = @[::]()
-    let t2 = @[:push:](t1, 1)
-    let t3 = @[:push:](t0, t2)
-    let t4 = @[::]()
-    let t5 = @[:push:](t4, 2)
-    let t6 = @[:push:](t5, 3)
-    let v0 = @[:push:](t3, t6)
-    let t11 = match @[](1, v0) {
-        Ok(t7, !back0) -> match @[](0, t7) {
+    let t = [::]()
+    let t1 = [::]()
+    let t2 = [:push:](t1, 1)
+    let t3 = [:push:](t, t2)
+    let t4 = [::]()
+    let t5 = [:push:](t4, 2)
+    let t6 = [:push:](t5, 3)
+    let v = [:push:](t3, t6)
+    let t7 = match v[1] {
+        Ok(t7, !back) -> match t7[0] {
             Ok(t8, !back1) -> {
                 let t9 = back1(9)
-                let v1 = back0(t9)
+                let v1 = back(t9)
                 drop t8
                 Ok(CorpusReturned(v1))
             }
-            Raised(e0, t10) -> {
-                let v2 = back0(t10)
-                drop v2
-                Raised(e0)
+            Raised(e, t8) -> {
+                let v1 = back(t8)
+                drop v1
+                Raised(e)
             }
         }
-        Raised(e1, v3) -> {
-            drop v3
-            Raised(e1)
+        Raised(e, v1) -> {
+            drop v1
+            Raised(e)
         }
     }
-    match t11 {
-        Ok(r0) -> r0
-        Raised(e2) -> CorpusFailed(e2)
+    match t7 {
+        Ok(r) -> r
+        Raised(e) -> CorpusFailed(e)
     }
 "
 `;
@@ -3268,43 +3214,43 @@ exports[`printed linear IR a slice, written and swapped through 1`] = `
 }
 ---
 entry =
-    let t0 = @[::]()
-    let t1 = @[:push:](t0, 1)
-    let t2 = @[:push:](t1, 2)
-    let t3 = @[:push:](t2, 3)
-    let v0 = @[:push:](t3, 4)
-    let t5 = match @slice(1, 3, v0) {
-        Ok(s0, !back0) -> match @[](0, s0) {
+    let t = [::]()
+    let t1 = [:push:](t, 1)
+    let t2 = [:push:](t1, 2)
+    let t3 = [:push:](t2, 3)
+    let v = [:push:](t3, 4)
+    let t4 = match slice(1, 3, v) {
+        Ok(s, !back) -> match s[0] {
             Ok(t4, !back1) -> {
                 let s1 = back1(20)
                 drop t4
-                match @swapElements(0, 1, s1) {
-                    Ok(r0, s2) -> {
-                        let v1 = back0(s2)
-                        drop r0
+                match swapElements(0, 1, s1) {
+                    Ok(r, s2) -> {
+                        let v1 = back(s2)
+                        drop r
                         Ok(CorpusReturned(v1))
                     }
-                    Raised(e0, s3) -> {
-                        let v2 = back0(s3)
-                        drop v2
-                        Raised(e0)
+                    Raised(e, s2) -> {
+                        let v1 = back(s2)
+                        drop v1
+                        Raised(e)
                     }
                 }
             }
-            Raised(e1, s4) -> {
-                let v3 = back0(s4)
-                drop v3
-                Raised(e1)
+            Raised(e, s1) -> {
+                let v1 = back(s1)
+                drop v1
+                Raised(e)
             }
         }
-        Raised(e2, v4) -> {
-            drop v4
-            Raised(e2)
+        Raised(e, v1) -> {
+            drop v1
+            Raised(e)
         }
     }
-    match t5 {
-        Ok(r1) -> r1
-        Raised(e3) -> CorpusFailed(e3)
+    match t4 {
+        Ok(r) -> r
+        Raised(e) -> CorpusFailed(e)
     }
 "
 `;
@@ -3318,51 +3264,51 @@ exports[`printed linear IR an array of copies 1`] = `
 }
 ---
 entry =
-    let t0 = @[::]()
-    let t1 = @[:push:](t0, 0)
-    let t6 = match @array(2, t1) {
-        Ok(v0) -> {
-            let (t2, !back0) = try{-v3} @[](1, v0)
-            match @[](0, t2) {
+    let t = [::]()
+    let t1 = [:push:](t, 0)
+    let t2 = match array(2, t1) {
+        Ok(v) -> {
+            let (t2, !back) = try{-v1} v[1]
+            match t2[0] {
                 Ok(t3, !back1) -> {
                     let t4 = back1(1)
-                    let v1 = back0(t4)
+                    let v1 = back(t4)
                     drop t3
                     Ok(CorpusReturned(v1))
                 }
-                Raised(e0, t5) -> {
-                    let v2 = back0(t5)
-                    drop v2
-                    Raised(e0)
+                Raised(e, t3) -> {
+                    let v1 = back(t3)
+                    drop v1
+                    Raised(e)
                 }
             }
         }
-        Raised(e2) -> Raised(e2)
+        Raised(e) -> Raised(e)
     }
-    match t6 {
-        Ok(r0) -> r0
-        Raised(e3) -> CorpusFailed(e3)
+    match t2 {
+        Ok(r) -> r
+        Raised(e) -> CorpusFailed(e)
     }
 "
 `;
 
 exports[`natives that can fail stops at the one that fails, with the reference's output 1`] = `
 "entry =
-    let t1 = match @print("a") {
-        Ok(r0) -> {
-            drop r0
-            let quotient0 = try{} @/(7, 2)
-            let r1 = try{--quotient0} @write("b")
+    let t = match print("a") {
+        Ok(r) -> {
+            drop r
+            let quotient = try{} 7 / 2
+            let r1 = try{--quotient} write("b")
             drop r1
-            let t0 = @==(quotient0, 3)
-            @assert(t0)
+            let t = quotient == 3
+            assert(t)
         }
-        Raised(e2) -> Raised(e2)
+        Raised(e) -> Raised(e)
     }
-    match t1 {
-        Ok(r2) -> r2
-        Raised(e3) -> {
-            drop e3
+    match t {
+        Ok(r) -> r
+        Raised(e) -> {
+            drop e
             ()
         }
     }"
