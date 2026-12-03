@@ -172,13 +172,8 @@ LensPart {
 }
 
 TypeField {
-    // `{f: (a) => b}` lexes with `:` binding first, so the arrow holds the field.
-    [" " [":" name:id ["(," ...args:Type]] "=>" ...body:*Type] -> ({name: name.text, type: {type: "fn", args, body} as Type, loc: node.loc})
-    [" " [":" name:id ["(," ...args:Type]] ["" "=" needs:Needs ">"] ...body:*Type] -> ({name: name.text, type: {type: "fn", args, needs, body} as Type, loc: node.loc})
-    // Likewise `{f: mut a}` lexes with `mut` next to the name.
-    [" " [":" name:id "once"] ...value:*Type] -> ({name: name.text, type: kinded(value, "once"), loc: node.loc})
-    [" " [":" name:id "linear"] ...value:*Type] -> ({name: name.text, type: kinded(value, "linear"), loc: node.loc})
-    [" " [":" name:id "mut"] ...value:*Type] -> ({name: name.text, type: mutType(value, node.loc), loc: node.loc})
+    // A record field lexes with the space binding first, so `{f: (a) => b}` is a
+    // colon list holding the name and the whole spaced type.
     ["" "..." "_"] -> ({rest: {type: "id", text: "_", loc: node.loc} as Id, loc: node.loc})
     ["" "..." rest:id] -> ({rest, loc: node.loc})
     ["" "..." first:re"^[A-Z]" "." second:re"^[A-Z]" ...more:**PathPart] -> ({rest: dottedName([first, second, ...more]), loc: node.loc})
@@ -686,14 +681,10 @@ function handleSuffixes(head: Linear, suffixes: LinearOps[]): Linear {
 
 FnArg {
     pat:Pat -> ({pat})
-    [":" pat:Pat typ:Type] -> ({pat, typ})
+    // A kind at the start of the parameter's type implies `mut`.
+    [":" pat:Pat typ:Type] -> ({pat, typ, ...(typ.type === "fn" && typ.kind ? {mut: true} : {})})
     [" " "mut" pat:Pat] -> ({pat, mut: true})
     [":" [" " "mut" pat:Pat] typ:Type] -> ({pat, typ, mut: true})
-    // A kind lexes next to the parameter's name, and implies `mut`.
-    [" " [":" pat:Pat "once"] ...value:*Type] -> ({pat, typ: kinded(value, "once"), mut: true})
-    [" " [":" pat:Pat "linear"] ...value:*Type] -> ({pat, typ: kinded(value, "linear"), mut: true})
-    [" " "mut" [":" pat:Pat "once"] ...value:*Type] -> ({pat, typ: kinded(value, "once"), mut: true})
-    [" " "mut" [":" pat:Pat "linear"] ...value:*Type] -> ({pat, typ: kinded(value, "linear"), mut: true})
     // A function type holds the parameter it annotates, as in a record field.
     [" " [":" pat:Pat ["(," ...args:Type]] "=>" ...body:*Type] -> ({pat, typ: {type: "fn", args, body} as Type})
     [" " [":" pat:Pat ["(," ...args:Type]] ["" "=" needs:Needs ">"] ...body:*Type] -> ({pat, typ: {type: "fn", args, needs, body} as Type})
