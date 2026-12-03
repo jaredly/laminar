@@ -71,6 +71,20 @@ function semanticFlow(t: SemanticFlow, names: ReadonlyMap<string, string>): Node
               ...(t.replaceability ? [words('permission', semantic(t.replaceability))] : []),
           );
 }
+/**
+ * A one-line rendering of one semantic type, naming its quantified parameters as `printType`
+ * does. Types without a checker scheme, such as a file's entry expression, print this way.
+ */
+export function printSemanticType(type: SemanticType, quantified: readonly string[] = []): string {
+    const names = new Map(
+        quantified.map((id, index) => [
+            id,
+            String.fromCharCode(97 + (index % 26)) + (index >= 26 ? Math.floor(index / 26) : ''),
+        ]),
+    );
+    return stringify(semanticType(type, names));
+}
+
 function literal(v: EncodedLiteral | string | boolean | null): Node {
     if (typeof v === 'string') return quote(v);
     if (v === null) return tuple([]);

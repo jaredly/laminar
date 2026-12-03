@@ -47,6 +47,24 @@ for (const [name, sample] of Object.entries(playgroundExamples)) {
     });
 }
 
+it('summarizes each top-level item with its inferred type and source position', () => {
+    const source = 'fn identity(x) {x}\n(identity(42), identity(true))';
+    const result = inspectSource(source, 'c');
+    expect(result.items).toEqual([
+        { name: 'identity', kind: 'function', type: '(a) => a', loc: 0 },
+        {
+            name: 'entry',
+            kind: 'entry',
+            type: '(Int, Bool)',
+            loc: source.indexOf('(identity'),
+        },
+    ]);
+    const constant = inspectSource('const answer = 42\n{answer}', 'c');
+    expect(constant.items[0]).toEqual({ name: 'answer', kind: 'constant', type: 'Int', loc: 0 });
+    const invalid = inspectSource('1 + true', 'c');
+    expect(invalid.items).toEqual([]);
+});
+
 it('honors pure, dual and default-pure source modes', () => {
     const pure = 'fn bump(~x) {x := dup(~x) + 1}\n{let x = 1\nbump(~x)\nx}';
     for (const source of [pure, `// laminar: pure\n${pure}`]) {
