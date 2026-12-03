@@ -557,11 +557,19 @@ export function lowerCheckedProgram(checked: ReturnType<typeof analyzeProgram>) 
         const program = lowerTypedProgram(checked.elaborations, checked.imports, [
             ...nominalTypes.values(),
         ]);
+        // Retained aliases may reference canonical types from transitive imports.
+        // Public abstract definitions override private backing definitions.
+        const aliasTypes = new Map([
+            ...[...checked.analyses.values()].flatMap((a) => [
+                ...(a.interface.implementation?.types ?? []),
+            ]),
+            ...[...checked.analyses.values()].flatMap((a) => [...a.interface.types]),
+        ]);
         return {
             ...program,
             ints: checked.graph.ints,
             typeAliases: [...checked.analyses.values()].flatMap((a) =>
-                retainedTypeAliases(a.interface),
+                retainedTypeAliases(a.interface, aliasTypes),
             ),
         };
     } catch (e) {

@@ -26,6 +26,13 @@ it('preserves mode pragmas, inline and trailing comments, and literal escapes', 
     expect(formatSource(formatted)).toBe(formatted);
 });
 
+it('retains statement boundaries after multiline block comments', () => {
+    const source = '1\n/* retained\ncomment */\n2';
+    const formatted = formatSource(source);
+    expect(formatted).toContain('comment */\n2');
+    expect(formatSource(formatted)).toBe(formatted);
+});
+
 it('does not repair invalid source or change empty input', () => {
     expect(() => formatSource('fn f(x) {')).toThrow();
     expect(formatSource('')).toBe('');

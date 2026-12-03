@@ -80,9 +80,9 @@ void print_int(int64_t value);
 Unit inc(void *environment, Lens_int64_t x) {
     (void)environment;
     int64_t x_2 = *x.read;
-    Unit v4 = {0};
+    Unit v3 = {0};
     *x.read = int_add(x_2, 1);
-    return v4;
+    return v3;
 }
 int64_t entry(void *environment) {
     (void)environment;
@@ -141,9 +141,9 @@ void print_int(int64_t value);
 Unit inc(void *environment, Scattered_Lens_int64_t_Lens_int64_t x_y) {
     (void)environment;
     int64_t x = *x_y.item0.read;
-    Unit v4 = {0};
+    Unit v3 = {0};
     *x_y.item0.read = int_add(x, 1);
-    return v4;
+    return v3;
 }
 Tuple_Int_Int entry(void *environment) {
     (void)environment;
@@ -445,19 +445,7 @@ static size_t live_contexts = 0;
 bool entry(void *environment);
 bool entry(void *environment) {
     (void)environment;
-    int64_t v0 = 1;
-    int64_t v3 = 0;
-    (void)v3;
-    bool v10 = false;
-    if (true) {
-        v3 = v0;
-        v10 = true;
-    }
-    else {
-        v3 = v0;
-        v10 = false;
-    }
-    return v10;
+    return true;
 }
 int main(void) {
     bool result0 = entry(NULL);

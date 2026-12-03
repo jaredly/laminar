@@ -12,11 +12,14 @@ import { wasm32Emscripten } from '../src/backend/target.ts';
 import { verifyConcreteProgram } from '../src/concrete-ir/verify-concrete.ts';
 import type { ConcreteProgram } from '../src/concrete-ir/concrete-ir.ts';
 
-const compile = (source: string): ConcreteProgram => {
+const compile = (source: string, optimize = false): ConcreteProgram => {
     const p = checkSource(checkedEntry(source), { mode: 'dual' });
-    return compileConcreteProgram(p, wasm32Emscripten('test'), [
-        { unit: p.units.at(-1)!.id, arguments: [] },
-    ]);
+    return compileConcreteProgram(
+        p,
+        wasm32Emscripten('test'),
+        [{ unit: p.units.at(-1)!.id, arguments: [] }],
+        { optimization: { optimize } },
+    );
 };
 const clone = (c: ConcreteProgram): ConcreteProgram => JSON.parse(JSON.stringify(c));
 type Node = Record<string, unknown>;
@@ -42,6 +45,12 @@ it('flags the read of a plain binding as a shared read', () => {
     const reads = sharedOutputs(c).filter((n) => n.op === 'invoke');
     expect(reads.length).toBe(2);
     expect(reads.every((n) => n.share === true)).toBe(true);
+});
+
+it('canonical copy reads retain shared output modes after optimization', () => {
+    const c = compile('{let p = (1, 2)\n (p, p)}', true);
+    verifyConcreteProgram(clone(c));
+    expect(sharedOutputs(c).filter((n) => n.op === 'copy-read')).toHaveLength(2);
 });
 
 it('does not flag an explicit dup, whose result is owned', () => {

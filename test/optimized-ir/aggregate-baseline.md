@@ -50,3 +50,12 @@ failure injections with optimization enabled and disabled; C runs with sanitizer
 and at O2. The exact external-runtime artifacts also typecheck and execute under
 Bun and Node. Only target representation (lists, variants and index-error payloads)
 is normalized at test boundaries.
+
+Final Stage 6 capture: run `bun test/optimized-ir/capture-aggregate-stage6.ts`.
+It regenerates the TS controls plus all nine aggregate TS/C/Go CLI artifacts and
+writes `aggregate-stage6.json`; historical captures remain intact. The live
+`aggregate-integration.test.ts` ratchets per-example whole-module sizes and ties
+structural assertions to verified focus/copy/checked-cleanup facts, while the
+baseline execution tests retain their original oracle and injected failures.
+The final implementation and validation evidence are recorded in
+[the aggregate plan](../../docs/plans/aggregate-lens-and-error-output-plan.md).

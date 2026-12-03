@@ -19,6 +19,11 @@ import { verifyRepresentations } from '../src/representations/verify-representat
 import { printConcreteProgram } from '../src/concrete-ir/print-concrete.ts';
 import { emitC } from '../src/backends/c/emit.ts';
 
+// Keep runtime joins observable even when literal branch optimization is enabled.
+const dynamicCondition = (source: string) =>
+    'fn branchCondition(b) {b}\n' +
+    source.replace(/match (true|false)/, 'match branchCondition($1)');
+
 for (const sample of [
     ...callableJoinSamples,
     ...nativeJoinSamples,
@@ -58,9 +63,9 @@ it('normalizes differing callable result representations', () => {
     ).not.toThrow();
 });
 it('requires a host adapter for dynamic callable entry roots', () => {
-    expect(() => compile('match true {true -> fn (()) 1; false -> fn (()) 2}')).toThrow(
-        'Dynamic callable entry roots require a host adapter',
-    );
+    expect(() =>
+        compile(dynamicCondition('match true {true -> fn (()) 1; false -> fn (()) 2}')),
+    ).toThrow('Dynamic callable entry roots require a host adapter');
 });
 it('counts every reachable alternative against the representation budget', () => {
     const p = typedProgram(callableJoinSamples[0]!.source);
@@ -120,7 +125,9 @@ for (const mutation of ['target', 'import', 'ownership', 'abi'] as const)
 it('reifies registered natives such as round through runtime joins', () => {
     const p = typedProgram(
         checkedEntry(
-            '{let f = match false {true -> fn (x) {Float.floor(x) + 1}; false -> Float.round}\n f(2.5)}',
+            dynamicCondition(
+                '{let f = match false {true -> fn (x) {Float.floor(x) + 1}; false -> Float.round}\n f(2.5)}',
+            ),
         ),
     );
     const c = compileConcreteProgram(p, wasm32Emscripten('test'), [
@@ -156,7 +163,7 @@ it('gives a dynamic lens-returning callable type both lens ABIs', () => {
 });
 for (const mutation of ['source', 'from', 'to', 'ownership', 'order', 'abi'] as const)
     it(`rejects corrupt lens result adapter ${mutation}`, () => {
-        const p = typedProgram(lensResultSamples[0]!.source);
+        const p = typedProgram(dynamicCondition(lensResultSamples[0]!.source));
         const c = structuredClone(
             compileConcreteProgram(p, wasm32Emscripten('test'), [
                 { unit: p.units.at(-1)!.id, arguments: [] },
@@ -173,7 +180,7 @@ for (const mutation of ['source', 'from', 'to', 'ownership', 'order', 'abi'] as 
         expect(() => emitC(c)).toThrow();
     });
 it('prints lens result restoration and release adapters', () => {
-    const p = typedProgram(lensResultSamples[0]!.source);
+    const p = typedProgram(dynamicCondition(lensResultSamples[0]!.source));
     const c = compileConcreteProgram(p, wasm32Emscripten('test'), [
         { unit: p.units.at(-1)!.id, arguments: [] },
     ]);
@@ -181,7 +188,7 @@ it('prints lens result restoration and release adapters', () => {
     expect(printConcreteProgram(c)).toContain('restore-source-and-release');
 });
 it('rejects an analysis which keeps one dynamic result topology', () => {
-    const p = typedProgram(lensResultSamples[0]!.source);
+    const p = typedProgram(dynamicCondition(lensResultSamples[0]!.source));
     const c = structuredClone(
         compileConcreteProgram(p, wasm32Emscripten('test'), [
             { unit: p.units.at(-1)!.id, arguments: [] },

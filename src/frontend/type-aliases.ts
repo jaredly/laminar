@@ -8,8 +8,13 @@ import type { TypedProgram } from '../typed-ir/typed-ir.ts';
 /** Presentation metadata only: alias expansion and all type identities stay semantic. */
 export function retainedTypeAliases(
     iface: CheckedInterface,
+    availableTypes: CheckedInterface['types'] = new Map(),
 ): NonNullable<TypedProgram['typeAliases']> {
-    const definitions = new Map([...(iface.implementation?.types ?? []), ...iface.types]);
+    const definitions = new Map([
+        ...availableTypes,
+        ...(iface.implementation?.types ?? []),
+        ...iface.types,
+    ]);
     const infer = new Inferencer(undefined, undefined, undefined, definitions);
     return [...iface.types].flatMap(([identity, definition]) => {
         if (definition.kind !== 'alias') return [];

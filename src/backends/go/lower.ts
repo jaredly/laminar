@@ -1,3 +1,4 @@
+import { isLocal, mapScope } from '../../backend/imperative/statements.ts';
 import { errorRowMapping, forwardedErrorCleanup } from '../../optimized-ir/errors.ts';
 import { nativeCallOperation } from '../../backend/native-call.ts';
 import { borrowedCompletionOrder } from '../../typed-ir/place-semantics.ts';
@@ -56,7 +57,7 @@ import { infixImports, requireImport, usesHost } from '../../runtime-imports.ts'
 import { GoNames, functionNames } from './names.ts';
 import { localNames, takesName } from '../../backend/local-names.ts';
 import { GoLocals } from './locals.ts';
-import { derefText, memberText, same, type Expr } from '../../backend/imperative/code.ts';
+import { derefText, memberText, same, isExpr, type Expr } from '../../backend/imperative/code.ts';
 import { goTypes, fingerprint } from './types.ts';
 import { loopSelfTailCalls } from './tail-calls.ts';
 import { reachableGo } from './reachable.ts';
@@ -1804,6 +1805,7 @@ ${joinCode(
 
     const functions: GoFunction[] = program.code.map((c) => {
         const locals = new GoLocals();
+        const checkedResults: { name: string; bind: (needed: boolean) => void }[] = [];
         activeLocals = locals;
         const { parameterNames, bindingName, versionName, hint } = localNames(
             program,
@@ -3900,9 +3902,17 @@ ${joinCode(
                             // Select the result binding when its IR consumer requests it.
                             // The call itself always runs here, before cleanup and routing.
                             const invocation: Statement[] = [];
+                            const resultName = locals.reference(goText`${raised}_value`);
+                            let selected = isLens;
                             const bindResult = (needed: boolean) => {
-                                invocation[0] = go`${needed ? goText`${raised}_value` : '_'}, ${raised}_error, ${raised}_failed := ${call}`;
+                                selected = needed;
+                                invocation[0] = locals.format(
+                                    (call) =>
+                                        `${selected ? resultName : '_'}, ${raised}_error, ${raised}_failed := ${call}`,
+                                    call,
+                                );
                             };
+                            checkedResults.push({ name: resultName, bind: bindResult });
                             bindResult(isLens);
                             body.push(invocation);
                             const failure: Statement[] = [];
@@ -4557,8 +4567,21 @@ ${joinCode(
                 )} = ${joinCode(values, ', ')}`,
         );
         const placed = locals.place(body);
+        // A pure consumer can disappear during local simplification after requesting
+        // a checked result. Select its ABI component from surviving structured reads.
+        const live = locals.reads(placed);
+        checkedResults.forEach((result) => result.bind(live.has(result.name)));
+        const refresh = (body: Statement[]): Statement[] =>
+            body.map((s): Statement => {
+                if (Array.isArray(s)) return refresh(s);
+                const expression = (e: Expr) => locals.rewriteReferences(e, new Map());
+                if (isExpr(s)) return expression(s);
+                if (isLocal(s))
+                    return s.value === undefined ? s : { ...s, value: expression(s.value) };
+                return mapScope(s, expression, refresh);
+            });
         activeLocals = undefined;
-        return loopSelfTailCalls({ signature: String(sig), body: placed });
+        return loopSelfTailCalls({ signature: String(sig), body: refresh(placed) });
     });
 
     // Helper functions

@@ -1,7 +1,7 @@
 # Smaller aggregate-lens and checked-error output
 
-Status: proposed, 2026-12-03. This document plans the next implementation; it
-does not claim the optimizations below already exist.
+Status: implemented through Stage 6, 2026-12-03. Historical baselines and
+per-stage evidence below distinguish the original design from the final behavior.
 
 Builds on [Readable TypeScript output](ts-output-readability-plan.md) and
 [Shared generic optimization](shared-generic-optimization-plan.md). Retain their
@@ -646,6 +646,94 @@ artifacts. Record per-stage metrics and reasons for retained fallback machinery.
 Add structural assertions tied to proofs, plus per-example byte/line regression
 ceilings established from the resulting implementation. Do not invent a universal
 line budget or claim success from alias formatting alone.
+
+Stage 6 integration (2026-12-03): `capture-aggregate-stage6.ts` regenerates all
+nine aggregate review artifacts through the actual CLI and preserves all six TS
+controls/examples. TS/C and the other Go artifacts already matched fresh emission;
+`errors` Go is refreshed after final checked-result liveness. `aggregate-stage6.json`
+adds a final historical record,
+including enabled/disabled paths, exact external-runtime assembly, deterministic
+hashes, complete byte partitions, function bodies and shared IR facts. Earlier
+stage records remain intact.
+
+The final live ratchet checks each example against its own byte/line ceiling,
+rechecks every aggregate function against Stage 0, and ties structural assertions
+to verified identity-shaped reconstruction, generic copy reads, effective cleanup,
+source error aliases and retained pending entries. The TS API ceilings are
+150/5,600 (`bump`), 375/15,500 (`deep-update`) and 585/22,500 (`errors`) lines/bytes.
+C/Go have independent ceilings for each example; required layouts, helpers,
+printers and adapters stay within the measured module. Controls retain exact
+30/32/20 lines, 656/648/457 bytes and zero casts.
+
+| Example / target | Stage 0 lines/bytes |  Final lines/bytes |
+| ---------------- | ------------------: | -----------------: |
+| `bump` TS        |         161 / 6,409 |        145 / 5,550 |
+| `deep-update` TS |        449 / 19,045 |       368 / 15,259 |
+| `errors` TS      |      1,384 / 63,733 |       575 / 22,112 |
+| `errors` Go      |    905 / 33,134 CLI |   794 / 27,217 CLI |
+| `errors` C       |  1,353 / 65,730 CLI | 1,262 / 57,566 CLI |
+
+The `bump`, `replace` and `find` function declarations fall from
+5,169/7,140/7,562 to 4,310/5,628/6,226 bytes. Native API `errors` is
+794/27,218 (Go) and 1,262/57,566 (C); checkout-path CLI provenance explains the
+historical API/CLI distinction. All three targets are smaller independently of
+structural TS alias formatting. Native conversion helpers fall from twelve to
+three. Shared semantic focus classification, copy reads, checked cleanup and row
+mappings are consumed by the target lowerers; physical storage, JS reconstruction,
+ABI tags and restoration emission remain target responsibilities.
+
+The new integration matrix exercises all three examples through direct TS,
+embedded JS, forced suspending entry, C/Go entry compilation, inspection and the
+verified native-operation compatibility expansion with optimization on and off.
+Original metadata stays unchanged and every boundary verifies its current facts.
+Existing strict standalone/external runtime and exported `.d.ts` consumer gates
+continue to cover Bun/Node. C host libraries pass the extended boundary too.
+Go host-library exports remain explicitly unsupported by the existing C-only host
+ABI; the integration test checks that diagnostic. The dual-mode `errors` example
+retains its explicit unsupported-linear diagnostic while its compatibility
+expansion verifies as typed IR; inspection preserves typed/optimized/concrete
+views. Pure aggregate examples also compile through linear IR.
+
+Necessary fallback costs remain explicit: readonly TS backing uses functional
+reconstruction, so a list of length N keeps N pending payload/closure entries
+(the existing 10,000-element and halfway-trap witnesses measure this directly).
+There is no constant-space claim. Returned views keep real restoration alive,
+generic values copy, incoming host lenses retain observable replacement/finish,
+open callback rows stay conservative, and the one release cleanup step in
+`errors` closes the escaping log. Debug retains its observations and fallback.
+
+The exhaustive native gate also found and repaired a Stage 5 integration defect:
+retained alias metadata could refer to a transitive opaque nominal missing from
+its local interface. Alias expansion now receives the graph's canonical type
+context, with public abstract definitions overriding private backing. The existing
+opaque diamond-import witness and alias/declaration/output suites verify the fix;
+presentation metadata no longer rejects an otherwise valid program.
+
+A second integration repair selects Go checked-call success components after
+local simplification, using the existing structured reference/liveness traversal.
+A pure `Vector.size` consumer can disappear after requesting a `Vector.array`
+result; the call now binds `_` when no surviving expression reads that component,
+while allocation, checked failure and routing stay at their original point.
+Registered result references also remove unnecessary success aliases, reducing
+`errors` Go from Stage 5's 807/27,270 to 794/27,218 API lines/bytes. The numeric
+failure suite and a new executed demand regression cover this case. This is an
+AST/reference decision, with no target-text scan or dummy use statement.
+
+The exhaustive native gate additionally reached an unrelated existing formatter
+failure in `flow.lm`: replacing whitespace after a multiline block comment with
+a space joined adjacent source statements. The formatter now preserves an
+original newline boundary after the comment. Its structural guard, new minimal
+regression and every repository example pass; source examples remain unchanged.
+
+The broad gates' stale shape expectations are repaired without weakening their
+semantics: callable verifier/adaptor fixtures now use a runtime boolean through a
+function boundary so literal-branch simplification cannot erase the join being
+corrupted; C full-output expectations reflect scalar-read IDs and a constant
+branch; the CLI target list includes TS in its actual order. Shared-read invocation
+corruption tests explicitly retain the disabled path, and a new enabled-path test
+checks canonical copy reads keep both shared output modes. A writable copy of the
+installed Emscripten cache (`EM_CACHE=/tmp/laminar-stage6-emcache`) resolves the
+previous sandbox lock failures without writing to the toolchain installation.
 
 ## Validation and completion
 

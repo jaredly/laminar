@@ -274,28 +274,25 @@ func record(text string, out Lens_Vector_String) (Unit, Union_Empty_IndexOutOfBo
 	if raised3_failed {
 		return Unit{}, Union_Empty_IndexOutOfBounds_NotADigit_Tuple_Int_Int_String{tag: Union_Empty_IndexOutOfBounds_NotADigit_Tuple_Int_Int_String_IndexOutOfBounds, v1: raised3_error.v0}, true
 	}
-	v4 := raised3_value
 	v5 := "reading '" + text + "'"
-	if v4.restore != nil {
-		v4.restore(v4.context, v5)
+	if raised3_value.restore != nil {
+		raised3_value.restore(raised3_value.context, v5)
 	} else {
-		*v4.read = v5
+		*raised3_value.read = v5
 	}
 	raised4_value, raised4_error, raised4_failed := number(text)
 	if raised4_failed {
 		return Unit{}, convertError0(raised4_error), true
 	}
-	n := raised4_value
 	raised5_value, raised5_error, raised5_failed := native1(nil, int64(0), Lens_Vector_String{read: out.read})
 	if raised5_failed {
 		return Unit{}, Union_Empty_IndexOutOfBounds_NotADigit_Tuple_Int_Int_String{tag: Union_Empty_IndexOutOfBounds_NotADigit_Tuple_Int_Int_String_IndexOutOfBounds, v1: raised5_error.v0}, true
 	}
-	v18 := raised5_value
-	v19 := "read " + strconv.FormatInt(n, 10)
-	if v18.restore != nil {
-		v18.restore(v18.context, v19)
+	v19 := "read " + strconv.FormatInt(raised4_value, 10)
+	if raised5_value.restore != nil {
+		raised5_value.restore(raised5_value.context, v19)
 	} else {
-		*v18.read = v19
+		*raised5_value.read = v19
 	}
 	return Unit{}, Union_Empty_IndexOutOfBounds_NotADigit_Tuple_Int_Int_String{}, false
 }
@@ -305,9 +302,8 @@ func halve(n int64) (int64, Union_DivisionByZero_Odd_Int, bool) {
 	if raised6_failed {
 		return int64(0), Union_DivisionByZero_Odd_Int{tag: Union_DivisionByZero_Odd_Int_DivisionByZero, v0: raised6_error.v0}, true
 	}
-	v2 := raised6_value
 	var v9 int64
-	if (!(v2 == int64(0))) {
+	if (!(raised6_value == int64(0))) {
 		v16 := Union_Odd_Int{tag: Union_Odd_Int_Odd, v0: n * int64(1)}
 		return int64(0), Union_DivisionByZero_Odd_Int{tag: Union_DivisionByZero_Odd_Int_Odd, v1: v16.v0}, true
 	} else {
@@ -367,13 +363,11 @@ func twice_function_2(f Callable_int64_to_int64_25d0c6e1a4, x int64) (int64, Uni
 	if raised10_failed {
 		return int64(0), raised10_error, true
 	}
-	first := raised10_value
-	raised11_value, raised11_error, raised11_failed := f.invoke0(f.environment, first)
+	raised11_value, raised11_error, raised11_failed := f.invoke0(f.environment, raised10_value)
 	if raised11_failed {
 		return int64(0), raised11_error, true
 	}
-	v2 := raised11_value
-	return v2, Union_DivisionByZero_Odd_Int{}, false
+	return raised11_value, Union_DivisionByZero_Odd_Int{}, false
 }
 
 func digit(c rune) (int64, Union_NotADigit_String, bool) {
@@ -419,8 +413,7 @@ func digits(chars List_Char, total int64) (int64, Union_NotADigit_String, bool) 
 			if raised12_failed {
 				return int64(0), raised12_error, true
 			}
-			v14 := raised12_value
-			chars, total = rest, total * int64(10) + v14
+			chars, total = rest, total * int64(10) + raised12_value
 			continue
 		}
 		return v1, Union_NotADigit_String{}, false
@@ -439,8 +432,7 @@ func describe(text string) string {
 			v2 = true
 			break caught14
 		}
-		v5 := raised15_value
-		v15 = strconv.FormatInt(v5, 10)
+		v15 = strconv.FormatInt(raised15_value, 10)
 		break caught14
 	}
 	if v2 {
@@ -488,11 +480,10 @@ func log(lines Vector_String) Lens_Vector_String {
 				v5 = true
 				break caught17
 			}
-			v10 := raised18_value
-			v14 := *v10.read
-			v15 := *v10.read
-			if v10.restore != nil {
-				v10.restore(v10.context, v15)
+			v14 := *raised18_value.read
+			v15 := *raised18_value.read
+			if raised18_value.restore != nil {
+				raised18_value.restore(raised18_value.context, v15)
 			} else {
 			}
 			_, raised19_error, raised19_failed := native2(nil, "closing the log, " + v14)
@@ -551,8 +542,7 @@ func entry() Union_Completed_Failed_Unit_Union_DivisionByZero_IndexOutOfBounds_I
 			v2 = true
 			break caught20
 		}
-		v34 := raised24_value
-		_, raised25_error, raised25_failed := native2(nil, v34)
+		_, raised25_error, raised25_failed := native2(nil, raised24_value)
 		if raised25_failed {
 			v1 = Union_DivisionByZero_IndexOutOfBounds_IoError_Tuple_Int_Int_Tuple_String_String_String{tag: Union_DivisionByZero_IndexOutOfBounds_IoError_Tuple_Int_Int_Tuple_String_String_String_IoError, v2: raised25_error.v0}
 			v2 = true
@@ -564,8 +554,7 @@ func entry() Union_Completed_Failed_Unit_Union_DivisionByZero_IndexOutOfBounds_I
 			v2 = true
 			break caught20
 		}
-		v43 := raised26_value
-		_, raised27_error, raised27_failed := native2(nil, v43)
+		_, raised27_error, raised27_failed := native2(nil, raised26_value)
 		if raised27_failed {
 			v1 = Union_DivisionByZero_IndexOutOfBounds_IoError_Tuple_Int_Int_Tuple_String_String_String{tag: Union_DivisionByZero_IndexOutOfBounds_IoError_Tuple_Int_Int_Tuple_String_String_String_IoError, v2: raised27_error.v0}
 			v2 = true
@@ -588,8 +577,7 @@ func entry() Union_Completed_Failed_Unit_Union_DivisionByZero_IndexOutOfBounds_I
 				v63 = true
 				break caught29
 			}
-			v70 := raised30_value
-			_, raised31_error, raised31_failed := native2(nil, strconv.FormatInt(v70, 10))
+			_, raised31_error, raised31_failed := native2(nil, strconv.FormatInt(raised30_value, 10))
 			if raised31_failed {
 				v1 = Union_DivisionByZero_IndexOutOfBounds_IoError_Tuple_Int_Int_Tuple_String_String_String{tag: Union_DivisionByZero_IndexOutOfBounds_IoError_Tuple_Int_Int_Tuple_String_String_String_IoError, v2: raised31_error.v0}
 				v2 = true
@@ -601,8 +589,7 @@ func entry() Union_Completed_Failed_Unit_Union_DivisionByZero_IndexOutOfBounds_I
 				v63 = true
 				break caught29
 			}
-			v83 := raised32_value
-			_, raised33_error, raised33_failed := native2(nil, strconv.FormatInt(v83, 10))
+			_, raised33_error, raised33_failed := native2(nil, strconv.FormatInt(raised32_value, 10))
 			if raised33_failed {
 				v1 = Union_DivisionByZero_IndexOutOfBounds_IoError_Tuple_Int_Int_Tuple_String_String_String{tag: Union_DivisionByZero_IndexOutOfBounds_IoError_Tuple_Int_Int_Tuple_String_String_String_IoError, v2: raised33_error.v0}
 				v2 = true

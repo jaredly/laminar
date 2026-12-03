@@ -1,0 +1,237 @@
+# Plan: defer type errors to runtime traps
+
+Status: proposed. Based on the current compiler, 2026-12-03.
+
+## Goal and observable behavior
+
+Compiling or running a program should report its type errors and still produce
+executable code. An error becomes a fatal `trap()` when execution reaches the
+invalid code. An unused broken function, an uncalled closure, or an untaken
+branch must not prevent unrelated code from running.
+
+Keep type errors visible as errors in diagnostics and editor tooling. Successful
+emission does not mean the program passed type checking. `laminar check` and
+`rejects` blocks remain strict, so CI and negative tests can still enforce a
+clean program. Default `run`, `build`, and `emit` to deferral; provide
+`--type-errors strict|defer` for those commands and a matching compiler option.
+Do not make this depend on optimization removing unreachable definitions.
+
+Illustrative cases (pseudocode):
+
+| Program behavior | Required outcome |
+| --- | --- |
+| Define a broken function; run a different function | Emit, report the error, run successfully |
+| Call a broken function with a valid declared signature | Evaluate valid arguments normally, then trap on entering its invalid body |
+| Take a function value whose body is broken | Construct/pass the function normally; trap when its invalid body runs |
+| Choose the valid arm of a function containing an invalid arm | Run successfully |
+| Reach an invalid expression | Trap at that expression's recovery boundary |
+| Use a bad type declaration only in unrelated dead code | Emit the valid executable portion; retain the declaration diagnostic |
+| Put invalid code inside source `try`/`catch` | The type-error trap remains fatal |
+
+This is compiler recovery, not permission to execute ill-typed instructions.
+No unresolved error type, fabricated runtime value, or guessed storage layout
+may pass into specialization or target code generation.
+
+## What exists today
+
+- [`frontend.ts`](../../src/frontend.ts), `analyze`, collects errors across
+  dependency-ordered checking units. `Failed` in
+  [`frontend/recovery.ts`](../../src/frontend/recovery.ts) suppresses dependent
+  items. Any collected problem ultimately throws `CompileError`, discarding the
+  otherwise successful analysis.
+- [`Checker.recoverSignature`](../../src/frontend/check.ts) already publishes a
+  valid declared signature after a body fails. It explicitly manufactures no
+  executable implementation. This is a useful starting point for typed stubs,
+  but simply removing the final `CompileError` would leave missing definitions.
+  Recursive groups are checked and published atomically.
+- [`compiler-core.ts`](../../src/compiler-core.ts) has both single-source and
+  module-host compilation paths. [`module-check.ts`](../../src/module-check.ts)
+  constructs interfaces and lowers the combined program; it assumes exported
+  definitions exist in the checked interface. Both paths need recovery support.
+- [`typed-ir.ts`](../../src/typed-ir/typed-ir.ts) has `throw`, an output value
+  that is never produced, and divergent blocks, but no dedicated `trap`
+  instruction. [`ir-unwind.ts`](../../src/ir-unwind.ts) handles pruning and
+  checked-exception cleanup. Its divergence logic currently recognizes throws
+  and compound instructions.
+- Existing fatal mechanisms include C `abort()`, Go `panic`, and TypeScript's
+  `LaminarTrap`. The
+  [checked runtime errors work](checked-runtime-errors-plan.md) made source
+  `panic` a checked `Panic(String)` exception. It cannot implement this feature:
+  it changes throws rows and can be caught.
+
+## Recovery design
+
+### 1. Separate diagnostics from executable analysis
+
+Introduce an analysis result containing successful elaborations, recovered
+definitions/regions, interfaces, and the complete diagnostic list. Give each
+recovery a stable identity and its original diagnostic/source marks. Preserve
+source ordering and the existing presentation limit, but never use that limit
+to decide which invalid regions receive traps.
+
+Keep strict checking as a wrapper that rejects a result containing errors.
+Compilation requests a recoverable result and returns diagnostics alongside its
+artifact; it must not catch arbitrary exceptions and treat them as type errors.
+Apply the same distinction to `analyzeUnit`, program analysis, and lowering.
+The module coordinator must retain valid exports even if another export fails.
+
+Classify failures by whether executable recovery is defined, not merely by
+`stage === 'type'`: `internalDiagnostic` currently also uses that stage.
+Parser failures, import loading/graph failures, invalid command options,
+compiler bugs, invalid IR, and unsupported backend features stay blocking.
+Ordinary type/name/ownership/constraint errors receive recovery. Ambiguous
+declarations and invalid type definitions poison their dependents rather than
+creating arbitrary interfaces. Document this boundary in the CLI help.
+
+### 2. Recover definitions with valid signatures first
+
+Extend signature recovery to return enough checked metadata to build a real
+definition with its original identity, quantified variables, bounds, needs,
+throws row, argument modes, and result flow. Its function body consists of a
+type-error trap. Construct this through a dedicated recovery builder, not by
+editing source to call `panic` or pretending a failed elaboration is complete.
+
+The top-level entry for a function must still construct a function value. Put
+the trap in its callable body, not in the entry that materializes the function.
+Avoid evaluating refutable parameter patterns in a whole-body recovery stub:
+accept arguments with the declared ABI and trap before inspecting them.
+Constants must trap at their normal evaluation point, preserving current
+constant timing and sharing semantics.
+
+For recursive groups, independently validate declared interfaces, check bodies
+transactionally against those interfaces, then publish valid bodies and stubs
+together. A failed inference attempt must not leave solver substitutions,
+ownership state, constraints, captures, or imports in a successful sibling.
+Groups whose interfaces cannot be established use the poison mechanism below.
+
+### 3. Track missing interfaces explicitly
+
+An unannotated failed function or malformed type declaration may have no sound
+scheme. Keep a frontend-only poisoned binding/type with the originating
+diagnostics and dependency identity. Do not invent a universal polymorphic
+function or assign every error the unit type: that would let invalid callers
+acquire bogus ABIs and ownership contracts.
+
+Resolve uses of poisoned names to recovery regions. Recover the enclosing
+expression when its surrounding context supplies a valid result flow; otherwise
+grow the region until its boundary has a valid interface. If a whole inferred
+definition cannot be salvaged, poison that definition and continue to its users.
+Preserve independently valid declarations, exports, tests, and the program
+entry. This replaces `Failed.usedBy`'s silent omission with explicit propagation
+and executable recovery. Keep the original cause instead of emitting a cascade
+of misleading unknown-name errors.
+
+If a type has no valid representation, no value of that type may reach runtime.
+A valid use site is replaced before layout is required. A foreign export still
+requires a valid declared ABI; requesting an export whose signature itself is
+invalid remains a blocking export error, while exporting a valid signature with
+a broken body produces a trapping stub.
+
+### 4. Recover inside bodies to preserve valid execution paths
+
+Whole-function stubs are an initial milestone, not completion: they would trap
+even when execution selects the valid branch of a partially broken function.
+Add transactional inference/elaboration recovery at expression and branch
+boundaries. Roll back the failed region, retain its diagnostic, and insert an
+explicit recovery node with a contextual result flow and no normal successor.
+Do not add a generally unifiable error type to `SemanticType`.
+
+Treat a trapping branch as divergent: it contributes no normal ownership state,
+result unification, or lens restoration requirements to a join. Continue to
+check normal branches fully. If a join or scope-exit ownership check itself
+fails, widen the recovery region to the affected branch/scope; do not publish
+inconsistent transitions or cleanup metadata. Apply the same rules to nested
+closures and lens setup/restore bodies.
+
+Define the evaluation boundary precisely. Replacing an invalid expression
+skips evaluation inside that region, including its operands; valid preceding
+statements still run. A valid call to a recovered function evaluates its
+arguments before entering the stub. Recovery must never hoist a trap into a
+different arm or into closure creation. Record region spans so diagnostics can
+explain any widened boundary. Test these rules explicitly.
+
+## A shared fatal trap operation
+
+Add `trap` to typed IR with an origin, diagnostic identity, and a nominal output
+flow for compatibility with the existing output/result model. The output is
+never materialized. Require it to terminate its block; generalize divergence
+handling and verify that no normal result or cleanup is needed after it.
+Use the contextual flow or valid function result, never allocate a value of an
+unresolved type. Propagate the operation through optimized, specialized,
+concrete, and linear IR, including printers and verifiers.
+
+Trap semantics:
+
+- Fatal and outside checked exception rows; source handlers cannot catch it.
+- No Laminar unwind, destructor, or lens restoration runs after it, matching
+  fatal-trap behavior. This permits recovery even for invalid ownership code.
+- Observable and effectful: never delete a reachable trap because its output is
+  unused, speculate it, or move it across effects. Removing an unreachable arm
+  or unused function remains valid. Inlining preserves its origin.
+- A divergent body terminates the relevant execution, including task execution;
+  scheduler adapters must not convert it into a checked error or successful task.
+- Preserve the original error code, message, file, and span for runtime reports.
+  Share static diagnostic metadata where practical; preserve existing stdout
+  before reporting the trap on stderr/the existing structured result channel.
+
+Update shared walkers, use counting, effect classification, dead-code pruning,
+unwind insertion, verification, representation inference, and specialization
+so a trap's fictional output does not create a layout demand. Audit every
+exhaustive instruction switch; support in emitters alone is insufficient.
+In particular, a trap in a `try` body never transfers control to its handler.
+
+## Backend impact
+
+The target-specific changes should be small, but they are not zero. There is
+no existing typed trap operation to reuse end to end.
+
+| Execution path | Expected change |
+| --- | --- |
+| Reference evaluator (`eval-typed.ts`) | Execute trap as a fatal diagnostic, bypassing `Raised` and language unwind; attach its source origin |
+| C/native and C/Wasm (`backends/c/lower.ts`) | One instruction case invoking a non-returning helper that reports the diagnostic and terminates; no result assignment or error ABI |
+| Go (`backends/go/lower.ts`) | One instruction case using a distinguished fatal panic/helper; ensure task/host wrappers preserve fatal behavior |
+| Generic TS (`backends/ts/lower.ts`, `runtime.ts`) | Emit the existing fatal trap mechanism with the new diagnostic payload; retain the `LaminarThrow` distinction |
+| Linear/JS (`linear-ir`, `backends/js`) | Carry the terminal instruction through linear verification and emission; use a fatal JS exception understood by the runner |
+
+No new value representation, calling convention, or checked-exception ABI is
+needed. C/Go may need a small diagnostic helper; TS/JS runners may need payload
+plumbing. The substantial work is frontend recovery and the shared IR passes.
+If implementation starts requiring dynamic values or backend-specific error
+types, revisit the recovery boundary rather than expanding backend semantics.
+
+## Delivery sequence and gates
+
+1. **Fatal IR support.** Build hand-authored verified trap programs and support
+   every active execution path. Verify dead results, divergent joins, no source
+   catch/cleanup, source reporting, and optimized/unoptimized parity.
+2. **Analysis and signed stubs.** Separate diagnostics from fatal analysis
+   failures; implement declared-signature recovery in both single-file and
+   module paths. Gate on unused/called broken functions, first-class values,
+   constants, generics, lens arguments/results, and recursive groups.
+3. **Missing-interface recovery.** Replace dependent-item omission with poison
+   propagation and boundary recovery. Cover inferred definitions, failed types,
+   module exports, independent tests, and multiple errors beyond the reporting
+   limit. Verify no poison or unresolved recovery type survives into typed IR.
+4. **Expression recovery.** Implement transactional branch/expression/closure
+   recovery and ownership joins. Gate on a valid path through a partially
+   broken function, correct prefix effects, invalid cleanup code, and no
+   speculation or accidental evaluation of invalid operands.
+5. **User-facing defaults.** Wire compile options and diagnostic results through
+   CLI/build APIs, reference execution, test runners, and playground consumers.
+   Switch executable commands to deferral only after the earlier gates pass.
+   Keep strict checks and `rejects`; ordinary tests may run with deferral so an
+   unrelated broken definition does not block them. Reached traps fail a test.
+   Update language documentation and the runtime-error plan to describe this
+   explicit exception to its earlier removal-of-source-traps goal.
+
+Use targeted regressions during each stage, then `bun run test:full` before
+integration. Add cross-backend cases for the behavior table, fatal errors from
+tasks, native optimization levels, and both integer modes where applicable.
+Preserve existing strict diagnostic/rejection snapshots rather than converting
+negative tests into successful executions. Test that parser/import failures and
+compiler invariant failures still block emission.
+
+Completion means all recoverable type errors retain diagnostics, all emitted
+IR verifies, every valid execution path stays runnable, and every reached
+invalid region traps consistently across active backends. The signed-stub
+milestone alone does not meet that contract.

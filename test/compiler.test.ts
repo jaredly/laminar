@@ -111,7 +111,7 @@ it('checks, emits and runs from the command line', () => {
     const usage = cli(['frob', hello]);
     expect([usage.status, usage.stderr.startsWith('usage: laminar check')]).toEqual([1, true]);
     expect(cli(['run', hello, '--target', 'mips']).stderr).toBe(
-        'Unknown target mips; expected native, wasm32, go, reference, js\n',
+        'Unknown target mips; expected native, wasm32, go, ts, reference, js\n',
     );
 });
 

@@ -31,7 +31,12 @@ export function formatSource(source: string): string {
         let text = '';
         while (at < comments.length && comments[at].loc < end) {
             const comment = comments[at++];
-            text += comment.text.trimEnd() + (comment.multi ? ' ' : '\n');
+            // A newline after a block comment can separate source statements.
+            // Keep that boundary instead of joining the next token to its last line.
+            const newline =
+                !comment.multi ||
+                source.slice(comment.loc + comment.text.length, end).includes('\n');
+            text += comment.text.trimEnd() + (newline ? '\n' : ' ');
         }
         return text;
     };

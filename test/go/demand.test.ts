@@ -25,9 +25,9 @@ it('does not demand a discarded match scrutinee or constructor payload', () => {
 });
 
 it('keeps unused calls as statements without result locals, including unit entries', () => {
-    const code = emit(checkedEntry(
-        'fn effect() {print("before")\n 8}\n{let unused = effect()\n print("after")}',
-    ));
+    const code = emit(
+        checkedEntry('fn effect() {print("before")\n 8}\n{let unused = effect()\n print("after")}'),
+    );
     expect(code).toMatch(/if raised\d+_failed/);
     expect(code).not.toMatch(/\bunused(?:_\d+)? (?:=|:=) effect\(/);
     expect(code).not.toMatch(/\bvar result\d+\b/);
@@ -93,6 +93,21 @@ execute(
     async () => {
         const source = 'fn fail(x) {1 / x}\n{let unused = fail(0)\n 7}';
         expect(await buildAndRunGo(emit(caughtEntry(source, 'DivisionByZero')))).toEqual([true]);
+    },
+    60000,
+);
+
+execute(
+    'drops a checked success component after its only pure consumer disappears',
+    async () => {
+        const source = caughtEntry(
+            '{let v = Vector.array(-1, 0)\n Vector.size(~v)}',
+            'InvalidArrayLength(_)',
+        );
+        const code = emit(source);
+        expect(code).not.toMatch(/\braised\d+_value\b/);
+        expect(code).toMatch(/_, raised\d+_error, raised\d+_failed :=/);
+        expect(await buildAndRunGo(code)).toEqual([true]);
     },
     60000,
 );
