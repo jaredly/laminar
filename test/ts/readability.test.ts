@@ -298,7 +298,7 @@ test('Stage 2 uses instantiated named globals and keeps dictionary and local clo
         expect(closure).toContain('rt.closure(');
     }
     const suspended = lowerTs(checkSource(genericSource), { suspending: true }).code;
-    expect(suspended).toContain('yield* rt.call(identity<number>,');
+    expect(suspended).toContain('yield* rt.call<number>(identity<number>,');
 });
 
 test('Stage 2 first-class instantiations, indirect calls and dictionary captures agree with the evaluator', () => {
@@ -346,7 +346,8 @@ test('Stage 3 simplifies immutable values, terminal moves and statement scopes',
     expect(debug).toContain('=EMPTY');
     expect(debug).toContain('rt.restored(value)');
     const branch = lowerTs(checkSource('fn choose(x) {if x then 1 else 2}\nchoose(true)')).code;
-    expect(branch).toContain('const matched: boolean=');
+    expect(branch).toContain('if (x)');
+    expect(branch).not.toContain('const matched');
     expect(branch).not.toContain('=>v)');
     const scope = lowerTs(checkSource('{let a = {let b = 1\nb}\n(a,2)}')).code;
     expect(scope).not.toContain('(()=>');

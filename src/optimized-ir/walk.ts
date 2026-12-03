@@ -75,7 +75,7 @@ export function indexProgram(body: TypedProgram): ProgramIndex {
     }
     return {
         body,
-        storage: analyzeStorage(body),
+        storage: analyzeStorage(body, instructions),
         nodes: graphNodes(body),
         units: [...body.units],
         blocks,

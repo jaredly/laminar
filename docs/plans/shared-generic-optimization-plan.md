@@ -1,6 +1,6 @@
 # Shared generic optimization before backend lowering
 
-Status: implementation in progress, 2026-12-02. Stages 0–4 are complete; Stages 5–7
+Status: implementation in progress, 2026-12-02. Stages 0–5 are complete; Stages 6–7
 remain pending. The shared optimizer canonicalizes supported scalar natives and scalar
 copy reads; TypeScript lowers them without forwarding values or read lenses.
 
@@ -611,6 +611,59 @@ Opaque migration barriers remain valid for unsupported complex paths.
 Exit: both examples meet the output contracts; generic remains clean; debug and
 suspending modes remain correct. Remove superseded TS-only semantic heuristics once
 their shared replacements are active, rather than leaving competing sources of truth.
+
+Completed 2026-12-02. TypeScript consumes identity-bound typed scalar storage,
+terminal-move, materialization and completion facts. Both release examples meet
+their structural contracts: the plain functions have nested checked arithmetic,
+direct scalar parameter reads and a direct Boolean branch; the lens example keeps
+one actual boundary ref and the real incoming lens ABI, uses direct scalar root
+assignments and incoming `.replace`, and has no borrowed-call wrapper or self-copy.
+Debug observations and meaningful old swap results remain executable.
+
+The shared imperative adjacent-local fusion algorithm now lives in
+`backend/imperative/fusion.ts` and is consumed by C/Go and the TS structural adapter.
+The old independent TS fusion loop and `completeReturn` recognizer are removed.
+Supported calls, reads, assignments, branches, checked-unwind try/catch and generator
+delegation are structural; unsupported cleanup/closure regions stay opaque.
+TypeScript numeric folding is disabled. More details and the explicit retained
+boundaries are in [optimized IR](../optimized-ir.md).
+
+The actual CLI plain/lens artifacts are refreshed. Program-only formatted metrics
+are recorded in `test/optimized-ir/stage5-metrics.json`: 30/32 lines, 1/3 locals,
+zero IIFEs and zero casts. The generic artifact remains unchanged. New regressions
+cover renamed forms, all TS integer/debug/suspending and pass modes, stale facts,
+old swap values, snapshots, type changes, checked cleanup, deferred restoration,
+ordering barriers and incoming-lens emptiness after overflow on Bun/Node.
+
+Validation: `bun test test/optimized-ir test/ts/readability.test.ts` passed
+105 tests, 1188 assertions and two snapshots. The selected C/Go/TS gate below
+passed 87 tests and 342 assertions, including C ASan/UBSan and optimized builds,
+Go execution, strict Bun/Node TS execution and the installed Emscripten gate.
+Emscripten's cache was copied to a writable temporary directory because its
+Homebrew cache cannot create lock files inside the sandbox:
+
+```sh
+EM_CACHE=/private/tmp/laminar-stage5-em-cache LAMINAR_EXEC=1 LAMINAR_BACKENDS=native,go,ts GOFLAGS=-p=1 GOMAXPROCS=2 TMPDIR=/private/tmp bun test test/c/locals.test.ts test/go/locals.test.ts test/c/optimize.test.ts test/go/simplify.test.ts test/optimized-ir/permissions.test.ts test/optimized-ir/scalar-read.test.ts
+```
+
+The complete `bun test --parallel=4 test/ts` run passed 134 tests and 12,670
+assertions, including all 968 synchronous corpus witnesses on Bun/Node in both
+integer modes. Debug ownership, checked-throw unwinding, tasks/channels, generator
+host requests and exact-integer boundaries all pass.
+
+The shared imperative, specialization, concrete, representation and linear gate
+completed with 714 passing tests, 17 skips, 99,083 assertions and 194 passing
+snapshots. Seven concrete-printer snapshots fail identically on an isolated archive
+of Stage 4 commit `a9628024fe92e9626e7312d6c2dfe0112870e5bf`; they reflect the
+already-landed native expansion ordering and literal-branch simplification.
+`bun test /private/tmp/laminar-stage5-base/test/print-concrete.test.ts` reproduces
+exactly those seven failures on that unmodified base. They remain outside Stage 5;
+no snapshots were updated to hide them. The Stage 4 linear-corpus host-harness
+limitations also remain outside this stage.
+
+Repository `tsc --noEmit`, targeted oxfmt checks and `git diff --check` pass.
+CLI freshness tests validate both refreshed review artifacts and the unchanged
+generic artifact. The new metric capture script reproduces its checked-in JSON.
 
 ### Stage 6: specialization and C/Go adoption
 

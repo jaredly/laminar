@@ -1,3 +1,7 @@
+import type { SemanticType } from '../frontend/elaborated.ts';
+import { scalarCopyType } from '../typed-ir/place-semantics.ts';
+import { countUses } from './native.ts';
+import type { InstructionFacts } from './optimized-ir.ts';
 import {
     nestedBlocks,
     type Cleanup,
@@ -10,6 +14,7 @@ import {
 
 export type StorageFacts = {
     readonly root: IRBlock;
+    readonly releaseTypedPlaces: readonly { place: string; type: SemanticType }[];
     readonly releaseDirectPlaces: readonly string[];
     readonly releaseCells: readonly string[];
     readonly debugCells: readonly string[];
@@ -39,7 +44,73 @@ const cleanupSlots = (steps: readonly Cleanup[]) =>
 /** Backward may-liveness on structured normal/checked edges. Address taking, incoming
  * restoration, projections and deferred cleanup are global barriers for a root. We
  * deliberately do not attempt alias killing or interprocedural retained-alias proofs. */
-function analyzeRoot(root: IRBlock, fn?: IRFunction): StorageFacts {
+function analyzeRoot(
+    root: IRBlock,
+    factByInstruction: ReadonlyMap<Instruction, InstructionFacts>,
+    fn?: IRFunction,
+): StorageFacts {
+    const instructions: Instruction[] = [];
+    const collect = (b: IRBlock) => {
+        for (const i of b.instructions) {
+            instructions.push(i);
+            nestedBlocks(i).forEach(collect);
+        }
+    };
+    collect(root);
+    const uses = new Map<string, number>();
+    countUses(root, uses);
+    const consumers = new Map<string, Instruction>();
+    for (const i of instructions) {
+        if (i.op === 'swap') consumers.set(i.lens, i);
+        if (i.op === 'call') i.args.forEach((arg) => consumers.set(arg, i));
+    }
+    const safeAcquires = new Set(
+        instructions.filter((i) => {
+            if (
+                i.op !== 'acquire' ||
+                i.slot.path.length ||
+                i.slot.permit ||
+                uses.get(i.out.id) !== 1
+            )
+                return false;
+            const use = consumers.get(i.out.id);
+            return (
+                use?.op === 'swap' ||
+                (use?.op === 'call' &&
+                    !use.detached &&
+                    use.out.type.tag === 'plain' &&
+                    factByInstruction.get(use)?.call?.normal === 'empty')
+            );
+        }),
+    );
+    const acquired = new Set(
+        instructions.flatMap((i) => (i.op === 'acquire' ? [i.slot.place] : [])),
+    );
+    const typed = new Map<string, SemanticType>();
+    for (const i of instructions)
+        if (i.op === 'bind' && i.pattern.kind === 'bind' && scalarCopyType(i.pattern.type))
+            typed.set(i.pattern.slot.place, i.pattern.type);
+    // A typed root never changes type or exposes a partial/projection state. Captured,
+    // owned and deferred roots retain the erased representation.
+    const reject = new Set(fn?.captures.map((c) => c.place));
+    for (const i of instructions) {
+        for (const slot of instructionSlots(i)) {
+            if (slot.path.length || slot.permit || i.op === 'aslens') reject.add(slot.place);
+            if (i.op === 'acquire') {
+                const t = typed.get(slot.place),
+                    f = i.out.type;
+                if (
+                    !safeAcquires.has(i) ||
+                    f.tag !== 'flow' ||
+                    JSON.stringify(f.read) !== JSON.stringify(t) ||
+                    JSON.stringify(f.write) !== JSON.stringify(t)
+                )
+                    reject.add(slot.place);
+            }
+        }
+        if (i.op === 'give' && 'place' in i.from) reject.add(i.from.place);
+    }
+    reject.forEach((p) => typed.delete(p));
     const release = new Set<string>(fn?.captures.map((c) => c.place));
     const debug = new Set(release);
     const barriers = new Set(release);
@@ -71,7 +142,7 @@ function analyzeRoot(root: IRBlock, fn?: IRFunction): StorageFacts {
                 release.add(s.place);
                 debug.add(s.place);
                 if (
-                    (i.op !== 'move' && i.op !== 'scalar-read') ||
+                    (i.op !== 'move' && i.op !== 'scalar-read' && !safeAcquires.has(i)) ||
                     s.path.length ||
                     s.permit ||
                     deferred
@@ -94,6 +165,7 @@ function analyzeRoot(root: IRBlock, fn?: IRFunction): StorageFacts {
         }
     };
     scan(root);
+    for (const place of acquired) if (!typed.has(place)) barriers.add(place);
     const terminal: (Instruction & { op: 'move' })[] = [];
     const walk = (b: IRBlock, after: ReadonlySet<string>): Set<string> => {
         const live = new Set(after);
@@ -126,8 +198,10 @@ function analyzeRoot(root: IRBlock, fn?: IRFunction): StorageFacts {
     walk(root, new Set());
     return {
         root,
+        releaseTypedPlaces: [...typed].map(([place, type]) => ({ place, type })),
         releaseDirectPlaces: [...release].filter(
             (p) =>
+                !acquired.has(p) &&
                 terminal.some((i) => i.slot.place === p) &&
                 moves.filter((i) => i.slot.place === p).every((i) => terminal.includes(i)),
         ),
@@ -137,9 +211,13 @@ function analyzeRoot(root: IRBlock, fn?: IRFunction): StorageFacts {
     };
 }
 
-export function analyzeStorage(body: TypedProgram): readonly StorageFacts[] {
+export function analyzeStorage(
+    body: TypedProgram,
+    facts: readonly InstructionFacts[],
+): readonly StorageFacts[] {
+    const factByInstruction = new Map(facts.map((f) => [f.instruction, f]));
     return body.units.flatMap((u) => [
-        analyzeRoot(u.entry),
-        ...u.functions.map((f) => analyzeRoot(f.body, f)),
+        analyzeRoot(u.entry, factByInstruction),
+        ...u.functions.map((f) => analyzeRoot(f.body, factByInstruction, f)),
     ]);
 }

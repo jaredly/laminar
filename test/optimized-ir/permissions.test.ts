@@ -136,7 +136,10 @@ test('aliases, projections, incoming restoration and captures block terminal per
                 .find((f) => f.body === storage.root);
             for (const move of storage.releaseTerminalMoves) {
                 expect(move.slot.path).toHaveLength(0);
-                expect(addressed.has(move.slot.place)).toBe(false);
+                if (addressed.has(move.slot.place))
+                    expect(
+                        storage.releaseTypedPlaces.some((p) => p.place === move.slot.place),
+                    ).toBe(true);
                 expect(storage.debugCells).toContain(move.slot.place);
                 expect(fn?.captures.some((c) => c.place === move.slot.place) ?? false).toBe(false);
                 expect(fn?.parameters.some((p) => p.lensPlace === move.slot.place) ?? false).toBe(

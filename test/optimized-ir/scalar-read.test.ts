@@ -36,7 +36,8 @@ for (const witness of witnesses.filter((w) => w.name.startsWith('plain'))) {
         expect(instructions(optimized.body).filter((i) => i.op === 'acquire')).toHaveLength(0);
         expect(reads(prepareProgram(original, { optimize: false }).body)).toHaveLength(0);
         const code = lowerTs(original).code;
-        expect(code).toContain('rt.scalarRead<number>');
+        expect(code).not.toContain('rt.scalarRead');
+        expect(lowerTs(original, { debug: true }).code).toContain('rt.scalarRead<number>');
         expect(code).not.toContain('rt.project');
         expect(code).not.toContain('rt.borrow');
         expect(code).not.toContain('rt.ref');

@@ -3,27 +3,16 @@ import {Num, checkedInt, scalarError, numInt, numFloat, numExact, numU8, wordBit
 
 const rt = createRuntime({ debug: false });
 function add5(x: number): number {
-    const tmp: number = checkedInt(x + 2);
-    const tmp_2: number = checkedInt(tmp + 3);
-    return tmp_2;
+    return checkedInt(checkedInt(x + 2) + 3);
 }
 function width(): number {
     return 20;
 }
 function fib(n: number): number {
-    const tmp: number = rt.scalarRead<number>(n);
-    const tmp_2: boolean = tmp < 2;
-    {
-        const matched: boolean = tmp_2 as boolean;
-        if (matched) {
-            return 1;
-        } else {
-            const tmp_3: number = rt.scalarRead<number>(n);
-            const tmp_4: number = checkedInt(tmp_3 - 1);
-            const tmp_5 = fib(tmp_4);
-            const tmp_6: number = checkedInt(tmp_5 + n);
-            return tmp_6;
-        }
+    if (n < 2) {
+        return 1;
+    } else {
+        return checkedInt(fib(checkedInt(n - 1)) + n);
     }
 }
 

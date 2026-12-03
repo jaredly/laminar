@@ -110,7 +110,7 @@ export function analyzeBlock(
                 const deferred = fn.result.tag === 'flow';
                 call = {
                     materialization: fn.args.map((arg) =>
-                        arg.tag === 'plain' && scalarCopyType(arg.value)
+                        (arg.tag === 'plain' ? scalarCopyType(arg.value) : scalarCopyType(arg.read))
                             ? 'scalar-identity'
                             : 'unknown',
                     ),

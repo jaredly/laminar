@@ -1,0 +1,96 @@
+{
+    "stage": 5,
+    "date": "2026-12-02",
+    "metrics": [
+        {
+            "name": "plain",
+            "raw": {
+                "lines": 20,
+                "locals": 1,
+                "iifes": 0,
+                "casts": 0,
+                "arrows": 0
+            },
+            "formatted": {
+                "lines": 30,
+                "locals": 1,
+                "iifes": 0,
+                "casts": 0,
+                "arrows": 0
+            },
+            "result": [25, 15]
+        },
+        {
+            "name": "lens",
+            "raw": {
+                "lines": 21,
+                "locals": 3,
+                "iifes": 0,
+                "casts": 0,
+                "arrows": 2
+            },
+            "formatted": {
+                "lines": 32,
+                "locals": 3,
+                "iifes": 0,
+                "casts": 0,
+                "arrows": 2
+            },
+            "result": 4
+        },
+        {
+            "name": "plain-renamed",
+            "raw": {
+                "lines": 20,
+                "locals": 1,
+                "iifes": 0,
+                "casts": 0,
+                "arrows": 0
+            },
+            "formatted": {
+                "lines": 30,
+                "locals": 1,
+                "iifes": 0,
+                "casts": 0,
+                "arrows": 0
+            },
+            "result": [25, 15]
+        },
+        {
+            "name": "lens-renamed",
+            "raw": {
+                "lines": 21,
+                "locals": 3,
+                "iifes": 0,
+                "casts": 0,
+                "arrows": 2
+            },
+            "formatted": {
+                "lines": 32,
+                "locals": 3,
+                "iifes": 0,
+                "casts": 0,
+                "arrows": 2
+            },
+            "result": 4
+        },
+        {
+            "name": "generic",
+            "raw": {
+                "lines": 12,
+                "locals": 1,
+                "iifes": 0,
+                "casts": 0,
+                "arrows": 0
+            },
+            "formatted": {
+                "lines": 20,
+                "locals": 1,
+                "iifes": 0,
+                "casts": 0,
+                "arrows": 0
+            },
+            "result": [42, true]
+        }
+    ]
+}
