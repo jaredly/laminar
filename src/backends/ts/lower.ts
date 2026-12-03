@@ -27,6 +27,7 @@ import {
 import { UNWRAP, type SemanticType, type SemanticFlow } from '../../frontend/elaborated.ts';
 import { BackendDiagnostic } from '../../backend/target.ts';
 import { requireImport } from '../../runtime-imports.ts';
+import { nativeNamesInCategory } from '../../native-semantics.ts';
 import {
     identifier,
     printExpression,
@@ -117,7 +118,7 @@ const q = JSON.stringify;
 const fail = (message: string): never => {
     throw new BackendDiagnostic('ts-unsupported', message);
 };
-const arithmetic = new Set(['+', '-', '*', '/', '%', '~-']);
+const arithmetic = new Set(nativeNamesInCategory('arithmetic'));
 const needsNumeric = (n: string) =>
     arithmetic.has(n) || n.startsWith('bit') || ['toU8', 'toU32', 'toU64', 'toInt'].includes(n);
 /** Compile verified generic IR, without specialization or evaluation. */
@@ -153,12 +154,12 @@ export function lowerOptimizedTs(optimized: OptimizedProgram, options: TsOptions
     const library = exportSpecs.length > 0;
     const walk = (b: IRBlock): typeof b.instructions =>
         b.instructions.flatMap((i) => [i, ...nestedBlocks(i).flatMap(walk)]);
-    const taskNatives = new Set(['spawn', 'chanNew', 'chanSend', 'chanRecv', 'sleep']);
+    const taskNatives = new Set(nativeNamesInCategory('task'));
     const detectsTasks = program.units.some((u) =>
         [...walk(u.entry), ...u.functions.flatMap((f) => walk(f.body))].some(
             (i) =>
                 (i.op === 'call' && i.detached) ||
-                (i.op === 'global' &&
+                ((i.op === 'global' || i.op === 'native') &&
                     i.instance.definition.startsWith('native/') &&
                     taskNatives.has(i.instance.definition.slice(7))),
         ),
@@ -248,7 +249,7 @@ export function lowerOptimizedTs(optimized: OptimizedProgram, options: TsOptions
     // Diagnose unsupported services before rendering their channel/socket types.
     for (const i of reachable) {
         const task =
-            i.op === 'global' &&
+            (i.op === 'global' || i.op === 'native') &&
             i.instance.definition.startsWith('native/') &&
             taskNatives.has(i.instance.definition.slice(7));
         if ((i.op === 'call' && i.detached) || task) {
@@ -259,7 +260,7 @@ export function lowerOptimizedTs(optimized: OptimizedProgram, options: TsOptions
                 );
             if (i.op === 'call' && i.detached) continue;
         }
-        if (i.op === 'global' && i.instance.definition.startsWith('native/'))
+        if ((i.op === 'global' || i.op === 'native') && i.instance.definition.startsWith('native/'))
             requireImport(i.instance.definition, 'ts');
     }
     const required = new Map<string, Set<string>>([...units].map(([id]) => [id, new Set()]));
@@ -270,12 +271,13 @@ export function lowerOptimizedTs(optimized: OptimizedProgram, options: TsOptions
         changed = false;
         for (const [id, u] of units)
             for (const i of [...walk(u.entry), ...u.functions.flatMap((f) => walk(f.body))]) {
-                if (i.op !== 'global') continue;
-                const wanted = needsNumeric(i.instance.definition.slice(7))
-                    ? i.instance.arguments.map((a) => a.parameter)
-                    : [...(required.get(i.instance.definition) ?? [])];
+                if (i.op !== 'global' && i.op !== 'native') continue;
+                const instance = i.instance;
+                const wanted = needsNumeric(instance.definition.slice(7))
+                    ? instance.arguments.map((a) => a.parameter)
+                    : [...(required.get(instance.definition) ?? [])];
                 for (const p of wanted) {
-                    const t = i.instance.arguments.find((a) => a.parameter === p)?.type;
+                    const t = instance.arguments.find((a) => a.parameter === p)?.type;
                     if (t?.tag === 'variable' && !required.get(id)!.has(t.id)) {
                         required.get(id)!.add(t.id);
                         changed = true;
@@ -382,7 +384,14 @@ export function lowerOptimizedTs(optimized: OptimizedProgram, options: TsOptions
             .join(', ')}): ${flow(subFlow(fn.result))} { return ${call}; }`;
         wrappers.push(wrapper);
     }
-    const { literal, native } = scalarLowering(exact, flow, dictionary, cast, suspending, js);
+    const { literal, native, nativeCall } = scalarLowering(
+        exact,
+        flow,
+        dictionary,
+        cast,
+        suspending,
+        js,
+    );
     const global = (i: Instance): string => {
         if (i.definition.startsWith('native/')) return native(i);
         const u = units.get(i.definition);
@@ -747,6 +756,8 @@ export function lowerOptimizedTs(optimized: OptimizedProgram, options: TsOptions
                     return [i.lens];
                 case 'call':
                     return i.args; // callee references are rendered directly
+                case 'native':
+                    return i.args;
                 case 'closure':
                     return i.captures.map((c) => c.value);
                 case 'constant':
@@ -1162,6 +1173,17 @@ export function lowerOptimizedTs(optimized: OptimizedProgram, options: TsOptions
                                       ? `(()=>{${initialize}return ${invoke};})()`
                                       : invoke;
                         }
+                        break;
+                    }
+                    case 'native': {
+                        if (i.share || i.detached) return fail('Unsupported direct native call');
+                        const expression = nativeCall(i.instance, i.args.map(name));
+                        // A checked throw unwinds language cleanup; a trap bypasses it.
+                        e = i.unwind?.length
+                            ? wrap(
+                                  `try {return ${expression};}catch(error){if(!(error instanceof LaminarThrow))throw error;${unwindActions(i.unwind)}throw error;}`,
+                              )
+                            : expression;
                         break;
                     }
                     case 'scope':

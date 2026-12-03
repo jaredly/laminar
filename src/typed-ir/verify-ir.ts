@@ -3,6 +3,7 @@ import { coversPatterns, coveredConstructors } from '../pattern-coverage.ts';
 import { semanticDomain, irPattern } from './pattern-coverage.ts';
 import { isEncodedChar, isEncodedInt, isEncodedWord } from './typed-ir.ts';
 import { isWordType, maxInt, maxWord, minInt } from '../scalars.ts';
+import { nativeSemantics } from '../native-semantics.ts';
 import {
     comparableUnions,
     requirements,
@@ -1298,6 +1299,78 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
                 type: { tag: 'flow', read: view, write: left },
             });
         };
+        /**
+         * The shared contract of a call: ordered arguments, lent lenses finishing last-first,
+         * checked unwinding, and a computed-lens result. A direct native call uses the same
+         * effects without a callee value.
+         */
+        const verifyCall = (
+            s: State,
+            f: SemanticType & { tag: 'fn' },
+            args: readonly string[],
+            unwind: UnwindStep[] | undefined,
+            detached: boolean | undefined,
+            out: SemanticFlow,
+            origin: string,
+        ): Cap | undefined => {
+            if (f.args.length !== args.length) fail('Call arity mismatch');
+            supplies(ambient, f.needs, origin);
+            const effects: { cap: Cap; type: SemanticType }[] = [];
+            const lent: SlotRef[] = [];
+            args.forEach((id, index) => {
+                const v = take(s, id);
+                feq(v.type, f.args[index]);
+                if (v.type.tag === 'flow') {
+                    const c = cap(v);
+                    eq(read(s, c), v.type.read);
+                    const refs = targets(c);
+                    if (
+                        refs.some((a) =>
+                            lent.some((b) => a.place === b.place && overlap(a.path, b.path)),
+                        )
+                    )
+                        fail('Overlapping call lenses', origin);
+                    lent.push(...refs);
+                    const parameter = f.args[index];
+                    if (parameter.tag === 'flow' && parameter.owned) {
+                        if (targets(c).length) fail('Moved lens borrows caller storage', origin);
+                        // The callee now ends it, so this path is done with it.
+                        apply(s, c, v.type.write);
+                    } else effects.push({ cap: c, type: v.type.write });
+                }
+            });
+            fits(f.result, out);
+            // Restorations apply like nested scopes, the last argument first.
+            // A lens result keeps argument order, which its targets are listed in.
+            const restore = (state: State): void =>
+                [...effects].reverse().forEach((e) => apply(state, e.cap, e.type));
+            const throws = !!f.throws && !detached;
+            if (throws !== !!unwind)
+                fail('Exactly a call that may throw says how to unwind', origin);
+            if (detached && f.throws) fail('A spawned task cannot throw', origin);
+            if (throws) {
+                // The callee leaves its lens arguments as a return would.
+                const left = clone(s);
+                restore(left);
+                leave(left, unwind!, f.throws, origin);
+            }
+            if (f.result.tag === 'plain') restore(s);
+            else
+                return {
+                    kind: 'call',
+                    read: f.result.read,
+                    write: f.result.write,
+                    effects,
+                    guards: effects
+                        .flatMap((e) => targets(e.cap))
+                        .map((r) => ({
+                            place: r.place,
+                            path: [...r.path],
+                            version: revision(access(s, r).version, r.path),
+                        })),
+                };
+            return undefined;
+        };
         /** What the block being verified needs: its function's row, plus what it injected. */
         let ambient: SemanticType = irUnit();
         const verifyBlock = (b: IRBlock, s: State): Value => {
@@ -1635,65 +1708,38 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
                     }
                     case 'call': {
                         const f = functionType(plain(take(s, i.callee)));
-                        if (f.args.length !== i.args.length) fail('Call arity mismatch');
-                        supplies(ambient, f.needs, i.origin);
-                        const effects: { cap: Cap; type: SemanticType }[] = [];
-                        const lent: SlotRef[] = [];
-                        i.args.forEach((id, index) => {
-                            const v = take(s, id);
-                            feq(v.type, f.args[index]);
-                            if (v.type.tag === 'flow') {
-                                const c = cap(v);
-                                eq(read(s, c), v.type.read);
-                                const refs = targets(c);
-                                if (
-                                    refs.some((a) =>
-                                        lent.some(
-                                            (b) => a.place === b.place && overlap(a.path, b.path),
-                                        ),
-                                    )
-                                )
-                                    fail('Overlapping call lenses', i.origin);
-                                lent.push(...refs);
-                                const parameter = f.args[index];
-                                if (parameter.tag === 'flow' && parameter.owned) {
-                                    if (targets(c).length)
-                                        fail('Moved lens borrows caller storage', i.origin);
-                                    // The callee now ends it, so this path is done with it.
-                                    apply(s, c, v.type.write);
-                                } else effects.push({ cap: c, type: v.type.write });
-                            }
-                        });
-                        fits(f.result, i.out.type);
-                        // Restorations apply like nested scopes, the last argument first.
-                        // A lens result keeps argument order, which its targets are listed in.
-                        const restore = (state: State): void =>
-                            [...effects].reverse().forEach((e) => apply(state, e.cap, e.type));
-                        const throws = !!f.throws && !i.detached;
-                        if (throws !== !!i.unwind)
-                            fail('Exactly a call that may throw says how to unwind', i.origin);
-                        if (i.detached && f.throws) fail('A spawned task cannot throw', i.origin);
-                        if (throws) {
-                            // The callee leaves its lens arguments as a return would.
-                            const left = clone(s);
-                            restore(left);
-                            leave(left, i.unwind!, f.throws, i.origin);
-                        }
-                        if (f.result.tag === 'plain') restore(s);
-                        else
-                            result.cap = {
-                                kind: 'call',
-                                read: f.result.read,
-                                write: f.result.write,
-                                effects,
-                                guards: effects
-                                    .flatMap((e) => targets(e.cap))
-                                    .map((r) => ({
-                                        place: r.place,
-                                        path: [...r.path],
-                                        version: revision(access(s, r).version, r.path),
-                                    })),
-                            };
+                        const computed = verifyCall(
+                            s,
+                            f,
+                            i.args,
+                            i.unwind,
+                            i.detached,
+                            i.out.type,
+                            i.origin,
+                        );
+                        if (computed) result.cap = computed;
+                        break;
+                    }
+                    case 'native': {
+                        // The direct form is deliberately a subset: the optimizer only produces
+                        // scalar, non-detached, non-shared natives whose instance is the call.
+                        if (!i.instance.definition.startsWith('native/'))
+                            fail('A direct native call names a non-native definition', i.origin);
+                        if (i.share || i.detached)
+                            fail('A direct native call is neither shared nor detached', i.origin);
+                        if (!nativeSemantics(i.instance.definition)?.directCall)
+                            fail('Unsupported direct native operation', i.origin);
+                        const f = functionType(instantiate(i.instance));
+                        const computed = verifyCall(
+                            s,
+                            f,
+                            i.args,
+                            i.unwind,
+                            i.detached,
+                            i.out.type,
+                            i.origin,
+                        );
+                        if (computed) result.cap = computed;
                         break;
                     }
                     case 'closure': {

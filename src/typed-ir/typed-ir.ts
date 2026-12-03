@@ -153,6 +153,20 @@ export type Instruction =
     /** A case of a structural union. Specialization turns it into a `construct`. */
     | (Output & { op: 'variant'; name: string; items: ValueId[] })
     | (Output & { op: 'global'; instance: Instance })
+    /**
+     * A native called directly, with its arguments already evaluated in order. The same
+     * language operation as a `global` native plus a `call` of it, without materializing the
+     * first-class native value. `instance` fixes the operation and its dictionary
+     * instantiation; this form neither implies purity nor authorizes moving the call.
+     */
+    | (Output & {
+          op: 'native';
+          instance: Instance;
+          args: ValueId[];
+          share?: true;
+          detached?: true;
+          unwind?: UnwindStep[];
+      })
     | (Output & { op: 'move'; slot: SlotRef })
     | (Output & { op: 'acquire'; slot: SlotRef })
     | (Output & { op: 'lens-tuple'; items: ValueId[] })

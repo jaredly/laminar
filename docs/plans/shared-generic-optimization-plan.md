@@ -1,7 +1,8 @@
 # Shared generic optimization before backend lowering
 
-Status: implementation in progress, 2026-12-02. Stages 0–1 are complete; Stages 2–7
-remain pending. No compiler transformations have landed yet.
+Status: implementation in progress, 2026-12-02. Stages 0–2 are complete; Stages 3–7
+remain pending. The shared optimizer canonicalizes supported scalar natives into a direct
+form; TypeScript lowers those operands into one expression without a forwarding value.
 
 Supersedes [TypeScript readability: native operations and simple lenses](ts-output-readability-followup-plan.md).
 Builds on [Readable TypeScript output](ts-output-readability-plan.md),
@@ -403,6 +404,41 @@ but consume the canonical operation identity through specialization.
 Exit: `add5` has no forwarding arrows; cross-backend tests exercise the same generic
 rewrite. Cover generic dictionaries, first-class natives, aliases, overflow,
 division/remainder errors, Float edge cases, unsigned wrapping, and effectful operands.
+
+Completed 2026-12-02. `src/native-semantics.ts` classifies every runtime native and marks
+the initial direct-call set: nondetached arithmetic, comparison, and Boolean operations.
+`typed-ir` gains a `native` instruction carrying the instance, ordered argument values,
+result flow, origin, optional sharing/detachment, and unwind data. The optimizer rewrites a
+`global` native and the single same-block `call` that consumes it into this form; a
+first-class or aliased use, multiple uses, a detached/shared call, or an adapted/widened
+global keeps the original pair. Argument values were already read, so the rewrite changes
+neither order nor once-evaluation, and it preserves checked unwind steps. Facts are
+recomputed and the graph re-frozen and verified after the pass.
+
+`scalarLowering` now has one operand-level operation builder; a first-class native wraps it
+and a direct `native` emits it with the actual argument names. Generic instances therefore
+reference the enclosing `num_T` dictionary parameter directly. The typed verifier shares
+the call contract for both forms, rejecting non-native definitions, unsupported operations,
+sharing/detachment, wrong arity, type/origin mismatches, and stale unwind data. The printer
+and reference evaluator execute the same operation as the original global/call pair.
+
+Specialization and linear lowering still speak the original vocabulary. They expand
+`native` through `src/optimized-ir/expand.ts`: a fresh `global` with the original instance
+and a `call` with the preserved arguments and unwind steps, which is verified like any
+other graph. This is the retained compatibility boundary for Stage 6, not an assertion
+that C/Go have adopted the canonical identity. The same optimized generic body feeds TS
+directly and C/Go through specialization.
+
+Validation: `test/optimized-ir/native.test.ts` covers the structural rewrite, generic
+dictionary scope, first-class/aliased natives, checked division/remainder/assertion errors,
+safe-Int overflow traps, Float `Infinity`/`NaN`, U8 wrapping, effectful operand order and
+once-evaluation, malformed direct-call rejection, verified expansion, and selected-backend
+execution. `bun test test/optimized-ir test/ts/readability.test.ts` passed 56 tests and 524
+assertions; specialization/concrete/representation/linear tests passed 499 tests and 1240
+assertions; the TypeScript backend suite passed its existing corpus. `examples/*.lm.ts`
+artifacts were regenerated and the CLI emission tests remain byte-identical. `add5` now
+lowers as two `checkedInt` expressions with no forwarding arrows; additional local fusion
+remains Stage 4/5 work.
 
 ### Stage 3: shared provenance and scalar-read canonicalization
 

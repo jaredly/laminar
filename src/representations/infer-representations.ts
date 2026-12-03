@@ -590,6 +590,8 @@ export function inferRepresentations(
                     if (escapes(i.out.id, body)) addMember(i.out.type.value, member);
                     break;
                 }
+                case 'native':
+                    return fail('Direct native calls are expanded before representation inference');
                 case 'call': {
                     s.knownPlaces.clear();
                     const value = get(s, i.callee),

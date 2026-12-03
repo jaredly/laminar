@@ -6,12 +6,10 @@ function inc(x: Lens<number, number>): null {
     let x_2: unknown;
     x_2 = x;
     const tmp: Lens<null, number> = rt.borrow<null, number>(x_2 as Lens<unknown, unknown>, []);
-    const tmp_2: (a0: number, a1: number) => number = (a0: number, a1: number): number =>
-        checkedInt(a0 + a1);
-    const tmp_3: number = rt.move(rt.borrow<number, number>(x_2 as Lens<unknown, unknown>, []));
-    const tmp_4: number = tmp_2(tmp_3, 1);
-    const tmp_5: null = rt.swap(tmp, tmp_4) as null;
-    return tmp_5;
+    const tmp_2: number = rt.move(rt.borrow<number, number>(x_2 as Lens<unknown, unknown>, []));
+    const tmp_3: number = checkedInt(tmp_2 + 1);
+    const tmp_4: null = rt.swap(tmp, tmp_3) as null;
+    return tmp_4;
 }
 
 function program(): number {

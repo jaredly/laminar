@@ -1,8 +1,9 @@
 # Generic optimization contract and Stage 0 audit
 
-Stages 0–1, 2026-12-02. This document fixes the contracts for the implementation in
+Stages 0–2, 2026-12-02. This document fixes the contracts for the implementation in
 [the staged plan](plans/shared-generic-optimization-plan.md). Stage 1 implements the
-verified no-op boundary described below; semantic rewrite passes remain pending.
+verified optimization boundary; Stage 2 adds the direct native form and its first
+canonicalization pass. Later semantic rewrite passes remain pending.
 
 ## Program and fact ownership
 
@@ -177,3 +178,61 @@ Native inspection uses `onOptimized` to retain that view even if target lowering
 fails; the callback receives the exact envelope retained in the compile result.
 Historical Stage 0 snapshots remain unchanged. Stage 1 printer fixtures and
 boundary/differential tests live in `test/optimized-ir/boundary.test.ts`.
+
+## Stage 2 direct native calls
+
+`src/native-semantics.ts` is the shared classification of runtime natives: category,
+whether the operation may raise a checked error, whether it suspends, host I/O, and
+whether the optimizer may use the direct form. The initial `directCall` set is arithmetic
+(`+ - * / % ~-`), comparison (`== != < > <= >=`), and Boolean (`not assert assertEqual`).
+Numeric realization and code generation remain in the backends.
+
+The typed semantic vocabulary gains:
+
+```ts
+| (Output & {
+      op: 'native';
+      instance: Instance;
+      args: ValueId[];
+      share?: true;
+      detached?: true;
+      unwind?: UnwindStep[];
+  })
+```
+
+It means the same language operation as a `global` native plus a `call` of it, with the
+argument values already evaluated in source order. It does not imply purity, authorize
+moving the call, or become a delayed recipe. The instance fixes the operation and its
+dictionary instantiation.
+
+`canonicalizeNativeCalls` (`src/optimized-ir/native.ts`) rewrites `global` + single
+same-block `call` pairs when the global's only use is that call, the instance is
+`directCall`, the global's type is exactly the instance's own type, and the call is
+neither shared nor detached. Other uses keep the first-class global. Instruction use
+counting covers nested blocks, block results, captures, and unwind discard values. The
+pass copies origin, result flow, arguments, and unwind data, then the envelope recomputes
+its index, freezes, and verifies. Re-optimizing an already canonical body is stable.
+
+The verifier runs the same call contract for both forms: ordered arguments and lens
+restoration, `needs`, exact checked-unwind presence, arity, and result type. Direct native
+calls additionally reject non-native definitions, non-`directCall` operations, and
+sharing/detachment. The deterministic printer prints the instance, argument tuple, and
+optional policy markers. The reference evaluator builds the native value from the instance
+and uses the ordinary invocation path, preserving checked error and trap categories,
+restoration, and diagnostic origins.
+
+TypeScript lowering uses one operand-level operation builder (`nativeCall`). A first-class
+native wraps that expression in the existing arrow; a direct call passes the actual
+argument names, so `add5` emits `checkedInt(x + 2)` rather than a forwarding arrow and
+generic instances reference their enclosing `num_T` dictionary parameter. Argument values
+are already bound, so multi-use operands are not re-evaluated, and argument order is
+unchanged. A checked throw wraps the expression with the existing unwind actions; a trap
+bypasses them.
+
+Specialization and linear lowering have not adopted the direct form. They expand it
+deterministically through `src/optimized-ir/expand.ts`, inserting a fresh `global` native
+and the original `call`, then verify the result. This is the explicit compatibility
+boundary; Stage 6 should remove the expansion once C/Go consume the canonical identity.
+The same optimized generic body therefore feeds both direct TypeScript and
+specialization-based C/Go compilation. Stage 2 tests live in
+`test/optimized-ir/native.test.ts`.

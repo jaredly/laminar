@@ -1,7 +1,8 @@
 import type { TypedProgram, Instruction, IRBlock, IRUnit } from '../typed-ir/typed-ir.ts';
 
 /** Pass selection is independent of backend/debug/integer realization. Disabled passes
- * still clone, index and verify the semantic body. No rewrite passes exist in v1 yet. */
+ * still clone, index and verify the semantic body. v1 canonicalizes supported scalar
+ * natives into the direct `native` form; facts remain conservative. */
 export type OptimizationOptions = { optimize?: boolean };
 export type InstructionFacts = {
     readonly instruction: Instruction;

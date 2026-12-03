@@ -1,4 +1,5 @@
 import { prepareProgram } from './optimized-ir/optimize.ts';
+import { expandNativeProgram } from './optimized-ir/expand.ts';
 import type { OptimizedProgram, OptimizationOptions } from './optimized-ir/optimized-ir.ts';
 import { analyzeProgram } from './modules.ts';
 import { lowerCheckedProgram } from './module-check.ts';
@@ -135,7 +136,9 @@ export function compileLinear(
     const checked = checkedInput(source, options);
     const program = checked.program;
     try {
-        const linear = lowerLinearProgram(prepareProgram(program, options.optimization).body);
+        const optimized = prepareProgram(program, options.optimization);
+        // Linear lowering still speaks the original vocabulary.
+        const linear = lowerLinearProgram(expandNativeProgram(optimized.body));
         try {
             verifyLinearProgram(linear);
         } catch (error) {

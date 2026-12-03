@@ -211,6 +211,16 @@ export function ltyped(program: TypedProgram): Node {
                 case 'global':
                     expression = words('global', instance(i.instance));
                     break;
+                case 'native':
+                    expression = words(
+                        'native',
+                        instance(i.instance),
+                        tuple(i.args.map(value)),
+                        ...(i.share ? ['shared'] : []),
+                        ...(i.detached ? ['detached'] : []),
+                        ...(i.unwind ? [unwind(i.unwind)] : []),
+                    );
+                    break;
                 case 'move':
                 case 'acquire':
                     expression = words(i.op, slot(i.slot));

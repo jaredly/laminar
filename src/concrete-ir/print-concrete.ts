@@ -28,9 +28,9 @@ const literal = (value: EncodedLiteral | string | boolean | null): Node =>
                         ? value.word
                         : 'int' in value
                           ? value.int
-                        : 'char' in value
-                          ? displayChar(value.char)
-                          : value.number
+                          : 'char' in value
+                            ? displayChar(value.char)
+                            : value.number
                     : String(value),
             );
 
@@ -306,8 +306,16 @@ export function lconcrete(program: ConcreteProgram, options: ConcretePrintOption
                     ? words('end', slot(c.slot))
                     : words('restored', slot(c.slot), ':', semantic(c.type));
         const unwind = (steps: import('../typed-ir/typed-ir.ts').UnwindStep[]): Node =>
-            words('unwind', braces(steps.map(step => step.kind === 'discard'
-                ? words('discard', value(step.value)) : cleanup(step))));
+            words(
+                'unwind',
+                braces(
+                    steps.map((step) =>
+                        step.kind === 'discard'
+                            ? words('discard', value(step.value))
+                            : cleanup(step),
+                    ),
+                ),
+            );
         const instruction = (i: ConcreteInstruction): Node => {
             let expression: Node;
             switch (i.op) {
@@ -478,8 +486,16 @@ export function lconcrete(program: ConcreteProgram, options: ConcretePrintOption
                     expression = words('throw', value(i.value), unwind(i.unwind));
                     break;
                 case 'try':
-                    expression = words('try', block(i.body), 'catch', typed(value(i.caught.id), name(i.caught.layout)), block(i.handler));
+                    expression = words(
+                        'try',
+                        block(i.body),
+                        'catch',
+                        typed(value(i.caught.id), name(i.caught.layout)),
+                        block(i.handler),
+                    );
                     break;
+                case 'native':
+                    throw new Error('Direct native calls are expanded before concrete printing');
                 default: {
                     const unknown: never = i;
                     throw new Error(`Unknown concrete operation: ${JSON.stringify(unknown)}`);

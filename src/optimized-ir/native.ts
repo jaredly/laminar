@@ -1,0 +1,145 @@
+import { nestedBlocks, typeKey } from '../typed-ir/typed-ir.ts';
+import type {
+    Instruction,
+    IRBlock,
+    IRFunction,
+    TypedProgram,
+    ValueId,
+} from '../typed-ir/typed-ir.ts';
+import { nativeSemantics } from '../native-semantics.ts';
+
+/**
+ * The values an instruction reads. `block.result` and the values named by unwind steps are
+ * counted separately, so a callee that is also returned or cleaned up is not treated as dead.
+ */
+function operands(i: Instruction): readonly ValueId[] {
+    switch (i.op) {
+        case 'string':
+            return i.parts.map((p) => p.value);
+        case 'tuple':
+        case 'construct':
+        case 'variant':
+        case 'lens-tuple':
+        case 'lens-variant':
+        case 'lens-construct':
+            return i.items;
+        case 'record':
+            return i.parts.flatMap((p) =>
+                p.kind === 'field'
+                    ? p.value
+                        ? [p.value]
+                        : []
+                    : 'value' in p.source
+                      ? [p.source.value]
+                      : [],
+            );
+        case 'inject':
+        case 'supply':
+        case 'widen':
+        case 'bind':
+        case 'case':
+        case 'case-focus':
+        case 'throw':
+            return [i.value];
+        case 'aslens':
+            return [i.initial];
+        case 'swap':
+            return [i.lens, i.value];
+        case 'borrow':
+            return [i.lens];
+        case 'call':
+            return [i.callee, ...i.args];
+        case 'native':
+            return i.args;
+        case 'closure':
+            return i.captures.map((c) => c.value);
+        case 'constant':
+        case 'need':
+        case 'global':
+        case 'move':
+        case 'acquire':
+        case 'give':
+        case 'try':
+        case 'scope':
+            return [];
+    }
+}
+
+/** Uses of a value in a whole function root, including nested blocks and exceptional edges. */
+function countUses(root: IRBlock, uses: Map<ValueId, number>): void {
+    const count = (id: ValueId) => uses.set(id, (uses.get(id) ?? 0) + 1);
+    const walk = (b: IRBlock): void => {
+        count(b.result);
+        for (const i of b.instructions) {
+            operands(i).forEach(count);
+            if ('unwind' in i)
+                i.unwind?.forEach((step) => {
+                    if (step.kind === 'discard') count(step.value);
+                });
+            nestedBlocks(i).forEach(walk);
+        }
+    };
+    walk(root);
+}
+
+function directNative(
+    global: Instruction,
+    call: Instruction & { op: 'call' },
+    uses: Map<ValueId, number>,
+): boolean {
+    if (global.op !== 'global' || global.out.type.tag !== 'plain') return false;
+    // The pair must mean exactly what the direct form says: the global's use has the
+    // instance's own type, not a widened or otherwise adapted function value.
+    if (typeKey(global.out.type.value) !== typeKey(global.instance.type)) return false;
+    if (!nativeSemantics(global.instance.definition)?.directCall) return false;
+    if (call.share || call.detached) return false;
+    // One use means this call's callee; a first-class use keeps the global alive.
+    return uses.get(global.out.id) === 1;
+}
+
+/**
+ * Rewrite a `global` native whose only use is a call in the same block into a direct
+ * `native`. The global instruction has no observation of its own, so dropping it preserves
+ * effects, traps, argument order, unwind data, and dictionary instantiation.
+ */
+function rewriteBlock(b: IRBlock, uses: Map<ValueId, number>): void {
+    const globals = new Map<ValueId, Instruction & { op: 'global' }>();
+    for (const i of b.instructions) if (i.op === 'global') globals.set(i.out.id, i);
+    const dropped = new Set<Instruction>();
+    const instructions: Instruction[] = [];
+    for (const i of b.instructions) {
+        if (i.op === 'call') {
+            const global = globals.get(i.callee);
+            if (global && directNative(global, i, uses)) {
+                dropped.add(global);
+                instructions.push({
+                    op: 'native',
+                    origin: i.origin,
+                    out: i.out,
+                    instance: global.instance,
+                    args: i.args,
+                    ...(i.unwind ? { unwind: i.unwind } : {}),
+                });
+                continue;
+            }
+        }
+        instructions.push(i);
+    }
+    b.instructions = instructions.filter((i) => !dropped.has(i));
+    b.instructions.forEach((i) => nestedBlocks(i).forEach((nested) => rewriteBlock(nested, uses)));
+}
+
+function canonicalizeFunction(f: IRFunction): void {
+    const uses = new Map<ValueId, number>();
+    countUses(f.body, uses);
+    rewriteBlock(f.body, uses);
+}
+
+export function canonicalizeNativeCalls(program: TypedProgram): void {
+    for (const unit of program.units) {
+        const uses = new Map<ValueId, number>();
+        countUses(unit.entry, uses);
+        rewriteBlock(unit.entry, uses);
+        unit.functions.forEach(canonicalizeFunction);
+    }
+}

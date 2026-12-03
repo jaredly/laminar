@@ -97,8 +97,13 @@ test('expression parentheses preserve member, call and binary binding', () => {
             key: 'toString',
         }),
     ).toBe('(-1)["toString"]');
+    // Stage 2 spells a supported native directly, so the binary is not behind an arrow.
     const native = code('fn add(x: Float, y: Float) {x + y}\nadd(1.5,2.5)');
-    expect(native).toContain('=> a0 + a1');
+    expect(native).toContain('x + y');
+    expect(native).not.toContain('=>');
+    // A native outside the direct-call set keeps its first-class wrapper.
+    const wrapped = code('fn widen(x: Int) {Float.fromInt(x)}\nwiden(3)');
+    expect(wrapped).toContain('=> Number(a0)');
     expect(
         new Function(
             `return ${printExpression({ kind: 'call', callee: arrow, args: [{ kind: 'literal', value: 7 }] })}`,

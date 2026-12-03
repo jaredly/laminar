@@ -39,7 +39,8 @@ for (const witness of witnesses) {
         const before = structuredClone(original);
         const output = optimizeTypedProgram(original);
         verifyOptimizedProgram(output);
-        expect(output.body).toEqual(original);
+        // Passes may rewrite the body; disabling them keeps the independent no-op clone.
+        expect(optimizeTypedProgram(original, { optimize: false }).body).toEqual(original);
         const originals = new Set(graphNodes(original));
         expect(graphNodes(output.body).every((node) => !originals.has(node))).toBe(true);
         expect(graphNodes(output).every(Object.isFrozen)).toBe(true);
@@ -132,19 +133,18 @@ for (const ints of ['default', 'exact'] as const) {
             const options = { ints, debug };
             const enabled = lowerTs(body, options);
             const disabled = lowerTs(body, { ...options, optimization: { optimize: false } });
-            expect(enabled.code).toBe(disabled.code);
             expect(enabled.optimized.passesEnabled).toBe(true);
             expect(disabled.optimized.passesEnabled).toBe(false);
             expect(lowerOptimizedTs(enabled.optimized, options).optimized).toBe(enabled.optimized);
-            expect(compileTs(body, options).code).toBe(
-                compileTs(body, { ...options, optimization: { optimize: false } }).code,
-            );
+            // Stage 2 spells supported natives directly, so the enabled body is structurally
+            // different while the disabled body keeps the original global/call pairs.
+            expect(enabled.code).not.toBe(disabled.code);
+            expect(lowerOptimizedTs(disabled.optimized, options).code).toBe(disabled.code);
             const js = compileTsJavaScript(body, options);
             const noPass = compileTsJavaScript(body, {
                 ...options,
                 optimization: { optimize: false },
             });
-            expect(js.code).toBe(noPass.code);
             const expected = ints === 'exact' ? [25n, 15n] : [25, 15];
             expect(js.program.main()).toEqual(expected);
             expect(noPass.program.main()).toEqual(expected);
@@ -245,7 +245,7 @@ test('module identities, nominal registries, quantifiers, bindings and origins a
     );
     const original = structuredClone(body);
     const output = prepareProgram(body);
-    expect(output.body).toEqual(body);
+    expect(prepareProgram(body, { optimize: false }).body).toEqual(body);
     expect(output.body.nominalTypes!.length).toBeGreaterThan(0);
     expect(
         output.body.units.some((unit) =>

@@ -1136,6 +1136,89 @@ function* runTypedProgram(
     };
     const executeBlock = function* (u: IRUnit, b: IRBlock, f: Frame): Run<Argument | Raised> {
         const oldPlaces = new Set(f.places.keys());
+        /**
+         * Call an already-read callable. A direct native call uses this same path, so its
+         * arguments finish, checked errors unwind, and a computed lens result scopes alike.
+         */
+        const performCall = function* (
+            fn: Data,
+            args: Argument[],
+            signature: SemanticType & { tag: 'fn' },
+            detached: boolean | undefined,
+            unwindSteps: UnwindStep[] | undefined,
+            origin: string,
+        ): Run<Argument | Raised> {
+            // Reify an empty unit focus as a unit value at the call boundary.
+            // The callee's input contract describes initialized values, not caller availability.
+            args.forEach((arg, n) => {
+                if (isLens(arg)) {
+                    const t = signature.args[n];
+                    if (t.tag !== 'flow') error('Call mode mismatch');
+                    arg.replace(materialize(arg.peek(), (t as typeof t & { tag: 'flow' }).read));
+                }
+            });
+            if (detached) {
+                // A task that never returns leaves its type open, as a loop does.
+                const returns = signature.result;
+                if (
+                    returns.tag !== 'plain' ||
+                    (returns.value.tag !== 'variable' &&
+                        !(returns.value.tag === 'tuple' && !returns.value.items.length))
+                )
+                    return error('A spawned task must return ()', origin);
+                // The task is read here, on the spawning task; its call runs on its own.
+                // The task gets its own copy of what it can read.
+                const supplied = new Map<string, Data>(
+                    [...f.needs].map(([name, v]) => [name, copy(v)]),
+                );
+                yield {
+                    op: 'spawn',
+                    task: (function* (): Run<void> {
+                        const called = invoke(fn, args, supplied);
+                        const returned: Argument | Raised =
+                            'run' in called ? yield* enter(called.run) : called.value;
+                        // Generic code only shows what it returns here.
+                        if (returned !== null) error('A spawned task must return ()', origin);
+                    })(),
+                };
+                return null;
+            }
+            let called: ReturnType<typeof invoke>;
+            try {
+                called = invoke(fn, args, f.needs);
+            } catch (e) {
+                // A native runs here, so a trap in one is this call's.
+                if (e instanceof BackendDiagnostic) e.node ??= origin;
+                throw e;
+            }
+            const returned: Argument | Raised =
+                'run' in called ? yield* enter(called.run) : called.value;
+            // An owned argument is the callee's to end.
+            const borrowed = args.filter((arg, n): arg is Lens => {
+                const t = signature.args[n]!;
+                return isLens(arg) && !(t.tag === 'flow' && t.owned);
+            });
+            const finish = function* (): Run<void> {
+                // Lenses end like nested scopes, the last argument first.
+                for (const arg of [...borrowed].reverse()) {
+                    owned(arg.peek());
+                    if (arg.finish !== nothing) yield* enter(arg.finish());
+                }
+            };
+            if (isRaised(returned)) {
+                // A callee that threw left its lenses as a return would have.
+                yield* enter(finish());
+                yield* enter(unwind(f, unwindSteps ?? error('Unexpected throw', origin)));
+                returned.origin ??= origin;
+                options.onRaise?.(returned.origin);
+                return returned;
+            }
+            let result: Argument = returned;
+            if (!borrowed.length) return result;
+            if (isLens(result)) result = scoped(result, finish);
+            else yield* enter(finish());
+            return result;
+        };
         for (const i of b.instructions) {
             if (++steps > (options.maxSteps ?? 1_000_000))
                 throw new BackendDiagnostic(
@@ -1291,84 +1374,40 @@ function* runTypedProgram(
                 case 'call': {
                     const fn = data(take(f, i.callee)),
                         args = i.args.map((id) => take(f, id));
-                    // Reify an empty unit focus as a unit value at the call boundary.
-                    // The callee's input contract describes initialized values, not caller availability.
                     const sourceCallType = valueTypes.get(u)!.get(i.callee)!;
                     if (sourceCallType.tag !== 'plain' || sourceCallType.value.tag !== 'fn')
                         return error('Missing concrete call contract');
-                    const signature = sourceCallType.value;
-                    args.forEach((arg, n) => {
-                        if (isLens(arg)) {
-                            const t = signature.args[n];
-                            if (t.tag !== 'flow') error('Call mode mismatch');
-                            arg.replace(
-                                materialize(arg.peek(), (t as typeof t & { tag: 'flow' }).read),
-                            );
-                        }
-                    });
-                    if (i.detached) {
-                        // A task that never returns leaves its type open, as a loop does.
-                        const returns = signature.result;
-                        if (
-                            returns.tag !== 'plain' ||
-                            (returns.value.tag !== 'variable' &&
-                                !(returns.value.tag === 'tuple' && !returns.value.items.length))
-                        )
-                            return error('A spawned task must return ()', i.origin);
-                        const origin = i.origin;
-                        // The task is read here, on the spawning task; its call runs on its own.
-                        // The task gets its own copy of what it can read.
-                        const supplied = new Map<string, Data>(
-                            [...f.needs].map(([name, v]) => [name, copy(v)]),
-                        );
-                        yield {
-                            op: 'spawn',
-                            task: (function* (): Run<void> {
-                                const called = invoke(fn, args, supplied);
-                                const returned: Argument | Raised =
-                                    'run' in called ? yield* enter(called.run) : called.value;
-                                // Generic code only shows what it returns here.
-                                if (returned !== null)
-                                    error('A spawned task must return ()', origin);
-                            })(),
-                        };
-                        result = null;
-                        break;
-                    }
-                    let called: ReturnType<typeof invoke>;
-                    try {
-                        called = invoke(fn, args, f.needs);
-                    } catch (e) {
-                        // A native runs here, so a trap in one is this call's.
-                        if (e instanceof BackendDiagnostic) e.node ??= i.origin;
-                        throw e;
-                    }
-                    const returned: Argument | Raised =
-                        'run' in called ? yield* enter(called.run) : called.value;
-                    // An owned argument is the callee's to end.
-                    const borrowed = args.filter((arg, n): arg is Lens => {
-                        const t = signature.args[n]!;
-                        return isLens(arg) && !(t.tag === 'flow' && t.owned);
-                    });
-                    const finish = function* (): Run<void> {
-                        // Lenses end like nested scopes, the last argument first.
-                        for (const arg of [...borrowed].reverse()) {
-                            owned(arg.peek());
-                            if (arg.finish !== nothing) yield* enter(arg.finish());
-                        }
-                    };
-                    if (isRaised(returned)) {
-                        // A callee that threw left its lenses as a return would have.
-                        yield* enter(finish());
-                        yield* enter(unwind(f, i.unwind ?? error('Unexpected throw', i.origin)));
-                        returned.origin ??= i.origin;
-                        options.onRaise?.(returned.origin);
-                        return returned;
-                    }
+                    const returned = yield* performCall(
+                        fn,
+                        args,
+                        sourceCallType.value,
+                        i.detached,
+                        i.unwind,
+                        i.origin,
+                    );
+                    if (isRaised(returned)) return returned;
                     result = returned;
-                    if (!borrowed.length) break;
-                    if (isLens(result)) result = scoped(result, finish);
-                    else yield* enter(finish());
+                    break;
+                }
+                case 'native': {
+                    const signature = i.instance.type;
+                    if (signature.tag !== 'fn') return error('Native is not callable', i.origin);
+                    const fn: NativeValue = {
+                        kind: 'native',
+                        name: requireImport(i.instance.definition, 'reference').name,
+                        throws: signature.throws,
+                    };
+                    const args = i.args.map((id) => take(f, id));
+                    const returned = yield* performCall(
+                        fn,
+                        args,
+                        signature,
+                        i.detached,
+                        i.unwind,
+                        i.origin,
+                    );
+                    if (isRaised(returned)) return returned;
+                    result = returned;
                     break;
                 }
                 case 'aslens': {

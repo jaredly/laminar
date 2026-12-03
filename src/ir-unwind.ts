@@ -70,6 +70,7 @@ export function alsoDropping(block: IRBlock, drops: readonly Cleanup[], from = 0
             case 'throw':
                 return { ...i, unwind: [...i.unwind, ...drops] };
             case 'call':
+            case 'native':
                 return i.unwind ? { ...i, unwind: [...i.unwind, ...drops] } : i;
             case 'scope':
             case 'inject':
@@ -126,6 +127,8 @@ function operands(i: Instruction): ValueId[] {
             return [i.lens];
         case 'call':
             return [i.callee, ...i.args];
+        case 'native':
+            return i.args;
         case 'closure':
             return i.captures.map((c) => c.value);
         default:
@@ -253,6 +256,9 @@ export function insertUnwind(
             if (i.op === 'throw') i.unwind = unwinding(mine, handler);
             else if (i.op === 'call') {
                 if (!i.detached && throwing(i.callee)) i.unwind = unwinding(mine, handler);
+            } else if (i.op === 'native') {
+                const t = i.instance.type;
+                if (!i.detached && t.tag === 'fn' && t.throws) i.unwind = unwinding(mine, handler);
             } else if (i.op === 'aslens') {
                 // A cleanup can handle errors locally even though no error may escape it.
                 // It executes later, with its own backing and exception boundaries; walking

@@ -3,12 +3,13 @@ import type { Instance, EncodedLiteral } from '../../typed-ir/typed-ir.ts';
 import { BackendDiagnostic } from '../../backend/target.ts';
 import { printExpression } from './syntax.ts';
 import { requireImport } from '../../runtime-imports.ts';
+import { nativeNamesInCategory } from '../../native-semantics.ts';
 const q = JSON.stringify;
 const fail = (message: string): never => {
     throw new BackendDiagnostic('ts-unsupported', message);
 };
-const arithmetic = new Set(['+', '-', '*', '/', '%', '~-']);
-const taskNatives = new Set(['spawn', 'chanNew', 'chanSend', 'chanRecv', 'sleep']);
+const arithmetic = new Set(nativeNamesInCategory('arithmetic'));
+const taskNatives = new Set(nativeNamesInCategory('task'));
 export function scalarLowering(
     exact: boolean,
     flow: (t: SemanticFlow) => string,
@@ -31,21 +32,16 @@ export function scalarLowering(
         if ('char' in v) return `new Char(${v.char.codePointAt(0)})`;
         return v.number === '-0' ? '-0' : v.number;
     };
-    const native = (instance: Instance): string => {
+    /** The operation itself. Used both for a first-class native and for a direct call. */
+    const nativeCall = (instance: Instance, operands: readonly string[]): string => {
         requireImport(instance.definition, 'ts');
         const n = instance.definition.slice(7),
             t = instance.type;
         if (t.tag !== 'fn') return fail('Native is not callable');
-        // The runtime's task/host natives already yield; their callable type says so.
+        // The runtime's task/host natives already yield; they have no direct expression.
         if (taskNatives.has(n) || (suspending && (n === 'getInput' || n === 'waitKey')))
-            return suspending
-                ? javascript
-                    ? `rt.${n}`
-                    : cast(`(rt.${n} as unknown)`, flow({ tag: 'plain', value: t }))
-                : fail('Tasks require suspending mode');
-        const args = t.args.map((a, i) => `a${i}${javascript ? '' : `: ${flow(a)}`}`),
-            a = 'a0',
-            b = 'a1';
+            return fail('A suspending native needs its runtime call form');
+        const [a, b, c] = operands;
         const operand = t.args[0];
         const ot = operand?.tag === 'plain' ? operand.value : undefined;
         let e = '';
@@ -64,7 +60,8 @@ export function scalarLowering(
                     ? {
                           kind: 'unary',
                           operator: '-',
-                          value: { kind: 'verbatim-literal', source: left },
+                          // A direct call may inline a negative literal; keep the signs apart.
+                          value: { kind: 'verbatim-literal', source: `(${left})` },
                       }
                     : {
                           kind: 'binary',
@@ -84,29 +81,30 @@ export function scalarLowering(
             if (word && !big) result = `Number(${result})`;
             e =
                 (n === '/' || n === '%') && ot.name !== 'Float'
-                    ? `(${b} === ${big ? '0n' : '0'} ? scalarError('DivisionByZero') : ${result})`
+                    ? // Object.is keeps a literal operand from narrowing to a literal type.
+                      `(Object.is(${b}, ${big ? '0n' : '0'}) ? scalarError('DivisionByZero') : ${result})`
                     : result;
         } else if (arithmetic.has(n)) {
         } else if (['==', '!=', 'assertEqual'].includes(n))
             e =
                 n === 'assertEqual'
-                    ? `(scalarEqual(${a},${b}) ? null : scalarError('AssertionFailed', 'assertEqual failed\\n  actual:   ' + scalarDescribe(a0,${q(ot)}) + '\\n  expected: ' + scalarDescribe(a1,${q(ot)})))`
+                    ? `(scalarEqual(${a},${b}) ? null : scalarError('AssertionFailed', 'assertEqual failed\\n  actual:   ' + scalarDescribe(${a},${q(ot)}) + '\\n  expected: ' + scalarDescribe(${b},${q(ot)})))`
                     : `${n === '!=' ? '!' : ''}scalarEqual(${a},${b})`;
         else if (['<', '>', '<=', '>='].includes(n) && ot?.tag === 'variable')
-            e = `scalarOrder(${q(n)},a0,a1)`;
+            e = `scalarOrder(${q(n)},${a},${b})`;
         else if (['<', '>', '<=', '>='].includes(n))
             e = `(${a}${ot?.tag === 'con' && ot.name === 'Char' ? '.code' : ''} ${n} ${b}${ot?.tag === 'con' && ot.name === 'Char' ? '.code' : ''})`;
         else if (n === 'not') e = `!${a}`;
         else if (n === 'assert')
             e = `(${a} ? null : scalarError('AssertionFailed','The condition is false'))`;
-        else if (n === 'panic') e = `scalarError('Panic',a0)`;
+        else if (n === 'panic') e = `scalarError('Panic',${a})`;
         else if (n === 'toFloat') e = `Number(${a})`;
         else if (n === 'heapsize') e = exact ? '0n' : '0';
         else if (['round', 'floor', 'ceil', 'trunc'].includes(n))
             e = cast(`roundInt(${q(n)},${a},${exact})`, exact ? 'bigint' : 'number');
         else if (n === 'charCode') e = exact ? `BigInt(${a}.code)` : `${a}.code`;
         else if (n === 'charFromCode')
-            e = `((Number(${a}) < 0 || Number(${a}) > 1114111 || (Number(${a}) >= 55296 && Number(${a}) <= 57343)) ? scalarError('InvalidCharCode',a0) : new Char(Number(${a})))`;
+            e = `((Number(${a}) < 0 || Number(${a}) > 1114111 || (Number(${a}) >= 55296 && Number(${a}) <= 57343)) ? scalarError('InvalidCharCode',${a}) : new Char(Number(${a})))`;
         else if (['toU8', 'toU32', 'toU64', 'toInt'].includes(n)) {
             const bits = n === 'toU8' ? 8 : n === 'toU32' ? 32 : 64;
             const integer =
@@ -125,29 +123,50 @@ export function scalarLowering(
                 e = `wordBits(${q(n)},${a},${t.args.length > 1 ? b : '0'},${ot.name === 'U8' ? 8 : ot.name === 'U32' ? 32 : 64})`;
             }
         } else if (n === 'fst' || n === 'snd')
-            e = `rt.project(rt.ref(()=>a0.peek(),v=>{a0.replace(v)}),[${n === 'fst' ? 0 : 1}])`;
-        else if (n === 'charList') e = 'stringChars(a0)';
-        else if (n === 'print') e = `(rt.print(a0),null)`;
+            e = `rt.project(rt.ref(()=>${a}.peek(),v=>{${a}.replace(v)}),[${n === 'fst' ? 0 : 1}])`;
+        else if (n === 'charList') e = `stringChars(${a})`;
+        else if (n === 'print') e = `(rt.print(${a}),null)`;
         else if (n === '[::]') e = 'new Vector([])';
-        else if (n === '[:push:]') e = 'rt.push(a0,a1)';
-        else if (n === 'array') e = 'rt.array(a0,a1)';
+        else if (n === '[:push:]') e = `rt.push(${a},${b})`;
+        else if (n === 'array') e = `rt.array(${a},${b})`;
         else if (n === 'size')
-            e = exact ? 'BigInt(rt.read(a0).items.length)' : 'rt.read(a0).items.length';
-        else if (n === '[]') e = `rt.element(a0,a1,${exact})`;
-        else if (n === 'swapElements') e = `rt.swapElements(a0,a1,a2,${exact})`;
-        else if (n === 'slice') e = `rt.slice(a0,a1,a2,${exact})`;
-        else if (n === 'write') e = 'rt.write(a0)';
-        else if (n === 'getInput') e = 'rt.getInput(a0)';
-        else if (n === 'waitKey') e = 'rt.waitKey(a0)';
-        else if (n === 'random') e = cast(`rt.random(a0,${exact})`, exact ? 'bigint' : 'number');
-        else if (n === 'readBytes') e = 'rt.readBytes(a0)';
-        else if (n === 'writeBytes') e = `rt.writeBytes(a0,rt.read(a1),false,${exact})`;
-        else if (n === 'writeFile') e = `rt.writeBytes(a0,a1,true,${exact})`;
-        else if (n === 'dup') e = `rt.copy(rt.read(a0))`;
+            e = exact ? `BigInt(rt.read(${a}).items.length)` : `rt.read(${a}).items.length`;
+        else if (n === '[]') e = `rt.element(${a},${b},${exact})`;
+        else if (n === 'swapElements') e = `rt.swapElements(${a},${b},${c},${exact})`;
+        else if (n === 'slice') e = `rt.slice(${a},${b},${c},${exact})`;
+        else if (n === 'write') e = `rt.write(${a})`;
+        else if (n === 'getInput') e = `rt.getInput(${a})`;
+        else if (n === 'waitKey') e = `rt.waitKey(${a})`;
+        else if (n === 'random') e = cast(`rt.random(${a},${exact})`, exact ? 'bigint' : 'number');
+        else if (n === 'readBytes') e = `rt.readBytes(${a})`;
+        else if (n === 'writeBytes') e = `rt.writeBytes(${a},rt.read(${b}),false,${exact})`;
+        else if (n === 'writeFile') e = `rt.writeBytes(${a},${b},true,${exact})`;
+        else if (n === 'dup') e = `rt.copy(rt.read(${a}))`;
         else return fail(`Native ${n} is not supported in Phase 1`);
+        return e;
+    };
+    const native = (instance: Instance): string => {
+        requireImport(instance.definition, 'ts');
+        const n = instance.definition.slice(7),
+            t = instance.type;
+        if (t.tag !== 'fn') return fail('Native is not callable');
+        // The runtime's task/host natives already yield; their callable type says so.
+        if (taskNatives.has(n) || (suspending && (n === 'getInput' || n === 'waitKey')))
+            return suspending
+                ? javascript
+                    ? `rt.${n}`
+                    : cast(`(rt.${n} as unknown)`, flow({ tag: 'plain', value: t }))
+                : fail('Tasks require suspending mode');
+        const args = t.args.map((a, i) => `a${i}${javascript ? '' : `: ${flow(a)}`}`);
+        const e = nativeCall(
+            instance,
+            t.args.map((_, i) => `a${i}`),
+        );
         const reference = suspending
             ? `(function* (${args.join(',')})${javascript ? '' : `: Run<${flow(t.result)}>`} { return ${e}; })`
             : `((${args.join(',')})${javascript ? '' : `: ${flow(t.result)}`} => ${e})`;
+        const operand = t.args[0];
+        const ot = operand?.tag === 'plain' ? operand.value : undefined;
         const usesDictionary =
             arithmetic.has(n) ||
             n.startsWith('bit') ||
@@ -156,5 +175,5 @@ export function scalarLowering(
             ? `((${dictionary(ot)}${javascript ? '' : `: Num<${flow({ tag: 'plain', value: ot })}>`})=>${reference})(${dictionary(ot)})`
             : reference;
     };
-    return { literal, native };
+    return { literal, native, nativeCall };
 }
