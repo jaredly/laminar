@@ -1,10 +1,11 @@
 import { printOptimizedProgram } from '../src/optimized-ir/print.ts';
 import {
-    checkSource,
+    checkSourceWithItems,
     compileProgram,
     compileLinear,
     resolvePolicy,
     CompileError,
+    type TopLevelItem,
 } from '../src/compiler-core.ts';
 import { backends, type Backend } from './backends.ts';
 import { printTypedProgram } from '../src/typed-ir/print-typed.ts';
@@ -24,15 +25,25 @@ export type Inspection = {
     concrete: string;
     code: string;
     error?: string;
+    /** Each top-level item's inferred type and source position. */
+    items: TopLevelItem[];
 };
 export type InspectRequest = { id: number; source: string; backend: Backend };
 export type InspectResponse = Inspection & { id: number };
 
 /** Keep checked IR available even when a backend cannot lower the program. */
 export function inspectSource(source: string, backend: Backend): Inspection {
-    const result: Inspection = { typed: '', optimized: '', linear: '', concrete: '', code: '' };
+    const result: Inspection = {
+        typed: '',
+        optimized: '',
+        linear: '',
+        concrete: '',
+        code: '',
+        items: [],
+    };
     try {
-        const program = checkSource(source);
+        const { program, items } = checkSourceWithItems(source);
+        result.items = items;
         result.typed = printTypedProgram(program);
         if (resolvePolicy(source).mode === 'pure') {
             try {

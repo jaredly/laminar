@@ -33,7 +33,8 @@ import { declaredInts, type Mode } from './frontend/mode.ts';
 import { emitTs } from './backends/ts/emit.ts';
 import { lowerTs } from './backends/ts/lower.ts';
 
-export { CompileError, checkSource, resolvePolicy } from './frontend.ts';
+export { CompileError, checkSource, checkSourceWithItems, resolvePolicy } from './frontend.ts';
+export type { TopLevelItem } from './frontend.ts';
 export { optimizeTypedProgram, prepareProgram } from './optimized-ir/optimize.ts';
 export { verifyOptimizedProgram } from './optimized-ir/verify.ts';
 export { printOptimizedProgram } from './optimized-ir/print.ts';

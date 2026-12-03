@@ -1,4 +1,38 @@
 
+- Error provenance
+- in-editor outline w/ inferred types goodness
+    -> then we can do error provenance
+
+---
+
+- EFFECT goodness. that means, we want to infer whether a function has effects. I also kinda want to know what effects it has.
+- I do like the idea that 'all effects come from the platform'.
+- I have the sense that we could know which effects are async-needing, allowing us to specialize on async vs not (given that async has much more scaffolding on C and JS)
+- so effects would be carried around in a tagged union. A *toplevel exported function* can declare that it doesn't contain any effects. (but only if it doesn't take any functions in its arguments)
+
+---
+
+What would we lose if we dropped custom lens forms?
+b/c we're doing a ton of work to support them.
+like all of the `back` stuff could be nixed I'm pretty sure.
+
+hmmmm I had been thinking that we'd get free memory management with it
+buuuuut it seems like maybe reference counting is going to be necessary anyway,
+and works fine/better.
+
+---
+
+- fix lexer papercuts ({x: 1 + 2}) doesn't parse
+- make linear IR a little more normal looking, the @ looks weird, we don't need suffixes for names that aren't shadowed
+- binary ops should be inline instead of prefix x == y, not @==(x, y)
+- let t0 = nil; let t1 = cons(4, t0); let t2 = cons(2, t1)... let's inline simple expressions and constants
+
+- ooh what was the thing about loop/recur? I wonder if I should add that.
+
+- alsooo what about an ocaml backend y'all
+
+---
+
 Roc uses ? for functions that might throw.
 Do I want that?
 Right now I don't require babysitting exception-throwing functions.
@@ -63,6 +97,12 @@ Before I publicize:
 
 Plans in motion
 
+- [/] optimizing typescript output
+    - [x] 1-plain-fns
+    - [x] 2-little-lens
+    - [/] bump
+    - [/] deep-update
+    - [/] errors
 - [x] no traps thx
 - [/] modules and impl
     - [x] mutual recursion

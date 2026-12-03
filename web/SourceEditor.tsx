@@ -2,19 +2,54 @@ import React from 'react';
 import { CodeJar } from 'codejar';
 import { highlightSource, type HighlightRole } from '../src/highlight.ts';
 
-export function SourceEditor({
-    value,
-    onChange,
-}: {
-    value: string;
-    onChange: (source: string) => void;
-}) {
+export type SourceEditorHandle = {
+    /** Focus the editor and put the caret at a source offset, scrolling it into view. */
+    focusAt: (offset: number) => void;
+};
+
+export const SourceEditor = React.forwardRef<
+    SourceEditorHandle,
+    { value: string; onChange: (source: string) => void }
+>(function SourceEditor({ value, onChange }, ref) {
     const element = React.useRef<HTMLDivElement>(null);
     const jar = React.useRef<CodeJar | null>(null);
     const change = React.useRef(onChange);
     change.current = onChange;
     const currentValue = React.useRef(value);
     currentValue.current = value;
+    React.useImperativeHandle(ref, () => ({
+        focusAt(offset) {
+            const editor = element.current;
+            if (!editor) return;
+            editor.focus({ preventScroll: true });
+            const selection = window.getSelection();
+            if (!selection) return;
+            let remaining = Math.max(0, offset);
+            const range = document.createRange();
+            const walker = document.createTreeWalker(editor, NodeFilter.SHOW_TEXT);
+            let placed = false;
+            for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+                const length = node.textContent?.length ?? 0;
+                if (remaining <= length) {
+                    range.setStart(node, remaining);
+                    placed = true;
+                    break;
+                }
+                remaining -= length;
+            }
+            if (placed) range.collapse(true);
+            else {
+                range.selectNodeContents(editor);
+                range.collapse(false);
+            }
+            selection.removeAllRanges();
+            selection.addRange(range);
+            const caret = range.getBoundingClientRect();
+            const box = editor.getBoundingClientRect();
+            if (caret.top < box.top) editor.scrollTop -= box.top - caret.top + 22;
+            else if (caret.bottom > box.bottom) editor.scrollTop += caret.bottom - box.bottom + 22;
+        },
+    }));
     React.useEffect(() => {
         const editor = CodeJar(
             element.current!,
@@ -57,7 +92,7 @@ export function SourceEditor({
             spellCheck={false}
         />
     );
-}
+});
 
 const syntaxColors: Record<HighlightRole, string> = {
     keyword: '#c5a3ff',

@@ -37,10 +37,11 @@ import {
 } from './frontend/dependencies.ts';
 import type { Names, Scope, Expansion } from './frontend/impls.ts';
 import { lowerTypedProgram } from './typed-ir/lower-typed.ts';
+import { printSemanticType } from './typed-ir/print-typed.ts';
 import type { Elaboration } from './frontend/elaborated.ts';
 import type { TypedProgram } from './typed-ir/typed-ir.ts';
 import { BackendDiagnostic } from './backend/target.ts';
-import { TypeDiagnostic } from './frontend/types.ts';
+import { printScheme, printType, TypeDiagnostic } from './frontend/types.ts';
 import {
     declaredInts,
     declaredMode,
@@ -269,22 +270,83 @@ export type CheckedRejection = {
     failure?: TestFailure;
 };
 
+/** One top-level definition or expression, as the type checker inferred it. */
+export type TopLevelItem = {
+    /** The definition's name, or `entry` for the file's final expression. */
+    name: string;
+    kind: 'function' | 'constant' | 'entry';
+    /** The inferred type, written as a diagnostic would write it. */
+    type: string;
+    /** The offset of the item's first character in the source. */
+    loc: number;
+};
+
 /**
  * Parse and type check a source file, producing verified typed IR. Tests are left out, and so
  * are `rejects` blocks, which are parsed but not checked.
  */
 export function checkSource(source: string, options: SourceOptions = {}): TypedProgram {
-    if (hasProgramHost(options)) return checkProgram(programSource(source, options), options);
-    const { elaborations, imports, nominalTypes } = analyze(source, options);
+    return checkSourceWithItems(source, options).program;
+}
+
+/**
+ * As {@link checkSource}, with a summary of each top-level item's inferred type and position.
+ * Items are absent when a module host checks a whole program, whose interfaces span files.
+ */
+export function checkSourceWithItems(
+    source: string,
+    options: SourceOptions = {},
+): { program: TypedProgram; items: TopLevelItem[] } {
+    if (hasProgramHost(options))
+        return { program: checkProgram(programSource(source, options), options), items: [] };
+    const { elaborations, imports, nominalTypes, interface: iface } = analyze(source, options);
     try {
         const program = lowerTypedProgram(elaborations, imports, nominalTypes);
         const ints = declaredInts(source);
         if (typeof ints === 'object')
             throw new CompileError('usage', 'unknown-ints', `Unknown integer mode ${ints.invalid}`);
-        return ints ? { ...program, ints } : program;
+        const marks = resolvePolicy(source, options.mode).linearTypes;
+        return {
+            program: ints ? { ...program, ints } : program,
+            items: topLevelItems(elaborations, iface, marks),
+        };
     } catch (error) {
         throw backendError(error, source);
     }
+}
+
+/** The checker's own schemes print names, rows and bounds; the entry has only a semantic type. */
+function topLevelItems(
+    elaborations: readonly Elaboration[],
+    iface: CheckedInterface,
+    marks: boolean,
+): TopLevelItem[] {
+    return elaborations.map((elaboration) => {
+        const ast = elaboration.source;
+        const loc = ast.loc;
+        if (ast.type !== 'fn' || !ast.name)
+            return {
+                name: 'entry',
+                kind: 'entry',
+                type: printSemanticType(
+                    elaboration.signature.type,
+                    elaboration.signature.quantified,
+                ),
+                loc,
+            };
+        const scheme = iface.values.get(ast.name)?.scheme;
+        const constant = ast.constant === true;
+        // A constant is checked as a function of no arguments; its value is what it names.
+        const type =
+            scheme && constant && scheme.body.tag === 'fn' && scheme.body.args.length === 0
+                ? scheme.body.result.tag === 'plain'
+                    ? printType(scheme.body.result.value, scheme, marks)
+                    : printScheme(scheme, marks)
+                : scheme
+                  ? printScheme(scheme, marks)
+                  : printSemanticType(elaboration.signature.type, elaboration.signature.quantified);
+        return { name: ast.name, kind: constant ? 'constant' : 'function', type, loc };
+    });
 }
 
 /**

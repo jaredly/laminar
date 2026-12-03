@@ -2,7 +2,7 @@ import React from 'react';
 import { playgroundExamples as samples, exampleGroups } from './examples.ts';
 import { useProgram } from './useProgram.ts';
 import { useCompiledProgram } from './useCompiledProgram.ts';
-import { SourceEditor } from './SourceEditor.tsx';
+import { SourceEditor, type SourceEditorHandle } from './SourceEditor.tsx';
 import { backends, type Backend } from './backends.ts';
 import { useInspection } from './useInspection.ts';
 import './editor.css';
@@ -50,6 +50,7 @@ export function App() {
         compiled.reset();
     };
     const inspection = useInspection(code, backend);
+    const editor = React.useRef<SourceEditorHandle>(null);
     const screen = React.useRef<HTMLPreElement>(null);
     const text = inspection.result?.[view] ?? '';
     const diagnostic =
@@ -145,6 +146,7 @@ export function App() {
                         </div>
                     )}
                     <SourceEditor
+                        ref={editor}
                         value={code}
                         onChange={(source) => {
                             setCode(source);
@@ -157,6 +159,50 @@ export function App() {
                         </span>
                         <span>{code.split('\n').length} lines</span>
                     </footer>
+                </section>
+                <section className="panel types-panel" aria-label="Inferred types">
+                    <div className="panel-toolbar">
+                        <div>
+                            <span className="eyebrow">02 / TYPES</span>
+                            <h2>Inferred types</h2>
+                        </div>
+                        <span className="types-count">
+                            {inspection.pending
+                                ? 'Checking…'
+                                : `${inspection.result?.items.length ?? 0} items`}
+                        </span>
+                    </div>
+                    {inspection.pending ? (
+                        <div className="empty-state">Checking…</div>
+                    ) : inspection.result?.items.length ? (
+                        <ol className="types-list">
+                            {inspection.result.items.map((item, index) => (
+                                <li key={`${index}-${item.loc}`}>
+                                    <button
+                                        className="type-item"
+                                        onClick={() => editor.current?.focusAt(item.loc)}
+                                        title={`Jump to ${item.name} in the source`}
+                                    >
+                                        <span className={`type-kind ${item.kind}`}>
+                                            {item.kind === 'entry'
+                                                ? 'expr'
+                                                : item.kind === 'constant'
+                                                  ? 'const'
+                                                  : 'fn'}
+                                        </span>
+                                        <span className="type-name">{item.name}</span>
+                                        <span className="type-signature">{item.type}</span>
+                                    </button>
+                                </li>
+                            ))}
+                        </ol>
+                    ) : (
+                        <div className="empty-state">
+                            {inspection.result?.error
+                                ? 'Types are unavailable while the program does not check.'
+                                : 'Add a definition to see its inferred type.'}
+                        </div>
+                    )}
                 </section>
                 <section className="panel console-panel" aria-label="Program console">
                     <div className="console-heading">
@@ -228,7 +274,7 @@ export function App() {
                 <section className="panel compiler-panel" aria-label="Compiler output">
                     <div className="panel-toolbar">
                         <div>
-                            <span className="eyebrow">02 / INSPECT</span>
+                            <span className="eyebrow">03 / INSPECT</span>
                             <h2>Inside the compiler</h2>
                         </div>
                         <label className="select-label">

@@ -1118,93 +1118,16 @@ grammar.add('LensPart', [
 
 grammar.add('TypeField', [
     // TypeField:1
-    option(
-        list(
-            ' ',
-            list(':', b('name', 'id'), wrapper('(', list(',', many('args', 'Type')))),
-            lit('=>'),
-            rest('body', 'Type', false),
-        ),
-        ({
-            name,
-            args,
-            body,
-            node,
-        }: {
-            name: Id;
-            args: Type[];
-            body: Type;
-            node: Node;
-        }): TypeField => ({
-            name: name.text,
-            type: { type: 'fn', args, body } as Type,
-            loc: node.loc,
-        }),
-    ),
-    // TypeField:2
-    option(
-        list(
-            ' ',
-            list(':', b('name', 'id'), wrapper('(', list(',', many('args', 'Type')))),
-            list('', lit('='), b('needs', 'Needs'), lit('>')),
-            rest('body', 'Type', false),
-        ),
-        ({
-            name,
-            args,
-            needs,
-            body,
-            node,
-        }: {
-            name: Id;
-            args: Type[];
-            needs: Needs;
-            body: Type;
-            node: Node;
-        }): TypeField => ({
-            name: name.text,
-            type: { type: 'fn', args, needs, body } as Type,
-            loc: node.loc,
-        }),
-    ),
-    // TypeField:3
-    option(
-        list(' ', list(':', b('name', 'id'), lit('once')), rest('value', 'Type', false)),
-        ({ name, value, node }: { name: Id; value: Type; node: Node }): TypeField => ({
-            name: name.text,
-            type: kinded(value, 'once'),
-            loc: node.loc,
-        }),
-    ),
-    // TypeField:4
-    option(
-        list(' ', list(':', b('name', 'id'), lit('linear')), rest('value', 'Type', false)),
-        ({ name, value, node }: { name: Id; value: Type; node: Node }): TypeField => ({
-            name: name.text,
-            type: kinded(value, 'linear'),
-            loc: node.loc,
-        }),
-    ),
-    // TypeField:5
-    option(
-        list(' ', list(':', b('name', 'id'), lit('mut')), rest('value', 'Type', false)),
-        ({ name, value, node }: { name: Id; value: Type; node: Node }): TypeField => ({
-            name: name.text,
-            type: mutType(value, node.loc),
-            loc: node.loc,
-        }),
-    ),
-    // TypeField:6
     option(list('', lit('...'), lit('_')), ({ node }: { node: Node }): TypeField => ({
         rest: { type: 'id', text: '_', loc: node.loc } as Id,
         loc: node.loc,
     })),
-    // TypeField:7
+    // TypeField:2
     option(
         list('', lit('...'), b('rest', 'id')),
         ({ rest, node }: { rest: Id; node: Node }): TypeField => ({ rest, loc: node.loc }),
     ),
-    // TypeField:8
+    // TypeField:3
     option(
         list(
             '',
@@ -1229,7 +1152,7 @@ grammar.add('TypeField', [
             loc: node.loc,
         }),
     ),
-    // TypeField:9
+    // TypeField:4
     option(
         list(':', b('name', 'id'), b('type', 'Type')),
         ({ name, type, node }: { name: Id; type: Type; node: Node }): TypeField => ({
@@ -3249,7 +3172,11 @@ grammar.add('FnArg', [
     // FnArg:2
     option(
         list(':', b('pat', 'Pat'), b('typ', 'Type')),
-        ({ pat, typ, node }: { pat: Pat; typ: Type; node: Node }): FnArg => ({ pat, typ }),
+        ({ pat, typ, node }: { pat: Pat; typ: Type; node: Node }): FnArg => ({
+            pat,
+            typ,
+            ...(typ.type === 'fn' && typ.kind ? { mut: true } : {}),
+        }),
     ),
     // FnArg:3
     option(
@@ -3267,52 +3194,6 @@ grammar.add('FnArg', [
     ),
     // FnArg:5
     option(
-        list(' ', list(':', b('pat', 'Pat'), lit('once')), rest('value', 'Type', false)),
-        ({ pat, value, node }: { pat: Pat; value: Type; node: Node }): FnArg => ({
-            pat,
-            typ: kinded(value, 'once'),
-            mut: true,
-        }),
-    ),
-    // FnArg:6
-    option(
-        list(' ', list(':', b('pat', 'Pat'), lit('linear')), rest('value', 'Type', false)),
-        ({ pat, value, node }: { pat: Pat; value: Type; node: Node }): FnArg => ({
-            pat,
-            typ: kinded(value, 'linear'),
-            mut: true,
-        }),
-    ),
-    // FnArg:7
-    option(
-        list(
-            ' ',
-            lit('mut'),
-            list(':', b('pat', 'Pat'), lit('once')),
-            rest('value', 'Type', false),
-        ),
-        ({ pat, value, node }: { pat: Pat; value: Type; node: Node }): FnArg => ({
-            pat,
-            typ: kinded(value, 'once'),
-            mut: true,
-        }),
-    ),
-    // FnArg:8
-    option(
-        list(
-            ' ',
-            lit('mut'),
-            list(':', b('pat', 'Pat'), lit('linear')),
-            rest('value', 'Type', false),
-        ),
-        ({ pat, value, node }: { pat: Pat; value: Type; node: Node }): FnArg => ({
-            pat,
-            typ: kinded(value, 'linear'),
-            mut: true,
-        }),
-    ),
-    // FnArg:9
-    option(
         list(
             ' ',
             list(':', b('pat', 'Pat'), wrapper('(', list(',', many('args', 'Type')))),
@@ -3324,7 +3205,7 @@ grammar.add('FnArg', [
             typ: { type: 'fn', args, body } as Type,
         }),
     ),
-    // FnArg:10
+    // FnArg:6
     option(
         list(
             ' ',
@@ -3346,7 +3227,7 @@ grammar.add('FnArg', [
             node: Node;
         }): FnArg => ({ pat, typ: { type: 'fn', args, needs, body } as Type }),
     ),
-    // FnArg:11
+    // FnArg:7
     option(
         list(
             ' ',
@@ -3361,7 +3242,7 @@ grammar.add('FnArg', [
             mut: true,
         }),
     ),
-    // FnArg:12
+    // FnArg:8
     option(
         list(
             ' ',

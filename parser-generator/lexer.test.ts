@@ -32,9 +32,54 @@ it('should do vectors', () => {
     expect(compact(read('[:1,2,3:]'))).toEqual(['[:,', '1', '2', '3']);
 });
 
-// it('should do record with op', () => {
-//     expect(compact(read('{x: a + 1}'))).toEqual(['{:,', 'x', [' ', 'a', '+', '1']]);
-// });
+it('should do record with op', () => {
+    expect(compact(read('{x: a + 1}'))).toEqual(['{:', 'x', [' ', 'a', '+', '1']]);
+});
+
+it('should keep a record value as a spaced expression', () => {
+    expect(compact(read('{x: 2 + 3}'))).toEqual(['{:', 'x', [' ', '2', '+', '3']]);
+    expect(compact(read('{x: 2 + 3, y: 4}'))).toEqual([
+        '{,',
+        [':', 'x', [' ', '2', '+', '3']],
+        [':', 'y', '4'],
+    ]);
+});
+
+it('should keep a vector element value spaced', () => {
+    expect(compact(read('[a: b c]'))).toEqual(['[:', 'a', [' ', 'b', 'c']]);
+});
+
+it('should keep statement colons tight', () => {
+    expect(compact(readLine('x: a + 1\n'))).toEqual([' ', [':', 'x', 'a'], '+', '1']);
+});
+
+it('should keep a single-line block tight', () => {
+    expect(compact(read('{ let g = fn (x: R): R x }'))).toEqual([
+        '{ ',
+        'let',
+        'g',
+        '=',
+        'fn',
+        [':', ['(:', 'x', 'R'], 'R'],
+        'x',
+    ]);
+    expect(compact(read('{"a": 2 + 3}'))).toEqual(['{:', ['"', 'a'], [' ', '2', '+', '3']]);
+});
+
+it('should not let trailing spaces change a line join', () => {
+    const expected = ['\n', 'x', 'y'];
+    expect(compact(readFile('x \ny').node)).toEqual(expected);
+    expect(compact(readFile('x\n y').node)).toEqual(expected);
+    expect(compact(readFile('x\t\ny').node)).toEqual(expected);
+    expect(compact(readFile('x  \r\ny').node)).toEqual(expected);
+});
+
+it('should keep the grammar colon tight', () => {
+    expect(compact(readFile('["x" name:id type:Type]', grammarConfig).node)).toEqual([
+        '\n',
+        ['[ ', ['"', 'x'], [':', 'name', 'id'], [':', 'type', 'Type']],
+    ]);
+});
 
 it('should ignore newlines between elemesn', () => {
     expect(
@@ -119,7 +164,7 @@ it('should ignore trailing commas between semis', () => {
 
 it('should handle stuff', () => {
     expect(JSON.stringify(compact(read('[(a: b / m, c: d) => e + f]')))).toMatchInlineSnapshot(
-        `"["[ ",["(,",[" ",[":","a","b"],"/","m"],[":","c","d"]],"=>","e","+","f"]"`,
+        `"["[ ",["(,",[":","a",[" ","b","/","m"]],[":","c","d"]],"=>","e","+","f"]"`,
     );
 });
 
