@@ -1,5 +1,6 @@
+import { canonicalizeScalarReads } from '../optimized-ir/scalar-read.ts';
+import { canonicalizeNativeCalls } from '../optimized-ir/native.ts';
 import { prepareProgram } from '../optimized-ir/optimize.ts';
-import { expandNativeUnit } from '../optimized-ir/expand.ts';
 import { verifyOptimizedProgram } from '../optimized-ir/verify.ts';
 import type { OptimizedProgram, OptimizationOptions } from '../optimized-ir/optimized-ir.ts';
 import type { SemanticFlow } from '../frontend/elaborated.ts';
@@ -316,9 +317,8 @@ export function specializeOptimizedProgram(
             return record;
         }
         const copy = structuredClone(unit!);
-        // Specialization and the concrete/linear consumers still speak the original
-        // vocabulary; expand the direct form through the verified adapter.
-        expandNativeUnit(copy);
+        // Canonical operations survive cloning and substitution. Identity-bound generic
+        // facts do not: representation inference derives new instance-local annotations.
         copy.id = record.id;
         if (copy.definition) copy.definition = record.id;
         copy.signature.quantified = [];
@@ -377,6 +377,12 @@ export function specializeOptimizedProgram(
     verifyTypedProgram(lowered);
     // Unions first: erasing records would take the labels off a union's row.
     const program: TypedProgram = eraseRecordForms(unions.program(lowered));
+    // Substitution can prove scalar copies that were unknown for generic T. Reuse
+    // the semantic recognizers before deriving instance-local representations.
+    if (optimized.passesEnabled) {
+        canonicalizeScalarReads(program);
+        canonicalizeNativeCalls(program);
+    }
     // Self recursion is visible before verification of a unit; dependencies precede consumers.
     verifyTypedProgram(program);
     const instances = eraseRecords(

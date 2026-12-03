@@ -496,6 +496,7 @@ export function inferRepresentations(
                     out = reaching.length ? join(reaching, true) : typeRep(i.out.type.value);
                     break;
                 }
+                case 'scalar-read':
                 case 'constant':
                 case 'string':
                 case 'construct':
@@ -590,11 +591,24 @@ export function inferRepresentations(
                     if (escapes(i.out.id, body)) addMember(i.out.type.value, member);
                     break;
                 }
-                case 'scalar-read':
-                case 'native':
-                    return fail(
-                        'Canonical calls/reads are expanded before representation inference',
-                    );
+                case 'native': {
+                    s.knownPlaces.clear();
+                    const callee: CallableMember = {
+                        kind: 'native',
+                        definition: i.instance.definition,
+                    };
+                    const args = i.args.map((id) => get(s, id));
+                    const called = invoke(callee, args, chain, i.out.type);
+                    out = called.result;
+                    record.calls.push({
+                        value: i.out.id,
+                        target: called.target,
+                        callee,
+                        arguments: args,
+                        result: out,
+                    });
+                    break;
+                }
                 case 'call': {
                     s.knownPlaces.clear();
                     const value = get(s, i.callee),

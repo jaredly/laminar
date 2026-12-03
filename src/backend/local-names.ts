@@ -44,7 +44,8 @@ export function localNames(program: ConcreteProgram, c: ConcreteCode, allocator:
                 localBindings.push(i);
                 sourceSlots.push(...patternSlots(i.pattern));
             }
-            if (i.op === 'move' || i.op === 'acquire') sourceSlots.push(i.slot);
+            if (i.op === 'move' || i.op === 'scalar-read' || i.op === 'acquire')
+                sourceSlots.push(i.slot);
             concreteBlocks(i).forEach(scan);
         }
     };
@@ -87,7 +88,7 @@ export function localNames(program: ConcreteProgram, c: ConcreteCode, allocator:
         lensSlot: (id: string) => SlotRef | undefined,
     ): string | undefined =>
         preferred.get(i.out.id) ??
-        (i.op === 'move'
+        (i.op === 'move' || i.op === 'scalar-read'
             ? bindingName(i.slot)
             : i.op === 'invoke' &&
                 program.wrappers.find((w) => w.id === i.wrapper)?.kind === 'native'

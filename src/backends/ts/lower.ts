@@ -1,3 +1,4 @@
+import { borrowedCompletionOrder } from '../../typed-ir/place-semantics.ts';
 import { reportingDescriptors, reportingDescriptor } from '../../reporting.ts';
 import { matchStatements } from './control.ts';
 import { patternLowering } from './patterns.ts';
@@ -955,9 +956,7 @@ export function lowerOptimizedTs(optimized: OptimizedProgram, options: TsOptions
                         const finish =
                             !options.debug && instructionFacts.get(i)?.call?.normal === 'empty'
                                 ? ''
-                                : borrowed
-                                      .slice()
-                                      .reverse()
+                                : borrowedCompletionOrder(borrowed)
                                       .map(
                                           (a) =>
                                               `${options.debug ? `rt.read(${name(a)});` : ''}${finishLens(name(a))}`,
@@ -1257,9 +1256,7 @@ export function lowerOptimizedTs(optimized: OptimizedProgram, options: TsOptions
                         const finish =
                             !options.debug && instructionFacts.get(i)?.call?.normal === 'empty'
                                 ? ''
-                                : borrowed
-                                      .slice()
-                                      .reverse()
+                                : borrowedCompletionOrder(borrowed)
                                       .map(
                                           (a) =>
                                               `${options.debug ? `rt.read(${name(a)});` : ''}${finishLens(name(a))}`,

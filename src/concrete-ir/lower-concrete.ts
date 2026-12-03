@@ -175,7 +175,13 @@ export function lowerConcreteProgram(
         record.values.forEach((v) => discover(v.representation));
         const walk = (b: IRBlock) => {
             for (const i of b.instructions) {
-                if (i.op === 'call') {
+                if (i.op === 'native') {
+                    typeGroup(typeKey(i.instance.type));
+                    memberGroup(
+                        { kind: 'native', definition: i.instance.definition },
+                        typeKey(i.instance.type),
+                    );
+                } else if (i.op === 'call') {
                     const callee = values.get(i.callee) ?? fail('Missing callable annotation'),
                         call = calls.get(i.out.id)!;
                     if (callee.kind !== 'callable') return fail('Call operand is not callable');
@@ -545,6 +551,14 @@ export function lowerConcreteProgram(
                         callable: c.id,
                         captures: i.op === 'closure' ? i.captures : [],
                     };
+                }
+                if (i.op === 'native') {
+                    const g = memberGroup(
+                        { kind: 'native', definition: i.instance.definition },
+                        typeKey(i.instance.type),
+                    );
+                    const w = wrapper(g, calls.get(i.out.id)!, memberEnvironment(g).environment);
+                    return { ...i, out, wrapper: w.id, abi: w.abi };
                 }
                 if (i.op === 'call') {
                     const contract = calls.get(i.out.id)!;

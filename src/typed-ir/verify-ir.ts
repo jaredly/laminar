@@ -1815,6 +1815,7 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
                                     if (loan?.owners) local.add(loan.place);
                                 } else if (
                                     instruction.op === 'move' ||
+                                    instruction.op === 'scalar-read' ||
                                     instruction.op === 'acquire'
                                 )
                                     refs.push(instruction.slot);

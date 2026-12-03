@@ -1,7 +1,10 @@
+import {
+    borrowedCompletionOrder,
+    scalarCopyType,
+    directLens,
+} from '../typed-ir/place-semantics.ts';
 import { nestedBlocks, type IRBlock, type SlotRef } from '../typed-ir/typed-ir.ts';
 import { countUses } from './native.ts';
-import { scalarCopyType } from '../typed-ir/place-semantics.ts';
-import { directLens } from '../typed-ir/place-semantics.ts';
 import type { InstructionFacts } from './optimized-ir.ts';
 
 /** Descriptive facts only: these never authorize deleting executable cleanup. */
@@ -99,9 +102,9 @@ export function analyzeBlock(
                 const borrowed = fn.args.flatMap((arg, k) =>
                     arg.tag === 'flow' && !arg.owned ? [instruction.args[k]!] : [],
                 );
-                const completions = [...borrowed]
-                    .reverse()
-                    .map((id) => values.get(id)?.completion ?? 'unknown');
+                const completions = borrowedCompletionOrder(borrowed).map(
+                    (id) => values.get(id)?.completion ?? 'unknown',
+                );
                 const ordered: Completion = completions.some((c) => c === 'unknown')
                     ? 'unknown'
                     : completions.flatMap((c) => (Array.isArray(c) ? c : []));

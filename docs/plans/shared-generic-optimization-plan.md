@@ -1,8 +1,9 @@
 # Shared generic optimization before backend lowering
 
-Status: implementation in progress, 2026-12-02. Stages 0–5 are complete; Stages 6–7
-remain pending. The shared optimizer canonicalizes supported scalar natives and scalar
+Status: implementation in progress, 2026-12-03. Stages 0–6 are complete; Stage 7
+remains pending. The shared optimizer canonicalizes supported scalar natives and scalar
 copy reads; TypeScript lowers them without forwarding values or read lenses.
+C/Go preserve both canonical forms through specialization and concrete lowering.
 
 Supersedes [TypeScript readability: native operations and simple lenses](ts-output-readability-followup-plan.md).
 Builds on [Readable TypeScript output](ts-output-readability-plan.md),
@@ -15,7 +16,7 @@ Resolve target-independent operations and prove unnecessary work absent before
 backends choose a representation. TypeScript should receive scalar reads, known
 native invocations, and explicit facts about storage and restoration, rather than
 discovering them after constructing runtime lenses and forwarding functions.
-C and Go should consume the same generic optimization stage before specialization.
+C and Go consume the same generic optimization stage before specialization.
 
 Preserve the checked `TypedProgram` as the language-level reference and inspection
 artifact. Introduce a separate, verified `OptimizedProgram` contract whose semantic
@@ -684,6 +685,62 @@ changes and run C safety instrumentation and Go execution gates for affected cas
 Exit: at least native identity/scalar-read canonicalization is shared end-to-end
 by TS, C, and Go, and duplicated semantic logic for those cases has been removed.
 Record remaining target-specific logic with a concrete reason.
+
+Completed 2026-12-03. Specialization preserves canonical native/scalar-read
+instructions and substitutes their complete instances and annotations. No generic
+identity-bound fact map is copied to a specialized graph. Shared recognizers run
+again after substitution and semantic erasure, exposing scalar instances of generic
+copies while preserving aggregate/unknown cases and the disabled-pass contract.
+Representation inference and its independent verifier derive fresh instance-local
+value/call contracts, including lens-selector variants.
+
+Concrete IR retains scalar reads and native identity with explicit verified
+wrapper/ABI/error layouts. C/Go lower these operations directly without reconstructing
+function or read-lens SSA values. `backend/native-call.ts` replaces duplicated
+native wrapper/definition recognition; `borrowedCompletionOrder` is shared by
+provenance analysis, TS and both native lowerers. Concrete printing and all seven
+previously stale snapshots now reflect the adopted vocabulary and the earlier
+literal-branch simplification.
+
+Native storage, lens backing, flushes, allocation/drop/free, numerical emission,
+and target purity policies remain representation-specific for the reasons recorded
+in [optimized IR](../optimized-ir.md). In particular, immutable language scalar
+String still needs a C owned duplicate or shared retain; Go safely retains its
+immutable GC-backed value. The typed verifier now counts scalar-read slots when
+checking temporary cleanup dependency protection. Regressions cover both details,
+substituted scalar/aggregate variants, original graph immutability, malformed
+representation/concrete contracts, snapshots, ordered effects, first-class natives,
+checked unwinding and enabled/disabled compilation.
+
+Validation: the focused C/Go/TS adoption and local-pass gate passed 111 tests and
+432 assertions, including strict TS on Bun/Node, C ASan/UBSan and optimized builds,
+Go execution and installed Emscripten. The native/library ABI gate passed 206 tests
+and 615 assertions across lens specialization selectors, host exports, imported
+modules, reachability and owned-lens execution. The separate checked-throw execution
+gate passed 125 tests, 70 assertions and 30 snapshots with native C safety
+instrumentation and Go execution. The new adoption cases exercise both enabled and
+disabled generic passes. The focused reproduction command is:
+
+```sh
+EM_CACHE=/private/tmp/laminar-stage5-em-cache LAMINAR_EXEC=1 LAMINAR_BACKENDS=native,go,ts GOFLAGS=-p=1 GOMAXPROCS=2 TMPDIR=/private/tmp bun test test/optimized-ir/native-adoption.test.ts test/optimized-ir/native.test.ts test/optimized-ir/scalar-read.test.ts test/optimized-ir/permissions.test.ts test/c/locals.test.ts test/go/locals.test.ts test/c/optimize.test.ts test/go/simplify.test.ts
+```
+
+The complete TypeScript backend suite passed 134 tests and 12,670 assertions,
+including all 968 synchronous corpus witnesses on Bun/Node in both integer modes.
+The shared-IR/optimizer/specialization/representation/concrete/linear gate passed
+840 tests, with 83 intentional execution skips and 100,076 assertions, including
+the independently landed linear-try printer tests on the final tree. Its
+23 concrete-printer snapshots pass, including the refreshed canonical operations.
+The complete sharded native/Go corpus passed 1,664 tests (830 execution witnesses
+per backend plus corpus classification/restriction checks), with no failures.
+Every native witness runs under C ASan/UBSan and optimized C; Go runs the same
+reference expectations. Reproduce with:
+
+```sh
+LAMINAR_BACKENDS=native,go GOFLAGS=-p=1 GOMAXPROCS=2 TMPDIR=/private/tmp bun test --parallel=4 --max-concurrency=1 test/corpus
+```
+
+Repository `tsc --noEmit`, targeted formatter checks and `git diff --check` pass.
 
 ### Stage 7: final validation, inspection, and documentation
 

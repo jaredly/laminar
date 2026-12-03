@@ -495,8 +495,18 @@ export function lconcrete(program: ConcreteProgram, options: ConcretePrintOption
                     );
                     break;
                 case 'scalar-read':
+                    expression = words('scalar-read', slot(i.slot));
+                    break;
                 case 'native':
-                    throw new Error('Canonical calls/reads are expanded before concrete printing');
+                    expression = words(
+                        call(i.instance.definition, i.args.map(value)),
+                        'via',
+                        name(i.wrapper),
+                        ':',
+                        name(i.abi),
+                        ...(i.unwind ? [unwind(i.unwind)] : []),
+                    );
+                    break;
                 default: {
                     const unknown: never = i;
                     throw new Error(`Unknown concrete operation: ${JSON.stringify(unknown)}`);

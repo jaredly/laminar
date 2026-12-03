@@ -1,11 +1,12 @@
 # Generic optimization contract and Stage 0 audit
 
-Stages 0–5, 2026-12-02. This document fixes the contracts for the implementation in
+Stages 0–6, 2026-12-03. This document fixes the contracts for the implementation in
 [the staged plan](plans/shared-generic-optimization-plan.md). Stage 1 implements the
 verified optimization boundary; Stage 2 adds the direct native form and its first
 canonicalization pass. Stage 3 adds shared provenance and scalar-read canonicalization.
 Stage 4 adds shared simplification and lowering permissions; Stage 5 consumes them in
-TypeScript representation and shared target-local passes. Native adoption remains Stage 6.
+TypeScript representation and shared target-local passes. Stage 6 preserves canonical
+operations through specialization and representation analysis into C/Go.
 
 ## Program and fact ownership
 
@@ -231,12 +232,11 @@ are already bound, so multi-use operands are not re-evaluated, and argument orde
 unchanged. A checked throw wraps the expression with the existing unwind actions; a trap
 bypasses them.
 
-Specialization and linear lowering have not adopted the direct form. They expand it
-deterministically through `src/optimized-ir/expand.ts`, inserting a fresh `global` native
-and the original `call`, then verify the result. This is the explicit compatibility
-boundary; Stage 6 should remove the expansion once C/Go consume the canonical identity.
-The same optimized generic body therefore feeds both direct TypeScript and
-specialization-based C/Go compilation. Stage 2 tests live in
+At Stage 2, specialization and linear lowering used the deterministic
+`src/optimized-ir/expand.ts` adapter, inserting a fresh `global` native and the
+original `call`, then verifying the result. Stage 6 removes that expansion from
+specialization: C/Go now consume canonical identity directly. Linear lowering
+retains the verified compatibility adapter. Stage 2 tests live in
 `test/optimized-ir/native.test.ts`.
 
 ## Stage 3 scalar reads and shared provenance
@@ -295,9 +295,9 @@ existing `getPath` and `checkFull` implementations with the original projection 
 empty-place diagnostics; it constructs no lens for a scalar read. Incoming storage
 is peeked without ending it. `expandNativeProgram`/`expandNativeUnit` now expand
 both canonical forms: a scalar read becomes a deterministic fresh acquire/global/
-call sequence with its retained dup instance and sharing mode. Specialization,
-linear lowering and consequently C/Go use this verified compatibility boundary.
-Native consumption of the canonical forms themselves remains Stage 6 work.
+call sequence with its retained dup instance and sharing mode. Stage 3 used this
+boundary for specialization and linear lowering; Stage 6 replaces it for native
+compilation, while linear lowering retains the compatibility expansion.
 
 `test/optimized-ir/scalar-read.test.ts` covers original/transformed/expanded
 execution, enabled/disabled TS passes in both integer modes and debug settings,
@@ -434,3 +434,67 @@ examples, original/transformed evaluator comparison, passes enabled/disabled,
 default/exact integers, debug/release, direct/suspending execution, strict Bun/Node
 assembly, old swap values, consumed RHS, snapshots, type changes, deferred lenses,
 checked cleanup, unknown aliases, fusion order and move-before-overflow ownership.
+
+## Stage 6 specialization and native adoption
+
+Specialization preserves `native` and `scalar-read` instructions and substitutes
+all semantic annotations, native instances, and scalar copy instances alongside
+ordinary instructions. It no longer calls `expandNativeUnit`. Native/copy
+instances still request their imports and dependencies, so quantifiers, nominal
+metadata, export roots and module reporting retain their existing contracts.
+Generic facts belong to the original frozen body and never enter specialized
+variants. After needs/union/record lowering, enabled passes rerun the shared
+scalar/native recognizers: a generic `T` remains unknown until its instance is
+provably scalar; aggregate, opaque and unknown copies retain their lens calls.
+Disabled passes disable this instance-level canonicalization too.
+
+Representation inference computes fresh value and call annotations for each
+specialized instance and each lens topology variant. A scalar read has its
+semantic scalar layout and does not invalidate the source or acquire restoration.
+A canonical native directly supplies its known member and ordered arguments,
+without constructing a callable SSA value or rediscovering a global/call pair.
+The independent representation verifier checks the native target, provenance,
+argument/result contracts and call coverage against the specialized graph.
+
+Concrete IR preserves scalar reads and adds the verified wrapper/ABI to native
+instructions. The wrapper fixes concrete argument/result/error layouts; it does
+not introduce a runtime forwarding function. Concrete verification checks every
+native target/ABI and every read's output, slot and retained copy instance against
+the semantic body. Both operations print directly, including nested cleanup and
+checked handlers, and survive JSON round trips. Concrete snapshots now show
+native operations and direct recursion reads; the seven stale printer snapshots
+from earlier stages are updated here because their representation is directly
+affected by this adoption.
+
+C/Go lower scalar reads at their original sequence point from the shared semantic
+slot. C materializes the read expression before later effects, retaining or duplicating
+String backing according to the output ownership mode; Go uses its
+existing storage snapshot/version mechanism, including deferred cleanup edges.
+The typed verifier includes scalar reads when independently checking temporary
+cleanup dependency protection. Neither backend reconstructs an acquire/dup graph
+or ends the source lens. Canonical
+natives use the same numeric and checked-error emission as first-class natives,
+with no callable operand. `backend/native-call.ts` is the shared native identity
+query for canonical operations and verified first-class wrappers, replacing the
+repeated backend wrapper/definition recognizers. The shared
+`borrowedCompletionOrder` query is used by generic provenance, TS and C/Go;
+aggregate children retain source order and returned lenses still defer completion.
+
+Retained target logic has specific representation responsibilities:
+
+| Retained logic                                                  | Reason                                                                                                             |
+| --------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| C/Go numeric emission and local folding policies                | Native Int/word arithmetic, C undefined-behavior guards and Go operations differ from TS checked/default integers. |
+| C sharing/duplication, reference counts, drops and frees        | Heap ownership and allocation are physical; scalar-read does not authorize aggregate copy elision.                 |
+| Go lazy aggregate copying and storage snapshots                 | GC ownership, slice backing and deferred expressions require target storage versions.                              |
+| Lens backing, ABI adaptation, flushes and restoration callbacks | Thin/scattered/selected lenses and returned ownership depend on concrete layout and target memory.                 |
+| First-class/indirect callable provenance and dispatch           | Canonicalization deliberately leaves escaping natives and unknown function values intact.                          |
+| Native pure/removable emission classification                   | C/Go target arithmetic and allocation rules differ; generic canonical identity alone is no purity proof.           |
+
+`test/optimized-ir/native-adoption.test.ts` checks end-to-end canonical forms,
+substitution-sensitive scalar recognition, disabled passes, independent verification
+of forged annotations, original graph immutability and execution parity. Its C/Go
+execution compares enabled and disabled generic optimization, including sanitizer
+and optimized C builds. Existing scalar-read, native, permission, lens-selector,
+module/export and corpus gates cover scoped/incoming/returned restoration,
+checked unwinding, first-class values, heap copies and snapshot timing.

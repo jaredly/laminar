@@ -376,7 +376,13 @@ export function verifyConcreteProgram(p: ConcreteProgram): void {
         r.values.forEach((v) => discover(v.representation));
         const walk = (body: IRBlock): void => {
             for (const i of body.instructions) {
-                if (i.op === 'call') {
+                if (i.op === 'native') {
+                    discover({ kind: 'callable', type: typeKey(i.instance.type) });
+                    discoverMember(
+                        { kind: 'native', definition: i.instance.definition },
+                        typeKey(i.instance.type),
+                    );
+                } else if (i.op === 'call') {
                     const callee = values.get(i.callee)!,
                         call = calls.get(i.out.id)!;
                     if (callee.kind !== 'callable') return fail('Call operand is not callable');
@@ -792,6 +798,35 @@ export function verifyConcreteProgram(p: ConcreteProgram): void {
                             captures: i.op === 'closure' ? i.captures : [],
                         },
                         'Reified callable construction changed',
+                    );
+                } else if (i.op === 'native') {
+                    if (o.op !== 'native') return fail('Native was not concretized');
+                    const contract = calls.get(i.out.id)!;
+                    const member = memberRecord(
+                        { kind: 'native', definition: i.instance.definition },
+                        typeKey(i.instance.type),
+                    );
+                    const expectedABI = aid(
+                        contract.arguments.map(storage),
+                        storage(contract.result),
+                        errorLayout(typeKey(i.instance.type)),
+                    );
+                    const wrapperKey = JSON.stringify([
+                        'wrapper',
+                        target,
+                        graphKey,
+                        groupKeyOf(member),
+                        contractKey(contract),
+                        expectedABI,
+                        member.environment,
+                    ]);
+                    const w = wrapper(concreteName('wrapper', wrapperKey));
+                    usedWrappers.add(w.id);
+                    checkEntry(member, w, contract);
+                    eq(
+                        o,
+                        { ...i, out: o.out, wrapper: w.id, abi: expectedABI },
+                        'Concrete native target/ABI changed',
                     );
                 } else if (i.op === 'call') {
                     if (o.op !== 'invoke') return fail('Call was not concretized');

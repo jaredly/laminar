@@ -500,6 +500,7 @@ export function verifyRepresentations(
                             requireEqual(v, handled, '`try` result representation mismatch');
                         break;
                     }
+                    case 'scalar-read':
                     case 'constant':
                     case 'string':
                     case 'tuple':
@@ -616,6 +617,7 @@ export function verifyRepresentations(
                         if (escapes(i.out.id, b)) derivedMember(i.out.type.value, member);
                         break;
                     }
+                    case 'native':
                     case 'call': {
                         s.knownPlaces.clear();
                         const call = calls.get(i.out.id) ?? fail('Missing call annotation');
@@ -634,13 +636,18 @@ export function verifyRepresentations(
                         )
                             fail('Unexpected call annotation');
                         usedCalls.add(i.out.id);
-                        const calleeValue = get(s, i.callee),
+                        const calleeValue =
+                                i.op === 'native'
+                                    ? { kind: 'callable' as const, type: typeKey(i.instance.type) }
+                                    : get(s, i.callee),
                             incoming = i.args.map((id) => get(s, id));
                         if (calleeValue.kind !== 'callable')
                             return fail('Call operand is not callable');
                         const members = membersOf(calleeValue.type);
                         const known =
-                            s.known.get(i.callee) ??
+                            (i.op === 'native'
+                                ? { kind: 'native' as const, definition: i.instance.definition }
+                                : s.known.get(i.callee)) ??
                             (members.length === 1 && members[0]!.kind === 'native'
                                 ? members[0]
                                 : undefined);
@@ -805,10 +812,7 @@ export function verifyRepresentations(
             v.captures.map(repKey),
             v.arguments.map(repKey),
         ]);
-        if (
-            v.key !== expectedKey ||
-            v.id !== `rep_${stableHash(v.key)}`
-        )
+        if (v.key !== expectedKey || v.id !== `rep_${stableHash(v.key)}`)
             fail('Noncanonical variant key or name');
         if (v.arguments.length !== fn.type.args.length || v.captures.length !== fn.captures.length)
             fail('Variant parameter/capture arity mismatch');

@@ -1,3 +1,5 @@
+import { nativeCallOperation } from '../../backend/native-call.ts';
+import { borrowedCompletionOrder } from '../../typed-ir/place-semantics.ts';
 import { reportingDescriptors, layoutReportingDescriptor, reportingName } from '../../reporting.ts';
 import { definitionOrigin } from '../../typed-ir/typed-ir.ts';
 import {
@@ -3185,15 +3187,17 @@ ${joinCode(
                         ? [i.value]
                         : i.op === 'aslens'
                           ? [i.initial]
-                          : i.op === 'invoke'
-                            ? [i.callee, ...i.args]
-                            : i.op === 'make-callable'
-                              ? i.captures.map((c) => c.value)
-                              : i.op === 'string'
-                                ? i.parts.map((p) => p.value)
-                                : i.op === 'tuple' || i.op === 'construct'
-                                  ? i.items
-                                  : [];
+                          : i.op === 'native'
+                            ? i.args
+                            : i.op === 'invoke'
+                              ? [i.callee, ...i.args]
+                              : i.op === 'make-callable'
+                                ? i.captures.map((c) => c.value)
+                                : i.op === 'string'
+                                  ? i.parts.map((p) => p.value)
+                                  : i.op === 'tuple' || i.op === 'construct'
+                                    ? i.items
+                                    : [];
                 const operands = new Map(operandIds.map((id) => [id, values.get(id)!]));
                 const value = (id: string) =>
                     code(operands.get(id) ?? unsupported('Missing Go operand'));
@@ -3330,6 +3334,12 @@ ${joinCode(
                             }
                         };
                         break;
+                    }
+                    case 'scalar-read': {
+                        const copied = snapshot(storage.get(ref(i.slot)), id, body, name);
+                        dataValues.set(i.out.id, copied);
+                        values.set(i.out.id, () => read(copied, id));
+                        continue;
                     }
                     case 'move': {
                         const contents = storage.get(ref(i.slot));
@@ -3542,14 +3552,20 @@ ${joinCode(
                             )} }${entries}}`;
                         break;
                     }
+                    case 'native':
                     case 'invoke': {
+                        const calleeId = () =>
+                            i.op === 'invoke'
+                                ? i.callee
+                                : unsupported('Native has no callable value');
                         const w = program.wrappers.find((w) => w.id === i.wrapper)!;
+                        const native = nativeCallOperation(i, w);
                         const abi = program.abis.find((a) => a.id === i.abi)!;
                         const isLens = layout(id).fields.some((f) => f.name === 'restore');
                         const adapters: { finish: (body: Statement[]) => void }[] = [];
                         // Lenses end like nested scopes, the last argument first.
                         const finishAdapters = (body: Statement[]) =>
-                            [...adapters].reverse().forEach((a) => a.finish(body));
+                            borrowedCompletionOrder(adapters).forEach((a) => a.finish(body));
                         if (i.detached) {
                             if (layout(id).kind !== 'unit')
                                 return unsupported('A spawned task must return ()');
@@ -3557,14 +3573,14 @@ ${joinCode(
                             // happens on the new one. A direct call of code with no captures
                             // reads nothing, and Go allows no unused local.
                             const task = fresh(),
-                                callee = operands.get(i.callee)!,
+                                callee = operands.get(calleeId())!,
                                 at: Statement[] = [];
                             body.push(at);
                             let materialized = false;
-                            operands.set(i.callee, () => {
+                            operands.set(calleeId(), () => {
                                 if (!materialized) {
                                     materialized = true;
-                                    declare(outputLayouts.get(i.callee)!, code(callee), at, task);
+                                    declare(outputLayouts.get(calleeId())!, code(callee), at, task);
                                 }
                                 return task;
                             });
@@ -3622,12 +3638,7 @@ ${joinCode(
                         }
                         let args: Expr[] = [];
                         let duplicate: Data | undefined;
-                        if (
-                            w?.kind === 'native' &&
-                            w.definition === 'native/dup' &&
-                            !i.share &&
-                            reachesHeap(id)
-                        ) {
+                        if (native?.name === 'dup' && !i.share && reachesHeap(id)) {
                             // Each leaf that reaches heap data is copied lazily, so a field the
                             // program never reads is never copied. Copying is allocation only.
                             const lens = lenses.get(i.args[0]!)!;
@@ -3652,14 +3663,14 @@ ${joinCode(
                             duplicate = copy(snapshot(storage.get(lens.view), id, body, name), id);
                             expr = () => read(duplicate!, id);
                             adapters.push({ finish: lens.finish });
-                        } else if (w?.kind === 'native' && w.definition === 'native/dup') {
+                        } else if (native?.name === 'dup') {
                             // A shared read aliases the data (it is never written, and the GC
                             // reclaims it); a scalar dup has nothing to copy.
                             const lens = lenses.get(i.args[0]!)!;
                             duplicate = snapshot(storage.get(lens.view), id, body, name);
                             expr = () => read(duplicate!, id);
                             adapters.push({ finish: lens.finish });
-                        } else if (w?.kind === 'native' && w.definition === 'native/size') {
+                        } else if (native?.name === 'size') {
                             const lens = lenses.get(i.args[0]!)!,
                                 vector = endpoint(outputLayouts.get(i.args[0]!)!, 'read');
                             // The local exists only if something reads it: Go rejects unused
@@ -3680,11 +3691,7 @@ ${joinCode(
                             });
                             lens.finish(body);
                             continue;
-                        } else if (
-                            w?.kind === 'native' &&
-                            w.definition === 'native/swapElements' &&
-                            !abi.error
-                        ) {
+                        } else if (native?.name === 'swapElements' && !abi.error) {
                             const lens = lenses.get(i.args[2]!)!,
                                 vector = endpoint(outputLayouts.get(i.args[2]!)!, 'read');
                             body.push(
@@ -3693,11 +3700,7 @@ ${joinCode(
                             values.set(i.out.id, zero(id));
                             lens.finish(body);
                             continue;
-                        } else if (
-                            w?.kind === 'native' &&
-                            w.definition === 'native/writeBytes' &&
-                            !abi.error
-                        ) {
+                        } else if (native?.name === 'writeBytes' && !abi.error) {
                             const lens = lenses.get(i.args[1]!)!,
                                 vector = endpoint(outputLayouts.get(i.args[1]!)!, 'read');
                             body.push(
@@ -3706,11 +3709,7 @@ ${joinCode(
                             values.set(i.out.id, zero(id));
                             lens.finish(body);
                             continue;
-                        } else if (
-                            w?.kind === 'native' &&
-                            w.definition === 'native/slice' &&
-                            !abi.error
-                        ) {
+                        } else if (native?.name === 'slice' && !abi.error) {
                             // The view is a slice of its own over the parent's array, so
                             // writes through it need no write-back.
                             const parent = lenses.get(i.args[2]!)!,
@@ -3747,11 +3746,7 @@ ${joinCode(
                                 },
                             });
                             continue;
-                        } else if (
-                            w?.kind === 'native' &&
-                            w.definition === 'native/[]' &&
-                            !abi.error
-                        ) {
+                        } else if (native?.name === '[]' && !abi.error) {
                             // The element lives in the slice's backing array, so writing
                             // through its address updates the vector in place.
                             const parent = lenses.get(i.args[1]!)!,
@@ -3781,7 +3776,7 @@ ${joinCode(
                                 },
                             });
                             continue;
-                        } else if (w?.kind === 'native' && w.definition === 'native/fst') {
+                        } else if (native?.name === 'fst') {
                             const parent = lenses.get(i.args[0]!)!;
                             lenses.set(i.out.id, {
                                 view: storage.project(parent.view, [0]),
@@ -3791,7 +3786,7 @@ ${joinCode(
                         } else {
                             args = i.args.map((v, n) => {
                                 if (!lenses.has(v)) return value(v);
-                                if (movesArgument(i.callee, n))
+                                if (movesArgument(calleeId(), n))
                                     // The callee ends it: hand over its whole restoration and
                                     // run nothing here after the call.
                                     return closureLens(
@@ -3821,15 +3816,15 @@ ${joinCode(
                                     direct && w.kind === 'invoke'
                                         ? callCode(
                                               w.code,
-                                              () => dot(value(i.callee), 'environment'),
+                                              () => dot(value(calleeId()), 'environment'),
                                               args,
                                           )
                                         : direct
-                                          ? go`${direct}(${wrapperUsesEnvironment(w.id) ? dot(value(i.callee), 'environment') : 'nil'}${joinCode(
+                                          ? go`${direct}(${wrapperUsesEnvironment(w.id) ? dot(value(calleeId()), 'environment') : 'nil'}${joinCode(
                                                 args.map((a) => go`, ${a}`),
                                                 '',
                                             )})`
-                                          : go`${dot(value(i.callee), i.field!)}(${dot(value(i.callee), 'environment')}${joinCode(
+                                          : go`${dot(value(calleeId()), i.field!)}(${dot(value(calleeId()), 'environment')}${joinCode(
                                                 args.map((a) => go`, ${a}`),
                                                 '',
                                             )})`;

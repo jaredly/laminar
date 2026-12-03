@@ -50,3 +50,9 @@ export const directLens = (slot: SlotRef): { kind: 'direct'; slot: SlotRef } => 
 });
 export const scalarCopyType = (type: SemanticType): boolean =>
     type.tag === 'con' && !type.args.length && isScalarType(type.name);
+
+/** Borrowed calls complete like nested scopes, last argument first. Aggregate lens
+ * children keep source order; this query only orders the call's borrowed arguments. */
+export function borrowedCompletionOrder<T>(argumentsInSourceOrder: readonly T[]): T[] {
+    return [...argumentsInSourceOrder].reverse();
+}

@@ -88,6 +88,7 @@ export type ConcreteInstruction =
                   | 'case'
                   | 'case-focus'
                   | 'call'
+                  | 'native'
                   | 'global'
                   | 'closure'
                   | 'aslens'
@@ -138,6 +139,8 @@ export type ConcreteInstruction =
           })[];
           lensJoin?: { kind: 'selected'; arms: string[]; result: string };
       } & ConcreteOutput)
+    | (Extract<Instruction, { op: 'native' }> &
+          ConcreteOutput & { abi: string; wrapper: string; field?: never })
     | ({
           op: 'invoke';
           origin: string;

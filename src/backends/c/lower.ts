@@ -1,3 +1,5 @@
+import { nativeCallOperation } from '../../backend/native-call.ts';
+import { borrowedCompletionOrder } from '../../typed-ir/place-semantics.ts';
 import { reportingDescriptors, layoutReportingDescriptor, reportingName } from '../../reporting.ts';
 import { definitionOrigin } from '../../typed-ir/typed-ir.ts';
 import { decodeDeclarationIdentity } from '../../frontend/identity.ts';
@@ -3301,6 +3303,16 @@ export function lowerC(
                             expr = cc`(${type(id)}){${joinCode(i.items.map(value), ', ') || '0'}}`;
                             removable = true;
                             break;
+                        case 'scalar-read': {
+                            // Language scalars include immutable String. Its C backing
+                            // still requires owned-copy or shared-retain semantics.
+                            const source = read(storage.get(ref(i.slot)), id);
+                            expr =
+                                i.out.type.tag === 'plain' && i.out.type.mode === 'shared'
+                                    ? shareValue(source, id)
+                                    : duplicate(source, id);
+                            break;
+                        }
                         case 'move':
                             removable = true;
                             rememberHome(ref(i.slot));
@@ -3893,7 +3905,12 @@ export function lowerC(
                             values.set(i.out.id, name);
                             continue;
                         }
+                        case 'native':
                         case 'invoke': {
+                            const calleeId = () =>
+                                i.op === 'invoke'
+                                    ? i.callee
+                                    : unsupported('Native has no callable value');
                             if (i.detached) return unsupported('spawn has no C implementation');
                             // An indirect call goes through the callee record's entry; a
                             // direct call invokes its known member's wrapper itself.
@@ -3901,7 +3918,7 @@ export function lowerC(
                                 i.field !== undefined &&
                                 !program.callables.some(
                                     (x) =>
-                                        x.layout === outputLayouts.get(i.callee) &&
+                                        x.layout === outputLayouts.get(calleeId()) &&
                                         x.entries.some(
                                             (e) => e.field === i.field && e.abi === i.abi,
                                         ),
@@ -3909,24 +3926,25 @@ export function lowerC(
                             )
                                 unsupported('Missing callable storage contract');
                             const w = program.wrappers.find((w) => w.id === i.wrapper)!;
+                            const native = nativeCallOperation(i, w);
                             const abi = program.abis.find((a) => a.id === i.abi)!;
                             const isLens = layout(id).fields.some((f) => f.name === 'restore');
                             const adapters: { finish: (body: Statement[]) => void }[] = [];
                             // Lenses end like nested scopes, the last argument first.
                             const finishAdapters = (body: Statement[]) =>
-                                [...adapters].reverse().forEach((a) => a.finish(body));
+                                borrowedCompletionOrder(adapters).forEach((a) => a.finish(body));
                             let args: Expr[] = [];
-                            if (w?.kind === 'native' && w.definition === 'native/dup') {
+                            if (native?.name === 'dup') {
                                 const lens = lenses.get(i.args[0]!)!;
                                 const source = read(storage.get(lens.view), id);
                                 expr = i.share ? shareValue(source, id) : duplicate(source, id);
                                 adapters.push({ finish: lens.finish });
-                            } else if (w?.kind === 'native' && w.definition === 'native/size') {
+                            } else if (native?.name === 'size') {
                                 const lens = lenses.get(i.args[0]!)!,
                                     vector = endpoint(outputLayouts.get(i.args[0]!)!, 'read');
                                 expr = cc`(int64_t)${dot(read(storage.get(lens.view), vector), 'length')}`;
                                 adapters.push({ finish: lens.finish });
-                            } else if (w?.kind === 'native' && w.definition === 'native/fst') {
+                            } else if (native?.name === 'fst') {
                                 const parent = lenses.get(i.args[0]!)!;
                                 lenses.set(i.out.id, {
                                     view: storage.project(parent.view, [0]),
@@ -3936,7 +3954,7 @@ export function lowerC(
                             } else {
                                 args = i.args.map((v, n) => {
                                     if (!lenses.has(v)) return value(v);
-                                    if (movesArgument(i.callee, n))
+                                    if (movesArgument(calleeId(), n))
                                         // The callee ends it: hand over its whole restoration
                                         // and run nothing here after the call.
                                         return closureLens(
@@ -3963,13 +3981,13 @@ export function lowerC(
                                         i.field === undefined
                                             ? cc`${wrapperFunction(i.wrapper!)}(${
                                                   takesEnvironment(i.wrapper!)
-                                                      ? dot(value(i.callee), 'environment')
+                                                      ? dot(value(calleeId()), 'environment')
                                                       : 'NULL'
                                               }${joinCode(
                                                   args.map((a) => cc`, ${a}`),
                                                   '',
                                               )})`
-                                            : cc`${dot(value(i.callee), i.field)}(${dot(value(i.callee), 'environment')}${joinCode(
+                                            : cc`${dot(value(calleeId()), i.field)}(${dot(value(calleeId()), 'environment')}${joinCode(
                                                   args.map((a) => cc`, ${a}`),
                                                   '',
                                               )})`;

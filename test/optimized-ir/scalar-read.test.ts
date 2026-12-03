@@ -216,7 +216,7 @@ test('the verifier rejects illegal reads, moved slots and forged copy contracts'
     }
 });
 
-test('verified expansion feeds linear and concrete consumers and selected backends', async () => {
+test('verified expansion feeds linear while canonical reads feed concrete and selected backends', async () => {
     const source = witnesses[0]!.source;
     expect(compileLinear(source)).toBeDefined();
     for (const target of [goTarget('test'), wasm32Emscripten('test')]) {

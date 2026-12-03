@@ -349,11 +349,10 @@ it('prints all concrete instructions: scalar', () => {
           %0: L2 = 1
           %1: L2 = scope {
               bind $x = %0
-              %2: L3 = make-callable callable1 {}
-              %3: L2 = move $x
-              %4: L2 = 2
-              %5: L2 = %2(%3, %4) via wrap0 : abi0
-              return %5 : L2
+              %2: L2 = move $x
+              %3: L2 = 2
+              %4: L2 = native/+(%2, %3) via wrap0 : abi0
+              return %4 : L2
               cleanup {drop $x}
           }
           return %1 : L2
@@ -623,12 +622,11 @@ it('prints all concrete instructions: thin-update', () => {
       }
       fn inc0(lens $p0 $p0: L3) : abi1 env L1 {
           %0: L2 = acquire $p0
-          %1: L5 = make-callable callable3 {}
-          %2: L4 = move $p0
-          %3: L4 = 1
-          %4: L4 = %1(%2, %3) via wrap4 : abi2
-          %5: L0 = swap(%0, %4)
-          return %5 : L0
+          %1: L4 = move $p0
+          %2: L4 = 1
+          %3: L4 = native/+(%1, %2) via wrap4 : abi2
+          %4: L0 = swap(%0, %3)
+          return %4 : L0
           cleanup {restored $p0 : Int}
       }
       fn entry0() : abi4 env L0 {
@@ -720,12 +718,11 @@ it('prints all concrete instructions: scattered-update', () => {
       }
       fn inc0(lens $p0 ($p0.0, $p0.1): L1) : abi2 env L3 {
           %0: L4 = acquire $p0.0
-          %1: L7 = make-callable callable1 {}
-          %2: L5 = move $p0.0
-          %3: L5 = 1
-          %4: L5 = %1(%2, %3) via wrap4 : abi4
-          %5: L2 = swap(%0, %4)
-          return %5 : L2
+          %1: L5 = move $p0.0
+          %2: L5 = 1
+          %3: L5 = native/+(%1, %2) via wrap4 : abi4
+          %4: L2 = swap(%0, %3)
+          return %4 : L2
           cleanup {restored $p0 : (Int, Int)}
       }
       fn entry0() : abi1 env L2 {
@@ -830,12 +827,11 @@ it('prints all concrete instructions: thin-pair-update', () => {
       }
       fn inc0(lens $p0 ($p0.0, $p0.1): L1) : abi2 env L3 {
           %0: L4 = acquire $p0.0
-          %1: L7 = make-callable callable1 {}
-          %2: L5 = move $p0.0
-          %3: L5 = 1
-          %4: L5 = %1(%2, %3) via wrap4 : abi4
-          %5: L2 = swap(%0, %4)
-          return %5 : L2
+          %1: L5 = move $p0.0
+          %2: L5 = 1
+          %3: L5 = native/+(%1, %2) via wrap4 : abi4
+          %4: L2 = swap(%0, %3)
+          return %4 : L2
           cleanup {restored $p0 : (Int, Int)}
       }
       fn entry0() : abi1 env L2 {
@@ -869,38 +865,29 @@ it('prints all concrete instructions: branch', () => {
       toolchain emscripten "test" features ()
       entries (entry0)
       forward {
-          layouts (L0, L1, L2)
+          layouts (L0, L1)
           abis (abi0)
           code (entry0)
       }
       layouts {
           L0 = unit
-          L1 = bool
-          L2 = i64
+          L1 = i64
       }
-      abis {abi0 = (env: ptr<void>) -> L2}
+      abis {abi0 = (env: ptr<void>) -> L1}
       wrappers {}
       callables {}
       fn entry0() : abi0 env L0 {
-          %0: L2 = 1
-          %1: L2 = scope {
+          %0: L1 = 1
+          %1: L1 = scope {
               bind $x = %0
-              %2: L1 = true
-              %3: L2 = match %2 {
-                  true -> {
-                      %4: L2 = move $x
-                      return %4 : L2
-                  }
-                  false -> {
-                      %5: L2 = 2
-                      return %5 : L2
-                      cleanup {drop $x}
-                  }
+              %2: L1 = scope {
+                  %3: L1 = move $x
+                  return %3 : L1
               }
-              return %3 : L2
+              return %2 : L1
               cleanup {drop $x}
           }
-          return %1 : L2
+          return %1 : L1
       }"
     `);
     expect(JSON.stringify(p)).toBe(before);
@@ -914,79 +901,64 @@ it('prints all concrete instructions: recursion', () => {
       toolchain emscripten "test" features ()
       entries (entry0)
       forward {
-          layouts (L0, L1, L2, L3, L4)
-          abis (abi0, abi1, abi2, abi3, abi4, abi5)
+          layouts (L0, L1, L2, L3)
+          abis (abi0, abi1, abi2, abi3)
           code (count0, entry0)
       }
       layouts {
           L0 = unit
           L1 = record environment
-          L2 = record thin {
-              read: ptr<L3>
-              restore: code<abi2>
-              context: ptr<void>
-          }
-          L3 = i64
-          L4 = record callable {
+          L2 = i64
+          L3 = record callable {
               environment: ptr<void>
-              dispose: code<abi4>
+              dispose: code<abi2>
           }
       }
       abis {
-          abi0 = (env: ptr<void>, L2) -> L3
-          abi1 = (env: ptr<void>, L3) -> L3
-          abi2 = (env: ptr<void>, L3) -> L0
-          abi3 = (env: ptr<void>, L3, L3) -> L3
-          abi4 = (env: ptr<void>) -> L0
-          abi5 = (env: ptr<void>) -> L3
+          abi0 = (env: ptr<void>, L2) -> L2
+          abi1 = (env: ptr<void>, L2, L2) -> L2
+          abi2 = (env: ptr<void>) -> L0
+          abi3 = (env: ptr<void>) -> L2
       }
       wrappers {
-          wrap0 : abi4 env L1 = dispose () drop-captures-and-free
-          wrap1 : abi3 env L1 = native "native/-" no-environment
-          wrap2 : abi4 env L1 = dispose () drop-captures-and-free
-          wrap3 : abi4 env L1 = dispose () drop-captures-and-free
-          wrap4 : abi4 env L1 = dispose () drop-captures-and-free
-          wrap5 : abi4 env L1 = dispose () drop-captures-and-free
-          wrap6 : abi1 env L1 = invoke count0 transfer-captures-and-free
-          wrap7 : abi0 env L1 = native "native/dup" no-environment
-          wrap8 : abi4 env L1 = dispose () drop-captures-and-free
+          wrap0 : abi2 env L1 = dispose () drop-captures-and-free
+          wrap1 : abi2 env L1 = dispose () drop-captures-and-free
+          wrap2 : abi0 env L1 = invoke count0 transfer-captures-and-free
+          wrap3 : abi1 env L1 = native "native/-" no-environment
+          wrap4 : abi2 env L1 = dispose () drop-captures-and-free
+          wrap5 : abi2 env L1 = dispose () drop-captures-and-free
       }
       callables {
-          callable0 : L4 env L1 {dispose wrap4}
-          callable1 : L4 env L1 {dispose wrap2}
-          callable2 : L4 env L1 {dispose wrap8}
-          callable3 : L4 env L1 {dispose wrap5}
-          callable4 : L4 env L1 {dispose wrap0}
-          callable5 : L4 env L1 {dispose wrap3}
+          callable0 : L3 env L1 {dispose wrap1}
+          callable1 : L3 env L1 {dispose wrap5}
+          callable2 : L3 env L1 {dispose wrap4}
+          callable3 : L3 env L1 {dispose wrap0}
       }
-      fn count0($n: L3) : abi1 env L1 {
-          %0: L2 = acquire $n
-          %1: L4 = make-callable callable1 {}
-          %2: L3 = %1(%0) via wrap7 : abi0
-          %3: L3 = match %2 {
+      fn count0($n: L2) : abi0 env L1 {
+          %0: L2 = scalar-read $n
+          %1: L2 = match %0 {
               0 -> {
-                  %4: L3 = 0
-                  return %4 : L3
+                  %2: L2 = 0
+                  return %2 : L2
                   cleanup {drop $n}
               }
               _ -> {
-                  %5: L4 = make-callable callable3 {}
-                  %6: L4 = make-callable callable0 {}
-                  %7: L3 = move $n
-                  %8: L3 = 1
-                  %9: L3 = %6(%7, %8) via wrap1 : abi3
-                  %10: L3 = %5(%9) via wrap6 : abi1
-                  return %10 : L3
+                  %3: L3 = make-callable callable2 {}
+                  %4: L2 = move $n
+                  %5: L2 = 1
+                  %6: L2 = native/-(%4, %5) via wrap3 : abi1
+                  %7: L2 = %3(%6) via wrap2 : abi0
+                  return %7 : L2
               }
           }
-          return %3 : L3
+          return %1 : L2
           cleanup {drop $n}
       }
-      fn entry0() : abi5 env L0 {
-          %0: L4 = make-callable callable3 {}
-          %1: L3 = 3
-          %2: L3 = %0(%1) via wrap6 : abi1
-          return %2 : L3
+      fn entry0() : abi3 env L0 {
+          %0: L3 = make-callable callable2 {}
+          %1: L2 = 3
+          %2: L2 = %0(%1) via wrap2 : abi0
+          return %2 : L2
       }"
     `);
     expect(JSON.stringify(p)).toBe(before);
@@ -1524,79 +1496,64 @@ it('prints stable aliases after a JSON round trip', () => {
       toolchain emscripten "test" features ()
       entries (entry0)
       forward {
-          layouts (L0, L1, L2, L3, L4)
-          abis (abi0, abi1, abi2, abi3, abi4, abi5)
+          layouts (L0, L1, L2, L3)
+          abis (abi0, abi1, abi2, abi3)
           code (count0, entry0)
       }
       layouts {
           L0 = unit
           L1 = record environment
-          L2 = record thin {
-              read: ptr<L3>
-              restore: code<abi2>
-              context: ptr<void>
-          }
-          L3 = i64
-          L4 = record callable {
+          L2 = i64
+          L3 = record callable {
               environment: ptr<void>
-              dispose: code<abi4>
+              dispose: code<abi2>
           }
       }
       abis {
-          abi0 = (env: ptr<void>, L2) -> L3
-          abi1 = (env: ptr<void>, L3) -> L3
-          abi2 = (env: ptr<void>, L3) -> L0
-          abi3 = (env: ptr<void>, L3, L3) -> L3
-          abi4 = (env: ptr<void>) -> L0
-          abi5 = (env: ptr<void>) -> L3
+          abi0 = (env: ptr<void>, L2) -> L2
+          abi1 = (env: ptr<void>, L2, L2) -> L2
+          abi2 = (env: ptr<void>) -> L0
+          abi3 = (env: ptr<void>) -> L2
       }
       wrappers {
-          wrap0 : abi4 env L1 = dispose () drop-captures-and-free
-          wrap1 : abi3 env L1 = native "native/-" no-environment
-          wrap2 : abi4 env L1 = dispose () drop-captures-and-free
-          wrap3 : abi4 env L1 = dispose () drop-captures-and-free
-          wrap4 : abi4 env L1 = dispose () drop-captures-and-free
-          wrap5 : abi4 env L1 = dispose () drop-captures-and-free
-          wrap6 : abi1 env L1 = invoke count0 transfer-captures-and-free
-          wrap7 : abi0 env L1 = native "native/dup" no-environment
-          wrap8 : abi4 env L1 = dispose () drop-captures-and-free
+          wrap0 : abi2 env L1 = dispose () drop-captures-and-free
+          wrap1 : abi2 env L1 = dispose () drop-captures-and-free
+          wrap2 : abi0 env L1 = invoke count0 transfer-captures-and-free
+          wrap3 : abi1 env L1 = native "native/-" no-environment
+          wrap4 : abi2 env L1 = dispose () drop-captures-and-free
+          wrap5 : abi2 env L1 = dispose () drop-captures-and-free
       }
       callables {
-          callable0 : L4 env L1 {dispose wrap4}
-          callable1 : L4 env L1 {dispose wrap2}
-          callable2 : L4 env L1 {dispose wrap8}
-          callable3 : L4 env L1 {dispose wrap5}
-          callable4 : L4 env L1 {dispose wrap0}
-          callable5 : L4 env L1 {dispose wrap3}
+          callable0 : L3 env L1 {dispose wrap1}
+          callable1 : L3 env L1 {dispose wrap5}
+          callable2 : L3 env L1 {dispose wrap4}
+          callable3 : L3 env L1 {dispose wrap0}
       }
-      fn count0($n: L3) : abi1 env L1 {
-          %0: L2 = acquire $n
-          %1: L4 = make-callable callable1 {}
-          %2: L3 = %1(%0) via wrap7 : abi0
-          %3: L3 = match %2 {
+      fn count0($n: L2) : abi0 env L1 {
+          %0: L2 = scalar-read $n
+          %1: L2 = match %0 {
               0 -> {
-                  %4: L3 = 0
-                  return %4 : L3
+                  %2: L2 = 0
+                  return %2 : L2
                   cleanup {drop $n}
               }
               _ -> {
-                  %5: L4 = make-callable callable3 {}
-                  %6: L4 = make-callable callable0 {}
-                  %7: L3 = move $n
-                  %8: L3 = 1
-                  %9: L3 = %6(%7, %8) via wrap1 : abi3
-                  %10: L3 = %5(%9) via wrap6 : abi1
-                  return %10 : L3
+                  %3: L3 = make-callable callable2 {}
+                  %4: L2 = move $n
+                  %5: L2 = 1
+                  %6: L2 = native/-(%4, %5) via wrap3 : abi1
+                  %7: L2 = %3(%6) via wrap2 : abi0
+                  return %7 : L2
               }
           }
-          return %3 : L3
+          return %1 : L2
           cleanup {drop $n}
       }
-      fn entry0() : abi5 env L0 {
-          %0: L4 = make-callable callable3 {}
-          %1: L3 = 3
-          %2: L3 = %0(%1) via wrap6 : abi1
-          return %2 : L3
+      fn entry0() : abi3 env L0 {
+          %0: L3 = make-callable callable2 {}
+          %1: L2 = 3
+          %2: L2 = %0(%1) via wrap2 : abi0
+          return %2 : L2
       }"
     `);
     expect(printConcreteProgram(JSON.parse(JSON.stringify(p)))).toBe(text);
@@ -1656,10 +1613,9 @@ it('keeps shadowed and already suffixed source place names distinct', () => {
     `);
 });
 
-
 it('prints checked-error ABIs, handlers, and unwind edges', () => {
     const program = compile('fn fail(n) {throw Bad(n)}\ntry {fail(1)} catch {Bad(n) -> n}');
-    expect(program.abis.some(a => a.error)).toBe(true);
+    expect(program.abis.some((a) => a.error)).toBe(true);
     const text = printConcreteProgram(program);
     expect(text).toMatch(/throws L[0-9]+/);
     expect(text).toContain('try {');
