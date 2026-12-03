@@ -23,84 +23,24 @@ function area(
         switch (matched['tag']) {
             case 'Circle': {
                 r = matched.items[0];
-                const tmp: (a0: number, a1: number) => number = (a0: number, a1: number): number =>
-                    checkedInt(a0 * a1);
-                const tmp_2: (a0: number, a1: number) => number = (
-                    a0: number,
-                    a1: number,
-                ): number => checkedInt(a0 * a1);
-                const tmp_3: Lens<number, number> = rt.project<number, number>(
-                    rt.ref<unknown, unknown>(
-                        () => r,
-                        (v) => {
-                            r = v;
-                        },
-                    ),
-                    [],
-                );
-                const tmp_4: (a0: Lens<number, number>) => number = (
-                    a0: Lens<number, number>,
-                ): number => rt.copy(rt.read(a0));
-                const tmp_5: number = (() => {
-                    tmp_3.replace(tmp_3.peek() as number as unknown as number);
-                    let result: number;
-                    try {
-                        result = tmp_4(tmp_3);
-                    } catch (error) {
-                        if (!(error instanceof LaminarThrow)) throw error;
-                        tmp_3.finish();
-                        throw error;
-                    }
-                    tmp_3.finish();
-                    return result;
-                })();
-                const tmp_6: number = tmp_2(3, tmp_5);
-                const tmp_7: number = (() => {
+                const tmp = rt.scalarRead<number>(r);
+                const tmp_2 = checkedInt(3 * tmp);
+                const tmp_3: number = (() => {
                     const value = r as number;
                     r = EMPTY;
                     return value;
                 })();
-                const tmp_8: number = tmp(tmp_6, tmp_7);
-                return tmp_8;
+                return checkedInt(tmp_2 * tmp_3);
             }
             case 'Square': {
                 w = matched.items[0];
-                const tmp_9: (a0: number, a1: number) => number = (
-                    a0: number,
-                    a1: number,
-                ): number => checkedInt(a0 * a1);
-                const tmp_10: Lens<number, number> = rt.project<number, number>(
-                    rt.ref<unknown, unknown>(
-                        () => w,
-                        (v) => {
-                            w = v;
-                        },
-                    ),
-                    [],
-                );
-                const tmp_11: (a0: Lens<number, number>) => number = (
-                    a0: Lens<number, number>,
-                ): number => rt.copy(rt.read(a0));
-                const tmp_12: number = (() => {
-                    tmp_10.replace(tmp_10.peek() as number as unknown as number);
-                    let result: number;
-                    try {
-                        result = tmp_11(tmp_10);
-                    } catch (error) {
-                        if (!(error instanceof LaminarThrow)) throw error;
-                        tmp_10.finish();
-                        throw error;
-                    }
-                    tmp_10.finish();
-                    return result;
-                })();
-                const tmp_13: number = (() => {
+                const tmp_5 = rt.scalarRead<number>(w);
+                const tmp_6: number = (() => {
                     const value = w as number;
                     w = EMPTY;
                     return value;
                 })();
-                const tmp_14: number = tmp_9(tmp_12, tmp_13);
-                return tmp_14;
+                return checkedInt(tmp_5 * tmp_6);
             }
         }
     }
@@ -162,26 +102,21 @@ function rectOr<T, U, V, W>(
         if (matched.tag === 'Rect' && true && true) {
             w = matched.items[0];
             h = matched.items[1];
-            const tmp: (a0: T, a1: T) => T = (
-                (num_T: Num<T>) =>
-                (a0: T, a1: T): T =>
-                    num_T.binary('*', a0, a1)
-            )(num_T);
-            const tmp_2: T = (() => {
+            const tmp: T = (() => {
                 const value = w as T;
                 w = EMPTY;
                 return value;
             })();
-            const tmp_3: T = (() => {
+            const tmp_2: T = (() => {
                 const value = h as T;
                 h = EMPTY;
                 return value;
             })();
-            const tmp_4: T = tmp(tmp_2, tmp_3);
-            return tmp_4;
+            const tmp_3: T = num_T.binary('*', tmp, tmp_2);
+            return tmp_3;
         } else {
             rest = matched;
-            const tmp_5: {
+            const tmp_4: {
                 [K in keyof U]: {
                     readonly tag: K;
                     readonly items: U[K] extends null
@@ -204,17 +139,17 @@ function rectOr<T, U, V, W>(
                 rest = EMPTY;
                 return value;
             })();
-            const tmp_6: T = (() => {
+            const tmp_5: T = (() => {
                 let result: T;
                 try {
-                    result = other(tmp_5);
+                    result = other(tmp_4);
                 } catch (error) {
                     if (!(error instanceof LaminarThrow)) throw error;
                     throw error;
                 }
                 return result;
             })();
-            return tmp_6;
+            return tmp_5;
         }
     }
 }
@@ -271,15 +206,13 @@ function grow<T>(
               }[keyof T];
         if (matched.tag === 'Circle' && true) {
             r = matched.items[0];
-            const tmp: (a0: number, a1: number) => number = (a0: number, a1: number): number =>
-                checkedInt(a0 + a1);
-            const tmp_2: number = (() => {
+            const tmp: number = (() => {
                 const value = r as number;
                 r = EMPTY;
                 return value;
             })();
-            const tmp_3: number = tmp(tmp_2, 1);
-            const tmp_4:
+            const tmp_2 = checkedInt(tmp + 1);
+            const tmp_3:
                 | { readonly tag: 'Circle'; readonly items: readonly [number] }
                 | {
                       [K in keyof T]: {
@@ -290,11 +223,11 @@ function grow<T>(
                                 ? T[K]
                                 : never;
                       };
-                  }[keyof T] = { tag: 'Circle', items: [tmp_3] };
-            return tmp_4;
+                  }[keyof T] = { tag: 'Circle', items: [tmp_2] };
+            return tmp_3;
         } else {
             other = matched;
-            const tmp_5:
+            const tmp_4:
                 | { readonly tag: 'Circle'; readonly items: readonly [number] }
                 | {
                       [K in keyof T]: {
@@ -321,7 +254,7 @@ function grow<T>(
                 other = EMPTY;
                 return value;
             })();
-            return tmp_5;
+            return tmp_4;
         }
     }
 }
@@ -351,10 +284,8 @@ function double<T, U>(
           }[keyof T]
     >,
 ): null {
-    let shape_2: unknown;
     let w: unknown;
-    let tmp_12: unknown;
-    shape_2 = shape;
+    let tmp_9: unknown;
     const tmp: Lens<
         | { readonly tag: 'Square'; readonly items: readonly [number] }
         | {
@@ -401,7 +332,7 @@ function double<T, U>(
                         : never;
               };
           }[keyof T]
-    >(shape_2 as Lens<unknown, unknown>, []);
+    >(shape, []);
     const tmp_2 = tmp;
 
     const tmp_3: Lens<
@@ -450,7 +381,7 @@ function double<T, U>(
                         : never;
               };
           }[keyof T]
-    >(shape_2 as Lens<unknown, unknown>, []);
+    >(shape, []);
     {
         const matched:
             | { readonly tag: 'Square'; readonly items: readonly [number] }
@@ -491,30 +422,9 @@ function double<T, U>(
                 w as Lens<unknown, unknown>,
                 [],
             );
-            const tmp_6: (a0: number, a1: number) => number = (a0: number, a1: number): number =>
-                checkedInt(a0 * a1);
-            const tmp_7: Lens<number, number> = rt.borrow<number, number>(
-                w as Lens<unknown, unknown>,
-                [],
-            );
-            const tmp_8: (a0: Lens<number, number>) => number = (
-                a0: Lens<number, number>,
-            ): number => rt.copy(rt.read(a0));
-            const tmp_9: number = (() => {
-                tmp_7.replace(tmp_7.peek() as number as unknown as number);
-                let result: number;
-                try {
-                    result = tmp_8(tmp_7);
-                } catch (error) {
-                    if (!(error instanceof LaminarThrow)) throw error;
-                    tmp_7.finish();
-                    throw error;
-                }
-                tmp_7.finish();
-                return result;
-            })();
-            const tmp_10: number = tmp_6(tmp_9, 2);
-            rt.swap(tmp_5, tmp_10) as number;
+            const tmp_6 = rt.scalarRead<number>((w as Lens<unknown, unknown>).peek());
+            const tmp_7 = checkedInt(tmp_6 * 2);
+            rt.swap(tmp_5, tmp_7) as number;
             tmp_4.finish();
             tmp_2.finish();
             return null;
@@ -546,7 +456,7 @@ function double<T, U>(
                           };
                       }[keyof T],
             );
-            const tmp_11 = rt.scoped(held, () => {
+            const tmp_8 = rt.scoped(held, () => {
                 tmp_3.replace(
                     rt.read(held) as unknown as
                         | { readonly tag: 'Square'; readonly items: readonly [number] }
@@ -563,8 +473,8 @@ function double<T, U>(
                 );
                 tmp_3.finish();
             });
-            tmp_12 = tmp_11;
-            tmp_11.finish();
+            tmp_9 = tmp_8;
+            tmp_8.finish();
             tmp_2.finish();
             return null;
         }
@@ -589,24 +499,18 @@ function total(tree: Tree): number {
             case 'Node': {
                 l = matched.items[0];
                 r = matched.items[1];
-                const tmp_2: (a0: number, a1: number) => number = (
-                    a0: number,
-                    a1: number,
-                ): number => checkedInt(a0 + a1);
-                const tmp_3: Tree = (() => {
+                const tmp_2: Tree = (() => {
                     const value = l as Tree;
                     l = EMPTY;
                     return value;
                 })();
-                const tmp_4 = total(tmp_3);
-                const tmp_5: Tree = (() => {
+                const tmp_3 = total(tmp_2);
+                const tmp_4: Tree = (() => {
                     const value = r as Tree;
                     r = EMPTY;
                     return value;
                 })();
-                const tmp_6 = total(tmp_5);
-                const tmp_7: number = tmp_2(tmp_4, tmp_6);
-                return tmp_7;
+                return checkedInt(tmp_3 + total(tmp_4));
             }
         }
     }
@@ -831,7 +735,7 @@ function program():
                                         : never;
                               };
                           }[keyof T_2]
-                    > = rt.project<
+                    > = rt.ref<
                         | { readonly tag: 'Square'; readonly items: readonly [number] }
                         | {
                               [K in keyof T_2]: {
@@ -855,13 +759,28 @@ function program():
                               };
                           }[keyof T_2]
                     >(
-                        rt.ref<unknown, unknown>(
-                            () => side,
-                            (v) => {
-                                side = v;
-                            },
-                        ),
-                        [],
+                        () =>
+                            side as
+                                | (
+                                      | {
+                                            readonly tag: 'Square';
+                                            readonly items: readonly [number];
+                                        }
+                                      | {
+                                            [K in keyof T_2]: {
+                                                readonly tag: K;
+                                                readonly items: T_2[K] extends null
+                                                    ? readonly []
+                                                    : T_2[K] extends readonly unknown[]
+                                                      ? T_2[K]
+                                                      : never;
+                                            };
+                                        }[keyof T_2]
+                                  )
+                                | Empty,
+                        (v) => {
+                            side = v;
+                        },
                     );
                     (() => {
                         tmp_12.replace(
@@ -889,16 +808,7 @@ function program():
                                       };
                                   }[keyof T_2],
                         );
-                        let result: null;
-                        try {
-                            result = double<T_2, unknown>(tmp_12);
-                        } catch (error) {
-                            if (!(error instanceof LaminarThrow)) throw error;
-                            tmp_12.finish();
-                            throw error;
-                        }
-                        tmp_12.finish();
-                        return result;
+                        return double<T_2, unknown>(tmp_12);
                     })();
                     let tmp_13: readonly [
                         number,

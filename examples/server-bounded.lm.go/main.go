@@ -137,206 +137,6 @@ var hostObjects = map[int64]any{}
 
 var hostNext int64
 
-func _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fserver_u2d_bounded_u25_2Elm_u40_nextRequest(requests int64) int64 {
-	reply := hostChanNew()
-	hostChanSend(requests, reply)
-	return hostChanRecv[int64](reply)
-}
-
-func _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fserver_u2d_bounded_u25_2Elm_u40_page(path string, requests int64) Tuple_String_String {
-	var v5 string
-	var v6 string
-	switch path {
-	case "/":
-		v5 = "200 OK"
-		v6 = "hello from laminar\x0a"
-	case "/count":
-		v19 := _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fserver_u2d_bounded_u25_2Elm_u40_nextRequest(requests)
-		v5 = "200 OK"
-		v6 = "request number " + strconv.FormatInt(v19, 10) + "\x0a"
-	case "/mandelbrot":
-		v30 := _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fserver_u2d_bounded_u25_2Elm_u40_art(int64(0))
-		v5 = "200 OK"
-		v6 = v30
-	case "/slow":
-		hostSleep(int64(1000))
-		v5 = "200 OK"
-		v6 = "that took a second, and nobody waited for it\x0a"
-	default:
-		v5 = "404 Not Found"
-		v6 = "no page at " + path + "\x0a"
-	}
-	return Tuple_String_String{item0: v5, item1: v6}
-}
-
-func _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fserver_u2d_bounded_u25_2Elm_u40_connection(listener int64) (Lens__u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_76399d2e0a, Union_InvalidHandle_IoError_Tuple_Int_String_Tuple_String_String_String, bool) {
-	raised0_value, raised0_error, raised0_failed := native3(nil, listener)
-	_, _ = raised0_value, raised0_error
-	if raised0_failed {
-		return Lens__u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_76399d2e0a{}, raised0_error, true
-	}
-	v6 := raised0_value
-	v10 := _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fse_3cbe4ed5c5{tag: _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fse_3cbe4ed5c5__u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fserver_u2d_bounded_u25_2Elm_u40_Conn, v0: v6}
-	v11 := Lens__u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_76399d2e0a{read: &v10}
-	v11.restore = func(_ any, replacement _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fse_3cbe4ed5c5) Unit {
-		conn := replacement
-		switch conn.tag {
-		case _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fse_3cbe4ed5c5__u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fserver_u2d_bounded_u25_2Elm_u40_Conn:
-			v14 := conn.v0
-			v16 := Union_InvalidHandle_IoError_Tuple_Int_String_Tuple_String_String_String{}
-			v17 := false
-			_ = v16
-			caught1: for {
-				raised2_value, raised2_error, raised2_failed := native0(nil, v14)
-				_, _ = raised2_value, raised2_error
-				if raised2_failed {
-					v16 = raised2_error
-					v17 = true
-					break caught1
-				}
-				break caught1
-			}
-			if v17 {
-				error := v16
-				_u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fserver_u2d_bounded_u25_2Elm_u40_report(error)
-			}
-		}
-		return Unit{}
-	}
-	return v11, Union_InvalidHandle_IoError_Tuple_Int_String_Tuple_String_String_String{}, false
-}
-
-func _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fserver_u2d_bounded_u25_2Elm_u40_serve_closure(environment any) Unit {
-	v0 := environment.(*Environment_Lens__u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Ft_7594e3efd7).capture0
-	v1 := environment.(*Environment_Lens__u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Ft_7594e3efd7).capture1
-	v2 := environment.(*Environment_Lens__u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Ft_7594e3efd7).capture2
-	v3 := environment.(*Environment_Lens__u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Ft_7594e3efd7).capture3
-	v8 := Union_InvalidHandle_IoError_Tuple_Int_String_Tuple_String_String_String{}
-	v9 := false
-	_ = v8
-	caught3: for {
-		v18 := *v0.read
-		v19 := Lens__u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_76399d2e0a{read: &v18}
-		v19.restore = func(_ any, replacement _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fse_3cbe4ed5c5) Unit {
-			v20 := replacement
-			if v0.restore != nil {
-				v0.restore(v0.context, v20)
-			} else {
-				*v0.read = replacement
-			}
-			return Unit{}
-		}
-		raised4_value, raised4_error, raised4_failed := _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fserver_u2d_bounded_u25_2Elm_u40_handle(v3, v19)
-		_, _ = raised4_value, raised4_error
-		if raised4_failed {
-			v8 = raised4_error
-			v9 = true
-			break caught3
-		}
-		break caught3
-	}
-	if v9 {
-		error := v8
-		_u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fserver_u2d_bounded_u25_2Elm_u40_report(error)
-	}
-	hostChanSend(v2, v1)
-	return Unit{}
-}
-
-func _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fserver_u2d_bounded_u25_2Elm_u40_counter(requests int64, count int64) Unit {
-	for {
-		reply := hostChanRecv[int64](requests)
-		hostChanSend(reply, count + int64(1))
-		count = count + int64(1)
-		continue
-		return Unit{}
-	}
-}
-
-func _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fserver_u2d_bounded_u25_2Elm_u40_handle(requests int64, conn Lens__u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_76399d2e0a) (Unit, Union_InvalidHandle_IoError_Tuple_Int_String_Tuple_String_String_String, bool) {
-	raised5_value, raised5_error, raised5_failed := _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fserver_u2d_bounded_u25_2Elm_u40_recvFrom(Lens__u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_76399d2e0a{read: conn.read})
-	_, _ = raised5_value, raised5_error
-	if raised5_failed {
-		v7 := *conn.read
-		if conn.restore != nil {
-			conn.restore(conn.context, v7)
-		} else {
-		}
-		return Unit{}, raised5_error, true
-	}
-	v6 := raised5_value
-	v10 := _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fserver_u2d_bounded_u25_2Elm_u40_pathOf(v6)
-	v17 := _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fserver_u2d_bounded_u25_2Elm_u40_page(v10, requests)
-	status := v17.item0
-	body := v17.item1
-	raised6_value, raised6_error, raised6_failed := _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fserver_u2d_bounded_u25_2Elm_u40_sendTo("HTTP/1.1 " + status + "\x0d\x0aContent-Type: text/plain\x0d\x0aConnection: close\x0d\x0a\x0d\x0a" + body, Lens__u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_76399d2e0a{read: conn.read})
-	_, _ = raised6_value, raised6_error
-	if raised6_failed {
-		v35 := *conn.read
-		if conn.restore != nil {
-			conn.restore(conn.context, v35)
-		} else {
-		}
-		return Unit{}, raised6_error, true
-	}
-	v36 := *conn.read
-	if conn.restore != nil {
-		conn.restore(conn.context, v36)
-	} else {
-	}
-	return Unit{}, Union_InvalidHandle_IoError_Tuple_Int_String_Tuple_String_String_String{}, false
-}
-
-func _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fserver_u2d_bounded_u25_2Elm_u40_openSlots_closure(environment any) Unit {
-	v0 := environment.(*Environment_int64_int64_49ca9de879).capture0
-	v1 := environment.(*Environment_int64_int64_49ca9de879).capture1
-	hostChanSend(v1, v0)
-	return Unit{}
-}
-
-func _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fserver_u2d_bounded_u25_2Elm_u40_recvFrom(conn Lens__u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_76399d2e0a) (string, Union_InvalidHandle_IoError_Tuple_Int_String_Tuple_String_String_String, bool) {
-	v4 := *conn.read
-	var v5 string
-	switch v4.tag {
-	case _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fse_3cbe4ed5c5__u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fserver_u2d_bounded_u25_2Elm_u40_Conn:
-		fd := (*conn.read).v0
-		raised7_value, raised7_error, raised7_failed := native1(nil, fd)
-		_, _ = raised7_value, raised7_error
-		if raised7_failed {
-			return "", raised7_error, true
-		}
-		v5 = raised7_value
-	}
-	return v5, Union_InvalidHandle_IoError_Tuple_Int_String_Tuple_String_String_String{}, false
-}
-
-func _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fserver_u2d_bounded_u25_2Elm_u40_artRow(x int64, y int64) string {
-	var v11 string
-	if x >= int64(64) {
-		v11 = ""
-	} else {
-		steps := _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fserver_u2d_bounded_u25_2Elm_u40_escape((laminarFloat(x)) * 0.046875 - 2.2, 1.2 - (laminarFloat(y)) * 0.1, 0.0, 0.0, int64(0))
-		v74 := _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fserver_u2d_bounded_u25_2Elm_u40_glyph(steps)
-		v91 := _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fserver_u2d_bounded_u25_2Elm_u40_artRow(x + int64(1), y)
-		v11 = v74 + v91
-	}
-	return v11
-}
-
-func _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fserver_u2d_bounded_u25_2Elm_u40_sendTo(text string, conn Lens__u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_76399d2e0a) (Unit, Union_InvalidHandle_IoError_Tuple_Int_String_Tuple_String_String_String, bool) {
-	v4 := *conn.read
-	switch v4.tag {
-	case _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fse_3cbe4ed5c5__u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fserver_u2d_bounded_u25_2Elm_u40_Conn:
-		fd := (*conn.read).v0
-		raised8_value, raised8_error, raised8_failed := native4(nil, fd, text)
-		_, _ = raised8_value, raised8_error
-		if raised8_failed {
-			return Unit{}, raised8_error, true
-		}
-	}
-	return Unit{}, Union_InvalidHandle_IoError_Tuple_Int_String_Tuple_String_String_String{}, false
-}
-
 func _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fserver_u2d_bounded_u25_2Elm_u40_untilSpace(chars List_Char) string {
 	var v5 string
 	if chars.tag == List_Char_nil {
@@ -351,58 +151,134 @@ func _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u
 		v18 := *chars.v1
 		c := v18.item0
 		rest := v18.item1
-		v29 := _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fserver_u2d_bounded_u25_2Elm_u40_untilSpace(rest)
-		v5 = string(c) + v29
+		v25 := _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fserver_u2d_bounded_u25_2Elm_u40_untilSpace(rest)
+		v5 = string(c) + v25
 	} else {
 		panic("unmatched case")
 	}
 	return v5
 }
 
-func _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fserver_u2d_bounded_u25_2Elm_u40_serve(listener int64, requests int64, slots int64) (Unit, Union_InvalidHandle_IoError_Tuple_Int_String_Tuple_String_String_String, bool) {
-	for {
-		slot := hostChanRecv[int64](slots)
-		raised9_value, raised9_error, raised9_failed := _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fserver_u2d_bounded_u25_2Elm_u40_connection(listener)
-		_, _ = raised9_value, raised9_error
-		if raised9_failed {
-			return Unit{}, raised9_error, true
-		}
-		v14 := raised9_value
-		v36 := *v14.read
-		v37 := Lens__u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_76399d2e0a{read: &v36}
-		v37.restore = func(_ any, replacement _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fse_3cbe4ed5c5) Unit {
-			v38 := replacement
-			if v14.restore != nil {
-				v14.restore(v14.context, v38)
-			} else {
-				*v14.read = replacement
+func _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fserver_u2d_bounded_u25_2Elm_u40_connection(listener int64) (Lens__u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_76399d2e0a, Union_InvalidHandle_IoError_Tuple_Int_String_Tuple_String_String_String, bool) {
+	raised0_value, raised0_error, raised0_failed := native3(nil, listener)
+	_, _ = raised0_value, raised0_error
+	if raised0_failed {
+		return Lens__u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_76399d2e0a{}, raised0_error, true
+	}
+	v2 := raised0_value
+	v6 := _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fse_3cbe4ed5c5{tag: _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fse_3cbe4ed5c5__u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fserver_u2d_bounded_u25_2Elm_u40_Conn, v0: v2}
+	v7 := Lens__u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_76399d2e0a{read: &v6}
+	v7.restore = func(_ any, replacement _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fse_3cbe4ed5c5) Unit {
+		conn := replacement
+		switch conn.tag {
+		case _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fse_3cbe4ed5c5__u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fserver_u2d_bounded_u25_2Elm_u40_Conn:
+			v10 := conn.v0
+			v12 := Union_InvalidHandle_IoError_Tuple_Int_String_Tuple_String_String_String{}
+			v13 := false
+			_ = v12
+			caught1: for {
+				raised2_value, raised2_error, raised2_failed := native1(nil, v10)
+				_, _ = raised2_value, raised2_error
+				if raised2_failed {
+					v12 = raised2_error
+					v13 = true
+					break caught1
+				}
+				break caught1
 			}
-			return Unit{}
+			if v13 {
+				error := v12
+				_u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fserver_u2d_bounded_u25_2Elm_u40_report(error)
+			}
 		}
-		v35 := Callable_Value_28c65e294d{environment: &Environment_Lens__u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Ft_7594e3efd7{capture0: v37, capture1: slot, capture2: slots, capture3: requests }}
-		go func() { _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fserver_u2d_bounded_u25_2Elm_u40_serve_closure(v35.environment) }()
+		return Unit{}
+	}
+	return v7, Union_InvalidHandle_IoError_Tuple_Int_String_Tuple_String_String_String{}, false
+}
+
+func _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fserver_u2d_bounded_u25_2Elm_u40_sendTo(text string, conn Lens__u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_76399d2e0a) (Unit, Union_InvalidHandle_IoError_Tuple_Int_String_Tuple_String_String_String, bool) {
+	v4 := *conn.read
+	switch v4.tag {
+	case _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fse_3cbe4ed5c5__u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fserver_u2d_bounded_u25_2Elm_u40_Conn:
+		fd := (*conn.read).v0
+		raised3_value, raised3_error, raised3_failed := native5(nil, fd, text)
+		_, _ = raised3_value, raised3_error
+		if raised3_failed {
+			return Unit{}, raised3_error, true
+		}
+	}
+	return Unit{}, Union_InvalidHandle_IoError_Tuple_Int_String_Tuple_String_String_String{}, false
+}
+
+func _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fserver_u2d_bounded_u25_2Elm_u40_counter(requests int64, count int64) Unit {
+	for {
+		reply := hostChanRecv[int64](requests)
+		hostChanSend(reply, count + int64(1))
+		count = count + int64(1)
 		continue
-		return Unit{}, Union_InvalidHandle_IoError_Tuple_Int_String_Tuple_String_String_String{}, false
+		return Unit{}
 	}
 }
 
-func _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fserver_u2d_bounded_u25_2Elm_u40_escape(cr float64, ci float64, zr float64, zi float64, n int64) int64 {
-	for {
-		var v11 bool
-		if n >= int64(40) {
-			v11 = true
+func _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fserver_u2d_bounded_u25_2Elm_u40_glyph(steps int64) string {
+	var v5 string
+	if steps >= int64(30) {
+		v5 = "#"
+	} else {
+		var v13 string
+		if steps >= int64(12) {
+			v13 = "+"
 		} else {
-			v11 = zr * zr + zi * zi > 4.0
+			var v21 string
+			if steps >= int64(5) {
+				v21 = "."
+			} else {
+				v21 = " "
+			}
+			v13 = v21
 		}
-		var v50 int64
-		if v11 {
-			v50 = n
-		} else {
-			zr, zi, n = zr * zr - zi * zi + cr, 2.0 * zr * zi + ci, n + int64(1)
-			continue
-		}
-		return v50
+		v5 = v13
 	}
+	return v5
+}
+
+func _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fserver_u2d_bounded_u25_2Elm_u40_pathOf(request string) string {
+	v7 := _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fserver_u2d_bounded_u25_2Elm_u40_afterMethod(char_list_List_Char(request))
+	return _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fserver_u2d_bounded_u25_2Elm_u40_untilSpace(v7)
+}
+
+func _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fserver_u2d_bounded_u25_2Elm_u40_handle(requests int64, conn Lens__u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_76399d2e0a) (Unit, Union_InvalidHandle_IoError_Tuple_Int_String_Tuple_String_String_String, bool) {
+	raised4_value, raised4_error, raised4_failed := _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fserver_u2d_bounded_u25_2Elm_u40_recvFrom(Lens__u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_76399d2e0a{read: conn.read})
+	_, _ = raised4_value, raised4_error
+	if raised4_failed {
+		v7 := *conn.read
+		if conn.restore != nil {
+			conn.restore(conn.context, v7)
+		} else {
+		}
+		return Unit{}, raised4_error, true
+	}
+	v6 := raised4_value
+	v10 := _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fserver_u2d_bounded_u25_2Elm_u40_pathOf(v6)
+	v17 := _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fserver_u2d_bounded_u25_2Elm_u40_page(v10, requests)
+	status := v17.item0
+	body := v17.item1
+	raised5_value, raised5_error, raised5_failed := _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fserver_u2d_bounded_u25_2Elm_u40_sendTo("HTTP/1.1 " + status + "\x0d\x0aContent-Type: text/plain\x0d\x0aConnection: close\x0d\x0a\x0d\x0a" + body, Lens__u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_76399d2e0a{read: conn.read})
+	_, _ = raised5_value, raised5_error
+	if raised5_failed {
+		v27 := *conn.read
+		if conn.restore != nil {
+			conn.restore(conn.context, v27)
+		} else {
+		}
+		return Unit{}, raised5_error, true
+	}
+	v28 := *conn.read
+	if conn.restore != nil {
+		conn.restore(conn.context, v28)
+	} else {
+	}
+	return Unit{}, Union_InvalidHandle_IoError_Tuple_Int_String_Tuple_String_String_String{}, false
 }
 
 func _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fserver_u2d_bounded_u25_2Elm_u40_afterMethod(chars List_Char) List_Char {
@@ -425,18 +301,62 @@ func _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u
 	}
 }
 
+func _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fserver_u2d_bounded_u25_2Elm_u40_page(path string, requests int64) Tuple_String_String {
+	var v1 string
+	var v2 string
+	switch path {
+	case "/":
+		v1 = "200 OK"
+		v2 = "hello from laminar\x0a"
+	case "/count":
+		v15 := _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fserver_u2d_bounded_u25_2Elm_u40_nextRequest(requests)
+		v1 = "200 OK"
+		v2 = "request number " + strconv.FormatInt(v15, 10) + "\x0a"
+	case "/mandelbrot":
+		v26 := _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fserver_u2d_bounded_u25_2Elm_u40_art(int64(0))
+		v1 = "200 OK"
+		v2 = v26
+	case "/slow":
+		hostSleep(int64(1000))
+		v1 = "200 OK"
+		v2 = "that took a second, and nobody waited for it\x0a"
+	default:
+		v1 = "404 Not Found"
+		v2 = "no page at " + path + "\x0a"
+	}
+	return Tuple_String_String{item0: v1, item1: v2}
+}
+
 func closure(environment any) Unit {
 	v0 := environment.(*Environment_int64_f78d4ec1e1).capture0
 	_u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fserver_u2d_bounded_u25_2Elm_u40_counter(v0, int64(0))
 	return Unit{}
 }
 
+func _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fserver_u2d_bounded_u25_2Elm_u40_nextRequest(requests int64) int64 {
+	reply := hostChanNew()
+	hostChanSend(requests, reply)
+	return hostChanRecv[int64](reply)
+}
+
+func _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fserver_u2d_bounded_u25_2Elm_u40_art(y int64) string {
+	var v5 string
+	if y >= int64(24) {
+		v5 = ""
+	} else {
+		v12 := _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fserver_u2d_bounded_u25_2Elm_u40_artRow(int64(0), y)
+		v19 := _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fserver_u2d_bounded_u25_2Elm_u40_art(y + int64(1))
+		v5 = v12 + "\x0a" + v19
+	}
+	return v5
+}
+
 func _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fserver_u2d_bounded_u25_2Elm_u40_openSlots(limit int64, slots int64) Unit {
 	for {
 		if (limit == int64(0)) {
 		} else {
-			v26 := Callable_Value_28c65e294d{environment: &Environment_int64_int64_49ca9de879{capture0: limit, capture1: slots }}
-			go func() { _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fserver_u2d_bounded_u25_2Elm_u40_openSlots_closure(v26.environment) }()
+			v16 := Callable_Value_28c65e294d{environment: &Environment_int64_int64_49ca9de879{capture0: limit, capture1: slots }}
+			go func() { _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fserver_u2d_bounded_u25_2Elm_u40_openSlots_closure(v16.environment) }()
 			limit = limit - int64(1)
 			continue
 		}
@@ -444,76 +364,99 @@ func _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u
 	}
 }
 
-func _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fserver_u2d_bounded_u25_2Elm_u40_art(y int64) string {
-	var v11 string
-	if y >= int64(24) {
-		v11 = ""
-	} else {
-		v22 := _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fserver_u2d_bounded_u25_2Elm_u40_artRow(int64(0), y)
-		v35 := _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fserver_u2d_bounded_u25_2Elm_u40_art(y + int64(1))
-		v11 = v22 + "\x0a" + v35
-	}
-	return v11
-}
-
-func _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fserver_u2d_bounded_u25_2Elm_u40_glyph(steps int64) string {
-	var v11 string
-	if steps >= int64(30) {
-		v11 = "#"
-	} else {
-		var v25 string
-		if steps >= int64(12) {
-			v25 = "+"
+func _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fserver_u2d_bounded_u25_2Elm_u40_escape(cr float64, ci float64, zr float64, zi float64, n int64) int64 {
+	for {
+		var v5 bool
+		if n >= int64(40) {
+			v5 = true
 		} else {
-			var v39 string
-			if steps >= int64(5) {
-				v39 = "."
-			} else {
-				v39 = " "
-			}
-			v25 = v39
+			v5 = zr * zr + zi * zi > 4.0
 		}
-		v11 = v25
+		var v20 int64
+		if v5 {
+			v20 = n
+		} else {
+			zr, zi, n = zr * zr - zi * zi + cr, 2.0 * zr * zi + ci, n + int64(1)
+			continue
+		}
+		return v20
 	}
-	return v11
 }
 
-func _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fserver_u2d_bounded_u25_2Elm_u40_pathOf(request string) string {
-	v11 := _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fserver_u2d_bounded_u25_2Elm_u40_afterMethod(char_list_List_Char(request))
-	return _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fserver_u2d_bounded_u25_2Elm_u40_untilSpace(v11)
+func _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fserver_u2d_bounded_u25_2Elm_u40_serve(listener int64, requests int64, slots int64) (Unit, Union_InvalidHandle_IoError_Tuple_Int_String_Tuple_String_String_String, bool) {
+	for {
+		slot := hostChanRecv[int64](slots)
+		raised6_value, raised6_error, raised6_failed := _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fserver_u2d_bounded_u25_2Elm_u40_connection(listener)
+		_, _ = raised6_value, raised6_error
+		if raised6_failed {
+			return Unit{}, raised6_error, true
+		}
+		v10 := raised6_value
+		v28 := *v10.read
+		v29 := Lens__u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_76399d2e0a{read: &v28}
+		v29.restore = func(_ any, replacement _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fse_3cbe4ed5c5) Unit {
+			v30 := replacement
+			if v10.restore != nil {
+				v10.restore(v10.context, v30)
+			} else {
+				*v10.read = replacement
+			}
+			return Unit{}
+		}
+		v27 := Callable_Value_28c65e294d{environment: &Environment_Lens__u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Ft_7594e3efd7{capture0: v29, capture1: slot, capture2: slots, capture3: requests }}
+		go func() { _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fserver_u2d_bounded_u25_2Elm_u40_serve_closure(v27.environment) }()
+		continue
+		return Unit{}, Union_InvalidHandle_IoError_Tuple_Int_String_Tuple_String_String_String{}, false
+	}
+}
+
+func _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fserver_u2d_bounded_u25_2Elm_u40_recvFrom(conn Lens__u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_76399d2e0a) (string, Union_InvalidHandle_IoError_Tuple_Int_String_Tuple_String_String_String, bool) {
+	v4 := *conn.read
+	var v5 string
+	switch v4.tag {
+	case _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fse_3cbe4ed5c5__u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fserver_u2d_bounded_u25_2Elm_u40_Conn:
+		fd := (*conn.read).v0
+		raised8_value, raised8_error, raised8_failed := native0(nil, fd)
+		_, _ = raised8_value, raised8_error
+		if raised8_failed {
+			return "", raised8_error, true
+		}
+		v5 = raised8_value
+	}
+	return v5, Union_InvalidHandle_IoError_Tuple_Int_String_Tuple_String_String_String{}, false
 }
 
 func _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fserver_u2d_bounded_u25_2Elm_u40_report(error Union_InvalidHandle_IoError_Tuple_Int_String_Tuple_String_String_String) Unit {
 	v1 := Union_IoError_Tuple_String_String_String{}
 	v2 := false
 	_ = v1
-	caught11: for {
+	caught9: for {
 		switch error.tag {
 		case Union_InvalidHandle_IoError_Tuple_Int_String_Tuple_String_String_String_IoError:
 			v9 := error.v1
 			operation := v9.item1
 			resource := v9.item2
 			message := v9.item0
-			raised12_value, raised12_error, raised12_failed := native5(nil, operation + " " + resource + ": " + message)
-			_, _ = raised12_value, raised12_error
-			if raised12_failed {
-				v1 = raised12_error
+			raised10_value, raised10_error, raised10_failed := native4(nil, operation + " " + resource + ": " + message)
+			_, _ = raised10_value, raised10_error
+			if raised10_failed {
+				v1 = raised10_error
 				v2 = true
-				break caught11
+				break caught9
 			}
 		case Union_InvalidHandle_IoError_Tuple_Int_String_Tuple_String_String_String_InvalidHandle:
-			v28 := error.v0
-			operation_2 := v28.item1
-			handle := v28.item0
-			raised13_value, raised13_error, raised13_failed := native5(nil, operation_2 + ": invalid handle " + strconv.FormatInt(handle, 10))
-			_, _ = raised13_value, raised13_error
-			if raised13_failed {
-				v1 = raised13_error
+			v16 := error.v0
+			operation_2 := v16.item1
+			handle := v16.item0
+			raised11_value, raised11_error, raised11_failed := native4(nil, operation_2 + ": invalid handle " + strconv.FormatInt(handle, 10))
+			_, _ = raised11_value, raised11_error
+			if raised11_failed {
+				v1 = raised11_error
 				v2 = true
-				break caught11
+				break caught9
 			}
 		}
-		break caught11
+		break caught9
 	}
 	if v2 {
 		switch v1.tag {
@@ -523,11 +466,68 @@ func _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u
 	return Unit{}
 }
 
+func _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fserver_u2d_bounded_u25_2Elm_u40_artRow(x int64, y int64) string {
+	var v5 string
+	if x >= int64(64) {
+		v5 = ""
+	} else {
+		steps := _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fserver_u2d_bounded_u25_2Elm_u40_escape((laminarFloat(x)) * 0.046875 - 2.2, 1.2 - (laminarFloat(y)) * 0.1, 0.0, 0.0, int64(0))
+		v48 := _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fserver_u2d_bounded_u25_2Elm_u40_glyph(steps)
+		v55 := _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fserver_u2d_bounded_u25_2Elm_u40_artRow(x + int64(1), y)
+		v5 = v48 + v55
+	}
+	return v5
+}
+
+func _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fserver_u2d_bounded_u25_2Elm_u40_openSlots_closure(environment any) Unit {
+	v0 := environment.(*Environment_int64_int64_49ca9de879).capture0
+	v1 := environment.(*Environment_int64_int64_49ca9de879).capture1
+	hostChanSend(v1, v0)
+	return Unit{}
+}
+
+func _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fserver_u2d_bounded_u25_2Elm_u40_serve_closure(environment any) Unit {
+	v0 := environment.(*Environment_Lens__u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Ft_7594e3efd7).capture0
+	v1 := environment.(*Environment_Lens__u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Ft_7594e3efd7).capture1
+	v2 := environment.(*Environment_Lens__u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Ft_7594e3efd7).capture2
+	v3 := environment.(*Environment_Lens__u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Ft_7594e3efd7).capture3
+	v8 := Union_InvalidHandle_IoError_Tuple_Int_String_Tuple_String_String_String{}
+	v9 := false
+	_ = v8
+	caught12: for {
+		v18 := *v0.read
+		v19 := Lens__u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_76399d2e0a{read: &v18}
+		v19.restore = func(_ any, replacement _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fse_3cbe4ed5c5) Unit {
+			v20 := replacement
+			if v0.restore != nil {
+				v0.restore(v0.context, v20)
+			} else {
+				*v0.read = replacement
+			}
+			return Unit{}
+		}
+		raised13_value, raised13_error, raised13_failed := _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fserver_u2d_bounded_u25_2Elm_u40_handle(v3, v19)
+		_, _ = raised13_value, raised13_error
+		if raised13_failed {
+			v8 = raised13_error
+			v9 = true
+			break caught12
+		}
+		break caught12
+	}
+	if v9 {
+		error := v8
+		_u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fserver_u2d_bounded_u25_2Elm_u40_report(error)
+	}
+	hostChanSend(v2, v1)
+	return Unit{}
+}
+
 func entry() Union_Completed_Failed_Unit_Union_InvalidHandle_InvalidPort_IoError_Tu_5d15e73469 {
 	v1 := Union_InvalidHandle_InvalidPort_IoError_Tuple_Int_String_Int_Tuple_String_String_String{}
 	v2 := false
 	_ = v1
-	var v75 Union_Completed_Failed_Unit_Union_InvalidHandle_InvalidPort_IoError_Tu_5d15e73469
+	var v71 Union_Completed_Failed_Unit_Union_InvalidHandle_InvalidPort_IoError_Tu_5d15e73469
 	caught14: for {
 		raised15_value, raised15_error, raised15_failed := native2(nil, int64(8080))
 		_, _ = raised15_value, raised15_error
@@ -539,7 +539,7 @@ func entry() Union_Completed_Failed_Unit_Union_InvalidHandle_InvalidPort_IoError
 		listener := raised15_value
 		requests := hostChanNew()
 		slots := hostChanNew()
-		raised16_value, raised16_error, raised16_failed := native5(nil, "listening on http://localhost:8080, with at most 8 connections open")
+		raised16_value, raised16_error, raised16_failed := native4(nil, "listening on http://localhost:8080, with at most 8 connections open")
 		_, _ = raised16_value, raised16_error
 		if raised16_failed {
 			v1 = convertError1(raised16_error)
@@ -556,16 +556,16 @@ func entry() Union_Completed_Failed_Unit_Union_InvalidHandle_InvalidPort_IoError
 			v2 = true
 			break caught14
 		}
-		v75 = Union_Completed_Failed_Unit_Union_InvalidHandle_InvalidPort_IoError_Tu_5d15e73469{tag: Union_Completed_Failed_Unit_Union_InvalidHandle_InvalidPort_IoError_Tu_5d15e73469_Completed, v0: Unit{}}
+		v71 = Union_Completed_Failed_Unit_Union_InvalidHandle_InvalidPort_IoError_Tu_5d15e73469{tag: Union_Completed_Failed_Unit_Union_InvalidHandle_InvalidPort_IoError_Tu_5d15e73469_Completed, v0: Unit{}}
 		break caught14
 	}
 	if v2 {
-		var v69 Union_Completed_Failed_Unit_Union_InvalidHandle_InvalidPort_IoError_Tu_5d15e73469
+		var v65 Union_Completed_Failed_Unit_Union_InvalidHandle_InvalidPort_IoError_Tu_5d15e73469
 		error := v1
-		v69 = Union_Completed_Failed_Unit_Union_InvalidHandle_InvalidPort_IoError_Tu_5d15e73469{tag: Union_Completed_Failed_Unit_Union_InvalidHandle_InvalidPort_IoError_Tu_5d15e73469_Failed, v1: error}
-		v75 = v69
+		v65 = Union_Completed_Failed_Unit_Union_InvalidHandle_InvalidPort_IoError_Tu_5d15e73469{tag: Union_Completed_Failed_Unit_Union_InvalidHandle_InvalidPort_IoError_Tu_5d15e73469_Failed, v1: error}
+		v71 = v65
 	}
-	return v75
+	return v71
 }
 
 func printInt(x int64) {
@@ -586,7 +586,20 @@ func hostLookup(handle int64) any {
 	return hostObjects[handle]
 }
 
-func native0(environment any, arg0 int64) (Unit, Union_InvalidHandle_IoError_Tuple_Int_String_Tuple_String_String_String, bool) {
+func native0(environment any, arg0 int64) (string, Union_InvalidHandle_IoError_Tuple_Int_String_Tuple_String_String_String, bool) {
+	connection, valid := hostLookup(arg0).(net.Conn)
+	if !valid {
+		return "", Union_InvalidHandle_IoError_Tuple_Int_String_Tuple_String_String_String{tag: Union_InvalidHandle_IoError_Tuple_Int_String_Tuple_String_String_String_InvalidHandle, v0: Tuple_Int_String{item0: arg0, item1: "recv"}}, true
+	}
+	buffer := make([]byte, 8192)
+	n, err := connection.Read(buffer)
+	if n == 0 && err != nil && err != io.EOF {
+		return "", Union_InvalidHandle_IoError_Tuple_Int_String_Tuple_String_String_String{tag: Union_InvalidHandle_IoError_Tuple_Int_String_Tuple_String_String_String_IoError, v1: Tuple_String_String_String{item0: err.Error(), item1: "recv", item2: strconv.FormatInt(arg0, 10)}}, true
+	}
+	return string(buffer[:n]), Union_InvalidHandle_IoError_Tuple_Int_String_Tuple_String_String_String{}, false
+}
+
+func native1(environment any, arg0 int64) (Unit, Union_InvalidHandle_IoError_Tuple_Int_String_Tuple_String_String_String, bool) {
 	hostMu.Lock()
 	object := hostObjects[arg0]
 	if object == nil {
@@ -605,19 +618,6 @@ func native0(environment any, arg0 int64) (Unit, Union_InvalidHandle_IoError_Tup
 		return Unit{}, Union_InvalidHandle_IoError_Tuple_Int_String_Tuple_String_String_String{tag: Union_InvalidHandle_IoError_Tuple_Int_String_Tuple_String_String_String_IoError, v1: Tuple_String_String_String{item0: err.Error(), item1: "closeHandle", item2: strconv.FormatInt(arg0, 10)}}, true
 	}
 	return Unit{}, Union_InvalidHandle_IoError_Tuple_Int_String_Tuple_String_String_String{}, false
-}
-
-func native1(environment any, arg0 int64) (string, Union_InvalidHandle_IoError_Tuple_Int_String_Tuple_String_String_String, bool) {
-	connection, valid := hostLookup(arg0).(net.Conn)
-	if !valid {
-		return "", Union_InvalidHandle_IoError_Tuple_Int_String_Tuple_String_String_String{tag: Union_InvalidHandle_IoError_Tuple_Int_String_Tuple_String_String_String_InvalidHandle, v0: Tuple_Int_String{item0: arg0, item1: "recv"}}, true
-	}
-	buffer := make([]byte, 8192)
-	n, err := connection.Read(buffer)
-	if n == 0 && err != nil && err != io.EOF {
-		return "", Union_InvalidHandle_IoError_Tuple_Int_String_Tuple_String_String_String{tag: Union_InvalidHandle_IoError_Tuple_Int_String_Tuple_String_String_String_IoError, v1: Tuple_String_String_String{item0: err.Error(), item1: "recv", item2: strconv.FormatInt(arg0, 10)}}, true
-	}
-	return string(buffer[:n]), Union_InvalidHandle_IoError_Tuple_Int_String_Tuple_String_String_String{}, false
 }
 
 func native2(environment any, arg0 int64) (int64, Union_InvalidPort_IoError_Int_Tuple_String_String_String, bool) {
@@ -643,7 +643,19 @@ func native3(environment any, arg0 int64) (int64, Union_InvalidHandle_IoError_Tu
 	return hostRegister(connection), Union_InvalidHandle_IoError_Tuple_Int_String_Tuple_String_String_String{}, false
 }
 
-func native4(environment any, arg0 int64, arg1 string) (Unit, Union_InvalidHandle_IoError_Tuple_Int_String_Tuple_String_String_String, bool) {
+func native4(environment any, arg0 string) (Unit, Union_IoError_Tuple_String_String_String, bool) {
+	outputText := arg0 + "\n"
+	written, err := io.WriteString(os.Stdout, outputText)
+	if err == nil && written != len(outputText) {
+		err = io.ErrShortWrite
+	}
+	if err != nil {
+		return Unit{}, Union_IoError_Tuple_String_String_String{tag: Union_IoError_Tuple_String_String_String_IoError, v0: Tuple_String_String_String{item0: err.Error(), item1: "print", item2: "stdout"}}, true
+	}
+	return Unit{}, Union_IoError_Tuple_String_String_String{}, false
+}
+
+func native5(environment any, arg0 int64, arg1 string) (Unit, Union_InvalidHandle_IoError_Tuple_Int_String_Tuple_String_String_String, bool) {
 	connection, valid := hostLookup(arg0).(net.Conn)
 	if !valid {
 		return Unit{}, Union_InvalidHandle_IoError_Tuple_Int_String_Tuple_String_String_String{tag: Union_InvalidHandle_IoError_Tuple_Int_String_Tuple_String_String_String_InvalidHandle, v0: Tuple_Int_String{item0: arg0, item1: "send"}}, true
@@ -662,20 +674,12 @@ func native4(environment any, arg0 int64, arg1 string) (Unit, Union_InvalidHandl
 	return Unit{}, Union_InvalidHandle_IoError_Tuple_Int_String_Tuple_String_String_String{}, false
 }
 
-func native5(environment any, arg0 string) (Unit, Union_IoError_Tuple_String_String_String, bool) {
-	outputText := arg0 + "\n"
-	written, err := io.WriteString(os.Stdout, outputText)
-	if err == nil && written != len(outputText) {
-		err = io.ErrShortWrite
+func hostChanRecv[T any](handle int64) T {
+	channel, ok := hostLookup(handle).(chan any)
+	if !ok {
+		panic("not a channel handle")
 	}
-	if err != nil {
-		return Unit{}, Union_IoError_Tuple_String_String_String{tag: Union_IoError_Tuple_String_String_String_IoError, v0: Tuple_String_String_String{item0: err.Error(), item1: "print", item2: "stdout"}}, true
-	}
-	return Unit{}, Union_IoError_Tuple_String_String_String{}, false
-}
-
-func hostChanNew() int64 {
-	return hostRegister(make(chan any))
+	return (<-channel).(T)
 }
 
 func hostChanSend(handle int64, value any) Unit {
@@ -687,23 +691,6 @@ func hostChanSend(handle int64, value any) Unit {
 	return Unit{}
 }
 
-func hostChanRecv[T any](handle int64) T {
-	channel, ok := hostLookup(handle).(chan any)
-	if !ok {
-		panic("not a channel handle")
-	}
-	return (<-channel).(T)
-}
-
-func hostSleep(milliseconds int64) Unit {
-	time.Sleep(time.Duration(milliseconds) * time.Millisecond)
-	return Unit{}
-}
-
-func laminarFloat(x int64) float64 {
-	return float64(x)
-}
-
 func char_list_List_Char(value string) List_Char {
 	points := []rune(value)
 	out := List_Char{tag: List_Char_nil}
@@ -713,6 +700,19 @@ func char_list_List_Char(value string) List_Char {
 		out = List_Char{tag: List_Char_cons, v1: cell}
 	}
 	return out
+}
+
+func hostSleep(milliseconds int64) Unit {
+	time.Sleep(time.Duration(milliseconds) * time.Millisecond)
+	return Unit{}
+}
+
+func hostChanNew() int64 {
+	return hostRegister(make(chan any))
+}
+
+func laminarFloat(x int64) float64 {
+	return float64(x)
 }
 
 func convertError0(from Union_InvalidPort_IoError_Int_Tuple_String_String_String) Union_InvalidHandle_InvalidPort_IoError_Tuple_Int_String_Int_Tuple_String_String_String {

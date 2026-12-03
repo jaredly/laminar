@@ -97,84 +97,58 @@ type Backing_int64_int64_int64_ea6e6323cb struct {
 	read2 int64
 }
 
-func _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fguess_u2d_my_u2d_number_u25_2Elm_u40_handleResponse(response string, state Scattered_Lens_int64_Lens_int64_Lens_int64) (bool, Union_DivisionByZero_IoError_Tuple_String_String_String, bool) {
-	var v5 bool
-	switch response {
-	case "higher":
-		v8 := Union_Higher_Lower{tag: Union_Higher_Lower_Higher, v0: Unit{}}
-		raised0_value, raised0_error, raised0_failed := _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fguess_u2d_my_u2d_number_u25_2Elm_u40_nextGuess(v8, state)
-		_, _ = raised0_value, raised0_error
-		if raised0_failed {
-			return false, convertError0(raised0_error), true
-		}
-		next := raised0_value
-		last := *state.item2.read
-		v5 = false
-		*state.item0.read, *state.item1.read, *state.item2.read = last, *state.item1.read, next
-	case "lower":
-		v25 := Union_Higher_Lower{tag: Union_Higher_Lower_Lower, v1: Unit{}}
-		raised1_value, raised1_error, raised1_failed := _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fguess_u2d_my_u2d_number_u25_2Elm_u40_nextGuess(v25, state)
-		_, _ = raised1_value, raised1_error
-		if raised1_failed {
-			return false, convertError0(raised1_error), true
-		}
-		next_2 := raised1_value
-		last_2 := *state.item2.read
-		v5 = false
-		*state.item0.read, *state.item1.read, *state.item2.read = *state.item0.read, last_2, next_2
-	case "match":
-		v5 = true
-	default:
-		raised2_value, raised2_error, raised2_failed := native1(nil, "I'm sorry, I didn't understand that. Please say 'higher', 'lower', or 'match'")
-		_, _ = raised2_value, raised2_error
-		if raised2_failed {
-			return false, convertError1(raised2_error), true
-		}
-		v5 = false
-	}
-	return v5, Union_DivisionByZero_IoError_Tuple_String_String_String{}, false
-}
-
-func _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fguess_u2d_my_u2d_number_u25_2Elm_u40_step(steps int64, min_max_lastGuess Scattered_Lens_int64_Lens_int64_Lens_int64) (int64, Union_DivisionByZero_IoError_Tuple_String_String_String, bool) {
-	for {
-		lastGuess := *min_max_lastGuess.item2.read
-		raised3_value, raised3_error, raised3_failed := native2(nil, "My guess is " + strconv.FormatInt(lastGuess, 10) + " (higher/lower/match): ")
-		_, _ = raised3_value, raised3_error
-		if raised3_failed {
-			return int64(0), convertError1(raised3_error), true
-		}
-		input := raised3_value
-		raised4_value, raised4_error, raised4_failed := _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fguess_u2d_my_u2d_number_u25_2Elm_u40_handleResponse(input, min_max_lastGuess)
-		_, _ = raised4_value, raised4_error
-		if raised4_failed {
-			return int64(0), raised4_error, true
-		}
-		next := raised4_value
-		var v28 int64
-		if next {
-			v28 = steps
-		} else {
-			steps = steps + int64(1)
-			continue
-		}
-		return v28, Union_DivisionByZero_IoError_Tuple_String_String_String{}, false
-	}
-}
-
 func _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fguess_u2d_my_u2d_number_u25_2Elm_u40_game() (Tuple_Tuple_Int_Int_Int_Int, Union_DivisionByZero_IoError_Tuple_String_String_String, bool) {
 	var back0 Backing_int64_int64_int64_ea6e6323cb
 	back0.read1 = int64(100)
 	back0.read2 = int64(50)
-	raised6_value, raised6_error, raised6_failed := _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fguess_u2d_my_u2d_number_u25_2Elm_u40_step(int64(0), Scattered_Lens_int64_Lens_int64_Lens_int64{item0: Lens_int64{read: &back0.read0}, item1: Lens_int64{read: &back0.read1}, item2: Lens_int64{read: &back0.read2}})
-	_, _ = raised6_value, raised6_error
-	if raised6_failed {
-		return Tuple_Tuple_Int_Int_Int_Int{}, raised6_error, true
+	raised0_value, raised0_error, raised0_failed := _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fguess_u2d_my_u2d_number_u25_2Elm_u40_step(int64(0), Scattered_Lens_int64_Lens_int64_Lens_int64{item0: Lens_int64{read: &back0.read0}, item1: Lens_int64{read: &back0.read1}, item2: Lens_int64{read: &back0.read2}})
+	_, _ = raised0_value, raised0_error
+	if raised0_failed {
+		return Tuple_Tuple_Int_Int_Int_Int{}, raised0_error, true
 	}
-	steps := raised6_value
+	steps := raised0_value
 	v15 := back0.read0
 	v16 := back0.read1
 	v17 := back0.read2
 	return Tuple_Tuple_Int_Int_Int_Int{item0: Tuple_Int_Int_Int{item0: v15, item1: v16, item2: v17}, item1: steps}, Union_DivisionByZero_IoError_Tuple_String_String_String{}, false
+}
+
+func _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fguess_u2d_my_u2d_number_u25_2Elm_u40_handleResponse(response string, state Scattered_Lens_int64_Lens_int64_Lens_int64) (bool, Union_DivisionByZero_IoError_Tuple_String_String_String, bool) {
+	var v1 bool
+	switch response {
+	case "higher":
+		v4 := Union_Higher_Lower{tag: Union_Higher_Lower_Higher, v0: Unit{}}
+		raised1_value, raised1_error, raised1_failed := _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fguess_u2d_my_u2d_number_u25_2Elm_u40_nextGuess(v4, state)
+		_, _ = raised1_value, raised1_error
+		if raised1_failed {
+			return false, convertError0(raised1_error), true
+		}
+		next := raised1_value
+		last := *state.item2.read
+		v1 = false
+		*state.item0.read, *state.item1.read, *state.item2.read = last, *state.item1.read, next
+	case "lower":
+		v21 := Union_Higher_Lower{tag: Union_Higher_Lower_Lower, v1: Unit{}}
+		raised2_value, raised2_error, raised2_failed := _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fguess_u2d_my_u2d_number_u25_2Elm_u40_nextGuess(v21, state)
+		_, _ = raised2_value, raised2_error
+		if raised2_failed {
+			return false, convertError0(raised2_error), true
+		}
+		next_2 := raised2_value
+		last_2 := *state.item2.read
+		v1 = false
+		*state.item0.read, *state.item1.read, *state.item2.read = *state.item0.read, last_2, next_2
+	case "match":
+		v1 = true
+	default:
+		raised3_value, raised3_error, raised3_failed := native2(nil, "I'm sorry, I didn't understand that. Please say 'higher', 'lower', or 'match'")
+		_, _ = raised3_value, raised3_error
+		if raised3_failed {
+			return false, convertError1(raised3_error), true
+		}
+		v1 = false
+	}
+	return v1, Union_DivisionByZero_IoError_Tuple_String_String_String{}, false
 }
 
 func _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fguess_u2d_my_u2d_number_u25_2Elm_u40_nextGuess(direction Union_Higher_Lower, min_max_lastGuess Scattered_Lens_int64_Lens_int64_Lens_int64) (int64, Union_DivisionByZero, bool) {
@@ -183,23 +157,49 @@ func _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u
 	case Union_Higher_Lower_Higher:
 		max := *min_max_lastGuess.item1.read
 		lastGuess := *min_max_lastGuess.item2.read
-		raised7_value, raised7_error, raised7_failed := native0(nil, max + lastGuess + int64(1), int64(2))
+		raised4_value, raised4_error, raised4_failed := native1(nil, max + lastGuess + int64(1), int64(2))
+		_, _ = raised4_value, raised4_error
+		if raised4_failed {
+			return int64(0), raised4_error, true
+		}
+		v5 = raised4_value
+	case Union_Higher_Lower_Lower:
+		lastGuess_2 := *min_max_lastGuess.item2.read
+		min := *min_max_lastGuess.item0.read
+		raised5_value, raised5_error, raised5_failed := native1(nil, lastGuess_2 + min + int64(1), int64(2))
+		_, _ = raised5_value, raised5_error
+		if raised5_failed {
+			return int64(0), raised5_error, true
+		}
+		v5 = raised5_value
+	}
+	return v5, Union_DivisionByZero{}, false
+}
+
+func _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fguess_u2d_my_u2d_number_u25_2Elm_u40_step(steps int64, min_max_lastGuess Scattered_Lens_int64_Lens_int64_Lens_int64) (int64, Union_DivisionByZero_IoError_Tuple_String_String_String, bool) {
+	for {
+		lastGuess := *min_max_lastGuess.item2.read
+		raised6_value, raised6_error, raised6_failed := native0(nil, "My guess is " + strconv.FormatInt(lastGuess, 10) + " (higher/lower/match): ")
+		_, _ = raised6_value, raised6_error
+		if raised6_failed {
+			return int64(0), convertError1(raised6_error), true
+		}
+		input := raised6_value
+		raised7_value, raised7_error, raised7_failed := _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fguess_u2d_my_u2d_number_u25_2Elm_u40_handleResponse(input, min_max_lastGuess)
 		_, _ = raised7_value, raised7_error
 		if raised7_failed {
 			return int64(0), raised7_error, true
 		}
-		v5 = raised7_value
-	case Union_Higher_Lower_Lower:
-		lastGuess_2 := *min_max_lastGuess.item2.read
-		min := *min_max_lastGuess.item0.read
-		raised8_value, raised8_error, raised8_failed := native0(nil, lastGuess_2 + min + int64(1), int64(2))
-		_, _ = raised8_value, raised8_error
-		if raised8_failed {
-			return int64(0), raised8_error, true
+		next := raised7_value
+		var v16 int64
+		if next {
+			v16 = steps
+		} else {
+			steps = steps + int64(1)
+			continue
 		}
-		v5 = raised8_value
+		return v16, Union_DivisionByZero_IoError_Tuple_String_String_String{}, false
 	}
-	return v5, Union_DivisionByZero{}, false
 }
 
 func entry() Union_Completed_Failed_Tuple_Tuple_Int_Int_Int_Int_Union_DivisionByZer_b95578b6e1 {
@@ -232,30 +232,7 @@ func printInt(x int64) {
 	fmt.Print(x)
 }
 
-func laminarDiv(a int64, b int64) int64 {
-	return a / b
-}
-
-func native0(environment any, arg0 int64, arg1 int64) (int64, Union_DivisionByZero, bool) {
-	if arg1 == 0 {
-		return int64(0), Union_DivisionByZero{tag: Union_DivisionByZero_DivisionByZero, v0: Unit{}}, true
-	}
-	return laminarDiv(arg0, arg1), Union_DivisionByZero{}, false
-}
-
-func native1(environment any, arg0 string) (Unit, Union_IoError_Tuple_String_String_String, bool) {
-	outputText := arg0 + "\n"
-	written, err := io.WriteString(os.Stdout, outputText)
-	if err == nil && written != len(outputText) {
-		err = io.ErrShortWrite
-	}
-	if err != nil {
-		return Unit{}, Union_IoError_Tuple_String_String_String{tag: Union_IoError_Tuple_String_String_String_IoError, v0: Tuple_String_String_String{item0: err.Error(), item1: "print", item2: "stdout"}}, true
-	}
-	return Unit{}, Union_IoError_Tuple_String_String_String{}, false
-}
-
-func native2(environment any, arg0 string) (string, Union_IoError_Tuple_String_String_String, bool) {
+func native0(environment any, arg0 string) (string, Union_IoError_Tuple_String_String_String, bool) {
 	outputText := arg0
 	written, err := io.WriteString(os.Stdout, outputText)
 	if err == nil && written != len(outputText) {
@@ -275,6 +252,29 @@ func native2(environment any, arg0 string) (string, Union_IoError_Tuple_String_S
 		line = line[:len(line)-1]
 	}
 	return line, Union_IoError_Tuple_String_String_String{}, false
+}
+
+func laminarDiv(a int64, b int64) int64 {
+	return a / b
+}
+
+func native1(environment any, arg0 int64, arg1 int64) (int64, Union_DivisionByZero, bool) {
+	if arg1 == 0 {
+		return int64(0), Union_DivisionByZero{tag: Union_DivisionByZero_DivisionByZero, v0: Unit{}}, true
+	}
+	return laminarDiv(arg0, arg1), Union_DivisionByZero{}, false
+}
+
+func native2(environment any, arg0 string) (Unit, Union_IoError_Tuple_String_String_String, bool) {
+	outputText := arg0 + "\n"
+	written, err := io.WriteString(os.Stdout, outputText)
+	if err == nil && written != len(outputText) {
+		err = io.ErrShortWrite
+	}
+	if err != nil {
+		return Unit{}, Union_IoError_Tuple_String_String_String{tag: Union_IoError_Tuple_String_String_String_IoError, v0: Tuple_String_String_String{item0: err.Error(), item1: "print", item2: "stdout"}}, true
+	}
+	return Unit{}, Union_IoError_Tuple_String_String_String{}, false
 }
 
 func convertError0(from Union_DivisionByZero) Union_DivisionByZero_IoError_Tuple_String_String_String {

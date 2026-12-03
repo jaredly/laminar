@@ -166,15 +166,273 @@ type Backing_Vector_Int_bbad005dd8 struct {
 	read0 Vector_Int
 }
 
+func _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fmandelbrot_u2d_pure_u25_2Elm_u40_rowBytes() (int64, Union_DivisionByZero, bool) {
+	v3 := _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fmandelbrot_u2d_pure_u25_2Elm_u40_width()
+	v13 := _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fmandelbrot_u2d_pure_u25_2Elm_u40_width()
+	raised0_value, raised0_error, raised0_failed := native5(nil, v13 * int64(3), int64(4))
+	_, _ = raised0_value, raised0_error
+	if raised0_failed {
+		return int64(0), raised0_error, true
+	}
+	v21 := raised0_value
+	raised1_value, raised1_error, raised1_failed := native5(nil, int64(4) - v21, int64(4))
+	_, _ = raised1_value, raised1_error
+	if raised1_failed {
+		return int64(0), raised1_error, true
+	}
+	v31 := raised1_value
+	return v3 * int64(3) + v31, Union_DivisionByZero{}, false
+}
+
+func _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fmandelbrot_u2d_pure_u25_2Elm_u40_render() (Unit, Union_DivisionByZero_IndexOutOfBounds_IntConversion_InvalidArrayLength_f86f56aaed, bool) {
+	v4 := _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fmandelbrot_u2d_pure_u25_2Elm_u40_headerBytes()
+	raised2_value, raised2_error, raised2_failed := _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fmandelbrot_u2d_pure_u25_2Elm_u40_pixelBytes()
+	_, _ = raised2_value, raised2_error
+	if raised2_failed {
+		return Unit{}, convertError0(raised2_error), true
+	}
+	v7 := raised2_value
+	raised3_value, raised3_error, raised3_failed := native7(nil, v4 + v7, int64(0))
+	_, _ = raised3_value, raised3_error
+	if raised3_failed {
+		return Unit{}, convertError1(raised3_error), true
+	}
+	bytes := raised3_value
+	var back0 Backing_Vector_Int_bbad005dd8
+	back0.read0 = bytes
+	raised4_value, raised4_error, raised4_failed := _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fmandelbrot_u2d_pure_u25_2Elm_u40_header(Lens_Vector_Int{read: &back0.read0})
+	_, _ = raised4_value, raised4_error
+	if raised4_failed {
+		return Unit{}, convertError2(raised4_error), true
+	}
+	raised5_value, raised5_error, raised5_failed := _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fmandelbrot_u2d_pure_u25_2Elm_u40_paintRows(int64(0), Lens_Vector_Int{read: &back0.read0})
+	_, _ = raised5_value, raised5_error
+	if raised5_failed {
+		return Unit{}, convertError3(raised5_error), true
+	}
+	bytes_2 := back0.read0
+	raised6_value, raised6_error, raised6_failed := native4(nil, "mandelbrot.bmp", bytes_2)
+	_, _ = raised6_value, raised6_error
+	if raised6_failed {
+		return Unit{}, convertError4(raised6_error), true
+	}
+	v44 := _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fmandelbrot_u2d_pure_u25_2Elm_u40_width()
+	v47 := _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fmandelbrot_u2d_pure_u25_2Elm_u40_height()
+	raised7_value, raised7_error, raised7_failed := native1(nil, "wrote mandelbrot.bmp, " + strconv.FormatInt(v44, 10) + " x " + strconv.FormatInt(v47, 10))
+	_, _ = raised7_value, raised7_error
+	if raised7_failed {
+		return Unit{}, convertError5(raised7_error), true
+	}
+	return Unit{}, Union_DivisionByZero_IndexOutOfBounds_IntConversion_InvalidArrayLength_f86f56aaed{}, false
+}
+
+func _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fmandelbrot_u2d_pure_u25_2Elm_u40_width() int64 {
+	return int64(450)
+}
+
+func _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fmandelbrot_u2d_pure_u25_2Elm_u40_putLE(at int64, n int64, count int64, bytes Lens_Vector_Int) (Unit, Union_DivisionByZero_IndexOutOfBounds_Tuple_Int_Int, bool) {
+	for {
+		if (count == int64(0)) {
+		} else {
+			raised8_value, raised8_error, raised8_failed := native6(nil, at, Lens_Vector_Int{read: bytes.read})
+			_, _ = raised8_value, raised8_error
+			if raised8_failed {
+				return Unit{}, convertError6(raised8_error), true
+			}
+			v12 := raised8_value
+			raised9_value, raised9_error, raised9_failed := native5(nil, n, int64(256))
+			_, _ = raised9_value, raised9_error
+			if raised9_failed {
+				v16 := *v12.read
+				if v12.restore != nil {
+					v12.restore(v12.context, v16)
+				} else {
+				}
+				return Unit{}, convertError7(raised9_error), true
+			}
+			v15 := raised9_value
+			if v12.restore != nil {
+				v12.restore(v12.context, v15)
+			} else {
+				*v12.read = v15
+			}
+			raised10_value, raised10_error, raised10_failed := native5(nil, n, int64(256))
+			_, _ = raised10_value, raised10_error
+			if raised10_failed {
+				return Unit{}, convertError7(raised10_error), true
+			}
+			v30 := raised10_value
+			raised11_value, raised11_error, raised11_failed := native0(nil, n - v30, int64(256))
+			_, _ = raised11_value, raised11_error
+			if raised11_failed {
+				return Unit{}, convertError7(raised11_error), true
+			}
+			v38 := raised11_value
+			at, n, count = at + int64(1), v38, count - int64(1)
+			continue
+		}
+		return Unit{}, Union_DivisionByZero_IndexOutOfBounds_Tuple_Int_Int{}, false
+	}
+}
+
+func _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fmandelbrot_u2d_pure_u25_2Elm_u40_height() int64 {
+	return int64(420)
+}
+
+func _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fmandelbrot_u2d_pure_u25_2Elm_u40_headerBytes() int64 {
+	return int64(54)
+}
+
+func _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fmandelbrot_u2d_pure_u25_2Elm_u40_pixelBytes() (int64, Union_DivisionByZero, bool) {
+	raised13_value, raised13_error, raised13_failed := _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fmandelbrot_u2d_pure_u25_2Elm_u40_rowBytes()
+	_, _ = raised13_value, raised13_error
+	if raised13_failed {
+		return int64(0), raised13_error, true
+	}
+	v3 := raised13_value
+	v6 := _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fmandelbrot_u2d_pure_u25_2Elm_u40_height()
+	return v3 * v6, Union_DivisionByZero{}, false
+}
+
+func _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fmandelbrot_u2d_pure_u25_2Elm_u40_shade(n int64) (Tuple_Int_Int_Int, Union_DivisionByZero_IntConversion_Float, bool) {
+	v2 := _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fmandelbrot_u2d_pure_u25_2Elm_u40_limit()
+	var v7 int64
+	var v8 int64
+	var v9 int64
+	if n >= v2 {
+		v7 = int64(0)
+		v8 = int64(0)
+		v9 = int64(0)
+	} else {
+		v23 := _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fmandelbrot_u2d_pure_u25_2Elm_u40_limit()
+		t := (laminarFloat(n)) / (laminarFloat(v23))
+		u := 1.0 - t
+		raised14_value, raised14_error, raised14_failed := native2(nil, 8.5 * u * u * u * t * 255.0)
+		_, _ = raised14_value, raised14_error
+		if raised14_failed {
+			return Tuple_Int_Int_Int{}, convertError8(raised14_error), true
+		}
+		v51 := raised14_value
+		raised15_value, raised15_error, raised15_failed := native2(nil, 15.0 * u * u * t * t * 255.0)
+		_, _ = raised15_value, raised15_error
+		if raised15_failed {
+			return Tuple_Int_Int_Int{}, convertError8(raised15_error), true
+		}
+		v71 := raised15_value
+		raised16_value, raised16_error, raised16_failed := native2(nil, 9.0 * u * t * t * t * 255.0)
+		_, _ = raised16_value, raised16_error
+		if raised16_failed {
+			return Tuple_Int_Int_Int{}, convertError8(raised16_error), true
+		}
+		v90 := raised16_value
+		v7 = v51
+		v8 = v71
+		v9 = v90
+	}
+	return Tuple_Int_Int_Int{item0: v7, item1: v8, item2: v9}, Union_DivisionByZero_IntConversion_Float{}, false
+}
+
+func _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fmandelbrot_u2d_pure_u25_2Elm_u40_header(bytes Lens_Vector_Int) (Unit, Union_DivisionByZero_IndexOutOfBounds_Tuple_Int_Int, bool) {
+	raised17_value, raised17_error, raised17_failed := native6(nil, int64(0), Lens_Vector_Int{read: bytes.read})
+	_, _ = raised17_value, raised17_error
+	if raised17_failed {
+		return Unit{}, convertError6(raised17_error), true
+	}
+	v6 := raised17_value
+	if v6.restore != nil {
+		v6.restore(v6.context, int64(66))
+	} else {
+		*v6.read = int64(66)
+	}
+	raised18_value, raised18_error, raised18_failed := native6(nil, int64(1), Lens_Vector_Int{read: bytes.read})
+	_, _ = raised18_value, raised18_error
+	if raised18_failed {
+		return Unit{}, convertError6(raised18_error), true
+	}
+	v18 := raised18_value
+	if v18.restore != nil {
+		v18.restore(v18.context, int64(77))
+	} else {
+		*v18.read = int64(77)
+	}
+	v30 := _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fmandelbrot_u2d_pure_u25_2Elm_u40_headerBytes()
+	raised19_value, raised19_error, raised19_failed := _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fmandelbrot_u2d_pure_u25_2Elm_u40_pixelBytes()
+	_, _ = raised19_value, raised19_error
+	if raised19_failed {
+		return Unit{}, convertError7(raised19_error), true
+	}
+	v33 := raised19_value
+	raised20_value, raised20_error, raised20_failed := _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fmandelbrot_u2d_pure_u25_2Elm_u40_putLE(int64(2), v30 + v33, int64(4), bytes)
+	_, _ = raised20_value, raised20_error
+	if raised20_failed {
+		return Unit{}, raised20_error, true
+	}
+	v52 := _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fmandelbrot_u2d_pure_u25_2Elm_u40_headerBytes()
+	raised21_value, raised21_error, raised21_failed := _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fmandelbrot_u2d_pure_u25_2Elm_u40_putLE(int64(10), v52, int64(4), bytes)
+	_, _ = raised21_value, raised21_error
+	if raised21_failed {
+		return Unit{}, raised21_error, true
+	}
+	raised22_value, raised22_error, raised22_failed := _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fmandelbrot_u2d_pure_u25_2Elm_u40_putLE(int64(14), int64(40), int64(4), bytes)
+	_, _ = raised22_value, raised22_error
+	if raised22_failed {
+		return Unit{}, raised22_error, true
+	}
+	v80 := _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fmandelbrot_u2d_pure_u25_2Elm_u40_width()
+	raised23_value, raised23_error, raised23_failed := _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fmandelbrot_u2d_pure_u25_2Elm_u40_putLE(int64(18), v80, int64(4), bytes)
+	_, _ = raised23_value, raised23_error
+	if raised23_failed {
+		return Unit{}, raised23_error, true
+	}
+	v95 := _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fmandelbrot_u2d_pure_u25_2Elm_u40_height()
+	raised24_value, raised24_error, raised24_failed := _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fmandelbrot_u2d_pure_u25_2Elm_u40_putLE(int64(22), v95, int64(4), bytes)
+	_, _ = raised24_value, raised24_error
+	if raised24_failed {
+		return Unit{}, raised24_error, true
+	}
+	raised25_value, raised25_error, raised25_failed := _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fmandelbrot_u2d_pure_u25_2Elm_u40_putLE(int64(26), int64(1), int64(2), bytes)
+	_, _ = raised25_value, raised25_error
+	if raised25_failed {
+		return Unit{}, raised25_error, true
+	}
+	raised26_value, raised26_error, raised26_failed := _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fmandelbrot_u2d_pure_u25_2Elm_u40_putLE(int64(28), int64(24), int64(2), bytes)
+	_, _ = raised26_value, raised26_error
+	if raised26_failed {
+		return Unit{}, raised26_error, true
+	}
+	raised27_value, raised27_error, raised27_failed := _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fmandelbrot_u2d_pure_u25_2Elm_u40_pixelBytes()
+	_, _ = raised27_value, raised27_error
+	if raised27_failed {
+		return Unit{}, convertError7(raised27_error), true
+	}
+	v136 := raised27_value
+	raised28_value, raised28_error, raised28_failed := _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fmandelbrot_u2d_pure_u25_2Elm_u40_putLE(int64(34), v136, int64(4), bytes)
+	_, _ = raised28_value, raised28_error
+	if raised28_failed {
+		return Unit{}, raised28_error, true
+	}
+	raised29_value, raised29_error, raised29_failed := _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fmandelbrot_u2d_pure_u25_2Elm_u40_putLE(int64(38), int64(2835), int64(4), bytes)
+	_, _ = raised29_value, raised29_error
+	if raised29_failed {
+		return Unit{}, raised29_error, true
+	}
+	raised30_value, raised30_error, raised30_failed := _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fmandelbrot_u2d_pure_u25_2Elm_u40_putLE(int64(42), int64(2835), int64(4), bytes)
+	_, _ = raised30_value, raised30_error
+	if raised30_failed {
+		return Unit{}, raised30_error, true
+	}
+	return Unit{}, Union_DivisionByZero_IndexOutOfBounds_Tuple_Int_Int{}, false
+}
+
 func _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fmandelbrot_u2d_pure_u25_2Elm_u40_paintRow(x int64, y int64, bytes Lens_Vector_Int) (Unit, Union_DivisionByZero_IndexOutOfBounds_IntConversion_Tuple_Int_Int_Float, bool) {
 	for {
-		v7 := _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fmandelbrot_u2d_pure_u25_2Elm_u40_width()
-		if x >= v7 {
+		v2 := _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fmandelbrot_u2d_pure_u25_2Elm_u40_width()
+		if x >= v2 {
 		} else {
-			raised0_value, raised0_error, raised0_failed := _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fmandelbrot_u2d_pure_u25_2Elm_u40_paint(x, y, bytes)
-			_, _ = raised0_value, raised0_error
-			if raised0_failed {
-				return Unit{}, raised0_error, true
+			raised31_value, raised31_error, raised31_failed := _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fmandelbrot_u2d_pure_u25_2Elm_u40_paint(x, y, bytes)
+			_, _ = raised31_value, raised31_error
+			if raised31_failed {
+				return Unit{}, raised31_error, true
 			}
 			x = x + int64(1)
 			continue
@@ -183,133 +441,80 @@ func _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u
 	}
 }
 
-func _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fmandelbrot_u2d_pure_u25_2Elm_u40_paint(x int64, y int64, bytes Lens_Vector_Int) (int64, Union_DivisionByZero_IndexOutOfBounds_IntConversion_Tuple_Int_Int_Float, bool) {
-	v14 := _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fmandelbrot_u2d_pure_u25_2Elm_u40_width()
-	cr := (laminarFloat(x)) * (3.0 / (laminarFloat(v14))) - 2.1
-	v47 := _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fmandelbrot_u2d_pure_u25_2Elm_u40_height()
-	ci := 1.2 - (laminarFloat(y)) * (2.4 / (laminarFloat(v47)))
-	v73 := _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fmandelbrot_u2d_pure_u25_2Elm_u40_escape(cr, ci, 0.0, 0.0, int64(0))
-	raised2_value, raised2_error, raised2_failed := _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fmandelbrot_u2d_pure_u25_2Elm_u40_shade(v73)
-	_, _ = raised2_value, raised2_error
-	if raised2_failed {
-		return int64(0), convertError0(raised2_error), true
-	}
-	v80 := raised2_value
-	v87 := _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fmandelbrot_u2d_pure_u25_2Elm_u40_headerBytes()
-	v93 := _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fmandelbrot_u2d_pure_u25_2Elm_u40_height()
-	raised3_value, raised3_error, raised3_failed := _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fmandelbrot_u2d_pure_u25_2Elm_u40_rowBytes()
-	_, _ = raised3_value, raised3_error
-	if raised3_failed {
-		return int64(0), convertError1(raised3_error), true
-	}
-	v104 := raised3_value
-	at := v87 + (v93 - int64(1) - y) * v104 + x * int64(3)
-	raised4_value, raised4_error, raised4_failed := native6(nil, at, Lens_Vector_Int{read: bytes.read})
-	_, _ = raised4_value, raised4_error
-	if raised4_failed {
-		return int64(0), convertError2(raised4_error), true
-	}
-	v131 := raised4_value
-	blue := v80.item0
-	if v131.restore != nil {
-		v131.restore(v131.context, blue)
-	} else {
-		*v131.read = blue
-	}
-	raised5_value, raised5_error, raised5_failed := native6(nil, at + int64(1), Lens_Vector_Int{read: bytes.read})
-	_, _ = raised5_value, raised5_error
-	if raised5_failed {
-		return int64(0), convertError2(raised5_error), true
-	}
-	v151 := raised5_value
-	green := v80.item1
-	if v151.restore != nil {
-		v151.restore(v151.context, green)
-	} else {
-		*v151.read = green
-	}
-	raised6_value, raised6_error, raised6_failed := native6(nil, at + int64(2), Lens_Vector_Int{read: bytes.read})
-	_, _ = raised6_value, raised6_error
-	if raised6_failed {
-		return int64(0), convertError2(raised6_error), true
-	}
-	v166 := raised6_value
-	red := v80.item2
-	v168 := *v166.read
-	if v166.restore != nil {
-		v166.restore(v166.context, red)
-	} else {
-		*v166.read = red
-	}
-	return v168, Union_DivisionByZero_IndexOutOfBounds_IntConversion_Tuple_Int_Int_Float{}, false
-}
-
-func _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fmandelbrot_u2d_pure_u25_2Elm_u40_height() int64 {
-	return int64(420)
-}
-
-func _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fmandelbrot_u2d_pure_u25_2Elm_u40_putLE(at int64, n int64, count int64, bytes Lens_Vector_Int) (Unit, Union_DivisionByZero_IndexOutOfBounds_Tuple_Int_Int, bool) {
-	for {
-		if (count == int64(0)) {
-		} else {
-			raised7_value, raised7_error, raised7_failed := native6(nil, at, Lens_Vector_Int{read: bytes.read})
-			_, _ = raised7_value, raised7_error
-			if raised7_failed {
-				return Unit{}, convertError3(raised7_error), true
-			}
-			v22 := raised7_value
-			raised8_value, raised8_error, raised8_failed := native5(nil, n, int64(256))
-			_, _ = raised8_value, raised8_error
-			if raised8_failed {
-				v32 := *v22.read
-				if v22.restore != nil {
-					v22.restore(v22.context, v32)
-				} else {
-				}
-				return Unit{}, convertError4(raised8_error), true
-			}
-			v31 := raised8_value
-			if v22.restore != nil {
-				v22.restore(v22.context, v31)
-			} else {
-				*v22.read = v31
-			}
-			raised9_value, raised9_error, raised9_failed := native5(nil, n, int64(256))
-			_, _ = raised9_value, raised9_error
-			if raised9_failed {
-				return Unit{}, convertError4(raised9_error), true
-			}
-			v54 := raised9_value
-			raised10_value, raised10_error, raised10_failed := native0(nil, n - v54, int64(256))
-			_, _ = raised10_value, raised10_error
-			if raised10_failed {
-				return Unit{}, convertError4(raised10_error), true
-			}
-			v62 := raised10_value
-			at, n, count = at + int64(1), v62, count - int64(1)
-			continue
-		}
-		return Unit{}, Union_DivisionByZero_IndexOutOfBounds_Tuple_Int_Int{}, false
-	}
-}
-
 func _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fmandelbrot_u2d_pure_u25_2Elm_u40_limit() int64 {
 	return int64(60)
 }
 
-func _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fmandelbrot_u2d_pure_u25_2Elm_u40_width() int64 {
-	return int64(450)
+func _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fmandelbrot_u2d_pure_u25_2Elm_u40_paint(x int64, y int64, bytes Lens_Vector_Int) (int64, Union_DivisionByZero_IndexOutOfBounds_IntConversion_Tuple_Int_Int_Float, bool) {
+	v9 := _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fmandelbrot_u2d_pure_u25_2Elm_u40_width()
+	cr := (laminarFloat(x)) * (3.0 / (laminarFloat(v9))) - 2.1
+	v36 := _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fmandelbrot_u2d_pure_u25_2Elm_u40_height()
+	ci := 1.2 - (laminarFloat(y)) * (2.4 / (laminarFloat(v36)))
+	v61 := _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fmandelbrot_u2d_pure_u25_2Elm_u40_escape(cr, ci, 0.0, 0.0, int64(0))
+	raised33_value, raised33_error, raised33_failed := _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fmandelbrot_u2d_pure_u25_2Elm_u40_shade(v61)
+	_, _ = raised33_value, raised33_error
+	if raised33_failed {
+		return int64(0), convertError9(raised33_error), true
+	}
+	v68 := raised33_value
+	v75 := _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fmandelbrot_u2d_pure_u25_2Elm_u40_headerBytes()
+	v79 := _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fmandelbrot_u2d_pure_u25_2Elm_u40_height()
+	raised34_value, raised34_error, raised34_failed := _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fmandelbrot_u2d_pure_u25_2Elm_u40_rowBytes()
+	_, _ = raised34_value, raised34_error
+	if raised34_failed {
+		return int64(0), convertError10(raised34_error), true
+	}
+	v88 := raised34_value
+	at := v75 + (v79 - int64(1) - y) * v88 + x * int64(3)
+	raised35_value, raised35_error, raised35_failed := native6(nil, at, Lens_Vector_Int{read: bytes.read})
+	_, _ = raised35_value, raised35_error
+	if raised35_failed {
+		return int64(0), convertError11(raised35_error), true
+	}
+	v109 := raised35_value
+	blue := v68.item0
+	if v109.restore != nil {
+		v109.restore(v109.context, blue)
+	} else {
+		*v109.read = blue
+	}
+	raised36_value, raised36_error, raised36_failed := native6(nil, at + int64(1), Lens_Vector_Int{read: bytes.read})
+	_, _ = raised36_value, raised36_error
+	if raised36_failed {
+		return int64(0), convertError11(raised36_error), true
+	}
+	v123 := raised36_value
+	green := v68.item1
+	if v123.restore != nil {
+		v123.restore(v123.context, green)
+	} else {
+		*v123.read = green
+	}
+	raised37_value, raised37_error, raised37_failed := native6(nil, at + int64(2), Lens_Vector_Int{read: bytes.read})
+	_, _ = raised37_value, raised37_error
+	if raised37_failed {
+		return int64(0), convertError11(raised37_error), true
+	}
+	v136 := raised37_value
+	red := v68.item2
+	v138 := *v136.read
+	if v136.restore != nil {
+		v136.restore(v136.context, red)
+	} else {
+		*v136.read = red
+	}
+	return v138, Union_DivisionByZero_IndexOutOfBounds_IntConversion_Tuple_Int_Int_Float{}, false
 }
 
 func _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fmandelbrot_u2d_pure_u25_2Elm_u40_paintRows(y int64, bytes Lens_Vector_Int) (Unit, Union_DivisionByZero_IndexOutOfBounds_IntConversion_Tuple_Int_Int_Float, bool) {
 	for {
-		v7 := _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fmandelbrot_u2d_pure_u25_2Elm_u40_height()
-		if y >= v7 {
+		v2 := _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fmandelbrot_u2d_pure_u25_2Elm_u40_height()
+		if y >= v2 {
 		} else {
-			raised12_value, raised12_error, raised12_failed := _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fmandelbrot_u2d_pure_u25_2Elm_u40_paintRow(int64(0), y, bytes)
-			_, _ = raised12_value, raised12_error
-			if raised12_failed {
-				return Unit{}, raised12_error, true
+			raised38_value, raised38_error, raised38_failed := _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fmandelbrot_u2d_pure_u25_2Elm_u40_paintRow(int64(0), y, bytes)
+			_, _ = raised38_value, raised38_error
+			if raised38_failed {
+				return Unit{}, raised38_error, true
 			}
 			y = y + int64(1)
 			continue
@@ -318,229 +523,24 @@ func _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u
 	}
 }
 
-func _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fmandelbrot_u2d_pure_u25_2Elm_u40_pixelBytes() (int64, Union_DivisionByZero, bool) {
-	raised14_value, raised14_error, raised14_failed := _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fmandelbrot_u2d_pure_u25_2Elm_u40_rowBytes()
-	_, _ = raised14_value, raised14_error
-	if raised14_failed {
-		return int64(0), raised14_error, true
-	}
-	v3 := raised14_value
-	v6 := _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fmandelbrot_u2d_pure_u25_2Elm_u40_height()
-	return v3 * v6, Union_DivisionByZero{}, false
-}
-
 func _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fmandelbrot_u2d_pure_u25_2Elm_u40_escape(cr float64, ci float64, zr float64, zi float64, n int64) int64 {
 	for {
-		v7 := _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fmandelbrot_u2d_pure_u25_2Elm_u40_limit()
-		var v13 bool
-		if n >= v7 {
-			v13 = true
+		v2 := _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fmandelbrot_u2d_pure_u25_2Elm_u40_limit()
+		var v7 bool
+		if n >= v2 {
+			v7 = true
 		} else {
-			v13 = zr * zr + zi * zi > 4.0
+			v7 = zr * zr + zi * zi > 4.0
 		}
-		var v51 int64
-		if v13 {
-			v51 = n
+		var v21 int64
+		if v7 {
+			v21 = n
 		} else {
 			zr, zi, n = zr * zr - zi * zi + cr, 2.0 * zr * zi + ci, n + int64(1)
 			continue
 		}
-		return v51
+		return v21
 	}
-}
-
-func _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fmandelbrot_u2d_pure_u25_2Elm_u40_rowBytes() (int64, Union_DivisionByZero, bool) {
-	v4 := _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fmandelbrot_u2d_pure_u25_2Elm_u40_width()
-	v17 := _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fmandelbrot_u2d_pure_u25_2Elm_u40_width()
-	raised15_value, raised15_error, raised15_failed := native5(nil, v17 * int64(3), int64(4))
-	_, _ = raised15_value, raised15_error
-	if raised15_failed {
-		return int64(0), raised15_error, true
-	}
-	v27 := raised15_value
-	raised16_value, raised16_error, raised16_failed := native5(nil, int64(4) - v27, int64(4))
-	_, _ = raised16_value, raised16_error
-	if raised16_failed {
-		return int64(0), raised16_error, true
-	}
-	v37 := raised16_value
-	return v4 * int64(3) + v37, Union_DivisionByZero{}, false
-}
-
-func _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fmandelbrot_u2d_pure_u25_2Elm_u40_render() (Unit, Union_DivisionByZero_IndexOutOfBounds_IntConversion_InvalidArrayLength_f86f56aaed, bool) {
-	v4 := _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fmandelbrot_u2d_pure_u25_2Elm_u40_headerBytes()
-	raised17_value, raised17_error, raised17_failed := _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fmandelbrot_u2d_pure_u25_2Elm_u40_pixelBytes()
-	_, _ = raised17_value, raised17_error
-	if raised17_failed {
-		return Unit{}, convertError5(raised17_error), true
-	}
-	v7 := raised17_value
-	raised18_value, raised18_error, raised18_failed := native1(nil, v4 + v7, int64(0))
-	_, _ = raised18_value, raised18_error
-	if raised18_failed {
-		return Unit{}, convertError6(raised18_error), true
-	}
-	bytes := raised18_value
-	var back4 Backing_Vector_Int_bbad005dd8
-	back4.read0 = bytes
-	raised19_value, raised19_error, raised19_failed := _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fmandelbrot_u2d_pure_u25_2Elm_u40_header(Lens_Vector_Int{read: &back4.read0})
-	_, _ = raised19_value, raised19_error
-	if raised19_failed {
-		return Unit{}, convertError7(raised19_error), true
-	}
-	raised20_value, raised20_error, raised20_failed := _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fmandelbrot_u2d_pure_u25_2Elm_u40_paintRows(int64(0), Lens_Vector_Int{read: &back4.read0})
-	_, _ = raised20_value, raised20_error
-	if raised20_failed {
-		return Unit{}, convertError8(raised20_error), true
-	}
-	bytes_2 := back4.read0
-	raised21_value, raised21_error, raised21_failed := native3(nil, "mandelbrot.bmp", bytes_2)
-	_, _ = raised21_value, raised21_error
-	if raised21_failed {
-		return Unit{}, convertError9(raised21_error), true
-	}
-	v44 := _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fmandelbrot_u2d_pure_u25_2Elm_u40_width()
-	v47 := _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fmandelbrot_u2d_pure_u25_2Elm_u40_height()
-	raised22_value, raised22_error, raised22_failed := native2(nil, "wrote mandelbrot.bmp, " + strconv.FormatInt(v44, 10) + " x " + strconv.FormatInt(v47, 10))
-	_, _ = raised22_value, raised22_error
-	if raised22_failed {
-		return Unit{}, convertError10(raised22_error), true
-	}
-	return Unit{}, Union_DivisionByZero_IndexOutOfBounds_IntConversion_InvalidArrayLength_f86f56aaed{}, false
-}
-
-func _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fmandelbrot_u2d_pure_u25_2Elm_u40_headerBytes() int64 {
-	return int64(54)
-}
-
-func _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fmandelbrot_u2d_pure_u25_2Elm_u40_header(bytes Lens_Vector_Int) (Unit, Union_DivisionByZero_IndexOutOfBounds_Tuple_Int_Int, bool) {
-	raised23_value, raised23_error, raised23_failed := native6(nil, int64(0), Lens_Vector_Int{read: bytes.read})
-	_, _ = raised23_value, raised23_error
-	if raised23_failed {
-		return Unit{}, convertError3(raised23_error), true
-	}
-	v6 := raised23_value
-	if v6.restore != nil {
-		v6.restore(v6.context, int64(66))
-	} else {
-		*v6.read = int64(66)
-	}
-	raised24_value, raised24_error, raised24_failed := native6(nil, int64(1), Lens_Vector_Int{read: bytes.read})
-	_, _ = raised24_value, raised24_error
-	if raised24_failed {
-		return Unit{}, convertError3(raised24_error), true
-	}
-	v18 := raised24_value
-	if v18.restore != nil {
-		v18.restore(v18.context, int64(77))
-	} else {
-		*v18.read = int64(77)
-	}
-	v30 := _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fmandelbrot_u2d_pure_u25_2Elm_u40_headerBytes()
-	raised25_value, raised25_error, raised25_failed := _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fmandelbrot_u2d_pure_u25_2Elm_u40_pixelBytes()
-	_, _ = raised25_value, raised25_error
-	if raised25_failed {
-		return Unit{}, convertError4(raised25_error), true
-	}
-	v33 := raised25_value
-	raised26_value, raised26_error, raised26_failed := _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fmandelbrot_u2d_pure_u25_2Elm_u40_putLE(int64(2), v30 + v33, int64(4), bytes)
-	_, _ = raised26_value, raised26_error
-	if raised26_failed {
-		return Unit{}, raised26_error, true
-	}
-	v52 := _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fmandelbrot_u2d_pure_u25_2Elm_u40_headerBytes()
-	raised27_value, raised27_error, raised27_failed := _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fmandelbrot_u2d_pure_u25_2Elm_u40_putLE(int64(10), v52, int64(4), bytes)
-	_, _ = raised27_value, raised27_error
-	if raised27_failed {
-		return Unit{}, raised27_error, true
-	}
-	raised28_value, raised28_error, raised28_failed := _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fmandelbrot_u2d_pure_u25_2Elm_u40_putLE(int64(14), int64(40), int64(4), bytes)
-	_, _ = raised28_value, raised28_error
-	if raised28_failed {
-		return Unit{}, raised28_error, true
-	}
-	v80 := _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fmandelbrot_u2d_pure_u25_2Elm_u40_width()
-	raised29_value, raised29_error, raised29_failed := _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fmandelbrot_u2d_pure_u25_2Elm_u40_putLE(int64(18), v80, int64(4), bytes)
-	_, _ = raised29_value, raised29_error
-	if raised29_failed {
-		return Unit{}, raised29_error, true
-	}
-	v95 := _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fmandelbrot_u2d_pure_u25_2Elm_u40_height()
-	raised30_value, raised30_error, raised30_failed := _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fmandelbrot_u2d_pure_u25_2Elm_u40_putLE(int64(22), v95, int64(4), bytes)
-	_, _ = raised30_value, raised30_error
-	if raised30_failed {
-		return Unit{}, raised30_error, true
-	}
-	raised31_value, raised31_error, raised31_failed := _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fmandelbrot_u2d_pure_u25_2Elm_u40_putLE(int64(26), int64(1), int64(2), bytes)
-	_, _ = raised31_value, raised31_error
-	if raised31_failed {
-		return Unit{}, raised31_error, true
-	}
-	raised32_value, raised32_error, raised32_failed := _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fmandelbrot_u2d_pure_u25_2Elm_u40_putLE(int64(28), int64(24), int64(2), bytes)
-	_, _ = raised32_value, raised32_error
-	if raised32_failed {
-		return Unit{}, raised32_error, true
-	}
-	raised33_value, raised33_error, raised33_failed := _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fmandelbrot_u2d_pure_u25_2Elm_u40_pixelBytes()
-	_, _ = raised33_value, raised33_error
-	if raised33_failed {
-		return Unit{}, convertError4(raised33_error), true
-	}
-	v136 := raised33_value
-	raised34_value, raised34_error, raised34_failed := _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fmandelbrot_u2d_pure_u25_2Elm_u40_putLE(int64(34), v136, int64(4), bytes)
-	_, _ = raised34_value, raised34_error
-	if raised34_failed {
-		return Unit{}, raised34_error, true
-	}
-	raised35_value, raised35_error, raised35_failed := _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fmandelbrot_u2d_pure_u25_2Elm_u40_putLE(int64(38), int64(2835), int64(4), bytes)
-	_, _ = raised35_value, raised35_error
-	if raised35_failed {
-		return Unit{}, raised35_error, true
-	}
-	raised36_value, raised36_error, raised36_failed := _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fmandelbrot_u2d_pure_u25_2Elm_u40_putLE(int64(42), int64(2835), int64(4), bytes)
-	_, _ = raised36_value, raised36_error
-	if raised36_failed {
-		return Unit{}, raised36_error, true
-	}
-	return Unit{}, Union_DivisionByZero_IndexOutOfBounds_Tuple_Int_Int{}, false
-}
-
-func _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fmandelbrot_u2d_pure_u25_2Elm_u40_shade(n int64) (Tuple_Int_Int_Int, Union_DivisionByZero_IntConversion_Float, bool) {
-	v7 := _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fmandelbrot_u2d_pure_u25_2Elm_u40_limit()
-	var v13 int64
-	var v14 int64
-	var v15 int64
-	if n >= v7 {
-		v13 = int64(0)
-		v14 = int64(0)
-		v15 = int64(0)
-	} else {
-		v30 := _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fmandelbrot_u2d_pure_u25_2Elm_u40_limit()
-		t := (laminarFloat(n)) / (laminarFloat(v30))
-		u := 1.0 - t
-		raised37_value, raised37_error, raised37_failed := native7(nil, 8.5 * u * u * u * t * 255.0)
-		_, _ = raised37_value, raised37_error
-		if raised37_failed {
-			return Tuple_Int_Int_Int{}, convertError11(raised37_error), true
-		}
-		v91 := raised37_value
-		raised38_value, raised38_error, raised38_failed := native7(nil, 15.0 * u * u * t * t * 255.0)
-		_, _ = raised38_value, raised38_error
-		if raised38_failed {
-			return Tuple_Int_Int_Int{}, convertError11(raised38_error), true
-		}
-		v137 := raised38_value
-		raised39_value, raised39_error, raised39_failed := native7(nil, 9.0 * u * t * t * t * 255.0)
-		_, _ = raised39_value, raised39_error
-		if raised39_failed {
-			return Tuple_Int_Int_Int{}, convertError11(raised39_error), true
-		}
-		v174 := raised39_value
-		v13 = v91
-		v14 = v137
-		v15 = v174
-	}
-	return Tuple_Int_Int_Int{item0: v13, item1: v14, item2: v15}, Union_DivisionByZero_IntConversion_Float{}, false
 }
 
 func entry() Union_Completed_Failed_Unit_Union_DivisionByZero_IndexOutOfBounds_IntC_42456c504c {
@@ -583,36 +583,7 @@ func native0(environment any, arg0 int64, arg1 int64) (int64, Union_DivisionByZe
 	return laminarDiv(arg0, arg1), Union_DivisionByZero{}, false
 }
 
-func vector_array_Vector_Int(length int64, init int64) Vector_Int {
-	if length < 0 || length > math.MaxInt32 {
-		panic("array length must be a non-negative integer")
-	}
-	out := make(Vector_Int, int(length))
-	for i := range out {
-		if i+1 == len(out) {
-			out[i] = init
-		} else {
-			out[i] = init
-		}
-	}
-	return out
-}
-
-func native1(environment any, arg0 int64, arg1 int64) (Vector_Int, Union_InvalidArrayLength_ResourceLimit_Int_String, bool) {
-	if arg0 < 0 {
-		return Vector_Int{}, Union_InvalidArrayLength_ResourceLimit_Int_String{tag: Union_InvalidArrayLength_ResourceLimit_Int_String_InvalidArrayLength, v0: arg0}, true
-	}
-	elementBytes := uint64(unsafe.Sizeof(arg1))
-	if elementBytes == 0 {
-		elementBytes = 1
-	}
-	if arg0 > 2147483647 || uint64(arg0) > 2147483647 / elementBytes {
-		return Vector_Int{}, Union_InvalidArrayLength_ResourceLimit_Int_String{tag: Union_InvalidArrayLength_ResourceLimit_Int_String_ResourceLimit, v1: "array exceeds the supported collection size"}, true
-	}
-	return vector_array_Vector_Int(arg0, arg1), Union_InvalidArrayLength_ResourceLimit_Int_String{}, false
-}
-
-func native2(environment any, arg0 string) (Unit, Union_IoError_Tuple_String_String_String, bool) {
+func native1(environment any, arg0 string) (Unit, Union_IoError_Tuple_String_String_String, bool) {
 	outputText := arg0 + "\n"
 	written, err := io.WriteString(os.Stdout, outputText)
 	if err == nil && written != len(outputText) {
@@ -624,7 +595,29 @@ func native2(environment any, arg0 string) (Unit, Union_IoError_Tuple_String_Str
 	return Unit{}, Union_IoError_Tuple_String_String_String{}, false
 }
 
-func native3(environment any, arg0 string, arg1 Vector_Int) (Unit, Union_InvalidByte_IoError_Tuple_Int_Int_Tuple_String_String_String, bool) {
+func laminarInt(x float64) int64 {
+	if !(x >= -9223372036854775808.0 && x < 9223372036854775808.0) {
+		panic("no Int for this Float")
+	}
+	return int64(x)
+}
+
+func laminarRound(x float64) float64 {
+	rounded := math.Floor(x)
+	if x-rounded >= 0.5 {
+		rounded++
+	}
+	return rounded
+}
+
+func native2(environment any, arg0 float64) (int64, Union_IntConversion_Float, bool) {
+	if !(arg0 >= -9223372036854775808.0 && arg0 < 9223372036854775808.0) {
+		return int64(0), Union_IntConversion_Float{tag: Union_IntConversion_Float_IntConversion, v0: arg0}, true
+	}
+	return laminarInt(laminarRound(arg0)), Union_IntConversion_Float{}, false
+}
+
+func native4(environment any, arg0 string, arg1 Vector_Int) (Unit, Union_InvalidByte_IoError_Tuple_Int_Int_Tuple_String_String_String, bool) {
 	contents := make([]byte, len(arg1))
 	for index, value := range arg1 {
 		if value < 0 || value > 255 {
@@ -658,78 +651,43 @@ func native6(environment any, arg0 int64, arg1 Lens_Vector_Int) (Lens_int64, Uni
 	return Lens_int64{read: at}, Union_IndexOutOfBounds_Tuple_Int_Int{}, false
 }
 
-func laminarInt(x float64) int64 {
-	if !(x >= -9223372036854775808.0 && x < 9223372036854775808.0) {
-		panic("no Int for this Float")
+func vector_array_Vector_Int(length int64, init int64) Vector_Int {
+	if length < 0 || length > math.MaxInt32 {
+		panic("array length must be a non-negative integer")
 	}
-	return int64(x)
+	out := make(Vector_Int, int(length))
+	for i := range out {
+		if i+1 == len(out) {
+			out[i] = init
+		} else {
+			out[i] = init
+		}
+	}
+	return out
 }
 
-func laminarRound(x float64) float64 {
-	rounded := math.Floor(x)
-	if x-rounded >= 0.5 {
-		rounded++
+func native7(environment any, arg0 int64, arg1 int64) (Vector_Int, Union_InvalidArrayLength_ResourceLimit_Int_String, bool) {
+	if arg0 < 0 {
+		return Vector_Int{}, Union_InvalidArrayLength_ResourceLimit_Int_String{tag: Union_InvalidArrayLength_ResourceLimit_Int_String_InvalidArrayLength, v0: arg0}, true
 	}
-	return rounded
+	elementBytes := uint64(unsafe.Sizeof(arg1))
+	if elementBytes == 0 {
+		elementBytes = 1
+	}
+	if arg0 > 2147483647 || uint64(arg0) > 2147483647 / elementBytes {
+		return Vector_Int{}, Union_InvalidArrayLength_ResourceLimit_Int_String{tag: Union_InvalidArrayLength_ResourceLimit_Int_String_ResourceLimit, v1: "array exceeds the supported collection size"}, true
+	}
+	return vector_array_Vector_Int(arg0, arg1), Union_InvalidArrayLength_ResourceLimit_Int_String{}, false
 }
 
-func native7(environment any, arg0 float64) (int64, Union_IntConversion_Float, bool) {
-	if !(arg0 >= -9223372036854775808.0 && arg0 < 9223372036854775808.0) {
-		return int64(0), Union_IntConversion_Float{tag: Union_IntConversion_Float_IntConversion, v0: arg0}, true
-	}
-	return laminarInt(laminarRound(arg0)), Union_IntConversion_Float{}, false
-}
-
-func laminarFloat(x int64) float64 {
-	return float64(x)
-}
-
-func convertError0(from Union_DivisionByZero_IntConversion_Float) Union_DivisionByZero_IndexOutOfBounds_IntConversion_Tuple_Int_Int_Float {
-	if from.tag == Union_DivisionByZero_IntConversion_Float_DivisionByZero {
-		return Union_DivisionByZero_IndexOutOfBounds_IntConversion_Tuple_Int_Int_Float{tag: Union_DivisionByZero_IndexOutOfBounds_IntConversion_Tuple_Int_Int_Float_DivisionByZero, v0: from.v0}
-	}
-	if from.tag == Union_DivisionByZero_IntConversion_Float_IntConversion {
-		return Union_DivisionByZero_IndexOutOfBounds_IntConversion_Tuple_Int_Int_Float{tag: Union_DivisionByZero_IndexOutOfBounds_IntConversion_Tuple_Int_Int_Float_IntConversion, v2: from.v1}
-	}
-	panic("unmatched case")
-}
-
-func convertError1(from Union_DivisionByZero) Union_DivisionByZero_IndexOutOfBounds_IntConversion_Tuple_Int_Int_Float {
-	if from.tag == Union_DivisionByZero_DivisionByZero {
-		return Union_DivisionByZero_IndexOutOfBounds_IntConversion_Tuple_Int_Int_Float{tag: Union_DivisionByZero_IndexOutOfBounds_IntConversion_Tuple_Int_Int_Float_DivisionByZero, v0: from.v0}
-	}
-	panic("unmatched case")
-}
-
-func convertError2(from Union_IndexOutOfBounds_Tuple_Int_Int) Union_DivisionByZero_IndexOutOfBounds_IntConversion_Tuple_Int_Int_Float {
-	if from.tag == Union_IndexOutOfBounds_Tuple_Int_Int_IndexOutOfBounds {
-		return Union_DivisionByZero_IndexOutOfBounds_IntConversion_Tuple_Int_Int_Float{tag: Union_DivisionByZero_IndexOutOfBounds_IntConversion_Tuple_Int_Int_Float_IndexOutOfBounds, v1: from.v0}
-	}
-	panic("unmatched case")
-}
-
-func convertError3(from Union_IndexOutOfBounds_Tuple_Int_Int) Union_DivisionByZero_IndexOutOfBounds_Tuple_Int_Int {
-	if from.tag == Union_IndexOutOfBounds_Tuple_Int_Int_IndexOutOfBounds {
-		return Union_DivisionByZero_IndexOutOfBounds_Tuple_Int_Int{tag: Union_DivisionByZero_IndexOutOfBounds_Tuple_Int_Int_IndexOutOfBounds, v1: from.v0}
-	}
-	panic("unmatched case")
-}
-
-func convertError4(from Union_DivisionByZero) Union_DivisionByZero_IndexOutOfBounds_Tuple_Int_Int {
-	if from.tag == Union_DivisionByZero_DivisionByZero {
-		return Union_DivisionByZero_IndexOutOfBounds_Tuple_Int_Int{tag: Union_DivisionByZero_IndexOutOfBounds_Tuple_Int_Int_DivisionByZero, v0: from.v0}
-	}
-	panic("unmatched case")
-}
-
-func convertError5(from Union_DivisionByZero) Union_DivisionByZero_IndexOutOfBounds_IntConversion_InvalidArrayLength_f86f56aaed {
+func convertError0(from Union_DivisionByZero) Union_DivisionByZero_IndexOutOfBounds_IntConversion_InvalidArrayLength_f86f56aaed {
 	if from.tag == Union_DivisionByZero_DivisionByZero {
 		return Union_DivisionByZero_IndexOutOfBounds_IntConversion_InvalidArrayLength_f86f56aaed{tag: Union_DivisionByZero_IndexOutOfBounds_IntConversion_InvalidArrayLength_f86f56aaed_DivisionByZero, v0: from.v0}
 	}
 	panic("unmatched case")
 }
 
-func convertError6(from Union_InvalidArrayLength_ResourceLimit_Int_String) Union_DivisionByZero_IndexOutOfBounds_IntConversion_InvalidArrayLength_f86f56aaed {
+func convertError1(from Union_InvalidArrayLength_ResourceLimit_Int_String) Union_DivisionByZero_IndexOutOfBounds_IntConversion_InvalidArrayLength_f86f56aaed {
 	if from.tag == Union_InvalidArrayLength_ResourceLimit_Int_String_InvalidArrayLength {
 		return Union_DivisionByZero_IndexOutOfBounds_IntConversion_InvalidArrayLength_f86f56aaed{tag: Union_DivisionByZero_IndexOutOfBounds_IntConversion_InvalidArrayLength_f86f56aaed_InvalidArrayLength, v3: from.v0}
 	}
@@ -739,7 +697,7 @@ func convertError6(from Union_InvalidArrayLength_ResourceLimit_Int_String) Union
 	panic("unmatched case")
 }
 
-func convertError7(from Union_DivisionByZero_IndexOutOfBounds_Tuple_Int_Int) Union_DivisionByZero_IndexOutOfBounds_IntConversion_InvalidArrayLength_f86f56aaed {
+func convertError2(from Union_DivisionByZero_IndexOutOfBounds_Tuple_Int_Int) Union_DivisionByZero_IndexOutOfBounds_IntConversion_InvalidArrayLength_f86f56aaed {
 	if from.tag == Union_DivisionByZero_IndexOutOfBounds_Tuple_Int_Int_DivisionByZero {
 		return Union_DivisionByZero_IndexOutOfBounds_IntConversion_InvalidArrayLength_f86f56aaed{tag: Union_DivisionByZero_IndexOutOfBounds_IntConversion_InvalidArrayLength_f86f56aaed_DivisionByZero, v0: from.v0}
 	}
@@ -749,7 +707,7 @@ func convertError7(from Union_DivisionByZero_IndexOutOfBounds_Tuple_Int_Int) Uni
 	panic("unmatched case")
 }
 
-func convertError8(from Union_DivisionByZero_IndexOutOfBounds_IntConversion_Tuple_Int_Int_Float) Union_DivisionByZero_IndexOutOfBounds_IntConversion_InvalidArrayLength_f86f56aaed {
+func convertError3(from Union_DivisionByZero_IndexOutOfBounds_IntConversion_Tuple_Int_Int_Float) Union_DivisionByZero_IndexOutOfBounds_IntConversion_InvalidArrayLength_f86f56aaed {
 	if from.tag == Union_DivisionByZero_IndexOutOfBounds_IntConversion_Tuple_Int_Int_Float_DivisionByZero {
 		return Union_DivisionByZero_IndexOutOfBounds_IntConversion_InvalidArrayLength_f86f56aaed{tag: Union_DivisionByZero_IndexOutOfBounds_IntConversion_InvalidArrayLength_f86f56aaed_DivisionByZero, v0: from.v0}
 	}
@@ -762,7 +720,7 @@ func convertError8(from Union_DivisionByZero_IndexOutOfBounds_IntConversion_Tupl
 	panic("unmatched case")
 }
 
-func convertError9(from Union_InvalidByte_IoError_Tuple_Int_Int_Tuple_String_String_String) Union_DivisionByZero_IndexOutOfBounds_IntConversion_InvalidArrayLength_f86f56aaed {
+func convertError4(from Union_InvalidByte_IoError_Tuple_Int_Int_Tuple_String_String_String) Union_DivisionByZero_IndexOutOfBounds_IntConversion_InvalidArrayLength_f86f56aaed {
 	if from.tag == Union_InvalidByte_IoError_Tuple_Int_Int_Tuple_String_String_String_InvalidByte {
 		return Union_DivisionByZero_IndexOutOfBounds_IntConversion_InvalidArrayLength_f86f56aaed{tag: Union_DivisionByZero_IndexOutOfBounds_IntConversion_InvalidArrayLength_f86f56aaed_InvalidByte, v4: from.v0}
 	}
@@ -772,16 +730,58 @@ func convertError9(from Union_InvalidByte_IoError_Tuple_Int_Int_Tuple_String_Str
 	panic("unmatched case")
 }
 
-func convertError10(from Union_IoError_Tuple_String_String_String) Union_DivisionByZero_IndexOutOfBounds_IntConversion_InvalidArrayLength_f86f56aaed {
+func convertError5(from Union_IoError_Tuple_String_String_String) Union_DivisionByZero_IndexOutOfBounds_IntConversion_InvalidArrayLength_f86f56aaed {
 	if from.tag == Union_IoError_Tuple_String_String_String_IoError {
 		return Union_DivisionByZero_IndexOutOfBounds_IntConversion_InvalidArrayLength_f86f56aaed{tag: Union_DivisionByZero_IndexOutOfBounds_IntConversion_InvalidArrayLength_f86f56aaed_IoError, v5: from.v0}
 	}
 	panic("unmatched case")
 }
 
-func convertError11(from Union_IntConversion_Float) Union_DivisionByZero_IntConversion_Float {
+func convertError6(from Union_IndexOutOfBounds_Tuple_Int_Int) Union_DivisionByZero_IndexOutOfBounds_Tuple_Int_Int {
+	if from.tag == Union_IndexOutOfBounds_Tuple_Int_Int_IndexOutOfBounds {
+		return Union_DivisionByZero_IndexOutOfBounds_Tuple_Int_Int{tag: Union_DivisionByZero_IndexOutOfBounds_Tuple_Int_Int_IndexOutOfBounds, v1: from.v0}
+	}
+	panic("unmatched case")
+}
+
+func convertError7(from Union_DivisionByZero) Union_DivisionByZero_IndexOutOfBounds_Tuple_Int_Int {
+	if from.tag == Union_DivisionByZero_DivisionByZero {
+		return Union_DivisionByZero_IndexOutOfBounds_Tuple_Int_Int{tag: Union_DivisionByZero_IndexOutOfBounds_Tuple_Int_Int_DivisionByZero, v0: from.v0}
+	}
+	panic("unmatched case")
+}
+
+func laminarFloat(x int64) float64 {
+	return float64(x)
+}
+
+func convertError8(from Union_IntConversion_Float) Union_DivisionByZero_IntConversion_Float {
 	if from.tag == Union_IntConversion_Float_IntConversion {
 		return Union_DivisionByZero_IntConversion_Float{tag: Union_DivisionByZero_IntConversion_Float_IntConversion, v1: from.v0}
+	}
+	panic("unmatched case")
+}
+
+func convertError9(from Union_DivisionByZero_IntConversion_Float) Union_DivisionByZero_IndexOutOfBounds_IntConversion_Tuple_Int_Int_Float {
+	if from.tag == Union_DivisionByZero_IntConversion_Float_DivisionByZero {
+		return Union_DivisionByZero_IndexOutOfBounds_IntConversion_Tuple_Int_Int_Float{tag: Union_DivisionByZero_IndexOutOfBounds_IntConversion_Tuple_Int_Int_Float_DivisionByZero, v0: from.v0}
+	}
+	if from.tag == Union_DivisionByZero_IntConversion_Float_IntConversion {
+		return Union_DivisionByZero_IndexOutOfBounds_IntConversion_Tuple_Int_Int_Float{tag: Union_DivisionByZero_IndexOutOfBounds_IntConversion_Tuple_Int_Int_Float_IntConversion, v2: from.v1}
+	}
+	panic("unmatched case")
+}
+
+func convertError10(from Union_DivisionByZero) Union_DivisionByZero_IndexOutOfBounds_IntConversion_Tuple_Int_Int_Float {
+	if from.tag == Union_DivisionByZero_DivisionByZero {
+		return Union_DivisionByZero_IndexOutOfBounds_IntConversion_Tuple_Int_Int_Float{tag: Union_DivisionByZero_IndexOutOfBounds_IntConversion_Tuple_Int_Int_Float_DivisionByZero, v0: from.v0}
+	}
+	panic("unmatched case")
+}
+
+func convertError11(from Union_IndexOutOfBounds_Tuple_Int_Int) Union_DivisionByZero_IndexOutOfBounds_IntConversion_Tuple_Int_Int_Float {
+	if from.tag == Union_IndexOutOfBounds_Tuple_Int_Int_IndexOutOfBounds {
+		return Union_DivisionByZero_IndexOutOfBounds_IntConversion_Tuple_Int_Int_Float{tag: Union_DivisionByZero_IndexOutOfBounds_IntConversion_Tuple_Int_Int_Float_IndexOutOfBounds, v1: from.v0}
 	}
 	panic("unmatched case")
 }

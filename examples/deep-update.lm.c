@@ -29,12 +29,44 @@ void laminar_out_of_memory(const char *operation);
 void *allocate_context(size_t size);
 void release_context(void *context);
 _Bool unique_context(void *context);
-Unit _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fdeep_u2d_update_u25_2Elm_u40_replace(void *environment, int64_t needle, int64_t repl, Lens_List_Int lst);
 Fields_Option_Int _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fdeep_u2d_update_u25_2Elm_u40_find(void *environment, int64_t needle, Lens_List_Int lst);
+Unit _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fdeep_u2d_update_u25_2Elm_u40_replace(void *environment, int64_t needle, int64_t repl, Lens_List_Int lst);
 List_Int entry(void *environment);
 void print_int(int64_t value);
 void print_List_Int(List_Int value);
 Unit drop_List_Int(List_Int value);
+Fields_Option_Int _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fdeep_u2d_update_u25_2Elm_u40_find(void *environment, int64_t needle, Lens_List_Int lst) {
+    (void)environment;
+    List_Int v4 = *lst.read;
+    int v5 = 0;
+    (void)v5;
+    Fields_Option_Int v22 = (Fields_Option_Int){0};
+    switch (v4.tag) {
+        case List_Int_cons:
+        {
+            Tuple_Int_List_Int *v7 = v4.as.v1;
+            int64_t one = ((*v7)).item0;
+            int v10 = 0;
+            (void)v10;
+            Fields_Option_Int v19 = (Fields_Option_Int){0};
+            if (one == needle) {
+                v19 = (Fields_Option_Int){.tag=Option_Int_Some, .v0=&(*v7).item0};
+            }
+            else {
+                Lens_List_Int v18 = (Lens_List_Int){.read=&(*v7).item1};
+                v19 = _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fdeep_u2d_update_u25_2Elm_u40_find(NULL, needle, v18);
+            }
+            v22 = v19;
+            break;
+        }
+        case List_Int_nil:
+        {
+            v22 = (Fields_Option_Int){.tag=Option_Int_None};
+            break;
+        }
+    }
+    return v22;
+}
 Unit _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fdeep_u2d_update_u25_2Elm_u40_replace(void *environment, int64_t needle, int64_t repl, Lens_List_Int lst) {
     (void)environment;
     List_Int v4 = *lst.read;
@@ -44,16 +76,16 @@ Unit _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u
         {
             Tuple_Int_List_Int *v5 = v4.as.v1;
             int64_t one = ((*v5)).item0;
-            Unit v12 = {0};
+            Unit v7 = {0};
             if (one == needle) {
                 (*v5).item0 = repl;
-                v12 = (Unit){0};
+                v7 = (Unit){0};
             }
             else {
-                Lens_List_Int v20 = (Lens_List_Int){.read=&(*v5).item1};
-                v12 = _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fdeep_u2d_update_u25_2Elm_u40_replace(NULL, needle, repl, v20);
+                Lens_List_Int v15 = (Lens_List_Int){.read=&(*v5).item1};
+                v7 = _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fdeep_u2d_update_u25_2Elm_u40_replace(NULL, needle, repl, v15);
             }
-            v3 = v12;
+            v3 = v7;
             break;
         }
         case List_Int_nil:
@@ -63,38 +95,6 @@ Unit _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u
         }
     }
     return v3;
-}
-Fields_Option_Int _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fdeep_u2d_update_u25_2Elm_u40_find(void *environment, int64_t needle, Lens_List_Int lst) {
-    (void)environment;
-    List_Int v4 = *lst.read;
-    int v5 = 0;
-    (void)v5;
-    Fields_Option_Int v27 = (Fields_Option_Int){0};
-    switch (v4.tag) {
-        case List_Int_cons:
-        {
-            Tuple_Int_List_Int *v7 = v4.as.v1;
-            int64_t one = ((*v7)).item0;
-            int v15 = 0;
-            (void)v15;
-            Fields_Option_Int v24 = (Fields_Option_Int){0};
-            if (one == needle) {
-                v24 = (Fields_Option_Int){.tag=Option_Int_Some, .v0=&(*v7).item0};
-            }
-            else {
-                Lens_List_Int v23 = (Lens_List_Int){.read=&(*v7).item1};
-                v24 = _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fdeep_u2d_update_u25_2Elm_u40_find(NULL, needle, v23);
-            }
-            v27 = v24;
-            break;
-        }
-        case List_Int_nil:
-        {
-            v27 = (Fields_Option_Int){.tag=Option_Int_None};
-            break;
-        }
-    }
-    return v27;
 }
 List_Int entry(void *environment) {
     (void)environment;

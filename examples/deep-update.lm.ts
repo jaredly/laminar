@@ -30,7 +30,7 @@ function replace<T>(needle: T, repl: T, lst: Lens<List<T>, List<T>>): null {
             let repl_2: unknown;
             let lst_2: unknown;
             let one: unknown;
-            let tmp_19: unknown;
+            let tmp_18: unknown;
             needle_2 = needle;
             repl_2 = repl;
             lst_2 = lst;
@@ -68,110 +68,83 @@ function replace<T>(needle: T, repl: T, lst: Lens<List<T>, List<T>>): null {
                             tmp_3.finish();
                         });
                         one = tmp_4;
-                        const tmp_5: (a0: T, a1: T) => boolean = (a0: T, a1: T): boolean =>
-                            scalarEqual(a0, a1);
-                        const tmp_6: Lens<T, T> = rt.borrow<T, T>(
+                        const tmp_5: Lens<T, T> = rt.borrow<T, T>(
                             one as Lens<unknown, unknown>,
                             [0],
                         );
-                        const tmp_7: (a0: Lens<T, T>) => T = (a0: Lens<T, T>): T =>
+                        const tmp_6: (a0: Lens<T, T>) => T = (a0: Lens<T, T>): T =>
                             rt.copy(rt.read(a0));
-                        const tmp_8: T = (() => {
-                            tmp_6.replace(tmp_6.peek() as T as unknown as T);
-                            let result: T;
-                            try {
-                                result = tmp_7(tmp_6);
-                            } catch (error) {
-                                if (!(error instanceof LaminarThrow)) throw error;
-                                tmp_6.finish();
-                                throw error;
-                            }
-                            tmp_6.finish();
-                            return result;
+                        const tmp_7: T = (() => {
+                            tmp_5.replace(tmp_5.peek() as T as unknown as T);
+                            return tmp_6(tmp_5);
                         })();
-                        const tmp_9: Lens<T, T> = rt.project<T, T>(
-                            rt.ref<unknown, unknown>(
-                                () => needle_2,
-                                (v) => {
-                                    needle_2 = v;
-                                },
-                            ),
-                            [],
+                        const tmp_8: Lens<T, T> = rt.ref<T, T>(
+                            () => needle_2 as T | Empty,
+                            (v) => {
+                                needle_2 = v;
+                            },
                         );
-                        const tmp_10: (a0: Lens<T, T>) => T = (a0: Lens<T, T>): T =>
+                        const tmp_9: (a0: Lens<T, T>) => T = (a0: Lens<T, T>): T =>
                             rt.copy(rt.read(a0));
-                        const tmp_11: T = (() => {
-                            tmp_9.replace(tmp_9.peek() as T as unknown as T);
-                            let result: T;
-                            try {
-                                result = tmp_10(tmp_9);
-                            } catch (error) {
-                                if (!(error instanceof LaminarThrow)) throw error;
-                                tmp_9.finish();
-                                throw error;
-                            }
-                            tmp_9.finish();
-                            return result;
+                        const tmp_10: T = (() => {
+                            tmp_8.replace(tmp_8.peek() as T as unknown as T);
+                            return tmp_9(tmp_8);
                         })();
-                        const tmp_12: boolean = tmp_5(tmp_8, tmp_11);
+                        const tmp_11: boolean = scalarEqual(tmp_7, tmp_10);
                         {
-                            const matched: boolean = tmp_12 as boolean;
+                            const matched: boolean = tmp_11 as boolean;
                             if (matched) {
-                                const tmp_13: Lens<T, T> = rt.borrow<T, T>(
+                                const tmp_12: Lens<T, T> = rt.borrow<T, T>(
                                     one as Lens<unknown, unknown>,
                                     [0],
                                 );
-                                const tmp_14: T = (() => {
+                                const tmp_13: T = (() => {
                                     const value = repl_2 as T;
                                     repl_2 = EMPTY;
                                     return value;
                                 })();
-                                rt.swap(tmp_13, tmp_14) as T;
+                                rt.swap(tmp_12, tmp_13) as T;
                                 tmp_4.finish();
                                 tmp_2.finish();
                                 return settle(null);
                             } else {
-                                const tmp_15: Lens<List<T>, List<T>> = rt.borrow<List<T>, List<T>>(
+                                const tmp_14: Lens<List<T>, List<T>> = rt.borrow<List<T>, List<T>>(
                                     one as Lens<unknown, unknown>,
                                     [1],
                                 );
-                                const tmp_16: T = (() => {
+                                const tmp_15: T = (() => {
                                     const value = needle_2 as T;
                                     needle_2 = EMPTY;
                                     return value;
                                 })();
-                                const tmp_17: T = (() => {
+                                const tmp_16: T = (() => {
                                     const value = repl_2 as T;
                                     repl_2 = EMPTY;
                                     return value;
                                 })();
                                 pending.push({
                                     ok: () => {
-                                        tmp_15.finish();
                                         tmp_4.finish();
                                         tmp_2.finish();
                                     },
                                     lens: () => {
-                                        tmp_15.finish();
                                         tmp_4.finish();
                                         tmp_2.finish();
                                     },
                                     prepare: () => {},
-                                    raised: () => {
-                                        tmp_15.finish();
-                                    },
+                                    raised: () => {},
                                 });
-                                tmp_15.replace(tmp_15.peek() as List<T> as unknown as List<T>);
-                                needle = tmp_16 as unknown as T;
-                                repl = tmp_17 as unknown as T;
-                                lst = tmp_15 as unknown as Lens<List<T>, List<T>>;
+                                tmp_14.replace(tmp_14.peek() as List<T> as unknown as List<T>);
+                                needle = tmp_15 as unknown as T;
+                                repl = tmp_16 as unknown as T;
+                                lst = tmp_14 as unknown as Lens<List<T>, List<T>>;
                                 continue tail;
                             }
                         }
                     }
                     case 'nil': {
                         const held = rt.cell<null, unknown>(null as unknown as null);
-                        const tmp_18 = rt.scoped(held, () => {
+                        const tmp_17 = rt.scoped(held, () => {
                             tmp_3.replace(
                                 markReported(
                                     { tag: 'nil', items: [] },
@@ -180,8 +153,8 @@ function replace<T>(needle: T, repl: T, lst: Lens<List<T>, List<T>>): null {
                             );
                             tmp_3.finish();
                         });
-                        tmp_19 = tmp_18;
-                        tmp_18.finish();
+                        tmp_18 = tmp_17;
+                        tmp_17.finish();
                         tmp_2.finish();
                         return settle(null);
                     }
@@ -213,7 +186,7 @@ function find<T>(needle: T, lst: Lens<List<T>, List<T>>): Lens<Option<T>, Option
             let needle_2: unknown;
             let lst_2: unknown;
             let one: unknown;
-            let tmp_18: unknown;
+            let tmp_17: unknown;
             needle_2 = needle;
             lst_2 = lst;
             const tmp: Lens<List<T>, List<T>> = rt.borrow<List<T>, List<T>>(
@@ -250,106 +223,83 @@ function find<T>(needle: T, lst: Lens<List<T>, List<T>>): Lens<Option<T>, Option
                             tmp_3.finish();
                         });
                         one = tmp_4;
-                        const tmp_5: (a0: T, a1: T) => boolean = (a0: T, a1: T): boolean =>
-                            scalarEqual(a0, a1);
-                        const tmp_6: Lens<T, T> = rt.borrow<T, T>(
+                        const tmp_5: Lens<T, T> = rt.borrow<T, T>(
                             one as Lens<unknown, unknown>,
                             [0],
                         );
-                        const tmp_7: (a0: Lens<T, T>) => T = (a0: Lens<T, T>): T =>
+                        const tmp_6: (a0: Lens<T, T>) => T = (a0: Lens<T, T>): T =>
                             rt.copy(rt.read(a0));
-                        const tmp_8: T = (() => {
-                            tmp_6.replace(tmp_6.peek() as T as unknown as T);
-                            let result: T;
-                            try {
-                                result = tmp_7(tmp_6);
-                            } catch (error) {
-                                if (!(error instanceof LaminarThrow)) throw error;
-                                tmp_6.finish();
-                                throw error;
-                            }
-                            tmp_6.finish();
-                            return result;
+                        const tmp_7: T = (() => {
+                            tmp_5.replace(tmp_5.peek() as T as unknown as T);
+                            return tmp_6(tmp_5);
                         })();
-                        const tmp_9: Lens<T, T> = rt.project<T, T>(
-                            rt.ref<unknown, unknown>(
-                                () => needle_2,
-                                (v) => {
-                                    needle_2 = v;
-                                },
-                            ),
-                            [],
+                        const tmp_8: Lens<T, T> = rt.ref<T, T>(
+                            () => needle_2 as T | Empty,
+                            (v) => {
+                                needle_2 = v;
+                            },
                         );
-                        const tmp_10: (a0: Lens<T, T>) => T = (a0: Lens<T, T>): T =>
+                        const tmp_9: (a0: Lens<T, T>) => T = (a0: Lens<T, T>): T =>
                             rt.copy(rt.read(a0));
-                        const tmp_11: T = (() => {
-                            tmp_9.replace(tmp_9.peek() as T as unknown as T);
-                            let result: T;
-                            try {
-                                result = tmp_10(tmp_9);
-                            } catch (error) {
-                                if (!(error instanceof LaminarThrow)) throw error;
-                                tmp_9.finish();
-                                throw error;
-                            }
-                            tmp_9.finish();
-                            return result;
+                        const tmp_10: T = (() => {
+                            tmp_8.replace(tmp_8.peek() as T as unknown as T);
+                            return tmp_9(tmp_8);
                         })();
-                        const tmp_12: boolean = tmp_5(tmp_8, tmp_11);
+                        const tmp_11: boolean = scalarEqual(tmp_7, tmp_10);
                         {
-                            const matched: boolean = tmp_12 as boolean;
+                            const matched: boolean = tmp_11 as boolean;
                             if (matched) {
-                                const tmp_13: Lens<T, T> = rt.borrow<T, T>(
+                                const tmp_12: Lens<T, T> = rt.borrow<T, T>(
                                     one as Lens<unknown, unknown>,
                                     [0],
                                 );
-                                const tmp_14: Lens<Option<T>, Option<T>> = rt.constructorLens(
+                                const tmp_13: Lens<Option<T>, Option<T>> = rt.constructorLens(
                                     'Some',
-                                    [tmp_13] as const,
+                                    [tmp_12] as const,
                                     undefined,
                                 );
                                 return settle(
-                                    rt.scoped(tmp_14, () => {
+                                    rt.scoped(tmp_13, () => {
                                         tmp_4.finish();
                                         tmp_2.finish();
                                     }),
                                 );
                             } else {
-                                const tmp_15: Lens<List<T>, List<T>> = rt.borrow<List<T>, List<T>>(
+                                const tmp_14: Lens<List<T>, List<T>> = rt.borrow<List<T>, List<T>>(
                                     one as Lens<unknown, unknown>,
                                     [1],
                                 );
-                                const tmp_16: T = (() => {
+                                const tmp_15: T = (() => {
                                     const value = needle_2 as T;
                                     needle_2 = EMPTY;
                                     return value;
                                 })();
                                 pending.push({
                                     ok: () => {
-                                        tmp_15.finish();
+                                        tmp_14.finish();
                                         tmp_4.finish();
                                         tmp_2.finish();
                                     },
                                     lens: () => {
-                                        tmp_15.finish();
+                                        tmp_14.finish();
                                         tmp_4.finish();
                                         tmp_2.finish();
                                     },
                                     prepare: () => {},
                                     raised: () => {
-                                        tmp_15.finish();
+                                        tmp_14.finish();
                                     },
                                 });
-                                tmp_15.replace(tmp_15.peek() as List<T> as unknown as List<T>);
-                                needle = tmp_16 as unknown as T;
-                                lst = tmp_15 as unknown as Lens<List<T>, List<T>>;
+                                tmp_14.replace(tmp_14.peek() as List<T> as unknown as List<T>);
+                                needle = tmp_15 as unknown as T;
+                                lst = tmp_14 as unknown as Lens<List<T>, List<T>>;
                                 continue tail;
                             }
                         }
                     }
                     case 'nil': {
                         const held = rt.cell<null, unknown>(null as unknown as null);
-                        const tmp_17 = rt.scoped(held, () => {
+                        const tmp_16 = rt.scoped(held, () => {
                             tmp_3.replace(
                                 markReported(
                                     { tag: 'nil', items: [] },
@@ -358,15 +308,15 @@ function find<T>(needle: T, lst: Lens<List<T>, List<T>>): Lens<Option<T>, Option
                             );
                             tmp_3.finish();
                         });
-                        tmp_18 = tmp_17;
-                        const tmp_19: Lens<Option<T>, Option<T>> = rt.constructorLens(
+                        tmp_17 = tmp_16;
+                        const tmp_18: Lens<Option<T>, Option<T>> = rt.constructorLens(
                             'None',
                             [] as const,
                             undefined,
                         );
                         return settle(
-                            rt.scoped(tmp_19, () => {
-                                tmp_17.finish();
+                            rt.scoped(tmp_18, () => {
+                                tmp_16.finish();
                                 tmp_2.finish();
                             }),
                         );
@@ -392,36 +342,21 @@ function program(): List<number> {
     const tmp_5: List<number> = { tag: 'cons', items: [1, tmp_4] };
     x = tmp_5;
 
-    const tmp_6: Lens<List<number>, List<number>> = rt.project<List<number>, List<number>>(
-        rt.ref<unknown, unknown>(
-            () => x,
-            (v) => {
-                x = v;
-            },
-        ),
-        [],
+    const tmp_6: Lens<List<number>, List<number>> = rt.ref<List<number>, List<number>>(
+        () => x as List<number> | Empty,
+        (v) => {
+            x = v;
+        },
     );
     (() => {
         tmp_6.replace(tmp_6.peek() as List<number> as unknown as List<number>);
-        let result: null;
-        try {
-            result = replace<number>(2, 5, tmp_6);
-        } catch (error) {
-            if (!(error instanceof LaminarThrow)) throw error;
-            tmp_6.finish();
-            throw error;
-        }
-        tmp_6.finish();
-        return result;
+        return replace<number>(2, 5, tmp_6);
     })();
-    const tmp_7: Lens<List<number>, List<number>> = rt.project<List<number>, List<number>>(
-        rt.ref<unknown, unknown>(
-            () => x,
-            (v) => {
-                x = v;
-            },
-        ),
-        [],
+    const tmp_7: Lens<List<number>, List<number>> = rt.ref<List<number>, List<number>>(
+        () => x as List<number> | Empty,
+        (v) => {
+            x = v;
+        },
     );
     const tmp_8: Lens<Option<number>, Option<number>> = (() => {
         tmp_7.replace(tmp_7.peek() as List<number> as unknown as List<number>);

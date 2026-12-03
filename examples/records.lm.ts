@@ -11,17 +11,14 @@ function main_2(): { readonly age: number; readonly name: string } {
     const tmp_3: Lens<
         { readonly age: number; readonly name: string },
         { readonly age: number; readonly name: string }
-    > = rt.project<
+    > = rt.ref<
         { readonly age: number; readonly name: string },
         { readonly age: number; readonly name: string }
     >(
-        rt.ref<unknown, unknown>(
-            () => person,
-            (v) => {
-                person = v;
-            },
-        ),
-        [],
+        () => person as { readonly age: number; readonly name: string } | Empty,
+        (v) => {
+            person = v;
+        },
     );
     let tmp_4: string;
     {

@@ -102,32 +102,19 @@ func _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u
 		h := v2.item1
 		v1 = w * h
 	default:
-		var v8 Union_Circle_Square_Int_Int
+		var v6 Union_Circle_Square_Int_Int
 		switch shape.tag {
 		case Union_Circle_Rect_Square_Int_Int_Int_Int_Circle:
-			v9 := shape.v0
-			v8 = Union_Circle_Square_Int_Int{tag: Union_Circle_Square_Int_Int_Circle, v0: v9}
+			v7 := shape.v0
+			v6 = Union_Circle_Square_Int_Int{tag: Union_Circle_Square_Int_Int_Circle, v0: v7}
 		case Union_Circle_Rect_Square_Int_Int_Int_Int_Square:
-			v12 := shape.v2
-			v8 = Union_Circle_Square_Int_Int{tag: Union_Circle_Square_Int_Int_Square, v1: v12}
+			v10 := shape.v2
+			v6 = Union_Circle_Square_Int_Int{tag: Union_Circle_Square_Int_Int_Square, v1: v10}
 		default:
 			panic("unmatched case")
 		}
-		rest_2 := v8
+		rest_2 := v6
 		v1 = other.invoke0(other.environment, rest_2)
-	}
-	return v1
-}
-
-func _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Funions_u25_2Elm_u40_area(shape Union_Circle_Square_Int_Int) int64 {
-	var v1 int64
-	switch shape.tag {
-	case Union_Circle_Square_Int_Int_Circle:
-		v2 := shape.v0
-		v1 = int64(3) * v2 * v2
-	case Union_Circle_Square_Int_Int_Square:
-		v17 := shape.v1
-		v1 = v17 * v17
 	}
 	return v1
 }
@@ -148,18 +135,15 @@ func _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u
 	return v1
 }
 
-func _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Funions_u25_2Elm_u40_total(tree _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Funions_u25_2Elm_u40_Tree) int64 {
+func _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Funions_u25_2Elm_u40_area(shape Union_Circle_Square_Int_Int) int64 {
 	var v1 int64
-	switch tree.tag {
-	case _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Funions_u25_2Elm_u40_Tree_Leaf:
-		v1 = tree.v0
-	case _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Funions_u25_2Elm_u40_Tree_Node:
-		v3 := *tree.v1
-		l := v3.item0
-		v7 := _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Funions_u25_2Elm_u40_total(l)
-		r := v3.item1
-		v10 := _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Funions_u25_2Elm_u40_total(r)
-		v1 = v7 + v10
+	switch shape.tag {
+	case Union_Circle_Square_Int_Int_Circle:
+		v2 := shape.v0
+		v1 = int64(3) * v2 * v2
+	case Union_Circle_Square_Int_Int_Square:
+		v9 := shape.v1
+		v1 = v9 * v9
 	}
 	return v1
 }
@@ -173,6 +157,22 @@ func _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u
 	default:
 	}
 	return Unit{}
+}
+
+func _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Funions_u25_2Elm_u40_total(tree _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Funions_u25_2Elm_u40_Tree) int64 {
+	var v1 int64
+	switch tree.tag {
+	case _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Funions_u25_2Elm_u40_Tree_Leaf:
+		v1 = tree.v0
+	case _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Funions_u25_2Elm_u40_Tree_Node:
+		v3 := *tree.v1
+		l := v3.item0
+		v6 := _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Funions_u25_2Elm_u40_total(l)
+		r := v3.item1
+		v9 := _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Funions_u25_2Elm_u40_total(r)
+		v1 = v6 + v9
+	}
+	return v1
 }
 
 func entry() Union_Completed_Failed_Tuple_Int_Int_Union_Square_Int_Int_Unit {

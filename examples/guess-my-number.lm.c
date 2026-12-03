@@ -66,18 +66,18 @@ void builder_bytes(string_builder *b, const char *bytes, size_t length);
 void builder_int(string_builder *b, int64_t x);
 laminar_string *builder_finish(string_builder *b);
 void print_string(laminar_string *s);
+Outcome5 _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fguess_u2d_my_u2d_number_u25_2Elm_u40_step(void *environment, int64_t steps, Scattered_Lens_int64_t_Lens_int64_t_Lens_int64_t min_max_lastGuess);
+Outcome0 _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fguess_u2d_my_u2d_number_u25_2Elm_u40_game(void *environment);
 Outcome2 _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fguess_u2d_my_u2d_number_u25_2Elm_u40_nextGuess(void *environment, Union_Higher_Lower direction, Scattered_Lens_int64_t_Lens_int64_t_Lens_int64_t min_max_lastGuess);
 Outcome3 _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fguess_u2d_my_u2d_number_u25_2Elm_u40_handleResponse(void *environment, String response, Scattered_Lens_int64_t_Lens_int64_t_Lens_int64_t state);
-Outcome0 _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fguess_u2d_my_u2d_number_u25_2Elm_u40_game(void *environment);
-Outcome5 _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fguess_u2d_my_u2d_number_u25_2Elm_u40_step(void *environment, int64_t steps, Scattered_Lens_int64_t_Lens_int64_t_Lens_int64_t min_max_lastGuess);
 Union_Completed_Failed_Tuple_Tuple_Int_Int_Int_Int_Union_DivisionByZer_f8e803b415 entry(void *environment);
 Outcome4 native0(void *environment, String arg0);
-Outcome2 native1(void *environment, int64_t arg0, int64_t arg1);
-Outcome1 native2(void *environment, String arg0);
+Outcome1 native1(void *environment, String arg0);
+Outcome2 native2(void *environment, int64_t arg0, int64_t arg1);
+Union_DivisionByZero_IoError_Tuple_String_String_String convert_error0(Union_IoError_Tuple_String_String_String from);
 Union_Higher_Lower share_Union_Higher_Lower(Union_Higher_Lower value);
 Unit drop_Union_Higher_Lower(Union_Higher_Lower value);
-Union_DivisionByZero_IoError_Tuple_String_String_String convert_error0(Union_DivisionByZero from);
-Union_DivisionByZero_IoError_Tuple_String_String_String convert_error1(Union_IoError_Tuple_String_String_String from);
+Union_DivisionByZero_IoError_Tuple_String_String_String convert_error1(Union_DivisionByZero from);
 Union_DivisionByZero_IoError_Tuple_String_String_String share_Union_DivisionByZero_IoError_Tuple_String_String_String(Union_DivisionByZero_IoError_Tuple_String_String_String value);
 Unit drop_Union_DivisionByZero_IoError_Tuple_String_String_String(Union_DivisionByZero_IoError_Tuple_String_String_String value);
 int64_t int_add(int64_t a, int64_t b);
@@ -86,101 +86,41 @@ void print_int(int64_t value);
 void print_Union_Completed_Failed_Tuple_Tuple_Int_Int_Int_Int_Union_DivisionByZer_f8e803b415(Union_Completed_Failed_Tuple_Tuple_Int_Int_Int_Int_Union_DivisionByZer_f8e803b415 value);
 void print_Union_DivisionByZero_IoError_Tuple_String_String_String(Union_DivisionByZero_IoError_Tuple_String_String_String value);
 Unit drop_Union_Completed_Failed_Tuple_Tuple_Int_Int_Int_Int_Union_DivisionByZer_f8e803b415(Union_Completed_Failed_Tuple_Tuple_Int_Int_Int_Int_Union_DivisionByZer_f8e803b415 value);
-Outcome2 _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fguess_u2d_my_u2d_number_u25_2Elm_u40_nextGuess(void *environment, Union_Higher_Lower direction, Scattered_Lens_int64_t_Lens_int64_t_Lens_int64_t min_max_lastGuess) {
+Outcome5 _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fguess_u2d_my_u2d_number_u25_2Elm_u40_step(void *environment, int64_t steps, Scattered_Lens_int64_t_Lens_int64_t_Lens_int64_t min_max_lastGuess) {
     (void)environment;
-    Union_Higher_Lower direction_2 = share_Union_Higher_Lower(direction);
-    int64_t v2 = 0;
-    switch (direction_2.tag) {
-        case Union_Higher_Lower_Higher:
-        {
-            int64_t max = *min_max_lastGuess.item1.read;
-            int64_t lastGuess = *min_max_lastGuess.item2.read;
-            Outcome2 raised0 = native1(NULL, int_add(int_add(max, lastGuess), 1), 2);
-            if (__builtin_expect(raised0.failed, 0)) {
-                drop_Union_Higher_Lower(direction);
-                return (Outcome2){.failed = true, .as.error = raised0.as.error};
-            }
-            v2 = raised0.as.ok;
-            break;
-        }
-        case Union_Higher_Lower_Lower:
-        {
-            int64_t lastGuess_2 = *min_max_lastGuess.item2.read;
-            int64_t min = *min_max_lastGuess.item0.read;
-            Outcome2 raised1 = native1(NULL, int_add(int_add(lastGuess_2, min), 1), 2);
-            if (__builtin_expect(raised1.failed, 0)) {
-                drop_Union_Higher_Lower(direction);
-                return (Outcome2){.failed = true, .as.error = raised1.as.error};
-            }
-            v2 = raised1.as.ok;
-            break;
-        }
+    int64_t lastGuess = *min_max_lastGuess.item2.read;
+    string_builder v2 = {0};
+    builder_bytes(&v2, "My guess is ", 12);
+    builder_int(&v2, lastGuess);
+    builder_bytes(&v2, " (higher/lower/match): ", 23);
+    String v1 = builder_finish(&v2);
+    Outcome1 raised0 = native1(NULL, v1);
+    if (__builtin_expect(raised0.failed, 0)) {
+        return (Outcome5){.failed = true, .as.error = convert_error0(raised0.as.error)};
     }
-    drop_Union_Higher_Lower(direction);
-    return (Outcome2){.as.ok = v2};
-}
-Outcome3 _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fguess_u2d_my_u2d_number_u25_2Elm_u40_handleResponse(void *environment, String response, Scattered_Lens_int64_t_Lens_int64_t_Lens_int64_t state) {
-    (void)environment;
-    String response_2 = string_share(response);
-    bool v2 = false;
-    int64_t v35 = 0;
-    int64_t v36 = 0;
-    int64_t v37 = 0;
-    if (string_equals(response_2, "higher", 6)) {
-        string_drop(response_2);
-        Union_Higher_Lower v5 = (Union_Higher_Lower){.tag=Union_Higher_Lower_Higher, .as.v0=(Unit){0}};
-        Outcome2 raised2 = _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fguess_u2d_my_u2d_number_u25_2Elm_u40_nextGuess(NULL, v5, state);
-        if (__builtin_expect(raised2.failed, 0)) {
-            string_drop(response);
-            return (Outcome3){.failed = true, .as.error = convert_error0(raised2.as.error)};
-        }
-        int64_t next = raised2.as.ok;
-        int64_t last = *state.item2.read;
-        v2 = false;
-        v35 = last;
-        v36 = *state.item1.read;
-        v37 = next;
+    String input = raised0.as.ok;
+    String input_2 = string_share(input);
+    Outcome3 raised1 = _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fguess_u2d_my_u2d_number_u25_2Elm_u40_handleResponse(NULL, input_2, min_max_lastGuess);
+    if (__builtin_expect(raised1.failed, 0)) {
+        string_drop(input);
+        return (Outcome5){.failed = true, .as.error = raised1.as.error};
     }
-    else if (string_equals(response_2, "lower", 5)) {
-        string_drop(response_2);
-        Union_Higher_Lower v18 = (Union_Higher_Lower){.tag=Union_Higher_Lower_Lower, .as.v1=(Unit){0}};
-        Outcome2 raised3 = _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fguess_u2d_my_u2d_number_u25_2Elm_u40_nextGuess(NULL, v18, state);
-        if (__builtin_expect(raised3.failed, 0)) {
-            string_drop(response);
-            return (Outcome3){.failed = true, .as.error = convert_error0(raised3.as.error)};
-        }
-        int64_t next_2 = raised3.as.ok;
-        int64_t last_2 = *state.item2.read;
-        v2 = false;
-        v35 = *state.item0.read;
-        v36 = last_2;
-        v37 = next_2;
-    }
-    else if (string_equals(response_2, "match", 5)) {
-        string_drop(response_2);
-        v2 = true;
-        v35 = *state.item0.read;
-        v36 = *state.item1.read;
-        v37 = *state.item2.read;
+    bool next = raised1.as.ok;
+    int64_t v10 = 0;
+    if (next) {
+        v10 = steps;
     }
     else {
-        string_drop(response_2);
-        String v31 = string_new("I'm sorry, I didn't understand that. Please say 'higher', 'lower', or 'match'", 77);
-        Outcome4 raised4 = native0(NULL, v31);
-        if (__builtin_expect(raised4.failed, 0)) {
-            string_drop(response);
-            return (Outcome3){.failed = true, .as.error = convert_error1(raised4.as.error)};
+        Outcome5 raised2 = _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fguess_u2d_my_u2d_number_u25_2Elm_u40_step(NULL, int_add(steps, 1), min_max_lastGuess);
+        if (__builtin_expect(raised2.failed, 0)) {
+            string_drop(input);
+            return (Outcome5){.failed = true, .as.error = raised2.as.error};
         }
-        v2 = false;
-        v35 = *state.item0.read;
-        v36 = *state.item1.read;
-        v37 = *state.item2.read;
+        v10 = raised2.as.ok;
     }
-    string_drop(response);
-    *state.item0.read = v35;
-    *state.item1.read = v36;
-    *state.item2.read = v37;
-    return (Outcome3){.as.ok = v2};
+    int64_t v9 = v10;
+    string_drop(input);
+    return (Outcome5){.as.ok = v9};
 }
 Outcome0 _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fguess_u2d_my_u2d_number_u25_2Elm_u40_game(void *environment) {
     (void)environment;
@@ -190,50 +130,110 @@ Outcome0 _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flamin
     back0.read1 = state.item1;
     back0.read2 = state.item2;
     Scattered_Lens_int64_t_Lens_int64_t_Lens_int64_t v7 = (Scattered_Lens_int64_t_Lens_int64_t_Lens_int64_t){.item0=(Lens_int64_t){.read=&back0.read0}, .item1=(Lens_int64_t){.read=&back0.read1}, .item2=(Lens_int64_t){.read=&back0.read2}};
-    Outcome5 raised5 = _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fguess_u2d_my_u2d_number_u25_2Elm_u40_step(NULL, 0, v7);
-    if (__builtin_expect(raised5.failed, 0)) {
-        return (Outcome0){.failed = true, .as.error = raised5.as.error};
+    Outcome5 raised3 = _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fguess_u2d_my_u2d_number_u25_2Elm_u40_step(NULL, 0, v7);
+    if (__builtin_expect(raised3.failed, 0)) {
+        return (Outcome0){.failed = true, .as.error = raised3.as.error};
     }
-    int64_t steps = raised5.as.ok;
+    int64_t steps = raised3.as.ok;
     Tuple_Int_Int_Int state_2 = (Tuple_Int_Int_Int){back0.read0, back0.read1, back0.read2};
-    Tuple_Tuple_Int_Int_Int_Int v11 = (Tuple_Tuple_Int_Int_Int_Int){state_2, steps};
-    return (Outcome0){.as.ok = v11};
+    Tuple_Tuple_Int_Int_Int_Int v9 = (Tuple_Tuple_Int_Int_Int_Int){state_2, steps};
+    return (Outcome0){.as.ok = v9};
 }
-Outcome5 _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fguess_u2d_my_u2d_number_u25_2Elm_u40_step(void *environment, int64_t steps, Scattered_Lens_int64_t_Lens_int64_t_Lens_int64_t min_max_lastGuess) {
+Outcome2 _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fguess_u2d_my_u2d_number_u25_2Elm_u40_nextGuess(void *environment, Union_Higher_Lower direction, Scattered_Lens_int64_t_Lens_int64_t_Lens_int64_t min_max_lastGuess) {
     (void)environment;
-    int64_t lastGuess = *min_max_lastGuess.item2.read;
-    string_builder v4 = {0};
-    builder_bytes(&v4, "My guess is ", 12);
-    builder_int(&v4, lastGuess);
-    builder_bytes(&v4, " (higher/lower/match): ", 23);
-    String v3 = builder_finish(&v4);
-    Outcome1 raised6 = native2(NULL, v3);
-    if (__builtin_expect(raised6.failed, 0)) {
-        return (Outcome5){.failed = true, .as.error = convert_error1(raised6.as.error)};
+    Union_Higher_Lower direction_2 = share_Union_Higher_Lower(direction);
+    int64_t v2 = 0;
+    switch (direction_2.tag) {
+        case Union_Higher_Lower_Higher:
+        {
+            int64_t max = *min_max_lastGuess.item1.read;
+            int64_t lastGuess = *min_max_lastGuess.item2.read;
+            Outcome2 raised4 = native2(NULL, int_add(int_add(max, lastGuess), 1), 2);
+            if (__builtin_expect(raised4.failed, 0)) {
+                drop_Union_Higher_Lower(direction);
+                return (Outcome2){.failed = true, .as.error = raised4.as.error};
+            }
+            v2 = raised4.as.ok;
+            break;
+        }
+        case Union_Higher_Lower_Lower:
+        {
+            int64_t lastGuess_2 = *min_max_lastGuess.item2.read;
+            int64_t min = *min_max_lastGuess.item0.read;
+            Outcome2 raised5 = native2(NULL, int_add(int_add(lastGuess_2, min), 1), 2);
+            if (__builtin_expect(raised5.failed, 0)) {
+                drop_Union_Higher_Lower(direction);
+                return (Outcome2){.failed = true, .as.error = raised5.as.error};
+            }
+            v2 = raised5.as.ok;
+            break;
+        }
     }
-    String input = raised6.as.ok;
-    String input_2 = string_share(input);
-    Outcome3 raised7 = _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fguess_u2d_my_u2d_number_u25_2Elm_u40_handleResponse(NULL, input_2, min_max_lastGuess);
-    if (__builtin_expect(raised7.failed, 0)) {
-        string_drop(input);
-        return (Outcome5){.failed = true, .as.error = raised7.as.error};
+    drop_Union_Higher_Lower(direction);
+    return (Outcome2){.as.ok = v2};
+}
+Outcome3 _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fguess_u2d_my_u2d_number_u25_2Elm_u40_handleResponse(void *environment, String response, Scattered_Lens_int64_t_Lens_int64_t_Lens_int64_t state) {
+    (void)environment;
+    String response_2 = string_share(response);
+    bool v0 = false;
+    int64_t v33 = 0;
+    int64_t v34 = 0;
+    int64_t v35 = 0;
+    if (string_equals(response_2, "higher", 6)) {
+        string_drop(response_2);
+        Union_Higher_Lower v3 = (Union_Higher_Lower){.tag=Union_Higher_Lower_Higher, .as.v0=(Unit){0}};
+        Outcome2 raised6 = _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fguess_u2d_my_u2d_number_u25_2Elm_u40_nextGuess(NULL, v3, state);
+        if (__builtin_expect(raised6.failed, 0)) {
+            string_drop(response);
+            return (Outcome3){.failed = true, .as.error = convert_error1(raised6.as.error)};
+        }
+        int64_t next = raised6.as.ok;
+        int64_t last = *state.item2.read;
+        v0 = false;
+        v33 = last;
+        v34 = *state.item1.read;
+        v35 = next;
     }
-    bool next = raised7.as.ok;
-    int64_t v16 = 0;
-    if (next) {
-        v16 = steps;
+    else if (string_equals(response_2, "lower", 5)) {
+        string_drop(response_2);
+        Union_Higher_Lower v16 = (Union_Higher_Lower){.tag=Union_Higher_Lower_Lower, .as.v1=(Unit){0}};
+        Outcome2 raised7 = _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fguess_u2d_my_u2d_number_u25_2Elm_u40_nextGuess(NULL, v16, state);
+        if (__builtin_expect(raised7.failed, 0)) {
+            string_drop(response);
+            return (Outcome3){.failed = true, .as.error = convert_error1(raised7.as.error)};
+        }
+        int64_t next_2 = raised7.as.ok;
+        int64_t last_2 = *state.item2.read;
+        v0 = false;
+        v33 = *state.item0.read;
+        v34 = last_2;
+        v35 = next_2;
+    }
+    else if (string_equals(response_2, "match", 5)) {
+        string_drop(response_2);
+        v0 = true;
+        v33 = *state.item0.read;
+        v34 = *state.item1.read;
+        v35 = *state.item2.read;
     }
     else {
-        Outcome5 raised8 = _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fguess_u2d_my_u2d_number_u25_2Elm_u40_step(NULL, int_add(steps, 1), min_max_lastGuess);
+        string_drop(response_2);
+        String v29 = string_new("I'm sorry, I didn't understand that. Please say 'higher', 'lower', or 'match'", 77);
+        Outcome4 raised8 = native0(NULL, v29);
         if (__builtin_expect(raised8.failed, 0)) {
-            string_drop(input);
-            return (Outcome5){.failed = true, .as.error = raised8.as.error};
+            string_drop(response);
+            return (Outcome3){.failed = true, .as.error = convert_error0(raised8.as.error)};
         }
-        v16 = raised8.as.ok;
+        v0 = false;
+        v33 = *state.item0.read;
+        v34 = *state.item1.read;
+        v35 = *state.item2.read;
     }
-    int64_t v13 = v16;
-    string_drop(input);
-    return (Outcome5){.as.ok = v13};
+    string_drop(response);
+    *state.item0.read = v33;
+    *state.item1.read = v34;
+    *state.item2.read = v35;
+    return (Outcome3){.as.ok = v0};
 }
 Union_Completed_Failed_Tuple_Tuple_Int_Int_Int_Int_Union_DivisionByZer_f8e803b415 entry(void *environment) {
     (void)environment;
@@ -279,16 +279,7 @@ Outcome4 native0(void *environment, String arg0) {
     }
     return (Outcome4){.as.ok = (Unit){0}};
 }
-Outcome2 native1(void *environment, int64_t arg0, int64_t arg1) {
-    (void)environment;
-    (void)arg0;
-    (void)arg1;
-    if (arg1 == 0) {
-        return (Outcome2){.failed=true, .as.error=(Union_DivisionByZero){.tag=Union_DivisionByZero_DivisionByZero, .as.v0=(Unit){0}}};
-    }
-    return (Outcome2){.as.ok = int_div(arg0, arg1)};
-}
-Outcome1 native2(void *environment, String arg0) {
+Outcome1 native1(void *environment, String arg0) {
     (void)environment;
     (void)arg0;
     int outputFailed = 0;
@@ -314,6 +305,21 @@ Outcome1 native2(void *environment, String arg0) {
     }
     return (Outcome1){.as.ok = builder_finish(&line)};
 }
+Outcome2 native2(void *environment, int64_t arg0, int64_t arg1) {
+    (void)environment;
+    (void)arg0;
+    (void)arg1;
+    if (arg1 == 0) {
+        return (Outcome2){.failed=true, .as.error=(Union_DivisionByZero){.tag=Union_DivisionByZero_DivisionByZero, .as.v0=(Unit){0}}};
+    }
+    return (Outcome2){.as.ok = int_div(arg0, arg1)};
+}
+Union_DivisionByZero_IoError_Tuple_String_String_String convert_error0(Union_IoError_Tuple_String_String_String from) {
+    if (from.tag == Union_IoError_Tuple_String_String_String_IoError) {
+        return (Union_DivisionByZero_IoError_Tuple_String_String_String){.tag = Union_DivisionByZero_IoError_Tuple_String_String_String_IoError, .as.v1 = from.as.v0};
+    }
+    abort();
+}
 Union_Higher_Lower share_Union_Higher_Lower(Union_Higher_Lower value) {
     (void)value;
     return value;
@@ -322,15 +328,9 @@ Unit drop_Union_Higher_Lower(Union_Higher_Lower value) {
     (void)value;
     return (Unit){0};
 }
-Union_DivisionByZero_IoError_Tuple_String_String_String convert_error0(Union_DivisionByZero from) {
+Union_DivisionByZero_IoError_Tuple_String_String_String convert_error1(Union_DivisionByZero from) {
     if (from.tag == Union_DivisionByZero_DivisionByZero) {
         return (Union_DivisionByZero_IoError_Tuple_String_String_String){.tag = Union_DivisionByZero_IoError_Tuple_String_String_String_DivisionByZero, .as.v0 = from.as.v0};
-    }
-    abort();
-}
-Union_DivisionByZero_IoError_Tuple_String_String_String convert_error1(Union_IoError_Tuple_String_String_String from) {
-    if (from.tag == Union_IoError_Tuple_String_String_String_IoError) {
-        return (Union_DivisionByZero_IoError_Tuple_String_String_String){.tag = Union_DivisionByZero_IoError_Tuple_String_String_String_IoError, .as.v1 = from.as.v0};
     }
     abort();
 }

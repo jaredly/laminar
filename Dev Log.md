@@ -1,29 +1,54 @@
 
+Roc uses ? for functions that might throw.
+Do I want that?
+Right now I don't require babysitting exception-throwing functions.
+Which means you can add or remove an exception, and it doesn't require you to change a bunch of stuff.
+Yeah I think allowing stuff to change is important.
 
+Ok, now let's talk about "effectful functions".
+-> Let's have "effectfulness" be something that is inferred, and available to you, but not something you have to go around rewriting everything over.
+-> At the top level, you do have to declare what effects you expect to be using.
+    -> similar to how you have to handle all exceptions, or declare which ones you allow
+    -> so like you can throw if you want to
+-> I do like the "platforms are the functions that provide effects"
+
+Is an effect just .. a function?
+Or do we do some kind of tag union thing as well?
+(I do like the idea of being able to override the effectful calls)
+(but ... you could just compile the thing against a platform that trades things out)
+(is it really necessary to be able to swap out effects on the fly? prolly not.)
+
+-> Editor can:
+    -> provide inline annotations for functions that throw
+    -> and for functions that have effects
+
+oooh I really like the idea of "a type error at compile time just turns into a runtime error at use time". Type errors don't block your train of thought.
+
+Also, let's be thinking about hot reloading.
+
+Q: does migrating the compiler to rust or something make sense lol
+it has a lot of LOC at this point lol.
+I guess the first thing is to make it be a language that's at all interesting to use.
+Then I can spend the tokens to migrate it.
+
+Alllllternatively, I could ... self-host? hahaha.
+ooh I could like have the IR be a communication layer maybee.
+
+GOAL:
+- don't make me rewrite a ton of stuff if I add/remove something from an inner function.
+    - to that end: no async nonsense
+    - exceptions are inferred
+    - pure/effectful is inferred
+    - #di lets you jump the hoop
+
+---
+
+- [ ] do C and Go backends to `test`? They're not showing up in the inspect compiler web dealeio
+    - ok trying to run for C and go on the examples/flow.lm, it took 25 seconds for go. thats crazy. why would it take that long. 14 seconds the second time.
 
 - I want to be able to provide a custom eq for a type impl, not just derive eq
 - I want to be able to provide a Display for a type implt, to implement Displayable
-- In the "linear IR", let's have a form that's like
-```
-match @[](t3, board1) {
-    Ok(t4, !back0) -> {
-        let (r6, player4) = @dup(player1)
-        let board4 = back0(r6)
-        drop t4
-        Ok((), player4, board4)
-    }
-    Raised(e3, board5) -> Raised(e3, player1, board5)
-}
-let t1, !back0 = try[; player1; board5] @[](t3, board1)
-
-try[(drop);(capture);(pass along)]
-
-given that the `Raised` cases are all (drop some number of things, then return Raised with the error, some number of captured things, and some number of passed-along things)
-
-That would significantly clarify the syntax.
-
-
-I also want to spin some cycles on shrinking down the generated C
+- I also want to spin some cycles on shrinking down the generated C
 
 ---
 
@@ -42,12 +67,12 @@ Plans in motion
 - [/] modules and impl
     - [x] mutual recursion
     - [x] impl
-    - [/] opaque types
+    - [x] opaque types
     - [ ] importssssss and such
 - [x] is zig worth keeping around?
 - [ ] ... a stdlib, string, list, vector, map, set
 - [x] doing the value-passing IR for inspection / understanding
-- [/] typescript target
+- [x] typescript target
 - [x] make the web editor show you the compiled code for various things
     - [ ] get mandlebrot working once we have the ts target
     - [ ] compiling mandlebrot takes um a super long time?

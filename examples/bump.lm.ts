@@ -91,37 +91,29 @@ function bump(xs: Lens<List<number>, List<number>>): null {
                             head as Lens<unknown, unknown>,
                             [0],
                         );
-                        const tmp_8: (a0: number, a1: number) => number = (
-                            a0: number,
-                            a1: number,
-                        ): number => checkedInt(a0 + a1);
-                        const tmp_9: number = rt.move(
+                        const tmp_8: number = rt.move(
                             rt.borrow<number, number>(head as Lens<unknown, unknown>, [0]),
                         );
-                        const tmp_10: number = tmp_8(tmp_9, 1);
-                        rt.swap(tmp_7, tmp_10) as null;
-                        const tmp_11: Lens<List<number>, List<number>> = rt.borrow<
+                        const tmp_9 = checkedInt(tmp_8 + 1);
+                        rt.swap(tmp_7, tmp_9) as null;
+                        const tmp_10: Lens<List<number>, List<number>> = rt.borrow<
                             List<number>,
                             List<number>
                         >(head as Lens<unknown, unknown>, [1]);
                         pending.push({
                             ok: () => {
-                                tmp_11.finish();
                                 tmp_6.finish();
                                 tmp_2.finish();
                             },
                             lens: () => {
-                                tmp_11.finish();
                                 tmp_6.finish();
                                 tmp_2.finish();
                             },
                             prepare: () => {},
-                            raised: () => {
-                                tmp_11.finish();
-                            },
+                            raised: () => {},
                         });
-                        tmp_11.replace(tmp_11.peek() as List<number> as unknown as List<number>);
-                        xs = tmp_11 as unknown as Lens<List<number>, List<number>>;
+                        tmp_10.replace(tmp_10.peek() as List<number> as unknown as List<number>);
+                        xs = tmp_10 as unknown as Lens<List<number>, List<number>>;
                         continue tail;
                     }
                 }
@@ -141,27 +133,15 @@ function program(): List<number> {
     const tmp_4: List<number> = { tag: 'cons', items: [1, tmp_3] };
     x = tmp_4;
 
-    const tmp_5: Lens<List<number>, List<number>> = rt.project<List<number>, List<number>>(
-        rt.ref<unknown, unknown>(
-            () => x,
-            (v) => {
-                x = v;
-            },
-        ),
-        [],
+    const tmp_5: Lens<List<number>, List<number>> = rt.ref<List<number>, List<number>>(
+        () => x as List<number> | Empty,
+        (v) => {
+            x = v;
+        },
     );
     (() => {
         tmp_5.replace(tmp_5.peek() as List<number> as unknown as List<number>);
-        let result: null;
-        try {
-            result = bump(tmp_5);
-        } catch (error) {
-            if (!(error instanceof LaminarThrow)) throw error;
-            tmp_5.finish();
-            throw error;
-        }
-        tmp_5.finish();
-        return result;
+        return bump(tmp_5);
     })();
     const tmp_6: List<number> = (() => {
         const value = x as List<number>;

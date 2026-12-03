@@ -45,8 +45,8 @@ Unit _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u
                 Tuple_Int_List_Int *v6 = v4.as.v1;
                 int64_t head = ((*v6)).item0;
                 (*v6).item0 = int_add(head, 1);
-                Lens_List_Int v16 = (Lens_List_Int){.read=&(*v6).item1};
-                xs = v16;
+                Lens_List_Int v15 = (Lens_List_Int){.read=&(*v6).item1};
+                xs = v15;
                 continue;
                 break;
             }

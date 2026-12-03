@@ -62,8 +62,8 @@ func _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u
 		v9 := *xs.v1
 		head := v9.item0
 		tail := v9.item1
-		v21 := _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fdual_u2d_share_u25_2Elm_u40_sum(tail)
-		v5 = head + v21
+		v16 := _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fdual_u2d_share_u25_2Elm_u40_sum(tail)
+		v5 = head + v16
 	}
 	return v5
 }

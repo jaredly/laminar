@@ -97,42 +97,42 @@ void builder_bytes(string_builder *b, const char *bytes, size_t length);
 void builder_int(string_builder *b, int64_t x);
 laminar_string *builder_finish(string_builder *b);
 void print_string(laminar_string *s);
-Outcome3 _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fmandelbrot_u25_2Elm_u40_pixelBytes(void *environment);
-int64_t _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fmandelbrot_u25_2Elm_u40_height(void *environment);
-int64_t _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fmandelbrot_u25_2Elm_u40_headerBytes(void *environment);
-Outcome7 _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fmandelbrot_u25_2Elm_u40_shade(void *environment, int64_t n);
-Outcome8 _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fmandelbrot_u25_2Elm_u40_render(void *environment);
 Outcome1 _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fmandelbrot_u25_2Elm_u40_putLE(void *environment, int64_t at, int64_t n, int64_t count, Lens_Vector_Int bytes);
-Outcome5 _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fmandelbrot_u25_2Elm_u40_paint(void *environment, int64_t x, int64_t y, Lens_Vector_Int bytes);
+Outcome3 _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fmandelbrot_u25_2Elm_u40_pixelBytes(void *environment);
 Outcome3 _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fmandelbrot_u25_2Elm_u40_rowBytes(void *environment);
-int64_t _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fmandelbrot_u25_2Elm_u40_width(void *environment);
 Outcome1 _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fmandelbrot_u25_2Elm_u40_header(void *environment, Lens_Vector_Int bytes);
 int64_t _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fmandelbrot_u25_2Elm_u40_escape(void *environment, double cr, double ci, double zr, double zi, int64_t n);
+int64_t _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fmandelbrot_u25_2Elm_u40_height(void *environment);
+Outcome8 _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fmandelbrot_u25_2Elm_u40_render(void *environment);
+Outcome7 _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fmandelbrot_u25_2Elm_u40_shade(void *environment, int64_t n);
 Outcome0 _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fmandelbrot_u25_2Elm_u40_paintRows(void *environment, int64_t y, Lens_Vector_Int bytes);
-int64_t _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fmandelbrot_u25_2Elm_u40_limit(void *environment);
 Outcome0 _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fmandelbrot_u25_2Elm_u40_paintRow(void *environment, int64_t x, int64_t y, Lens_Vector_Int bytes);
+int64_t _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fmandelbrot_u25_2Elm_u40_headerBytes(void *environment);
+Outcome5 _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fmandelbrot_u25_2Elm_u40_paint(void *environment, int64_t x, int64_t y, Lens_Vector_Int bytes);
+int64_t _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fmandelbrot_u25_2Elm_u40_limit(void *environment);
+int64_t _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fmandelbrot_u25_2Elm_u40_width(void *environment);
 Union_Completed_Failed_Unit_Union_DivisionByZero_IndexOutOfBounds_IntC_5d912597de entry(void *environment);
-Outcome3 native0(void *environment, int64_t arg0, int64_t arg1);
+Outcome2 native0(void *environment, double arg0);
 Outcome4 native1(void *environment, double arg0, double arg1);
-Outcome3 native2(void *environment, int64_t arg0, int64_t arg1);
-Outcome11 native3(void *environment, int64_t arg0, int64_t arg1);
-Vector_Int vector_array_Vector_Int(int64_t length, int64_t init);
-Outcome6 native4(void *environment, int64_t arg0, Lens_Vector_Int arg1);
+Outcome6 native2(void *environment, int64_t arg0, Lens_Vector_Int arg1);
 int64_t *vector_at_Vector_Int(Vector_Int value, int64_t index);
-Outcome9 native5(void *environment, String arg0, Vector_Int arg1);
+Outcome10 native3(void *environment, String arg0);
+Outcome3 native4(void *environment, int64_t arg0, int64_t arg1);
+Outcome11 native5(void *environment, int64_t arg0, int64_t arg1);
+Vector_Int vector_array_Vector_Int(int64_t length, int64_t init);
+Outcome3 native6(void *environment, int64_t arg0, int64_t arg1);
+Outcome9 native7(void *environment, String arg0, Vector_Int arg1);
 void vector_drop_Vector_Int(Vector_Int value);
-Outcome2 native6(void *environment, double arg0);
-Outcome10 native7(void *environment, String arg0);
-Union_DivisionByZero_IntConversion_Float convert_error0(Union_DivisionByZero from);
-Union_DivisionByZero_IntConversion_Float convert_error1(Union_IntConversion_Float from);
+Union_DivisionByZero_IndexOutOfBounds_Tuple_Int_Int convert_error0(Union_IndexOutOfBounds_Tuple_Int_Int from);
+Union_DivisionByZero_IndexOutOfBounds_Tuple_Int_Int convert_error1(Union_DivisionByZero from);
 Union_DivisionByZero_IndexOutOfBounds_IntConversion_InvalidArrayLength_3e33049445 convert_error2(Union_DivisionByZero from);
 Union_DivisionByZero_IndexOutOfBounds_IntConversion_InvalidArrayLength_3e33049445 convert_error3(Union_InvalidArrayLength_ResourceLimit_Int_String from);
 Union_DivisionByZero_IndexOutOfBounds_IntConversion_InvalidArrayLength_3e33049445 convert_error4(Union_DivisionByZero_IndexOutOfBounds_Tuple_Int_Int from);
 Union_DivisionByZero_IndexOutOfBounds_IntConversion_InvalidArrayLength_3e33049445 convert_error5(Union_DivisionByZero_IndexOutOfBounds_IntConversion_Tuple_Int_Int_Float from);
 Union_DivisionByZero_IndexOutOfBounds_IntConversion_InvalidArrayLength_3e33049445 convert_error6(Union_InvalidByte_IoError_Tuple_Int_Int_Tuple_String_String_String from);
 Union_DivisionByZero_IndexOutOfBounds_IntConversion_InvalidArrayLength_3e33049445 convert_error7(Union_IoError_Tuple_String_String_String from);
-Union_DivisionByZero_IndexOutOfBounds_Tuple_Int_Int convert_error8(Union_IndexOutOfBounds_Tuple_Int_Int from);
-Union_DivisionByZero_IndexOutOfBounds_Tuple_Int_Int convert_error9(Union_DivisionByZero from);
+Union_DivisionByZero_IntConversion_Float convert_error8(Union_DivisionByZero from);
+Union_DivisionByZero_IntConversion_Float convert_error9(Union_IntConversion_Float from);
 Union_DivisionByZero_IndexOutOfBounds_IntConversion_Tuple_Int_Int_Float convert_error10(Union_DivisionByZero from);
 Union_DivisionByZero_IndexOutOfBounds_IntConversion_Tuple_Int_Int_Float convert_error11(Union_DivisionByZero_IntConversion_Float from);
 Union_DivisionByZero_IndexOutOfBounds_IntConversion_Tuple_Int_Int_Float convert_error12(Union_IndexOutOfBounds_Tuple_Int_Int from);
@@ -150,149 +150,39 @@ void print_int(int64_t value);
 void print_Union_Completed_Failed_Unit_Union_DivisionByZero_IndexOutOfBounds_IntC_5d912597de(Union_Completed_Failed_Unit_Union_DivisionByZero_IndexOutOfBounds_IntC_5d912597de value);
 void print_Union_DivisionByZero_IndexOutOfBounds_IntConversion_InvalidArrayLength_3e33049445(Union_DivisionByZero_IndexOutOfBounds_IntConversion_InvalidArrayLength_3e33049445 value);
 Unit drop_Union_Completed_Failed_Unit_Union_DivisionByZero_IndexOutOfBounds_IntC_5d912597de(Union_Completed_Failed_Unit_Union_DivisionByZero_IndexOutOfBounds_IntC_5d912597de value);
-Outcome3 _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fmandelbrot_u25_2Elm_u40_pixelBytes(void *environment) {
-    (void)environment;
-    Outcome3 raised0 = _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fmandelbrot_u25_2Elm_u40_rowBytes(NULL);
-    if (__builtin_expect(raised0.failed, 0)) {
-        if (((Callable_Value_196fc0868a){0}).dispose) {
-            ((Callable_Value_196fc0868a){0}).dispose(((Callable_Value_196fc0868a){0}).environment);
-        }
-        return (Outcome3){.failed = true, .as.error = raised0.as.error};
-    }
-    int64_t v2 = raised0.as.ok;
-    int64_t v4 = _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fmandelbrot_u25_2Elm_u40_height(NULL);
-    return (Outcome3){.as.ok = int_mul(v2, v4)};
-}
-int64_t _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fmandelbrot_u25_2Elm_u40_height(void *environment) {
-    (void)environment;
-    return 2020;
-}
-int64_t _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fmandelbrot_u25_2Elm_u40_headerBytes(void *environment) {
-    (void)environment;
-    return 54;
-}
-Outcome7 _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fmandelbrot_u25_2Elm_u40_shade(void *environment, int64_t n) {
-    (void)environment;
-    int64_t v4 = _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fmandelbrot_u25_2Elm_u40_limit(NULL);
-    Tuple_Int_Int_Int v6 = {0};
-    if (n >= v4) {
-        v6 = (Tuple_Int_Int_Int){0, 0, 0};
-    }
-    else {
-        int64_t v18 = _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fmandelbrot_u25_2Elm_u40_limit(NULL);
-        Outcome4 raised1 = native1(NULL, (double)(n), (double)(v18));
-        if (__builtin_expect(raised1.failed, 0)) {
-            return (Outcome7){.failed = true, .as.error = convert_error0(raised1.as.error)};
-        }
-        double t = raised1.as.ok;
-        double u = 1 - t;
-        Outcome2 raised2 = native6(NULL, 8.5 * u * u * u * t * 255);
-        if (__builtin_expect(raised2.failed, 0)) {
-            return (Outcome7){.failed = true, .as.error = convert_error1(raised2.as.error)};
-        }
-        int64_t v47 = raised2.as.ok;
-        Outcome2 raised3 = native6(NULL, 15 * u * u * t * t * 255);
-        if (__builtin_expect(raised3.failed, 0)) {
-            return (Outcome7){.failed = true, .as.error = convert_error1(raised3.as.error)};
-        }
-        int64_t v69 = raised3.as.ok;
-        Outcome2 raised4 = native6(NULL, 9 * u * t * t * t * 255);
-        if (__builtin_expect(raised4.failed, 0)) {
-            return (Outcome7){.failed = true, .as.error = convert_error1(raised4.as.error)};
-        }
-        int64_t v91 = raised4.as.ok;
-        v6 = (Tuple_Int_Int_Int){v47, v69, v91};
-    }
-    return (Outcome7){.as.ok = v6};
-}
-Outcome8 _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fmandelbrot_u25_2Elm_u40_render(void *environment) {
-    (void)environment;
-    int64_t v3 = _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fmandelbrot_u25_2Elm_u40_headerBytes(NULL);
-    Outcome3 raised5 = _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fmandelbrot_u25_2Elm_u40_pixelBytes(NULL);
-    if (__builtin_expect(raised5.failed, 0)) {
-        if (((Callable_Value_196fc0868a){0}).dispose) {
-            ((Callable_Value_196fc0868a){0}).dispose(((Callable_Value_196fc0868a){0}).environment);
-        }
-        if (((Callable_Value_196fc0868a){0}).dispose) {
-            ((Callable_Value_196fc0868a){0}).dispose(((Callable_Value_196fc0868a){0}).environment);
-        }
-        return (Outcome8){.failed = true, .as.error = convert_error2(raised5.as.error)};
-    }
-    int64_t v5 = raised5.as.ok;
-    Outcome11 raised6 = native3(NULL, int_add(v3, v5), 0);
-    if (__builtin_expect(raised6.failed, 0)) {
-        return (Outcome8){.failed = true, .as.error = convert_error3(raised6.as.error)};
-    }
-    Vector_Int bytes = raised6.as.ok;
-    Backing_Vector_Int back0 = {0};
-    back0.read0 = bytes;
-    Lens_Vector_Int v12 = (Lens_Vector_Int){.read=&back0.read0};
-    Outcome1 raised7 = _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fmandelbrot_u25_2Elm_u40_header(NULL, v12);
-    if (__builtin_expect(raised7.failed, 0)) {
-        vector_drop_Vector_Int(back0.read0);
-        return (Outcome8){.failed = true, .as.error = convert_error4(raised7.as.error)};
-    }
-    Lens_Vector_Int v18 = (Lens_Vector_Int){.read=&back0.read0};
-    Outcome0 raised8 = _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fmandelbrot_u25_2Elm_u40_paintRows(NULL, 0, v18);
-    if (__builtin_expect(raised8.failed, 0)) {
-        vector_drop_Vector_Int(back0.read0);
-        return (Outcome8){.failed = true, .as.error = convert_error5(raised8.as.error)};
-    }
-    String v21 = string_new("mandelbrot.bmp", 14);
-    Vector_Int bytes_2 = back0.read0;
-    Outcome9 raised9 = native5(NULL, v21, bytes_2);
-    if (__builtin_expect(raised9.failed, 0)) {
-        return (Outcome8){.failed = true, .as.error = convert_error6(raised9.as.error)};
-    }
-    int64_t v26 = _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fmandelbrot_u25_2Elm_u40_width(NULL);
-    int64_t v28 = _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fmandelbrot_u25_2Elm_u40_height(NULL);
-    string_builder v30 = {0};
-    builder_bytes(&v30, "wrote mandelbrot.bmp, ", 22);
-    builder_int(&v30, v26);
-    builder_bytes(&v30, " x ", 3);
-    builder_int(&v30, v28);
-    builder_bytes(&v30, "", 0);
-    String v29 = builder_finish(&v30);
-    Outcome10 raised10 = native7(NULL, v29);
-    if (__builtin_expect(raised10.failed, 0)) {
-        return (Outcome8){.failed = true, .as.error = convert_error7(raised10.as.error)};
-    }
-    Unit v31 = raised10.as.ok;
-    return (Outcome8){.as.ok = v31};
-}
 Outcome1 _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fmandelbrot_u25_2Elm_u40_putLE(void *environment, int64_t at, int64_t n, int64_t count, Lens_Vector_Int bytes) {
     for (;;) {
         (void)environment;
-        Unit v5 = {0};
+        Unit v2 = {0};
         if (count == 0) {
-            v5 = (Unit){0};
+            v2 = (Unit){0};
         }
         else {
-            Lens_Vector_Int v12 = (Lens_Vector_Int){.read=bytes.read};
-            Outcome6 raised11 = native4(NULL, at, v12);
-            if (__builtin_expect(raised11.failed, 0)) {
-                return (Outcome1){.failed = true, .as.error = convert_error8(raised11.as.error)};
+            Lens_Vector_Int v7 = (Lens_Vector_Int){.read=bytes.read};
+            Outcome6 raised0 = native2(NULL, at, v7);
+            if (__builtin_expect(raised0.failed, 0)) {
+                return (Outcome1){.failed = true, .as.error = convert_error0(raised0.as.error)};
             }
-            Lens_int64_t v11 = raised11.as.ok;
-            Outcome3 raised12 = native0(NULL, n, 256);
-            if (__builtin_expect(raised12.failed, 0)) {
-                int64_t v18 = *v11.read;
-                if (v11.restore) {
-                    v11.restore(v11.context, v18);
+            Lens_int64_t v6 = raised0.as.ok;
+            Outcome3 raised1 = native6(NULL, n, 256);
+            if (__builtin_expect(raised1.failed, 0)) {
+                int64_t v10 = *v6.read;
+                if (v6.restore) {
+                    v6.restore(v6.context, v10);
                 }
                 else {
                 }
-                return (Outcome1){.failed = true, .as.error = convert_error9(raised12.as.error)};
+                return (Outcome1){.failed = true, .as.error = convert_error1(raised1.as.error)};
             }
-            int64_t v17 = raised12.as.ok;
-            if (v11.restore) {
-                v11.restore(v11.context, v17);
+            int64_t v9 = raised1.as.ok;
+            if (v6.restore) {
+                v6.restore(v6.context, v9);
             }
             else {
-                *v11.read = v17;
+                *v6.read = v9;
             }
-            Outcome3 raised13 = native0(NULL, n, 256);
-            if (__builtin_expect(raised13.failed, 0)) {
+            Outcome3 raised2 = native6(NULL, n, 256);
+            if (__builtin_expect(raised2.failed, 0)) {
                 if (((Callable_Value_196fc0868a){0}).dispose) {
                     ((Callable_Value_196fc0868a){0}).dispose(((Callable_Value_196fc0868a){0}).environment);
                 }
@@ -302,125 +192,47 @@ Outcome1 _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flamin
                 if (((Callable_Value_196fc0868a){0}).dispose) {
                     ((Callable_Value_196fc0868a){0}).dispose(((Callable_Value_196fc0868a){0}).environment);
                 }
-                return (Outcome1){.failed = true, .as.error = convert_error9(raised13.as.error)};
+                return (Outcome1){.failed = true, .as.error = convert_error1(raised2.as.error)};
             }
-            int64_t v37 = raised13.as.ok;
-            Outcome3 raised14 = native2(NULL, int_sub(n, v37), 256);
-            if (__builtin_expect(raised14.failed, 0)) {
+            int64_t v21 = raised2.as.ok;
+            Outcome3 raised3 = native4(NULL, int_sub(n, v21), 256);
+            if (__builtin_expect(raised3.failed, 0)) {
                 if (((Callable_Value_196fc0868a){0}).dispose) {
                     ((Callable_Value_196fc0868a){0}).dispose(((Callable_Value_196fc0868a){0}).environment);
                 }
-                return (Outcome1){.failed = true, .as.error = convert_error9(raised14.as.error)};
+                return (Outcome1){.failed = true, .as.error = convert_error1(raised3.as.error)};
             }
-            int64_t v40 = raised14.as.ok;
+            int64_t v24 = raised3.as.ok;
             int64_t next_at = int_add(at, 1);
-            int64_t next_n = v40;
+            int64_t next_n = v24;
             int64_t next_count = int_sub(count, 1);
             at = next_at;
             n = next_n;
             count = next_count;
             continue;
         }
-        return (Outcome1){.as.ok = v5};
+        return (Outcome1){.as.ok = v2};
     }
 }
-Outcome5 _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fmandelbrot_u25_2Elm_u40_paint(void *environment, int64_t x, int64_t y, Lens_Vector_Int bytes) {
+Outcome3 _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fmandelbrot_u25_2Elm_u40_pixelBytes(void *environment) {
     (void)environment;
-    int64_t v10 = _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fmandelbrot_u25_2Elm_u40_width(NULL);
-    Outcome4 raised16 = native1(NULL, 3, (double)(v10));
-    if (__builtin_expect(raised16.failed, 0)) {
+    Outcome3 raised5 = _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fmandelbrot_u25_2Elm_u40_rowBytes(NULL);
+    if (__builtin_expect(raised5.failed, 0)) {
         if (((Callable_Value_196fc0868a){0}).dispose) {
             ((Callable_Value_196fc0868a){0}).dispose(((Callable_Value_196fc0868a){0}).environment);
         }
-        if (((Callable_Value_196fc0868a){0}).dispose) {
-            ((Callable_Value_196fc0868a){0}).dispose(((Callable_Value_196fc0868a){0}).environment);
-        }
-        return (Outcome5){.failed = true, .as.error = convert_error10(raised16.as.error)};
+        return (Outcome3){.failed = true, .as.error = raised5.as.error};
     }
-    double v12 = raised16.as.ok;
-    int64_t v27 = _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fmandelbrot_u25_2Elm_u40_height(NULL);
-    Outcome4 raised17 = native1(NULL, 2.4, (double)(v27));
-    if (__builtin_expect(raised17.failed, 0)) {
-        if (((Callable_Value_196fc0868a){0}).dispose) {
-            ((Callable_Value_196fc0868a){0}).dispose(((Callable_Value_196fc0868a){0}).environment);
-        }
-        if (((Callable_Value_196fc0868a){0}).dispose) {
-            ((Callable_Value_196fc0868a){0}).dispose(((Callable_Value_196fc0868a){0}).environment);
-        }
-        return (Outcome5){.failed = true, .as.error = convert_error10(raised17.as.error)};
-    }
-    double v29 = raised17.as.ok;
-    int64_t v41 = _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fmandelbrot_u25_2Elm_u40_escape(NULL, ((double)(x)) * v12 - 2.1, 1.2 - ((double)(y)) * v29, 0, 0, 0);
-    Outcome7 raised18 = _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fmandelbrot_u25_2Elm_u40_shade(NULL, v41);
-    if (__builtin_expect(raised18.failed, 0)) {
-        return (Outcome5){.failed = true, .as.error = convert_error11(raised18.as.error)};
-    }
-    Tuple_Int_Int_Int v42 = raised18.as.ok;
-    int64_t v47 = _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fmandelbrot_u25_2Elm_u40_headerBytes(NULL);
-    int64_t v52 = _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fmandelbrot_u25_2Elm_u40_height(NULL);
-    Outcome3 raised19 = _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fmandelbrot_u25_2Elm_u40_rowBytes(NULL);
-    if (__builtin_expect(raised19.failed, 0)) {
-        if (((Callable_Value_196fc0868a){0}).dispose) {
-            ((Callable_Value_196fc0868a){0}).dispose(((Callable_Value_196fc0868a){0}).environment);
-        }
-        if (((Callable_Value_196fc0868a){0}).dispose) {
-            ((Callable_Value_196fc0868a){0}).dispose(((Callable_Value_196fc0868a){0}).environment);
-        }
-        if (((Callable_Value_196fc0868a){0}).dispose) {
-            ((Callable_Value_196fc0868a){0}).dispose(((Callable_Value_196fc0868a){0}).environment);
-        }
-        return (Outcome5){.failed = true, .as.error = convert_error10(raised19.as.error)};
-    }
-    int64_t v59 = raised19.as.ok;
-    int64_t at = int_add(int_add(v47, int_mul(int_sub(int_sub(v52, 1), y), v59)), int_mul(x, 3));
-    Lens_Vector_Int v73 = (Lens_Vector_Int){.read=bytes.read};
-    Outcome6 raised20 = native4(NULL, at, v73);
-    if (__builtin_expect(raised20.failed, 0)) {
-        return (Outcome5){.failed = true, .as.error = convert_error12(raised20.as.error)};
-    }
-    Lens_int64_t v72 = raised20.as.ok;
-    int64_t blue = v42.item0;
-    if (v72.restore) {
-        v72.restore(v72.context, blue);
-    }
-    else {
-        *v72.read = blue;
-    }
-    Lens_Vector_Int v87 = (Lens_Vector_Int){.read=bytes.read};
-    Outcome6 raised21 = native4(NULL, int_add(at, 1), v87);
-    if (__builtin_expect(raised21.failed, 0)) {
-        return (Outcome5){.failed = true, .as.error = convert_error12(raised21.as.error)};
-    }
-    Lens_int64_t v86 = raised21.as.ok;
-    int64_t green = v42.item1;
-    if (v86.restore) {
-        v86.restore(v86.context, green);
-    }
-    else {
-        *v86.read = green;
-    }
-    Lens_Vector_Int v101 = (Lens_Vector_Int){.read=bytes.read};
-    Outcome6 raised22 = native4(NULL, int_add(at, 2), v101);
-    if (__builtin_expect(raised22.failed, 0)) {
-        return (Outcome5){.failed = true, .as.error = convert_error12(raised22.as.error)};
-    }
-    Lens_int64_t v100 = raised22.as.ok;
-    int64_t red = v42.item2;
-    int64_t v104 = *v100.read;
-    if (v100.restore) {
-        v100.restore(v100.context, red);
-    }
-    else {
-        *v100.read = red;
-    }
-    return (Outcome5){.as.ok = v104};
+    int64_t v2 = raised5.as.ok;
+    int64_t v4 = _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fmandelbrot_u25_2Elm_u40_height(NULL);
+    return (Outcome3){.as.ok = int_mul(v2, v4)};
 }
 Outcome3 _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fmandelbrot_u25_2Elm_u40_rowBytes(void *environment) {
     (void)environment;
-    int64_t v3 = _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fmandelbrot_u25_2Elm_u40_width(NULL);
-    int64_t v12 = _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fmandelbrot_u25_2Elm_u40_width(NULL);
-    Outcome3 raised23 = native0(NULL, int_mul(v12, 3), 4);
-    if (__builtin_expect(raised23.failed, 0)) {
+    int64_t v2 = _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fmandelbrot_u25_2Elm_u40_width(NULL);
+    int64_t v9 = _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fmandelbrot_u25_2Elm_u40_width(NULL);
+    Outcome3 raised6 = native6(NULL, int_mul(v9, 3), 4);
+    if (__builtin_expect(raised6.failed, 0)) {
         if (((Callable_Value_196fc0868a){0}).dispose) {
             ((Callable_Value_196fc0868a){0}).dispose(((Callable_Value_196fc0868a){0}).environment);
         }
@@ -430,31 +242,27 @@ Outcome3 _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flamin
         if (((Callable_Value_196fc0868a){0}).dispose) {
             ((Callable_Value_196fc0868a){0}).dispose(((Callable_Value_196fc0868a){0}).environment);
         }
-        return (Outcome3){.failed = true, .as.error = raised23.as.error};
+        return (Outcome3){.failed = true, .as.error = raised6.as.error};
     }
-    int64_t v16 = raised23.as.ok;
-    Outcome3 raised24 = native0(NULL, int_sub(4, v16), 4);
-    if (__builtin_expect(raised24.failed, 0)) {
+    int64_t v13 = raised6.as.ok;
+    Outcome3 raised7 = native6(NULL, int_sub(4, v13), 4);
+    if (__builtin_expect(raised7.failed, 0)) {
         if (((Callable_Value_196fc0868a){0}).dispose) {
             ((Callable_Value_196fc0868a){0}).dispose(((Callable_Value_196fc0868a){0}).environment);
         }
-        return (Outcome3){.failed = true, .as.error = raised24.as.error};
+        return (Outcome3){.failed = true, .as.error = raised7.as.error};
     }
-    int64_t v19 = raised24.as.ok;
-    return (Outcome3){.as.ok = int_add(int_mul(v3, 3), v19)};
-}
-int64_t _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fmandelbrot_u25_2Elm_u40_width(void *environment) {
-    (void)environment;
-    return 2050;
+    int64_t v16 = raised7.as.ok;
+    return (Outcome3){.as.ok = int_add(int_mul(v2, 3), v16)};
 }
 Outcome1 _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fmandelbrot_u25_2Elm_u40_header(void *environment, Lens_Vector_Int bytes) {
     (void)environment;
     Lens_Vector_Int v4 = (Lens_Vector_Int){.read=bytes.read};
-    Outcome6 raised25 = native4(NULL, 0, v4);
-    if (__builtin_expect(raised25.failed, 0)) {
-        return (Outcome1){.failed = true, .as.error = convert_error8(raised25.as.error)};
+    Outcome6 raised8 = native2(NULL, 0, v4);
+    if (__builtin_expect(raised8.failed, 0)) {
+        return (Outcome1){.failed = true, .as.error = convert_error0(raised8.as.error)};
     }
-    Lens_int64_t v3 = raised25.as.ok;
+    Lens_int64_t v3 = raised8.as.ok;
     int64_t v5 = 66;
     if (v3.restore) {
         v3.restore(v3.context, v5);
@@ -463,11 +271,11 @@ Outcome1 _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flamin
         *v3.read = v5;
     }
     Lens_Vector_Int v13 = (Lens_Vector_Int){.read=bytes.read};
-    Outcome6 raised26 = native4(NULL, 1, v13);
-    if (__builtin_expect(raised26.failed, 0)) {
-        return (Outcome1){.failed = true, .as.error = convert_error8(raised26.as.error)};
+    Outcome6 raised9 = native2(NULL, 1, v13);
+    if (__builtin_expect(raised9.failed, 0)) {
+        return (Outcome1){.failed = true, .as.error = convert_error0(raised9.as.error)};
     }
-    Lens_int64_t v12 = raised26.as.ok;
+    Lens_int64_t v12 = raised9.as.ok;
     int64_t v14 = 77;
     if (v12.restore) {
         v12.restore(v12.context, v14);
@@ -476,85 +284,85 @@ Outcome1 _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flamin
         *v12.read = v14;
     }
     int64_t v23 = _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fmandelbrot_u25_2Elm_u40_headerBytes(NULL);
-    Outcome3 raised27 = _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fmandelbrot_u25_2Elm_u40_pixelBytes(NULL);
-    if (__builtin_expect(raised27.failed, 0)) {
+    Outcome3 raised10 = _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fmandelbrot_u25_2Elm_u40_pixelBytes(NULL);
+    if (__builtin_expect(raised10.failed, 0)) {
         if (((Callable_Value_196fc0868a){0}).dispose) {
             ((Callable_Value_196fc0868a){0}).dispose(((Callable_Value_196fc0868a){0}).environment);
         }
         if (((Callable_Value_196fc0868a){0}).dispose) {
             ((Callable_Value_196fc0868a){0}).dispose(((Callable_Value_196fc0868a){0}).environment);
         }
-        return (Outcome1){.failed = true, .as.error = convert_error9(raised27.as.error)};
+        return (Outcome1){.failed = true, .as.error = convert_error1(raised10.as.error)};
     }
-    int64_t v25 = raised27.as.ok;
-    Outcome1 raised28 = _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fmandelbrot_u25_2Elm_u40_putLE(NULL, 2, int_add(v23, v25), 4, bytes);
-    if (__builtin_expect(raised28.failed, 0)) {
-        return (Outcome1){.failed = true, .as.error = raised28.as.error};
+    int64_t v25 = raised10.as.ok;
+    Outcome1 raised11 = _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fmandelbrot_u25_2Elm_u40_putLE(NULL, 2, int_add(v23, v25), 4, bytes);
+    if (__builtin_expect(raised11.failed, 0)) {
+        return (Outcome1){.failed = true, .as.error = raised11.as.error};
     }
     int64_t v34 = _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fmandelbrot_u25_2Elm_u40_headerBytes(NULL);
-    Outcome1 raised29 = _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fmandelbrot_u25_2Elm_u40_putLE(NULL, 10, v34, 4, bytes);
-    if (__builtin_expect(raised29.failed, 0)) {
-        return (Outcome1){.failed = true, .as.error = raised29.as.error};
+    Outcome1 raised12 = _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fmandelbrot_u25_2Elm_u40_putLE(NULL, 10, v34, 4, bytes);
+    if (__builtin_expect(raised12.failed, 0)) {
+        return (Outcome1){.failed = true, .as.error = raised12.as.error};
     }
-    Outcome1 raised30 = _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fmandelbrot_u25_2Elm_u40_putLE(NULL, 14, 40, 4, bytes);
-    if (__builtin_expect(raised30.failed, 0)) {
-        return (Outcome1){.failed = true, .as.error = raised30.as.error};
+    Outcome1 raised13 = _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fmandelbrot_u25_2Elm_u40_putLE(NULL, 14, 40, 4, bytes);
+    if (__builtin_expect(raised13.failed, 0)) {
+        return (Outcome1){.failed = true, .as.error = raised13.as.error};
     }
     int64_t v49 = _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fmandelbrot_u25_2Elm_u40_width(NULL);
-    Outcome1 raised31 = _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fmandelbrot_u25_2Elm_u40_putLE(NULL, 18, v49, 4, bytes);
-    if (__builtin_expect(raised31.failed, 0)) {
-        return (Outcome1){.failed = true, .as.error = raised31.as.error};
+    Outcome1 raised14 = _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fmandelbrot_u25_2Elm_u40_putLE(NULL, 18, v49, 4, bytes);
+    if (__builtin_expect(raised14.failed, 0)) {
+        return (Outcome1){.failed = true, .as.error = raised14.as.error};
     }
     int64_t v57 = _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fmandelbrot_u25_2Elm_u40_height(NULL);
-    Outcome1 raised32 = _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fmandelbrot_u25_2Elm_u40_putLE(NULL, 22, v57, 4, bytes);
-    if (__builtin_expect(raised32.failed, 0)) {
-        return (Outcome1){.failed = true, .as.error = raised32.as.error};
+    Outcome1 raised15 = _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fmandelbrot_u25_2Elm_u40_putLE(NULL, 22, v57, 4, bytes);
+    if (__builtin_expect(raised15.failed, 0)) {
+        return (Outcome1){.failed = true, .as.error = raised15.as.error};
     }
-    Outcome1 raised33 = _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fmandelbrot_u25_2Elm_u40_putLE(NULL, 26, 1, 2, bytes);
-    if (__builtin_expect(raised33.failed, 0)) {
-        return (Outcome1){.failed = true, .as.error = raised33.as.error};
+    Outcome1 raised16 = _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fmandelbrot_u25_2Elm_u40_putLE(NULL, 26, 1, 2, bytes);
+    if (__builtin_expect(raised16.failed, 0)) {
+        return (Outcome1){.failed = true, .as.error = raised16.as.error};
     }
-    Outcome1 raised34 = _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fmandelbrot_u25_2Elm_u40_putLE(NULL, 28, 24, 2, bytes);
-    if (__builtin_expect(raised34.failed, 0)) {
-        return (Outcome1){.failed = true, .as.error = raised34.as.error};
+    Outcome1 raised17 = _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fmandelbrot_u25_2Elm_u40_putLE(NULL, 28, 24, 2, bytes);
+    if (__builtin_expect(raised17.failed, 0)) {
+        return (Outcome1){.failed = true, .as.error = raised17.as.error};
     }
-    Outcome3 raised35 = _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fmandelbrot_u25_2Elm_u40_pixelBytes(NULL);
-    if (__builtin_expect(raised35.failed, 0)) {
+    Outcome3 raised18 = _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fmandelbrot_u25_2Elm_u40_pixelBytes(NULL);
+    if (__builtin_expect(raised18.failed, 0)) {
         if (((Callable_Value_196fc0868a){0}).dispose) {
             ((Callable_Value_196fc0868a){0}).dispose(((Callable_Value_196fc0868a){0}).environment);
         }
-        return (Outcome1){.failed = true, .as.error = convert_error9(raised35.as.error)};
+        return (Outcome1){.failed = true, .as.error = convert_error1(raised18.as.error)};
     }
-    int64_t v79 = raised35.as.ok;
-    Outcome1 raised36 = _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fmandelbrot_u25_2Elm_u40_putLE(NULL, 34, v79, 4, bytes);
-    if (__builtin_expect(raised36.failed, 0)) {
-        return (Outcome1){.failed = true, .as.error = raised36.as.error};
+    int64_t v79 = raised18.as.ok;
+    Outcome1 raised19 = _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fmandelbrot_u25_2Elm_u40_putLE(NULL, 34, v79, 4, bytes);
+    if (__builtin_expect(raised19.failed, 0)) {
+        return (Outcome1){.failed = true, .as.error = raised19.as.error};
     }
-    Outcome1 raised37 = _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fmandelbrot_u25_2Elm_u40_putLE(NULL, 38, 2835, 4, bytes);
-    if (__builtin_expect(raised37.failed, 0)) {
-        return (Outcome1){.failed = true, .as.error = raised37.as.error};
+    Outcome1 raised20 = _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fmandelbrot_u25_2Elm_u40_putLE(NULL, 38, 2835, 4, bytes);
+    if (__builtin_expect(raised20.failed, 0)) {
+        return (Outcome1){.failed = true, .as.error = raised20.as.error};
     }
-    Outcome1 raised38 = _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fmandelbrot_u25_2Elm_u40_putLE(NULL, 42, 2835, 4, bytes);
-    if (__builtin_expect(raised38.failed, 0)) {
-        return (Outcome1){.failed = true, .as.error = raised38.as.error};
+    Outcome1 raised21 = _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fmandelbrot_u25_2Elm_u40_putLE(NULL, 42, 2835, 4, bytes);
+    if (__builtin_expect(raised21.failed, 0)) {
+        return (Outcome1){.failed = true, .as.error = raised21.as.error};
     }
-    Unit v95 = raised38.as.ok;
+    Unit v95 = raised21.as.ok;
     return (Outcome1){.as.ok = v95};
 }
 int64_t _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fmandelbrot_u25_2Elm_u40_escape(void *environment, double cr, double ci, double zr, double zi, int64_t n) {
     for (;;) {
         (void)environment;
-        int64_t v4 = _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fmandelbrot_u25_2Elm_u40_limit(NULL);
-        bool v6 = false;
-        if (n >= v4) {
-            v6 = true;
+        int64_t v1 = _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fmandelbrot_u25_2Elm_u40_limit(NULL);
+        bool v3 = false;
+        if (n >= v1) {
+            v3 = true;
         }
         else {
-            v6 = zr * zr + zi * zi > 4;
+            v3 = zr * zr + zi * zi > 4;
         }
-        int64_t v25 = 0;
-        if (v6) {
-            v25 = n;
+        int64_t v10 = 0;
+        if (v3) {
+            v10 = n;
         }
         else {
             double next_zr = zr * zr - zi * zi + cr;
@@ -565,50 +373,242 @@ int64_t _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flamina
             n = next_n;
             continue;
         }
-        return v25;
+        return v10;
     }
+}
+int64_t _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fmandelbrot_u25_2Elm_u40_height(void *environment) {
+    (void)environment;
+    return 2020;
+}
+Outcome8 _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fmandelbrot_u25_2Elm_u40_render(void *environment) {
+    (void)environment;
+    int64_t v3 = _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fmandelbrot_u25_2Elm_u40_headerBytes(NULL);
+    Outcome3 raised22 = _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fmandelbrot_u25_2Elm_u40_pixelBytes(NULL);
+    if (__builtin_expect(raised22.failed, 0)) {
+        if (((Callable_Value_196fc0868a){0}).dispose) {
+            ((Callable_Value_196fc0868a){0}).dispose(((Callable_Value_196fc0868a){0}).environment);
+        }
+        if (((Callable_Value_196fc0868a){0}).dispose) {
+            ((Callable_Value_196fc0868a){0}).dispose(((Callable_Value_196fc0868a){0}).environment);
+        }
+        return (Outcome8){.failed = true, .as.error = convert_error2(raised22.as.error)};
+    }
+    int64_t v5 = raised22.as.ok;
+    Outcome11 raised23 = native5(NULL, int_add(v3, v5), 0);
+    if (__builtin_expect(raised23.failed, 0)) {
+        return (Outcome8){.failed = true, .as.error = convert_error3(raised23.as.error)};
+    }
+    Vector_Int bytes = raised23.as.ok;
+    Backing_Vector_Int back0 = {0};
+    back0.read0 = bytes;
+    Lens_Vector_Int v12 = (Lens_Vector_Int){.read=&back0.read0};
+    Outcome1 raised24 = _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fmandelbrot_u25_2Elm_u40_header(NULL, v12);
+    if (__builtin_expect(raised24.failed, 0)) {
+        vector_drop_Vector_Int(back0.read0);
+        return (Outcome8){.failed = true, .as.error = convert_error4(raised24.as.error)};
+    }
+    Lens_Vector_Int v18 = (Lens_Vector_Int){.read=&back0.read0};
+    Outcome0 raised25 = _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fmandelbrot_u25_2Elm_u40_paintRows(NULL, 0, v18);
+    if (__builtin_expect(raised25.failed, 0)) {
+        vector_drop_Vector_Int(back0.read0);
+        return (Outcome8){.failed = true, .as.error = convert_error5(raised25.as.error)};
+    }
+    String v21 = string_new("mandelbrot.bmp", 14);
+    Vector_Int bytes_2 = back0.read0;
+    Outcome9 raised26 = native7(NULL, v21, bytes_2);
+    if (__builtin_expect(raised26.failed, 0)) {
+        return (Outcome8){.failed = true, .as.error = convert_error6(raised26.as.error)};
+    }
+    int64_t v26 = _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fmandelbrot_u25_2Elm_u40_width(NULL);
+    int64_t v28 = _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fmandelbrot_u25_2Elm_u40_height(NULL);
+    string_builder v30 = {0};
+    builder_bytes(&v30, "wrote mandelbrot.bmp, ", 22);
+    builder_int(&v30, v26);
+    builder_bytes(&v30, " x ", 3);
+    builder_int(&v30, v28);
+    builder_bytes(&v30, "", 0);
+    String v29 = builder_finish(&v30);
+    Outcome10 raised27 = native3(NULL, v29);
+    if (__builtin_expect(raised27.failed, 0)) {
+        return (Outcome8){.failed = true, .as.error = convert_error7(raised27.as.error)};
+    }
+    Unit v31 = raised27.as.ok;
+    return (Outcome8){.as.ok = v31};
+}
+Outcome7 _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fmandelbrot_u25_2Elm_u40_shade(void *environment, int64_t n) {
+    (void)environment;
+    int64_t v1 = _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fmandelbrot_u25_2Elm_u40_limit(NULL);
+    Tuple_Int_Int_Int v3 = {0};
+    if (n >= v1) {
+        v3 = (Tuple_Int_Int_Int){0, 0, 0};
+    }
+    else {
+        int64_t v12 = _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fmandelbrot_u25_2Elm_u40_limit(NULL);
+        Outcome4 raised28 = native1(NULL, (double)(n), (double)(v12));
+        if (__builtin_expect(raised28.failed, 0)) {
+            return (Outcome7){.failed = true, .as.error = convert_error8(raised28.as.error)};
+        }
+        double t = raised28.as.ok;
+        double u = 1 - t;
+        Outcome2 raised29 = native0(NULL, 8.5 * u * u * u * t * 255);
+        if (__builtin_expect(raised29.failed, 0)) {
+            return (Outcome7){.failed = true, .as.error = convert_error9(raised29.as.error)};
+        }
+        int64_t v25 = raised29.as.ok;
+        Outcome2 raised30 = native0(NULL, 15 * u * u * t * t * 255);
+        if (__builtin_expect(raised30.failed, 0)) {
+            return (Outcome7){.failed = true, .as.error = convert_error9(raised30.as.error)};
+        }
+        int64_t v34 = raised30.as.ok;
+        Outcome2 raised31 = native0(NULL, 9 * u * t * t * t * 255);
+        if (__builtin_expect(raised31.failed, 0)) {
+            return (Outcome7){.failed = true, .as.error = convert_error9(raised31.as.error)};
+        }
+        int64_t v43 = raised31.as.ok;
+        v3 = (Tuple_Int_Int_Int){v25, v34, v43};
+    }
+    return (Outcome7){.as.ok = v3};
 }
 Outcome0 _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fmandelbrot_u25_2Elm_u40_paintRows(void *environment, int64_t y, Lens_Vector_Int bytes) {
     for (;;) {
         (void)environment;
-        int64_t v4 = _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fmandelbrot_u25_2Elm_u40_height(NULL);
-        Unit v6 = {0};
-        if (y >= v4) {
-            v6 = (Unit){0};
+        int64_t v1 = _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fmandelbrot_u25_2Elm_u40_height(NULL);
+        Unit v3 = {0};
+        if (y >= v1) {
+            v3 = (Unit){0};
         }
         else {
-            Outcome0 raised39 = _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fmandelbrot_u25_2Elm_u40_paintRow(NULL, 0, y, bytes);
-            if (__builtin_expect(raised39.failed, 0)) {
-                return (Outcome0){.failed = true, .as.error = raised39.as.error};
+            Outcome0 raised32 = _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fmandelbrot_u25_2Elm_u40_paintRow(NULL, 0, y, bytes);
+            if (__builtin_expect(raised32.failed, 0)) {
+                return (Outcome0){.failed = true, .as.error = raised32.as.error};
             }
             y = int_add(y, 1);
             continue;
         }
-        return (Outcome0){.as.ok = v6};
+        return (Outcome0){.as.ok = v3};
     }
+}
+Outcome0 _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fmandelbrot_u25_2Elm_u40_paintRow(void *environment, int64_t x, int64_t y, Lens_Vector_Int bytes) {
+    for (;;) {
+        (void)environment;
+        int64_t v1 = _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fmandelbrot_u25_2Elm_u40_width(NULL);
+        Unit v3 = {0};
+        if (x >= v1) {
+            v3 = (Unit){0};
+        }
+        else {
+            Outcome5 raised34 = _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fmandelbrot_u25_2Elm_u40_paint(NULL, x, y, bytes);
+            if (__builtin_expect(raised34.failed, 0)) {
+                return (Outcome0){.failed = true, .as.error = raised34.as.error};
+            }
+            x = int_add(x, 1);
+            continue;
+        }
+        return (Outcome0){.as.ok = v3};
+    }
+}
+int64_t _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fmandelbrot_u25_2Elm_u40_headerBytes(void *environment) {
+    (void)environment;
+    return 54;
+}
+Outcome5 _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fmandelbrot_u25_2Elm_u40_paint(void *environment, int64_t x, int64_t y, Lens_Vector_Int bytes) {
+    (void)environment;
+    int64_t v7 = _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fmandelbrot_u25_2Elm_u40_width(NULL);
+    Outcome4 raised36 = native1(NULL, 3, (double)(v7));
+    if (__builtin_expect(raised36.failed, 0)) {
+        if (((Callable_Value_196fc0868a){0}).dispose) {
+            ((Callable_Value_196fc0868a){0}).dispose(((Callable_Value_196fc0868a){0}).environment);
+        }
+        if (((Callable_Value_196fc0868a){0}).dispose) {
+            ((Callable_Value_196fc0868a){0}).dispose(((Callable_Value_196fc0868a){0}).environment);
+        }
+        return (Outcome5){.failed = true, .as.error = convert_error10(raised36.as.error)};
+    }
+    double v9 = raised36.as.ok;
+    int64_t v21 = _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fmandelbrot_u25_2Elm_u40_height(NULL);
+    Outcome4 raised37 = native1(NULL, 2.4, (double)(v21));
+    if (__builtin_expect(raised37.failed, 0)) {
+        if (((Callable_Value_196fc0868a){0}).dispose) {
+            ((Callable_Value_196fc0868a){0}).dispose(((Callable_Value_196fc0868a){0}).environment);
+        }
+        if (((Callable_Value_196fc0868a){0}).dispose) {
+            ((Callable_Value_196fc0868a){0}).dispose(((Callable_Value_196fc0868a){0}).environment);
+        }
+        return (Outcome5){.failed = true, .as.error = convert_error10(raised37.as.error)};
+    }
+    double v23 = raised37.as.ok;
+    int64_t v31 = _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fmandelbrot_u25_2Elm_u40_escape(NULL, ((double)(x)) * v9 - 2.1, 1.2 - ((double)(y)) * v23, 0, 0, 0);
+    Outcome7 raised38 = _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fmandelbrot_u25_2Elm_u40_shade(NULL, v31);
+    if (__builtin_expect(raised38.failed, 0)) {
+        return (Outcome5){.failed = true, .as.error = convert_error11(raised38.as.error)};
+    }
+    Tuple_Int_Int_Int v32 = raised38.as.ok;
+    int64_t v37 = _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fmandelbrot_u25_2Elm_u40_headerBytes(NULL);
+    int64_t v40 = _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fmandelbrot_u25_2Elm_u40_height(NULL);
+    Outcome3 raised39 = _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fmandelbrot_u25_2Elm_u40_rowBytes(NULL);
+    if (__builtin_expect(raised39.failed, 0)) {
+        if (((Callable_Value_196fc0868a){0}).dispose) {
+            ((Callable_Value_196fc0868a){0}).dispose(((Callable_Value_196fc0868a){0}).environment);
+        }
+        if (((Callable_Value_196fc0868a){0}).dispose) {
+            ((Callable_Value_196fc0868a){0}).dispose(((Callable_Value_196fc0868a){0}).environment);
+        }
+        if (((Callable_Value_196fc0868a){0}).dispose) {
+            ((Callable_Value_196fc0868a){0}).dispose(((Callable_Value_196fc0868a){0}).environment);
+        }
+        return (Outcome5){.failed = true, .as.error = convert_error10(raised39.as.error)};
+    }
+    int64_t v45 = raised39.as.ok;
+    int64_t at = int_add(int_add(v37, int_mul(int_sub(int_sub(v40, 1), y), v45)), int_mul(x, 3));
+    Lens_Vector_Int v54 = (Lens_Vector_Int){.read=bytes.read};
+    Outcome6 raised40 = native2(NULL, at, v54);
+    if (__builtin_expect(raised40.failed, 0)) {
+        return (Outcome5){.failed = true, .as.error = convert_error12(raised40.as.error)};
+    }
+    Lens_int64_t v53 = raised40.as.ok;
+    int64_t blue = v32.item0;
+    if (v53.restore) {
+        v53.restore(v53.context, blue);
+    }
+    else {
+        *v53.read = blue;
+    }
+    Lens_Vector_Int v63 = (Lens_Vector_Int){.read=bytes.read};
+    Outcome6 raised41 = native2(NULL, int_add(at, 1), v63);
+    if (__builtin_expect(raised41.failed, 0)) {
+        return (Outcome5){.failed = true, .as.error = convert_error12(raised41.as.error)};
+    }
+    Lens_int64_t v62 = raised41.as.ok;
+    int64_t green = v32.item1;
+    if (v62.restore) {
+        v62.restore(v62.context, green);
+    }
+    else {
+        *v62.read = green;
+    }
+    Lens_Vector_Int v72 = (Lens_Vector_Int){.read=bytes.read};
+    Outcome6 raised42 = native2(NULL, int_add(at, 2), v72);
+    if (__builtin_expect(raised42.failed, 0)) {
+        return (Outcome5){.failed = true, .as.error = convert_error12(raised42.as.error)};
+    }
+    Lens_int64_t v71 = raised42.as.ok;
+    int64_t red = v32.item2;
+    int64_t v73 = *v71.read;
+    if (v71.restore) {
+        v71.restore(v71.context, red);
+    }
+    else {
+        *v71.read = red;
+    }
+    return (Outcome5){.as.ok = v73};
 }
 int64_t _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fmandelbrot_u25_2Elm_u40_limit(void *environment) {
     (void)environment;
     return 60;
 }
-Outcome0 _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fmandelbrot_u25_2Elm_u40_paintRow(void *environment, int64_t x, int64_t y, Lens_Vector_Int bytes) {
-    for (;;) {
-        (void)environment;
-        int64_t v4 = _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fmandelbrot_u25_2Elm_u40_width(NULL);
-        Unit v6 = {0};
-        if (x >= v4) {
-            v6 = (Unit){0};
-        }
-        else {
-            Outcome5 raised41 = _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fmandelbrot_u25_2Elm_u40_paint(NULL, x, y, bytes);
-            if (__builtin_expect(raised41.failed, 0)) {
-                return (Outcome0){.failed = true, .as.error = raised41.as.error};
-            }
-            x = int_add(x, 1);
-            continue;
-        }
-        return (Outcome0){.as.ok = v6};
-    }
+int64_t _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fmandelbrot_u25_2Elm_u40_width(void *environment) {
+    (void)environment;
+    return 2050;
 }
 Union_Completed_Failed_Unit_Union_DivisionByZero_IndexOutOfBounds_IntC_5d912597de entry(void *environment) {
     (void)environment;
@@ -636,14 +636,13 @@ Union_Completed_Failed_Unit_Union_DivisionByZero_IndexOutOfBounds_IntC_5d912597d
     caught43: ;
     return v0;
 }
-Outcome3 native0(void *environment, int64_t arg0, int64_t arg1) {
+Outcome2 native0(void *environment, double arg0) {
     (void)environment;
     (void)arg0;
-    (void)arg1;
-    if (arg1 == 0) {
-        return (Outcome3){.failed=true, .as.error=(Union_DivisionByZero){.tag=Union_DivisionByZero_DivisionByZero, .as.v0=(Unit){0}}};
+    if (!(arg0 >= -9223372036854775808.0 && arg0 < 9223372036854775808.0)) {
+        return (Outcome2){.failed=true, .as.error=(Union_IntConversion_Float){.tag=Union_IntConversion_Float_IntConversion, .as.v0=arg0}};
     }
-    return (Outcome3){.as.ok = int_rem(arg0, arg1)};
+    return (Outcome2){.as.ok = float_round(arg0)};
 }
 Outcome4 native1(void *environment, double arg0, double arg1) {
     (void)environment;
@@ -651,7 +650,41 @@ Outcome4 native1(void *environment, double arg0, double arg1) {
     (void)arg1;
     return (Outcome4){.as.ok = (arg0 / arg1)};
 }
-Outcome3 native2(void *environment, int64_t arg0, int64_t arg1) {
+int64_t *vector_at_Vector_Int(Vector_Int value, int64_t index) {
+    if (index < 0 || (uint64_t)index >= value.length) {
+        abort();
+    }
+    return &value.elements[(size_t)index];
+}
+Outcome6 native2(void *environment, int64_t arg0, Lens_Vector_Int arg1) {
+    (void)environment;
+    (void)arg0;
+    (void)arg1;
+    if (arg0 < 0 || arg0 >= (int64_t)(*arg1.read).length) {
+        return (Outcome6){.failed=true, .as.error=(Union_IndexOutOfBounds_Tuple_Int_Int){.tag=Union_IndexOutOfBounds_Tuple_Int_Int_IndexOutOfBounds, .as.v0=(Tuple_Int_Int){.item0=arg0, .item1=(int64_t)(*arg1.read).length}}};
+    }
+    int64_t *at = vector_at_Vector_Int(*arg1.read, arg0);
+    return (Outcome6){.as.ok = (Lens_int64_t){.read=at}};
+}
+Outcome10 native3(void *environment, String arg0) {
+    (void)environment;
+    (void)arg0;
+    int outputFailed = 0;
+    if (arg0 && fwrite(arg0->bytes, 1, arg0->length, stdout) != arg0->length) {
+        outputFailed = 1;
+    }
+    if (fputc('\n', stdout) == EOF) {
+        outputFailed = 1;
+    }
+    if (fflush(stdout) != 0) outputFailed = 1;
+    string_drop(arg0);
+    if (outputFailed) {
+        int savedError = errno ? errno : EIO;
+        return (Outcome10){.failed=true, .as.error=(Union_IoError_Tuple_String_String_String){.tag=Union_IoError_Tuple_String_String_String_IoError, .as.v0=(Tuple_String_String_String){.item0=string_new(strerror(savedError), strlen(strerror(savedError))), .item1=string_new("print", 5), .item2=string_new("stdout", 6)}}};
+    }
+    return (Outcome10){.as.ok = (Unit){0}};
+}
+Outcome3 native4(void *environment, int64_t arg0, int64_t arg1) {
     (void)environment;
     (void)arg0;
     (void)arg1;
@@ -676,7 +709,7 @@ Vector_Int vector_array_Vector_Int(int64_t length, int64_t init) {
     value.elements[value.length - 1] = init;
     return value;
 }
-Outcome11 native3(void *environment, int64_t arg0, int64_t arg1) {
+Outcome11 native5(void *environment, int64_t arg0, int64_t arg1) {
     (void)environment;
     (void)arg0;
     (void)arg1;
@@ -688,28 +721,21 @@ Outcome11 native3(void *environment, int64_t arg0, int64_t arg1) {
     }
     return (Outcome11){.as.ok = vector_array_Vector_Int(arg0, arg1)};
 }
-int64_t *vector_at_Vector_Int(Vector_Int value, int64_t index) {
-    if (index < 0 || (uint64_t)index >= value.length) {
-        abort();
-    }
-    return &value.elements[(size_t)index];
-}
-Outcome6 native4(void *environment, int64_t arg0, Lens_Vector_Int arg1) {
+Outcome3 native6(void *environment, int64_t arg0, int64_t arg1) {
     (void)environment;
     (void)arg0;
     (void)arg1;
-    if (arg0 < 0 || arg0 >= (int64_t)(*arg1.read).length) {
-        return (Outcome6){.failed=true, .as.error=(Union_IndexOutOfBounds_Tuple_Int_Int){.tag=Union_IndexOutOfBounds_Tuple_Int_Int_IndexOutOfBounds, .as.v0=(Tuple_Int_Int){.item0=arg0, .item1=(int64_t)(*arg1.read).length}}};
+    if (arg1 == 0) {
+        return (Outcome3){.failed=true, .as.error=(Union_DivisionByZero){.tag=Union_DivisionByZero_DivisionByZero, .as.v0=(Unit){0}}};
     }
-    int64_t *at = vector_at_Vector_Int(*arg1.read, arg0);
-    return (Outcome6){.as.ok = (Lens_int64_t){.read=at}};
+    return (Outcome3){.as.ok = int_rem(arg0, arg1)};
 }
 void vector_drop_Vector_Int(Vector_Int value) {
     if (value.elements) {
         release_context(value.elements);
     }
 }
-Outcome9 native5(void *environment, String arg0, Vector_Int arg1) {
+Outcome9 native7(void *environment, String arg0, Vector_Int arg1) {
     (void)environment;
     (void)arg0;
     (void)arg1;
@@ -756,41 +782,15 @@ Outcome9 native5(void *environment, String arg0, Vector_Int arg1) {
     string_drop(arg0);
     return (Outcome9){.as.ok = (Unit){0}};
 }
-Outcome2 native6(void *environment, double arg0) {
-    (void)environment;
-    (void)arg0;
-    if (!(arg0 >= -9223372036854775808.0 && arg0 < 9223372036854775808.0)) {
-        return (Outcome2){.failed=true, .as.error=(Union_IntConversion_Float){.tag=Union_IntConversion_Float_IntConversion, .as.v0=arg0}};
-    }
-    return (Outcome2){.as.ok = float_round(arg0)};
-}
-Outcome10 native7(void *environment, String arg0) {
-    (void)environment;
-    (void)arg0;
-    int outputFailed = 0;
-    if (arg0 && fwrite(arg0->bytes, 1, arg0->length, stdout) != arg0->length) {
-        outputFailed = 1;
-    }
-    if (fputc('\n', stdout) == EOF) {
-        outputFailed = 1;
-    }
-    if (fflush(stdout) != 0) outputFailed = 1;
-    string_drop(arg0);
-    if (outputFailed) {
-        int savedError = errno ? errno : EIO;
-        return (Outcome10){.failed=true, .as.error=(Union_IoError_Tuple_String_String_String){.tag=Union_IoError_Tuple_String_String_String_IoError, .as.v0=(Tuple_String_String_String){.item0=string_new(strerror(savedError), strlen(strerror(savedError))), .item1=string_new("print", 5), .item2=string_new("stdout", 6)}}};
-    }
-    return (Outcome10){.as.ok = (Unit){0}};
-}
-Union_DivisionByZero_IntConversion_Float convert_error0(Union_DivisionByZero from) {
-    if (from.tag == Union_DivisionByZero_DivisionByZero) {
-        return (Union_DivisionByZero_IntConversion_Float){.tag = Union_DivisionByZero_IntConversion_Float_DivisionByZero, .as.v0 = from.as.v0};
+Union_DivisionByZero_IndexOutOfBounds_Tuple_Int_Int convert_error0(Union_IndexOutOfBounds_Tuple_Int_Int from) {
+    if (from.tag == Union_IndexOutOfBounds_Tuple_Int_Int_IndexOutOfBounds) {
+        return (Union_DivisionByZero_IndexOutOfBounds_Tuple_Int_Int){.tag = Union_DivisionByZero_IndexOutOfBounds_Tuple_Int_Int_IndexOutOfBounds, .as.v1 = from.as.v0};
     }
     abort();
 }
-Union_DivisionByZero_IntConversion_Float convert_error1(Union_IntConversion_Float from) {
-    if (from.tag == Union_IntConversion_Float_IntConversion) {
-        return (Union_DivisionByZero_IntConversion_Float){.tag = Union_DivisionByZero_IntConversion_Float_IntConversion, .as.v1 = from.as.v0};
+Union_DivisionByZero_IndexOutOfBounds_Tuple_Int_Int convert_error1(Union_DivisionByZero from) {
+    if (from.tag == Union_DivisionByZero_DivisionByZero) {
+        return (Union_DivisionByZero_IndexOutOfBounds_Tuple_Int_Int){.tag = Union_DivisionByZero_IndexOutOfBounds_Tuple_Int_Int_DivisionByZero, .as.v0 = from.as.v0};
     }
     abort();
 }
@@ -845,15 +845,15 @@ Union_DivisionByZero_IndexOutOfBounds_IntConversion_InvalidArrayLength_3e3304944
     }
     abort();
 }
-Union_DivisionByZero_IndexOutOfBounds_Tuple_Int_Int convert_error8(Union_IndexOutOfBounds_Tuple_Int_Int from) {
-    if (from.tag == Union_IndexOutOfBounds_Tuple_Int_Int_IndexOutOfBounds) {
-        return (Union_DivisionByZero_IndexOutOfBounds_Tuple_Int_Int){.tag = Union_DivisionByZero_IndexOutOfBounds_Tuple_Int_Int_IndexOutOfBounds, .as.v1 = from.as.v0};
+Union_DivisionByZero_IntConversion_Float convert_error8(Union_DivisionByZero from) {
+    if (from.tag == Union_DivisionByZero_DivisionByZero) {
+        return (Union_DivisionByZero_IntConversion_Float){.tag = Union_DivisionByZero_IntConversion_Float_DivisionByZero, .as.v0 = from.as.v0};
     }
     abort();
 }
-Union_DivisionByZero_IndexOutOfBounds_Tuple_Int_Int convert_error9(Union_DivisionByZero from) {
-    if (from.tag == Union_DivisionByZero_DivisionByZero) {
-        return (Union_DivisionByZero_IndexOutOfBounds_Tuple_Int_Int){.tag = Union_DivisionByZero_IndexOutOfBounds_Tuple_Int_Int_DivisionByZero, .as.v0 = from.as.v0};
+Union_DivisionByZero_IntConversion_Float convert_error9(Union_IntConversion_Float from) {
+    if (from.tag == Union_IntConversion_Float_IntConversion) {
+        return (Union_DivisionByZero_IntConversion_Float){.tag = Union_DivisionByZero_IntConversion_Float_IntConversion, .as.v1 = from.as.v0};
     }
     abort();
 }

@@ -24,7 +24,7 @@ function _kw_symbol(
         | { readonly tag: 'Empty'; readonly items: readonly [] }
         | { readonly tag: 'O'; readonly items: readonly [] }
         | { readonly tag: 'X'; readonly items: readonly [] }
-    > = rt.project<
+    > = rt.ref<
         | { readonly tag: 'Empty'; readonly items: readonly [] }
         | { readonly tag: 'O'; readonly items: readonly [] }
         | { readonly tag: 'X'; readonly items: readonly [] },
@@ -32,13 +32,17 @@ function _kw_symbol(
         | { readonly tag: 'O'; readonly items: readonly [] }
         | { readonly tag: 'X'; readonly items: readonly [] }
     >(
-        rt.ref<unknown, unknown>(
-            () => c_2,
-            (v) => {
-                c_2 = v;
-            },
-        ),
-        [],
+        () =>
+            c_2 as
+                | (
+                      | { readonly tag: 'Empty'; readonly items: readonly [] }
+                      | { readonly tag: 'O'; readonly items: readonly [] }
+                      | { readonly tag: 'X'; readonly items: readonly [] }
+                  )
+                | Empty,
+        (v) => {
+            c_2 = v;
+        },
     );
     const tmp_2: (
         a0: Lens<
@@ -78,19 +82,7 @@ function _kw_symbol(
                 | { readonly tag: 'O'; readonly items: readonly [] }
                 | { readonly tag: 'X'; readonly items: readonly [] },
         );
-        let result:
-            | { readonly tag: 'Empty'; readonly items: readonly [] }
-            | { readonly tag: 'O'; readonly items: readonly [] }
-            | { readonly tag: 'X'; readonly items: readonly [] };
-        try {
-            result = tmp_2(tmp);
-        } catch (error) {
-            if (!(error instanceof LaminarThrow)) throw error;
-            tmp.finish();
-            throw error;
-        }
-        tmp.finish();
-        return result;
+        return tmp_2(tmp);
     })();
     {
         const matched:
@@ -149,7 +141,7 @@ function slot(
         | { readonly tag: 'C6'; readonly items: readonly [] }
         | { readonly tag: 'C7'; readonly items: readonly [] }
         | { readonly tag: 'C8'; readonly items: readonly [] }
-    > = rt.project<
+    > = rt.ref<
         | { readonly tag: 'C0'; readonly items: readonly [] }
         | { readonly tag: 'C1'; readonly items: readonly [] }
         | { readonly tag: 'C2'; readonly items: readonly [] }
@@ -169,13 +161,23 @@ function slot(
         | { readonly tag: 'C7'; readonly items: readonly [] }
         | { readonly tag: 'C8'; readonly items: readonly [] }
     >(
-        rt.ref<unknown, unknown>(
-            () => sq_2,
-            (v) => {
-                sq_2 = v;
-            },
-        ),
-        [],
+        () =>
+            sq_2 as
+                | (
+                      | { readonly tag: 'C0'; readonly items: readonly [] }
+                      | { readonly tag: 'C1'; readonly items: readonly [] }
+                      | { readonly tag: 'C2'; readonly items: readonly [] }
+                      | { readonly tag: 'C3'; readonly items: readonly [] }
+                      | { readonly tag: 'C4'; readonly items: readonly [] }
+                      | { readonly tag: 'C5'; readonly items: readonly [] }
+                      | { readonly tag: 'C6'; readonly items: readonly [] }
+                      | { readonly tag: 'C7'; readonly items: readonly [] }
+                      | { readonly tag: 'C8'; readonly items: readonly [] }
+                  )
+                | Empty,
+        (v) => {
+            sq_2 = v;
+        },
     );
     const tmp_2: (
         a0: Lens<
@@ -269,25 +271,7 @@ function slot(
                 | { readonly tag: 'C7'; readonly items: readonly [] }
                 | { readonly tag: 'C8'; readonly items: readonly [] },
         );
-        let result:
-            | { readonly tag: 'C0'; readonly items: readonly [] }
-            | { readonly tag: 'C1'; readonly items: readonly [] }
-            | { readonly tag: 'C2'; readonly items: readonly [] }
-            | { readonly tag: 'C3'; readonly items: readonly [] }
-            | { readonly tag: 'C4'; readonly items: readonly [] }
-            | { readonly tag: 'C5'; readonly items: readonly [] }
-            | { readonly tag: 'C6'; readonly items: readonly [] }
-            | { readonly tag: 'C7'; readonly items: readonly [] }
-            | { readonly tag: 'C8'; readonly items: readonly [] };
-        try {
-            result = tmp_2(tmp);
-        } catch (error) {
-            if (!(error instanceof LaminarThrow)) throw error;
-            tmp.finish();
-            throw error;
-        }
-        tmp.finish();
-        return result;
+        return tmp_2(tmp);
     })();
     {
         const matched:
@@ -354,13 +338,8 @@ function cellAt<T, U>(
     board: Lens<Vector<T>, Vector<T>>,
 ): T {
     let sq_2: unknown;
-    let board_2: unknown;
     sq_2 = sq;
-    board_2 = board;
-    const tmp: Lens<Vector<T>, Vector<T>> = rt.borrow<Vector<T>, Vector<T>>(
-        board_2 as Lens<unknown, unknown>,
-        [],
-    );
+    const tmp: Lens<Vector<T>, Vector<T>> = rt.borrow<Vector<T>, Vector<T>>(board, []);
     const tmp_2: (a0: number, a1: Lens<Vector<T>, Vector<T>>) => Lens<T, T> = (
         a0: number,
         a1: Lens<Vector<T>, Vector<T>>,
@@ -384,7 +363,7 @@ function cellAt<T, U>(
         | { readonly tag: 'C6'; readonly items: readonly [] }
         | { readonly tag: 'C7'; readonly items: readonly [] }
         | { readonly tag: 'C8'; readonly items: readonly [] }
-    > = rt.project<
+    > = rt.ref<
         | { readonly tag: 'C0'; readonly items: readonly [] }
         | { readonly tag: 'C1'; readonly items: readonly [] }
         | { readonly tag: 'C2'; readonly items: readonly [] }
@@ -404,13 +383,23 @@ function cellAt<T, U>(
         | { readonly tag: 'C7'; readonly items: readonly [] }
         | { readonly tag: 'C8'; readonly items: readonly [] }
     >(
-        rt.ref<unknown, unknown>(
-            () => sq_2,
-            (v) => {
-                sq_2 = v;
-            },
-        ),
-        [],
+        () =>
+            sq_2 as
+                | (
+                      | { readonly tag: 'C0'; readonly items: readonly [] }
+                      | { readonly tag: 'C1'; readonly items: readonly [] }
+                      | { readonly tag: 'C2'; readonly items: readonly [] }
+                      | { readonly tag: 'C3'; readonly items: readonly [] }
+                      | { readonly tag: 'C4'; readonly items: readonly [] }
+                      | { readonly tag: 'C5'; readonly items: readonly [] }
+                      | { readonly tag: 'C6'; readonly items: readonly [] }
+                      | { readonly tag: 'C7'; readonly items: readonly [] }
+                      | { readonly tag: 'C8'; readonly items: readonly [] }
+                  )
+                | Empty,
+        (v) => {
+            sq_2 = v;
+        },
     );
     const tmp_4: (
         a0: Lens<
@@ -504,25 +493,7 @@ function cellAt<T, U>(
                 | { readonly tag: 'C7'; readonly items: readonly [] }
                 | { readonly tag: 'C8'; readonly items: readonly [] },
         );
-        let result:
-            | { readonly tag: 'C0'; readonly items: readonly [] }
-            | { readonly tag: 'C1'; readonly items: readonly [] }
-            | { readonly tag: 'C2'; readonly items: readonly [] }
-            | { readonly tag: 'C3'; readonly items: readonly [] }
-            | { readonly tag: 'C4'; readonly items: readonly [] }
-            | { readonly tag: 'C5'; readonly items: readonly [] }
-            | { readonly tag: 'C6'; readonly items: readonly [] }
-            | { readonly tag: 'C7'; readonly items: readonly [] }
-            | { readonly tag: 'C8'; readonly items: readonly [] };
-        try {
-            result = tmp_4(tmp_3);
-        } catch (error) {
-            if (!(error instanceof LaminarThrow)) throw error;
-            tmp_3.finish();
-            throw error;
-        }
-        tmp_3.finish();
-        return result;
+        return tmp_4(tmp_3);
     })();
     const tmp_6 = slot(tmp_5);
     const tmp_7: Lens<T, T> = (() => {
@@ -602,11 +573,9 @@ function row<T>(
     let a_2: unknown;
     let b_2: unknown;
     let c_2: unknown;
-    let board_2: unknown;
     a_2 = a;
     b_2 = b;
     c_2 = c;
-    board_2 = board;
     const tmp: Lens<
         Vector<
             | { readonly tag: 'Empty'; readonly items: readonly [] }
@@ -629,7 +598,7 @@ function row<T>(
             | { readonly tag: 'O'; readonly items: readonly [] }
             | { readonly tag: 'X'; readonly items: readonly [] }
         >
-    >(board_2 as Lens<unknown, unknown>, []);
+    >(board, []);
     const tmp_2: Lens<
         | { readonly tag: 'C0'; readonly items: readonly [] }
         | { readonly tag: 'C1'; readonly items: readonly [] }
@@ -649,7 +618,7 @@ function row<T>(
         | { readonly tag: 'C6'; readonly items: readonly [] }
         | { readonly tag: 'C7'; readonly items: readonly [] }
         | { readonly tag: 'C8'; readonly items: readonly [] }
-    > = rt.project<
+    > = rt.ref<
         | { readonly tag: 'C0'; readonly items: readonly [] }
         | { readonly tag: 'C1'; readonly items: readonly [] }
         | { readonly tag: 'C2'; readonly items: readonly [] }
@@ -669,13 +638,23 @@ function row<T>(
         | { readonly tag: 'C7'; readonly items: readonly [] }
         | { readonly tag: 'C8'; readonly items: readonly [] }
     >(
-        rt.ref<unknown, unknown>(
-            () => a_2,
-            (v) => {
-                a_2 = v;
-            },
-        ),
-        [],
+        () =>
+            a_2 as
+                | (
+                      | { readonly tag: 'C0'; readonly items: readonly [] }
+                      | { readonly tag: 'C1'; readonly items: readonly [] }
+                      | { readonly tag: 'C2'; readonly items: readonly [] }
+                      | { readonly tag: 'C3'; readonly items: readonly [] }
+                      | { readonly tag: 'C4'; readonly items: readonly [] }
+                      | { readonly tag: 'C5'; readonly items: readonly [] }
+                      | { readonly tag: 'C6'; readonly items: readonly [] }
+                      | { readonly tag: 'C7'; readonly items: readonly [] }
+                      | { readonly tag: 'C8'; readonly items: readonly [] }
+                  )
+                | Empty,
+        (v) => {
+            a_2 = v;
+        },
     );
     const tmp_3: (
         a0: Lens<
@@ -769,25 +748,7 @@ function row<T>(
                 | { readonly tag: 'C7'; readonly items: readonly [] }
                 | { readonly tag: 'C8'; readonly items: readonly [] },
         );
-        let result:
-            | { readonly tag: 'C0'; readonly items: readonly [] }
-            | { readonly tag: 'C1'; readonly items: readonly [] }
-            | { readonly tag: 'C2'; readonly items: readonly [] }
-            | { readonly tag: 'C3'; readonly items: readonly [] }
-            | { readonly tag: 'C4'; readonly items: readonly [] }
-            | { readonly tag: 'C5'; readonly items: readonly [] }
-            | { readonly tag: 'C6'; readonly items: readonly [] }
-            | { readonly tag: 'C7'; readonly items: readonly [] }
-            | { readonly tag: 'C8'; readonly items: readonly [] };
-        try {
-            result = tmp_3(tmp_2);
-        } catch (error) {
-            if (!(error instanceof LaminarThrow)) throw error;
-            tmp_2.finish();
-            throw error;
-        }
-        tmp_2.finish();
-        return result;
+        return tmp_3(tmp_2);
     })();
     const tmp_5:
         | { readonly tag: 'Empty'; readonly items: readonly [] }
@@ -817,11 +778,9 @@ function row<T>(
             >(tmp_4, tmp);
         } catch (error) {
             if (!(error instanceof LaminarThrow)) throw error;
-            tmp.finish();
             rt.dispose(_kw_symbol);
             throw error;
         }
-        tmp.finish();
         return result;
     })();
     const tmp_6 = _kw_symbol(tmp_5);
@@ -847,7 +806,7 @@ function row<T>(
             | { readonly tag: 'O'; readonly items: readonly [] }
             | { readonly tag: 'X'; readonly items: readonly [] }
         >
-    >(board_2 as Lens<unknown, unknown>, []);
+    >(board, []);
     const tmp_8: Lens<
         | { readonly tag: 'C0'; readonly items: readonly [] }
         | { readonly tag: 'C1'; readonly items: readonly [] }
@@ -867,7 +826,7 @@ function row<T>(
         | { readonly tag: 'C6'; readonly items: readonly [] }
         | { readonly tag: 'C7'; readonly items: readonly [] }
         | { readonly tag: 'C8'; readonly items: readonly [] }
-    > = rt.project<
+    > = rt.ref<
         | { readonly tag: 'C0'; readonly items: readonly [] }
         | { readonly tag: 'C1'; readonly items: readonly [] }
         | { readonly tag: 'C2'; readonly items: readonly [] }
@@ -887,13 +846,23 @@ function row<T>(
         | { readonly tag: 'C7'; readonly items: readonly [] }
         | { readonly tag: 'C8'; readonly items: readonly [] }
     >(
-        rt.ref<unknown, unknown>(
-            () => b_2,
-            (v) => {
-                b_2 = v;
-            },
-        ),
-        [],
+        () =>
+            b_2 as
+                | (
+                      | { readonly tag: 'C0'; readonly items: readonly [] }
+                      | { readonly tag: 'C1'; readonly items: readonly [] }
+                      | { readonly tag: 'C2'; readonly items: readonly [] }
+                      | { readonly tag: 'C3'; readonly items: readonly [] }
+                      | { readonly tag: 'C4'; readonly items: readonly [] }
+                      | { readonly tag: 'C5'; readonly items: readonly [] }
+                      | { readonly tag: 'C6'; readonly items: readonly [] }
+                      | { readonly tag: 'C7'; readonly items: readonly [] }
+                      | { readonly tag: 'C8'; readonly items: readonly [] }
+                  )
+                | Empty,
+        (v) => {
+            b_2 = v;
+        },
     );
     const tmp_9: (
         a0: Lens<
@@ -987,25 +956,7 @@ function row<T>(
                 | { readonly tag: 'C7'; readonly items: readonly [] }
                 | { readonly tag: 'C8'; readonly items: readonly [] },
         );
-        let result:
-            | { readonly tag: 'C0'; readonly items: readonly [] }
-            | { readonly tag: 'C1'; readonly items: readonly [] }
-            | { readonly tag: 'C2'; readonly items: readonly [] }
-            | { readonly tag: 'C3'; readonly items: readonly [] }
-            | { readonly tag: 'C4'; readonly items: readonly [] }
-            | { readonly tag: 'C5'; readonly items: readonly [] }
-            | { readonly tag: 'C6'; readonly items: readonly [] }
-            | { readonly tag: 'C7'; readonly items: readonly [] }
-            | { readonly tag: 'C8'; readonly items: readonly [] };
-        try {
-            result = tmp_9(tmp_8);
-        } catch (error) {
-            if (!(error instanceof LaminarThrow)) throw error;
-            tmp_8.finish();
-            throw error;
-        }
-        tmp_8.finish();
-        return result;
+        return tmp_9(tmp_8);
     })();
     const tmp_11:
         | { readonly tag: 'Empty'; readonly items: readonly [] }
@@ -1035,12 +986,10 @@ function row<T>(
             >(tmp_10, tmp_7);
         } catch (error) {
             if (!(error instanceof LaminarThrow)) throw error;
-            tmp_7.finish();
             rt.dispose(_kw_symbol);
             rt.dispose(tmp_6);
             throw error;
         }
-        tmp_7.finish();
         return result;
     })();
     const tmp_12 = _kw_symbol(tmp_11);
@@ -1066,7 +1015,7 @@ function row<T>(
             | { readonly tag: 'O'; readonly items: readonly [] }
             | { readonly tag: 'X'; readonly items: readonly [] }
         >
-    >(board_2 as Lens<unknown, unknown>, []);
+    >(board, []);
     const tmp_14: Lens<
         | { readonly tag: 'C0'; readonly items: readonly [] }
         | { readonly tag: 'C1'; readonly items: readonly [] }
@@ -1086,7 +1035,7 @@ function row<T>(
         | { readonly tag: 'C6'; readonly items: readonly [] }
         | { readonly tag: 'C7'; readonly items: readonly [] }
         | { readonly tag: 'C8'; readonly items: readonly [] }
-    > = rt.project<
+    > = rt.ref<
         | { readonly tag: 'C0'; readonly items: readonly [] }
         | { readonly tag: 'C1'; readonly items: readonly [] }
         | { readonly tag: 'C2'; readonly items: readonly [] }
@@ -1106,13 +1055,23 @@ function row<T>(
         | { readonly tag: 'C7'; readonly items: readonly [] }
         | { readonly tag: 'C8'; readonly items: readonly [] }
     >(
-        rt.ref<unknown, unknown>(
-            () => c_2,
-            (v) => {
-                c_2 = v;
-            },
-        ),
-        [],
+        () =>
+            c_2 as
+                | (
+                      | { readonly tag: 'C0'; readonly items: readonly [] }
+                      | { readonly tag: 'C1'; readonly items: readonly [] }
+                      | { readonly tag: 'C2'; readonly items: readonly [] }
+                      | { readonly tag: 'C3'; readonly items: readonly [] }
+                      | { readonly tag: 'C4'; readonly items: readonly [] }
+                      | { readonly tag: 'C5'; readonly items: readonly [] }
+                      | { readonly tag: 'C6'; readonly items: readonly [] }
+                      | { readonly tag: 'C7'; readonly items: readonly [] }
+                      | { readonly tag: 'C8'; readonly items: readonly [] }
+                  )
+                | Empty,
+        (v) => {
+            c_2 = v;
+        },
     );
     const tmp_15: (
         a0: Lens<
@@ -1206,25 +1165,7 @@ function row<T>(
                 | { readonly tag: 'C7'; readonly items: readonly [] }
                 | { readonly tag: 'C8'; readonly items: readonly [] },
         );
-        let result:
-            | { readonly tag: 'C0'; readonly items: readonly [] }
-            | { readonly tag: 'C1'; readonly items: readonly [] }
-            | { readonly tag: 'C2'; readonly items: readonly [] }
-            | { readonly tag: 'C3'; readonly items: readonly [] }
-            | { readonly tag: 'C4'; readonly items: readonly [] }
-            | { readonly tag: 'C5'; readonly items: readonly [] }
-            | { readonly tag: 'C6'; readonly items: readonly [] }
-            | { readonly tag: 'C7'; readonly items: readonly [] }
-            | { readonly tag: 'C8'; readonly items: readonly [] };
-        try {
-            result = tmp_15(tmp_14);
-        } catch (error) {
-            if (!(error instanceof LaminarThrow)) throw error;
-            tmp_14.finish();
-            throw error;
-        }
-        tmp_14.finish();
-        return result;
+        return tmp_15(tmp_14);
     })();
     const tmp_17:
         | { readonly tag: 'Empty'; readonly items: readonly [] }
@@ -1254,13 +1195,11 @@ function row<T>(
             >(tmp_16, tmp_13);
         } catch (error) {
             if (!(error instanceof LaminarThrow)) throw error;
-            tmp_13.finish();
             rt.dispose(_kw_symbol);
             rt.dispose(tmp_12);
             rt.dispose(tmp_6);
             throw error;
         }
-        tmp_13.finish();
         return result;
     })();
     const tmp_18 = _kw_symbol(tmp_17);
@@ -1282,8 +1221,6 @@ function render<T>(
         >
     >,
 ): null {
-    let board_2: unknown;
-    board_2 = board;
     const tmp: (a0: string) => null = (a0: string): null => (rt.print(a0), null);
     const tmp_2: Lens<
         Vector<
@@ -1307,7 +1244,7 @@ function render<T>(
             | { readonly tag: 'O'; readonly items: readonly [] }
             | { readonly tag: 'X'; readonly items: readonly [] }
         >
-    >(board_2 as Lens<unknown, unknown>, []);
+    >(board, []);
     const tmp_3:
         | { readonly tag: 'C0'; readonly items: readonly [] }
         | { readonly tag: 'C1'; readonly items: readonly [] }
@@ -1355,11 +1292,9 @@ function render<T>(
             result = row<T>(tmp_3, tmp_4, tmp_5, tmp_2);
         } catch (error) {
             if (!(error instanceof LaminarThrow)) throw error;
-            tmp_2.finish();
             rt.dispose(tmp);
             throw error;
         }
-        tmp_2.finish();
         return result;
     })();
     tmp(tmp_6);
@@ -1386,7 +1321,7 @@ function render<T>(
             | { readonly tag: 'O'; readonly items: readonly [] }
             | { readonly tag: 'X'; readonly items: readonly [] }
         >
-    >(board_2 as Lens<unknown, unknown>, []);
+    >(board, []);
     const tmp_9:
         | { readonly tag: 'C0'; readonly items: readonly [] }
         | { readonly tag: 'C1'; readonly items: readonly [] }
@@ -1434,11 +1369,9 @@ function render<T>(
             result = row<T>(tmp_9, tmp_10, tmp_11, tmp_8);
         } catch (error) {
             if (!(error instanceof LaminarThrow)) throw error;
-            tmp_8.finish();
             rt.dispose(tmp_7);
             throw error;
         }
-        tmp_8.finish();
         return result;
     })();
     tmp_7(tmp_12);
@@ -1465,7 +1398,7 @@ function render<T>(
             | { readonly tag: 'O'; readonly items: readonly [] }
             | { readonly tag: 'X'; readonly items: readonly [] }
         >
-    >(board_2 as Lens<unknown, unknown>, []);
+    >(board, []);
     const tmp_15:
         | { readonly tag: 'C0'; readonly items: readonly [] }
         | { readonly tag: 'C1'; readonly items: readonly [] }
@@ -1513,11 +1446,9 @@ function render<T>(
             result = row<T>(tmp_15, tmp_16, tmp_17, tmp_14);
         } catch (error) {
             if (!(error instanceof LaminarThrow)) throw error;
-            tmp_14.finish();
             rt.dispose(tmp_13);
             throw error;
         }
-        tmp_14.finish();
         return result;
     })();
     const tmp_19: null = tmp_13(tmp_18);
@@ -1597,12 +1528,10 @@ function lineOwner<T, U>(
     let a_2: unknown;
     let b_2: unknown;
     let c_2: unknown;
-    let board_2: unknown;
     let first: unknown;
     a_2 = a;
     b_2 = b;
     c_2 = c;
-    board_2 = board;
     const tmp: Lens<
         Vector<
             | { readonly tag: 'Empty'; readonly items: readonly [] }
@@ -1657,7 +1586,7 @@ function lineOwner<T, U>(
                   };
               }[keyof T]
         >
-    >(board_2 as Lens<unknown, unknown>, []);
+    >(board, []);
     const tmp_2: Lens<
         | { readonly tag: 'C0'; readonly items: readonly [] }
         | { readonly tag: 'C1'; readonly items: readonly [] }
@@ -1677,7 +1606,7 @@ function lineOwner<T, U>(
         | { readonly tag: 'C6'; readonly items: readonly [] }
         | { readonly tag: 'C7'; readonly items: readonly [] }
         | { readonly tag: 'C8'; readonly items: readonly [] }
-    > = rt.project<
+    > = rt.ref<
         | { readonly tag: 'C0'; readonly items: readonly [] }
         | { readonly tag: 'C1'; readonly items: readonly [] }
         | { readonly tag: 'C2'; readonly items: readonly [] }
@@ -1697,13 +1626,23 @@ function lineOwner<T, U>(
         | { readonly tag: 'C7'; readonly items: readonly [] }
         | { readonly tag: 'C8'; readonly items: readonly [] }
     >(
-        rt.ref<unknown, unknown>(
-            () => a_2,
-            (v) => {
-                a_2 = v;
-            },
-        ),
-        [],
+        () =>
+            a_2 as
+                | (
+                      | { readonly tag: 'C0'; readonly items: readonly [] }
+                      | { readonly tag: 'C1'; readonly items: readonly [] }
+                      | { readonly tag: 'C2'; readonly items: readonly [] }
+                      | { readonly tag: 'C3'; readonly items: readonly [] }
+                      | { readonly tag: 'C4'; readonly items: readonly [] }
+                      | { readonly tag: 'C5'; readonly items: readonly [] }
+                      | { readonly tag: 'C6'; readonly items: readonly [] }
+                      | { readonly tag: 'C7'; readonly items: readonly [] }
+                      | { readonly tag: 'C8'; readonly items: readonly [] }
+                  )
+                | Empty,
+        (v) => {
+            a_2 = v;
+        },
     );
     const tmp_3: (
         a0: Lens<
@@ -1797,25 +1736,7 @@ function lineOwner<T, U>(
                 | { readonly tag: 'C7'; readonly items: readonly [] }
                 | { readonly tag: 'C8'; readonly items: readonly [] },
         );
-        let result:
-            | { readonly tag: 'C0'; readonly items: readonly [] }
-            | { readonly tag: 'C1'; readonly items: readonly [] }
-            | { readonly tag: 'C2'; readonly items: readonly [] }
-            | { readonly tag: 'C3'; readonly items: readonly [] }
-            | { readonly tag: 'C4'; readonly items: readonly [] }
-            | { readonly tag: 'C5'; readonly items: readonly [] }
-            | { readonly tag: 'C6'; readonly items: readonly [] }
-            | { readonly tag: 'C7'; readonly items: readonly [] }
-            | { readonly tag: 'C8'; readonly items: readonly [] };
-        try {
-            result = tmp_3(tmp_2);
-        } catch (error) {
-            if (!(error instanceof LaminarThrow)) throw error;
-            tmp_2.finish();
-            throw error;
-        }
-        tmp_2.finish();
-        return result;
+        return tmp_3(tmp_2);
     })();
     const tmp_5:
         | { readonly tag: 'Empty'; readonly items: readonly [] }
@@ -1885,66 +1806,13 @@ function lineOwner<T, U>(
             >(tmp_4, tmp);
         } catch (error) {
             if (!(error instanceof LaminarThrow)) throw error;
-            tmp.finish();
             throw error;
         }
-        tmp.finish();
         return result;
     })();
     first = tmp_5;
 
-    const tmp_6: (
-        a0:
-            | { readonly tag: 'Empty'; readonly items: readonly [] }
-            | {
-                  [K in keyof T]: {
-                      readonly tag: K;
-                      readonly items: T[K] extends null
-                          ? readonly []
-                          : T[K] extends readonly unknown[]
-                            ? T[K]
-                            : never;
-                  };
-              }[keyof T],
-        a1:
-            | { readonly tag: 'Empty'; readonly items: readonly [] }
-            | {
-                  [K in keyof T]: {
-                      readonly tag: K;
-                      readonly items: T[K] extends null
-                          ? readonly []
-                          : T[K] extends readonly unknown[]
-                            ? T[K]
-                            : never;
-                  };
-              }[keyof T],
-    ) => boolean = (
-        a0:
-            | { readonly tag: 'Empty'; readonly items: readonly [] }
-            | {
-                  [K in keyof T]: {
-                      readonly tag: K;
-                      readonly items: T[K] extends null
-                          ? readonly []
-                          : T[K] extends readonly unknown[]
-                            ? T[K]
-                            : never;
-                  };
-              }[keyof T],
-        a1:
-            | { readonly tag: 'Empty'; readonly items: readonly [] }
-            | {
-                  [K in keyof T]: {
-                      readonly tag: K;
-                      readonly items: T[K] extends null
-                          ? readonly []
-                          : T[K] extends readonly unknown[]
-                            ? T[K]
-                            : never;
-                  };
-              }[keyof T],
-    ): boolean => !scalarEqual(a0, a1);
-    const tmp_7: Lens<
+    const tmp_6: Lens<
         | { readonly tag: 'Empty'; readonly items: readonly [] }
         | {
               [K in keyof T]: {
@@ -1967,7 +1835,7 @@ function lineOwner<T, U>(
                         : never;
               };
           }[keyof T]
-    > = rt.project<
+    > = rt.ref<
         | { readonly tag: 'Empty'; readonly items: readonly [] }
         | {
               [K in keyof T]: {
@@ -1991,15 +1859,27 @@ function lineOwner<T, U>(
               };
           }[keyof T]
     >(
-        rt.ref<unknown, unknown>(
-            () => first,
-            (v) => {
-                first = v;
-            },
-        ),
-        [],
+        () =>
+            first as
+                | (
+                      | { readonly tag: 'Empty'; readonly items: readonly [] }
+                      | {
+                            [K in keyof T]: {
+                                readonly tag: K;
+                                readonly items: T[K] extends null
+                                    ? readonly []
+                                    : T[K] extends readonly unknown[]
+                                      ? T[K]
+                                      : never;
+                            };
+                        }[keyof T]
+                  )
+                | Empty,
+        (v) => {
+            first = v;
+        },
     );
-    const tmp_8: (
+    const tmp_7: (
         a0: Lens<
             | { readonly tag: 'Empty'; readonly items: readonly [] }
             | {
@@ -2072,7 +1952,7 @@ function lineOwner<T, U>(
                         : never;
               };
           }[keyof T] => rt.copy(rt.read(a0));
-    const tmp_9:
+    const tmp_8:
         | { readonly tag: 'Empty'; readonly items: readonly [] }
         | {
               [K in keyof T]: {
@@ -2084,8 +1964,8 @@ function lineOwner<T, U>(
                         : never;
               };
           }[keyof T] = (() => {
-        tmp_7.replace(
-            tmp_7.peek() as
+        tmp_6.replace(
+            tmp_6.peek() as
                 | { readonly tag: 'Empty'; readonly items: readonly [] }
                 | {
                       [K in keyof T]: {
@@ -2109,29 +1989,9 @@ function lineOwner<T, U>(
                       };
                   }[keyof T],
         );
-        let result:
-            | { readonly tag: 'Empty'; readonly items: readonly [] }
-            | {
-                  [K in keyof T]: {
-                      readonly tag: K;
-                      readonly items: T[K] extends null
-                          ? readonly []
-                          : T[K] extends readonly unknown[]
-                            ? T[K]
-                            : never;
-                  };
-              }[keyof T];
-        try {
-            result = tmp_8(tmp_7);
-        } catch (error) {
-            if (!(error instanceof LaminarThrow)) throw error;
-            tmp_7.finish();
-            throw error;
-        }
-        tmp_7.finish();
-        return result;
+        return tmp_7(tmp_6);
     })();
-    const tmp_10:
+    const tmp_9:
         | { readonly tag: 'Empty'; readonly items: readonly [] }
         | {
               [K in keyof T]: {
@@ -2143,12 +2003,532 @@ function lineOwner<T, U>(
                         : never;
               };
           }[keyof T] = { tag: 'Empty', items: [] };
-    const tmp_11: boolean = tmp_6(tmp_9, tmp_10);
-    let tmp_12: boolean;
+    const tmp_10: boolean = !scalarEqual(tmp_8, tmp_9);
+    let tmp_11: boolean;
+    {
+        const matched: boolean = tmp_10 as boolean;
+        if (matched) {
+            const tmp_12: (
+                a0:
+                    | { readonly tag: 'Empty'; readonly items: readonly [] }
+                    | {
+                          [K in keyof T]: {
+                              readonly tag: K;
+                              readonly items: T[K] extends null
+                                  ? readonly []
+                                  : T[K] extends readonly unknown[]
+                                    ? T[K]
+                                    : never;
+                          };
+                      }[keyof T],
+                a1:
+                    | { readonly tag: 'Empty'; readonly items: readonly [] }
+                    | {
+                          [K in keyof T]: {
+                              readonly tag: K;
+                              readonly items: T[K] extends null
+                                  ? readonly []
+                                  : T[K] extends readonly unknown[]
+                                    ? T[K]
+                                    : never;
+                          };
+                      }[keyof T],
+            ) => boolean = (
+                a0:
+                    | { readonly tag: 'Empty'; readonly items: readonly [] }
+                    | {
+                          [K in keyof T]: {
+                              readonly tag: K;
+                              readonly items: T[K] extends null
+                                  ? readonly []
+                                  : T[K] extends readonly unknown[]
+                                    ? T[K]
+                                    : never;
+                          };
+                      }[keyof T],
+                a1:
+                    | { readonly tag: 'Empty'; readonly items: readonly [] }
+                    | {
+                          [K in keyof T]: {
+                              readonly tag: K;
+                              readonly items: T[K] extends null
+                                  ? readonly []
+                                  : T[K] extends readonly unknown[]
+                                    ? T[K]
+                                    : never;
+                          };
+                      }[keyof T],
+            ): boolean => scalarEqual(a0, a1);
+            const tmp_13: Lens<
+                | { readonly tag: 'Empty'; readonly items: readonly [] }
+                | {
+                      [K in keyof T]: {
+                          readonly tag: K;
+                          readonly items: T[K] extends null
+                              ? readonly []
+                              : T[K] extends readonly unknown[]
+                                ? T[K]
+                                : never;
+                      };
+                  }[keyof T],
+                | { readonly tag: 'Empty'; readonly items: readonly [] }
+                | {
+                      [K in keyof T]: {
+                          readonly tag: K;
+                          readonly items: T[K] extends null
+                              ? readonly []
+                              : T[K] extends readonly unknown[]
+                                ? T[K]
+                                : never;
+                      };
+                  }[keyof T]
+            > = rt.ref<
+                | { readonly tag: 'Empty'; readonly items: readonly [] }
+                | {
+                      [K in keyof T]: {
+                          readonly tag: K;
+                          readonly items: T[K] extends null
+                              ? readonly []
+                              : T[K] extends readonly unknown[]
+                                ? T[K]
+                                : never;
+                      };
+                  }[keyof T],
+                | { readonly tag: 'Empty'; readonly items: readonly [] }
+                | {
+                      [K in keyof T]: {
+                          readonly tag: K;
+                          readonly items: T[K] extends null
+                              ? readonly []
+                              : T[K] extends readonly unknown[]
+                                ? T[K]
+                                : never;
+                      };
+                  }[keyof T]
+            >(
+                () =>
+                    first as
+                        | (
+                              | { readonly tag: 'Empty'; readonly items: readonly [] }
+                              | {
+                                    [K in keyof T]: {
+                                        readonly tag: K;
+                                        readonly items: T[K] extends null
+                                            ? readonly []
+                                            : T[K] extends readonly unknown[]
+                                              ? T[K]
+                                              : never;
+                                    };
+                                }[keyof T]
+                          )
+                        | Empty,
+                (v) => {
+                    first = v;
+                },
+            );
+            const tmp_14: (
+                a0: Lens<
+                    | { readonly tag: 'Empty'; readonly items: readonly [] }
+                    | {
+                          [K in keyof T]: {
+                              readonly tag: K;
+                              readonly items: T[K] extends null
+                                  ? readonly []
+                                  : T[K] extends readonly unknown[]
+                                    ? T[K]
+                                    : never;
+                          };
+                      }[keyof T],
+                    | { readonly tag: 'Empty'; readonly items: readonly [] }
+                    | {
+                          [K in keyof T]: {
+                              readonly tag: K;
+                              readonly items: T[K] extends null
+                                  ? readonly []
+                                  : T[K] extends readonly unknown[]
+                                    ? T[K]
+                                    : never;
+                          };
+                      }[keyof T]
+                >,
+            ) =>
+                | { readonly tag: 'Empty'; readonly items: readonly [] }
+                | {
+                      [K in keyof T]: {
+                          readonly tag: K;
+                          readonly items: T[K] extends null
+                              ? readonly []
+                              : T[K] extends readonly unknown[]
+                                ? T[K]
+                                : never;
+                      };
+                  }[keyof T] = (
+                a0: Lens<
+                    | { readonly tag: 'Empty'; readonly items: readonly [] }
+                    | {
+                          [K in keyof T]: {
+                              readonly tag: K;
+                              readonly items: T[K] extends null
+                                  ? readonly []
+                                  : T[K] extends readonly unknown[]
+                                    ? T[K]
+                                    : never;
+                          };
+                      }[keyof T],
+                    | { readonly tag: 'Empty'; readonly items: readonly [] }
+                    | {
+                          [K in keyof T]: {
+                              readonly tag: K;
+                              readonly items: T[K] extends null
+                                  ? readonly []
+                                  : T[K] extends readonly unknown[]
+                                    ? T[K]
+                                    : never;
+                          };
+                      }[keyof T]
+                >,
+            ):
+                | { readonly tag: 'Empty'; readonly items: readonly [] }
+                | {
+                      [K in keyof T]: {
+                          readonly tag: K;
+                          readonly items: T[K] extends null
+                              ? readonly []
+                              : T[K] extends readonly unknown[]
+                                ? T[K]
+                                : never;
+                      };
+                  }[keyof T] => rt.copy(rt.read(a0));
+            const tmp_15:
+                | { readonly tag: 'Empty'; readonly items: readonly [] }
+                | {
+                      [K in keyof T]: {
+                          readonly tag: K;
+                          readonly items: T[K] extends null
+                              ? readonly []
+                              : T[K] extends readonly unknown[]
+                                ? T[K]
+                                : never;
+                      };
+                  }[keyof T] = (() => {
+                tmp_13.replace(
+                    tmp_13.peek() as
+                        | { readonly tag: 'Empty'; readonly items: readonly [] }
+                        | {
+                              [K in keyof T]: {
+                                  readonly tag: K;
+                                  readonly items: T[K] extends null
+                                      ? readonly []
+                                      : T[K] extends readonly unknown[]
+                                        ? T[K]
+                                        : never;
+                              };
+                          }[keyof T] as unknown as
+                        | { readonly tag: 'Empty'; readonly items: readonly [] }
+                        | {
+                              [K in keyof T]: {
+                                  readonly tag: K;
+                                  readonly items: T[K] extends null
+                                      ? readonly []
+                                      : T[K] extends readonly unknown[]
+                                        ? T[K]
+                                        : never;
+                              };
+                          }[keyof T],
+                );
+                return tmp_14(tmp_13);
+            })();
+            const tmp_16: Lens<
+                Vector<
+                    | { readonly tag: 'Empty'; readonly items: readonly [] }
+                    | {
+                          [K in keyof T]: {
+                              readonly tag: K;
+                              readonly items: T[K] extends null
+                                  ? readonly []
+                                  : T[K] extends readonly unknown[]
+                                    ? T[K]
+                                    : never;
+                          };
+                      }[keyof T]
+                >,
+                Vector<
+                    | { readonly tag: 'Empty'; readonly items: readonly [] }
+                    | {
+                          [K in keyof T]: {
+                              readonly tag: K;
+                              readonly items: T[K] extends null
+                                  ? readonly []
+                                  : T[K] extends readonly unknown[]
+                                    ? T[K]
+                                    : never;
+                          };
+                      }[keyof T]
+                >
+            > = rt.borrow<
+                Vector<
+                    | { readonly tag: 'Empty'; readonly items: readonly [] }
+                    | {
+                          [K in keyof T]: {
+                              readonly tag: K;
+                              readonly items: T[K] extends null
+                                  ? readonly []
+                                  : T[K] extends readonly unknown[]
+                                    ? T[K]
+                                    : never;
+                          };
+                      }[keyof T]
+                >,
+                Vector<
+                    | { readonly tag: 'Empty'; readonly items: readonly [] }
+                    | {
+                          [K in keyof T]: {
+                              readonly tag: K;
+                              readonly items: T[K] extends null
+                                  ? readonly []
+                                  : T[K] extends readonly unknown[]
+                                    ? T[K]
+                                    : never;
+                          };
+                      }[keyof T]
+                >
+            >(board, []);
+            const tmp_17: Lens<
+                | { readonly tag: 'C0'; readonly items: readonly [] }
+                | { readonly tag: 'C1'; readonly items: readonly [] }
+                | { readonly tag: 'C2'; readonly items: readonly [] }
+                | { readonly tag: 'C3'; readonly items: readonly [] }
+                | { readonly tag: 'C4'; readonly items: readonly [] }
+                | { readonly tag: 'C5'; readonly items: readonly [] }
+                | { readonly tag: 'C6'; readonly items: readonly [] }
+                | { readonly tag: 'C7'; readonly items: readonly [] }
+                | { readonly tag: 'C8'; readonly items: readonly [] },
+                | { readonly tag: 'C0'; readonly items: readonly [] }
+                | { readonly tag: 'C1'; readonly items: readonly [] }
+                | { readonly tag: 'C2'; readonly items: readonly [] }
+                | { readonly tag: 'C3'; readonly items: readonly [] }
+                | { readonly tag: 'C4'; readonly items: readonly [] }
+                | { readonly tag: 'C5'; readonly items: readonly [] }
+                | { readonly tag: 'C6'; readonly items: readonly [] }
+                | { readonly tag: 'C7'; readonly items: readonly [] }
+                | { readonly tag: 'C8'; readonly items: readonly [] }
+            > = rt.ref<
+                | { readonly tag: 'C0'; readonly items: readonly [] }
+                | { readonly tag: 'C1'; readonly items: readonly [] }
+                | { readonly tag: 'C2'; readonly items: readonly [] }
+                | { readonly tag: 'C3'; readonly items: readonly [] }
+                | { readonly tag: 'C4'; readonly items: readonly [] }
+                | { readonly tag: 'C5'; readonly items: readonly [] }
+                | { readonly tag: 'C6'; readonly items: readonly [] }
+                | { readonly tag: 'C7'; readonly items: readonly [] }
+                | { readonly tag: 'C8'; readonly items: readonly [] },
+                | { readonly tag: 'C0'; readonly items: readonly [] }
+                | { readonly tag: 'C1'; readonly items: readonly [] }
+                | { readonly tag: 'C2'; readonly items: readonly [] }
+                | { readonly tag: 'C3'; readonly items: readonly [] }
+                | { readonly tag: 'C4'; readonly items: readonly [] }
+                | { readonly tag: 'C5'; readonly items: readonly [] }
+                | { readonly tag: 'C6'; readonly items: readonly [] }
+                | { readonly tag: 'C7'; readonly items: readonly [] }
+                | { readonly tag: 'C8'; readonly items: readonly [] }
+            >(
+                () =>
+                    b_2 as
+                        | (
+                              | { readonly tag: 'C0'; readonly items: readonly [] }
+                              | { readonly tag: 'C1'; readonly items: readonly [] }
+                              | { readonly tag: 'C2'; readonly items: readonly [] }
+                              | { readonly tag: 'C3'; readonly items: readonly [] }
+                              | { readonly tag: 'C4'; readonly items: readonly [] }
+                              | { readonly tag: 'C5'; readonly items: readonly [] }
+                              | { readonly tag: 'C6'; readonly items: readonly [] }
+                              | { readonly tag: 'C7'; readonly items: readonly [] }
+                              | { readonly tag: 'C8'; readonly items: readonly [] }
+                          )
+                        | Empty,
+                (v) => {
+                    b_2 = v;
+                },
+            );
+            const tmp_18: (
+                a0: Lens<
+                    | { readonly tag: 'C0'; readonly items: readonly [] }
+                    | { readonly tag: 'C1'; readonly items: readonly [] }
+                    | { readonly tag: 'C2'; readonly items: readonly [] }
+                    | { readonly tag: 'C3'; readonly items: readonly [] }
+                    | { readonly tag: 'C4'; readonly items: readonly [] }
+                    | { readonly tag: 'C5'; readonly items: readonly [] }
+                    | { readonly tag: 'C6'; readonly items: readonly [] }
+                    | { readonly tag: 'C7'; readonly items: readonly [] }
+                    | { readonly tag: 'C8'; readonly items: readonly [] },
+                    | { readonly tag: 'C0'; readonly items: readonly [] }
+                    | { readonly tag: 'C1'; readonly items: readonly [] }
+                    | { readonly tag: 'C2'; readonly items: readonly [] }
+                    | { readonly tag: 'C3'; readonly items: readonly [] }
+                    | { readonly tag: 'C4'; readonly items: readonly [] }
+                    | { readonly tag: 'C5'; readonly items: readonly [] }
+                    | { readonly tag: 'C6'; readonly items: readonly [] }
+                    | { readonly tag: 'C7'; readonly items: readonly [] }
+                    | { readonly tag: 'C8'; readonly items: readonly [] }
+                >,
+            ) =>
+                | { readonly tag: 'C0'; readonly items: readonly [] }
+                | { readonly tag: 'C1'; readonly items: readonly [] }
+                | { readonly tag: 'C2'; readonly items: readonly [] }
+                | { readonly tag: 'C3'; readonly items: readonly [] }
+                | { readonly tag: 'C4'; readonly items: readonly [] }
+                | { readonly tag: 'C5'; readonly items: readonly [] }
+                | { readonly tag: 'C6'; readonly items: readonly [] }
+                | { readonly tag: 'C7'; readonly items: readonly [] }
+                | { readonly tag: 'C8'; readonly items: readonly [] } = (
+                a0: Lens<
+                    | { readonly tag: 'C0'; readonly items: readonly [] }
+                    | { readonly tag: 'C1'; readonly items: readonly [] }
+                    | { readonly tag: 'C2'; readonly items: readonly [] }
+                    | { readonly tag: 'C3'; readonly items: readonly [] }
+                    | { readonly tag: 'C4'; readonly items: readonly [] }
+                    | { readonly tag: 'C5'; readonly items: readonly [] }
+                    | { readonly tag: 'C6'; readonly items: readonly [] }
+                    | { readonly tag: 'C7'; readonly items: readonly [] }
+                    | { readonly tag: 'C8'; readonly items: readonly [] },
+                    | { readonly tag: 'C0'; readonly items: readonly [] }
+                    | { readonly tag: 'C1'; readonly items: readonly [] }
+                    | { readonly tag: 'C2'; readonly items: readonly [] }
+                    | { readonly tag: 'C3'; readonly items: readonly [] }
+                    | { readonly tag: 'C4'; readonly items: readonly [] }
+                    | { readonly tag: 'C5'; readonly items: readonly [] }
+                    | { readonly tag: 'C6'; readonly items: readonly [] }
+                    | { readonly tag: 'C7'; readonly items: readonly [] }
+                    | { readonly tag: 'C8'; readonly items: readonly [] }
+                >,
+            ):
+                | { readonly tag: 'C0'; readonly items: readonly [] }
+                | { readonly tag: 'C1'; readonly items: readonly [] }
+                | { readonly tag: 'C2'; readonly items: readonly [] }
+                | { readonly tag: 'C3'; readonly items: readonly [] }
+                | { readonly tag: 'C4'; readonly items: readonly [] }
+                | { readonly tag: 'C5'; readonly items: readonly [] }
+                | { readonly tag: 'C6'; readonly items: readonly [] }
+                | { readonly tag: 'C7'; readonly items: readonly [] }
+                | { readonly tag: 'C8'; readonly items: readonly [] } => rt.copy(rt.read(a0));
+            const tmp_19:
+                | { readonly tag: 'C0'; readonly items: readonly [] }
+                | { readonly tag: 'C1'; readonly items: readonly [] }
+                | { readonly tag: 'C2'; readonly items: readonly [] }
+                | { readonly tag: 'C3'; readonly items: readonly [] }
+                | { readonly tag: 'C4'; readonly items: readonly [] }
+                | { readonly tag: 'C5'; readonly items: readonly [] }
+                | { readonly tag: 'C6'; readonly items: readonly [] }
+                | { readonly tag: 'C7'; readonly items: readonly [] }
+                | { readonly tag: 'C8'; readonly items: readonly [] } = (() => {
+                tmp_17.replace(
+                    tmp_17.peek() as
+                        | { readonly tag: 'C0'; readonly items: readonly [] }
+                        | { readonly tag: 'C1'; readonly items: readonly [] }
+                        | { readonly tag: 'C2'; readonly items: readonly [] }
+                        | { readonly tag: 'C3'; readonly items: readonly [] }
+                        | { readonly tag: 'C4'; readonly items: readonly [] }
+                        | { readonly tag: 'C5'; readonly items: readonly [] }
+                        | { readonly tag: 'C6'; readonly items: readonly [] }
+                        | { readonly tag: 'C7'; readonly items: readonly [] }
+                        | { readonly tag: 'C8'; readonly items: readonly [] } as unknown as
+                        | { readonly tag: 'C0'; readonly items: readonly [] }
+                        | { readonly tag: 'C1'; readonly items: readonly [] }
+                        | { readonly tag: 'C2'; readonly items: readonly [] }
+                        | { readonly tag: 'C3'; readonly items: readonly [] }
+                        | { readonly tag: 'C4'; readonly items: readonly [] }
+                        | { readonly tag: 'C5'; readonly items: readonly [] }
+                        | { readonly tag: 'C6'; readonly items: readonly [] }
+                        | { readonly tag: 'C7'; readonly items: readonly [] }
+                        | { readonly tag: 'C8'; readonly items: readonly [] },
+                );
+                return tmp_18(tmp_17);
+            })();
+            const tmp_20:
+                | { readonly tag: 'Empty'; readonly items: readonly [] }
+                | {
+                      [K in keyof T]: {
+                          readonly tag: K;
+                          readonly items: T[K] extends null
+                              ? readonly []
+                              : T[K] extends readonly unknown[]
+                                ? T[K]
+                                : never;
+                      };
+                  }[keyof T] = (() => {
+                tmp_16.replace(
+                    tmp_16.peek() as Vector<
+                        | { readonly tag: 'Empty'; readonly items: readonly [] }
+                        | {
+                              [K in keyof T]: {
+                                  readonly tag: K;
+                                  readonly items: T[K] extends null
+                                      ? readonly []
+                                      : T[K] extends readonly unknown[]
+                                        ? T[K]
+                                        : never;
+                              };
+                          }[keyof T]
+                    > as unknown as Vector<
+                        | { readonly tag: 'Empty'; readonly items: readonly [] }
+                        | {
+                              [K in keyof T]: {
+                                  readonly tag: K;
+                                  readonly items: T[K] extends null
+                                      ? readonly []
+                                      : T[K] extends readonly unknown[]
+                                        ? T[K]
+                                        : never;
+                              };
+                          }[keyof T]
+                    >,
+                );
+                let result:
+                    | { readonly tag: 'Empty'; readonly items: readonly [] }
+                    | {
+                          [K in keyof T]: {
+                              readonly tag: K;
+                              readonly items: T[K] extends null
+                                  ? readonly []
+                                  : T[K] extends readonly unknown[]
+                                    ? T[K]
+                                    : never;
+                          };
+                      }[keyof T];
+                try {
+                    result = cellAt<
+                        | { readonly tag: 'Empty'; readonly items: readonly [] }
+                        | {
+                              [K in keyof T]: {
+                                  readonly tag: K;
+                                  readonly items: T[K] extends null
+                                      ? readonly []
+                                      : T[K] extends readonly unknown[]
+                                        ? T[K]
+                                        : never;
+                              };
+                          }[keyof T],
+                        U
+                    >(tmp_19, tmp_16);
+                } catch (error) {
+                    if (!(error instanceof LaminarThrow)) throw error;
+                    rt.dispose(tmp_15);
+                    rt.dispose(tmp_12);
+                    throw error;
+                }
+                return result;
+            })();
+            const tmp_21: boolean = tmp_12(tmp_15, tmp_20);
+            tmp_11 = tmp_21;
+        } else {
+            tmp_11 = false;
+        }
+    }
+    let tmp_22: boolean;
     {
         const matched: boolean = tmp_11 as boolean;
         if (matched) {
-            const tmp_13: (
+            const tmp_23: (
                 a0:
                     | { readonly tag: 'Empty'; readonly items: readonly [] }
                     | {
@@ -2199,7 +2579,7 @@ function lineOwner<T, U>(
                           };
                       }[keyof T],
             ): boolean => scalarEqual(a0, a1);
-            const tmp_14: Lens<
+            const tmp_24: Lens<
                 | { readonly tag: 'Empty'; readonly items: readonly [] }
                 | {
                       [K in keyof T]: {
@@ -2222,7 +2602,7 @@ function lineOwner<T, U>(
                                 : never;
                       };
                   }[keyof T]
-            > = rt.project<
+            > = rt.ref<
                 | { readonly tag: 'Empty'; readonly items: readonly [] }
                 | {
                       [K in keyof T]: {
@@ -2246,15 +2626,27 @@ function lineOwner<T, U>(
                       };
                   }[keyof T]
             >(
-                rt.ref<unknown, unknown>(
-                    () => first,
-                    (v) => {
-                        first = v;
-                    },
-                ),
-                [],
+                () =>
+                    first as
+                        | (
+                              | { readonly tag: 'Empty'; readonly items: readonly [] }
+                              | {
+                                    [K in keyof T]: {
+                                        readonly tag: K;
+                                        readonly items: T[K] extends null
+                                            ? readonly []
+                                            : T[K] extends readonly unknown[]
+                                              ? T[K]
+                                              : never;
+                                    };
+                                }[keyof T]
+                          )
+                        | Empty,
+                (v) => {
+                    first = v;
+                },
             );
-            const tmp_15: (
+            const tmp_25: (
                 a0: Lens<
                     | { readonly tag: 'Empty'; readonly items: readonly [] }
                     | {
@@ -2327,7 +2719,7 @@ function lineOwner<T, U>(
                                 : never;
                       };
                   }[keyof T] => rt.copy(rt.read(a0));
-            const tmp_16:
+            const tmp_26:
                 | { readonly tag: 'Empty'; readonly items: readonly [] }
                 | {
                       [K in keyof T]: {
@@ -2339,8 +2731,8 @@ function lineOwner<T, U>(
                                 : never;
                       };
                   }[keyof T] = (() => {
-                tmp_14.replace(
-                    tmp_14.peek() as
+                tmp_24.replace(
+                    tmp_24.peek() as
                         | { readonly tag: 'Empty'; readonly items: readonly [] }
                         | {
                               [K in keyof T]: {
@@ -2364,29 +2756,9 @@ function lineOwner<T, U>(
                               };
                           }[keyof T],
                 );
-                let result:
-                    | { readonly tag: 'Empty'; readonly items: readonly [] }
-                    | {
-                          [K in keyof T]: {
-                              readonly tag: K;
-                              readonly items: T[K] extends null
-                                  ? readonly []
-                                  : T[K] extends readonly unknown[]
-                                    ? T[K]
-                                    : never;
-                          };
-                      }[keyof T];
-                try {
-                    result = tmp_15(tmp_14);
-                } catch (error) {
-                    if (!(error instanceof LaminarThrow)) throw error;
-                    tmp_14.finish();
-                    throw error;
-                }
-                tmp_14.finish();
-                return result;
+                return tmp_25(tmp_24);
             })();
-            const tmp_17: Lens<
+            const tmp_27: Lens<
                 Vector<
                     | { readonly tag: 'Empty'; readonly items: readonly [] }
                     | {
@@ -2440,546 +2812,8 @@ function lineOwner<T, U>(
                           };
                       }[keyof T]
                 >
-            >(board_2 as Lens<unknown, unknown>, []);
-            const tmp_18: Lens<
-                | { readonly tag: 'C0'; readonly items: readonly [] }
-                | { readonly tag: 'C1'; readonly items: readonly [] }
-                | { readonly tag: 'C2'; readonly items: readonly [] }
-                | { readonly tag: 'C3'; readonly items: readonly [] }
-                | { readonly tag: 'C4'; readonly items: readonly [] }
-                | { readonly tag: 'C5'; readonly items: readonly [] }
-                | { readonly tag: 'C6'; readonly items: readonly [] }
-                | { readonly tag: 'C7'; readonly items: readonly [] }
-                | { readonly tag: 'C8'; readonly items: readonly [] },
-                | { readonly tag: 'C0'; readonly items: readonly [] }
-                | { readonly tag: 'C1'; readonly items: readonly [] }
-                | { readonly tag: 'C2'; readonly items: readonly [] }
-                | { readonly tag: 'C3'; readonly items: readonly [] }
-                | { readonly tag: 'C4'; readonly items: readonly [] }
-                | { readonly tag: 'C5'; readonly items: readonly [] }
-                | { readonly tag: 'C6'; readonly items: readonly [] }
-                | { readonly tag: 'C7'; readonly items: readonly [] }
-                | { readonly tag: 'C8'; readonly items: readonly [] }
-            > = rt.project<
-                | { readonly tag: 'C0'; readonly items: readonly [] }
-                | { readonly tag: 'C1'; readonly items: readonly [] }
-                | { readonly tag: 'C2'; readonly items: readonly [] }
-                | { readonly tag: 'C3'; readonly items: readonly [] }
-                | { readonly tag: 'C4'; readonly items: readonly [] }
-                | { readonly tag: 'C5'; readonly items: readonly [] }
-                | { readonly tag: 'C6'; readonly items: readonly [] }
-                | { readonly tag: 'C7'; readonly items: readonly [] }
-                | { readonly tag: 'C8'; readonly items: readonly [] },
-                | { readonly tag: 'C0'; readonly items: readonly [] }
-                | { readonly tag: 'C1'; readonly items: readonly [] }
-                | { readonly tag: 'C2'; readonly items: readonly [] }
-                | { readonly tag: 'C3'; readonly items: readonly [] }
-                | { readonly tag: 'C4'; readonly items: readonly [] }
-                | { readonly tag: 'C5'; readonly items: readonly [] }
-                | { readonly tag: 'C6'; readonly items: readonly [] }
-                | { readonly tag: 'C7'; readonly items: readonly [] }
-                | { readonly tag: 'C8'; readonly items: readonly [] }
-            >(
-                rt.ref<unknown, unknown>(
-                    () => b_2,
-                    (v) => {
-                        b_2 = v;
-                    },
-                ),
-                [],
-            );
-            const tmp_19: (
-                a0: Lens<
-                    | { readonly tag: 'C0'; readonly items: readonly [] }
-                    | { readonly tag: 'C1'; readonly items: readonly [] }
-                    | { readonly tag: 'C2'; readonly items: readonly [] }
-                    | { readonly tag: 'C3'; readonly items: readonly [] }
-                    | { readonly tag: 'C4'; readonly items: readonly [] }
-                    | { readonly tag: 'C5'; readonly items: readonly [] }
-                    | { readonly tag: 'C6'; readonly items: readonly [] }
-                    | { readonly tag: 'C7'; readonly items: readonly [] }
-                    | { readonly tag: 'C8'; readonly items: readonly [] },
-                    | { readonly tag: 'C0'; readonly items: readonly [] }
-                    | { readonly tag: 'C1'; readonly items: readonly [] }
-                    | { readonly tag: 'C2'; readonly items: readonly [] }
-                    | { readonly tag: 'C3'; readonly items: readonly [] }
-                    | { readonly tag: 'C4'; readonly items: readonly [] }
-                    | { readonly tag: 'C5'; readonly items: readonly [] }
-                    | { readonly tag: 'C6'; readonly items: readonly [] }
-                    | { readonly tag: 'C7'; readonly items: readonly [] }
-                    | { readonly tag: 'C8'; readonly items: readonly [] }
-                >,
-            ) =>
-                | { readonly tag: 'C0'; readonly items: readonly [] }
-                | { readonly tag: 'C1'; readonly items: readonly [] }
-                | { readonly tag: 'C2'; readonly items: readonly [] }
-                | { readonly tag: 'C3'; readonly items: readonly [] }
-                | { readonly tag: 'C4'; readonly items: readonly [] }
-                | { readonly tag: 'C5'; readonly items: readonly [] }
-                | { readonly tag: 'C6'; readonly items: readonly [] }
-                | { readonly tag: 'C7'; readonly items: readonly [] }
-                | { readonly tag: 'C8'; readonly items: readonly [] } = (
-                a0: Lens<
-                    | { readonly tag: 'C0'; readonly items: readonly [] }
-                    | { readonly tag: 'C1'; readonly items: readonly [] }
-                    | { readonly tag: 'C2'; readonly items: readonly [] }
-                    | { readonly tag: 'C3'; readonly items: readonly [] }
-                    | { readonly tag: 'C4'; readonly items: readonly [] }
-                    | { readonly tag: 'C5'; readonly items: readonly [] }
-                    | { readonly tag: 'C6'; readonly items: readonly [] }
-                    | { readonly tag: 'C7'; readonly items: readonly [] }
-                    | { readonly tag: 'C8'; readonly items: readonly [] },
-                    | { readonly tag: 'C0'; readonly items: readonly [] }
-                    | { readonly tag: 'C1'; readonly items: readonly [] }
-                    | { readonly tag: 'C2'; readonly items: readonly [] }
-                    | { readonly tag: 'C3'; readonly items: readonly [] }
-                    | { readonly tag: 'C4'; readonly items: readonly [] }
-                    | { readonly tag: 'C5'; readonly items: readonly [] }
-                    | { readonly tag: 'C6'; readonly items: readonly [] }
-                    | { readonly tag: 'C7'; readonly items: readonly [] }
-                    | { readonly tag: 'C8'; readonly items: readonly [] }
-                >,
-            ):
-                | { readonly tag: 'C0'; readonly items: readonly [] }
-                | { readonly tag: 'C1'; readonly items: readonly [] }
-                | { readonly tag: 'C2'; readonly items: readonly [] }
-                | { readonly tag: 'C3'; readonly items: readonly [] }
-                | { readonly tag: 'C4'; readonly items: readonly [] }
-                | { readonly tag: 'C5'; readonly items: readonly [] }
-                | { readonly tag: 'C6'; readonly items: readonly [] }
-                | { readonly tag: 'C7'; readonly items: readonly [] }
-                | { readonly tag: 'C8'; readonly items: readonly [] } => rt.copy(rt.read(a0));
-            const tmp_20:
-                | { readonly tag: 'C0'; readonly items: readonly [] }
-                | { readonly tag: 'C1'; readonly items: readonly [] }
-                | { readonly tag: 'C2'; readonly items: readonly [] }
-                | { readonly tag: 'C3'; readonly items: readonly [] }
-                | { readonly tag: 'C4'; readonly items: readonly [] }
-                | { readonly tag: 'C5'; readonly items: readonly [] }
-                | { readonly tag: 'C6'; readonly items: readonly [] }
-                | { readonly tag: 'C7'; readonly items: readonly [] }
-                | { readonly tag: 'C8'; readonly items: readonly [] } = (() => {
-                tmp_18.replace(
-                    tmp_18.peek() as
-                        | { readonly tag: 'C0'; readonly items: readonly [] }
-                        | { readonly tag: 'C1'; readonly items: readonly [] }
-                        | { readonly tag: 'C2'; readonly items: readonly [] }
-                        | { readonly tag: 'C3'; readonly items: readonly [] }
-                        | { readonly tag: 'C4'; readonly items: readonly [] }
-                        | { readonly tag: 'C5'; readonly items: readonly [] }
-                        | { readonly tag: 'C6'; readonly items: readonly [] }
-                        | { readonly tag: 'C7'; readonly items: readonly [] }
-                        | { readonly tag: 'C8'; readonly items: readonly [] } as unknown as
-                        | { readonly tag: 'C0'; readonly items: readonly [] }
-                        | { readonly tag: 'C1'; readonly items: readonly [] }
-                        | { readonly tag: 'C2'; readonly items: readonly [] }
-                        | { readonly tag: 'C3'; readonly items: readonly [] }
-                        | { readonly tag: 'C4'; readonly items: readonly [] }
-                        | { readonly tag: 'C5'; readonly items: readonly [] }
-                        | { readonly tag: 'C6'; readonly items: readonly [] }
-                        | { readonly tag: 'C7'; readonly items: readonly [] }
-                        | { readonly tag: 'C8'; readonly items: readonly [] },
-                );
-                let result:
-                    | { readonly tag: 'C0'; readonly items: readonly [] }
-                    | { readonly tag: 'C1'; readonly items: readonly [] }
-                    | { readonly tag: 'C2'; readonly items: readonly [] }
-                    | { readonly tag: 'C3'; readonly items: readonly [] }
-                    | { readonly tag: 'C4'; readonly items: readonly [] }
-                    | { readonly tag: 'C5'; readonly items: readonly [] }
-                    | { readonly tag: 'C6'; readonly items: readonly [] }
-                    | { readonly tag: 'C7'; readonly items: readonly [] }
-                    | { readonly tag: 'C8'; readonly items: readonly [] };
-                try {
-                    result = tmp_19(tmp_18);
-                } catch (error) {
-                    if (!(error instanceof LaminarThrow)) throw error;
-                    tmp_18.finish();
-                    throw error;
-                }
-                tmp_18.finish();
-                return result;
-            })();
-            const tmp_21:
-                | { readonly tag: 'Empty'; readonly items: readonly [] }
-                | {
-                      [K in keyof T]: {
-                          readonly tag: K;
-                          readonly items: T[K] extends null
-                              ? readonly []
-                              : T[K] extends readonly unknown[]
-                                ? T[K]
-                                : never;
-                      };
-                  }[keyof T] = (() => {
-                tmp_17.replace(
-                    tmp_17.peek() as Vector<
-                        | { readonly tag: 'Empty'; readonly items: readonly [] }
-                        | {
-                              [K in keyof T]: {
-                                  readonly tag: K;
-                                  readonly items: T[K] extends null
-                                      ? readonly []
-                                      : T[K] extends readonly unknown[]
-                                        ? T[K]
-                                        : never;
-                              };
-                          }[keyof T]
-                    > as unknown as Vector<
-                        | { readonly tag: 'Empty'; readonly items: readonly [] }
-                        | {
-                              [K in keyof T]: {
-                                  readonly tag: K;
-                                  readonly items: T[K] extends null
-                                      ? readonly []
-                                      : T[K] extends readonly unknown[]
-                                        ? T[K]
-                                        : never;
-                              };
-                          }[keyof T]
-                    >,
-                );
-                let result:
-                    | { readonly tag: 'Empty'; readonly items: readonly [] }
-                    | {
-                          [K in keyof T]: {
-                              readonly tag: K;
-                              readonly items: T[K] extends null
-                                  ? readonly []
-                                  : T[K] extends readonly unknown[]
-                                    ? T[K]
-                                    : never;
-                          };
-                      }[keyof T];
-                try {
-                    result = cellAt<
-                        | { readonly tag: 'Empty'; readonly items: readonly [] }
-                        | {
-                              [K in keyof T]: {
-                                  readonly tag: K;
-                                  readonly items: T[K] extends null
-                                      ? readonly []
-                                      : T[K] extends readonly unknown[]
-                                        ? T[K]
-                                        : never;
-                              };
-                          }[keyof T],
-                        U
-                    >(tmp_20, tmp_17);
-                } catch (error) {
-                    if (!(error instanceof LaminarThrow)) throw error;
-                    tmp_17.finish();
-                    rt.dispose(tmp_16);
-                    rt.dispose(tmp_13);
-                    throw error;
-                }
-                tmp_17.finish();
-                return result;
-            })();
-            const tmp_22: boolean = tmp_13(tmp_16, tmp_21);
-            tmp_12 = tmp_22;
-        } else {
-            tmp_12 = false;
-        }
-    }
-    let tmp_23: boolean;
-    {
-        const matched: boolean = tmp_12 as boolean;
-        if (matched) {
-            const tmp_24: (
-                a0:
-                    | { readonly tag: 'Empty'; readonly items: readonly [] }
-                    | {
-                          [K in keyof T]: {
-                              readonly tag: K;
-                              readonly items: T[K] extends null
-                                  ? readonly []
-                                  : T[K] extends readonly unknown[]
-                                    ? T[K]
-                                    : never;
-                          };
-                      }[keyof T],
-                a1:
-                    | { readonly tag: 'Empty'; readonly items: readonly [] }
-                    | {
-                          [K in keyof T]: {
-                              readonly tag: K;
-                              readonly items: T[K] extends null
-                                  ? readonly []
-                                  : T[K] extends readonly unknown[]
-                                    ? T[K]
-                                    : never;
-                          };
-                      }[keyof T],
-            ) => boolean = (
-                a0:
-                    | { readonly tag: 'Empty'; readonly items: readonly [] }
-                    | {
-                          [K in keyof T]: {
-                              readonly tag: K;
-                              readonly items: T[K] extends null
-                                  ? readonly []
-                                  : T[K] extends readonly unknown[]
-                                    ? T[K]
-                                    : never;
-                          };
-                      }[keyof T],
-                a1:
-                    | { readonly tag: 'Empty'; readonly items: readonly [] }
-                    | {
-                          [K in keyof T]: {
-                              readonly tag: K;
-                              readonly items: T[K] extends null
-                                  ? readonly []
-                                  : T[K] extends readonly unknown[]
-                                    ? T[K]
-                                    : never;
-                          };
-                      }[keyof T],
-            ): boolean => scalarEqual(a0, a1);
-            const tmp_25: Lens<
-                | { readonly tag: 'Empty'; readonly items: readonly [] }
-                | {
-                      [K in keyof T]: {
-                          readonly tag: K;
-                          readonly items: T[K] extends null
-                              ? readonly []
-                              : T[K] extends readonly unknown[]
-                                ? T[K]
-                                : never;
-                      };
-                  }[keyof T],
-                | { readonly tag: 'Empty'; readonly items: readonly [] }
-                | {
-                      [K in keyof T]: {
-                          readonly tag: K;
-                          readonly items: T[K] extends null
-                              ? readonly []
-                              : T[K] extends readonly unknown[]
-                                ? T[K]
-                                : never;
-                      };
-                  }[keyof T]
-            > = rt.project<
-                | { readonly tag: 'Empty'; readonly items: readonly [] }
-                | {
-                      [K in keyof T]: {
-                          readonly tag: K;
-                          readonly items: T[K] extends null
-                              ? readonly []
-                              : T[K] extends readonly unknown[]
-                                ? T[K]
-                                : never;
-                      };
-                  }[keyof T],
-                | { readonly tag: 'Empty'; readonly items: readonly [] }
-                | {
-                      [K in keyof T]: {
-                          readonly tag: K;
-                          readonly items: T[K] extends null
-                              ? readonly []
-                              : T[K] extends readonly unknown[]
-                                ? T[K]
-                                : never;
-                      };
-                  }[keyof T]
-            >(
-                rt.ref<unknown, unknown>(
-                    () => first,
-                    (v) => {
-                        first = v;
-                    },
-                ),
-                [],
-            );
-            const tmp_26: (
-                a0: Lens<
-                    | { readonly tag: 'Empty'; readonly items: readonly [] }
-                    | {
-                          [K in keyof T]: {
-                              readonly tag: K;
-                              readonly items: T[K] extends null
-                                  ? readonly []
-                                  : T[K] extends readonly unknown[]
-                                    ? T[K]
-                                    : never;
-                          };
-                      }[keyof T],
-                    | { readonly tag: 'Empty'; readonly items: readonly [] }
-                    | {
-                          [K in keyof T]: {
-                              readonly tag: K;
-                              readonly items: T[K] extends null
-                                  ? readonly []
-                                  : T[K] extends readonly unknown[]
-                                    ? T[K]
-                                    : never;
-                          };
-                      }[keyof T]
-                >,
-            ) =>
-                | { readonly tag: 'Empty'; readonly items: readonly [] }
-                | {
-                      [K in keyof T]: {
-                          readonly tag: K;
-                          readonly items: T[K] extends null
-                              ? readonly []
-                              : T[K] extends readonly unknown[]
-                                ? T[K]
-                                : never;
-                      };
-                  }[keyof T] = (
-                a0: Lens<
-                    | { readonly tag: 'Empty'; readonly items: readonly [] }
-                    | {
-                          [K in keyof T]: {
-                              readonly tag: K;
-                              readonly items: T[K] extends null
-                                  ? readonly []
-                                  : T[K] extends readonly unknown[]
-                                    ? T[K]
-                                    : never;
-                          };
-                      }[keyof T],
-                    | { readonly tag: 'Empty'; readonly items: readonly [] }
-                    | {
-                          [K in keyof T]: {
-                              readonly tag: K;
-                              readonly items: T[K] extends null
-                                  ? readonly []
-                                  : T[K] extends readonly unknown[]
-                                    ? T[K]
-                                    : never;
-                          };
-                      }[keyof T]
-                >,
-            ):
-                | { readonly tag: 'Empty'; readonly items: readonly [] }
-                | {
-                      [K in keyof T]: {
-                          readonly tag: K;
-                          readonly items: T[K] extends null
-                              ? readonly []
-                              : T[K] extends readonly unknown[]
-                                ? T[K]
-                                : never;
-                      };
-                  }[keyof T] => rt.copy(rt.read(a0));
-            const tmp_27:
-                | { readonly tag: 'Empty'; readonly items: readonly [] }
-                | {
-                      [K in keyof T]: {
-                          readonly tag: K;
-                          readonly items: T[K] extends null
-                              ? readonly []
-                              : T[K] extends readonly unknown[]
-                                ? T[K]
-                                : never;
-                      };
-                  }[keyof T] = (() => {
-                tmp_25.replace(
-                    tmp_25.peek() as
-                        | { readonly tag: 'Empty'; readonly items: readonly [] }
-                        | {
-                              [K in keyof T]: {
-                                  readonly tag: K;
-                                  readonly items: T[K] extends null
-                                      ? readonly []
-                                      : T[K] extends readonly unknown[]
-                                        ? T[K]
-                                        : never;
-                              };
-                          }[keyof T] as unknown as
-                        | { readonly tag: 'Empty'; readonly items: readonly [] }
-                        | {
-                              [K in keyof T]: {
-                                  readonly tag: K;
-                                  readonly items: T[K] extends null
-                                      ? readonly []
-                                      : T[K] extends readonly unknown[]
-                                        ? T[K]
-                                        : never;
-                              };
-                          }[keyof T],
-                );
-                let result:
-                    | { readonly tag: 'Empty'; readonly items: readonly [] }
-                    | {
-                          [K in keyof T]: {
-                              readonly tag: K;
-                              readonly items: T[K] extends null
-                                  ? readonly []
-                                  : T[K] extends readonly unknown[]
-                                    ? T[K]
-                                    : never;
-                          };
-                      }[keyof T];
-                try {
-                    result = tmp_26(tmp_25);
-                } catch (error) {
-                    if (!(error instanceof LaminarThrow)) throw error;
-                    tmp_25.finish();
-                    throw error;
-                }
-                tmp_25.finish();
-                return result;
-            })();
+            >(board, []);
             const tmp_28: Lens<
-                Vector<
-                    | { readonly tag: 'Empty'; readonly items: readonly [] }
-                    | {
-                          [K in keyof T]: {
-                              readonly tag: K;
-                              readonly items: T[K] extends null
-                                  ? readonly []
-                                  : T[K] extends readonly unknown[]
-                                    ? T[K]
-                                    : never;
-                          };
-                      }[keyof T]
-                >,
-                Vector<
-                    | { readonly tag: 'Empty'; readonly items: readonly [] }
-                    | {
-                          [K in keyof T]: {
-                              readonly tag: K;
-                              readonly items: T[K] extends null
-                                  ? readonly []
-                                  : T[K] extends readonly unknown[]
-                                    ? T[K]
-                                    : never;
-                          };
-                      }[keyof T]
-                >
-            > = rt.borrow<
-                Vector<
-                    | { readonly tag: 'Empty'; readonly items: readonly [] }
-                    | {
-                          [K in keyof T]: {
-                              readonly tag: K;
-                              readonly items: T[K] extends null
-                                  ? readonly []
-                                  : T[K] extends readonly unknown[]
-                                    ? T[K]
-                                    : never;
-                          };
-                      }[keyof T]
-                >,
-                Vector<
-                    | { readonly tag: 'Empty'; readonly items: readonly [] }
-                    | {
-                          [K in keyof T]: {
-                              readonly tag: K;
-                              readonly items: T[K] extends null
-                                  ? readonly []
-                                  : T[K] extends readonly unknown[]
-                                    ? T[K]
-                                    : never;
-                          };
-                      }[keyof T]
-                >
-            >(board_2 as Lens<unknown, unknown>, []);
-            const tmp_29: Lens<
                 | { readonly tag: 'C0'; readonly items: readonly [] }
                 | { readonly tag: 'C1'; readonly items: readonly [] }
                 | { readonly tag: 'C2'; readonly items: readonly [] }
@@ -2998,7 +2832,7 @@ function lineOwner<T, U>(
                 | { readonly tag: 'C6'; readonly items: readonly [] }
                 | { readonly tag: 'C7'; readonly items: readonly [] }
                 | { readonly tag: 'C8'; readonly items: readonly [] }
-            > = rt.project<
+            > = rt.ref<
                 | { readonly tag: 'C0'; readonly items: readonly [] }
                 | { readonly tag: 'C1'; readonly items: readonly [] }
                 | { readonly tag: 'C2'; readonly items: readonly [] }
@@ -3018,15 +2852,25 @@ function lineOwner<T, U>(
                 | { readonly tag: 'C7'; readonly items: readonly [] }
                 | { readonly tag: 'C8'; readonly items: readonly [] }
             >(
-                rt.ref<unknown, unknown>(
-                    () => c_2,
-                    (v) => {
-                        c_2 = v;
-                    },
-                ),
-                [],
+                () =>
+                    c_2 as
+                        | (
+                              | { readonly tag: 'C0'; readonly items: readonly [] }
+                              | { readonly tag: 'C1'; readonly items: readonly [] }
+                              | { readonly tag: 'C2'; readonly items: readonly [] }
+                              | { readonly tag: 'C3'; readonly items: readonly [] }
+                              | { readonly tag: 'C4'; readonly items: readonly [] }
+                              | { readonly tag: 'C5'; readonly items: readonly [] }
+                              | { readonly tag: 'C6'; readonly items: readonly [] }
+                              | { readonly tag: 'C7'; readonly items: readonly [] }
+                              | { readonly tag: 'C8'; readonly items: readonly [] }
+                          )
+                        | Empty,
+                (v) => {
+                    c_2 = v;
+                },
             );
-            const tmp_30: (
+            const tmp_29: (
                 a0: Lens<
                     | { readonly tag: 'C0'; readonly items: readonly [] }
                     | { readonly tag: 'C1'; readonly items: readonly [] }
@@ -3087,7 +2931,7 @@ function lineOwner<T, U>(
                 | { readonly tag: 'C6'; readonly items: readonly [] }
                 | { readonly tag: 'C7'; readonly items: readonly [] }
                 | { readonly tag: 'C8'; readonly items: readonly [] } => rt.copy(rt.read(a0));
-            const tmp_31:
+            const tmp_30:
                 | { readonly tag: 'C0'; readonly items: readonly [] }
                 | { readonly tag: 'C1'; readonly items: readonly [] }
                 | { readonly tag: 'C2'; readonly items: readonly [] }
@@ -3097,8 +2941,8 @@ function lineOwner<T, U>(
                 | { readonly tag: 'C6'; readonly items: readonly [] }
                 | { readonly tag: 'C7'; readonly items: readonly [] }
                 | { readonly tag: 'C8'; readonly items: readonly [] } = (() => {
-                tmp_29.replace(
-                    tmp_29.peek() as
+                tmp_28.replace(
+                    tmp_28.peek() as
                         | { readonly tag: 'C0'; readonly items: readonly [] }
                         | { readonly tag: 'C1'; readonly items: readonly [] }
                         | { readonly tag: 'C2'; readonly items: readonly [] }
@@ -3118,27 +2962,9 @@ function lineOwner<T, U>(
                         | { readonly tag: 'C7'; readonly items: readonly [] }
                         | { readonly tag: 'C8'; readonly items: readonly [] },
                 );
-                let result:
-                    | { readonly tag: 'C0'; readonly items: readonly [] }
-                    | { readonly tag: 'C1'; readonly items: readonly [] }
-                    | { readonly tag: 'C2'; readonly items: readonly [] }
-                    | { readonly tag: 'C3'; readonly items: readonly [] }
-                    | { readonly tag: 'C4'; readonly items: readonly [] }
-                    | { readonly tag: 'C5'; readonly items: readonly [] }
-                    | { readonly tag: 'C6'; readonly items: readonly [] }
-                    | { readonly tag: 'C7'; readonly items: readonly [] }
-                    | { readonly tag: 'C8'; readonly items: readonly [] };
-                try {
-                    result = tmp_30(tmp_29);
-                } catch (error) {
-                    if (!(error instanceof LaminarThrow)) throw error;
-                    tmp_29.finish();
-                    throw error;
-                }
-                tmp_29.finish();
-                return result;
+                return tmp_29(tmp_28);
             })();
-            const tmp_32:
+            const tmp_31:
                 | { readonly tag: 'Empty'; readonly items: readonly [] }
                 | {
                       [K in keyof T]: {
@@ -3150,8 +2976,8 @@ function lineOwner<T, U>(
                                 : never;
                       };
                   }[keyof T] = (() => {
-                tmp_28.replace(
-                    tmp_28.peek() as Vector<
+                tmp_27.replace(
+                    tmp_27.peek() as Vector<
                         | { readonly tag: 'Empty'; readonly items: readonly [] }
                         | {
                               [K in keyof T]: {
@@ -3203,27 +3029,91 @@ function lineOwner<T, U>(
                               };
                           }[keyof T],
                         U
-                    >(tmp_31, tmp_28);
+                    >(tmp_30, tmp_27);
                 } catch (error) {
                     if (!(error instanceof LaminarThrow)) throw error;
-                    tmp_28.finish();
-                    rt.dispose(tmp_27);
-                    rt.dispose(tmp_24);
+                    rt.dispose(tmp_26);
+                    rt.dispose(tmp_23);
                     throw error;
                 }
-                tmp_28.finish();
                 return result;
             })();
-            const tmp_33: boolean = tmp_24(tmp_27, tmp_32);
-            tmp_23 = tmp_33;
+            const tmp_32: boolean = tmp_23(tmp_26, tmp_31);
+            tmp_22 = tmp_32;
         } else {
-            tmp_23 = false;
+            tmp_22 = false;
         }
     }
-    {
-        const matched: boolean = tmp_23 as boolean;
-        if (matched) {
-            const tmp_34: Lens<
+    if (tmp_22) {
+        const tmp_33: Lens<
+            | { readonly tag: 'Empty'; readonly items: readonly [] }
+            | {
+                  [K in keyof T]: {
+                      readonly tag: K;
+                      readonly items: T[K] extends null
+                          ? readonly []
+                          : T[K] extends readonly unknown[]
+                            ? T[K]
+                            : never;
+                  };
+              }[keyof T],
+            | { readonly tag: 'Empty'; readonly items: readonly [] }
+            | {
+                  [K in keyof T]: {
+                      readonly tag: K;
+                      readonly items: T[K] extends null
+                          ? readonly []
+                          : T[K] extends readonly unknown[]
+                            ? T[K]
+                            : never;
+                  };
+              }[keyof T]
+        > = rt.ref<
+            | { readonly tag: 'Empty'; readonly items: readonly [] }
+            | {
+                  [K in keyof T]: {
+                      readonly tag: K;
+                      readonly items: T[K] extends null
+                          ? readonly []
+                          : T[K] extends readonly unknown[]
+                            ? T[K]
+                            : never;
+                  };
+              }[keyof T],
+            | { readonly tag: 'Empty'; readonly items: readonly [] }
+            | {
+                  [K in keyof T]: {
+                      readonly tag: K;
+                      readonly items: T[K] extends null
+                          ? readonly []
+                          : T[K] extends readonly unknown[]
+                            ? T[K]
+                            : never;
+                  };
+              }[keyof T]
+        >(
+            () =>
+                first as
+                    | (
+                          | { readonly tag: 'Empty'; readonly items: readonly [] }
+                          | {
+                                [K in keyof T]: {
+                                    readonly tag: K;
+                                    readonly items: T[K] extends null
+                                        ? readonly []
+                                        : T[K] extends readonly unknown[]
+                                          ? T[K]
+                                          : never;
+                                };
+                            }[keyof T]
+                      )
+                    | Empty,
+            (v) => {
+                first = v;
+            },
+        );
+        const tmp_34: (
+            a0: Lens<
                 | { readonly tag: 'Empty'; readonly items: readonly [] }
                 | {
                       [K in keyof T]: {
@@ -3246,7 +3136,20 @@ function lineOwner<T, U>(
                                 : never;
                       };
                   }[keyof T]
-            > = rt.project<
+            >,
+        ) =>
+            | { readonly tag: 'Empty'; readonly items: readonly [] }
+            | {
+                  [K in keyof T]: {
+                      readonly tag: K;
+                      readonly items: T[K] extends null
+                          ? readonly []
+                          : T[K] extends readonly unknown[]
+                            ? T[K]
+                            : never;
+                  };
+              }[keyof T] = (
+            a0: Lens<
                 | { readonly tag: 'Empty'; readonly items: readonly [] }
                 | {
                       [K in keyof T]: {
@@ -3269,163 +3172,73 @@ function lineOwner<T, U>(
                                 : never;
                       };
                   }[keyof T]
-            >(
-                rt.ref<unknown, unknown>(
-                    () => first,
-                    (v) => {
-                        first = v;
-                    },
-                ),
-                [],
+            >,
+        ):
+            | { readonly tag: 'Empty'; readonly items: readonly [] }
+            | {
+                  [K in keyof T]: {
+                      readonly tag: K;
+                      readonly items: T[K] extends null
+                          ? readonly []
+                          : T[K] extends readonly unknown[]
+                            ? T[K]
+                            : never;
+                  };
+              }[keyof T] => rt.copy(rt.read(a0));
+        const tmp_35:
+            | { readonly tag: 'Empty'; readonly items: readonly [] }
+            | {
+                  [K in keyof T]: {
+                      readonly tag: K;
+                      readonly items: T[K] extends null
+                          ? readonly []
+                          : T[K] extends readonly unknown[]
+                            ? T[K]
+                            : never;
+                  };
+              }[keyof T] = (() => {
+            tmp_33.replace(
+                tmp_33.peek() as
+                    | { readonly tag: 'Empty'; readonly items: readonly [] }
+                    | {
+                          [K in keyof T]: {
+                              readonly tag: K;
+                              readonly items: T[K] extends null
+                                  ? readonly []
+                                  : T[K] extends readonly unknown[]
+                                    ? T[K]
+                                    : never;
+                          };
+                      }[keyof T] as unknown as
+                    | { readonly tag: 'Empty'; readonly items: readonly [] }
+                    | {
+                          [K in keyof T]: {
+                              readonly tag: K;
+                              readonly items: T[K] extends null
+                                  ? readonly []
+                                  : T[K] extends readonly unknown[]
+                                    ? T[K]
+                                    : never;
+                          };
+                      }[keyof T],
             );
-            const tmp_35: (
-                a0: Lens<
-                    | { readonly tag: 'Empty'; readonly items: readonly [] }
-                    | {
-                          [K in keyof T]: {
-                              readonly tag: K;
-                              readonly items: T[K] extends null
-                                  ? readonly []
-                                  : T[K] extends readonly unknown[]
-                                    ? T[K]
-                                    : never;
-                          };
-                      }[keyof T],
-                    | { readonly tag: 'Empty'; readonly items: readonly [] }
-                    | {
-                          [K in keyof T]: {
-                              readonly tag: K;
-                              readonly items: T[K] extends null
-                                  ? readonly []
-                                  : T[K] extends readonly unknown[]
-                                    ? T[K]
-                                    : never;
-                          };
-                      }[keyof T]
-                >,
-            ) =>
-                | { readonly tag: 'Empty'; readonly items: readonly [] }
-                | {
-                      [K in keyof T]: {
-                          readonly tag: K;
-                          readonly items: T[K] extends null
-                              ? readonly []
-                              : T[K] extends readonly unknown[]
-                                ? T[K]
-                                : never;
-                      };
-                  }[keyof T] = (
-                a0: Lens<
-                    | { readonly tag: 'Empty'; readonly items: readonly [] }
-                    | {
-                          [K in keyof T]: {
-                              readonly tag: K;
-                              readonly items: T[K] extends null
-                                  ? readonly []
-                                  : T[K] extends readonly unknown[]
-                                    ? T[K]
-                                    : never;
-                          };
-                      }[keyof T],
-                    | { readonly tag: 'Empty'; readonly items: readonly [] }
-                    | {
-                          [K in keyof T]: {
-                              readonly tag: K;
-                              readonly items: T[K] extends null
-                                  ? readonly []
-                                  : T[K] extends readonly unknown[]
-                                    ? T[K]
-                                    : never;
-                          };
-                      }[keyof T]
-                >,
-            ):
-                | { readonly tag: 'Empty'; readonly items: readonly [] }
-                | {
-                      [K in keyof T]: {
-                          readonly tag: K;
-                          readonly items: T[K] extends null
-                              ? readonly []
-                              : T[K] extends readonly unknown[]
-                                ? T[K]
-                                : never;
-                      };
-                  }[keyof T] => rt.copy(rt.read(a0));
-            const tmp_36:
-                | { readonly tag: 'Empty'; readonly items: readonly [] }
-                | {
-                      [K in keyof T]: {
-                          readonly tag: K;
-                          readonly items: T[K] extends null
-                              ? readonly []
-                              : T[K] extends readonly unknown[]
-                                ? T[K]
-                                : never;
-                      };
-                  }[keyof T] = (() => {
-                tmp_34.replace(
-                    tmp_34.peek() as
-                        | { readonly tag: 'Empty'; readonly items: readonly [] }
-                        | {
-                              [K in keyof T]: {
-                                  readonly tag: K;
-                                  readonly items: T[K] extends null
-                                      ? readonly []
-                                      : T[K] extends readonly unknown[]
-                                        ? T[K]
-                                        : never;
-                              };
-                          }[keyof T] as unknown as
-                        | { readonly tag: 'Empty'; readonly items: readonly [] }
-                        | {
-                              [K in keyof T]: {
-                                  readonly tag: K;
-                                  readonly items: T[K] extends null
-                                      ? readonly []
-                                      : T[K] extends readonly unknown[]
-                                        ? T[K]
-                                        : never;
-                              };
-                          }[keyof T],
-                );
-                let result:
-                    | { readonly tag: 'Empty'; readonly items: readonly [] }
-                    | {
-                          [K in keyof T]: {
-                              readonly tag: K;
-                              readonly items: T[K] extends null
-                                  ? readonly []
-                                  : T[K] extends readonly unknown[]
-                                    ? T[K]
-                                    : never;
-                          };
-                      }[keyof T];
-                try {
-                    result = tmp_35(tmp_34);
-                } catch (error) {
-                    if (!(error instanceof LaminarThrow)) throw error;
-                    tmp_34.finish();
-                    throw error;
-                }
-                tmp_34.finish();
-                return result;
-            })();
-            return tmp_36;
-        } else {
-            const tmp_37:
-                | { readonly tag: 'Empty'; readonly items: readonly [] }
-                | {
-                      [K in keyof T]: {
-                          readonly tag: K;
-                          readonly items: T[K] extends null
-                              ? readonly []
-                              : T[K] extends readonly unknown[]
-                                ? T[K]
-                                : never;
-                      };
-                  }[keyof T] = { tag: 'Empty', items: [] };
-            return tmp_37;
-        }
+            return tmp_34(tmp_33);
+        })();
+        return tmp_35;
+    } else {
+        const tmp_36:
+            | { readonly tag: 'Empty'; readonly items: readonly [] }
+            | {
+                  [K in keyof T]: {
+                      readonly tag: K;
+                      readonly items: T[K] extends null
+                          ? readonly []
+                          : T[K] extends readonly unknown[]
+                            ? T[K]
+                            : never;
+                  };
+              }[keyof T] = { tag: 'Empty', items: [] };
+        return tmp_36;
     }
 }
 function winnerIn<T, U>(
@@ -3506,56 +3319,213 @@ function winnerIn<T, U>(
                     : never;
           };
       }[keyof T] {
-    const pending: { ok: () => void; lens: () => void; prepare: () => void; raised: () => void }[] =
-        [];
-    const drain = (raised: boolean, lens = false) => {
-        while (pending.length) {
-            const step = pending.pop()!;
-            if (raised) step.raised();
-            else if (lens) step.lens();
-            else step.ok();
-        }
-    };
-    const settle = (
-        result:
-            | { readonly tag: 'Empty'; readonly items: readonly [] }
-            | {
-                  [K in keyof T]: {
-                      readonly tag: K;
-                      readonly items: T[K] extends null
-                          ? readonly []
-                          : T[K] extends readonly unknown[]
-                            ? T[K]
-                            : never;
-                  };
-              }[keyof T],
-    ):
-        | { readonly tag: 'Empty'; readonly items: readonly [] }
-        | {
-              [K in keyof T]: {
-                  readonly tag: K;
-                  readonly items: T[K] extends null
-                      ? readonly []
-                      : T[K] extends readonly unknown[]
-                        ? T[K]
-                        : never;
-              };
-          }[keyof T] => {
-        drain(false);
-        return result;
-    };
-    try {
-        tail: while (true) {
-            let lines_2: unknown;
-            let board_2: unknown;
-            let a: unknown;
-            let b: unknown;
-            let c: unknown;
-            let rest: unknown;
-            let owner: unknown;
-            lines_2 = lines;
-            board_2 = board;
-            const tmp: Lens<
+    tail: while (true) {
+        let lines_2: unknown;
+        let board_2: unknown;
+        let a: unknown;
+        let b: unknown;
+        let c: unknown;
+        let rest: unknown;
+        let owner: unknown;
+        lines_2 = lines;
+        board_2 = board;
+        const tmp: Lens<
+            List<
+                readonly [
+                    (
+                        | { readonly tag: 'C0'; readonly items: readonly [] }
+                        | { readonly tag: 'C1'; readonly items: readonly [] }
+                        | { readonly tag: 'C2'; readonly items: readonly [] }
+                        | { readonly tag: 'C3'; readonly items: readonly [] }
+                        | { readonly tag: 'C4'; readonly items: readonly [] }
+                        | { readonly tag: 'C5'; readonly items: readonly [] }
+                        | { readonly tag: 'C6'; readonly items: readonly [] }
+                        | { readonly tag: 'C7'; readonly items: readonly [] }
+                        | { readonly tag: 'C8'; readonly items: readonly [] }
+                    ),
+                    (
+                        | { readonly tag: 'C0'; readonly items: readonly [] }
+                        | { readonly tag: 'C1'; readonly items: readonly [] }
+                        | { readonly tag: 'C2'; readonly items: readonly [] }
+                        | { readonly tag: 'C3'; readonly items: readonly [] }
+                        | { readonly tag: 'C4'; readonly items: readonly [] }
+                        | { readonly tag: 'C5'; readonly items: readonly [] }
+                        | { readonly tag: 'C6'; readonly items: readonly [] }
+                        | { readonly tag: 'C7'; readonly items: readonly [] }
+                        | { readonly tag: 'C8'; readonly items: readonly [] }
+                    ),
+                    (
+                        | { readonly tag: 'C0'; readonly items: readonly [] }
+                        | { readonly tag: 'C1'; readonly items: readonly [] }
+                        | { readonly tag: 'C2'; readonly items: readonly [] }
+                        | { readonly tag: 'C3'; readonly items: readonly [] }
+                        | { readonly tag: 'C4'; readonly items: readonly [] }
+                        | { readonly tag: 'C5'; readonly items: readonly [] }
+                        | { readonly tag: 'C6'; readonly items: readonly [] }
+                        | { readonly tag: 'C7'; readonly items: readonly [] }
+                        | { readonly tag: 'C8'; readonly items: readonly [] }
+                    ),
+                ]
+            >,
+            List<
+                readonly [
+                    (
+                        | { readonly tag: 'C0'; readonly items: readonly [] }
+                        | { readonly tag: 'C1'; readonly items: readonly [] }
+                        | { readonly tag: 'C2'; readonly items: readonly [] }
+                        | { readonly tag: 'C3'; readonly items: readonly [] }
+                        | { readonly tag: 'C4'; readonly items: readonly [] }
+                        | { readonly tag: 'C5'; readonly items: readonly [] }
+                        | { readonly tag: 'C6'; readonly items: readonly [] }
+                        | { readonly tag: 'C7'; readonly items: readonly [] }
+                        | { readonly tag: 'C8'; readonly items: readonly [] }
+                    ),
+                    (
+                        | { readonly tag: 'C0'; readonly items: readonly [] }
+                        | { readonly tag: 'C1'; readonly items: readonly [] }
+                        | { readonly tag: 'C2'; readonly items: readonly [] }
+                        | { readonly tag: 'C3'; readonly items: readonly [] }
+                        | { readonly tag: 'C4'; readonly items: readonly [] }
+                        | { readonly tag: 'C5'; readonly items: readonly [] }
+                        | { readonly tag: 'C6'; readonly items: readonly [] }
+                        | { readonly tag: 'C7'; readonly items: readonly [] }
+                        | { readonly tag: 'C8'; readonly items: readonly [] }
+                    ),
+                    (
+                        | { readonly tag: 'C0'; readonly items: readonly [] }
+                        | { readonly tag: 'C1'; readonly items: readonly [] }
+                        | { readonly tag: 'C2'; readonly items: readonly [] }
+                        | { readonly tag: 'C3'; readonly items: readonly [] }
+                        | { readonly tag: 'C4'; readonly items: readonly [] }
+                        | { readonly tag: 'C5'; readonly items: readonly [] }
+                        | { readonly tag: 'C6'; readonly items: readonly [] }
+                        | { readonly tag: 'C7'; readonly items: readonly [] }
+                        | { readonly tag: 'C8'; readonly items: readonly [] }
+                    ),
+                ]
+            >
+        > = rt.ref<
+            List<
+                readonly [
+                    (
+                        | { readonly tag: 'C0'; readonly items: readonly [] }
+                        | { readonly tag: 'C1'; readonly items: readonly [] }
+                        | { readonly tag: 'C2'; readonly items: readonly [] }
+                        | { readonly tag: 'C3'; readonly items: readonly [] }
+                        | { readonly tag: 'C4'; readonly items: readonly [] }
+                        | { readonly tag: 'C5'; readonly items: readonly [] }
+                        | { readonly tag: 'C6'; readonly items: readonly [] }
+                        | { readonly tag: 'C7'; readonly items: readonly [] }
+                        | { readonly tag: 'C8'; readonly items: readonly [] }
+                    ),
+                    (
+                        | { readonly tag: 'C0'; readonly items: readonly [] }
+                        | { readonly tag: 'C1'; readonly items: readonly [] }
+                        | { readonly tag: 'C2'; readonly items: readonly [] }
+                        | { readonly tag: 'C3'; readonly items: readonly [] }
+                        | { readonly tag: 'C4'; readonly items: readonly [] }
+                        | { readonly tag: 'C5'; readonly items: readonly [] }
+                        | { readonly tag: 'C6'; readonly items: readonly [] }
+                        | { readonly tag: 'C7'; readonly items: readonly [] }
+                        | { readonly tag: 'C8'; readonly items: readonly [] }
+                    ),
+                    (
+                        | { readonly tag: 'C0'; readonly items: readonly [] }
+                        | { readonly tag: 'C1'; readonly items: readonly [] }
+                        | { readonly tag: 'C2'; readonly items: readonly [] }
+                        | { readonly tag: 'C3'; readonly items: readonly [] }
+                        | { readonly tag: 'C4'; readonly items: readonly [] }
+                        | { readonly tag: 'C5'; readonly items: readonly [] }
+                        | { readonly tag: 'C6'; readonly items: readonly [] }
+                        | { readonly tag: 'C7'; readonly items: readonly [] }
+                        | { readonly tag: 'C8'; readonly items: readonly [] }
+                    ),
+                ]
+            >,
+            List<
+                readonly [
+                    (
+                        | { readonly tag: 'C0'; readonly items: readonly [] }
+                        | { readonly tag: 'C1'; readonly items: readonly [] }
+                        | { readonly tag: 'C2'; readonly items: readonly [] }
+                        | { readonly tag: 'C3'; readonly items: readonly [] }
+                        | { readonly tag: 'C4'; readonly items: readonly [] }
+                        | { readonly tag: 'C5'; readonly items: readonly [] }
+                        | { readonly tag: 'C6'; readonly items: readonly [] }
+                        | { readonly tag: 'C7'; readonly items: readonly [] }
+                        | { readonly tag: 'C8'; readonly items: readonly [] }
+                    ),
+                    (
+                        | { readonly tag: 'C0'; readonly items: readonly [] }
+                        | { readonly tag: 'C1'; readonly items: readonly [] }
+                        | { readonly tag: 'C2'; readonly items: readonly [] }
+                        | { readonly tag: 'C3'; readonly items: readonly [] }
+                        | { readonly tag: 'C4'; readonly items: readonly [] }
+                        | { readonly tag: 'C5'; readonly items: readonly [] }
+                        | { readonly tag: 'C6'; readonly items: readonly [] }
+                        | { readonly tag: 'C7'; readonly items: readonly [] }
+                        | { readonly tag: 'C8'; readonly items: readonly [] }
+                    ),
+                    (
+                        | { readonly tag: 'C0'; readonly items: readonly [] }
+                        | { readonly tag: 'C1'; readonly items: readonly [] }
+                        | { readonly tag: 'C2'; readonly items: readonly [] }
+                        | { readonly tag: 'C3'; readonly items: readonly [] }
+                        | { readonly tag: 'C4'; readonly items: readonly [] }
+                        | { readonly tag: 'C5'; readonly items: readonly [] }
+                        | { readonly tag: 'C6'; readonly items: readonly [] }
+                        | { readonly tag: 'C7'; readonly items: readonly [] }
+                        | { readonly tag: 'C8'; readonly items: readonly [] }
+                    ),
+                ]
+            >
+        >(
+            () =>
+                lines_2 as
+                    | List<
+                          readonly [
+                              (
+                                  | { readonly tag: 'C0'; readonly items: readonly [] }
+                                  | { readonly tag: 'C1'; readonly items: readonly [] }
+                                  | { readonly tag: 'C2'; readonly items: readonly [] }
+                                  | { readonly tag: 'C3'; readonly items: readonly [] }
+                                  | { readonly tag: 'C4'; readonly items: readonly [] }
+                                  | { readonly tag: 'C5'; readonly items: readonly [] }
+                                  | { readonly tag: 'C6'; readonly items: readonly [] }
+                                  | { readonly tag: 'C7'; readonly items: readonly [] }
+                                  | { readonly tag: 'C8'; readonly items: readonly [] }
+                              ),
+                              (
+                                  | { readonly tag: 'C0'; readonly items: readonly [] }
+                                  | { readonly tag: 'C1'; readonly items: readonly [] }
+                                  | { readonly tag: 'C2'; readonly items: readonly [] }
+                                  | { readonly tag: 'C3'; readonly items: readonly [] }
+                                  | { readonly tag: 'C4'; readonly items: readonly [] }
+                                  | { readonly tag: 'C5'; readonly items: readonly [] }
+                                  | { readonly tag: 'C6'; readonly items: readonly [] }
+                                  | { readonly tag: 'C7'; readonly items: readonly [] }
+                                  | { readonly tag: 'C8'; readonly items: readonly [] }
+                              ),
+                              (
+                                  | { readonly tag: 'C0'; readonly items: readonly [] }
+                                  | { readonly tag: 'C1'; readonly items: readonly [] }
+                                  | { readonly tag: 'C2'; readonly items: readonly [] }
+                                  | { readonly tag: 'C3'; readonly items: readonly [] }
+                                  | { readonly tag: 'C4'; readonly items: readonly [] }
+                                  | { readonly tag: 'C5'; readonly items: readonly [] }
+                                  | { readonly tag: 'C6'; readonly items: readonly [] }
+                                  | { readonly tag: 'C7'; readonly items: readonly [] }
+                                  | { readonly tag: 'C8'; readonly items: readonly [] }
+                              ),
+                          ]
+                      >
+                    | Empty,
+            (v) => {
+                lines_2 = v;
+            },
+        );
+        const tmp_2: (
+            a0: Lens<
                 List<
                     readonly [
                         (
@@ -3630,168 +3600,273 @@ function winnerIn<T, U>(
                         ),
                     ]
                 >
-            > = rt.project<
-                List<
-                    readonly [
-                        (
-                            | { readonly tag: 'C0'; readonly items: readonly [] }
-                            | { readonly tag: 'C1'; readonly items: readonly [] }
-                            | { readonly tag: 'C2'; readonly items: readonly [] }
-                            | { readonly tag: 'C3'; readonly items: readonly [] }
-                            | { readonly tag: 'C4'; readonly items: readonly [] }
-                            | { readonly tag: 'C5'; readonly items: readonly [] }
-                            | { readonly tag: 'C6'; readonly items: readonly [] }
-                            | { readonly tag: 'C7'; readonly items: readonly [] }
-                            | { readonly tag: 'C8'; readonly items: readonly [] }
-                        ),
-                        (
-                            | { readonly tag: 'C0'; readonly items: readonly [] }
-                            | { readonly tag: 'C1'; readonly items: readonly [] }
-                            | { readonly tag: 'C2'; readonly items: readonly [] }
-                            | { readonly tag: 'C3'; readonly items: readonly [] }
-                            | { readonly tag: 'C4'; readonly items: readonly [] }
-                            | { readonly tag: 'C5'; readonly items: readonly [] }
-                            | { readonly tag: 'C6'; readonly items: readonly [] }
-                            | { readonly tag: 'C7'; readonly items: readonly [] }
-                            | { readonly tag: 'C8'; readonly items: readonly [] }
-                        ),
-                        (
-                            | { readonly tag: 'C0'; readonly items: readonly [] }
-                            | { readonly tag: 'C1'; readonly items: readonly [] }
-                            | { readonly tag: 'C2'; readonly items: readonly [] }
-                            | { readonly tag: 'C3'; readonly items: readonly [] }
-                            | { readonly tag: 'C4'; readonly items: readonly [] }
-                            | { readonly tag: 'C5'; readonly items: readonly [] }
-                            | { readonly tag: 'C6'; readonly items: readonly [] }
-                            | { readonly tag: 'C7'; readonly items: readonly [] }
-                            | { readonly tag: 'C8'; readonly items: readonly [] }
-                        ),
-                    ]
-                >,
-                List<
-                    readonly [
-                        (
-                            | { readonly tag: 'C0'; readonly items: readonly [] }
-                            | { readonly tag: 'C1'; readonly items: readonly [] }
-                            | { readonly tag: 'C2'; readonly items: readonly [] }
-                            | { readonly tag: 'C3'; readonly items: readonly [] }
-                            | { readonly tag: 'C4'; readonly items: readonly [] }
-                            | { readonly tag: 'C5'; readonly items: readonly [] }
-                            | { readonly tag: 'C6'; readonly items: readonly [] }
-                            | { readonly tag: 'C7'; readonly items: readonly [] }
-                            | { readonly tag: 'C8'; readonly items: readonly [] }
-                        ),
-                        (
-                            | { readonly tag: 'C0'; readonly items: readonly [] }
-                            | { readonly tag: 'C1'; readonly items: readonly [] }
-                            | { readonly tag: 'C2'; readonly items: readonly [] }
-                            | { readonly tag: 'C3'; readonly items: readonly [] }
-                            | { readonly tag: 'C4'; readonly items: readonly [] }
-                            | { readonly tag: 'C5'; readonly items: readonly [] }
-                            | { readonly tag: 'C6'; readonly items: readonly [] }
-                            | { readonly tag: 'C7'; readonly items: readonly [] }
-                            | { readonly tag: 'C8'; readonly items: readonly [] }
-                        ),
-                        (
-                            | { readonly tag: 'C0'; readonly items: readonly [] }
-                            | { readonly tag: 'C1'; readonly items: readonly [] }
-                            | { readonly tag: 'C2'; readonly items: readonly [] }
-                            | { readonly tag: 'C3'; readonly items: readonly [] }
-                            | { readonly tag: 'C4'; readonly items: readonly [] }
-                            | { readonly tag: 'C5'; readonly items: readonly [] }
-                            | { readonly tag: 'C6'; readonly items: readonly [] }
-                            | { readonly tag: 'C7'; readonly items: readonly [] }
-                            | { readonly tag: 'C8'; readonly items: readonly [] }
-                        ),
-                    ]
-                >
-            >(
-                rt.ref<unknown, unknown>(
-                    () => lines_2,
-                    (v) => {
-                        lines_2 = v;
-                    },
+            >,
+        ) => List<
+            readonly [
+                (
+                    | { readonly tag: 'C0'; readonly items: readonly [] }
+                    | { readonly tag: 'C1'; readonly items: readonly [] }
+                    | { readonly tag: 'C2'; readonly items: readonly [] }
+                    | { readonly tag: 'C3'; readonly items: readonly [] }
+                    | { readonly tag: 'C4'; readonly items: readonly [] }
+                    | { readonly tag: 'C5'; readonly items: readonly [] }
+                    | { readonly tag: 'C6'; readonly items: readonly [] }
+                    | { readonly tag: 'C7'; readonly items: readonly [] }
+                    | { readonly tag: 'C8'; readonly items: readonly [] }
                 ),
-                [],
+                (
+                    | { readonly tag: 'C0'; readonly items: readonly [] }
+                    | { readonly tag: 'C1'; readonly items: readonly [] }
+                    | { readonly tag: 'C2'; readonly items: readonly [] }
+                    | { readonly tag: 'C3'; readonly items: readonly [] }
+                    | { readonly tag: 'C4'; readonly items: readonly [] }
+                    | { readonly tag: 'C5'; readonly items: readonly [] }
+                    | { readonly tag: 'C6'; readonly items: readonly [] }
+                    | { readonly tag: 'C7'; readonly items: readonly [] }
+                    | { readonly tag: 'C8'; readonly items: readonly [] }
+                ),
+                (
+                    | { readonly tag: 'C0'; readonly items: readonly [] }
+                    | { readonly tag: 'C1'; readonly items: readonly [] }
+                    | { readonly tag: 'C2'; readonly items: readonly [] }
+                    | { readonly tag: 'C3'; readonly items: readonly [] }
+                    | { readonly tag: 'C4'; readonly items: readonly [] }
+                    | { readonly tag: 'C5'; readonly items: readonly [] }
+                    | { readonly tag: 'C6'; readonly items: readonly [] }
+                    | { readonly tag: 'C7'; readonly items: readonly [] }
+                    | { readonly tag: 'C8'; readonly items: readonly [] }
+                ),
+            ]
+        > = (
+            a0: Lens<
+                List<
+                    readonly [
+                        (
+                            | { readonly tag: 'C0'; readonly items: readonly [] }
+                            | { readonly tag: 'C1'; readonly items: readonly [] }
+                            | { readonly tag: 'C2'; readonly items: readonly [] }
+                            | { readonly tag: 'C3'; readonly items: readonly [] }
+                            | { readonly tag: 'C4'; readonly items: readonly [] }
+                            | { readonly tag: 'C5'; readonly items: readonly [] }
+                            | { readonly tag: 'C6'; readonly items: readonly [] }
+                            | { readonly tag: 'C7'; readonly items: readonly [] }
+                            | { readonly tag: 'C8'; readonly items: readonly [] }
+                        ),
+                        (
+                            | { readonly tag: 'C0'; readonly items: readonly [] }
+                            | { readonly tag: 'C1'; readonly items: readonly [] }
+                            | { readonly tag: 'C2'; readonly items: readonly [] }
+                            | { readonly tag: 'C3'; readonly items: readonly [] }
+                            | { readonly tag: 'C4'; readonly items: readonly [] }
+                            | { readonly tag: 'C5'; readonly items: readonly [] }
+                            | { readonly tag: 'C6'; readonly items: readonly [] }
+                            | { readonly tag: 'C7'; readonly items: readonly [] }
+                            | { readonly tag: 'C8'; readonly items: readonly [] }
+                        ),
+                        (
+                            | { readonly tag: 'C0'; readonly items: readonly [] }
+                            | { readonly tag: 'C1'; readonly items: readonly [] }
+                            | { readonly tag: 'C2'; readonly items: readonly [] }
+                            | { readonly tag: 'C3'; readonly items: readonly [] }
+                            | { readonly tag: 'C4'; readonly items: readonly [] }
+                            | { readonly tag: 'C5'; readonly items: readonly [] }
+                            | { readonly tag: 'C6'; readonly items: readonly [] }
+                            | { readonly tag: 'C7'; readonly items: readonly [] }
+                            | { readonly tag: 'C8'; readonly items: readonly [] }
+                        ),
+                    ]
+                >,
+                List<
+                    readonly [
+                        (
+                            | { readonly tag: 'C0'; readonly items: readonly [] }
+                            | { readonly tag: 'C1'; readonly items: readonly [] }
+                            | { readonly tag: 'C2'; readonly items: readonly [] }
+                            | { readonly tag: 'C3'; readonly items: readonly [] }
+                            | { readonly tag: 'C4'; readonly items: readonly [] }
+                            | { readonly tag: 'C5'; readonly items: readonly [] }
+                            | { readonly tag: 'C6'; readonly items: readonly [] }
+                            | { readonly tag: 'C7'; readonly items: readonly [] }
+                            | { readonly tag: 'C8'; readonly items: readonly [] }
+                        ),
+                        (
+                            | { readonly tag: 'C0'; readonly items: readonly [] }
+                            | { readonly tag: 'C1'; readonly items: readonly [] }
+                            | { readonly tag: 'C2'; readonly items: readonly [] }
+                            | { readonly tag: 'C3'; readonly items: readonly [] }
+                            | { readonly tag: 'C4'; readonly items: readonly [] }
+                            | { readonly tag: 'C5'; readonly items: readonly [] }
+                            | { readonly tag: 'C6'; readonly items: readonly [] }
+                            | { readonly tag: 'C7'; readonly items: readonly [] }
+                            | { readonly tag: 'C8'; readonly items: readonly [] }
+                        ),
+                        (
+                            | { readonly tag: 'C0'; readonly items: readonly [] }
+                            | { readonly tag: 'C1'; readonly items: readonly [] }
+                            | { readonly tag: 'C2'; readonly items: readonly [] }
+                            | { readonly tag: 'C3'; readonly items: readonly [] }
+                            | { readonly tag: 'C4'; readonly items: readonly [] }
+                            | { readonly tag: 'C5'; readonly items: readonly [] }
+                            | { readonly tag: 'C6'; readonly items: readonly [] }
+                            | { readonly tag: 'C7'; readonly items: readonly [] }
+                            | { readonly tag: 'C8'; readonly items: readonly [] }
+                        ),
+                    ]
+                >
+            >,
+        ): List<
+            readonly [
+                (
+                    | { readonly tag: 'C0'; readonly items: readonly [] }
+                    | { readonly tag: 'C1'; readonly items: readonly [] }
+                    | { readonly tag: 'C2'; readonly items: readonly [] }
+                    | { readonly tag: 'C3'; readonly items: readonly [] }
+                    | { readonly tag: 'C4'; readonly items: readonly [] }
+                    | { readonly tag: 'C5'; readonly items: readonly [] }
+                    | { readonly tag: 'C6'; readonly items: readonly [] }
+                    | { readonly tag: 'C7'; readonly items: readonly [] }
+                    | { readonly tag: 'C8'; readonly items: readonly [] }
+                ),
+                (
+                    | { readonly tag: 'C0'; readonly items: readonly [] }
+                    | { readonly tag: 'C1'; readonly items: readonly [] }
+                    | { readonly tag: 'C2'; readonly items: readonly [] }
+                    | { readonly tag: 'C3'; readonly items: readonly [] }
+                    | { readonly tag: 'C4'; readonly items: readonly [] }
+                    | { readonly tag: 'C5'; readonly items: readonly [] }
+                    | { readonly tag: 'C6'; readonly items: readonly [] }
+                    | { readonly tag: 'C7'; readonly items: readonly [] }
+                    | { readonly tag: 'C8'; readonly items: readonly [] }
+                ),
+                (
+                    | { readonly tag: 'C0'; readonly items: readonly [] }
+                    | { readonly tag: 'C1'; readonly items: readonly [] }
+                    | { readonly tag: 'C2'; readonly items: readonly [] }
+                    | { readonly tag: 'C3'; readonly items: readonly [] }
+                    | { readonly tag: 'C4'; readonly items: readonly [] }
+                    | { readonly tag: 'C5'; readonly items: readonly [] }
+                    | { readonly tag: 'C6'; readonly items: readonly [] }
+                    | { readonly tag: 'C7'; readonly items: readonly [] }
+                    | { readonly tag: 'C8'; readonly items: readonly [] }
+                ),
+            ]
+        > => rt.copy(rt.read(a0));
+        const tmp_3: List<
+            readonly [
+                (
+                    | { readonly tag: 'C0'; readonly items: readonly [] }
+                    | { readonly tag: 'C1'; readonly items: readonly [] }
+                    | { readonly tag: 'C2'; readonly items: readonly [] }
+                    | { readonly tag: 'C3'; readonly items: readonly [] }
+                    | { readonly tag: 'C4'; readonly items: readonly [] }
+                    | { readonly tag: 'C5'; readonly items: readonly [] }
+                    | { readonly tag: 'C6'; readonly items: readonly [] }
+                    | { readonly tag: 'C7'; readonly items: readonly [] }
+                    | { readonly tag: 'C8'; readonly items: readonly [] }
+                ),
+                (
+                    | { readonly tag: 'C0'; readonly items: readonly [] }
+                    | { readonly tag: 'C1'; readonly items: readonly [] }
+                    | { readonly tag: 'C2'; readonly items: readonly [] }
+                    | { readonly tag: 'C3'; readonly items: readonly [] }
+                    | { readonly tag: 'C4'; readonly items: readonly [] }
+                    | { readonly tag: 'C5'; readonly items: readonly [] }
+                    | { readonly tag: 'C6'; readonly items: readonly [] }
+                    | { readonly tag: 'C7'; readonly items: readonly [] }
+                    | { readonly tag: 'C8'; readonly items: readonly [] }
+                ),
+                (
+                    | { readonly tag: 'C0'; readonly items: readonly [] }
+                    | { readonly tag: 'C1'; readonly items: readonly [] }
+                    | { readonly tag: 'C2'; readonly items: readonly [] }
+                    | { readonly tag: 'C3'; readonly items: readonly [] }
+                    | { readonly tag: 'C4'; readonly items: readonly [] }
+                    | { readonly tag: 'C5'; readonly items: readonly [] }
+                    | { readonly tag: 'C6'; readonly items: readonly [] }
+                    | { readonly tag: 'C7'; readonly items: readonly [] }
+                    | { readonly tag: 'C8'; readonly items: readonly [] }
+                ),
+            ]
+        > = (() => {
+            tmp.replace(
+                tmp.peek() as List<
+                    readonly [
+                        (
+                            | { readonly tag: 'C0'; readonly items: readonly [] }
+                            | { readonly tag: 'C1'; readonly items: readonly [] }
+                            | { readonly tag: 'C2'; readonly items: readonly [] }
+                            | { readonly tag: 'C3'; readonly items: readonly [] }
+                            | { readonly tag: 'C4'; readonly items: readonly [] }
+                            | { readonly tag: 'C5'; readonly items: readonly [] }
+                            | { readonly tag: 'C6'; readonly items: readonly [] }
+                            | { readonly tag: 'C7'; readonly items: readonly [] }
+                            | { readonly tag: 'C8'; readonly items: readonly [] }
+                        ),
+                        (
+                            | { readonly tag: 'C0'; readonly items: readonly [] }
+                            | { readonly tag: 'C1'; readonly items: readonly [] }
+                            | { readonly tag: 'C2'; readonly items: readonly [] }
+                            | { readonly tag: 'C3'; readonly items: readonly [] }
+                            | { readonly tag: 'C4'; readonly items: readonly [] }
+                            | { readonly tag: 'C5'; readonly items: readonly [] }
+                            | { readonly tag: 'C6'; readonly items: readonly [] }
+                            | { readonly tag: 'C7'; readonly items: readonly [] }
+                            | { readonly tag: 'C8'; readonly items: readonly [] }
+                        ),
+                        (
+                            | { readonly tag: 'C0'; readonly items: readonly [] }
+                            | { readonly tag: 'C1'; readonly items: readonly [] }
+                            | { readonly tag: 'C2'; readonly items: readonly [] }
+                            | { readonly tag: 'C3'; readonly items: readonly [] }
+                            | { readonly tag: 'C4'; readonly items: readonly [] }
+                            | { readonly tag: 'C5'; readonly items: readonly [] }
+                            | { readonly tag: 'C6'; readonly items: readonly [] }
+                            | { readonly tag: 'C7'; readonly items: readonly [] }
+                            | { readonly tag: 'C8'; readonly items: readonly [] }
+                        ),
+                    ]
+                > as unknown as List<
+                    readonly [
+                        (
+                            | { readonly tag: 'C0'; readonly items: readonly [] }
+                            | { readonly tag: 'C1'; readonly items: readonly [] }
+                            | { readonly tag: 'C2'; readonly items: readonly [] }
+                            | { readonly tag: 'C3'; readonly items: readonly [] }
+                            | { readonly tag: 'C4'; readonly items: readonly [] }
+                            | { readonly tag: 'C5'; readonly items: readonly [] }
+                            | { readonly tag: 'C6'; readonly items: readonly [] }
+                            | { readonly tag: 'C7'; readonly items: readonly [] }
+                            | { readonly tag: 'C8'; readonly items: readonly [] }
+                        ),
+                        (
+                            | { readonly tag: 'C0'; readonly items: readonly [] }
+                            | { readonly tag: 'C1'; readonly items: readonly [] }
+                            | { readonly tag: 'C2'; readonly items: readonly [] }
+                            | { readonly tag: 'C3'; readonly items: readonly [] }
+                            | { readonly tag: 'C4'; readonly items: readonly [] }
+                            | { readonly tag: 'C5'; readonly items: readonly [] }
+                            | { readonly tag: 'C6'; readonly items: readonly [] }
+                            | { readonly tag: 'C7'; readonly items: readonly [] }
+                            | { readonly tag: 'C8'; readonly items: readonly [] }
+                        ),
+                        (
+                            | { readonly tag: 'C0'; readonly items: readonly [] }
+                            | { readonly tag: 'C1'; readonly items: readonly [] }
+                            | { readonly tag: 'C2'; readonly items: readonly [] }
+                            | { readonly tag: 'C3'; readonly items: readonly [] }
+                            | { readonly tag: 'C4'; readonly items: readonly [] }
+                            | { readonly tag: 'C5'; readonly items: readonly [] }
+                            | { readonly tag: 'C6'; readonly items: readonly [] }
+                            | { readonly tag: 'C7'; readonly items: readonly [] }
+                            | { readonly tag: 'C8'; readonly items: readonly [] }
+                        ),
+                    ]
+                >,
             );
-            const tmp_2: (
-                a0: Lens<
-                    List<
-                        readonly [
-                            (
-                                | { readonly tag: 'C0'; readonly items: readonly [] }
-                                | { readonly tag: 'C1'; readonly items: readonly [] }
-                                | { readonly tag: 'C2'; readonly items: readonly [] }
-                                | { readonly tag: 'C3'; readonly items: readonly [] }
-                                | { readonly tag: 'C4'; readonly items: readonly [] }
-                                | { readonly tag: 'C5'; readonly items: readonly [] }
-                                | { readonly tag: 'C6'; readonly items: readonly [] }
-                                | { readonly tag: 'C7'; readonly items: readonly [] }
-                                | { readonly tag: 'C8'; readonly items: readonly [] }
-                            ),
-                            (
-                                | { readonly tag: 'C0'; readonly items: readonly [] }
-                                | { readonly tag: 'C1'; readonly items: readonly [] }
-                                | { readonly tag: 'C2'; readonly items: readonly [] }
-                                | { readonly tag: 'C3'; readonly items: readonly [] }
-                                | { readonly tag: 'C4'; readonly items: readonly [] }
-                                | { readonly tag: 'C5'; readonly items: readonly [] }
-                                | { readonly tag: 'C6'; readonly items: readonly [] }
-                                | { readonly tag: 'C7'; readonly items: readonly [] }
-                                | { readonly tag: 'C8'; readonly items: readonly [] }
-                            ),
-                            (
-                                | { readonly tag: 'C0'; readonly items: readonly [] }
-                                | { readonly tag: 'C1'; readonly items: readonly [] }
-                                | { readonly tag: 'C2'; readonly items: readonly [] }
-                                | { readonly tag: 'C3'; readonly items: readonly [] }
-                                | { readonly tag: 'C4'; readonly items: readonly [] }
-                                | { readonly tag: 'C5'; readonly items: readonly [] }
-                                | { readonly tag: 'C6'; readonly items: readonly [] }
-                                | { readonly tag: 'C7'; readonly items: readonly [] }
-                                | { readonly tag: 'C8'; readonly items: readonly [] }
-                            ),
-                        ]
-                    >,
-                    List<
-                        readonly [
-                            (
-                                | { readonly tag: 'C0'; readonly items: readonly [] }
-                                | { readonly tag: 'C1'; readonly items: readonly [] }
-                                | { readonly tag: 'C2'; readonly items: readonly [] }
-                                | { readonly tag: 'C3'; readonly items: readonly [] }
-                                | { readonly tag: 'C4'; readonly items: readonly [] }
-                                | { readonly tag: 'C5'; readonly items: readonly [] }
-                                | { readonly tag: 'C6'; readonly items: readonly [] }
-                                | { readonly tag: 'C7'; readonly items: readonly [] }
-                                | { readonly tag: 'C8'; readonly items: readonly [] }
-                            ),
-                            (
-                                | { readonly tag: 'C0'; readonly items: readonly [] }
-                                | { readonly tag: 'C1'; readonly items: readonly [] }
-                                | { readonly tag: 'C2'; readonly items: readonly [] }
-                                | { readonly tag: 'C3'; readonly items: readonly [] }
-                                | { readonly tag: 'C4'; readonly items: readonly [] }
-                                | { readonly tag: 'C5'; readonly items: readonly [] }
-                                | { readonly tag: 'C6'; readonly items: readonly [] }
-                                | { readonly tag: 'C7'; readonly items: readonly [] }
-                                | { readonly tag: 'C8'; readonly items: readonly [] }
-                            ),
-                            (
-                                | { readonly tag: 'C0'; readonly items: readonly [] }
-                                | { readonly tag: 'C1'; readonly items: readonly [] }
-                                | { readonly tag: 'C2'; readonly items: readonly [] }
-                                | { readonly tag: 'C3'; readonly items: readonly [] }
-                                | { readonly tag: 'C4'; readonly items: readonly [] }
-                                | { readonly tag: 'C5'; readonly items: readonly [] }
-                                | { readonly tag: 'C6'; readonly items: readonly [] }
-                                | { readonly tag: 'C7'; readonly items: readonly [] }
-                                | { readonly tag: 'C8'; readonly items: readonly [] }
-                            ),
-                        ]
-                    >
-                >,
-            ) => List<
+            return tmp_2(tmp);
+        })();
+        {
+            const matched: List<
                 readonly [
                     (
                         | { readonly tag: 'C0'; readonly items: readonly [] }
@@ -3827,84 +3902,7 @@ function winnerIn<T, U>(
                         | { readonly tag: 'C8'; readonly items: readonly [] }
                     ),
                 ]
-            > = (
-                a0: Lens<
-                    List<
-                        readonly [
-                            (
-                                | { readonly tag: 'C0'; readonly items: readonly [] }
-                                | { readonly tag: 'C1'; readonly items: readonly [] }
-                                | { readonly tag: 'C2'; readonly items: readonly [] }
-                                | { readonly tag: 'C3'; readonly items: readonly [] }
-                                | { readonly tag: 'C4'; readonly items: readonly [] }
-                                | { readonly tag: 'C5'; readonly items: readonly [] }
-                                | { readonly tag: 'C6'; readonly items: readonly [] }
-                                | { readonly tag: 'C7'; readonly items: readonly [] }
-                                | { readonly tag: 'C8'; readonly items: readonly [] }
-                            ),
-                            (
-                                | { readonly tag: 'C0'; readonly items: readonly [] }
-                                | { readonly tag: 'C1'; readonly items: readonly [] }
-                                | { readonly tag: 'C2'; readonly items: readonly [] }
-                                | { readonly tag: 'C3'; readonly items: readonly [] }
-                                | { readonly tag: 'C4'; readonly items: readonly [] }
-                                | { readonly tag: 'C5'; readonly items: readonly [] }
-                                | { readonly tag: 'C6'; readonly items: readonly [] }
-                                | { readonly tag: 'C7'; readonly items: readonly [] }
-                                | { readonly tag: 'C8'; readonly items: readonly [] }
-                            ),
-                            (
-                                | { readonly tag: 'C0'; readonly items: readonly [] }
-                                | { readonly tag: 'C1'; readonly items: readonly [] }
-                                | { readonly tag: 'C2'; readonly items: readonly [] }
-                                | { readonly tag: 'C3'; readonly items: readonly [] }
-                                | { readonly tag: 'C4'; readonly items: readonly [] }
-                                | { readonly tag: 'C5'; readonly items: readonly [] }
-                                | { readonly tag: 'C6'; readonly items: readonly [] }
-                                | { readonly tag: 'C7'; readonly items: readonly [] }
-                                | { readonly tag: 'C8'; readonly items: readonly [] }
-                            ),
-                        ]
-                    >,
-                    List<
-                        readonly [
-                            (
-                                | { readonly tag: 'C0'; readonly items: readonly [] }
-                                | { readonly tag: 'C1'; readonly items: readonly [] }
-                                | { readonly tag: 'C2'; readonly items: readonly [] }
-                                | { readonly tag: 'C3'; readonly items: readonly [] }
-                                | { readonly tag: 'C4'; readonly items: readonly [] }
-                                | { readonly tag: 'C5'; readonly items: readonly [] }
-                                | { readonly tag: 'C6'; readonly items: readonly [] }
-                                | { readonly tag: 'C7'; readonly items: readonly [] }
-                                | { readonly tag: 'C8'; readonly items: readonly [] }
-                            ),
-                            (
-                                | { readonly tag: 'C0'; readonly items: readonly [] }
-                                | { readonly tag: 'C1'; readonly items: readonly [] }
-                                | { readonly tag: 'C2'; readonly items: readonly [] }
-                                | { readonly tag: 'C3'; readonly items: readonly [] }
-                                | { readonly tag: 'C4'; readonly items: readonly [] }
-                                | { readonly tag: 'C5'; readonly items: readonly [] }
-                                | { readonly tag: 'C6'; readonly items: readonly [] }
-                                | { readonly tag: 'C7'; readonly items: readonly [] }
-                                | { readonly tag: 'C8'; readonly items: readonly [] }
-                            ),
-                            (
-                                | { readonly tag: 'C0'; readonly items: readonly [] }
-                                | { readonly tag: 'C1'; readonly items: readonly [] }
-                                | { readonly tag: 'C2'; readonly items: readonly [] }
-                                | { readonly tag: 'C3'; readonly items: readonly [] }
-                                | { readonly tag: 'C4'; readonly items: readonly [] }
-                                | { readonly tag: 'C5'; readonly items: readonly [] }
-                                | { readonly tag: 'C6'; readonly items: readonly [] }
-                                | { readonly tag: 'C7'; readonly items: readonly [] }
-                                | { readonly tag: 'C8'; readonly items: readonly [] }
-                            ),
-                        ]
-                    >
-                >,
-            ): List<
+            > = tmp_3 as List<
                 readonly [
                     (
                         | { readonly tag: 'C0'; readonly items: readonly [] }
@@ -3940,243 +3938,30 @@ function winnerIn<T, U>(
                         | { readonly tag: 'C8'; readonly items: readonly [] }
                     ),
                 ]
-            > => rt.copy(rt.read(a0));
-            const tmp_3: List<
-                readonly [
-                    (
-                        | { readonly tag: 'C0'; readonly items: readonly [] }
-                        | { readonly tag: 'C1'; readonly items: readonly [] }
-                        | { readonly tag: 'C2'; readonly items: readonly [] }
-                        | { readonly tag: 'C3'; readonly items: readonly [] }
-                        | { readonly tag: 'C4'; readonly items: readonly [] }
-                        | { readonly tag: 'C5'; readonly items: readonly [] }
-                        | { readonly tag: 'C6'; readonly items: readonly [] }
-                        | { readonly tag: 'C7'; readonly items: readonly [] }
-                        | { readonly tag: 'C8'; readonly items: readonly [] }
-                    ),
-                    (
-                        | { readonly tag: 'C0'; readonly items: readonly [] }
-                        | { readonly tag: 'C1'; readonly items: readonly [] }
-                        | { readonly tag: 'C2'; readonly items: readonly [] }
-                        | { readonly tag: 'C3'; readonly items: readonly [] }
-                        | { readonly tag: 'C4'; readonly items: readonly [] }
-                        | { readonly tag: 'C5'; readonly items: readonly [] }
-                        | { readonly tag: 'C6'; readonly items: readonly [] }
-                        | { readonly tag: 'C7'; readonly items: readonly [] }
-                        | { readonly tag: 'C8'; readonly items: readonly [] }
-                    ),
-                    (
-                        | { readonly tag: 'C0'; readonly items: readonly [] }
-                        | { readonly tag: 'C1'; readonly items: readonly [] }
-                        | { readonly tag: 'C2'; readonly items: readonly [] }
-                        | { readonly tag: 'C3'; readonly items: readonly [] }
-                        | { readonly tag: 'C4'; readonly items: readonly [] }
-                        | { readonly tag: 'C5'; readonly items: readonly [] }
-                        | { readonly tag: 'C6'; readonly items: readonly [] }
-                        | { readonly tag: 'C7'; readonly items: readonly [] }
-                        | { readonly tag: 'C8'; readonly items: readonly [] }
-                    ),
-                ]
-            > = (() => {
-                tmp.replace(
-                    tmp.peek() as List<
-                        readonly [
-                            (
-                                | { readonly tag: 'C0'; readonly items: readonly [] }
-                                | { readonly tag: 'C1'; readonly items: readonly [] }
-                                | { readonly tag: 'C2'; readonly items: readonly [] }
-                                | { readonly tag: 'C3'; readonly items: readonly [] }
-                                | { readonly tag: 'C4'; readonly items: readonly [] }
-                                | { readonly tag: 'C5'; readonly items: readonly [] }
-                                | { readonly tag: 'C6'; readonly items: readonly [] }
-                                | { readonly tag: 'C7'; readonly items: readonly [] }
-                                | { readonly tag: 'C8'; readonly items: readonly [] }
-                            ),
-                            (
-                                | { readonly tag: 'C0'; readonly items: readonly [] }
-                                | { readonly tag: 'C1'; readonly items: readonly [] }
-                                | { readonly tag: 'C2'; readonly items: readonly [] }
-                                | { readonly tag: 'C3'; readonly items: readonly [] }
-                                | { readonly tag: 'C4'; readonly items: readonly [] }
-                                | { readonly tag: 'C5'; readonly items: readonly [] }
-                                | { readonly tag: 'C6'; readonly items: readonly [] }
-                                | { readonly tag: 'C7'; readonly items: readonly [] }
-                                | { readonly tag: 'C8'; readonly items: readonly [] }
-                            ),
-                            (
-                                | { readonly tag: 'C0'; readonly items: readonly [] }
-                                | { readonly tag: 'C1'; readonly items: readonly [] }
-                                | { readonly tag: 'C2'; readonly items: readonly [] }
-                                | { readonly tag: 'C3'; readonly items: readonly [] }
-                                | { readonly tag: 'C4'; readonly items: readonly [] }
-                                | { readonly tag: 'C5'; readonly items: readonly [] }
-                                | { readonly tag: 'C6'; readonly items: readonly [] }
-                                | { readonly tag: 'C7'; readonly items: readonly [] }
-                                | { readonly tag: 'C8'; readonly items: readonly [] }
-                            ),
-                        ]
-                    > as unknown as List<
-                        readonly [
-                            (
-                                | { readonly tag: 'C0'; readonly items: readonly [] }
-                                | { readonly tag: 'C1'; readonly items: readonly [] }
-                                | { readonly tag: 'C2'; readonly items: readonly [] }
-                                | { readonly tag: 'C3'; readonly items: readonly [] }
-                                | { readonly tag: 'C4'; readonly items: readonly [] }
-                                | { readonly tag: 'C5'; readonly items: readonly [] }
-                                | { readonly tag: 'C6'; readonly items: readonly [] }
-                                | { readonly tag: 'C7'; readonly items: readonly [] }
-                                | { readonly tag: 'C8'; readonly items: readonly [] }
-                            ),
-                            (
-                                | { readonly tag: 'C0'; readonly items: readonly [] }
-                                | { readonly tag: 'C1'; readonly items: readonly [] }
-                                | { readonly tag: 'C2'; readonly items: readonly [] }
-                                | { readonly tag: 'C3'; readonly items: readonly [] }
-                                | { readonly tag: 'C4'; readonly items: readonly [] }
-                                | { readonly tag: 'C5'; readonly items: readonly [] }
-                                | { readonly tag: 'C6'; readonly items: readonly [] }
-                                | { readonly tag: 'C7'; readonly items: readonly [] }
-                                | { readonly tag: 'C8'; readonly items: readonly [] }
-                            ),
-                            (
-                                | { readonly tag: 'C0'; readonly items: readonly [] }
-                                | { readonly tag: 'C1'; readonly items: readonly [] }
-                                | { readonly tag: 'C2'; readonly items: readonly [] }
-                                | { readonly tag: 'C3'; readonly items: readonly [] }
-                                | { readonly tag: 'C4'; readonly items: readonly [] }
-                                | { readonly tag: 'C5'; readonly items: readonly [] }
-                                | { readonly tag: 'C6'; readonly items: readonly [] }
-                                | { readonly tag: 'C7'; readonly items: readonly [] }
-                                | { readonly tag: 'C8'; readonly items: readonly [] }
-                            ),
-                        ]
-                    >,
-                );
-                let result: List<
-                    readonly [
-                        (
-                            | { readonly tag: 'C0'; readonly items: readonly [] }
-                            | { readonly tag: 'C1'; readonly items: readonly [] }
-                            | { readonly tag: 'C2'; readonly items: readonly [] }
-                            | { readonly tag: 'C3'; readonly items: readonly [] }
-                            | { readonly tag: 'C4'; readonly items: readonly [] }
-                            | { readonly tag: 'C5'; readonly items: readonly [] }
-                            | { readonly tag: 'C6'; readonly items: readonly [] }
-                            | { readonly tag: 'C7'; readonly items: readonly [] }
-                            | { readonly tag: 'C8'; readonly items: readonly [] }
-                        ),
-                        (
-                            | { readonly tag: 'C0'; readonly items: readonly [] }
-                            | { readonly tag: 'C1'; readonly items: readonly [] }
-                            | { readonly tag: 'C2'; readonly items: readonly [] }
-                            | { readonly tag: 'C3'; readonly items: readonly [] }
-                            | { readonly tag: 'C4'; readonly items: readonly [] }
-                            | { readonly tag: 'C5'; readonly items: readonly [] }
-                            | { readonly tag: 'C6'; readonly items: readonly [] }
-                            | { readonly tag: 'C7'; readonly items: readonly [] }
-                            | { readonly tag: 'C8'; readonly items: readonly [] }
-                        ),
-                        (
-                            | { readonly tag: 'C0'; readonly items: readonly [] }
-                            | { readonly tag: 'C1'; readonly items: readonly [] }
-                            | { readonly tag: 'C2'; readonly items: readonly [] }
-                            | { readonly tag: 'C3'; readonly items: readonly [] }
-                            | { readonly tag: 'C4'; readonly items: readonly [] }
-                            | { readonly tag: 'C5'; readonly items: readonly [] }
-                            | { readonly tag: 'C6'; readonly items: readonly [] }
-                            | { readonly tag: 'C7'; readonly items: readonly [] }
-                            | { readonly tag: 'C8'; readonly items: readonly [] }
-                        ),
-                    ]
-                >;
-                try {
-                    result = tmp_2(tmp);
-                } catch (error) {
-                    if (!(error instanceof LaminarThrow)) throw error;
-                    tmp.finish();
-                    throw error;
+            >;
+            switch (matched['tag']) {
+                case 'nil': {
+                    const tmp_4:
+                        | { readonly tag: 'Empty'; readonly items: readonly [] }
+                        | {
+                              [K in keyof T]: {
+                                  readonly tag: K;
+                                  readonly items: T[K] extends null
+                                      ? readonly []
+                                      : T[K] extends readonly unknown[]
+                                        ? T[K]
+                                        : never;
+                              };
+                          }[keyof T] = { tag: 'Empty', items: [] };
+                    return tmp_4;
                 }
-                tmp.finish();
-                return result;
-            })();
-            {
-                const matched: List<
-                    readonly [
-                        (
-                            | { readonly tag: 'C0'; readonly items: readonly [] }
-                            | { readonly tag: 'C1'; readonly items: readonly [] }
-                            | { readonly tag: 'C2'; readonly items: readonly [] }
-                            | { readonly tag: 'C3'; readonly items: readonly [] }
-                            | { readonly tag: 'C4'; readonly items: readonly [] }
-                            | { readonly tag: 'C5'; readonly items: readonly [] }
-                            | { readonly tag: 'C6'; readonly items: readonly [] }
-                            | { readonly tag: 'C7'; readonly items: readonly [] }
-                            | { readonly tag: 'C8'; readonly items: readonly [] }
-                        ),
-                        (
-                            | { readonly tag: 'C0'; readonly items: readonly [] }
-                            | { readonly tag: 'C1'; readonly items: readonly [] }
-                            | { readonly tag: 'C2'; readonly items: readonly [] }
-                            | { readonly tag: 'C3'; readonly items: readonly [] }
-                            | { readonly tag: 'C4'; readonly items: readonly [] }
-                            | { readonly tag: 'C5'; readonly items: readonly [] }
-                            | { readonly tag: 'C6'; readonly items: readonly [] }
-                            | { readonly tag: 'C7'; readonly items: readonly [] }
-                            | { readonly tag: 'C8'; readonly items: readonly [] }
-                        ),
-                        (
-                            | { readonly tag: 'C0'; readonly items: readonly [] }
-                            | { readonly tag: 'C1'; readonly items: readonly [] }
-                            | { readonly tag: 'C2'; readonly items: readonly [] }
-                            | { readonly tag: 'C3'; readonly items: readonly [] }
-                            | { readonly tag: 'C4'; readonly items: readonly [] }
-                            | { readonly tag: 'C5'; readonly items: readonly [] }
-                            | { readonly tag: 'C6'; readonly items: readonly [] }
-                            | { readonly tag: 'C7'; readonly items: readonly [] }
-                            | { readonly tag: 'C8'; readonly items: readonly [] }
-                        ),
-                    ]
-                > = tmp_3 as List<
-                    readonly [
-                        (
-                            | { readonly tag: 'C0'; readonly items: readonly [] }
-                            | { readonly tag: 'C1'; readonly items: readonly [] }
-                            | { readonly tag: 'C2'; readonly items: readonly [] }
-                            | { readonly tag: 'C3'; readonly items: readonly [] }
-                            | { readonly tag: 'C4'; readonly items: readonly [] }
-                            | { readonly tag: 'C5'; readonly items: readonly [] }
-                            | { readonly tag: 'C6'; readonly items: readonly [] }
-                            | { readonly tag: 'C7'; readonly items: readonly [] }
-                            | { readonly tag: 'C8'; readonly items: readonly [] }
-                        ),
-                        (
-                            | { readonly tag: 'C0'; readonly items: readonly [] }
-                            | { readonly tag: 'C1'; readonly items: readonly [] }
-                            | { readonly tag: 'C2'; readonly items: readonly [] }
-                            | { readonly tag: 'C3'; readonly items: readonly [] }
-                            | { readonly tag: 'C4'; readonly items: readonly [] }
-                            | { readonly tag: 'C5'; readonly items: readonly [] }
-                            | { readonly tag: 'C6'; readonly items: readonly [] }
-                            | { readonly tag: 'C7'; readonly items: readonly [] }
-                            | { readonly tag: 'C8'; readonly items: readonly [] }
-                        ),
-                        (
-                            | { readonly tag: 'C0'; readonly items: readonly [] }
-                            | { readonly tag: 'C1'; readonly items: readonly [] }
-                            | { readonly tag: 'C2'; readonly items: readonly [] }
-                            | { readonly tag: 'C3'; readonly items: readonly [] }
-                            | { readonly tag: 'C4'; readonly items: readonly [] }
-                            | { readonly tag: 'C5'; readonly items: readonly [] }
-                            | { readonly tag: 'C6'; readonly items: readonly [] }
-                            | { readonly tag: 'C7'; readonly items: readonly [] }
-                            | { readonly tag: 'C8'; readonly items: readonly [] }
-                        ),
-                    ]
-                >;
-                switch (matched['tag']) {
-                    case 'nil': {
-                        const tmp_4:
+                case 'cons': {
+                    a = matched.items[0][0];
+                    b = matched.items[0][1];
+                    c = matched.items[0][2];
+                    rest = matched.items[1];
+                    const tmp_5: Lens<
+                        Vector<
                             | { readonly tag: 'Empty'; readonly items: readonly [] }
                             | {
                                   [K in keyof T]: {
@@ -4187,559 +3972,9 @@ function winnerIn<T, U>(
                                             ? T[K]
                                             : never;
                                   };
-                              }[keyof T] = { tag: 'Empty', items: [] };
-                        return settle(tmp_4);
-                    }
-                    case 'cons': {
-                        a = matched.items[0][0];
-                        b = matched.items[0][1];
-                        c = matched.items[0][2];
-                        rest = matched.items[1];
-                        const tmp_5: Lens<
-                            Vector<
-                                | { readonly tag: 'Empty'; readonly items: readonly [] }
-                                | {
-                                      [K in keyof T]: {
-                                          readonly tag: K;
-                                          readonly items: T[K] extends null
-                                              ? readonly []
-                                              : T[K] extends readonly unknown[]
-                                                ? T[K]
-                                                : never;
-                                      };
-                                  }[keyof T]
-                            >,
-                            Vector<
-                                | { readonly tag: 'Empty'; readonly items: readonly [] }
-                                | {
-                                      [K in keyof T]: {
-                                          readonly tag: K;
-                                          readonly items: T[K] extends null
-                                              ? readonly []
-                                              : T[K] extends readonly unknown[]
-                                                ? T[K]
-                                                : never;
-                                      };
-                                  }[keyof T]
-                            >
-                        > = rt.borrow<
-                            Vector<
-                                | { readonly tag: 'Empty'; readonly items: readonly [] }
-                                | {
-                                      [K in keyof T]: {
-                                          readonly tag: K;
-                                          readonly items: T[K] extends null
-                                              ? readonly []
-                                              : T[K] extends readonly unknown[]
-                                                ? T[K]
-                                                : never;
-                                      };
-                                  }[keyof T]
-                            >,
-                            Vector<
-                                | { readonly tag: 'Empty'; readonly items: readonly [] }
-                                | {
-                                      [K in keyof T]: {
-                                          readonly tag: K;
-                                          readonly items: T[K] extends null
-                                              ? readonly []
-                                              : T[K] extends readonly unknown[]
-                                                ? T[K]
-                                                : never;
-                                      };
-                                  }[keyof T]
-                            >
-                        >(board_2 as Lens<unknown, unknown>, []);
-                        const tmp_6: Lens<
-                            | { readonly tag: 'C0'; readonly items: readonly [] }
-                            | { readonly tag: 'C1'; readonly items: readonly [] }
-                            | { readonly tag: 'C2'; readonly items: readonly [] }
-                            | { readonly tag: 'C3'; readonly items: readonly [] }
-                            | { readonly tag: 'C4'; readonly items: readonly [] }
-                            | { readonly tag: 'C5'; readonly items: readonly [] }
-                            | { readonly tag: 'C6'; readonly items: readonly [] }
-                            | { readonly tag: 'C7'; readonly items: readonly [] }
-                            | { readonly tag: 'C8'; readonly items: readonly [] },
-                            | { readonly tag: 'C0'; readonly items: readonly [] }
-                            | { readonly tag: 'C1'; readonly items: readonly [] }
-                            | { readonly tag: 'C2'; readonly items: readonly [] }
-                            | { readonly tag: 'C3'; readonly items: readonly [] }
-                            | { readonly tag: 'C4'; readonly items: readonly [] }
-                            | { readonly tag: 'C5'; readonly items: readonly [] }
-                            | { readonly tag: 'C6'; readonly items: readonly [] }
-                            | { readonly tag: 'C7'; readonly items: readonly [] }
-                            | { readonly tag: 'C8'; readonly items: readonly [] }
-                        > = rt.project<
-                            | { readonly tag: 'C0'; readonly items: readonly [] }
-                            | { readonly tag: 'C1'; readonly items: readonly [] }
-                            | { readonly tag: 'C2'; readonly items: readonly [] }
-                            | { readonly tag: 'C3'; readonly items: readonly [] }
-                            | { readonly tag: 'C4'; readonly items: readonly [] }
-                            | { readonly tag: 'C5'; readonly items: readonly [] }
-                            | { readonly tag: 'C6'; readonly items: readonly [] }
-                            | { readonly tag: 'C7'; readonly items: readonly [] }
-                            | { readonly tag: 'C8'; readonly items: readonly [] },
-                            | { readonly tag: 'C0'; readonly items: readonly [] }
-                            | { readonly tag: 'C1'; readonly items: readonly [] }
-                            | { readonly tag: 'C2'; readonly items: readonly [] }
-                            | { readonly tag: 'C3'; readonly items: readonly [] }
-                            | { readonly tag: 'C4'; readonly items: readonly [] }
-                            | { readonly tag: 'C5'; readonly items: readonly [] }
-                            | { readonly tag: 'C6'; readonly items: readonly [] }
-                            | { readonly tag: 'C7'; readonly items: readonly [] }
-                            | { readonly tag: 'C8'; readonly items: readonly [] }
-                        >(
-                            rt.ref<unknown, unknown>(
-                                () => a,
-                                (v) => {
-                                    a = v;
-                                },
-                            ),
-                            [],
-                        );
-                        const tmp_7: (
-                            a0: Lens<
-                                | { readonly tag: 'C0'; readonly items: readonly [] }
-                                | { readonly tag: 'C1'; readonly items: readonly [] }
-                                | { readonly tag: 'C2'; readonly items: readonly [] }
-                                | { readonly tag: 'C3'; readonly items: readonly [] }
-                                | { readonly tag: 'C4'; readonly items: readonly [] }
-                                | { readonly tag: 'C5'; readonly items: readonly [] }
-                                | { readonly tag: 'C6'; readonly items: readonly [] }
-                                | { readonly tag: 'C7'; readonly items: readonly [] }
-                                | { readonly tag: 'C8'; readonly items: readonly [] },
-                                | { readonly tag: 'C0'; readonly items: readonly [] }
-                                | { readonly tag: 'C1'; readonly items: readonly [] }
-                                | { readonly tag: 'C2'; readonly items: readonly [] }
-                                | { readonly tag: 'C3'; readonly items: readonly [] }
-                                | { readonly tag: 'C4'; readonly items: readonly [] }
-                                | { readonly tag: 'C5'; readonly items: readonly [] }
-                                | { readonly tag: 'C6'; readonly items: readonly [] }
-                                | { readonly tag: 'C7'; readonly items: readonly [] }
-                                | { readonly tag: 'C8'; readonly items: readonly [] }
-                            >,
-                        ) =>
-                            | { readonly tag: 'C0'; readonly items: readonly [] }
-                            | { readonly tag: 'C1'; readonly items: readonly [] }
-                            | { readonly tag: 'C2'; readonly items: readonly [] }
-                            | { readonly tag: 'C3'; readonly items: readonly [] }
-                            | { readonly tag: 'C4'; readonly items: readonly [] }
-                            | { readonly tag: 'C5'; readonly items: readonly [] }
-                            | { readonly tag: 'C6'; readonly items: readonly [] }
-                            | { readonly tag: 'C7'; readonly items: readonly [] }
-                            | { readonly tag: 'C8'; readonly items: readonly [] } = (
-                            a0: Lens<
-                                | { readonly tag: 'C0'; readonly items: readonly [] }
-                                | { readonly tag: 'C1'; readonly items: readonly [] }
-                                | { readonly tag: 'C2'; readonly items: readonly [] }
-                                | { readonly tag: 'C3'; readonly items: readonly [] }
-                                | { readonly tag: 'C4'; readonly items: readonly [] }
-                                | { readonly tag: 'C5'; readonly items: readonly [] }
-                                | { readonly tag: 'C6'; readonly items: readonly [] }
-                                | { readonly tag: 'C7'; readonly items: readonly [] }
-                                | { readonly tag: 'C8'; readonly items: readonly [] },
-                                | { readonly tag: 'C0'; readonly items: readonly [] }
-                                | { readonly tag: 'C1'; readonly items: readonly [] }
-                                | { readonly tag: 'C2'; readonly items: readonly [] }
-                                | { readonly tag: 'C3'; readonly items: readonly [] }
-                                | { readonly tag: 'C4'; readonly items: readonly [] }
-                                | { readonly tag: 'C5'; readonly items: readonly [] }
-                                | { readonly tag: 'C6'; readonly items: readonly [] }
-                                | { readonly tag: 'C7'; readonly items: readonly [] }
-                                | { readonly tag: 'C8'; readonly items: readonly [] }
-                            >,
-                        ):
-                            | { readonly tag: 'C0'; readonly items: readonly [] }
-                            | { readonly tag: 'C1'; readonly items: readonly [] }
-                            | { readonly tag: 'C2'; readonly items: readonly [] }
-                            | { readonly tag: 'C3'; readonly items: readonly [] }
-                            | { readonly tag: 'C4'; readonly items: readonly [] }
-                            | { readonly tag: 'C5'; readonly items: readonly [] }
-                            | { readonly tag: 'C6'; readonly items: readonly [] }
-                            | { readonly tag: 'C7'; readonly items: readonly [] }
-                            | { readonly tag: 'C8'; readonly items: readonly [] } =>
-                            rt.copy(rt.read(a0));
-                        const tmp_8:
-                            | { readonly tag: 'C0'; readonly items: readonly [] }
-                            | { readonly tag: 'C1'; readonly items: readonly [] }
-                            | { readonly tag: 'C2'; readonly items: readonly [] }
-                            | { readonly tag: 'C3'; readonly items: readonly [] }
-                            | { readonly tag: 'C4'; readonly items: readonly [] }
-                            | { readonly tag: 'C5'; readonly items: readonly [] }
-                            | { readonly tag: 'C6'; readonly items: readonly [] }
-                            | { readonly tag: 'C7'; readonly items: readonly [] }
-                            | { readonly tag: 'C8'; readonly items: readonly [] } = (() => {
-                            tmp_6.replace(
-                                tmp_6.peek() as
-                                    | { readonly tag: 'C0'; readonly items: readonly [] }
-                                    | { readonly tag: 'C1'; readonly items: readonly [] }
-                                    | { readonly tag: 'C2'; readonly items: readonly [] }
-                                    | { readonly tag: 'C3'; readonly items: readonly [] }
-                                    | { readonly tag: 'C4'; readonly items: readonly [] }
-                                    | { readonly tag: 'C5'; readonly items: readonly [] }
-                                    | { readonly tag: 'C6'; readonly items: readonly [] }
-                                    | { readonly tag: 'C7'; readonly items: readonly [] }
-                                    | {
-                                          readonly tag: 'C8';
-                                          readonly items: readonly [];
-                                      } as unknown as
-                                    | { readonly tag: 'C0'; readonly items: readonly [] }
-                                    | { readonly tag: 'C1'; readonly items: readonly [] }
-                                    | { readonly tag: 'C2'; readonly items: readonly [] }
-                                    | { readonly tag: 'C3'; readonly items: readonly [] }
-                                    | { readonly tag: 'C4'; readonly items: readonly [] }
-                                    | { readonly tag: 'C5'; readonly items: readonly [] }
-                                    | { readonly tag: 'C6'; readonly items: readonly [] }
-                                    | { readonly tag: 'C7'; readonly items: readonly [] }
-                                    | { readonly tag: 'C8'; readonly items: readonly [] },
-                            );
-                            let result:
-                                | { readonly tag: 'C0'; readonly items: readonly [] }
-                                | { readonly tag: 'C1'; readonly items: readonly [] }
-                                | { readonly tag: 'C2'; readonly items: readonly [] }
-                                | { readonly tag: 'C3'; readonly items: readonly [] }
-                                | { readonly tag: 'C4'; readonly items: readonly [] }
-                                | { readonly tag: 'C5'; readonly items: readonly [] }
-                                | { readonly tag: 'C6'; readonly items: readonly [] }
-                                | { readonly tag: 'C7'; readonly items: readonly [] }
-                                | { readonly tag: 'C8'; readonly items: readonly [] };
-                            try {
-                                result = tmp_7(tmp_6);
-                            } catch (error) {
-                                if (!(error instanceof LaminarThrow)) throw error;
-                                tmp_6.finish();
-                                throw error;
-                            }
-                            tmp_6.finish();
-                            return result;
-                        })();
-                        const tmp_9: Lens<
-                            | { readonly tag: 'C0'; readonly items: readonly [] }
-                            | { readonly tag: 'C1'; readonly items: readonly [] }
-                            | { readonly tag: 'C2'; readonly items: readonly [] }
-                            | { readonly tag: 'C3'; readonly items: readonly [] }
-                            | { readonly tag: 'C4'; readonly items: readonly [] }
-                            | { readonly tag: 'C5'; readonly items: readonly [] }
-                            | { readonly tag: 'C6'; readonly items: readonly [] }
-                            | { readonly tag: 'C7'; readonly items: readonly [] }
-                            | { readonly tag: 'C8'; readonly items: readonly [] },
-                            | { readonly tag: 'C0'; readonly items: readonly [] }
-                            | { readonly tag: 'C1'; readonly items: readonly [] }
-                            | { readonly tag: 'C2'; readonly items: readonly [] }
-                            | { readonly tag: 'C3'; readonly items: readonly [] }
-                            | { readonly tag: 'C4'; readonly items: readonly [] }
-                            | { readonly tag: 'C5'; readonly items: readonly [] }
-                            | { readonly tag: 'C6'; readonly items: readonly [] }
-                            | { readonly tag: 'C7'; readonly items: readonly [] }
-                            | { readonly tag: 'C8'; readonly items: readonly [] }
-                        > = rt.project<
-                            | { readonly tag: 'C0'; readonly items: readonly [] }
-                            | { readonly tag: 'C1'; readonly items: readonly [] }
-                            | { readonly tag: 'C2'; readonly items: readonly [] }
-                            | { readonly tag: 'C3'; readonly items: readonly [] }
-                            | { readonly tag: 'C4'; readonly items: readonly [] }
-                            | { readonly tag: 'C5'; readonly items: readonly [] }
-                            | { readonly tag: 'C6'; readonly items: readonly [] }
-                            | { readonly tag: 'C7'; readonly items: readonly [] }
-                            | { readonly tag: 'C8'; readonly items: readonly [] },
-                            | { readonly tag: 'C0'; readonly items: readonly [] }
-                            | { readonly tag: 'C1'; readonly items: readonly [] }
-                            | { readonly tag: 'C2'; readonly items: readonly [] }
-                            | { readonly tag: 'C3'; readonly items: readonly [] }
-                            | { readonly tag: 'C4'; readonly items: readonly [] }
-                            | { readonly tag: 'C5'; readonly items: readonly [] }
-                            | { readonly tag: 'C6'; readonly items: readonly [] }
-                            | { readonly tag: 'C7'; readonly items: readonly [] }
-                            | { readonly tag: 'C8'; readonly items: readonly [] }
-                        >(
-                            rt.ref<unknown, unknown>(
-                                () => b,
-                                (v) => {
-                                    b = v;
-                                },
-                            ),
-                            [],
-                        );
-                        const tmp_10: (
-                            a0: Lens<
-                                | { readonly tag: 'C0'; readonly items: readonly [] }
-                                | { readonly tag: 'C1'; readonly items: readonly [] }
-                                | { readonly tag: 'C2'; readonly items: readonly [] }
-                                | { readonly tag: 'C3'; readonly items: readonly [] }
-                                | { readonly tag: 'C4'; readonly items: readonly [] }
-                                | { readonly tag: 'C5'; readonly items: readonly [] }
-                                | { readonly tag: 'C6'; readonly items: readonly [] }
-                                | { readonly tag: 'C7'; readonly items: readonly [] }
-                                | { readonly tag: 'C8'; readonly items: readonly [] },
-                                | { readonly tag: 'C0'; readonly items: readonly [] }
-                                | { readonly tag: 'C1'; readonly items: readonly [] }
-                                | { readonly tag: 'C2'; readonly items: readonly [] }
-                                | { readonly tag: 'C3'; readonly items: readonly [] }
-                                | { readonly tag: 'C4'; readonly items: readonly [] }
-                                | { readonly tag: 'C5'; readonly items: readonly [] }
-                                | { readonly tag: 'C6'; readonly items: readonly [] }
-                                | { readonly tag: 'C7'; readonly items: readonly [] }
-                                | { readonly tag: 'C8'; readonly items: readonly [] }
-                            >,
-                        ) =>
-                            | { readonly tag: 'C0'; readonly items: readonly [] }
-                            | { readonly tag: 'C1'; readonly items: readonly [] }
-                            | { readonly tag: 'C2'; readonly items: readonly [] }
-                            | { readonly tag: 'C3'; readonly items: readonly [] }
-                            | { readonly tag: 'C4'; readonly items: readonly [] }
-                            | { readonly tag: 'C5'; readonly items: readonly [] }
-                            | { readonly tag: 'C6'; readonly items: readonly [] }
-                            | { readonly tag: 'C7'; readonly items: readonly [] }
-                            | { readonly tag: 'C8'; readonly items: readonly [] } = (
-                            a0: Lens<
-                                | { readonly tag: 'C0'; readonly items: readonly [] }
-                                | { readonly tag: 'C1'; readonly items: readonly [] }
-                                | { readonly tag: 'C2'; readonly items: readonly [] }
-                                | { readonly tag: 'C3'; readonly items: readonly [] }
-                                | { readonly tag: 'C4'; readonly items: readonly [] }
-                                | { readonly tag: 'C5'; readonly items: readonly [] }
-                                | { readonly tag: 'C6'; readonly items: readonly [] }
-                                | { readonly tag: 'C7'; readonly items: readonly [] }
-                                | { readonly tag: 'C8'; readonly items: readonly [] },
-                                | { readonly tag: 'C0'; readonly items: readonly [] }
-                                | { readonly tag: 'C1'; readonly items: readonly [] }
-                                | { readonly tag: 'C2'; readonly items: readonly [] }
-                                | { readonly tag: 'C3'; readonly items: readonly [] }
-                                | { readonly tag: 'C4'; readonly items: readonly [] }
-                                | { readonly tag: 'C5'; readonly items: readonly [] }
-                                | { readonly tag: 'C6'; readonly items: readonly [] }
-                                | { readonly tag: 'C7'; readonly items: readonly [] }
-                                | { readonly tag: 'C8'; readonly items: readonly [] }
-                            >,
-                        ):
-                            | { readonly tag: 'C0'; readonly items: readonly [] }
-                            | { readonly tag: 'C1'; readonly items: readonly [] }
-                            | { readonly tag: 'C2'; readonly items: readonly [] }
-                            | { readonly tag: 'C3'; readonly items: readonly [] }
-                            | { readonly tag: 'C4'; readonly items: readonly [] }
-                            | { readonly tag: 'C5'; readonly items: readonly [] }
-                            | { readonly tag: 'C6'; readonly items: readonly [] }
-                            | { readonly tag: 'C7'; readonly items: readonly [] }
-                            | { readonly tag: 'C8'; readonly items: readonly [] } =>
-                            rt.copy(rt.read(a0));
-                        const tmp_11:
-                            | { readonly tag: 'C0'; readonly items: readonly [] }
-                            | { readonly tag: 'C1'; readonly items: readonly [] }
-                            | { readonly tag: 'C2'; readonly items: readonly [] }
-                            | { readonly tag: 'C3'; readonly items: readonly [] }
-                            | { readonly tag: 'C4'; readonly items: readonly [] }
-                            | { readonly tag: 'C5'; readonly items: readonly [] }
-                            | { readonly tag: 'C6'; readonly items: readonly [] }
-                            | { readonly tag: 'C7'; readonly items: readonly [] }
-                            | { readonly tag: 'C8'; readonly items: readonly [] } = (() => {
-                            tmp_9.replace(
-                                tmp_9.peek() as
-                                    | { readonly tag: 'C0'; readonly items: readonly [] }
-                                    | { readonly tag: 'C1'; readonly items: readonly [] }
-                                    | { readonly tag: 'C2'; readonly items: readonly [] }
-                                    | { readonly tag: 'C3'; readonly items: readonly [] }
-                                    | { readonly tag: 'C4'; readonly items: readonly [] }
-                                    | { readonly tag: 'C5'; readonly items: readonly [] }
-                                    | { readonly tag: 'C6'; readonly items: readonly [] }
-                                    | { readonly tag: 'C7'; readonly items: readonly [] }
-                                    | {
-                                          readonly tag: 'C8';
-                                          readonly items: readonly [];
-                                      } as unknown as
-                                    | { readonly tag: 'C0'; readonly items: readonly [] }
-                                    | { readonly tag: 'C1'; readonly items: readonly [] }
-                                    | { readonly tag: 'C2'; readonly items: readonly [] }
-                                    | { readonly tag: 'C3'; readonly items: readonly [] }
-                                    | { readonly tag: 'C4'; readonly items: readonly [] }
-                                    | { readonly tag: 'C5'; readonly items: readonly [] }
-                                    | { readonly tag: 'C6'; readonly items: readonly [] }
-                                    | { readonly tag: 'C7'; readonly items: readonly [] }
-                                    | { readonly tag: 'C8'; readonly items: readonly [] },
-                            );
-                            let result:
-                                | { readonly tag: 'C0'; readonly items: readonly [] }
-                                | { readonly tag: 'C1'; readonly items: readonly [] }
-                                | { readonly tag: 'C2'; readonly items: readonly [] }
-                                | { readonly tag: 'C3'; readonly items: readonly [] }
-                                | { readonly tag: 'C4'; readonly items: readonly [] }
-                                | { readonly tag: 'C5'; readonly items: readonly [] }
-                                | { readonly tag: 'C6'; readonly items: readonly [] }
-                                | { readonly tag: 'C7'; readonly items: readonly [] }
-                                | { readonly tag: 'C8'; readonly items: readonly [] };
-                            try {
-                                result = tmp_10(tmp_9);
-                            } catch (error) {
-                                if (!(error instanceof LaminarThrow)) throw error;
-                                tmp_9.finish();
-                                throw error;
-                            }
-                            tmp_9.finish();
-                            return result;
-                        })();
-                        const tmp_12: Lens<
-                            | { readonly tag: 'C0'; readonly items: readonly [] }
-                            | { readonly tag: 'C1'; readonly items: readonly [] }
-                            | { readonly tag: 'C2'; readonly items: readonly [] }
-                            | { readonly tag: 'C3'; readonly items: readonly [] }
-                            | { readonly tag: 'C4'; readonly items: readonly [] }
-                            | { readonly tag: 'C5'; readonly items: readonly [] }
-                            | { readonly tag: 'C6'; readonly items: readonly [] }
-                            | { readonly tag: 'C7'; readonly items: readonly [] }
-                            | { readonly tag: 'C8'; readonly items: readonly [] },
-                            | { readonly tag: 'C0'; readonly items: readonly [] }
-                            | { readonly tag: 'C1'; readonly items: readonly [] }
-                            | { readonly tag: 'C2'; readonly items: readonly [] }
-                            | { readonly tag: 'C3'; readonly items: readonly [] }
-                            | { readonly tag: 'C4'; readonly items: readonly [] }
-                            | { readonly tag: 'C5'; readonly items: readonly [] }
-                            | { readonly tag: 'C6'; readonly items: readonly [] }
-                            | { readonly tag: 'C7'; readonly items: readonly [] }
-                            | { readonly tag: 'C8'; readonly items: readonly [] }
-                        > = rt.project<
-                            | { readonly tag: 'C0'; readonly items: readonly [] }
-                            | { readonly tag: 'C1'; readonly items: readonly [] }
-                            | { readonly tag: 'C2'; readonly items: readonly [] }
-                            | { readonly tag: 'C3'; readonly items: readonly [] }
-                            | { readonly tag: 'C4'; readonly items: readonly [] }
-                            | { readonly tag: 'C5'; readonly items: readonly [] }
-                            | { readonly tag: 'C6'; readonly items: readonly [] }
-                            | { readonly tag: 'C7'; readonly items: readonly [] }
-                            | { readonly tag: 'C8'; readonly items: readonly [] },
-                            | { readonly tag: 'C0'; readonly items: readonly [] }
-                            | { readonly tag: 'C1'; readonly items: readonly [] }
-                            | { readonly tag: 'C2'; readonly items: readonly [] }
-                            | { readonly tag: 'C3'; readonly items: readonly [] }
-                            | { readonly tag: 'C4'; readonly items: readonly [] }
-                            | { readonly tag: 'C5'; readonly items: readonly [] }
-                            | { readonly tag: 'C6'; readonly items: readonly [] }
-                            | { readonly tag: 'C7'; readonly items: readonly [] }
-                            | { readonly tag: 'C8'; readonly items: readonly [] }
-                        >(
-                            rt.ref<unknown, unknown>(
-                                () => c,
-                                (v) => {
-                                    c = v;
-                                },
-                            ),
-                            [],
-                        );
-                        const tmp_13: (
-                            a0: Lens<
-                                | { readonly tag: 'C0'; readonly items: readonly [] }
-                                | { readonly tag: 'C1'; readonly items: readonly [] }
-                                | { readonly tag: 'C2'; readonly items: readonly [] }
-                                | { readonly tag: 'C3'; readonly items: readonly [] }
-                                | { readonly tag: 'C4'; readonly items: readonly [] }
-                                | { readonly tag: 'C5'; readonly items: readonly [] }
-                                | { readonly tag: 'C6'; readonly items: readonly [] }
-                                | { readonly tag: 'C7'; readonly items: readonly [] }
-                                | { readonly tag: 'C8'; readonly items: readonly [] },
-                                | { readonly tag: 'C0'; readonly items: readonly [] }
-                                | { readonly tag: 'C1'; readonly items: readonly [] }
-                                | { readonly tag: 'C2'; readonly items: readonly [] }
-                                | { readonly tag: 'C3'; readonly items: readonly [] }
-                                | { readonly tag: 'C4'; readonly items: readonly [] }
-                                | { readonly tag: 'C5'; readonly items: readonly [] }
-                                | { readonly tag: 'C6'; readonly items: readonly [] }
-                                | { readonly tag: 'C7'; readonly items: readonly [] }
-                                | { readonly tag: 'C8'; readonly items: readonly [] }
-                            >,
-                        ) =>
-                            | { readonly tag: 'C0'; readonly items: readonly [] }
-                            | { readonly tag: 'C1'; readonly items: readonly [] }
-                            | { readonly tag: 'C2'; readonly items: readonly [] }
-                            | { readonly tag: 'C3'; readonly items: readonly [] }
-                            | { readonly tag: 'C4'; readonly items: readonly [] }
-                            | { readonly tag: 'C5'; readonly items: readonly [] }
-                            | { readonly tag: 'C6'; readonly items: readonly [] }
-                            | { readonly tag: 'C7'; readonly items: readonly [] }
-                            | { readonly tag: 'C8'; readonly items: readonly [] } = (
-                            a0: Lens<
-                                | { readonly tag: 'C0'; readonly items: readonly [] }
-                                | { readonly tag: 'C1'; readonly items: readonly [] }
-                                | { readonly tag: 'C2'; readonly items: readonly [] }
-                                | { readonly tag: 'C3'; readonly items: readonly [] }
-                                | { readonly tag: 'C4'; readonly items: readonly [] }
-                                | { readonly tag: 'C5'; readonly items: readonly [] }
-                                | { readonly tag: 'C6'; readonly items: readonly [] }
-                                | { readonly tag: 'C7'; readonly items: readonly [] }
-                                | { readonly tag: 'C8'; readonly items: readonly [] },
-                                | { readonly tag: 'C0'; readonly items: readonly [] }
-                                | { readonly tag: 'C1'; readonly items: readonly [] }
-                                | { readonly tag: 'C2'; readonly items: readonly [] }
-                                | { readonly tag: 'C3'; readonly items: readonly [] }
-                                | { readonly tag: 'C4'; readonly items: readonly [] }
-                                | { readonly tag: 'C5'; readonly items: readonly [] }
-                                | { readonly tag: 'C6'; readonly items: readonly [] }
-                                | { readonly tag: 'C7'; readonly items: readonly [] }
-                                | { readonly tag: 'C8'; readonly items: readonly [] }
-                            >,
-                        ):
-                            | { readonly tag: 'C0'; readonly items: readonly [] }
-                            | { readonly tag: 'C1'; readonly items: readonly [] }
-                            | { readonly tag: 'C2'; readonly items: readonly [] }
-                            | { readonly tag: 'C3'; readonly items: readonly [] }
-                            | { readonly tag: 'C4'; readonly items: readonly [] }
-                            | { readonly tag: 'C5'; readonly items: readonly [] }
-                            | { readonly tag: 'C6'; readonly items: readonly [] }
-                            | { readonly tag: 'C7'; readonly items: readonly [] }
-                            | { readonly tag: 'C8'; readonly items: readonly [] } =>
-                            rt.copy(rt.read(a0));
-                        const tmp_14:
-                            | { readonly tag: 'C0'; readonly items: readonly [] }
-                            | { readonly tag: 'C1'; readonly items: readonly [] }
-                            | { readonly tag: 'C2'; readonly items: readonly [] }
-                            | { readonly tag: 'C3'; readonly items: readonly [] }
-                            | { readonly tag: 'C4'; readonly items: readonly [] }
-                            | { readonly tag: 'C5'; readonly items: readonly [] }
-                            | { readonly tag: 'C6'; readonly items: readonly [] }
-                            | { readonly tag: 'C7'; readonly items: readonly [] }
-                            | { readonly tag: 'C8'; readonly items: readonly [] } = (() => {
-                            tmp_12.replace(
-                                tmp_12.peek() as
-                                    | { readonly tag: 'C0'; readonly items: readonly [] }
-                                    | { readonly tag: 'C1'; readonly items: readonly [] }
-                                    | { readonly tag: 'C2'; readonly items: readonly [] }
-                                    | { readonly tag: 'C3'; readonly items: readonly [] }
-                                    | { readonly tag: 'C4'; readonly items: readonly [] }
-                                    | { readonly tag: 'C5'; readonly items: readonly [] }
-                                    | { readonly tag: 'C6'; readonly items: readonly [] }
-                                    | { readonly tag: 'C7'; readonly items: readonly [] }
-                                    | {
-                                          readonly tag: 'C8';
-                                          readonly items: readonly [];
-                                      } as unknown as
-                                    | { readonly tag: 'C0'; readonly items: readonly [] }
-                                    | { readonly tag: 'C1'; readonly items: readonly [] }
-                                    | { readonly tag: 'C2'; readonly items: readonly [] }
-                                    | { readonly tag: 'C3'; readonly items: readonly [] }
-                                    | { readonly tag: 'C4'; readonly items: readonly [] }
-                                    | { readonly tag: 'C5'; readonly items: readonly [] }
-                                    | { readonly tag: 'C6'; readonly items: readonly [] }
-                                    | { readonly tag: 'C7'; readonly items: readonly [] }
-                                    | { readonly tag: 'C8'; readonly items: readonly [] },
-                            );
-                            let result:
-                                | { readonly tag: 'C0'; readonly items: readonly [] }
-                                | { readonly tag: 'C1'; readonly items: readonly [] }
-                                | { readonly tag: 'C2'; readonly items: readonly [] }
-                                | { readonly tag: 'C3'; readonly items: readonly [] }
-                                | { readonly tag: 'C4'; readonly items: readonly [] }
-                                | { readonly tag: 'C5'; readonly items: readonly [] }
-                                | { readonly tag: 'C6'; readonly items: readonly [] }
-                                | { readonly tag: 'C7'; readonly items: readonly [] }
-                                | { readonly tag: 'C8'; readonly items: readonly [] };
-                            try {
-                                result = tmp_13(tmp_12);
-                            } catch (error) {
-                                if (!(error instanceof LaminarThrow)) throw error;
-                                tmp_12.finish();
-                                throw error;
-                            }
-                            tmp_12.finish();
-                            return result;
-                        })();
-                        const tmp_15:
+                              }[keyof T]
+                        >,
+                        Vector<
                             | { readonly tag: 'Empty'; readonly items: readonly [] }
                             | {
                                   [K in keyof T]: {
@@ -4750,9 +3985,1736 @@ function winnerIn<T, U>(
                                             ? T[K]
                                             : never;
                                   };
-                              }[keyof T] = (() => {
-                            tmp_5.replace(
-                                tmp_5.peek() as Vector<
+                              }[keyof T]
+                        >
+                    > = rt.borrow<
+                        Vector<
+                            | { readonly tag: 'Empty'; readonly items: readonly [] }
+                            | {
+                                  [K in keyof T]: {
+                                      readonly tag: K;
+                                      readonly items: T[K] extends null
+                                          ? readonly []
+                                          : T[K] extends readonly unknown[]
+                                            ? T[K]
+                                            : never;
+                                  };
+                              }[keyof T]
+                        >,
+                        Vector<
+                            | { readonly tag: 'Empty'; readonly items: readonly [] }
+                            | {
+                                  [K in keyof T]: {
+                                      readonly tag: K;
+                                      readonly items: T[K] extends null
+                                          ? readonly []
+                                          : T[K] extends readonly unknown[]
+                                            ? T[K]
+                                            : never;
+                                  };
+                              }[keyof T]
+                        >
+                    >(board_2 as Lens<unknown, unknown>, []);
+                    const tmp_6: Lens<
+                        | { readonly tag: 'C0'; readonly items: readonly [] }
+                        | { readonly tag: 'C1'; readonly items: readonly [] }
+                        | { readonly tag: 'C2'; readonly items: readonly [] }
+                        | { readonly tag: 'C3'; readonly items: readonly [] }
+                        | { readonly tag: 'C4'; readonly items: readonly [] }
+                        | { readonly tag: 'C5'; readonly items: readonly [] }
+                        | { readonly tag: 'C6'; readonly items: readonly [] }
+                        | { readonly tag: 'C7'; readonly items: readonly [] }
+                        | { readonly tag: 'C8'; readonly items: readonly [] },
+                        | { readonly tag: 'C0'; readonly items: readonly [] }
+                        | { readonly tag: 'C1'; readonly items: readonly [] }
+                        | { readonly tag: 'C2'; readonly items: readonly [] }
+                        | { readonly tag: 'C3'; readonly items: readonly [] }
+                        | { readonly tag: 'C4'; readonly items: readonly [] }
+                        | { readonly tag: 'C5'; readonly items: readonly [] }
+                        | { readonly tag: 'C6'; readonly items: readonly [] }
+                        | { readonly tag: 'C7'; readonly items: readonly [] }
+                        | { readonly tag: 'C8'; readonly items: readonly [] }
+                    > = rt.ref<
+                        | { readonly tag: 'C0'; readonly items: readonly [] }
+                        | { readonly tag: 'C1'; readonly items: readonly [] }
+                        | { readonly tag: 'C2'; readonly items: readonly [] }
+                        | { readonly tag: 'C3'; readonly items: readonly [] }
+                        | { readonly tag: 'C4'; readonly items: readonly [] }
+                        | { readonly tag: 'C5'; readonly items: readonly [] }
+                        | { readonly tag: 'C6'; readonly items: readonly [] }
+                        | { readonly tag: 'C7'; readonly items: readonly [] }
+                        | { readonly tag: 'C8'; readonly items: readonly [] },
+                        | { readonly tag: 'C0'; readonly items: readonly [] }
+                        | { readonly tag: 'C1'; readonly items: readonly [] }
+                        | { readonly tag: 'C2'; readonly items: readonly [] }
+                        | { readonly tag: 'C3'; readonly items: readonly [] }
+                        | { readonly tag: 'C4'; readonly items: readonly [] }
+                        | { readonly tag: 'C5'; readonly items: readonly [] }
+                        | { readonly tag: 'C6'; readonly items: readonly [] }
+                        | { readonly tag: 'C7'; readonly items: readonly [] }
+                        | { readonly tag: 'C8'; readonly items: readonly [] }
+                    >(
+                        () =>
+                            a as
+                                | (
+                                      | { readonly tag: 'C0'; readonly items: readonly [] }
+                                      | { readonly tag: 'C1'; readonly items: readonly [] }
+                                      | { readonly tag: 'C2'; readonly items: readonly [] }
+                                      | { readonly tag: 'C3'; readonly items: readonly [] }
+                                      | { readonly tag: 'C4'; readonly items: readonly [] }
+                                      | { readonly tag: 'C5'; readonly items: readonly [] }
+                                      | { readonly tag: 'C6'; readonly items: readonly [] }
+                                      | { readonly tag: 'C7'; readonly items: readonly [] }
+                                      | { readonly tag: 'C8'; readonly items: readonly [] }
+                                  )
+                                | Empty,
+                        (v) => {
+                            a = v;
+                        },
+                    );
+                    const tmp_7: (
+                        a0: Lens<
+                            | { readonly tag: 'C0'; readonly items: readonly [] }
+                            | { readonly tag: 'C1'; readonly items: readonly [] }
+                            | { readonly tag: 'C2'; readonly items: readonly [] }
+                            | { readonly tag: 'C3'; readonly items: readonly [] }
+                            | { readonly tag: 'C4'; readonly items: readonly [] }
+                            | { readonly tag: 'C5'; readonly items: readonly [] }
+                            | { readonly tag: 'C6'; readonly items: readonly [] }
+                            | { readonly tag: 'C7'; readonly items: readonly [] }
+                            | { readonly tag: 'C8'; readonly items: readonly [] },
+                            | { readonly tag: 'C0'; readonly items: readonly [] }
+                            | { readonly tag: 'C1'; readonly items: readonly [] }
+                            | { readonly tag: 'C2'; readonly items: readonly [] }
+                            | { readonly tag: 'C3'; readonly items: readonly [] }
+                            | { readonly tag: 'C4'; readonly items: readonly [] }
+                            | { readonly tag: 'C5'; readonly items: readonly [] }
+                            | { readonly tag: 'C6'; readonly items: readonly [] }
+                            | { readonly tag: 'C7'; readonly items: readonly [] }
+                            | { readonly tag: 'C8'; readonly items: readonly [] }
+                        >,
+                    ) =>
+                        | { readonly tag: 'C0'; readonly items: readonly [] }
+                        | { readonly tag: 'C1'; readonly items: readonly [] }
+                        | { readonly tag: 'C2'; readonly items: readonly [] }
+                        | { readonly tag: 'C3'; readonly items: readonly [] }
+                        | { readonly tag: 'C4'; readonly items: readonly [] }
+                        | { readonly tag: 'C5'; readonly items: readonly [] }
+                        | { readonly tag: 'C6'; readonly items: readonly [] }
+                        | { readonly tag: 'C7'; readonly items: readonly [] }
+                        | { readonly tag: 'C8'; readonly items: readonly [] } = (
+                        a0: Lens<
+                            | { readonly tag: 'C0'; readonly items: readonly [] }
+                            | { readonly tag: 'C1'; readonly items: readonly [] }
+                            | { readonly tag: 'C2'; readonly items: readonly [] }
+                            | { readonly tag: 'C3'; readonly items: readonly [] }
+                            | { readonly tag: 'C4'; readonly items: readonly [] }
+                            | { readonly tag: 'C5'; readonly items: readonly [] }
+                            | { readonly tag: 'C6'; readonly items: readonly [] }
+                            | { readonly tag: 'C7'; readonly items: readonly [] }
+                            | { readonly tag: 'C8'; readonly items: readonly [] },
+                            | { readonly tag: 'C0'; readonly items: readonly [] }
+                            | { readonly tag: 'C1'; readonly items: readonly [] }
+                            | { readonly tag: 'C2'; readonly items: readonly [] }
+                            | { readonly tag: 'C3'; readonly items: readonly [] }
+                            | { readonly tag: 'C4'; readonly items: readonly [] }
+                            | { readonly tag: 'C5'; readonly items: readonly [] }
+                            | { readonly tag: 'C6'; readonly items: readonly [] }
+                            | { readonly tag: 'C7'; readonly items: readonly [] }
+                            | { readonly tag: 'C8'; readonly items: readonly [] }
+                        >,
+                    ):
+                        | { readonly tag: 'C0'; readonly items: readonly [] }
+                        | { readonly tag: 'C1'; readonly items: readonly [] }
+                        | { readonly tag: 'C2'; readonly items: readonly [] }
+                        | { readonly tag: 'C3'; readonly items: readonly [] }
+                        | { readonly tag: 'C4'; readonly items: readonly [] }
+                        | { readonly tag: 'C5'; readonly items: readonly [] }
+                        | { readonly tag: 'C6'; readonly items: readonly [] }
+                        | { readonly tag: 'C7'; readonly items: readonly [] }
+                        | { readonly tag: 'C8'; readonly items: readonly [] } =>
+                        rt.copy(rt.read(a0));
+                    const tmp_8:
+                        | { readonly tag: 'C0'; readonly items: readonly [] }
+                        | { readonly tag: 'C1'; readonly items: readonly [] }
+                        | { readonly tag: 'C2'; readonly items: readonly [] }
+                        | { readonly tag: 'C3'; readonly items: readonly [] }
+                        | { readonly tag: 'C4'; readonly items: readonly [] }
+                        | { readonly tag: 'C5'; readonly items: readonly [] }
+                        | { readonly tag: 'C6'; readonly items: readonly [] }
+                        | { readonly tag: 'C7'; readonly items: readonly [] }
+                        | { readonly tag: 'C8'; readonly items: readonly [] } = (() => {
+                        tmp_6.replace(
+                            tmp_6.peek() as
+                                | { readonly tag: 'C0'; readonly items: readonly [] }
+                                | { readonly tag: 'C1'; readonly items: readonly [] }
+                                | { readonly tag: 'C2'; readonly items: readonly [] }
+                                | { readonly tag: 'C3'; readonly items: readonly [] }
+                                | { readonly tag: 'C4'; readonly items: readonly [] }
+                                | { readonly tag: 'C5'; readonly items: readonly [] }
+                                | { readonly tag: 'C6'; readonly items: readonly [] }
+                                | { readonly tag: 'C7'; readonly items: readonly [] }
+                                | { readonly tag: 'C8'; readonly items: readonly [] } as unknown as
+                                | { readonly tag: 'C0'; readonly items: readonly [] }
+                                | { readonly tag: 'C1'; readonly items: readonly [] }
+                                | { readonly tag: 'C2'; readonly items: readonly [] }
+                                | { readonly tag: 'C3'; readonly items: readonly [] }
+                                | { readonly tag: 'C4'; readonly items: readonly [] }
+                                | { readonly tag: 'C5'; readonly items: readonly [] }
+                                | { readonly tag: 'C6'; readonly items: readonly [] }
+                                | { readonly tag: 'C7'; readonly items: readonly [] }
+                                | { readonly tag: 'C8'; readonly items: readonly [] },
+                        );
+                        return tmp_7(tmp_6);
+                    })();
+                    const tmp_9: Lens<
+                        | { readonly tag: 'C0'; readonly items: readonly [] }
+                        | { readonly tag: 'C1'; readonly items: readonly [] }
+                        | { readonly tag: 'C2'; readonly items: readonly [] }
+                        | { readonly tag: 'C3'; readonly items: readonly [] }
+                        | { readonly tag: 'C4'; readonly items: readonly [] }
+                        | { readonly tag: 'C5'; readonly items: readonly [] }
+                        | { readonly tag: 'C6'; readonly items: readonly [] }
+                        | { readonly tag: 'C7'; readonly items: readonly [] }
+                        | { readonly tag: 'C8'; readonly items: readonly [] },
+                        | { readonly tag: 'C0'; readonly items: readonly [] }
+                        | { readonly tag: 'C1'; readonly items: readonly [] }
+                        | { readonly tag: 'C2'; readonly items: readonly [] }
+                        | { readonly tag: 'C3'; readonly items: readonly [] }
+                        | { readonly tag: 'C4'; readonly items: readonly [] }
+                        | { readonly tag: 'C5'; readonly items: readonly [] }
+                        | { readonly tag: 'C6'; readonly items: readonly [] }
+                        | { readonly tag: 'C7'; readonly items: readonly [] }
+                        | { readonly tag: 'C8'; readonly items: readonly [] }
+                    > = rt.ref<
+                        | { readonly tag: 'C0'; readonly items: readonly [] }
+                        | { readonly tag: 'C1'; readonly items: readonly [] }
+                        | { readonly tag: 'C2'; readonly items: readonly [] }
+                        | { readonly tag: 'C3'; readonly items: readonly [] }
+                        | { readonly tag: 'C4'; readonly items: readonly [] }
+                        | { readonly tag: 'C5'; readonly items: readonly [] }
+                        | { readonly tag: 'C6'; readonly items: readonly [] }
+                        | { readonly tag: 'C7'; readonly items: readonly [] }
+                        | { readonly tag: 'C8'; readonly items: readonly [] },
+                        | { readonly tag: 'C0'; readonly items: readonly [] }
+                        | { readonly tag: 'C1'; readonly items: readonly [] }
+                        | { readonly tag: 'C2'; readonly items: readonly [] }
+                        | { readonly tag: 'C3'; readonly items: readonly [] }
+                        | { readonly tag: 'C4'; readonly items: readonly [] }
+                        | { readonly tag: 'C5'; readonly items: readonly [] }
+                        | { readonly tag: 'C6'; readonly items: readonly [] }
+                        | { readonly tag: 'C7'; readonly items: readonly [] }
+                        | { readonly tag: 'C8'; readonly items: readonly [] }
+                    >(
+                        () =>
+                            b as
+                                | (
+                                      | { readonly tag: 'C0'; readonly items: readonly [] }
+                                      | { readonly tag: 'C1'; readonly items: readonly [] }
+                                      | { readonly tag: 'C2'; readonly items: readonly [] }
+                                      | { readonly tag: 'C3'; readonly items: readonly [] }
+                                      | { readonly tag: 'C4'; readonly items: readonly [] }
+                                      | { readonly tag: 'C5'; readonly items: readonly [] }
+                                      | { readonly tag: 'C6'; readonly items: readonly [] }
+                                      | { readonly tag: 'C7'; readonly items: readonly [] }
+                                      | { readonly tag: 'C8'; readonly items: readonly [] }
+                                  )
+                                | Empty,
+                        (v) => {
+                            b = v;
+                        },
+                    );
+                    const tmp_10: (
+                        a0: Lens<
+                            | { readonly tag: 'C0'; readonly items: readonly [] }
+                            | { readonly tag: 'C1'; readonly items: readonly [] }
+                            | { readonly tag: 'C2'; readonly items: readonly [] }
+                            | { readonly tag: 'C3'; readonly items: readonly [] }
+                            | { readonly tag: 'C4'; readonly items: readonly [] }
+                            | { readonly tag: 'C5'; readonly items: readonly [] }
+                            | { readonly tag: 'C6'; readonly items: readonly [] }
+                            | { readonly tag: 'C7'; readonly items: readonly [] }
+                            | { readonly tag: 'C8'; readonly items: readonly [] },
+                            | { readonly tag: 'C0'; readonly items: readonly [] }
+                            | { readonly tag: 'C1'; readonly items: readonly [] }
+                            | { readonly tag: 'C2'; readonly items: readonly [] }
+                            | { readonly tag: 'C3'; readonly items: readonly [] }
+                            | { readonly tag: 'C4'; readonly items: readonly [] }
+                            | { readonly tag: 'C5'; readonly items: readonly [] }
+                            | { readonly tag: 'C6'; readonly items: readonly [] }
+                            | { readonly tag: 'C7'; readonly items: readonly [] }
+                            | { readonly tag: 'C8'; readonly items: readonly [] }
+                        >,
+                    ) =>
+                        | { readonly tag: 'C0'; readonly items: readonly [] }
+                        | { readonly tag: 'C1'; readonly items: readonly [] }
+                        | { readonly tag: 'C2'; readonly items: readonly [] }
+                        | { readonly tag: 'C3'; readonly items: readonly [] }
+                        | { readonly tag: 'C4'; readonly items: readonly [] }
+                        | { readonly tag: 'C5'; readonly items: readonly [] }
+                        | { readonly tag: 'C6'; readonly items: readonly [] }
+                        | { readonly tag: 'C7'; readonly items: readonly [] }
+                        | { readonly tag: 'C8'; readonly items: readonly [] } = (
+                        a0: Lens<
+                            | { readonly tag: 'C0'; readonly items: readonly [] }
+                            | { readonly tag: 'C1'; readonly items: readonly [] }
+                            | { readonly tag: 'C2'; readonly items: readonly [] }
+                            | { readonly tag: 'C3'; readonly items: readonly [] }
+                            | { readonly tag: 'C4'; readonly items: readonly [] }
+                            | { readonly tag: 'C5'; readonly items: readonly [] }
+                            | { readonly tag: 'C6'; readonly items: readonly [] }
+                            | { readonly tag: 'C7'; readonly items: readonly [] }
+                            | { readonly tag: 'C8'; readonly items: readonly [] },
+                            | { readonly tag: 'C0'; readonly items: readonly [] }
+                            | { readonly tag: 'C1'; readonly items: readonly [] }
+                            | { readonly tag: 'C2'; readonly items: readonly [] }
+                            | { readonly tag: 'C3'; readonly items: readonly [] }
+                            | { readonly tag: 'C4'; readonly items: readonly [] }
+                            | { readonly tag: 'C5'; readonly items: readonly [] }
+                            | { readonly tag: 'C6'; readonly items: readonly [] }
+                            | { readonly tag: 'C7'; readonly items: readonly [] }
+                            | { readonly tag: 'C8'; readonly items: readonly [] }
+                        >,
+                    ):
+                        | { readonly tag: 'C0'; readonly items: readonly [] }
+                        | { readonly tag: 'C1'; readonly items: readonly [] }
+                        | { readonly tag: 'C2'; readonly items: readonly [] }
+                        | { readonly tag: 'C3'; readonly items: readonly [] }
+                        | { readonly tag: 'C4'; readonly items: readonly [] }
+                        | { readonly tag: 'C5'; readonly items: readonly [] }
+                        | { readonly tag: 'C6'; readonly items: readonly [] }
+                        | { readonly tag: 'C7'; readonly items: readonly [] }
+                        | { readonly tag: 'C8'; readonly items: readonly [] } =>
+                        rt.copy(rt.read(a0));
+                    const tmp_11:
+                        | { readonly tag: 'C0'; readonly items: readonly [] }
+                        | { readonly tag: 'C1'; readonly items: readonly [] }
+                        | { readonly tag: 'C2'; readonly items: readonly [] }
+                        | { readonly tag: 'C3'; readonly items: readonly [] }
+                        | { readonly tag: 'C4'; readonly items: readonly [] }
+                        | { readonly tag: 'C5'; readonly items: readonly [] }
+                        | { readonly tag: 'C6'; readonly items: readonly [] }
+                        | { readonly tag: 'C7'; readonly items: readonly [] }
+                        | { readonly tag: 'C8'; readonly items: readonly [] } = (() => {
+                        tmp_9.replace(
+                            tmp_9.peek() as
+                                | { readonly tag: 'C0'; readonly items: readonly [] }
+                                | { readonly tag: 'C1'; readonly items: readonly [] }
+                                | { readonly tag: 'C2'; readonly items: readonly [] }
+                                | { readonly tag: 'C3'; readonly items: readonly [] }
+                                | { readonly tag: 'C4'; readonly items: readonly [] }
+                                | { readonly tag: 'C5'; readonly items: readonly [] }
+                                | { readonly tag: 'C6'; readonly items: readonly [] }
+                                | { readonly tag: 'C7'; readonly items: readonly [] }
+                                | { readonly tag: 'C8'; readonly items: readonly [] } as unknown as
+                                | { readonly tag: 'C0'; readonly items: readonly [] }
+                                | { readonly tag: 'C1'; readonly items: readonly [] }
+                                | { readonly tag: 'C2'; readonly items: readonly [] }
+                                | { readonly tag: 'C3'; readonly items: readonly [] }
+                                | { readonly tag: 'C4'; readonly items: readonly [] }
+                                | { readonly tag: 'C5'; readonly items: readonly [] }
+                                | { readonly tag: 'C6'; readonly items: readonly [] }
+                                | { readonly tag: 'C7'; readonly items: readonly [] }
+                                | { readonly tag: 'C8'; readonly items: readonly [] },
+                        );
+                        return tmp_10(tmp_9);
+                    })();
+                    const tmp_12: Lens<
+                        | { readonly tag: 'C0'; readonly items: readonly [] }
+                        | { readonly tag: 'C1'; readonly items: readonly [] }
+                        | { readonly tag: 'C2'; readonly items: readonly [] }
+                        | { readonly tag: 'C3'; readonly items: readonly [] }
+                        | { readonly tag: 'C4'; readonly items: readonly [] }
+                        | { readonly tag: 'C5'; readonly items: readonly [] }
+                        | { readonly tag: 'C6'; readonly items: readonly [] }
+                        | { readonly tag: 'C7'; readonly items: readonly [] }
+                        | { readonly tag: 'C8'; readonly items: readonly [] },
+                        | { readonly tag: 'C0'; readonly items: readonly [] }
+                        | { readonly tag: 'C1'; readonly items: readonly [] }
+                        | { readonly tag: 'C2'; readonly items: readonly [] }
+                        | { readonly tag: 'C3'; readonly items: readonly [] }
+                        | { readonly tag: 'C4'; readonly items: readonly [] }
+                        | { readonly tag: 'C5'; readonly items: readonly [] }
+                        | { readonly tag: 'C6'; readonly items: readonly [] }
+                        | { readonly tag: 'C7'; readonly items: readonly [] }
+                        | { readonly tag: 'C8'; readonly items: readonly [] }
+                    > = rt.ref<
+                        | { readonly tag: 'C0'; readonly items: readonly [] }
+                        | { readonly tag: 'C1'; readonly items: readonly [] }
+                        | { readonly tag: 'C2'; readonly items: readonly [] }
+                        | { readonly tag: 'C3'; readonly items: readonly [] }
+                        | { readonly tag: 'C4'; readonly items: readonly [] }
+                        | { readonly tag: 'C5'; readonly items: readonly [] }
+                        | { readonly tag: 'C6'; readonly items: readonly [] }
+                        | { readonly tag: 'C7'; readonly items: readonly [] }
+                        | { readonly tag: 'C8'; readonly items: readonly [] },
+                        | { readonly tag: 'C0'; readonly items: readonly [] }
+                        | { readonly tag: 'C1'; readonly items: readonly [] }
+                        | { readonly tag: 'C2'; readonly items: readonly [] }
+                        | { readonly tag: 'C3'; readonly items: readonly [] }
+                        | { readonly tag: 'C4'; readonly items: readonly [] }
+                        | { readonly tag: 'C5'; readonly items: readonly [] }
+                        | { readonly tag: 'C6'; readonly items: readonly [] }
+                        | { readonly tag: 'C7'; readonly items: readonly [] }
+                        | { readonly tag: 'C8'; readonly items: readonly [] }
+                    >(
+                        () =>
+                            c as
+                                | (
+                                      | { readonly tag: 'C0'; readonly items: readonly [] }
+                                      | { readonly tag: 'C1'; readonly items: readonly [] }
+                                      | { readonly tag: 'C2'; readonly items: readonly [] }
+                                      | { readonly tag: 'C3'; readonly items: readonly [] }
+                                      | { readonly tag: 'C4'; readonly items: readonly [] }
+                                      | { readonly tag: 'C5'; readonly items: readonly [] }
+                                      | { readonly tag: 'C6'; readonly items: readonly [] }
+                                      | { readonly tag: 'C7'; readonly items: readonly [] }
+                                      | { readonly tag: 'C8'; readonly items: readonly [] }
+                                  )
+                                | Empty,
+                        (v) => {
+                            c = v;
+                        },
+                    );
+                    const tmp_13: (
+                        a0: Lens<
+                            | { readonly tag: 'C0'; readonly items: readonly [] }
+                            | { readonly tag: 'C1'; readonly items: readonly [] }
+                            | { readonly tag: 'C2'; readonly items: readonly [] }
+                            | { readonly tag: 'C3'; readonly items: readonly [] }
+                            | { readonly tag: 'C4'; readonly items: readonly [] }
+                            | { readonly tag: 'C5'; readonly items: readonly [] }
+                            | { readonly tag: 'C6'; readonly items: readonly [] }
+                            | { readonly tag: 'C7'; readonly items: readonly [] }
+                            | { readonly tag: 'C8'; readonly items: readonly [] },
+                            | { readonly tag: 'C0'; readonly items: readonly [] }
+                            | { readonly tag: 'C1'; readonly items: readonly [] }
+                            | { readonly tag: 'C2'; readonly items: readonly [] }
+                            | { readonly tag: 'C3'; readonly items: readonly [] }
+                            | { readonly tag: 'C4'; readonly items: readonly [] }
+                            | { readonly tag: 'C5'; readonly items: readonly [] }
+                            | { readonly tag: 'C6'; readonly items: readonly [] }
+                            | { readonly tag: 'C7'; readonly items: readonly [] }
+                            | { readonly tag: 'C8'; readonly items: readonly [] }
+                        >,
+                    ) =>
+                        | { readonly tag: 'C0'; readonly items: readonly [] }
+                        | { readonly tag: 'C1'; readonly items: readonly [] }
+                        | { readonly tag: 'C2'; readonly items: readonly [] }
+                        | { readonly tag: 'C3'; readonly items: readonly [] }
+                        | { readonly tag: 'C4'; readonly items: readonly [] }
+                        | { readonly tag: 'C5'; readonly items: readonly [] }
+                        | { readonly tag: 'C6'; readonly items: readonly [] }
+                        | { readonly tag: 'C7'; readonly items: readonly [] }
+                        | { readonly tag: 'C8'; readonly items: readonly [] } = (
+                        a0: Lens<
+                            | { readonly tag: 'C0'; readonly items: readonly [] }
+                            | { readonly tag: 'C1'; readonly items: readonly [] }
+                            | { readonly tag: 'C2'; readonly items: readonly [] }
+                            | { readonly tag: 'C3'; readonly items: readonly [] }
+                            | { readonly tag: 'C4'; readonly items: readonly [] }
+                            | { readonly tag: 'C5'; readonly items: readonly [] }
+                            | { readonly tag: 'C6'; readonly items: readonly [] }
+                            | { readonly tag: 'C7'; readonly items: readonly [] }
+                            | { readonly tag: 'C8'; readonly items: readonly [] },
+                            | { readonly tag: 'C0'; readonly items: readonly [] }
+                            | { readonly tag: 'C1'; readonly items: readonly [] }
+                            | { readonly tag: 'C2'; readonly items: readonly [] }
+                            | { readonly tag: 'C3'; readonly items: readonly [] }
+                            | { readonly tag: 'C4'; readonly items: readonly [] }
+                            | { readonly tag: 'C5'; readonly items: readonly [] }
+                            | { readonly tag: 'C6'; readonly items: readonly [] }
+                            | { readonly tag: 'C7'; readonly items: readonly [] }
+                            | { readonly tag: 'C8'; readonly items: readonly [] }
+                        >,
+                    ):
+                        | { readonly tag: 'C0'; readonly items: readonly [] }
+                        | { readonly tag: 'C1'; readonly items: readonly [] }
+                        | { readonly tag: 'C2'; readonly items: readonly [] }
+                        | { readonly tag: 'C3'; readonly items: readonly [] }
+                        | { readonly tag: 'C4'; readonly items: readonly [] }
+                        | { readonly tag: 'C5'; readonly items: readonly [] }
+                        | { readonly tag: 'C6'; readonly items: readonly [] }
+                        | { readonly tag: 'C7'; readonly items: readonly [] }
+                        | { readonly tag: 'C8'; readonly items: readonly [] } =>
+                        rt.copy(rt.read(a0));
+                    const tmp_14:
+                        | { readonly tag: 'C0'; readonly items: readonly [] }
+                        | { readonly tag: 'C1'; readonly items: readonly [] }
+                        | { readonly tag: 'C2'; readonly items: readonly [] }
+                        | { readonly tag: 'C3'; readonly items: readonly [] }
+                        | { readonly tag: 'C4'; readonly items: readonly [] }
+                        | { readonly tag: 'C5'; readonly items: readonly [] }
+                        | { readonly tag: 'C6'; readonly items: readonly [] }
+                        | { readonly tag: 'C7'; readonly items: readonly [] }
+                        | { readonly tag: 'C8'; readonly items: readonly [] } = (() => {
+                        tmp_12.replace(
+                            tmp_12.peek() as
+                                | { readonly tag: 'C0'; readonly items: readonly [] }
+                                | { readonly tag: 'C1'; readonly items: readonly [] }
+                                | { readonly tag: 'C2'; readonly items: readonly [] }
+                                | { readonly tag: 'C3'; readonly items: readonly [] }
+                                | { readonly tag: 'C4'; readonly items: readonly [] }
+                                | { readonly tag: 'C5'; readonly items: readonly [] }
+                                | { readonly tag: 'C6'; readonly items: readonly [] }
+                                | { readonly tag: 'C7'; readonly items: readonly [] }
+                                | { readonly tag: 'C8'; readonly items: readonly [] } as unknown as
+                                | { readonly tag: 'C0'; readonly items: readonly [] }
+                                | { readonly tag: 'C1'; readonly items: readonly [] }
+                                | { readonly tag: 'C2'; readonly items: readonly [] }
+                                | { readonly tag: 'C3'; readonly items: readonly [] }
+                                | { readonly tag: 'C4'; readonly items: readonly [] }
+                                | { readonly tag: 'C5'; readonly items: readonly [] }
+                                | { readonly tag: 'C6'; readonly items: readonly [] }
+                                | { readonly tag: 'C7'; readonly items: readonly [] }
+                                | { readonly tag: 'C8'; readonly items: readonly [] },
+                        );
+                        return tmp_13(tmp_12);
+                    })();
+                    const tmp_15:
+                        | { readonly tag: 'Empty'; readonly items: readonly [] }
+                        | {
+                              [K in keyof T]: {
+                                  readonly tag: K;
+                                  readonly items: T[K] extends null
+                                      ? readonly []
+                                      : T[K] extends readonly unknown[]
+                                        ? T[K]
+                                        : never;
+                              };
+                          }[keyof T] = (() => {
+                        tmp_5.replace(
+                            tmp_5.peek() as Vector<
+                                | { readonly tag: 'Empty'; readonly items: readonly [] }
+                                | {
+                                      [K in keyof T]: {
+                                          readonly tag: K;
+                                          readonly items: T[K] extends null
+                                              ? readonly []
+                                              : T[K] extends readonly unknown[]
+                                                ? T[K]
+                                                : never;
+                                      };
+                                  }[keyof T]
+                            > as unknown as Vector<
+                                | { readonly tag: 'Empty'; readonly items: readonly [] }
+                                | {
+                                      [K in keyof T]: {
+                                          readonly tag: K;
+                                          readonly items: T[K] extends null
+                                              ? readonly []
+                                              : T[K] extends readonly unknown[]
+                                                ? T[K]
+                                                : never;
+                                      };
+                                  }[keyof T]
+                            >,
+                        );
+                        let result:
+                            | { readonly tag: 'Empty'; readonly items: readonly [] }
+                            | {
+                                  [K in keyof T]: {
+                                      readonly tag: K;
+                                      readonly items: T[K] extends null
+                                          ? readonly []
+                                          : T[K] extends readonly unknown[]
+                                            ? T[K]
+                                            : never;
+                                  };
+                              }[keyof T];
+                        try {
+                            result = lineOwner<T, U>(tmp_8, tmp_11, tmp_14, tmp_5);
+                        } catch (error) {
+                            if (!(error instanceof LaminarThrow)) throw error;
+                            throw error;
+                        }
+                        return result;
+                    })();
+                    {
+                        const matched:
+                            | { readonly tag: 'Empty'; readonly items: readonly [] }
+                            | {
+                                  [K in keyof T]: {
+                                      readonly tag: K;
+                                      readonly items: T[K] extends null
+                                          ? readonly []
+                                          : T[K] extends readonly unknown[]
+                                            ? T[K]
+                                            : never;
+                                  };
+                              }[keyof T] = tmp_15 as
+                            | { readonly tag: 'Empty'; readonly items: readonly [] }
+                            | {
+                                  [K in keyof T]: {
+                                      readonly tag: K;
+                                      readonly items: T[K] extends null
+                                          ? readonly []
+                                          : T[K] extends readonly unknown[]
+                                            ? T[K]
+                                            : never;
+                                  };
+                              }[keyof T];
+                        if (matched.tag === 'Empty' && true) {
+                            const tmp_16: Lens<
+                                Vector<
+                                    | { readonly tag: 'Empty'; readonly items: readonly [] }
+                                    | {
+                                          [K in keyof T]: {
+                                              readonly tag: K;
+                                              readonly items: T[K] extends null
+                                                  ? readonly []
+                                                  : T[K] extends readonly unknown[]
+                                                    ? T[K]
+                                                    : never;
+                                          };
+                                      }[keyof T]
+                                >,
+                                Vector<
+                                    | { readonly tag: 'Empty'; readonly items: readonly [] }
+                                    | {
+                                          [K in keyof T]: {
+                                              readonly tag: K;
+                                              readonly items: T[K] extends null
+                                                  ? readonly []
+                                                  : T[K] extends readonly unknown[]
+                                                    ? T[K]
+                                                    : never;
+                                          };
+                                      }[keyof T]
+                                >
+                            > = rt.borrow<
+                                Vector<
+                                    | { readonly tag: 'Empty'; readonly items: readonly [] }
+                                    | {
+                                          [K in keyof T]: {
+                                              readonly tag: K;
+                                              readonly items: T[K] extends null
+                                                  ? readonly []
+                                                  : T[K] extends readonly unknown[]
+                                                    ? T[K]
+                                                    : never;
+                                          };
+                                      }[keyof T]
+                                >,
+                                Vector<
+                                    | { readonly tag: 'Empty'; readonly items: readonly [] }
+                                    | {
+                                          [K in keyof T]: {
+                                              readonly tag: K;
+                                              readonly items: T[K] extends null
+                                                  ? readonly []
+                                                  : T[K] extends readonly unknown[]
+                                                    ? T[K]
+                                                    : never;
+                                          };
+                                      }[keyof T]
+                                >
+                            >(board_2 as Lens<unknown, unknown>, []);
+                            const tmp_17: Lens<
+                                List<
+                                    readonly [
+                                        (
+                                            | { readonly tag: 'C0'; readonly items: readonly [] }
+                                            | { readonly tag: 'C1'; readonly items: readonly [] }
+                                            | { readonly tag: 'C2'; readonly items: readonly [] }
+                                            | { readonly tag: 'C3'; readonly items: readonly [] }
+                                            | { readonly tag: 'C4'; readonly items: readonly [] }
+                                            | { readonly tag: 'C5'; readonly items: readonly [] }
+                                            | { readonly tag: 'C6'; readonly items: readonly [] }
+                                            | { readonly tag: 'C7'; readonly items: readonly [] }
+                                            | { readonly tag: 'C8'; readonly items: readonly [] }
+                                        ),
+                                        (
+                                            | { readonly tag: 'C0'; readonly items: readonly [] }
+                                            | { readonly tag: 'C1'; readonly items: readonly [] }
+                                            | { readonly tag: 'C2'; readonly items: readonly [] }
+                                            | { readonly tag: 'C3'; readonly items: readonly [] }
+                                            | { readonly tag: 'C4'; readonly items: readonly [] }
+                                            | { readonly tag: 'C5'; readonly items: readonly [] }
+                                            | { readonly tag: 'C6'; readonly items: readonly [] }
+                                            | { readonly tag: 'C7'; readonly items: readonly [] }
+                                            | { readonly tag: 'C8'; readonly items: readonly [] }
+                                        ),
+                                        (
+                                            | { readonly tag: 'C0'; readonly items: readonly [] }
+                                            | { readonly tag: 'C1'; readonly items: readonly [] }
+                                            | { readonly tag: 'C2'; readonly items: readonly [] }
+                                            | { readonly tag: 'C3'; readonly items: readonly [] }
+                                            | { readonly tag: 'C4'; readonly items: readonly [] }
+                                            | { readonly tag: 'C5'; readonly items: readonly [] }
+                                            | { readonly tag: 'C6'; readonly items: readonly [] }
+                                            | { readonly tag: 'C7'; readonly items: readonly [] }
+                                            | { readonly tag: 'C8'; readonly items: readonly [] }
+                                        ),
+                                    ]
+                                >,
+                                List<
+                                    readonly [
+                                        (
+                                            | { readonly tag: 'C0'; readonly items: readonly [] }
+                                            | { readonly tag: 'C1'; readonly items: readonly [] }
+                                            | { readonly tag: 'C2'; readonly items: readonly [] }
+                                            | { readonly tag: 'C3'; readonly items: readonly [] }
+                                            | { readonly tag: 'C4'; readonly items: readonly [] }
+                                            | { readonly tag: 'C5'; readonly items: readonly [] }
+                                            | { readonly tag: 'C6'; readonly items: readonly [] }
+                                            | { readonly tag: 'C7'; readonly items: readonly [] }
+                                            | { readonly tag: 'C8'; readonly items: readonly [] }
+                                        ),
+                                        (
+                                            | { readonly tag: 'C0'; readonly items: readonly [] }
+                                            | { readonly tag: 'C1'; readonly items: readonly [] }
+                                            | { readonly tag: 'C2'; readonly items: readonly [] }
+                                            | { readonly tag: 'C3'; readonly items: readonly [] }
+                                            | { readonly tag: 'C4'; readonly items: readonly [] }
+                                            | { readonly tag: 'C5'; readonly items: readonly [] }
+                                            | { readonly tag: 'C6'; readonly items: readonly [] }
+                                            | { readonly tag: 'C7'; readonly items: readonly [] }
+                                            | { readonly tag: 'C8'; readonly items: readonly [] }
+                                        ),
+                                        (
+                                            | { readonly tag: 'C0'; readonly items: readonly [] }
+                                            | { readonly tag: 'C1'; readonly items: readonly [] }
+                                            | { readonly tag: 'C2'; readonly items: readonly [] }
+                                            | { readonly tag: 'C3'; readonly items: readonly [] }
+                                            | { readonly tag: 'C4'; readonly items: readonly [] }
+                                            | { readonly tag: 'C5'; readonly items: readonly [] }
+                                            | { readonly tag: 'C6'; readonly items: readonly [] }
+                                            | { readonly tag: 'C7'; readonly items: readonly [] }
+                                            | { readonly tag: 'C8'; readonly items: readonly [] }
+                                        ),
+                                    ]
+                                >
+                            > = rt.ref<
+                                List<
+                                    readonly [
+                                        (
+                                            | { readonly tag: 'C0'; readonly items: readonly [] }
+                                            | { readonly tag: 'C1'; readonly items: readonly [] }
+                                            | { readonly tag: 'C2'; readonly items: readonly [] }
+                                            | { readonly tag: 'C3'; readonly items: readonly [] }
+                                            | { readonly tag: 'C4'; readonly items: readonly [] }
+                                            | { readonly tag: 'C5'; readonly items: readonly [] }
+                                            | { readonly tag: 'C6'; readonly items: readonly [] }
+                                            | { readonly tag: 'C7'; readonly items: readonly [] }
+                                            | { readonly tag: 'C8'; readonly items: readonly [] }
+                                        ),
+                                        (
+                                            | { readonly tag: 'C0'; readonly items: readonly [] }
+                                            | { readonly tag: 'C1'; readonly items: readonly [] }
+                                            | { readonly tag: 'C2'; readonly items: readonly [] }
+                                            | { readonly tag: 'C3'; readonly items: readonly [] }
+                                            | { readonly tag: 'C4'; readonly items: readonly [] }
+                                            | { readonly tag: 'C5'; readonly items: readonly [] }
+                                            | { readonly tag: 'C6'; readonly items: readonly [] }
+                                            | { readonly tag: 'C7'; readonly items: readonly [] }
+                                            | { readonly tag: 'C8'; readonly items: readonly [] }
+                                        ),
+                                        (
+                                            | { readonly tag: 'C0'; readonly items: readonly [] }
+                                            | { readonly tag: 'C1'; readonly items: readonly [] }
+                                            | { readonly tag: 'C2'; readonly items: readonly [] }
+                                            | { readonly tag: 'C3'; readonly items: readonly [] }
+                                            | { readonly tag: 'C4'; readonly items: readonly [] }
+                                            | { readonly tag: 'C5'; readonly items: readonly [] }
+                                            | { readonly tag: 'C6'; readonly items: readonly [] }
+                                            | { readonly tag: 'C7'; readonly items: readonly [] }
+                                            | { readonly tag: 'C8'; readonly items: readonly [] }
+                                        ),
+                                    ]
+                                >,
+                                List<
+                                    readonly [
+                                        (
+                                            | { readonly tag: 'C0'; readonly items: readonly [] }
+                                            | { readonly tag: 'C1'; readonly items: readonly [] }
+                                            | { readonly tag: 'C2'; readonly items: readonly [] }
+                                            | { readonly tag: 'C3'; readonly items: readonly [] }
+                                            | { readonly tag: 'C4'; readonly items: readonly [] }
+                                            | { readonly tag: 'C5'; readonly items: readonly [] }
+                                            | { readonly tag: 'C6'; readonly items: readonly [] }
+                                            | { readonly tag: 'C7'; readonly items: readonly [] }
+                                            | { readonly tag: 'C8'; readonly items: readonly [] }
+                                        ),
+                                        (
+                                            | { readonly tag: 'C0'; readonly items: readonly [] }
+                                            | { readonly tag: 'C1'; readonly items: readonly [] }
+                                            | { readonly tag: 'C2'; readonly items: readonly [] }
+                                            | { readonly tag: 'C3'; readonly items: readonly [] }
+                                            | { readonly tag: 'C4'; readonly items: readonly [] }
+                                            | { readonly tag: 'C5'; readonly items: readonly [] }
+                                            | { readonly tag: 'C6'; readonly items: readonly [] }
+                                            | { readonly tag: 'C7'; readonly items: readonly [] }
+                                            | { readonly tag: 'C8'; readonly items: readonly [] }
+                                        ),
+                                        (
+                                            | { readonly tag: 'C0'; readonly items: readonly [] }
+                                            | { readonly tag: 'C1'; readonly items: readonly [] }
+                                            | { readonly tag: 'C2'; readonly items: readonly [] }
+                                            | { readonly tag: 'C3'; readonly items: readonly [] }
+                                            | { readonly tag: 'C4'; readonly items: readonly [] }
+                                            | { readonly tag: 'C5'; readonly items: readonly [] }
+                                            | { readonly tag: 'C6'; readonly items: readonly [] }
+                                            | { readonly tag: 'C7'; readonly items: readonly [] }
+                                            | { readonly tag: 'C8'; readonly items: readonly [] }
+                                        ),
+                                    ]
+                                >
+                            >(
+                                () =>
+                                    rest as
+                                        | List<
+                                              readonly [
+                                                  (
+                                                      | {
+                                                            readonly tag: 'C0';
+                                                            readonly items: readonly [];
+                                                        }
+                                                      | {
+                                                            readonly tag: 'C1';
+                                                            readonly items: readonly [];
+                                                        }
+                                                      | {
+                                                            readonly tag: 'C2';
+                                                            readonly items: readonly [];
+                                                        }
+                                                      | {
+                                                            readonly tag: 'C3';
+                                                            readonly items: readonly [];
+                                                        }
+                                                      | {
+                                                            readonly tag: 'C4';
+                                                            readonly items: readonly [];
+                                                        }
+                                                      | {
+                                                            readonly tag: 'C5';
+                                                            readonly items: readonly [];
+                                                        }
+                                                      | {
+                                                            readonly tag: 'C6';
+                                                            readonly items: readonly [];
+                                                        }
+                                                      | {
+                                                            readonly tag: 'C7';
+                                                            readonly items: readonly [];
+                                                        }
+                                                      | {
+                                                            readonly tag: 'C8';
+                                                            readonly items: readonly [];
+                                                        }
+                                                  ),
+                                                  (
+                                                      | {
+                                                            readonly tag: 'C0';
+                                                            readonly items: readonly [];
+                                                        }
+                                                      | {
+                                                            readonly tag: 'C1';
+                                                            readonly items: readonly [];
+                                                        }
+                                                      | {
+                                                            readonly tag: 'C2';
+                                                            readonly items: readonly [];
+                                                        }
+                                                      | {
+                                                            readonly tag: 'C3';
+                                                            readonly items: readonly [];
+                                                        }
+                                                      | {
+                                                            readonly tag: 'C4';
+                                                            readonly items: readonly [];
+                                                        }
+                                                      | {
+                                                            readonly tag: 'C5';
+                                                            readonly items: readonly [];
+                                                        }
+                                                      | {
+                                                            readonly tag: 'C6';
+                                                            readonly items: readonly [];
+                                                        }
+                                                      | {
+                                                            readonly tag: 'C7';
+                                                            readonly items: readonly [];
+                                                        }
+                                                      | {
+                                                            readonly tag: 'C8';
+                                                            readonly items: readonly [];
+                                                        }
+                                                  ),
+                                                  (
+                                                      | {
+                                                            readonly tag: 'C0';
+                                                            readonly items: readonly [];
+                                                        }
+                                                      | {
+                                                            readonly tag: 'C1';
+                                                            readonly items: readonly [];
+                                                        }
+                                                      | {
+                                                            readonly tag: 'C2';
+                                                            readonly items: readonly [];
+                                                        }
+                                                      | {
+                                                            readonly tag: 'C3';
+                                                            readonly items: readonly [];
+                                                        }
+                                                      | {
+                                                            readonly tag: 'C4';
+                                                            readonly items: readonly [];
+                                                        }
+                                                      | {
+                                                            readonly tag: 'C5';
+                                                            readonly items: readonly [];
+                                                        }
+                                                      | {
+                                                            readonly tag: 'C6';
+                                                            readonly items: readonly [];
+                                                        }
+                                                      | {
+                                                            readonly tag: 'C7';
+                                                            readonly items: readonly [];
+                                                        }
+                                                      | {
+                                                            readonly tag: 'C8';
+                                                            readonly items: readonly [];
+                                                        }
+                                                  ),
+                                              ]
+                                          >
+                                        | Empty,
+                                (v) => {
+                                    rest = v;
+                                },
+                            );
+                            const tmp_18: (
+                                a0: Lens<
+                                    List<
+                                        readonly [
+                                            (
+                                                | {
+                                                      readonly tag: 'C0';
+                                                      readonly items: readonly [];
+                                                  }
+                                                | {
+                                                      readonly tag: 'C1';
+                                                      readonly items: readonly [];
+                                                  }
+                                                | {
+                                                      readonly tag: 'C2';
+                                                      readonly items: readonly [];
+                                                  }
+                                                | {
+                                                      readonly tag: 'C3';
+                                                      readonly items: readonly [];
+                                                  }
+                                                | {
+                                                      readonly tag: 'C4';
+                                                      readonly items: readonly [];
+                                                  }
+                                                | {
+                                                      readonly tag: 'C5';
+                                                      readonly items: readonly [];
+                                                  }
+                                                | {
+                                                      readonly tag: 'C6';
+                                                      readonly items: readonly [];
+                                                  }
+                                                | {
+                                                      readonly tag: 'C7';
+                                                      readonly items: readonly [];
+                                                  }
+                                                | {
+                                                      readonly tag: 'C8';
+                                                      readonly items: readonly [];
+                                                  }
+                                            ),
+                                            (
+                                                | {
+                                                      readonly tag: 'C0';
+                                                      readonly items: readonly [];
+                                                  }
+                                                | {
+                                                      readonly tag: 'C1';
+                                                      readonly items: readonly [];
+                                                  }
+                                                | {
+                                                      readonly tag: 'C2';
+                                                      readonly items: readonly [];
+                                                  }
+                                                | {
+                                                      readonly tag: 'C3';
+                                                      readonly items: readonly [];
+                                                  }
+                                                | {
+                                                      readonly tag: 'C4';
+                                                      readonly items: readonly [];
+                                                  }
+                                                | {
+                                                      readonly tag: 'C5';
+                                                      readonly items: readonly [];
+                                                  }
+                                                | {
+                                                      readonly tag: 'C6';
+                                                      readonly items: readonly [];
+                                                  }
+                                                | {
+                                                      readonly tag: 'C7';
+                                                      readonly items: readonly [];
+                                                  }
+                                                | {
+                                                      readonly tag: 'C8';
+                                                      readonly items: readonly [];
+                                                  }
+                                            ),
+                                            (
+                                                | {
+                                                      readonly tag: 'C0';
+                                                      readonly items: readonly [];
+                                                  }
+                                                | {
+                                                      readonly tag: 'C1';
+                                                      readonly items: readonly [];
+                                                  }
+                                                | {
+                                                      readonly tag: 'C2';
+                                                      readonly items: readonly [];
+                                                  }
+                                                | {
+                                                      readonly tag: 'C3';
+                                                      readonly items: readonly [];
+                                                  }
+                                                | {
+                                                      readonly tag: 'C4';
+                                                      readonly items: readonly [];
+                                                  }
+                                                | {
+                                                      readonly tag: 'C5';
+                                                      readonly items: readonly [];
+                                                  }
+                                                | {
+                                                      readonly tag: 'C6';
+                                                      readonly items: readonly [];
+                                                  }
+                                                | {
+                                                      readonly tag: 'C7';
+                                                      readonly items: readonly [];
+                                                  }
+                                                | {
+                                                      readonly tag: 'C8';
+                                                      readonly items: readonly [];
+                                                  }
+                                            ),
+                                        ]
+                                    >,
+                                    List<
+                                        readonly [
+                                            (
+                                                | {
+                                                      readonly tag: 'C0';
+                                                      readonly items: readonly [];
+                                                  }
+                                                | {
+                                                      readonly tag: 'C1';
+                                                      readonly items: readonly [];
+                                                  }
+                                                | {
+                                                      readonly tag: 'C2';
+                                                      readonly items: readonly [];
+                                                  }
+                                                | {
+                                                      readonly tag: 'C3';
+                                                      readonly items: readonly [];
+                                                  }
+                                                | {
+                                                      readonly tag: 'C4';
+                                                      readonly items: readonly [];
+                                                  }
+                                                | {
+                                                      readonly tag: 'C5';
+                                                      readonly items: readonly [];
+                                                  }
+                                                | {
+                                                      readonly tag: 'C6';
+                                                      readonly items: readonly [];
+                                                  }
+                                                | {
+                                                      readonly tag: 'C7';
+                                                      readonly items: readonly [];
+                                                  }
+                                                | {
+                                                      readonly tag: 'C8';
+                                                      readonly items: readonly [];
+                                                  }
+                                            ),
+                                            (
+                                                | {
+                                                      readonly tag: 'C0';
+                                                      readonly items: readonly [];
+                                                  }
+                                                | {
+                                                      readonly tag: 'C1';
+                                                      readonly items: readonly [];
+                                                  }
+                                                | {
+                                                      readonly tag: 'C2';
+                                                      readonly items: readonly [];
+                                                  }
+                                                | {
+                                                      readonly tag: 'C3';
+                                                      readonly items: readonly [];
+                                                  }
+                                                | {
+                                                      readonly tag: 'C4';
+                                                      readonly items: readonly [];
+                                                  }
+                                                | {
+                                                      readonly tag: 'C5';
+                                                      readonly items: readonly [];
+                                                  }
+                                                | {
+                                                      readonly tag: 'C6';
+                                                      readonly items: readonly [];
+                                                  }
+                                                | {
+                                                      readonly tag: 'C7';
+                                                      readonly items: readonly [];
+                                                  }
+                                                | {
+                                                      readonly tag: 'C8';
+                                                      readonly items: readonly [];
+                                                  }
+                                            ),
+                                            (
+                                                | {
+                                                      readonly tag: 'C0';
+                                                      readonly items: readonly [];
+                                                  }
+                                                | {
+                                                      readonly tag: 'C1';
+                                                      readonly items: readonly [];
+                                                  }
+                                                | {
+                                                      readonly tag: 'C2';
+                                                      readonly items: readonly [];
+                                                  }
+                                                | {
+                                                      readonly tag: 'C3';
+                                                      readonly items: readonly [];
+                                                  }
+                                                | {
+                                                      readonly tag: 'C4';
+                                                      readonly items: readonly [];
+                                                  }
+                                                | {
+                                                      readonly tag: 'C5';
+                                                      readonly items: readonly [];
+                                                  }
+                                                | {
+                                                      readonly tag: 'C6';
+                                                      readonly items: readonly [];
+                                                  }
+                                                | {
+                                                      readonly tag: 'C7';
+                                                      readonly items: readonly [];
+                                                  }
+                                                | {
+                                                      readonly tag: 'C8';
+                                                      readonly items: readonly [];
+                                                  }
+                                            ),
+                                        ]
+                                    >
+                                >,
+                            ) => List<
+                                readonly [
+                                    (
+                                        | { readonly tag: 'C0'; readonly items: readonly [] }
+                                        | { readonly tag: 'C1'; readonly items: readonly [] }
+                                        | { readonly tag: 'C2'; readonly items: readonly [] }
+                                        | { readonly tag: 'C3'; readonly items: readonly [] }
+                                        | { readonly tag: 'C4'; readonly items: readonly [] }
+                                        | { readonly tag: 'C5'; readonly items: readonly [] }
+                                        | { readonly tag: 'C6'; readonly items: readonly [] }
+                                        | { readonly tag: 'C7'; readonly items: readonly [] }
+                                        | { readonly tag: 'C8'; readonly items: readonly [] }
+                                    ),
+                                    (
+                                        | { readonly tag: 'C0'; readonly items: readonly [] }
+                                        | { readonly tag: 'C1'; readonly items: readonly [] }
+                                        | { readonly tag: 'C2'; readonly items: readonly [] }
+                                        | { readonly tag: 'C3'; readonly items: readonly [] }
+                                        | { readonly tag: 'C4'; readonly items: readonly [] }
+                                        | { readonly tag: 'C5'; readonly items: readonly [] }
+                                        | { readonly tag: 'C6'; readonly items: readonly [] }
+                                        | { readonly tag: 'C7'; readonly items: readonly [] }
+                                        | { readonly tag: 'C8'; readonly items: readonly [] }
+                                    ),
+                                    (
+                                        | { readonly tag: 'C0'; readonly items: readonly [] }
+                                        | { readonly tag: 'C1'; readonly items: readonly [] }
+                                        | { readonly tag: 'C2'; readonly items: readonly [] }
+                                        | { readonly tag: 'C3'; readonly items: readonly [] }
+                                        | { readonly tag: 'C4'; readonly items: readonly [] }
+                                        | { readonly tag: 'C5'; readonly items: readonly [] }
+                                        | { readonly tag: 'C6'; readonly items: readonly [] }
+                                        | { readonly tag: 'C7'; readonly items: readonly [] }
+                                        | { readonly tag: 'C8'; readonly items: readonly [] }
+                                    ),
+                                ]
+                            > = (
+                                a0: Lens<
+                                    List<
+                                        readonly [
+                                            (
+                                                | {
+                                                      readonly tag: 'C0';
+                                                      readonly items: readonly [];
+                                                  }
+                                                | {
+                                                      readonly tag: 'C1';
+                                                      readonly items: readonly [];
+                                                  }
+                                                | {
+                                                      readonly tag: 'C2';
+                                                      readonly items: readonly [];
+                                                  }
+                                                | {
+                                                      readonly tag: 'C3';
+                                                      readonly items: readonly [];
+                                                  }
+                                                | {
+                                                      readonly tag: 'C4';
+                                                      readonly items: readonly [];
+                                                  }
+                                                | {
+                                                      readonly tag: 'C5';
+                                                      readonly items: readonly [];
+                                                  }
+                                                | {
+                                                      readonly tag: 'C6';
+                                                      readonly items: readonly [];
+                                                  }
+                                                | {
+                                                      readonly tag: 'C7';
+                                                      readonly items: readonly [];
+                                                  }
+                                                | {
+                                                      readonly tag: 'C8';
+                                                      readonly items: readonly [];
+                                                  }
+                                            ),
+                                            (
+                                                | {
+                                                      readonly tag: 'C0';
+                                                      readonly items: readonly [];
+                                                  }
+                                                | {
+                                                      readonly tag: 'C1';
+                                                      readonly items: readonly [];
+                                                  }
+                                                | {
+                                                      readonly tag: 'C2';
+                                                      readonly items: readonly [];
+                                                  }
+                                                | {
+                                                      readonly tag: 'C3';
+                                                      readonly items: readonly [];
+                                                  }
+                                                | {
+                                                      readonly tag: 'C4';
+                                                      readonly items: readonly [];
+                                                  }
+                                                | {
+                                                      readonly tag: 'C5';
+                                                      readonly items: readonly [];
+                                                  }
+                                                | {
+                                                      readonly tag: 'C6';
+                                                      readonly items: readonly [];
+                                                  }
+                                                | {
+                                                      readonly tag: 'C7';
+                                                      readonly items: readonly [];
+                                                  }
+                                                | {
+                                                      readonly tag: 'C8';
+                                                      readonly items: readonly [];
+                                                  }
+                                            ),
+                                            (
+                                                | {
+                                                      readonly tag: 'C0';
+                                                      readonly items: readonly [];
+                                                  }
+                                                | {
+                                                      readonly tag: 'C1';
+                                                      readonly items: readonly [];
+                                                  }
+                                                | {
+                                                      readonly tag: 'C2';
+                                                      readonly items: readonly [];
+                                                  }
+                                                | {
+                                                      readonly tag: 'C3';
+                                                      readonly items: readonly [];
+                                                  }
+                                                | {
+                                                      readonly tag: 'C4';
+                                                      readonly items: readonly [];
+                                                  }
+                                                | {
+                                                      readonly tag: 'C5';
+                                                      readonly items: readonly [];
+                                                  }
+                                                | {
+                                                      readonly tag: 'C6';
+                                                      readonly items: readonly [];
+                                                  }
+                                                | {
+                                                      readonly tag: 'C7';
+                                                      readonly items: readonly [];
+                                                  }
+                                                | {
+                                                      readonly tag: 'C8';
+                                                      readonly items: readonly [];
+                                                  }
+                                            ),
+                                        ]
+                                    >,
+                                    List<
+                                        readonly [
+                                            (
+                                                | {
+                                                      readonly tag: 'C0';
+                                                      readonly items: readonly [];
+                                                  }
+                                                | {
+                                                      readonly tag: 'C1';
+                                                      readonly items: readonly [];
+                                                  }
+                                                | {
+                                                      readonly tag: 'C2';
+                                                      readonly items: readonly [];
+                                                  }
+                                                | {
+                                                      readonly tag: 'C3';
+                                                      readonly items: readonly [];
+                                                  }
+                                                | {
+                                                      readonly tag: 'C4';
+                                                      readonly items: readonly [];
+                                                  }
+                                                | {
+                                                      readonly tag: 'C5';
+                                                      readonly items: readonly [];
+                                                  }
+                                                | {
+                                                      readonly tag: 'C6';
+                                                      readonly items: readonly [];
+                                                  }
+                                                | {
+                                                      readonly tag: 'C7';
+                                                      readonly items: readonly [];
+                                                  }
+                                                | {
+                                                      readonly tag: 'C8';
+                                                      readonly items: readonly [];
+                                                  }
+                                            ),
+                                            (
+                                                | {
+                                                      readonly tag: 'C0';
+                                                      readonly items: readonly [];
+                                                  }
+                                                | {
+                                                      readonly tag: 'C1';
+                                                      readonly items: readonly [];
+                                                  }
+                                                | {
+                                                      readonly tag: 'C2';
+                                                      readonly items: readonly [];
+                                                  }
+                                                | {
+                                                      readonly tag: 'C3';
+                                                      readonly items: readonly [];
+                                                  }
+                                                | {
+                                                      readonly tag: 'C4';
+                                                      readonly items: readonly [];
+                                                  }
+                                                | {
+                                                      readonly tag: 'C5';
+                                                      readonly items: readonly [];
+                                                  }
+                                                | {
+                                                      readonly tag: 'C6';
+                                                      readonly items: readonly [];
+                                                  }
+                                                | {
+                                                      readonly tag: 'C7';
+                                                      readonly items: readonly [];
+                                                  }
+                                                | {
+                                                      readonly tag: 'C8';
+                                                      readonly items: readonly [];
+                                                  }
+                                            ),
+                                            (
+                                                | {
+                                                      readonly tag: 'C0';
+                                                      readonly items: readonly [];
+                                                  }
+                                                | {
+                                                      readonly tag: 'C1';
+                                                      readonly items: readonly [];
+                                                  }
+                                                | {
+                                                      readonly tag: 'C2';
+                                                      readonly items: readonly [];
+                                                  }
+                                                | {
+                                                      readonly tag: 'C3';
+                                                      readonly items: readonly [];
+                                                  }
+                                                | {
+                                                      readonly tag: 'C4';
+                                                      readonly items: readonly [];
+                                                  }
+                                                | {
+                                                      readonly tag: 'C5';
+                                                      readonly items: readonly [];
+                                                  }
+                                                | {
+                                                      readonly tag: 'C6';
+                                                      readonly items: readonly [];
+                                                  }
+                                                | {
+                                                      readonly tag: 'C7';
+                                                      readonly items: readonly [];
+                                                  }
+                                                | {
+                                                      readonly tag: 'C8';
+                                                      readonly items: readonly [];
+                                                  }
+                                            ),
+                                        ]
+                                    >
+                                >,
+                            ): List<
+                                readonly [
+                                    (
+                                        | { readonly tag: 'C0'; readonly items: readonly [] }
+                                        | { readonly tag: 'C1'; readonly items: readonly [] }
+                                        | { readonly tag: 'C2'; readonly items: readonly [] }
+                                        | { readonly tag: 'C3'; readonly items: readonly [] }
+                                        | { readonly tag: 'C4'; readonly items: readonly [] }
+                                        | { readonly tag: 'C5'; readonly items: readonly [] }
+                                        | { readonly tag: 'C6'; readonly items: readonly [] }
+                                        | { readonly tag: 'C7'; readonly items: readonly [] }
+                                        | { readonly tag: 'C8'; readonly items: readonly [] }
+                                    ),
+                                    (
+                                        | { readonly tag: 'C0'; readonly items: readonly [] }
+                                        | { readonly tag: 'C1'; readonly items: readonly [] }
+                                        | { readonly tag: 'C2'; readonly items: readonly [] }
+                                        | { readonly tag: 'C3'; readonly items: readonly [] }
+                                        | { readonly tag: 'C4'; readonly items: readonly [] }
+                                        | { readonly tag: 'C5'; readonly items: readonly [] }
+                                        | { readonly tag: 'C6'; readonly items: readonly [] }
+                                        | { readonly tag: 'C7'; readonly items: readonly [] }
+                                        | { readonly tag: 'C8'; readonly items: readonly [] }
+                                    ),
+                                    (
+                                        | { readonly tag: 'C0'; readonly items: readonly [] }
+                                        | { readonly tag: 'C1'; readonly items: readonly [] }
+                                        | { readonly tag: 'C2'; readonly items: readonly [] }
+                                        | { readonly tag: 'C3'; readonly items: readonly [] }
+                                        | { readonly tag: 'C4'; readonly items: readonly [] }
+                                        | { readonly tag: 'C5'; readonly items: readonly [] }
+                                        | { readonly tag: 'C6'; readonly items: readonly [] }
+                                        | { readonly tag: 'C7'; readonly items: readonly [] }
+                                        | { readonly tag: 'C8'; readonly items: readonly [] }
+                                    ),
+                                ]
+                            > => rt.copy(rt.read(a0));
+                            const tmp_19: List<
+                                readonly [
+                                    (
+                                        | { readonly tag: 'C0'; readonly items: readonly [] }
+                                        | { readonly tag: 'C1'; readonly items: readonly [] }
+                                        | { readonly tag: 'C2'; readonly items: readonly [] }
+                                        | { readonly tag: 'C3'; readonly items: readonly [] }
+                                        | { readonly tag: 'C4'; readonly items: readonly [] }
+                                        | { readonly tag: 'C5'; readonly items: readonly [] }
+                                        | { readonly tag: 'C6'; readonly items: readonly [] }
+                                        | { readonly tag: 'C7'; readonly items: readonly [] }
+                                        | { readonly tag: 'C8'; readonly items: readonly [] }
+                                    ),
+                                    (
+                                        | { readonly tag: 'C0'; readonly items: readonly [] }
+                                        | { readonly tag: 'C1'; readonly items: readonly [] }
+                                        | { readonly tag: 'C2'; readonly items: readonly [] }
+                                        | { readonly tag: 'C3'; readonly items: readonly [] }
+                                        | { readonly tag: 'C4'; readonly items: readonly [] }
+                                        | { readonly tag: 'C5'; readonly items: readonly [] }
+                                        | { readonly tag: 'C6'; readonly items: readonly [] }
+                                        | { readonly tag: 'C7'; readonly items: readonly [] }
+                                        | { readonly tag: 'C8'; readonly items: readonly [] }
+                                    ),
+                                    (
+                                        | { readonly tag: 'C0'; readonly items: readonly [] }
+                                        | { readonly tag: 'C1'; readonly items: readonly [] }
+                                        | { readonly tag: 'C2'; readonly items: readonly [] }
+                                        | { readonly tag: 'C3'; readonly items: readonly [] }
+                                        | { readonly tag: 'C4'; readonly items: readonly [] }
+                                        | { readonly tag: 'C5'; readonly items: readonly [] }
+                                        | { readonly tag: 'C6'; readonly items: readonly [] }
+                                        | { readonly tag: 'C7'; readonly items: readonly [] }
+                                        | { readonly tag: 'C8'; readonly items: readonly [] }
+                                    ),
+                                ]
+                            > = (() => {
+                                tmp_17.replace(
+                                    tmp_17.peek() as List<
+                                        readonly [
+                                            (
+                                                | {
+                                                      readonly tag: 'C0';
+                                                      readonly items: readonly [];
+                                                  }
+                                                | {
+                                                      readonly tag: 'C1';
+                                                      readonly items: readonly [];
+                                                  }
+                                                | {
+                                                      readonly tag: 'C2';
+                                                      readonly items: readonly [];
+                                                  }
+                                                | {
+                                                      readonly tag: 'C3';
+                                                      readonly items: readonly [];
+                                                  }
+                                                | {
+                                                      readonly tag: 'C4';
+                                                      readonly items: readonly [];
+                                                  }
+                                                | {
+                                                      readonly tag: 'C5';
+                                                      readonly items: readonly [];
+                                                  }
+                                                | {
+                                                      readonly tag: 'C6';
+                                                      readonly items: readonly [];
+                                                  }
+                                                | {
+                                                      readonly tag: 'C7';
+                                                      readonly items: readonly [];
+                                                  }
+                                                | {
+                                                      readonly tag: 'C8';
+                                                      readonly items: readonly [];
+                                                  }
+                                            ),
+                                            (
+                                                | {
+                                                      readonly tag: 'C0';
+                                                      readonly items: readonly [];
+                                                  }
+                                                | {
+                                                      readonly tag: 'C1';
+                                                      readonly items: readonly [];
+                                                  }
+                                                | {
+                                                      readonly tag: 'C2';
+                                                      readonly items: readonly [];
+                                                  }
+                                                | {
+                                                      readonly tag: 'C3';
+                                                      readonly items: readonly [];
+                                                  }
+                                                | {
+                                                      readonly tag: 'C4';
+                                                      readonly items: readonly [];
+                                                  }
+                                                | {
+                                                      readonly tag: 'C5';
+                                                      readonly items: readonly [];
+                                                  }
+                                                | {
+                                                      readonly tag: 'C6';
+                                                      readonly items: readonly [];
+                                                  }
+                                                | {
+                                                      readonly tag: 'C7';
+                                                      readonly items: readonly [];
+                                                  }
+                                                | {
+                                                      readonly tag: 'C8';
+                                                      readonly items: readonly [];
+                                                  }
+                                            ),
+                                            (
+                                                | {
+                                                      readonly tag: 'C0';
+                                                      readonly items: readonly [];
+                                                  }
+                                                | {
+                                                      readonly tag: 'C1';
+                                                      readonly items: readonly [];
+                                                  }
+                                                | {
+                                                      readonly tag: 'C2';
+                                                      readonly items: readonly [];
+                                                  }
+                                                | {
+                                                      readonly tag: 'C3';
+                                                      readonly items: readonly [];
+                                                  }
+                                                | {
+                                                      readonly tag: 'C4';
+                                                      readonly items: readonly [];
+                                                  }
+                                                | {
+                                                      readonly tag: 'C5';
+                                                      readonly items: readonly [];
+                                                  }
+                                                | {
+                                                      readonly tag: 'C6';
+                                                      readonly items: readonly [];
+                                                  }
+                                                | {
+                                                      readonly tag: 'C7';
+                                                      readonly items: readonly [];
+                                                  }
+                                                | {
+                                                      readonly tag: 'C8';
+                                                      readonly items: readonly [];
+                                                  }
+                                            ),
+                                        ]
+                                    > as unknown as List<
+                                        readonly [
+                                            (
+                                                | {
+                                                      readonly tag: 'C0';
+                                                      readonly items: readonly [];
+                                                  }
+                                                | {
+                                                      readonly tag: 'C1';
+                                                      readonly items: readonly [];
+                                                  }
+                                                | {
+                                                      readonly tag: 'C2';
+                                                      readonly items: readonly [];
+                                                  }
+                                                | {
+                                                      readonly tag: 'C3';
+                                                      readonly items: readonly [];
+                                                  }
+                                                | {
+                                                      readonly tag: 'C4';
+                                                      readonly items: readonly [];
+                                                  }
+                                                | {
+                                                      readonly tag: 'C5';
+                                                      readonly items: readonly [];
+                                                  }
+                                                | {
+                                                      readonly tag: 'C6';
+                                                      readonly items: readonly [];
+                                                  }
+                                                | {
+                                                      readonly tag: 'C7';
+                                                      readonly items: readonly [];
+                                                  }
+                                                | {
+                                                      readonly tag: 'C8';
+                                                      readonly items: readonly [];
+                                                  }
+                                            ),
+                                            (
+                                                | {
+                                                      readonly tag: 'C0';
+                                                      readonly items: readonly [];
+                                                  }
+                                                | {
+                                                      readonly tag: 'C1';
+                                                      readonly items: readonly [];
+                                                  }
+                                                | {
+                                                      readonly tag: 'C2';
+                                                      readonly items: readonly [];
+                                                  }
+                                                | {
+                                                      readonly tag: 'C3';
+                                                      readonly items: readonly [];
+                                                  }
+                                                | {
+                                                      readonly tag: 'C4';
+                                                      readonly items: readonly [];
+                                                  }
+                                                | {
+                                                      readonly tag: 'C5';
+                                                      readonly items: readonly [];
+                                                  }
+                                                | {
+                                                      readonly tag: 'C6';
+                                                      readonly items: readonly [];
+                                                  }
+                                                | {
+                                                      readonly tag: 'C7';
+                                                      readonly items: readonly [];
+                                                  }
+                                                | {
+                                                      readonly tag: 'C8';
+                                                      readonly items: readonly [];
+                                                  }
+                                            ),
+                                            (
+                                                | {
+                                                      readonly tag: 'C0';
+                                                      readonly items: readonly [];
+                                                  }
+                                                | {
+                                                      readonly tag: 'C1';
+                                                      readonly items: readonly [];
+                                                  }
+                                                | {
+                                                      readonly tag: 'C2';
+                                                      readonly items: readonly [];
+                                                  }
+                                                | {
+                                                      readonly tag: 'C3';
+                                                      readonly items: readonly [];
+                                                  }
+                                                | {
+                                                      readonly tag: 'C4';
+                                                      readonly items: readonly [];
+                                                  }
+                                                | {
+                                                      readonly tag: 'C5';
+                                                      readonly items: readonly [];
+                                                  }
+                                                | {
+                                                      readonly tag: 'C6';
+                                                      readonly items: readonly [];
+                                                  }
+                                                | {
+                                                      readonly tag: 'C7';
+                                                      readonly items: readonly [];
+                                                  }
+                                                | {
+                                                      readonly tag: 'C8';
+                                                      readonly items: readonly [];
+                                                  }
+                                            ),
+                                        ]
+                                    >,
+                                );
+                                return tmp_18(tmp_17);
+                            })();
+                            tmp_16.replace(
+                                tmp_16.peek() as Vector<
                                     | { readonly tag: 'Empty'; readonly items: readonly [] }
                                     | {
                                           [K in keyof T]: {
@@ -4778,1652 +5740,146 @@ function winnerIn<T, U>(
                                       }[keyof T]
                                 >,
                             );
-                            let result:
-                                | { readonly tag: 'Empty'; readonly items: readonly [] }
-                                | {
-                                      [K in keyof T]: {
-                                          readonly tag: K;
-                                          readonly items: T[K] extends null
-                                              ? readonly []
-                                              : T[K] extends readonly unknown[]
-                                                ? T[K]
-                                                : never;
-                                      };
-                                  }[keyof T];
-                            try {
-                                result = lineOwner<T, U>(tmp_8, tmp_11, tmp_14, tmp_5);
-                            } catch (error) {
-                                if (!(error instanceof LaminarThrow)) throw error;
-                                tmp_5.finish();
-                                throw error;
-                            }
-                            tmp_5.finish();
-                            return result;
-                        })();
-                        {
-                            const matched:
-                                | { readonly tag: 'Empty'; readonly items: readonly [] }
-                                | {
-                                      [K in keyof T]: {
-                                          readonly tag: K;
-                                          readonly items: T[K] extends null
-                                              ? readonly []
-                                              : T[K] extends readonly unknown[]
-                                                ? T[K]
-                                                : never;
-                                      };
-                                  }[keyof T] = tmp_15 as
-                                | { readonly tag: 'Empty'; readonly items: readonly [] }
-                                | {
-                                      [K in keyof T]: {
-                                          readonly tag: K;
-                                          readonly items: T[K] extends null
-                                              ? readonly []
-                                              : T[K] extends readonly unknown[]
-                                                ? T[K]
-                                                : never;
-                                      };
-                                  }[keyof T];
-                            if (matched.tag === 'Empty' && true) {
-                                const tmp_16: Lens<
-                                    Vector<
-                                        | { readonly tag: 'Empty'; readonly items: readonly [] }
-                                        | {
-                                              [K in keyof T]: {
-                                                  readonly tag: K;
-                                                  readonly items: T[K] extends null
-                                                      ? readonly []
-                                                      : T[K] extends readonly unknown[]
-                                                        ? T[K]
-                                                        : never;
-                                              };
-                                          }[keyof T]
-                                    >,
-                                    Vector<
-                                        | { readonly tag: 'Empty'; readonly items: readonly [] }
-                                        | {
-                                              [K in keyof T]: {
-                                                  readonly tag: K;
-                                                  readonly items: T[K] extends null
-                                                      ? readonly []
-                                                      : T[K] extends readonly unknown[]
-                                                        ? T[K]
-                                                        : never;
-                                              };
-                                          }[keyof T]
-                                    >
-                                > = rt.borrow<
-                                    Vector<
-                                        | { readonly tag: 'Empty'; readonly items: readonly [] }
-                                        | {
-                                              [K in keyof T]: {
-                                                  readonly tag: K;
-                                                  readonly items: T[K] extends null
-                                                      ? readonly []
-                                                      : T[K] extends readonly unknown[]
-                                                        ? T[K]
-                                                        : never;
-                                              };
-                                          }[keyof T]
-                                    >,
-                                    Vector<
-                                        | { readonly tag: 'Empty'; readonly items: readonly [] }
-                                        | {
-                                              [K in keyof T]: {
-                                                  readonly tag: K;
-                                                  readonly items: T[K] extends null
-                                                      ? readonly []
-                                                      : T[K] extends readonly unknown[]
-                                                        ? T[K]
-                                                        : never;
-                                              };
-                                          }[keyof T]
-                                    >
-                                >(board_2 as Lens<unknown, unknown>, []);
-                                const tmp_17: Lens<
-                                    List<
-                                        readonly [
-                                            (
-                                                | {
-                                                      readonly tag: 'C0';
-                                                      readonly items: readonly [];
-                                                  }
-                                                | {
-                                                      readonly tag: 'C1';
-                                                      readonly items: readonly [];
-                                                  }
-                                                | {
-                                                      readonly tag: 'C2';
-                                                      readonly items: readonly [];
-                                                  }
-                                                | {
-                                                      readonly tag: 'C3';
-                                                      readonly items: readonly [];
-                                                  }
-                                                | {
-                                                      readonly tag: 'C4';
-                                                      readonly items: readonly [];
-                                                  }
-                                                | {
-                                                      readonly tag: 'C5';
-                                                      readonly items: readonly [];
-                                                  }
-                                                | {
-                                                      readonly tag: 'C6';
-                                                      readonly items: readonly [];
-                                                  }
-                                                | {
-                                                      readonly tag: 'C7';
-                                                      readonly items: readonly [];
-                                                  }
-                                                | {
-                                                      readonly tag: 'C8';
-                                                      readonly items: readonly [];
-                                                  }
-                                            ),
-                                            (
-                                                | {
-                                                      readonly tag: 'C0';
-                                                      readonly items: readonly [];
-                                                  }
-                                                | {
-                                                      readonly tag: 'C1';
-                                                      readonly items: readonly [];
-                                                  }
-                                                | {
-                                                      readonly tag: 'C2';
-                                                      readonly items: readonly [];
-                                                  }
-                                                | {
-                                                      readonly tag: 'C3';
-                                                      readonly items: readonly [];
-                                                  }
-                                                | {
-                                                      readonly tag: 'C4';
-                                                      readonly items: readonly [];
-                                                  }
-                                                | {
-                                                      readonly tag: 'C5';
-                                                      readonly items: readonly [];
-                                                  }
-                                                | {
-                                                      readonly tag: 'C6';
-                                                      readonly items: readonly [];
-                                                  }
-                                                | {
-                                                      readonly tag: 'C7';
-                                                      readonly items: readonly [];
-                                                  }
-                                                | {
-                                                      readonly tag: 'C8';
-                                                      readonly items: readonly [];
-                                                  }
-                                            ),
-                                            (
-                                                | {
-                                                      readonly tag: 'C0';
-                                                      readonly items: readonly [];
-                                                  }
-                                                | {
-                                                      readonly tag: 'C1';
-                                                      readonly items: readonly [];
-                                                  }
-                                                | {
-                                                      readonly tag: 'C2';
-                                                      readonly items: readonly [];
-                                                  }
-                                                | {
-                                                      readonly tag: 'C3';
-                                                      readonly items: readonly [];
-                                                  }
-                                                | {
-                                                      readonly tag: 'C4';
-                                                      readonly items: readonly [];
-                                                  }
-                                                | {
-                                                      readonly tag: 'C5';
-                                                      readonly items: readonly [];
-                                                  }
-                                                | {
-                                                      readonly tag: 'C6';
-                                                      readonly items: readonly [];
-                                                  }
-                                                | {
-                                                      readonly tag: 'C7';
-                                                      readonly items: readonly [];
-                                                  }
-                                                | {
-                                                      readonly tag: 'C8';
-                                                      readonly items: readonly [];
-                                                  }
-                                            ),
-                                        ]
-                                    >,
-                                    List<
-                                        readonly [
-                                            (
-                                                | {
-                                                      readonly tag: 'C0';
-                                                      readonly items: readonly [];
-                                                  }
-                                                | {
-                                                      readonly tag: 'C1';
-                                                      readonly items: readonly [];
-                                                  }
-                                                | {
-                                                      readonly tag: 'C2';
-                                                      readonly items: readonly [];
-                                                  }
-                                                | {
-                                                      readonly tag: 'C3';
-                                                      readonly items: readonly [];
-                                                  }
-                                                | {
-                                                      readonly tag: 'C4';
-                                                      readonly items: readonly [];
-                                                  }
-                                                | {
-                                                      readonly tag: 'C5';
-                                                      readonly items: readonly [];
-                                                  }
-                                                | {
-                                                      readonly tag: 'C6';
-                                                      readonly items: readonly [];
-                                                  }
-                                                | {
-                                                      readonly tag: 'C7';
-                                                      readonly items: readonly [];
-                                                  }
-                                                | {
-                                                      readonly tag: 'C8';
-                                                      readonly items: readonly [];
-                                                  }
-                                            ),
-                                            (
-                                                | {
-                                                      readonly tag: 'C0';
-                                                      readonly items: readonly [];
-                                                  }
-                                                | {
-                                                      readonly tag: 'C1';
-                                                      readonly items: readonly [];
-                                                  }
-                                                | {
-                                                      readonly tag: 'C2';
-                                                      readonly items: readonly [];
-                                                  }
-                                                | {
-                                                      readonly tag: 'C3';
-                                                      readonly items: readonly [];
-                                                  }
-                                                | {
-                                                      readonly tag: 'C4';
-                                                      readonly items: readonly [];
-                                                  }
-                                                | {
-                                                      readonly tag: 'C5';
-                                                      readonly items: readonly [];
-                                                  }
-                                                | {
-                                                      readonly tag: 'C6';
-                                                      readonly items: readonly [];
-                                                  }
-                                                | {
-                                                      readonly tag: 'C7';
-                                                      readonly items: readonly [];
-                                                  }
-                                                | {
-                                                      readonly tag: 'C8';
-                                                      readonly items: readonly [];
-                                                  }
-                                            ),
-                                            (
-                                                | {
-                                                      readonly tag: 'C0';
-                                                      readonly items: readonly [];
-                                                  }
-                                                | {
-                                                      readonly tag: 'C1';
-                                                      readonly items: readonly [];
-                                                  }
-                                                | {
-                                                      readonly tag: 'C2';
-                                                      readonly items: readonly [];
-                                                  }
-                                                | {
-                                                      readonly tag: 'C3';
-                                                      readonly items: readonly [];
-                                                  }
-                                                | {
-                                                      readonly tag: 'C4';
-                                                      readonly items: readonly [];
-                                                  }
-                                                | {
-                                                      readonly tag: 'C5';
-                                                      readonly items: readonly [];
-                                                  }
-                                                | {
-                                                      readonly tag: 'C6';
-                                                      readonly items: readonly [];
-                                                  }
-                                                | {
-                                                      readonly tag: 'C7';
-                                                      readonly items: readonly [];
-                                                  }
-                                                | {
-                                                      readonly tag: 'C8';
-                                                      readonly items: readonly [];
-                                                  }
-                                            ),
-                                        ]
-                                    >
-                                > = rt.project<
-                                    List<
-                                        readonly [
-                                            (
-                                                | {
-                                                      readonly tag: 'C0';
-                                                      readonly items: readonly [];
-                                                  }
-                                                | {
-                                                      readonly tag: 'C1';
-                                                      readonly items: readonly [];
-                                                  }
-                                                | {
-                                                      readonly tag: 'C2';
-                                                      readonly items: readonly [];
-                                                  }
-                                                | {
-                                                      readonly tag: 'C3';
-                                                      readonly items: readonly [];
-                                                  }
-                                                | {
-                                                      readonly tag: 'C4';
-                                                      readonly items: readonly [];
-                                                  }
-                                                | {
-                                                      readonly tag: 'C5';
-                                                      readonly items: readonly [];
-                                                  }
-                                                | {
-                                                      readonly tag: 'C6';
-                                                      readonly items: readonly [];
-                                                  }
-                                                | {
-                                                      readonly tag: 'C7';
-                                                      readonly items: readonly [];
-                                                  }
-                                                | {
-                                                      readonly tag: 'C8';
-                                                      readonly items: readonly [];
-                                                  }
-                                            ),
-                                            (
-                                                | {
-                                                      readonly tag: 'C0';
-                                                      readonly items: readonly [];
-                                                  }
-                                                | {
-                                                      readonly tag: 'C1';
-                                                      readonly items: readonly [];
-                                                  }
-                                                | {
-                                                      readonly tag: 'C2';
-                                                      readonly items: readonly [];
-                                                  }
-                                                | {
-                                                      readonly tag: 'C3';
-                                                      readonly items: readonly [];
-                                                  }
-                                                | {
-                                                      readonly tag: 'C4';
-                                                      readonly items: readonly [];
-                                                  }
-                                                | {
-                                                      readonly tag: 'C5';
-                                                      readonly items: readonly [];
-                                                  }
-                                                | {
-                                                      readonly tag: 'C6';
-                                                      readonly items: readonly [];
-                                                  }
-                                                | {
-                                                      readonly tag: 'C7';
-                                                      readonly items: readonly [];
-                                                  }
-                                                | {
-                                                      readonly tag: 'C8';
-                                                      readonly items: readonly [];
-                                                  }
-                                            ),
-                                            (
-                                                | {
-                                                      readonly tag: 'C0';
-                                                      readonly items: readonly [];
-                                                  }
-                                                | {
-                                                      readonly tag: 'C1';
-                                                      readonly items: readonly [];
-                                                  }
-                                                | {
-                                                      readonly tag: 'C2';
-                                                      readonly items: readonly [];
-                                                  }
-                                                | {
-                                                      readonly tag: 'C3';
-                                                      readonly items: readonly [];
-                                                  }
-                                                | {
-                                                      readonly tag: 'C4';
-                                                      readonly items: readonly [];
-                                                  }
-                                                | {
-                                                      readonly tag: 'C5';
-                                                      readonly items: readonly [];
-                                                  }
-                                                | {
-                                                      readonly tag: 'C6';
-                                                      readonly items: readonly [];
-                                                  }
-                                                | {
-                                                      readonly tag: 'C7';
-                                                      readonly items: readonly [];
-                                                  }
-                                                | {
-                                                      readonly tag: 'C8';
-                                                      readonly items: readonly [];
-                                                  }
-                                            ),
-                                        ]
-                                    >,
-                                    List<
-                                        readonly [
-                                            (
-                                                | {
-                                                      readonly tag: 'C0';
-                                                      readonly items: readonly [];
-                                                  }
-                                                | {
-                                                      readonly tag: 'C1';
-                                                      readonly items: readonly [];
-                                                  }
-                                                | {
-                                                      readonly tag: 'C2';
-                                                      readonly items: readonly [];
-                                                  }
-                                                | {
-                                                      readonly tag: 'C3';
-                                                      readonly items: readonly [];
-                                                  }
-                                                | {
-                                                      readonly tag: 'C4';
-                                                      readonly items: readonly [];
-                                                  }
-                                                | {
-                                                      readonly tag: 'C5';
-                                                      readonly items: readonly [];
-                                                  }
-                                                | {
-                                                      readonly tag: 'C6';
-                                                      readonly items: readonly [];
-                                                  }
-                                                | {
-                                                      readonly tag: 'C7';
-                                                      readonly items: readonly [];
-                                                  }
-                                                | {
-                                                      readonly tag: 'C8';
-                                                      readonly items: readonly [];
-                                                  }
-                                            ),
-                                            (
-                                                | {
-                                                      readonly tag: 'C0';
-                                                      readonly items: readonly [];
-                                                  }
-                                                | {
-                                                      readonly tag: 'C1';
-                                                      readonly items: readonly [];
-                                                  }
-                                                | {
-                                                      readonly tag: 'C2';
-                                                      readonly items: readonly [];
-                                                  }
-                                                | {
-                                                      readonly tag: 'C3';
-                                                      readonly items: readonly [];
-                                                  }
-                                                | {
-                                                      readonly tag: 'C4';
-                                                      readonly items: readonly [];
-                                                  }
-                                                | {
-                                                      readonly tag: 'C5';
-                                                      readonly items: readonly [];
-                                                  }
-                                                | {
-                                                      readonly tag: 'C6';
-                                                      readonly items: readonly [];
-                                                  }
-                                                | {
-                                                      readonly tag: 'C7';
-                                                      readonly items: readonly [];
-                                                  }
-                                                | {
-                                                      readonly tag: 'C8';
-                                                      readonly items: readonly [];
-                                                  }
-                                            ),
-                                            (
-                                                | {
-                                                      readonly tag: 'C0';
-                                                      readonly items: readonly [];
-                                                  }
-                                                | {
-                                                      readonly tag: 'C1';
-                                                      readonly items: readonly [];
-                                                  }
-                                                | {
-                                                      readonly tag: 'C2';
-                                                      readonly items: readonly [];
-                                                  }
-                                                | {
-                                                      readonly tag: 'C3';
-                                                      readonly items: readonly [];
-                                                  }
-                                                | {
-                                                      readonly tag: 'C4';
-                                                      readonly items: readonly [];
-                                                  }
-                                                | {
-                                                      readonly tag: 'C5';
-                                                      readonly items: readonly [];
-                                                  }
-                                                | {
-                                                      readonly tag: 'C6';
-                                                      readonly items: readonly [];
-                                                  }
-                                                | {
-                                                      readonly tag: 'C7';
-                                                      readonly items: readonly [];
-                                                  }
-                                                | {
-                                                      readonly tag: 'C8';
-                                                      readonly items: readonly [];
-                                                  }
-                                            ),
-                                        ]
-                                    >
-                                >(
-                                    rt.ref<unknown, unknown>(
-                                        () => rest,
-                                        (v) => {
-                                            rest = v;
-                                        },
+                            lines = tmp_19 as unknown as List<
+                                readonly [
+                                    (
+                                        | { readonly tag: 'C0'; readonly items: readonly [] }
+                                        | { readonly tag: 'C1'; readonly items: readonly [] }
+                                        | { readonly tag: 'C2'; readonly items: readonly [] }
+                                        | { readonly tag: 'C3'; readonly items: readonly [] }
+                                        | { readonly tag: 'C4'; readonly items: readonly [] }
+                                        | { readonly tag: 'C5'; readonly items: readonly [] }
+                                        | { readonly tag: 'C6'; readonly items: readonly [] }
+                                        | { readonly tag: 'C7'; readonly items: readonly [] }
+                                        | { readonly tag: 'C8'; readonly items: readonly [] }
                                     ),
-                                    [],
-                                );
-                                const tmp_18: (
-                                    a0: Lens<
-                                        List<
-                                            readonly [
-                                                (
-                                                    | {
-                                                          readonly tag: 'C0';
-                                                          readonly items: readonly [];
-                                                      }
-                                                    | {
-                                                          readonly tag: 'C1';
-                                                          readonly items: readonly [];
-                                                      }
-                                                    | {
-                                                          readonly tag: 'C2';
-                                                          readonly items: readonly [];
-                                                      }
-                                                    | {
-                                                          readonly tag: 'C3';
-                                                          readonly items: readonly [];
-                                                      }
-                                                    | {
-                                                          readonly tag: 'C4';
-                                                          readonly items: readonly [];
-                                                      }
-                                                    | {
-                                                          readonly tag: 'C5';
-                                                          readonly items: readonly [];
-                                                      }
-                                                    | {
-                                                          readonly tag: 'C6';
-                                                          readonly items: readonly [];
-                                                      }
-                                                    | {
-                                                          readonly tag: 'C7';
-                                                          readonly items: readonly [];
-                                                      }
-                                                    | {
-                                                          readonly tag: 'C8';
-                                                          readonly items: readonly [];
-                                                      }
-                                                ),
-                                                (
-                                                    | {
-                                                          readonly tag: 'C0';
-                                                          readonly items: readonly [];
-                                                      }
-                                                    | {
-                                                          readonly tag: 'C1';
-                                                          readonly items: readonly [];
-                                                      }
-                                                    | {
-                                                          readonly tag: 'C2';
-                                                          readonly items: readonly [];
-                                                      }
-                                                    | {
-                                                          readonly tag: 'C3';
-                                                          readonly items: readonly [];
-                                                      }
-                                                    | {
-                                                          readonly tag: 'C4';
-                                                          readonly items: readonly [];
-                                                      }
-                                                    | {
-                                                          readonly tag: 'C5';
-                                                          readonly items: readonly [];
-                                                      }
-                                                    | {
-                                                          readonly tag: 'C6';
-                                                          readonly items: readonly [];
-                                                      }
-                                                    | {
-                                                          readonly tag: 'C7';
-                                                          readonly items: readonly [];
-                                                      }
-                                                    | {
-                                                          readonly tag: 'C8';
-                                                          readonly items: readonly [];
-                                                      }
-                                                ),
-                                                (
-                                                    | {
-                                                          readonly tag: 'C0';
-                                                          readonly items: readonly [];
-                                                      }
-                                                    | {
-                                                          readonly tag: 'C1';
-                                                          readonly items: readonly [];
-                                                      }
-                                                    | {
-                                                          readonly tag: 'C2';
-                                                          readonly items: readonly [];
-                                                      }
-                                                    | {
-                                                          readonly tag: 'C3';
-                                                          readonly items: readonly [];
-                                                      }
-                                                    | {
-                                                          readonly tag: 'C4';
-                                                          readonly items: readonly [];
-                                                      }
-                                                    | {
-                                                          readonly tag: 'C5';
-                                                          readonly items: readonly [];
-                                                      }
-                                                    | {
-                                                          readonly tag: 'C6';
-                                                          readonly items: readonly [];
-                                                      }
-                                                    | {
-                                                          readonly tag: 'C7';
-                                                          readonly items: readonly [];
-                                                      }
-                                                    | {
-                                                          readonly tag: 'C8';
-                                                          readonly items: readonly [];
-                                                      }
-                                                ),
-                                            ]
-                                        >,
-                                        List<
-                                            readonly [
-                                                (
-                                                    | {
-                                                          readonly tag: 'C0';
-                                                          readonly items: readonly [];
-                                                      }
-                                                    | {
-                                                          readonly tag: 'C1';
-                                                          readonly items: readonly [];
-                                                      }
-                                                    | {
-                                                          readonly tag: 'C2';
-                                                          readonly items: readonly [];
-                                                      }
-                                                    | {
-                                                          readonly tag: 'C3';
-                                                          readonly items: readonly [];
-                                                      }
-                                                    | {
-                                                          readonly tag: 'C4';
-                                                          readonly items: readonly [];
-                                                      }
-                                                    | {
-                                                          readonly tag: 'C5';
-                                                          readonly items: readonly [];
-                                                      }
-                                                    | {
-                                                          readonly tag: 'C6';
-                                                          readonly items: readonly [];
-                                                      }
-                                                    | {
-                                                          readonly tag: 'C7';
-                                                          readonly items: readonly [];
-                                                      }
-                                                    | {
-                                                          readonly tag: 'C8';
-                                                          readonly items: readonly [];
-                                                      }
-                                                ),
-                                                (
-                                                    | {
-                                                          readonly tag: 'C0';
-                                                          readonly items: readonly [];
-                                                      }
-                                                    | {
-                                                          readonly tag: 'C1';
-                                                          readonly items: readonly [];
-                                                      }
-                                                    | {
-                                                          readonly tag: 'C2';
-                                                          readonly items: readonly [];
-                                                      }
-                                                    | {
-                                                          readonly tag: 'C3';
-                                                          readonly items: readonly [];
-                                                      }
-                                                    | {
-                                                          readonly tag: 'C4';
-                                                          readonly items: readonly [];
-                                                      }
-                                                    | {
-                                                          readonly tag: 'C5';
-                                                          readonly items: readonly [];
-                                                      }
-                                                    | {
-                                                          readonly tag: 'C6';
-                                                          readonly items: readonly [];
-                                                      }
-                                                    | {
-                                                          readonly tag: 'C7';
-                                                          readonly items: readonly [];
-                                                      }
-                                                    | {
-                                                          readonly tag: 'C8';
-                                                          readonly items: readonly [];
-                                                      }
-                                                ),
-                                                (
-                                                    | {
-                                                          readonly tag: 'C0';
-                                                          readonly items: readonly [];
-                                                      }
-                                                    | {
-                                                          readonly tag: 'C1';
-                                                          readonly items: readonly [];
-                                                      }
-                                                    | {
-                                                          readonly tag: 'C2';
-                                                          readonly items: readonly [];
-                                                      }
-                                                    | {
-                                                          readonly tag: 'C3';
-                                                          readonly items: readonly [];
-                                                      }
-                                                    | {
-                                                          readonly tag: 'C4';
-                                                          readonly items: readonly [];
-                                                      }
-                                                    | {
-                                                          readonly tag: 'C5';
-                                                          readonly items: readonly [];
-                                                      }
-                                                    | {
-                                                          readonly tag: 'C6';
-                                                          readonly items: readonly [];
-                                                      }
-                                                    | {
-                                                          readonly tag: 'C7';
-                                                          readonly items: readonly [];
-                                                      }
-                                                    | {
-                                                          readonly tag: 'C8';
-                                                          readonly items: readonly [];
-                                                      }
-                                                ),
-                                            ]
-                                        >
-                                    >,
-                                ) => List<
-                                    readonly [
-                                        (
-                                            | { readonly tag: 'C0'; readonly items: readonly [] }
-                                            | { readonly tag: 'C1'; readonly items: readonly [] }
-                                            | { readonly tag: 'C2'; readonly items: readonly [] }
-                                            | { readonly tag: 'C3'; readonly items: readonly [] }
-                                            | { readonly tag: 'C4'; readonly items: readonly [] }
-                                            | { readonly tag: 'C5'; readonly items: readonly [] }
-                                            | { readonly tag: 'C6'; readonly items: readonly [] }
-                                            | { readonly tag: 'C7'; readonly items: readonly [] }
-                                            | { readonly tag: 'C8'; readonly items: readonly [] }
-                                        ),
-                                        (
-                                            | { readonly tag: 'C0'; readonly items: readonly [] }
-                                            | { readonly tag: 'C1'; readonly items: readonly [] }
-                                            | { readonly tag: 'C2'; readonly items: readonly [] }
-                                            | { readonly tag: 'C3'; readonly items: readonly [] }
-                                            | { readonly tag: 'C4'; readonly items: readonly [] }
-                                            | { readonly tag: 'C5'; readonly items: readonly [] }
-                                            | { readonly tag: 'C6'; readonly items: readonly [] }
-                                            | { readonly tag: 'C7'; readonly items: readonly [] }
-                                            | { readonly tag: 'C8'; readonly items: readonly [] }
-                                        ),
-                                        (
-                                            | { readonly tag: 'C0'; readonly items: readonly [] }
-                                            | { readonly tag: 'C1'; readonly items: readonly [] }
-                                            | { readonly tag: 'C2'; readonly items: readonly [] }
-                                            | { readonly tag: 'C3'; readonly items: readonly [] }
-                                            | { readonly tag: 'C4'; readonly items: readonly [] }
-                                            | { readonly tag: 'C5'; readonly items: readonly [] }
-                                            | { readonly tag: 'C6'; readonly items: readonly [] }
-                                            | { readonly tag: 'C7'; readonly items: readonly [] }
-                                            | { readonly tag: 'C8'; readonly items: readonly [] }
-                                        ),
-                                    ]
-                                > = (
-                                    a0: Lens<
-                                        List<
-                                            readonly [
-                                                (
-                                                    | {
-                                                          readonly tag: 'C0';
-                                                          readonly items: readonly [];
-                                                      }
-                                                    | {
-                                                          readonly tag: 'C1';
-                                                          readonly items: readonly [];
-                                                      }
-                                                    | {
-                                                          readonly tag: 'C2';
-                                                          readonly items: readonly [];
-                                                      }
-                                                    | {
-                                                          readonly tag: 'C3';
-                                                          readonly items: readonly [];
-                                                      }
-                                                    | {
-                                                          readonly tag: 'C4';
-                                                          readonly items: readonly [];
-                                                      }
-                                                    | {
-                                                          readonly tag: 'C5';
-                                                          readonly items: readonly [];
-                                                      }
-                                                    | {
-                                                          readonly tag: 'C6';
-                                                          readonly items: readonly [];
-                                                      }
-                                                    | {
-                                                          readonly tag: 'C7';
-                                                          readonly items: readonly [];
-                                                      }
-                                                    | {
-                                                          readonly tag: 'C8';
-                                                          readonly items: readonly [];
-                                                      }
-                                                ),
-                                                (
-                                                    | {
-                                                          readonly tag: 'C0';
-                                                          readonly items: readonly [];
-                                                      }
-                                                    | {
-                                                          readonly tag: 'C1';
-                                                          readonly items: readonly [];
-                                                      }
-                                                    | {
-                                                          readonly tag: 'C2';
-                                                          readonly items: readonly [];
-                                                      }
-                                                    | {
-                                                          readonly tag: 'C3';
-                                                          readonly items: readonly [];
-                                                      }
-                                                    | {
-                                                          readonly tag: 'C4';
-                                                          readonly items: readonly [];
-                                                      }
-                                                    | {
-                                                          readonly tag: 'C5';
-                                                          readonly items: readonly [];
-                                                      }
-                                                    | {
-                                                          readonly tag: 'C6';
-                                                          readonly items: readonly [];
-                                                      }
-                                                    | {
-                                                          readonly tag: 'C7';
-                                                          readonly items: readonly [];
-                                                      }
-                                                    | {
-                                                          readonly tag: 'C8';
-                                                          readonly items: readonly [];
-                                                      }
-                                                ),
-                                                (
-                                                    | {
-                                                          readonly tag: 'C0';
-                                                          readonly items: readonly [];
-                                                      }
-                                                    | {
-                                                          readonly tag: 'C1';
-                                                          readonly items: readonly [];
-                                                      }
-                                                    | {
-                                                          readonly tag: 'C2';
-                                                          readonly items: readonly [];
-                                                      }
-                                                    | {
-                                                          readonly tag: 'C3';
-                                                          readonly items: readonly [];
-                                                      }
-                                                    | {
-                                                          readonly tag: 'C4';
-                                                          readonly items: readonly [];
-                                                      }
-                                                    | {
-                                                          readonly tag: 'C5';
-                                                          readonly items: readonly [];
-                                                      }
-                                                    | {
-                                                          readonly tag: 'C6';
-                                                          readonly items: readonly [];
-                                                      }
-                                                    | {
-                                                          readonly tag: 'C7';
-                                                          readonly items: readonly [];
-                                                      }
-                                                    | {
-                                                          readonly tag: 'C8';
-                                                          readonly items: readonly [];
-                                                      }
-                                                ),
-                                            ]
-                                        >,
-                                        List<
-                                            readonly [
-                                                (
-                                                    | {
-                                                          readonly tag: 'C0';
-                                                          readonly items: readonly [];
-                                                      }
-                                                    | {
-                                                          readonly tag: 'C1';
-                                                          readonly items: readonly [];
-                                                      }
-                                                    | {
-                                                          readonly tag: 'C2';
-                                                          readonly items: readonly [];
-                                                      }
-                                                    | {
-                                                          readonly tag: 'C3';
-                                                          readonly items: readonly [];
-                                                      }
-                                                    | {
-                                                          readonly tag: 'C4';
-                                                          readonly items: readonly [];
-                                                      }
-                                                    | {
-                                                          readonly tag: 'C5';
-                                                          readonly items: readonly [];
-                                                      }
-                                                    | {
-                                                          readonly tag: 'C6';
-                                                          readonly items: readonly [];
-                                                      }
-                                                    | {
-                                                          readonly tag: 'C7';
-                                                          readonly items: readonly [];
-                                                      }
-                                                    | {
-                                                          readonly tag: 'C8';
-                                                          readonly items: readonly [];
-                                                      }
-                                                ),
-                                                (
-                                                    | {
-                                                          readonly tag: 'C0';
-                                                          readonly items: readonly [];
-                                                      }
-                                                    | {
-                                                          readonly tag: 'C1';
-                                                          readonly items: readonly [];
-                                                      }
-                                                    | {
-                                                          readonly tag: 'C2';
-                                                          readonly items: readonly [];
-                                                      }
-                                                    | {
-                                                          readonly tag: 'C3';
-                                                          readonly items: readonly [];
-                                                      }
-                                                    | {
-                                                          readonly tag: 'C4';
-                                                          readonly items: readonly [];
-                                                      }
-                                                    | {
-                                                          readonly tag: 'C5';
-                                                          readonly items: readonly [];
-                                                      }
-                                                    | {
-                                                          readonly tag: 'C6';
-                                                          readonly items: readonly [];
-                                                      }
-                                                    | {
-                                                          readonly tag: 'C7';
-                                                          readonly items: readonly [];
-                                                      }
-                                                    | {
-                                                          readonly tag: 'C8';
-                                                          readonly items: readonly [];
-                                                      }
-                                                ),
-                                                (
-                                                    | {
-                                                          readonly tag: 'C0';
-                                                          readonly items: readonly [];
-                                                      }
-                                                    | {
-                                                          readonly tag: 'C1';
-                                                          readonly items: readonly [];
-                                                      }
-                                                    | {
-                                                          readonly tag: 'C2';
-                                                          readonly items: readonly [];
-                                                      }
-                                                    | {
-                                                          readonly tag: 'C3';
-                                                          readonly items: readonly [];
-                                                      }
-                                                    | {
-                                                          readonly tag: 'C4';
-                                                          readonly items: readonly [];
-                                                      }
-                                                    | {
-                                                          readonly tag: 'C5';
-                                                          readonly items: readonly [];
-                                                      }
-                                                    | {
-                                                          readonly tag: 'C6';
-                                                          readonly items: readonly [];
-                                                      }
-                                                    | {
-                                                          readonly tag: 'C7';
-                                                          readonly items: readonly [];
-                                                      }
-                                                    | {
-                                                          readonly tag: 'C8';
-                                                          readonly items: readonly [];
-                                                      }
-                                                ),
-                                            ]
-                                        >
-                                    >,
-                                ): List<
-                                    readonly [
-                                        (
-                                            | { readonly tag: 'C0'; readonly items: readonly [] }
-                                            | { readonly tag: 'C1'; readonly items: readonly [] }
-                                            | { readonly tag: 'C2'; readonly items: readonly [] }
-                                            | { readonly tag: 'C3'; readonly items: readonly [] }
-                                            | { readonly tag: 'C4'; readonly items: readonly [] }
-                                            | { readonly tag: 'C5'; readonly items: readonly [] }
-                                            | { readonly tag: 'C6'; readonly items: readonly [] }
-                                            | { readonly tag: 'C7'; readonly items: readonly [] }
-                                            | { readonly tag: 'C8'; readonly items: readonly [] }
-                                        ),
-                                        (
-                                            | { readonly tag: 'C0'; readonly items: readonly [] }
-                                            | { readonly tag: 'C1'; readonly items: readonly [] }
-                                            | { readonly tag: 'C2'; readonly items: readonly [] }
-                                            | { readonly tag: 'C3'; readonly items: readonly [] }
-                                            | { readonly tag: 'C4'; readonly items: readonly [] }
-                                            | { readonly tag: 'C5'; readonly items: readonly [] }
-                                            | { readonly tag: 'C6'; readonly items: readonly [] }
-                                            | { readonly tag: 'C7'; readonly items: readonly [] }
-                                            | { readonly tag: 'C8'; readonly items: readonly [] }
-                                        ),
-                                        (
-                                            | { readonly tag: 'C0'; readonly items: readonly [] }
-                                            | { readonly tag: 'C1'; readonly items: readonly [] }
-                                            | { readonly tag: 'C2'; readonly items: readonly [] }
-                                            | { readonly tag: 'C3'; readonly items: readonly [] }
-                                            | { readonly tag: 'C4'; readonly items: readonly [] }
-                                            | { readonly tag: 'C5'; readonly items: readonly [] }
-                                            | { readonly tag: 'C6'; readonly items: readonly [] }
-                                            | { readonly tag: 'C7'; readonly items: readonly [] }
-                                            | { readonly tag: 'C8'; readonly items: readonly [] }
-                                        ),
-                                    ]
-                                > => rt.copy(rt.read(a0));
-                                const tmp_19: List<
-                                    readonly [
-                                        (
-                                            | { readonly tag: 'C0'; readonly items: readonly [] }
-                                            | { readonly tag: 'C1'; readonly items: readonly [] }
-                                            | { readonly tag: 'C2'; readonly items: readonly [] }
-                                            | { readonly tag: 'C3'; readonly items: readonly [] }
-                                            | { readonly tag: 'C4'; readonly items: readonly [] }
-                                            | { readonly tag: 'C5'; readonly items: readonly [] }
-                                            | { readonly tag: 'C6'; readonly items: readonly [] }
-                                            | { readonly tag: 'C7'; readonly items: readonly [] }
-                                            | { readonly tag: 'C8'; readonly items: readonly [] }
-                                        ),
-                                        (
-                                            | { readonly tag: 'C0'; readonly items: readonly [] }
-                                            | { readonly tag: 'C1'; readonly items: readonly [] }
-                                            | { readonly tag: 'C2'; readonly items: readonly [] }
-                                            | { readonly tag: 'C3'; readonly items: readonly [] }
-                                            | { readonly tag: 'C4'; readonly items: readonly [] }
-                                            | { readonly tag: 'C5'; readonly items: readonly [] }
-                                            | { readonly tag: 'C6'; readonly items: readonly [] }
-                                            | { readonly tag: 'C7'; readonly items: readonly [] }
-                                            | { readonly tag: 'C8'; readonly items: readonly [] }
-                                        ),
-                                        (
-                                            | { readonly tag: 'C0'; readonly items: readonly [] }
-                                            | { readonly tag: 'C1'; readonly items: readonly [] }
-                                            | { readonly tag: 'C2'; readonly items: readonly [] }
-                                            | { readonly tag: 'C3'; readonly items: readonly [] }
-                                            | { readonly tag: 'C4'; readonly items: readonly [] }
-                                            | { readonly tag: 'C5'; readonly items: readonly [] }
-                                            | { readonly tag: 'C6'; readonly items: readonly [] }
-                                            | { readonly tag: 'C7'; readonly items: readonly [] }
-                                            | { readonly tag: 'C8'; readonly items: readonly [] }
-                                        ),
-                                    ]
-                                > = (() => {
-                                    tmp_17.replace(
-                                        tmp_17.peek() as List<
-                                            readonly [
-                                                (
-                                                    | {
-                                                          readonly tag: 'C0';
-                                                          readonly items: readonly [];
-                                                      }
-                                                    | {
-                                                          readonly tag: 'C1';
-                                                          readonly items: readonly [];
-                                                      }
-                                                    | {
-                                                          readonly tag: 'C2';
-                                                          readonly items: readonly [];
-                                                      }
-                                                    | {
-                                                          readonly tag: 'C3';
-                                                          readonly items: readonly [];
-                                                      }
-                                                    | {
-                                                          readonly tag: 'C4';
-                                                          readonly items: readonly [];
-                                                      }
-                                                    | {
-                                                          readonly tag: 'C5';
-                                                          readonly items: readonly [];
-                                                      }
-                                                    | {
-                                                          readonly tag: 'C6';
-                                                          readonly items: readonly [];
-                                                      }
-                                                    | {
-                                                          readonly tag: 'C7';
-                                                          readonly items: readonly [];
-                                                      }
-                                                    | {
-                                                          readonly tag: 'C8';
-                                                          readonly items: readonly [];
-                                                      }
-                                                ),
-                                                (
-                                                    | {
-                                                          readonly tag: 'C0';
-                                                          readonly items: readonly [];
-                                                      }
-                                                    | {
-                                                          readonly tag: 'C1';
-                                                          readonly items: readonly [];
-                                                      }
-                                                    | {
-                                                          readonly tag: 'C2';
-                                                          readonly items: readonly [];
-                                                      }
-                                                    | {
-                                                          readonly tag: 'C3';
-                                                          readonly items: readonly [];
-                                                      }
-                                                    | {
-                                                          readonly tag: 'C4';
-                                                          readonly items: readonly [];
-                                                      }
-                                                    | {
-                                                          readonly tag: 'C5';
-                                                          readonly items: readonly [];
-                                                      }
-                                                    | {
-                                                          readonly tag: 'C6';
-                                                          readonly items: readonly [];
-                                                      }
-                                                    | {
-                                                          readonly tag: 'C7';
-                                                          readonly items: readonly [];
-                                                      }
-                                                    | {
-                                                          readonly tag: 'C8';
-                                                          readonly items: readonly [];
-                                                      }
-                                                ),
-                                                (
-                                                    | {
-                                                          readonly tag: 'C0';
-                                                          readonly items: readonly [];
-                                                      }
-                                                    | {
-                                                          readonly tag: 'C1';
-                                                          readonly items: readonly [];
-                                                      }
-                                                    | {
-                                                          readonly tag: 'C2';
-                                                          readonly items: readonly [];
-                                                      }
-                                                    | {
-                                                          readonly tag: 'C3';
-                                                          readonly items: readonly [];
-                                                      }
-                                                    | {
-                                                          readonly tag: 'C4';
-                                                          readonly items: readonly [];
-                                                      }
-                                                    | {
-                                                          readonly tag: 'C5';
-                                                          readonly items: readonly [];
-                                                      }
-                                                    | {
-                                                          readonly tag: 'C6';
-                                                          readonly items: readonly [];
-                                                      }
-                                                    | {
-                                                          readonly tag: 'C7';
-                                                          readonly items: readonly [];
-                                                      }
-                                                    | {
-                                                          readonly tag: 'C8';
-                                                          readonly items: readonly [];
-                                                      }
-                                                ),
-                                            ]
-                                        > as unknown as List<
-                                            readonly [
-                                                (
-                                                    | {
-                                                          readonly tag: 'C0';
-                                                          readonly items: readonly [];
-                                                      }
-                                                    | {
-                                                          readonly tag: 'C1';
-                                                          readonly items: readonly [];
-                                                      }
-                                                    | {
-                                                          readonly tag: 'C2';
-                                                          readonly items: readonly [];
-                                                      }
-                                                    | {
-                                                          readonly tag: 'C3';
-                                                          readonly items: readonly [];
-                                                      }
-                                                    | {
-                                                          readonly tag: 'C4';
-                                                          readonly items: readonly [];
-                                                      }
-                                                    | {
-                                                          readonly tag: 'C5';
-                                                          readonly items: readonly [];
-                                                      }
-                                                    | {
-                                                          readonly tag: 'C6';
-                                                          readonly items: readonly [];
-                                                      }
-                                                    | {
-                                                          readonly tag: 'C7';
-                                                          readonly items: readonly [];
-                                                      }
-                                                    | {
-                                                          readonly tag: 'C8';
-                                                          readonly items: readonly [];
-                                                      }
-                                                ),
-                                                (
-                                                    | {
-                                                          readonly tag: 'C0';
-                                                          readonly items: readonly [];
-                                                      }
-                                                    | {
-                                                          readonly tag: 'C1';
-                                                          readonly items: readonly [];
-                                                      }
-                                                    | {
-                                                          readonly tag: 'C2';
-                                                          readonly items: readonly [];
-                                                      }
-                                                    | {
-                                                          readonly tag: 'C3';
-                                                          readonly items: readonly [];
-                                                      }
-                                                    | {
-                                                          readonly tag: 'C4';
-                                                          readonly items: readonly [];
-                                                      }
-                                                    | {
-                                                          readonly tag: 'C5';
-                                                          readonly items: readonly [];
-                                                      }
-                                                    | {
-                                                          readonly tag: 'C6';
-                                                          readonly items: readonly [];
-                                                      }
-                                                    | {
-                                                          readonly tag: 'C7';
-                                                          readonly items: readonly [];
-                                                      }
-                                                    | {
-                                                          readonly tag: 'C8';
-                                                          readonly items: readonly [];
-                                                      }
-                                                ),
-                                                (
-                                                    | {
-                                                          readonly tag: 'C0';
-                                                          readonly items: readonly [];
-                                                      }
-                                                    | {
-                                                          readonly tag: 'C1';
-                                                          readonly items: readonly [];
-                                                      }
-                                                    | {
-                                                          readonly tag: 'C2';
-                                                          readonly items: readonly [];
-                                                      }
-                                                    | {
-                                                          readonly tag: 'C3';
-                                                          readonly items: readonly [];
-                                                      }
-                                                    | {
-                                                          readonly tag: 'C4';
-                                                          readonly items: readonly [];
-                                                      }
-                                                    | {
-                                                          readonly tag: 'C5';
-                                                          readonly items: readonly [];
-                                                      }
-                                                    | {
-                                                          readonly tag: 'C6';
-                                                          readonly items: readonly [];
-                                                      }
-                                                    | {
-                                                          readonly tag: 'C7';
-                                                          readonly items: readonly [];
-                                                      }
-                                                    | {
-                                                          readonly tag: 'C8';
-                                                          readonly items: readonly [];
-                                                      }
-                                                ),
-                                            ]
-                                        >,
-                                    );
-                                    let result: List<
-                                        readonly [
-                                            (
-                                                | {
-                                                      readonly tag: 'C0';
-                                                      readonly items: readonly [];
-                                                  }
-                                                | {
-                                                      readonly tag: 'C1';
-                                                      readonly items: readonly [];
-                                                  }
-                                                | {
-                                                      readonly tag: 'C2';
-                                                      readonly items: readonly [];
-                                                  }
-                                                | {
-                                                      readonly tag: 'C3';
-                                                      readonly items: readonly [];
-                                                  }
-                                                | {
-                                                      readonly tag: 'C4';
-                                                      readonly items: readonly [];
-                                                  }
-                                                | {
-                                                      readonly tag: 'C5';
-                                                      readonly items: readonly [];
-                                                  }
-                                                | {
-                                                      readonly tag: 'C6';
-                                                      readonly items: readonly [];
-                                                  }
-                                                | {
-                                                      readonly tag: 'C7';
-                                                      readonly items: readonly [];
-                                                  }
-                                                | {
-                                                      readonly tag: 'C8';
-                                                      readonly items: readonly [];
-                                                  }
-                                            ),
-                                            (
-                                                | {
-                                                      readonly tag: 'C0';
-                                                      readonly items: readonly [];
-                                                  }
-                                                | {
-                                                      readonly tag: 'C1';
-                                                      readonly items: readonly [];
-                                                  }
-                                                | {
-                                                      readonly tag: 'C2';
-                                                      readonly items: readonly [];
-                                                  }
-                                                | {
-                                                      readonly tag: 'C3';
-                                                      readonly items: readonly [];
-                                                  }
-                                                | {
-                                                      readonly tag: 'C4';
-                                                      readonly items: readonly [];
-                                                  }
-                                                | {
-                                                      readonly tag: 'C5';
-                                                      readonly items: readonly [];
-                                                  }
-                                                | {
-                                                      readonly tag: 'C6';
-                                                      readonly items: readonly [];
-                                                  }
-                                                | {
-                                                      readonly tag: 'C7';
-                                                      readonly items: readonly [];
-                                                  }
-                                                | {
-                                                      readonly tag: 'C8';
-                                                      readonly items: readonly [];
-                                                  }
-                                            ),
-                                            (
-                                                | {
-                                                      readonly tag: 'C0';
-                                                      readonly items: readonly [];
-                                                  }
-                                                | {
-                                                      readonly tag: 'C1';
-                                                      readonly items: readonly [];
-                                                  }
-                                                | {
-                                                      readonly tag: 'C2';
-                                                      readonly items: readonly [];
-                                                  }
-                                                | {
-                                                      readonly tag: 'C3';
-                                                      readonly items: readonly [];
-                                                  }
-                                                | {
-                                                      readonly tag: 'C4';
-                                                      readonly items: readonly [];
-                                                  }
-                                                | {
-                                                      readonly tag: 'C5';
-                                                      readonly items: readonly [];
-                                                  }
-                                                | {
-                                                      readonly tag: 'C6';
-                                                      readonly items: readonly [];
-                                                  }
-                                                | {
-                                                      readonly tag: 'C7';
-                                                      readonly items: readonly [];
-                                                  }
-                                                | {
-                                                      readonly tag: 'C8';
-                                                      readonly items: readonly [];
-                                                  }
-                                            ),
-                                        ]
-                                    >;
-                                    try {
-                                        result = tmp_18(tmp_17);
-                                    } catch (error) {
-                                        if (!(error instanceof LaminarThrow)) throw error;
-                                        tmp_17.finish();
-                                        throw error;
-                                    }
-                                    tmp_17.finish();
-                                    return result;
-                                })();
-                                pending.push({
-                                    ok: () => {
-                                        tmp_16.finish();
-                                    },
-                                    lens: () => {
-                                        tmp_16.finish();
-                                    },
-                                    prepare: () => {},
-                                    raised: () => {
-                                        tmp_16.finish();
-                                    },
-                                });
-                                tmp_16.replace(
-                                    tmp_16.peek() as Vector<
-                                        | { readonly tag: 'Empty'; readonly items: readonly [] }
-                                        | {
-                                              [K in keyof T]: {
-                                                  readonly tag: K;
-                                                  readonly items: T[K] extends null
-                                                      ? readonly []
-                                                      : T[K] extends readonly unknown[]
-                                                        ? T[K]
-                                                        : never;
-                                              };
-                                          }[keyof T]
-                                    > as unknown as Vector<
-                                        | { readonly tag: 'Empty'; readonly items: readonly [] }
-                                        | {
-                                              [K in keyof T]: {
-                                                  readonly tag: K;
-                                                  readonly items: T[K] extends null
-                                                      ? readonly []
-                                                      : T[K] extends readonly unknown[]
-                                                        ? T[K]
-                                                        : never;
-                                              };
-                                          }[keyof T]
-                                    >,
-                                );
-                                lines = tmp_19 as unknown as List<
-                                    readonly [
-                                        (
-                                            | { readonly tag: 'C0'; readonly items: readonly [] }
-                                            | { readonly tag: 'C1'; readonly items: readonly [] }
-                                            | { readonly tag: 'C2'; readonly items: readonly [] }
-                                            | { readonly tag: 'C3'; readonly items: readonly [] }
-                                            | { readonly tag: 'C4'; readonly items: readonly [] }
-                                            | { readonly tag: 'C5'; readonly items: readonly [] }
-                                            | { readonly tag: 'C6'; readonly items: readonly [] }
-                                            | { readonly tag: 'C7'; readonly items: readonly [] }
-                                            | { readonly tag: 'C8'; readonly items: readonly [] }
-                                        ),
-                                        (
-                                            | { readonly tag: 'C0'; readonly items: readonly [] }
-                                            | { readonly tag: 'C1'; readonly items: readonly [] }
-                                            | { readonly tag: 'C2'; readonly items: readonly [] }
-                                            | { readonly tag: 'C3'; readonly items: readonly [] }
-                                            | { readonly tag: 'C4'; readonly items: readonly [] }
-                                            | { readonly tag: 'C5'; readonly items: readonly [] }
-                                            | { readonly tag: 'C6'; readonly items: readonly [] }
-                                            | { readonly tag: 'C7'; readonly items: readonly [] }
-                                            | { readonly tag: 'C8'; readonly items: readonly [] }
-                                        ),
-                                        (
-                                            | { readonly tag: 'C0'; readonly items: readonly [] }
-                                            | { readonly tag: 'C1'; readonly items: readonly [] }
-                                            | { readonly tag: 'C2'; readonly items: readonly [] }
-                                            | { readonly tag: 'C3'; readonly items: readonly [] }
-                                            | { readonly tag: 'C4'; readonly items: readonly [] }
-                                            | { readonly tag: 'C5'; readonly items: readonly [] }
-                                            | { readonly tag: 'C6'; readonly items: readonly [] }
-                                            | { readonly tag: 'C7'; readonly items: readonly [] }
-                                            | { readonly tag: 'C8'; readonly items: readonly [] }
-                                        ),
-                                    ]
-                                >;
-                                board = tmp_16 as unknown as Lens<
-                                    Vector<
-                                        | { readonly tag: 'Empty'; readonly items: readonly [] }
-                                        | {
-                                              [K in keyof T]: {
-                                                  readonly tag: K;
-                                                  readonly items: T[K] extends null
-                                                      ? readonly []
-                                                      : T[K] extends readonly unknown[]
-                                                        ? T[K]
-                                                        : never;
-                                              };
-                                          }[keyof T]
-                                    >,
-                                    Vector<
-                                        | { readonly tag: 'Empty'; readonly items: readonly [] }
-                                        | {
-                                              [K in keyof T]: {
-                                                  readonly tag: K;
-                                                  readonly items: T[K] extends null
-                                                      ? readonly []
-                                                      : T[K] extends readonly unknown[]
-                                                        ? T[K]
-                                                        : never;
-                                              };
-                                          }[keyof T]
-                                    >
-                                >;
-                                continue tail;
-                            } else {
-                                owner = matched;
-                                const tmp_20: Lens<
+                                    (
+                                        | { readonly tag: 'C0'; readonly items: readonly [] }
+                                        | { readonly tag: 'C1'; readonly items: readonly [] }
+                                        | { readonly tag: 'C2'; readonly items: readonly [] }
+                                        | { readonly tag: 'C3'; readonly items: readonly [] }
+                                        | { readonly tag: 'C4'; readonly items: readonly [] }
+                                        | { readonly tag: 'C5'; readonly items: readonly [] }
+                                        | { readonly tag: 'C6'; readonly items: readonly [] }
+                                        | { readonly tag: 'C7'; readonly items: readonly [] }
+                                        | { readonly tag: 'C8'; readonly items: readonly [] }
+                                    ),
+                                    (
+                                        | { readonly tag: 'C0'; readonly items: readonly [] }
+                                        | { readonly tag: 'C1'; readonly items: readonly [] }
+                                        | { readonly tag: 'C2'; readonly items: readonly [] }
+                                        | { readonly tag: 'C3'; readonly items: readonly [] }
+                                        | { readonly tag: 'C4'; readonly items: readonly [] }
+                                        | { readonly tag: 'C5'; readonly items: readonly [] }
+                                        | { readonly tag: 'C6'; readonly items: readonly [] }
+                                        | { readonly tag: 'C7'; readonly items: readonly [] }
+                                        | { readonly tag: 'C8'; readonly items: readonly [] }
+                                    ),
+                                ]
+                            >;
+                            board = tmp_16 as unknown as Lens<
+                                Vector<
+                                    | { readonly tag: 'Empty'; readonly items: readonly [] }
+                                    | {
+                                          [K in keyof T]: {
+                                              readonly tag: K;
+                                              readonly items: T[K] extends null
+                                                  ? readonly []
+                                                  : T[K] extends readonly unknown[]
+                                                    ? T[K]
+                                                    : never;
+                                          };
+                                      }[keyof T]
+                                >,
+                                Vector<
+                                    | { readonly tag: 'Empty'; readonly items: readonly [] }
+                                    | {
+                                          [K in keyof T]: {
+                                              readonly tag: K;
+                                              readonly items: T[K] extends null
+                                                  ? readonly []
+                                                  : T[K] extends readonly unknown[]
+                                                    ? T[K]
+                                                    : never;
+                                          };
+                                      }[keyof T]
+                                >
+                            >;
+                            continue tail;
+                        } else {
+                            owner = matched;
+                            const tmp_20: Lens<
+                                | { readonly tag: 'Empty'; readonly items: readonly [] }
+                                | {
+                                      [K in keyof T]: {
+                                          readonly tag: K;
+                                          readonly items: T[K] extends null
+                                              ? readonly []
+                                              : T[K] extends readonly unknown[]
+                                                ? T[K]
+                                                : never;
+                                      };
+                                  }[keyof T],
+                                | { readonly tag: 'Empty'; readonly items: readonly [] }
+                                | {
+                                      [K in keyof T]: {
+                                          readonly tag: K;
+                                          readonly items: T[K] extends null
+                                              ? readonly []
+                                              : T[K] extends readonly unknown[]
+                                                ? T[K]
+                                                : never;
+                                      };
+                                  }[keyof T]
+                            > = rt.ref<
+                                | { readonly tag: 'Empty'; readonly items: readonly [] }
+                                | {
+                                      [K in keyof T]: {
+                                          readonly tag: K;
+                                          readonly items: T[K] extends null
+                                              ? readonly []
+                                              : T[K] extends readonly unknown[]
+                                                ? T[K]
+                                                : never;
+                                      };
+                                  }[keyof T],
+                                | { readonly tag: 'Empty'; readonly items: readonly [] }
+                                | {
+                                      [K in keyof T]: {
+                                          readonly tag: K;
+                                          readonly items: T[K] extends null
+                                              ? readonly []
+                                              : T[K] extends readonly unknown[]
+                                                ? T[K]
+                                                : never;
+                                      };
+                                  }[keyof T]
+                            >(
+                                () =>
+                                    owner as
+                                        | (
+                                              | {
+                                                    readonly tag: 'Empty';
+                                                    readonly items: readonly [];
+                                                }
+                                              | {
+                                                    [K in keyof T]: {
+                                                        readonly tag: K;
+                                                        readonly items: T[K] extends null
+                                                            ? readonly []
+                                                            : T[K] extends readonly unknown[]
+                                                              ? T[K]
+                                                              : never;
+                                                    };
+                                                }[keyof T]
+                                          )
+                                        | Empty,
+                                (v) => {
+                                    owner = v;
+                                },
+                            );
+                            const tmp_21: (
+                                a0: Lens<
                                     | { readonly tag: 'Empty'; readonly items: readonly [] }
                                     | {
                                           [K in keyof T]: {
@@ -6446,7 +5902,20 @@ function winnerIn<T, U>(
                                                     : never;
                                           };
                                       }[keyof T]
-                                > = rt.project<
+                                >,
+                            ) =>
+                                | { readonly tag: 'Empty'; readonly items: readonly [] }
+                                | {
+                                      [K in keyof T]: {
+                                          readonly tag: K;
+                                          readonly items: T[K] extends null
+                                              ? readonly []
+                                              : T[K] extends readonly unknown[]
+                                                ? T[K]
+                                                : never;
+                                      };
+                                  }[keyof T] = (
+                                a0: Lens<
                                     | { readonly tag: 'Empty'; readonly items: readonly [] }
                                     | {
                                           [K in keyof T]: {
@@ -6469,157 +5938,64 @@ function winnerIn<T, U>(
                                                     : never;
                                           };
                                       }[keyof T]
-                                >(
-                                    rt.ref<unknown, unknown>(
-                                        () => owner,
-                                        (v) => {
-                                            owner = v;
-                                        },
-                                    ),
-                                    [],
+                                >,
+                            ):
+                                | { readonly tag: 'Empty'; readonly items: readonly [] }
+                                | {
+                                      [K in keyof T]: {
+                                          readonly tag: K;
+                                          readonly items: T[K] extends null
+                                              ? readonly []
+                                              : T[K] extends readonly unknown[]
+                                                ? T[K]
+                                                : never;
+                                      };
+                                  }[keyof T] => rt.copy(rt.read(a0));
+                            const tmp_22:
+                                | { readonly tag: 'Empty'; readonly items: readonly [] }
+                                | {
+                                      [K in keyof T]: {
+                                          readonly tag: K;
+                                          readonly items: T[K] extends null
+                                              ? readonly []
+                                              : T[K] extends readonly unknown[]
+                                                ? T[K]
+                                                : never;
+                                      };
+                                  }[keyof T] = (() => {
+                                tmp_20.replace(
+                                    tmp_20.peek() as
+                                        | { readonly tag: 'Empty'; readonly items: readonly [] }
+                                        | {
+                                              [K in keyof T]: {
+                                                  readonly tag: K;
+                                                  readonly items: T[K] extends null
+                                                      ? readonly []
+                                                      : T[K] extends readonly unknown[]
+                                                        ? T[K]
+                                                        : never;
+                                              };
+                                          }[keyof T] as unknown as
+                                        | { readonly tag: 'Empty'; readonly items: readonly [] }
+                                        | {
+                                              [K in keyof T]: {
+                                                  readonly tag: K;
+                                                  readonly items: T[K] extends null
+                                                      ? readonly []
+                                                      : T[K] extends readonly unknown[]
+                                                        ? T[K]
+                                                        : never;
+                                              };
+                                          }[keyof T],
                                 );
-                                const tmp_21: (
-                                    a0: Lens<
-                                        | { readonly tag: 'Empty'; readonly items: readonly [] }
-                                        | {
-                                              [K in keyof T]: {
-                                                  readonly tag: K;
-                                                  readonly items: T[K] extends null
-                                                      ? readonly []
-                                                      : T[K] extends readonly unknown[]
-                                                        ? T[K]
-                                                        : never;
-                                              };
-                                          }[keyof T],
-                                        | { readonly tag: 'Empty'; readonly items: readonly [] }
-                                        | {
-                                              [K in keyof T]: {
-                                                  readonly tag: K;
-                                                  readonly items: T[K] extends null
-                                                      ? readonly []
-                                                      : T[K] extends readonly unknown[]
-                                                        ? T[K]
-                                                        : never;
-                                              };
-                                          }[keyof T]
-                                    >,
-                                ) =>
-                                    | { readonly tag: 'Empty'; readonly items: readonly [] }
-                                    | {
-                                          [K in keyof T]: {
-                                              readonly tag: K;
-                                              readonly items: T[K] extends null
-                                                  ? readonly []
-                                                  : T[K] extends readonly unknown[]
-                                                    ? T[K]
-                                                    : never;
-                                          };
-                                      }[keyof T] = (
-                                    a0: Lens<
-                                        | { readonly tag: 'Empty'; readonly items: readonly [] }
-                                        | {
-                                              [K in keyof T]: {
-                                                  readonly tag: K;
-                                                  readonly items: T[K] extends null
-                                                      ? readonly []
-                                                      : T[K] extends readonly unknown[]
-                                                        ? T[K]
-                                                        : never;
-                                              };
-                                          }[keyof T],
-                                        | { readonly tag: 'Empty'; readonly items: readonly [] }
-                                        | {
-                                              [K in keyof T]: {
-                                                  readonly tag: K;
-                                                  readonly items: T[K] extends null
-                                                      ? readonly []
-                                                      : T[K] extends readonly unknown[]
-                                                        ? T[K]
-                                                        : never;
-                                              };
-                                          }[keyof T]
-                                    >,
-                                ):
-                                    | { readonly tag: 'Empty'; readonly items: readonly [] }
-                                    | {
-                                          [K in keyof T]: {
-                                              readonly tag: K;
-                                              readonly items: T[K] extends null
-                                                  ? readonly []
-                                                  : T[K] extends readonly unknown[]
-                                                    ? T[K]
-                                                    : never;
-                                          };
-                                      }[keyof T] => rt.copy(rt.read(a0));
-                                const tmp_22:
-                                    | { readonly tag: 'Empty'; readonly items: readonly [] }
-                                    | {
-                                          [K in keyof T]: {
-                                              readonly tag: K;
-                                              readonly items: T[K] extends null
-                                                  ? readonly []
-                                                  : T[K] extends readonly unknown[]
-                                                    ? T[K]
-                                                    : never;
-                                          };
-                                      }[keyof T] = (() => {
-                                    tmp_20.replace(
-                                        tmp_20.peek() as
-                                            | { readonly tag: 'Empty'; readonly items: readonly [] }
-                                            | {
-                                                  [K in keyof T]: {
-                                                      readonly tag: K;
-                                                      readonly items: T[K] extends null
-                                                          ? readonly []
-                                                          : T[K] extends readonly unknown[]
-                                                            ? T[K]
-                                                            : never;
-                                                  };
-                                              }[keyof T] as unknown as
-                                            | { readonly tag: 'Empty'; readonly items: readonly [] }
-                                            | {
-                                                  [K in keyof T]: {
-                                                      readonly tag: K;
-                                                      readonly items: T[K] extends null
-                                                          ? readonly []
-                                                          : T[K] extends readonly unknown[]
-                                                            ? T[K]
-                                                            : never;
-                                                  };
-                                              }[keyof T],
-                                    );
-                                    let result:
-                                        | { readonly tag: 'Empty'; readonly items: readonly [] }
-                                        | {
-                                              [K in keyof T]: {
-                                                  readonly tag: K;
-                                                  readonly items: T[K] extends null
-                                                      ? readonly []
-                                                      : T[K] extends readonly unknown[]
-                                                        ? T[K]
-                                                        : never;
-                                              };
-                                          }[keyof T];
-                                    try {
-                                        result = tmp_21(tmp_20);
-                                    } catch (error) {
-                                        if (!(error instanceof LaminarThrow)) throw error;
-                                        tmp_20.finish();
-                                        throw error;
-                                    }
-                                    tmp_20.finish();
-                                    return result;
-                                })();
-                                return settle(tmp_22);
-                            }
+                                return tmp_21(tmp_20);
+                            })();
+                            return tmp_22;
                         }
                     }
                 }
             }
         }
-    } catch (error) {
-        if (error instanceof LaminarThrow) drain(true);
-        throw error;
     }
 }
 function winner<T, U>(
@@ -6663,8 +6039,6 @@ function winner<T, U>(
                     : never;
           };
       }[keyof T] {
-    let board_2: unknown;
-    board_2 = board;
     const tmp: Lens<
         Vector<
             | { readonly tag: 'Empty'; readonly items: readonly [] }
@@ -6719,7 +6093,7 @@ function winner<T, U>(
                   };
               }[keyof T]
         >
-    >(board_2 as Lens<unknown, unknown>, []);
+    >(board, []);
     const tmp_2:
         | { readonly tag: 'C0'; readonly items: readonly [] }
         | { readonly tag: 'C1'; readonly items: readonly [] }
@@ -7612,27 +6986,7 @@ function winner<T, U>(
                   }[keyof T]
             >,
         );
-        let result:
-            | { readonly tag: 'Empty'; readonly items: readonly [] }
-            | {
-                  [K in keyof T]: {
-                      readonly tag: K;
-                      readonly items: T[K] extends null
-                          ? readonly []
-                          : T[K] extends readonly unknown[]
-                            ? T[K]
-                            : never;
-                  };
-              }[keyof T];
-        try {
-            result = winnerIn<T, U>(tmp_42, tmp);
-        } catch (error) {
-            if (!(error instanceof LaminarThrow)) throw error;
-            tmp.finish();
-            throw error;
-        }
-        tmp.finish();
-        return result;
+        return winnerIn<T, U>(tmp_42, tmp);
     })();
     return tmp_43;
 }
@@ -7661,35 +7015,12 @@ function parseSquare<T>(
 > {
     let input_2: unknown;
     input_2 = input;
-    const tmp: Lens<string, string> = rt.project<string, string>(
-        rt.ref<unknown, unknown>(
-            () => input_2,
-            (v) => {
-                input_2 = v;
-            },
-        ),
-        [],
-    );
-    const tmp_2: (a0: Lens<string, string>) => string = (a0: Lens<string, string>): string =>
-        rt.copy(rt.read(a0));
-    const tmp_3: string = (() => {
-        tmp.replace(tmp.peek() as string as unknown as string);
-        let result: string;
-        try {
-            result = tmp_2(tmp);
-        } catch (error) {
-            if (!(error instanceof LaminarThrow)) throw error;
-            tmp.finish();
-            throw error;
-        }
-        tmp.finish();
-        return result;
-    })();
+    const tmp = rt.scalarRead<string>(input_2);
     {
-        const matched: string = tmp_3 as string;
+        const matched: string = tmp as string;
         switch (matched) {
             case '1': {
-                const tmp_4:
+                const tmp_2:
                     | { readonly tag: 'C0'; readonly items: readonly [] }
                     | { readonly tag: 'C1'; readonly items: readonly [] }
                     | { readonly tag: 'C2'; readonly items: readonly [] }
@@ -7709,6 +7040,50 @@ function parseSquare<T>(
                                     : never;
                           };
                       }[keyof T] = { tag: 'C0', items: [] };
+                const tmp_3: Option<
+                    | { readonly tag: 'C0'; readonly items: readonly [] }
+                    | { readonly tag: 'C1'; readonly items: readonly [] }
+                    | { readonly tag: 'C2'; readonly items: readonly [] }
+                    | { readonly tag: 'C3'; readonly items: readonly [] }
+                    | { readonly tag: 'C4'; readonly items: readonly [] }
+                    | { readonly tag: 'C5'; readonly items: readonly [] }
+                    | { readonly tag: 'C6'; readonly items: readonly [] }
+                    | { readonly tag: 'C7'; readonly items: readonly [] }
+                    | { readonly tag: 'C8'; readonly items: readonly [] }
+                    | {
+                          [K in keyof T]: {
+                              readonly tag: K;
+                              readonly items: T[K] extends null
+                                  ? readonly []
+                                  : T[K] extends readonly unknown[]
+                                    ? T[K]
+                                    : never;
+                          };
+                      }[keyof T]
+                > = { tag: 'Some', items: [tmp_2] };
+                return tmp_3;
+            }
+            case '2': {
+                const tmp_4:
+                    | { readonly tag: 'C0'; readonly items: readonly [] }
+                    | { readonly tag: 'C1'; readonly items: readonly [] }
+                    | { readonly tag: 'C2'; readonly items: readonly [] }
+                    | { readonly tag: 'C3'; readonly items: readonly [] }
+                    | { readonly tag: 'C4'; readonly items: readonly [] }
+                    | { readonly tag: 'C5'; readonly items: readonly [] }
+                    | { readonly tag: 'C6'; readonly items: readonly [] }
+                    | { readonly tag: 'C7'; readonly items: readonly [] }
+                    | { readonly tag: 'C8'; readonly items: readonly [] }
+                    | {
+                          [K in keyof T]: {
+                              readonly tag: K;
+                              readonly items: T[K] extends null
+                                  ? readonly []
+                                  : T[K] extends readonly unknown[]
+                                    ? T[K]
+                                    : never;
+                          };
+                      }[keyof T] = { tag: 'C1', items: [] };
                 const tmp_5: Option<
                     | { readonly tag: 'C0'; readonly items: readonly [] }
                     | { readonly tag: 'C1'; readonly items: readonly [] }
@@ -7732,7 +7107,7 @@ function parseSquare<T>(
                 > = { tag: 'Some', items: [tmp_4] };
                 return tmp_5;
             }
-            case '2': {
+            case '3': {
                 const tmp_6:
                     | { readonly tag: 'C0'; readonly items: readonly [] }
                     | { readonly tag: 'C1'; readonly items: readonly [] }
@@ -7752,7 +7127,7 @@ function parseSquare<T>(
                                     ? T[K]
                                     : never;
                           };
-                      }[keyof T] = { tag: 'C1', items: [] };
+                      }[keyof T] = { tag: 'C2', items: [] };
                 const tmp_7: Option<
                     | { readonly tag: 'C0'; readonly items: readonly [] }
                     | { readonly tag: 'C1'; readonly items: readonly [] }
@@ -7776,7 +7151,7 @@ function parseSquare<T>(
                 > = { tag: 'Some', items: [tmp_6] };
                 return tmp_7;
             }
-            case '3': {
+            case '4': {
                 const tmp_8:
                     | { readonly tag: 'C0'; readonly items: readonly [] }
                     | { readonly tag: 'C1'; readonly items: readonly [] }
@@ -7796,7 +7171,7 @@ function parseSquare<T>(
                                     ? T[K]
                                     : never;
                           };
-                      }[keyof T] = { tag: 'C2', items: [] };
+                      }[keyof T] = { tag: 'C3', items: [] };
                 const tmp_9: Option<
                     | { readonly tag: 'C0'; readonly items: readonly [] }
                     | { readonly tag: 'C1'; readonly items: readonly [] }
@@ -7820,7 +7195,7 @@ function parseSquare<T>(
                 > = { tag: 'Some', items: [tmp_8] };
                 return tmp_9;
             }
-            case '4': {
+            case '5': {
                 const tmp_10:
                     | { readonly tag: 'C0'; readonly items: readonly [] }
                     | { readonly tag: 'C1'; readonly items: readonly [] }
@@ -7840,7 +7215,7 @@ function parseSquare<T>(
                                     ? T[K]
                                     : never;
                           };
-                      }[keyof T] = { tag: 'C3', items: [] };
+                      }[keyof T] = { tag: 'C4', items: [] };
                 const tmp_11: Option<
                     | { readonly tag: 'C0'; readonly items: readonly [] }
                     | { readonly tag: 'C1'; readonly items: readonly [] }
@@ -7864,7 +7239,7 @@ function parseSquare<T>(
                 > = { tag: 'Some', items: [tmp_10] };
                 return tmp_11;
             }
-            case '5': {
+            case '6': {
                 const tmp_12:
                     | { readonly tag: 'C0'; readonly items: readonly [] }
                     | { readonly tag: 'C1'; readonly items: readonly [] }
@@ -7884,7 +7259,7 @@ function parseSquare<T>(
                                     ? T[K]
                                     : never;
                           };
-                      }[keyof T] = { tag: 'C4', items: [] };
+                      }[keyof T] = { tag: 'C5', items: [] };
                 const tmp_13: Option<
                     | { readonly tag: 'C0'; readonly items: readonly [] }
                     | { readonly tag: 'C1'; readonly items: readonly [] }
@@ -7908,7 +7283,7 @@ function parseSquare<T>(
                 > = { tag: 'Some', items: [tmp_12] };
                 return tmp_13;
             }
-            case '6': {
+            case '7': {
                 const tmp_14:
                     | { readonly tag: 'C0'; readonly items: readonly [] }
                     | { readonly tag: 'C1'; readonly items: readonly [] }
@@ -7928,7 +7303,7 @@ function parseSquare<T>(
                                     ? T[K]
                                     : never;
                           };
-                      }[keyof T] = { tag: 'C5', items: [] };
+                      }[keyof T] = { tag: 'C6', items: [] };
                 const tmp_15: Option<
                     | { readonly tag: 'C0'; readonly items: readonly [] }
                     | { readonly tag: 'C1'; readonly items: readonly [] }
@@ -7952,7 +7327,7 @@ function parseSquare<T>(
                 > = { tag: 'Some', items: [tmp_14] };
                 return tmp_15;
             }
-            case '7': {
+            case '8': {
                 const tmp_16:
                     | { readonly tag: 'C0'; readonly items: readonly [] }
                     | { readonly tag: 'C1'; readonly items: readonly [] }
@@ -7972,7 +7347,7 @@ function parseSquare<T>(
                                     ? T[K]
                                     : never;
                           };
-                      }[keyof T] = { tag: 'C6', items: [] };
+                      }[keyof T] = { tag: 'C7', items: [] };
                 const tmp_17: Option<
                     | { readonly tag: 'C0'; readonly items: readonly [] }
                     | { readonly tag: 'C1'; readonly items: readonly [] }
@@ -7996,7 +7371,7 @@ function parseSquare<T>(
                 > = { tag: 'Some', items: [tmp_16] };
                 return tmp_17;
             }
-            case '8': {
+            case '9': {
                 const tmp_18:
                     | { readonly tag: 'C0'; readonly items: readonly [] }
                     | { readonly tag: 'C1'; readonly items: readonly [] }
@@ -8016,7 +7391,7 @@ function parseSquare<T>(
                                     ? T[K]
                                     : never;
                           };
-                      }[keyof T] = { tag: 'C7', items: [] };
+                      }[keyof T] = { tag: 'C8', items: [] };
                 const tmp_19: Option<
                     | { readonly tag: 'C0'; readonly items: readonly [] }
                     | { readonly tag: 'C1'; readonly items: readonly [] }
@@ -8040,53 +7415,9 @@ function parseSquare<T>(
                 > = { tag: 'Some', items: [tmp_18] };
                 return tmp_19;
             }
-            case '9': {
-                const tmp_20:
-                    | { readonly tag: 'C0'; readonly items: readonly [] }
-                    | { readonly tag: 'C1'; readonly items: readonly [] }
-                    | { readonly tag: 'C2'; readonly items: readonly [] }
-                    | { readonly tag: 'C3'; readonly items: readonly [] }
-                    | { readonly tag: 'C4'; readonly items: readonly [] }
-                    | { readonly tag: 'C5'; readonly items: readonly [] }
-                    | { readonly tag: 'C6'; readonly items: readonly [] }
-                    | { readonly tag: 'C7'; readonly items: readonly [] }
-                    | { readonly tag: 'C8'; readonly items: readonly [] }
-                    | {
-                          [K in keyof T]: {
-                              readonly tag: K;
-                              readonly items: T[K] extends null
-                                  ? readonly []
-                                  : T[K] extends readonly unknown[]
-                                    ? T[K]
-                                    : never;
-                          };
-                      }[keyof T] = { tag: 'C8', items: [] };
-                const tmp_21: Option<
-                    | { readonly tag: 'C0'; readonly items: readonly [] }
-                    | { readonly tag: 'C1'; readonly items: readonly [] }
-                    | { readonly tag: 'C2'; readonly items: readonly [] }
-                    | { readonly tag: 'C3'; readonly items: readonly [] }
-                    | { readonly tag: 'C4'; readonly items: readonly [] }
-                    | { readonly tag: 'C5'; readonly items: readonly [] }
-                    | { readonly tag: 'C6'; readonly items: readonly [] }
-                    | { readonly tag: 'C7'; readonly items: readonly [] }
-                    | { readonly tag: 'C8'; readonly items: readonly [] }
-                    | {
-                          [K in keyof T]: {
-                              readonly tag: K;
-                              readonly items: T[K] extends null
-                                  ? readonly []
-                                  : T[K] extends readonly unknown[]
-                                    ? T[K]
-                                    : never;
-                          };
-                      }[keyof T]
-                > = { tag: 'Some', items: [tmp_20] };
-                return tmp_21;
-            }
             default: {
                 rt.dispose(matched);
-                const tmp_22: Option<
+                const tmp_20: Option<
                     | { readonly tag: 'C0'; readonly items: readonly [] }
                     | { readonly tag: 'C1'; readonly items: readonly [] }
                     | { readonly tag: 'C2'; readonly items: readonly [] }
@@ -8107,7 +7438,7 @@ function parseSquare<T>(
                           };
                       }[keyof T]
                 > = { tag: 'None', items: [] };
-                return tmp_22;
+                return tmp_20;
             }
         }
     }
@@ -8163,7 +7494,7 @@ function other<T, U>(
                         : never;
               };
           }[keyof T]
-    > = rt.project<
+    > = rt.ref<
         | { readonly tag: 'X'; readonly items: readonly [] }
         | {
               [K in keyof T]: {
@@ -8187,13 +7518,25 @@ function other<T, U>(
               };
           }[keyof T]
     >(
-        rt.ref<unknown, unknown>(
-            () => player_2,
-            (v) => {
-                player_2 = v;
-            },
-        ),
-        [],
+        () =>
+            player_2 as
+                | (
+                      | { readonly tag: 'X'; readonly items: readonly [] }
+                      | {
+                            [K in keyof T]: {
+                                readonly tag: K;
+                                readonly items: T[K] extends null
+                                    ? readonly []
+                                    : T[K] extends readonly unknown[]
+                                      ? T[K]
+                                      : never;
+                            };
+                        }[keyof T]
+                  )
+                | Empty,
+        (v) => {
+            player_2 = v;
+        },
     );
     const tmp_2: (
         a0: Lens<
@@ -8305,27 +7648,7 @@ function other<T, U>(
                       };
                   }[keyof T],
         );
-        let result:
-            | { readonly tag: 'X'; readonly items: readonly [] }
-            | {
-                  [K in keyof T]: {
-                      readonly tag: K;
-                      readonly items: T[K] extends null
-                          ? readonly []
-                          : T[K] extends readonly unknown[]
-                            ? T[K]
-                            : never;
-                  };
-              }[keyof T];
-        try {
-            result = tmp_2(tmp);
-        } catch (error) {
-            if (!(error instanceof LaminarThrow)) throw error;
-            tmp.finish();
-            throw error;
-        }
-        tmp.finish();
-        return result;
+        return tmp_2(tmp);
     })();
     {
         const matched:
@@ -8403,144 +7726,109 @@ function takeTurn<T>(
         >
     >,
 ): null {
-    const pending: { ok: () => void; lens: () => void; prepare: () => void; raised: () => void }[] =
-        [];
-    const drain = (raised: boolean, lens = false) => {
-        while (pending.length) {
-            const step = pending.pop()!;
-            if (raised) step.raised();
-            else if (lens) step.lens();
-            else step.ok();
-        }
-    };
-    const settle = (result: null): null => {
-        drain(false);
-        return result;
-    };
-    try {
-        tail: while (true) {
-            let player_2: unknown;
-            let board_2: unknown;
-            let input: unknown;
-            let square: unknown;
-            player_2 = player;
-            board_2 = board;
-            const tmp: (a0: string) => string = (a0: string): string => rt.getInput(a0);
-            const tmp_2: Lens<
+    tail: while (true) {
+        let player_2: unknown;
+        let board_2: unknown;
+        let input: unknown;
+        let square: unknown;
+        player_2 = player;
+        board_2 = board;
+        const tmp: (a0: string) => string = (a0: string): string => rt.getInput(a0);
+        const tmp_2: Lens<
+            | { readonly tag: 'Empty'; readonly items: readonly [] }
+            | { readonly tag: 'O'; readonly items: readonly [] }
+            | { readonly tag: 'X'; readonly items: readonly [] },
+            | { readonly tag: 'Empty'; readonly items: readonly [] }
+            | { readonly tag: 'O'; readonly items: readonly [] }
+            | { readonly tag: 'X'; readonly items: readonly [] }
+        > = rt.ref<
+            | { readonly tag: 'Empty'; readonly items: readonly [] }
+            | { readonly tag: 'O'; readonly items: readonly [] }
+            | { readonly tag: 'X'; readonly items: readonly [] },
+            | { readonly tag: 'Empty'; readonly items: readonly [] }
+            | { readonly tag: 'O'; readonly items: readonly [] }
+            | { readonly tag: 'X'; readonly items: readonly [] }
+        >(
+            () =>
+                player_2 as
+                    | (
+                          | { readonly tag: 'Empty'; readonly items: readonly [] }
+                          | { readonly tag: 'O'; readonly items: readonly [] }
+                          | { readonly tag: 'X'; readonly items: readonly [] }
+                      )
+                    | Empty,
+            (v) => {
+                player_2 = v;
+            },
+        );
+        const tmp_3: (
+            a0: Lens<
                 | { readonly tag: 'Empty'; readonly items: readonly [] }
                 | { readonly tag: 'O'; readonly items: readonly [] }
                 | { readonly tag: 'X'; readonly items: readonly [] },
                 | { readonly tag: 'Empty'; readonly items: readonly [] }
                 | { readonly tag: 'O'; readonly items: readonly [] }
                 | { readonly tag: 'X'; readonly items: readonly [] }
-            > = rt.project<
+            >,
+        ) =>
+            | { readonly tag: 'Empty'; readonly items: readonly [] }
+            | { readonly tag: 'O'; readonly items: readonly [] }
+            | { readonly tag: 'X'; readonly items: readonly [] } = (
+            a0: Lens<
                 | { readonly tag: 'Empty'; readonly items: readonly [] }
                 | { readonly tag: 'O'; readonly items: readonly [] }
                 | { readonly tag: 'X'; readonly items: readonly [] },
                 | { readonly tag: 'Empty'; readonly items: readonly [] }
                 | { readonly tag: 'O'; readonly items: readonly [] }
                 | { readonly tag: 'X'; readonly items: readonly [] }
-            >(
-                rt.ref<unknown, unknown>(
-                    () => player_2,
-                    (v) => {
-                        player_2 = v;
-                    },
-                ),
-                [],
+            >,
+        ):
+            | { readonly tag: 'Empty'; readonly items: readonly [] }
+            | { readonly tag: 'O'; readonly items: readonly [] }
+            | { readonly tag: 'X'; readonly items: readonly [] } => rt.copy(rt.read(a0));
+        const tmp_4:
+            | { readonly tag: 'Empty'; readonly items: readonly [] }
+            | { readonly tag: 'O'; readonly items: readonly [] }
+            | { readonly tag: 'X'; readonly items: readonly [] } = (() => {
+            tmp_2.replace(
+                tmp_2.peek() as
+                    | { readonly tag: 'Empty'; readonly items: readonly [] }
+                    | { readonly tag: 'O'; readonly items: readonly [] }
+                    | { readonly tag: 'X'; readonly items: readonly [] } as unknown as
+                    | { readonly tag: 'Empty'; readonly items: readonly [] }
+                    | { readonly tag: 'O'; readonly items: readonly [] }
+                    | { readonly tag: 'X'; readonly items: readonly [] },
             );
-            const tmp_3: (
-                a0: Lens<
-                    | { readonly tag: 'Empty'; readonly items: readonly [] }
-                    | { readonly tag: 'O'; readonly items: readonly [] }
-                    | { readonly tag: 'X'; readonly items: readonly [] },
-                    | { readonly tag: 'Empty'; readonly items: readonly [] }
-                    | { readonly tag: 'O'; readonly items: readonly [] }
-                    | { readonly tag: 'X'; readonly items: readonly [] }
-                >,
-            ) =>
-                | { readonly tag: 'Empty'; readonly items: readonly [] }
-                | { readonly tag: 'O'; readonly items: readonly [] }
-                | { readonly tag: 'X'; readonly items: readonly [] } = (
-                a0: Lens<
-                    | { readonly tag: 'Empty'; readonly items: readonly [] }
-                    | { readonly tag: 'O'; readonly items: readonly [] }
-                    | { readonly tag: 'X'; readonly items: readonly [] },
-                    | { readonly tag: 'Empty'; readonly items: readonly [] }
-                    | { readonly tag: 'O'; readonly items: readonly [] }
-                    | { readonly tag: 'X'; readonly items: readonly [] }
-                >,
-            ):
-                | { readonly tag: 'Empty'; readonly items: readonly [] }
-                | { readonly tag: 'O'; readonly items: readonly [] }
-                | { readonly tag: 'X'; readonly items: readonly [] } => rt.copy(rt.read(a0));
-            const tmp_4:
-                | { readonly tag: 'Empty'; readonly items: readonly [] }
-                | { readonly tag: 'O'; readonly items: readonly [] }
-                | { readonly tag: 'X'; readonly items: readonly [] } = (() => {
-                tmp_2.replace(
-                    tmp_2.peek() as
-                        | { readonly tag: 'Empty'; readonly items: readonly [] }
-                        | { readonly tag: 'O'; readonly items: readonly [] }
-                        | { readonly tag: 'X'; readonly items: readonly [] } as unknown as
-                        | { readonly tag: 'Empty'; readonly items: readonly [] }
-                        | { readonly tag: 'O'; readonly items: readonly [] }
-                        | { readonly tag: 'X'; readonly items: readonly [] },
-                );
-                let result:
-                    | { readonly tag: 'Empty'; readonly items: readonly [] }
-                    | { readonly tag: 'O'; readonly items: readonly [] }
-                    | { readonly tag: 'X'; readonly items: readonly [] };
-                try {
-                    result = tmp_3(tmp_2);
-                } catch (error) {
-                    if (!(error instanceof LaminarThrow)) throw error;
-                    tmp_2.finish();
-                    throw error;
-                }
-                tmp_2.finish();
-                return result;
-            })();
-            const tmp_5 = _kw_symbol(tmp_4);
-            const tmp_6: string = '' + scalarDisplay(tmp_5) + ', pick a square (1-9): ';
-            const tmp_7: string = (() => {
-                let result: string;
-                try {
-                    result = tmp(tmp_6);
-                } catch (error) {
-                    if (!(error instanceof LaminarThrow)) throw error;
-                    throw error;
-                }
-                return result;
-            })();
-            input = tmp_7;
+            return tmp_3(tmp_2);
+        })();
+        const tmp_5 = _kw_symbol(tmp_4);
+        const tmp_6: string = '' + scalarDisplay(tmp_5) + ', pick a square (1-9): ';
+        const tmp_7: string = (() => {
+            let result: string;
+            try {
+                result = tmp(tmp_6);
+            } catch (error) {
+                if (!(error instanceof LaminarThrow)) throw error;
+                throw error;
+            }
+            return result;
+        })();
+        input = tmp_7;
 
-            const tmp_8: Lens<string, string> = rt.project<string, string>(
-                rt.ref<unknown, unknown>(
-                    () => input,
-                    (v) => {
-                        input = v;
-                    },
-                ),
-                [],
-            );
-            const tmp_9: (a0: Lens<string, string>) => string = (
-                a0: Lens<string, string>,
-            ): string => rt.copy(rt.read(a0));
-            const tmp_10: string = (() => {
-                tmp_8.replace(tmp_8.peek() as string as unknown as string);
-                let result: string;
-                try {
-                    result = tmp_9(tmp_8);
-                } catch (error) {
-                    if (!(error instanceof LaminarThrow)) throw error;
-                    tmp_8.finish();
-                    throw error;
-                }
-                tmp_8.finish();
-                return result;
-            })();
-            const tmp_11: Option<
+        const tmp_8 = rt.scalarRead<string>(input);
+        const tmp_9: Option<
+            | { readonly tag: 'C0'; readonly items: readonly [] }
+            | { readonly tag: 'C1'; readonly items: readonly [] }
+            | { readonly tag: 'C2'; readonly items: readonly [] }
+            | { readonly tag: 'C3'; readonly items: readonly [] }
+            | { readonly tag: 'C4'; readonly items: readonly [] }
+            | { readonly tag: 'C5'; readonly items: readonly [] }
+            | { readonly tag: 'C6'; readonly items: readonly [] }
+            | { readonly tag: 'C7'; readonly items: readonly [] }
+            | { readonly tag: 'C8'; readonly items: readonly [] }
+        > = parseSquare<{}>(tmp_8);
+        {
+            const matched: Option<
                 | { readonly tag: 'C0'; readonly items: readonly [] }
                 | { readonly tag: 'C1'; readonly items: readonly [] }
                 | { readonly tag: 'C2'; readonly items: readonly [] }
@@ -8550,47 +7838,405 @@ function takeTurn<T>(
                 | { readonly tag: 'C6'; readonly items: readonly [] }
                 | { readonly tag: 'C7'; readonly items: readonly [] }
                 | { readonly tag: 'C8'; readonly items: readonly [] }
-            > = parseSquare<{}>(tmp_10);
-            {
-                const matched: Option<
-                    | { readonly tag: 'C0'; readonly items: readonly [] }
-                    | { readonly tag: 'C1'; readonly items: readonly [] }
-                    | { readonly tag: 'C2'; readonly items: readonly [] }
-                    | { readonly tag: 'C3'; readonly items: readonly [] }
-                    | { readonly tag: 'C4'; readonly items: readonly [] }
-                    | { readonly tag: 'C5'; readonly items: readonly [] }
-                    | { readonly tag: 'C6'; readonly items: readonly [] }
-                    | { readonly tag: 'C7'; readonly items: readonly [] }
-                    | { readonly tag: 'C8'; readonly items: readonly [] }
-                > = tmp_11 as Option<
-                    | { readonly tag: 'C0'; readonly items: readonly [] }
-                    | { readonly tag: 'C1'; readonly items: readonly [] }
-                    | { readonly tag: 'C2'; readonly items: readonly [] }
-                    | { readonly tag: 'C3'; readonly items: readonly [] }
-                    | { readonly tag: 'C4'; readonly items: readonly [] }
-                    | { readonly tag: 'C5'; readonly items: readonly [] }
-                    | { readonly tag: 'C6'; readonly items: readonly [] }
-                    | { readonly tag: 'C7'; readonly items: readonly [] }
-                    | { readonly tag: 'C8'; readonly items: readonly [] }
-                >;
-                switch (matched['tag']) {
-                    case 'None': {
-                        const tmp_12: (a0: string) => null = (a0: string): null => (
+            > = tmp_9 as Option<
+                | { readonly tag: 'C0'; readonly items: readonly [] }
+                | { readonly tag: 'C1'; readonly items: readonly [] }
+                | { readonly tag: 'C2'; readonly items: readonly [] }
+                | { readonly tag: 'C3'; readonly items: readonly [] }
+                | { readonly tag: 'C4'; readonly items: readonly [] }
+                | { readonly tag: 'C5'; readonly items: readonly [] }
+                | { readonly tag: 'C6'; readonly items: readonly [] }
+                | { readonly tag: 'C7'; readonly items: readonly [] }
+                | { readonly tag: 'C8'; readonly items: readonly [] }
+            >;
+            switch (matched['tag']) {
+                case 'None': {
+                    const tmp_10: (a0: string) => null = (a0: string): null => (rt.print(a0), null);
+                    const tmp_11: string = 'Please pick a number from 1 to 9.';
+                    (() => {
+                        let result: null;
+                        try {
+                            result = tmp_10(tmp_11);
+                        } catch (error) {
+                            if (!(error instanceof LaminarThrow)) throw error;
+                            throw error;
+                        }
+                        return result;
+                    })();
+                    const tmp_12: Lens<
+                        Vector<
+                            | { readonly tag: 'Empty'; readonly items: readonly [] }
+                            | { readonly tag: 'O'; readonly items: readonly [] }
+                            | { readonly tag: 'X'; readonly items: readonly [] }
+                        >,
+                        Vector<
+                            | { readonly tag: 'Empty'; readonly items: readonly [] }
+                            | { readonly tag: 'O'; readonly items: readonly [] }
+                            | { readonly tag: 'X'; readonly items: readonly [] }
+                        >
+                    > = rt.borrow<
+                        Vector<
+                            | { readonly tag: 'Empty'; readonly items: readonly [] }
+                            | { readonly tag: 'O'; readonly items: readonly [] }
+                            | { readonly tag: 'X'; readonly items: readonly [] }
+                        >,
+                        Vector<
+                            | { readonly tag: 'Empty'; readonly items: readonly [] }
+                            | { readonly tag: 'O'; readonly items: readonly [] }
+                            | { readonly tag: 'X'; readonly items: readonly [] }
+                        >
+                    >(board_2 as Lens<unknown, unknown>, []);
+                    const tmp_13: Lens<
+                        | { readonly tag: 'Empty'; readonly items: readonly [] }
+                        | { readonly tag: 'O'; readonly items: readonly [] }
+                        | { readonly tag: 'X'; readonly items: readonly [] },
+                        | { readonly tag: 'Empty'; readonly items: readonly [] }
+                        | { readonly tag: 'O'; readonly items: readonly [] }
+                        | { readonly tag: 'X'; readonly items: readonly [] }
+                    > = rt.ref<
+                        | { readonly tag: 'Empty'; readonly items: readonly [] }
+                        | { readonly tag: 'O'; readonly items: readonly [] }
+                        | { readonly tag: 'X'; readonly items: readonly [] },
+                        | { readonly tag: 'Empty'; readonly items: readonly [] }
+                        | { readonly tag: 'O'; readonly items: readonly [] }
+                        | { readonly tag: 'X'; readonly items: readonly [] }
+                    >(
+                        () =>
+                            player_2 as
+                                | (
+                                      | { readonly tag: 'Empty'; readonly items: readonly [] }
+                                      | { readonly tag: 'O'; readonly items: readonly [] }
+                                      | { readonly tag: 'X'; readonly items: readonly [] }
+                                  )
+                                | Empty,
+                        (v) => {
+                            player_2 = v;
+                        },
+                    );
+                    const tmp_14: (
+                        a0: Lens<
+                            | { readonly tag: 'Empty'; readonly items: readonly [] }
+                            | { readonly tag: 'O'; readonly items: readonly [] }
+                            | { readonly tag: 'X'; readonly items: readonly [] },
+                            | { readonly tag: 'Empty'; readonly items: readonly [] }
+                            | { readonly tag: 'O'; readonly items: readonly [] }
+                            | { readonly tag: 'X'; readonly items: readonly [] }
+                        >,
+                    ) =>
+                        | { readonly tag: 'Empty'; readonly items: readonly [] }
+                        | { readonly tag: 'O'; readonly items: readonly [] }
+                        | { readonly tag: 'X'; readonly items: readonly [] } = (
+                        a0: Lens<
+                            | { readonly tag: 'Empty'; readonly items: readonly [] }
+                            | { readonly tag: 'O'; readonly items: readonly [] }
+                            | { readonly tag: 'X'; readonly items: readonly [] },
+                            | { readonly tag: 'Empty'; readonly items: readonly [] }
+                            | { readonly tag: 'O'; readonly items: readonly [] }
+                            | { readonly tag: 'X'; readonly items: readonly [] }
+                        >,
+                    ):
+                        | { readonly tag: 'Empty'; readonly items: readonly [] }
+                        | { readonly tag: 'O'; readonly items: readonly [] }
+                        | { readonly tag: 'X'; readonly items: readonly [] } =>
+                        rt.copy(rt.read(a0));
+                    const tmp_15:
+                        | { readonly tag: 'Empty'; readonly items: readonly [] }
+                        | { readonly tag: 'O'; readonly items: readonly [] }
+                        | { readonly tag: 'X'; readonly items: readonly [] } = (() => {
+                        tmp_13.replace(
+                            tmp_13.peek() as
+                                | { readonly tag: 'Empty'; readonly items: readonly [] }
+                                | { readonly tag: 'O'; readonly items: readonly [] }
+                                | { readonly tag: 'X'; readonly items: readonly [] } as unknown as
+                                | { readonly tag: 'Empty'; readonly items: readonly [] }
+                                | { readonly tag: 'O'; readonly items: readonly [] }
+                                | { readonly tag: 'X'; readonly items: readonly [] },
+                        );
+                        return tmp_14(tmp_13);
+                    })();
+                    tmp_12.replace(
+                        tmp_12.peek() as Vector<
+                            | { readonly tag: 'Empty'; readonly items: readonly [] }
+                            | { readonly tag: 'O'; readonly items: readonly [] }
+                            | { readonly tag: 'X'; readonly items: readonly [] }
+                        > as unknown as Vector<
+                            | { readonly tag: 'Empty'; readonly items: readonly [] }
+                            | { readonly tag: 'O'; readonly items: readonly [] }
+                            | { readonly tag: 'X'; readonly items: readonly [] }
+                        >,
+                    );
+                    player = tmp_15 as unknown as
+                        | { readonly tag: 'Empty'; readonly items: readonly [] }
+                        | { readonly tag: 'O'; readonly items: readonly [] }
+                        | { readonly tag: 'X'; readonly items: readonly [] };
+                    board = tmp_12 as unknown as Lens<
+                        Vector<
+                            | { readonly tag: 'Empty'; readonly items: readonly [] }
+                            | { readonly tag: 'O'; readonly items: readonly [] }
+                            | { readonly tag: 'X'; readonly items: readonly [] }
+                        >,
+                        Vector<
+                            | { readonly tag: 'Empty'; readonly items: readonly [] }
+                            | { readonly tag: 'O'; readonly items: readonly [] }
+                            | { readonly tag: 'X'; readonly items: readonly [] }
+                        >
+                    >;
+                    continue tail;
+                }
+                case 'Some': {
+                    square = matched.items[0];
+                    const tmp_16: (
+                        a0:
+                            | { readonly tag: 'Empty'; readonly items: readonly [] }
+                            | { readonly tag: 'O'; readonly items: readonly [] }
+                            | { readonly tag: 'X'; readonly items: readonly [] },
+                        a1:
+                            | { readonly tag: 'Empty'; readonly items: readonly [] }
+                            | { readonly tag: 'O'; readonly items: readonly [] }
+                            | { readonly tag: 'X'; readonly items: readonly [] },
+                    ) => boolean = (
+                        a0:
+                            | { readonly tag: 'Empty'; readonly items: readonly [] }
+                            | { readonly tag: 'O'; readonly items: readonly [] }
+                            | { readonly tag: 'X'; readonly items: readonly [] },
+                        a1:
+                            | { readonly tag: 'Empty'; readonly items: readonly [] }
+                            | { readonly tag: 'O'; readonly items: readonly [] }
+                            | { readonly tag: 'X'; readonly items: readonly [] },
+                    ): boolean => !scalarEqual(a0, a1);
+                    const tmp_17: Lens<
+                        Vector<
+                            | { readonly tag: 'Empty'; readonly items: readonly [] }
+                            | { readonly tag: 'O'; readonly items: readonly [] }
+                            | { readonly tag: 'X'; readonly items: readonly [] }
+                        >,
+                        Vector<
+                            | { readonly tag: 'Empty'; readonly items: readonly [] }
+                            | { readonly tag: 'O'; readonly items: readonly [] }
+                            | { readonly tag: 'X'; readonly items: readonly [] }
+                        >
+                    > = rt.borrow<
+                        Vector<
+                            | { readonly tag: 'Empty'; readonly items: readonly [] }
+                            | { readonly tag: 'O'; readonly items: readonly [] }
+                            | { readonly tag: 'X'; readonly items: readonly [] }
+                        >,
+                        Vector<
+                            | { readonly tag: 'Empty'; readonly items: readonly [] }
+                            | { readonly tag: 'O'; readonly items: readonly [] }
+                            | { readonly tag: 'X'; readonly items: readonly [] }
+                        >
+                    >(board_2 as Lens<unknown, unknown>, []);
+                    const tmp_18: Lens<
+                        | { readonly tag: 'C0'; readonly items: readonly [] }
+                        | { readonly tag: 'C1'; readonly items: readonly [] }
+                        | { readonly tag: 'C2'; readonly items: readonly [] }
+                        | { readonly tag: 'C3'; readonly items: readonly [] }
+                        | { readonly tag: 'C4'; readonly items: readonly [] }
+                        | { readonly tag: 'C5'; readonly items: readonly [] }
+                        | { readonly tag: 'C6'; readonly items: readonly [] }
+                        | { readonly tag: 'C7'; readonly items: readonly [] }
+                        | { readonly tag: 'C8'; readonly items: readonly [] },
+                        | { readonly tag: 'C0'; readonly items: readonly [] }
+                        | { readonly tag: 'C1'; readonly items: readonly [] }
+                        | { readonly tag: 'C2'; readonly items: readonly [] }
+                        | { readonly tag: 'C3'; readonly items: readonly [] }
+                        | { readonly tag: 'C4'; readonly items: readonly [] }
+                        | { readonly tag: 'C5'; readonly items: readonly [] }
+                        | { readonly tag: 'C6'; readonly items: readonly [] }
+                        | { readonly tag: 'C7'; readonly items: readonly [] }
+                        | { readonly tag: 'C8'; readonly items: readonly [] }
+                    > = rt.ref<
+                        | { readonly tag: 'C0'; readonly items: readonly [] }
+                        | { readonly tag: 'C1'; readonly items: readonly [] }
+                        | { readonly tag: 'C2'; readonly items: readonly [] }
+                        | { readonly tag: 'C3'; readonly items: readonly [] }
+                        | { readonly tag: 'C4'; readonly items: readonly [] }
+                        | { readonly tag: 'C5'; readonly items: readonly [] }
+                        | { readonly tag: 'C6'; readonly items: readonly [] }
+                        | { readonly tag: 'C7'; readonly items: readonly [] }
+                        | { readonly tag: 'C8'; readonly items: readonly [] },
+                        | { readonly tag: 'C0'; readonly items: readonly [] }
+                        | { readonly tag: 'C1'; readonly items: readonly [] }
+                        | { readonly tag: 'C2'; readonly items: readonly [] }
+                        | { readonly tag: 'C3'; readonly items: readonly [] }
+                        | { readonly tag: 'C4'; readonly items: readonly [] }
+                        | { readonly tag: 'C5'; readonly items: readonly [] }
+                        | { readonly tag: 'C6'; readonly items: readonly [] }
+                        | { readonly tag: 'C7'; readonly items: readonly [] }
+                        | { readonly tag: 'C8'; readonly items: readonly [] }
+                    >(
+                        () =>
+                            square as
+                                | (
+                                      | { readonly tag: 'C0'; readonly items: readonly [] }
+                                      | { readonly tag: 'C1'; readonly items: readonly [] }
+                                      | { readonly tag: 'C2'; readonly items: readonly [] }
+                                      | { readonly tag: 'C3'; readonly items: readonly [] }
+                                      | { readonly tag: 'C4'; readonly items: readonly [] }
+                                      | { readonly tag: 'C5'; readonly items: readonly [] }
+                                      | { readonly tag: 'C6'; readonly items: readonly [] }
+                                      | { readonly tag: 'C7'; readonly items: readonly [] }
+                                      | { readonly tag: 'C8'; readonly items: readonly [] }
+                                  )
+                                | Empty,
+                        (v) => {
+                            square = v;
+                        },
+                    );
+                    const tmp_19: (
+                        a0: Lens<
+                            | { readonly tag: 'C0'; readonly items: readonly [] }
+                            | { readonly tag: 'C1'; readonly items: readonly [] }
+                            | { readonly tag: 'C2'; readonly items: readonly [] }
+                            | { readonly tag: 'C3'; readonly items: readonly [] }
+                            | { readonly tag: 'C4'; readonly items: readonly [] }
+                            | { readonly tag: 'C5'; readonly items: readonly [] }
+                            | { readonly tag: 'C6'; readonly items: readonly [] }
+                            | { readonly tag: 'C7'; readonly items: readonly [] }
+                            | { readonly tag: 'C8'; readonly items: readonly [] },
+                            | { readonly tag: 'C0'; readonly items: readonly [] }
+                            | { readonly tag: 'C1'; readonly items: readonly [] }
+                            | { readonly tag: 'C2'; readonly items: readonly [] }
+                            | { readonly tag: 'C3'; readonly items: readonly [] }
+                            | { readonly tag: 'C4'; readonly items: readonly [] }
+                            | { readonly tag: 'C5'; readonly items: readonly [] }
+                            | { readonly tag: 'C6'; readonly items: readonly [] }
+                            | { readonly tag: 'C7'; readonly items: readonly [] }
+                            | { readonly tag: 'C8'; readonly items: readonly [] }
+                        >,
+                    ) =>
+                        | { readonly tag: 'C0'; readonly items: readonly [] }
+                        | { readonly tag: 'C1'; readonly items: readonly [] }
+                        | { readonly tag: 'C2'; readonly items: readonly [] }
+                        | { readonly tag: 'C3'; readonly items: readonly [] }
+                        | { readonly tag: 'C4'; readonly items: readonly [] }
+                        | { readonly tag: 'C5'; readonly items: readonly [] }
+                        | { readonly tag: 'C6'; readonly items: readonly [] }
+                        | { readonly tag: 'C7'; readonly items: readonly [] }
+                        | { readonly tag: 'C8'; readonly items: readonly [] } = (
+                        a0: Lens<
+                            | { readonly tag: 'C0'; readonly items: readonly [] }
+                            | { readonly tag: 'C1'; readonly items: readonly [] }
+                            | { readonly tag: 'C2'; readonly items: readonly [] }
+                            | { readonly tag: 'C3'; readonly items: readonly [] }
+                            | { readonly tag: 'C4'; readonly items: readonly [] }
+                            | { readonly tag: 'C5'; readonly items: readonly [] }
+                            | { readonly tag: 'C6'; readonly items: readonly [] }
+                            | { readonly tag: 'C7'; readonly items: readonly [] }
+                            | { readonly tag: 'C8'; readonly items: readonly [] },
+                            | { readonly tag: 'C0'; readonly items: readonly [] }
+                            | { readonly tag: 'C1'; readonly items: readonly [] }
+                            | { readonly tag: 'C2'; readonly items: readonly [] }
+                            | { readonly tag: 'C3'; readonly items: readonly [] }
+                            | { readonly tag: 'C4'; readonly items: readonly [] }
+                            | { readonly tag: 'C5'; readonly items: readonly [] }
+                            | { readonly tag: 'C6'; readonly items: readonly [] }
+                            | { readonly tag: 'C7'; readonly items: readonly [] }
+                            | { readonly tag: 'C8'; readonly items: readonly [] }
+                        >,
+                    ):
+                        | { readonly tag: 'C0'; readonly items: readonly [] }
+                        | { readonly tag: 'C1'; readonly items: readonly [] }
+                        | { readonly tag: 'C2'; readonly items: readonly [] }
+                        | { readonly tag: 'C3'; readonly items: readonly [] }
+                        | { readonly tag: 'C4'; readonly items: readonly [] }
+                        | { readonly tag: 'C5'; readonly items: readonly [] }
+                        | { readonly tag: 'C6'; readonly items: readonly [] }
+                        | { readonly tag: 'C7'; readonly items: readonly [] }
+                        | { readonly tag: 'C8'; readonly items: readonly [] } =>
+                        rt.copy(rt.read(a0));
+                    const tmp_20:
+                        | { readonly tag: 'C0'; readonly items: readonly [] }
+                        | { readonly tag: 'C1'; readonly items: readonly [] }
+                        | { readonly tag: 'C2'; readonly items: readonly [] }
+                        | { readonly tag: 'C3'; readonly items: readonly [] }
+                        | { readonly tag: 'C4'; readonly items: readonly [] }
+                        | { readonly tag: 'C5'; readonly items: readonly [] }
+                        | { readonly tag: 'C6'; readonly items: readonly [] }
+                        | { readonly tag: 'C7'; readonly items: readonly [] }
+                        | { readonly tag: 'C8'; readonly items: readonly [] } = (() => {
+                        tmp_18.replace(
+                            tmp_18.peek() as
+                                | { readonly tag: 'C0'; readonly items: readonly [] }
+                                | { readonly tag: 'C1'; readonly items: readonly [] }
+                                | { readonly tag: 'C2'; readonly items: readonly [] }
+                                | { readonly tag: 'C3'; readonly items: readonly [] }
+                                | { readonly tag: 'C4'; readonly items: readonly [] }
+                                | { readonly tag: 'C5'; readonly items: readonly [] }
+                                | { readonly tag: 'C6'; readonly items: readonly [] }
+                                | { readonly tag: 'C7'; readonly items: readonly [] }
+                                | { readonly tag: 'C8'; readonly items: readonly [] } as unknown as
+                                | { readonly tag: 'C0'; readonly items: readonly [] }
+                                | { readonly tag: 'C1'; readonly items: readonly [] }
+                                | { readonly tag: 'C2'; readonly items: readonly [] }
+                                | { readonly tag: 'C3'; readonly items: readonly [] }
+                                | { readonly tag: 'C4'; readonly items: readonly [] }
+                                | { readonly tag: 'C5'; readonly items: readonly [] }
+                                | { readonly tag: 'C6'; readonly items: readonly [] }
+                                | { readonly tag: 'C7'; readonly items: readonly [] }
+                                | { readonly tag: 'C8'; readonly items: readonly [] },
+                        );
+                        return tmp_19(tmp_18);
+                    })();
+                    const tmp_21:
+                        | { readonly tag: 'Empty'; readonly items: readonly [] }
+                        | { readonly tag: 'O'; readonly items: readonly [] }
+                        | { readonly tag: 'X'; readonly items: readonly [] } = (() => {
+                        tmp_17.replace(
+                            tmp_17.peek() as Vector<
+                                | { readonly tag: 'Empty'; readonly items: readonly [] }
+                                | { readonly tag: 'O'; readonly items: readonly [] }
+                                | { readonly tag: 'X'; readonly items: readonly [] }
+                            > as unknown as Vector<
+                                | { readonly tag: 'Empty'; readonly items: readonly [] }
+                                | { readonly tag: 'O'; readonly items: readonly [] }
+                                | { readonly tag: 'X'; readonly items: readonly [] }
+                            >,
+                        );
+                        let result:
+                            | { readonly tag: 'Empty'; readonly items: readonly [] }
+                            | { readonly tag: 'O'; readonly items: readonly [] }
+                            | { readonly tag: 'X'; readonly items: readonly [] };
+                        try {
+                            result = cellAt<
+                                | { readonly tag: 'Empty'; readonly items: readonly [] }
+                                | { readonly tag: 'O'; readonly items: readonly [] }
+                                | { readonly tag: 'X'; readonly items: readonly [] },
+                                T
+                            >(tmp_20, tmp_17);
+                        } catch (error) {
+                            if (!(error instanceof LaminarThrow)) throw error;
+                            rt.dispose(tmp_16);
+                            throw error;
+                        }
+                        return result;
+                    })();
+                    const tmp_22:
+                        | { readonly tag: 'Empty'; readonly items: readonly [] }
+                        | { readonly tag: 'O'; readonly items: readonly [] }
+                        | { readonly tag: 'X'; readonly items: readonly [] } = {
+                        tag: 'Empty',
+                        items: [],
+                    };
+                    const tmp_23: boolean = tmp_16(tmp_21, tmp_22);
+                    if (tmp_23) {
+                        const tmp_24: (a0: string) => null = (a0: string): null => (
                             rt.print(a0),
                             null
                         );
-                        const tmp_13: string = 'Please pick a number from 1 to 9.';
+                        const tmp_25: string = 'That square is taken.';
                         (() => {
                             let result: null;
                             try {
-                                result = tmp_12(tmp_13);
+                                result = tmp_24(tmp_25);
                             } catch (error) {
                                 if (!(error instanceof LaminarThrow)) throw error;
                                 throw error;
                             }
                             return result;
                         })();
-                        const tmp_14: Lens<
+                        const tmp_26: Lens<
                             Vector<
                                 | { readonly tag: 'Empty'; readonly items: readonly [] }
                                 | { readonly tag: 'O'; readonly items: readonly [] }
@@ -8613,14 +8259,14 @@ function takeTurn<T>(
                                 | { readonly tag: 'X'; readonly items: readonly [] }
                             >
                         >(board_2 as Lens<unknown, unknown>, []);
-                        const tmp_15: Lens<
+                        const tmp_27: Lens<
                             | { readonly tag: 'Empty'; readonly items: readonly [] }
                             | { readonly tag: 'O'; readonly items: readonly [] }
                             | { readonly tag: 'X'; readonly items: readonly [] },
                             | { readonly tag: 'Empty'; readonly items: readonly [] }
                             | { readonly tag: 'O'; readonly items: readonly [] }
                             | { readonly tag: 'X'; readonly items: readonly [] }
-                        > = rt.project<
+                        > = rt.ref<
                             | { readonly tag: 'Empty'; readonly items: readonly [] }
                             | { readonly tag: 'O'; readonly items: readonly [] }
                             | { readonly tag: 'X'; readonly items: readonly [] },
@@ -8628,15 +8274,19 @@ function takeTurn<T>(
                             | { readonly tag: 'O'; readonly items: readonly [] }
                             | { readonly tag: 'X'; readonly items: readonly [] }
                         >(
-                            rt.ref<unknown, unknown>(
-                                () => player_2,
-                                (v) => {
-                                    player_2 = v;
-                                },
-                            ),
-                            [],
+                            () =>
+                                player_2 as
+                                    | (
+                                          | { readonly tag: 'Empty'; readonly items: readonly [] }
+                                          | { readonly tag: 'O'; readonly items: readonly [] }
+                                          | { readonly tag: 'X'; readonly items: readonly [] }
+                                      )
+                                    | Empty,
+                            (v) => {
+                                player_2 = v;
+                            },
                         );
-                        const tmp_16: (
+                        const tmp_28: (
                             a0: Lens<
                                 | { readonly tag: 'Empty'; readonly items: readonly [] }
                                 | { readonly tag: 'O'; readonly items: readonly [] }
@@ -8662,12 +8312,12 @@ function takeTurn<T>(
                             | { readonly tag: 'O'; readonly items: readonly [] }
                             | { readonly tag: 'X'; readonly items: readonly [] } =>
                             rt.copy(rt.read(a0));
-                        const tmp_17:
+                        const tmp_29:
                             | { readonly tag: 'Empty'; readonly items: readonly [] }
                             | { readonly tag: 'O'; readonly items: readonly [] }
                             | { readonly tag: 'X'; readonly items: readonly [] } = (() => {
-                            tmp_15.replace(
-                                tmp_15.peek() as
+                            tmp_27.replace(
+                                tmp_27.peek() as
                                     | { readonly tag: 'Empty'; readonly items: readonly [] }
                                     | { readonly tag: 'O'; readonly items: readonly [] }
                                     | {
@@ -8678,34 +8328,10 @@ function takeTurn<T>(
                                     | { readonly tag: 'O'; readonly items: readonly [] }
                                     | { readonly tag: 'X'; readonly items: readonly [] },
                             );
-                            let result:
-                                | { readonly tag: 'Empty'; readonly items: readonly [] }
-                                | { readonly tag: 'O'; readonly items: readonly [] }
-                                | { readonly tag: 'X'; readonly items: readonly [] };
-                            try {
-                                result = tmp_16(tmp_15);
-                            } catch (error) {
-                                if (!(error instanceof LaminarThrow)) throw error;
-                                tmp_15.finish();
-                                throw error;
-                            }
-                            tmp_15.finish();
-                            return result;
+                            return tmp_28(tmp_27);
                         })();
-                        pending.push({
-                            ok: () => {
-                                tmp_14.finish();
-                            },
-                            lens: () => {
-                                tmp_14.finish();
-                            },
-                            prepare: () => {},
-                            raised: () => {
-                                tmp_14.finish();
-                            },
-                        });
-                        tmp_14.replace(
-                            tmp_14.peek() as Vector<
+                        tmp_26.replace(
+                            tmp_26.peek() as Vector<
                                 | { readonly tag: 'Empty'; readonly items: readonly [] }
                                 | { readonly tag: 'O'; readonly items: readonly [] }
                                 | { readonly tag: 'X'; readonly items: readonly [] }
@@ -8715,11 +8341,11 @@ function takeTurn<T>(
                                 | { readonly tag: 'X'; readonly items: readonly [] }
                             >,
                         );
-                        player = tmp_17 as unknown as
+                        player = tmp_29 as unknown as
                             | { readonly tag: 'Empty'; readonly items: readonly [] }
                             | { readonly tag: 'O'; readonly items: readonly [] }
                             | { readonly tag: 'X'; readonly items: readonly [] };
-                        board = tmp_14 as unknown as Lens<
+                        board = tmp_26 as unknown as Lens<
                             Vector<
                                 | { readonly tag: 'Empty'; readonly items: readonly [] }
                                 | { readonly tag: 'O'; readonly items: readonly [] }
@@ -8732,29 +8358,8 @@ function takeTurn<T>(
                             >
                         >;
                         continue tail;
-                    }
-                    case 'Some': {
-                        square = matched.items[0];
-                        const tmp_18: (
-                            a0:
-                                | { readonly tag: 'Empty'; readonly items: readonly [] }
-                                | { readonly tag: 'O'; readonly items: readonly [] }
-                                | { readonly tag: 'X'; readonly items: readonly [] },
-                            a1:
-                                | { readonly tag: 'Empty'; readonly items: readonly [] }
-                                | { readonly tag: 'O'; readonly items: readonly [] }
-                                | { readonly tag: 'X'; readonly items: readonly [] },
-                        ) => boolean = (
-                            a0:
-                                | { readonly tag: 'Empty'; readonly items: readonly [] }
-                                | { readonly tag: 'O'; readonly items: readonly [] }
-                                | { readonly tag: 'X'; readonly items: readonly [] },
-                            a1:
-                                | { readonly tag: 'Empty'; readonly items: readonly [] }
-                                | { readonly tag: 'O'; readonly items: readonly [] }
-                                | { readonly tag: 'X'; readonly items: readonly [] },
-                        ): boolean => !scalarEqual(a0, a1);
-                        const tmp_19: Lens<
+                    } else {
+                        const tmp_30: Lens<
                             Vector<
                                 | { readonly tag: 'Empty'; readonly items: readonly [] }
                                 | { readonly tag: 'O'; readonly items: readonly [] }
@@ -8777,7 +8382,50 @@ function takeTurn<T>(
                                 | { readonly tag: 'X'; readonly items: readonly [] }
                             >
                         >(board_2 as Lens<unknown, unknown>, []);
-                        const tmp_20: Lens<
+                        const tmp_31: (
+                            a0: number,
+                            a1: Lens<
+                                Vector<
+                                    | { readonly tag: 'Empty'; readonly items: readonly [] }
+                                    | { readonly tag: 'O'; readonly items: readonly [] }
+                                    | { readonly tag: 'X'; readonly items: readonly [] }
+                                >,
+                                Vector<
+                                    | { readonly tag: 'Empty'; readonly items: readonly [] }
+                                    | { readonly tag: 'O'; readonly items: readonly [] }
+                                    | { readonly tag: 'X'; readonly items: readonly [] }
+                                >
+                            >,
+                        ) => Lens<
+                            | { readonly tag: 'Empty'; readonly items: readonly [] }
+                            | { readonly tag: 'O'; readonly items: readonly [] }
+                            | { readonly tag: 'X'; readonly items: readonly [] },
+                            | { readonly tag: 'Empty'; readonly items: readonly [] }
+                            | { readonly tag: 'O'; readonly items: readonly [] }
+                            | { readonly tag: 'X'; readonly items: readonly [] }
+                        > = (
+                            a0: number,
+                            a1: Lens<
+                                Vector<
+                                    | { readonly tag: 'Empty'; readonly items: readonly [] }
+                                    | { readonly tag: 'O'; readonly items: readonly [] }
+                                    | { readonly tag: 'X'; readonly items: readonly [] }
+                                >,
+                                Vector<
+                                    | { readonly tag: 'Empty'; readonly items: readonly [] }
+                                    | { readonly tag: 'O'; readonly items: readonly [] }
+                                    | { readonly tag: 'X'; readonly items: readonly [] }
+                                >
+                            >,
+                        ): Lens<
+                            | { readonly tag: 'Empty'; readonly items: readonly [] }
+                            | { readonly tag: 'O'; readonly items: readonly [] }
+                            | { readonly tag: 'X'; readonly items: readonly [] },
+                            | { readonly tag: 'Empty'; readonly items: readonly [] }
+                            | { readonly tag: 'O'; readonly items: readonly [] }
+                            | { readonly tag: 'X'; readonly items: readonly [] }
+                        > => rt.element(a0, a1, false);
+                        const tmp_32: Lens<
                             | { readonly tag: 'C0'; readonly items: readonly [] }
                             | { readonly tag: 'C1'; readonly items: readonly [] }
                             | { readonly tag: 'C2'; readonly items: readonly [] }
@@ -8796,7 +8444,7 @@ function takeTurn<T>(
                             | { readonly tag: 'C6'; readonly items: readonly [] }
                             | { readonly tag: 'C7'; readonly items: readonly [] }
                             | { readonly tag: 'C8'; readonly items: readonly [] }
-                        > = rt.project<
+                        > = rt.ref<
                             | { readonly tag: 'C0'; readonly items: readonly [] }
                             | { readonly tag: 'C1'; readonly items: readonly [] }
                             | { readonly tag: 'C2'; readonly items: readonly [] }
@@ -8816,15 +8464,25 @@ function takeTurn<T>(
                             | { readonly tag: 'C7'; readonly items: readonly [] }
                             | { readonly tag: 'C8'; readonly items: readonly [] }
                         >(
-                            rt.ref<unknown, unknown>(
-                                () => square,
-                                (v) => {
-                                    square = v;
-                                },
-                            ),
-                            [],
+                            () =>
+                                square as
+                                    | (
+                                          | { readonly tag: 'C0'; readonly items: readonly [] }
+                                          | { readonly tag: 'C1'; readonly items: readonly [] }
+                                          | { readonly tag: 'C2'; readonly items: readonly [] }
+                                          | { readonly tag: 'C3'; readonly items: readonly [] }
+                                          | { readonly tag: 'C4'; readonly items: readonly [] }
+                                          | { readonly tag: 'C5'; readonly items: readonly [] }
+                                          | { readonly tag: 'C6'; readonly items: readonly [] }
+                                          | { readonly tag: 'C7'; readonly items: readonly [] }
+                                          | { readonly tag: 'C8'; readonly items: readonly [] }
+                                      )
+                                    | Empty,
+                            (v) => {
+                                square = v;
+                            },
                         );
-                        const tmp_21: (
+                        const tmp_33: (
                             a0: Lens<
                                 | { readonly tag: 'C0'; readonly items: readonly [] }
                                 | { readonly tag: 'C1'; readonly items: readonly [] }
@@ -8886,7 +8544,7 @@ function takeTurn<T>(
                             | { readonly tag: 'C7'; readonly items: readonly [] }
                             | { readonly tag: 'C8'; readonly items: readonly [] } =>
                             rt.copy(rt.read(a0));
-                        const tmp_22:
+                        const tmp_34:
                             | { readonly tag: 'C0'; readonly items: readonly [] }
                             | { readonly tag: 'C1'; readonly items: readonly [] }
                             | { readonly tag: 'C2'; readonly items: readonly [] }
@@ -8896,8 +8554,8 @@ function takeTurn<T>(
                             | { readonly tag: 'C6'; readonly items: readonly [] }
                             | { readonly tag: 'C7'; readonly items: readonly [] }
                             | { readonly tag: 'C8'; readonly items: readonly [] } = (() => {
-                            tmp_20.replace(
-                                tmp_20.peek() as
+                            tmp_32.replace(
+                                tmp_32.peek() as
                                     | { readonly tag: 'C0'; readonly items: readonly [] }
                                     | { readonly tag: 'C1'; readonly items: readonly [] }
                                     | { readonly tag: 'C2'; readonly items: readonly [] }
@@ -8920,32 +8578,19 @@ function takeTurn<T>(
                                     | { readonly tag: 'C7'; readonly items: readonly [] }
                                     | { readonly tag: 'C8'; readonly items: readonly [] },
                             );
-                            let result:
-                                | { readonly tag: 'C0'; readonly items: readonly [] }
-                                | { readonly tag: 'C1'; readonly items: readonly [] }
-                                | { readonly tag: 'C2'; readonly items: readonly [] }
-                                | { readonly tag: 'C3'; readonly items: readonly [] }
-                                | { readonly tag: 'C4'; readonly items: readonly [] }
-                                | { readonly tag: 'C5'; readonly items: readonly [] }
-                                | { readonly tag: 'C6'; readonly items: readonly [] }
-                                | { readonly tag: 'C7'; readonly items: readonly [] }
-                                | { readonly tag: 'C8'; readonly items: readonly [] };
-                            try {
-                                result = tmp_21(tmp_20);
-                            } catch (error) {
-                                if (!(error instanceof LaminarThrow)) throw error;
-                                tmp_20.finish();
-                                throw error;
-                            }
-                            tmp_20.finish();
-                            return result;
+                            return tmp_33(tmp_32);
                         })();
-                        const tmp_23:
+                        const tmp_35 = slot(tmp_34);
+                        const tmp_36: Lens<
                             | { readonly tag: 'Empty'; readonly items: readonly [] }
                             | { readonly tag: 'O'; readonly items: readonly [] }
-                            | { readonly tag: 'X'; readonly items: readonly [] } = (() => {
-                            tmp_19.replace(
-                                tmp_19.peek() as Vector<
+                            | { readonly tag: 'X'; readonly items: readonly [] },
+                            | { readonly tag: 'Empty'; readonly items: readonly [] }
+                            | { readonly tag: 'O'; readonly items: readonly [] }
+                            | { readonly tag: 'X'; readonly items: readonly [] }
+                        > = (() => {
+                            tmp_30.replace(
+                                tmp_30.peek() as Vector<
                                     | { readonly tag: 'Empty'; readonly items: readonly [] }
                                     | { readonly tag: 'O'; readonly items: readonly [] }
                                     | { readonly tag: 'X'; readonly items: readonly [] }
@@ -8955,556 +8600,105 @@ function takeTurn<T>(
                                     | { readonly tag: 'X'; readonly items: readonly [] }
                                 >,
                             );
-                            let result:
+                            let result: Lens<
                                 | { readonly tag: 'Empty'; readonly items: readonly [] }
                                 | { readonly tag: 'O'; readonly items: readonly [] }
-                                | { readonly tag: 'X'; readonly items: readonly [] };
+                                | { readonly tag: 'X'; readonly items: readonly [] },
+                                | { readonly tag: 'Empty'; readonly items: readonly [] }
+                                | { readonly tag: 'O'; readonly items: readonly [] }
+                                | { readonly tag: 'X'; readonly items: readonly [] }
+                            >;
                             try {
-                                result = cellAt<
-                                    | { readonly tag: 'Empty'; readonly items: readonly [] }
-                                    | { readonly tag: 'O'; readonly items: readonly [] }
-                                    | { readonly tag: 'X'; readonly items: readonly [] },
-                                    T
-                                >(tmp_22, tmp_19);
+                                result = tmp_31(tmp_35, tmp_30);
                             } catch (error) {
                                 if (!(error instanceof LaminarThrow)) throw error;
-                                tmp_19.finish();
-                                rt.dispose(tmp_18);
+                                tmp_30.finish();
                                 throw error;
                             }
-                            tmp_19.finish();
-                            return result;
+                            return rt.scoped(result, () => {
+                                tmp_30.finish();
+                            });
                         })();
-                        const tmp_24:
+                        const tmp_37: Lens<
                             | { readonly tag: 'Empty'; readonly items: readonly [] }
                             | { readonly tag: 'O'; readonly items: readonly [] }
-                            | { readonly tag: 'X'; readonly items: readonly [] } = {
-                            tag: 'Empty',
-                            items: [],
-                        };
-                        const tmp_25: boolean = tmp_18(tmp_23, tmp_24);
-                        {
-                            const matched: boolean = tmp_25 as boolean;
-                            if (matched) {
-                                const tmp_26: (a0: string) => null = (a0: string): null => (
-                                    rt.print(a0),
-                                    null
-                                );
-                                const tmp_27: string = 'That square is taken.';
-                                (() => {
-                                    let result: null;
-                                    try {
-                                        result = tmp_26(tmp_27);
-                                    } catch (error) {
-                                        if (!(error instanceof LaminarThrow)) throw error;
-                                        throw error;
-                                    }
-                                    return result;
-                                })();
-                                const tmp_28: Lens<
-                                    Vector<
-                                        | { readonly tag: 'Empty'; readonly items: readonly [] }
-                                        | { readonly tag: 'O'; readonly items: readonly [] }
-                                        | { readonly tag: 'X'; readonly items: readonly [] }
-                                    >,
-                                    Vector<
-                                        | { readonly tag: 'Empty'; readonly items: readonly [] }
-                                        | { readonly tag: 'O'; readonly items: readonly [] }
-                                        | { readonly tag: 'X'; readonly items: readonly [] }
-                                    >
-                                > = rt.borrow<
-                                    Vector<
-                                        | { readonly tag: 'Empty'; readonly items: readonly [] }
-                                        | { readonly tag: 'O'; readonly items: readonly [] }
-                                        | { readonly tag: 'X'; readonly items: readonly [] }
-                                    >,
-                                    Vector<
-                                        | { readonly tag: 'Empty'; readonly items: readonly [] }
-                                        | { readonly tag: 'O'; readonly items: readonly [] }
-                                        | { readonly tag: 'X'; readonly items: readonly [] }
-                                    >
-                                >(board_2 as Lens<unknown, unknown>, []);
-                                const tmp_29: Lens<
+                            | { readonly tag: 'X'; readonly items: readonly [] },
+                            | { readonly tag: 'Empty'; readonly items: readonly [] }
+                            | { readonly tag: 'O'; readonly items: readonly [] }
+                            | { readonly tag: 'X'; readonly items: readonly [] }
+                        > = rt.ref<
+                            | { readonly tag: 'Empty'; readonly items: readonly [] }
+                            | { readonly tag: 'O'; readonly items: readonly [] }
+                            | { readonly tag: 'X'; readonly items: readonly [] },
+                            | { readonly tag: 'Empty'; readonly items: readonly [] }
+                            | { readonly tag: 'O'; readonly items: readonly [] }
+                            | { readonly tag: 'X'; readonly items: readonly [] }
+                        >(
+                            () =>
+                                player_2 as
+                                    | (
+                                          | { readonly tag: 'Empty'; readonly items: readonly [] }
+                                          | { readonly tag: 'O'; readonly items: readonly [] }
+                                          | { readonly tag: 'X'; readonly items: readonly [] }
+                                      )
+                                    | Empty,
+                            (v) => {
+                                player_2 = v;
+                            },
+                        );
+                        const tmp_38: (
+                            a0: Lens<
+                                | { readonly tag: 'Empty'; readonly items: readonly [] }
+                                | { readonly tag: 'O'; readonly items: readonly [] }
+                                | { readonly tag: 'X'; readonly items: readonly [] },
+                                | { readonly tag: 'Empty'; readonly items: readonly [] }
+                                | { readonly tag: 'O'; readonly items: readonly [] }
+                                | { readonly tag: 'X'; readonly items: readonly [] }
+                            >,
+                        ) =>
+                            | { readonly tag: 'Empty'; readonly items: readonly [] }
+                            | { readonly tag: 'O'; readonly items: readonly [] }
+                            | { readonly tag: 'X'; readonly items: readonly [] } = (
+                            a0: Lens<
+                                | { readonly tag: 'Empty'; readonly items: readonly [] }
+                                | { readonly tag: 'O'; readonly items: readonly [] }
+                                | { readonly tag: 'X'; readonly items: readonly [] },
+                                | { readonly tag: 'Empty'; readonly items: readonly [] }
+                                | { readonly tag: 'O'; readonly items: readonly [] }
+                                | { readonly tag: 'X'; readonly items: readonly [] }
+                            >,
+                        ):
+                            | { readonly tag: 'Empty'; readonly items: readonly [] }
+                            | { readonly tag: 'O'; readonly items: readonly [] }
+                            | { readonly tag: 'X'; readonly items: readonly [] } =>
+                            rt.copy(rt.read(a0));
+                        const tmp_39:
+                            | { readonly tag: 'Empty'; readonly items: readonly [] }
+                            | { readonly tag: 'O'; readonly items: readonly [] }
+                            | { readonly tag: 'X'; readonly items: readonly [] } = (() => {
+                            tmp_37.replace(
+                                tmp_37.peek() as
+                                    | { readonly tag: 'Empty'; readonly items: readonly [] }
+                                    | { readonly tag: 'O'; readonly items: readonly [] }
+                                    | {
+                                          readonly tag: 'X';
+                                          readonly items: readonly [];
+                                      } as unknown as
                                     | { readonly tag: 'Empty'; readonly items: readonly [] }
                                     | { readonly tag: 'O'; readonly items: readonly [] }
                                     | { readonly tag: 'X'; readonly items: readonly [] },
-                                    | { readonly tag: 'Empty'; readonly items: readonly [] }
-                                    | { readonly tag: 'O'; readonly items: readonly [] }
-                                    | { readonly tag: 'X'; readonly items: readonly [] }
-                                > = rt.project<
-                                    | { readonly tag: 'Empty'; readonly items: readonly [] }
-                                    | { readonly tag: 'O'; readonly items: readonly [] }
-                                    | { readonly tag: 'X'; readonly items: readonly [] },
-                                    | { readonly tag: 'Empty'; readonly items: readonly [] }
-                                    | { readonly tag: 'O'; readonly items: readonly [] }
-                                    | { readonly tag: 'X'; readonly items: readonly [] }
-                                >(
-                                    rt.ref<unknown, unknown>(
-                                        () => player_2,
-                                        (v) => {
-                                            player_2 = v;
-                                        },
-                                    ),
-                                    [],
-                                );
-                                const tmp_30: (
-                                    a0: Lens<
-                                        | { readonly tag: 'Empty'; readonly items: readonly [] }
-                                        | { readonly tag: 'O'; readonly items: readonly [] }
-                                        | { readonly tag: 'X'; readonly items: readonly [] },
-                                        | { readonly tag: 'Empty'; readonly items: readonly [] }
-                                        | { readonly tag: 'O'; readonly items: readonly [] }
-                                        | { readonly tag: 'X'; readonly items: readonly [] }
-                                    >,
-                                ) =>
-                                    | { readonly tag: 'Empty'; readonly items: readonly [] }
-                                    | { readonly tag: 'O'; readonly items: readonly [] }
-                                    | { readonly tag: 'X'; readonly items: readonly [] } = (
-                                    a0: Lens<
-                                        | { readonly tag: 'Empty'; readonly items: readonly [] }
-                                        | { readonly tag: 'O'; readonly items: readonly [] }
-                                        | { readonly tag: 'X'; readonly items: readonly [] },
-                                        | { readonly tag: 'Empty'; readonly items: readonly [] }
-                                        | { readonly tag: 'O'; readonly items: readonly [] }
-                                        | { readonly tag: 'X'; readonly items: readonly [] }
-                                    >,
-                                ):
-                                    | { readonly tag: 'Empty'; readonly items: readonly [] }
-                                    | { readonly tag: 'O'; readonly items: readonly [] }
-                                    | { readonly tag: 'X'; readonly items: readonly [] } =>
-                                    rt.copy(rt.read(a0));
-                                const tmp_31:
-                                    | { readonly tag: 'Empty'; readonly items: readonly [] }
-                                    | { readonly tag: 'O'; readonly items: readonly [] }
-                                    | { readonly tag: 'X'; readonly items: readonly [] } = (() => {
-                                    tmp_29.replace(
-                                        tmp_29.peek() as
-                                            | { readonly tag: 'Empty'; readonly items: readonly [] }
-                                            | { readonly tag: 'O'; readonly items: readonly [] }
-                                            | {
-                                                  readonly tag: 'X';
-                                                  readonly items: readonly [];
-                                              } as unknown as
-                                            | { readonly tag: 'Empty'; readonly items: readonly [] }
-                                            | { readonly tag: 'O'; readonly items: readonly [] }
-                                            | { readonly tag: 'X'; readonly items: readonly [] },
-                                    );
-                                    let result:
-                                        | { readonly tag: 'Empty'; readonly items: readonly [] }
-                                        | { readonly tag: 'O'; readonly items: readonly [] }
-                                        | { readonly tag: 'X'; readonly items: readonly [] };
-                                    try {
-                                        result = tmp_30(tmp_29);
-                                    } catch (error) {
-                                        if (!(error instanceof LaminarThrow)) throw error;
-                                        tmp_29.finish();
-                                        throw error;
-                                    }
-                                    tmp_29.finish();
-                                    return result;
-                                })();
-                                pending.push({
-                                    ok: () => {
-                                        tmp_28.finish();
-                                    },
-                                    lens: () => {
-                                        tmp_28.finish();
-                                    },
-                                    prepare: () => {},
-                                    raised: () => {
-                                        tmp_28.finish();
-                                    },
-                                });
-                                tmp_28.replace(
-                                    tmp_28.peek() as Vector<
-                                        | { readonly tag: 'Empty'; readonly items: readonly [] }
-                                        | { readonly tag: 'O'; readonly items: readonly [] }
-                                        | { readonly tag: 'X'; readonly items: readonly [] }
-                                    > as unknown as Vector<
-                                        | { readonly tag: 'Empty'; readonly items: readonly [] }
-                                        | { readonly tag: 'O'; readonly items: readonly [] }
-                                        | { readonly tag: 'X'; readonly items: readonly [] }
-                                    >,
-                                );
-                                player = tmp_31 as unknown as
-                                    | { readonly tag: 'Empty'; readonly items: readonly [] }
-                                    | { readonly tag: 'O'; readonly items: readonly [] }
-                                    | { readonly tag: 'X'; readonly items: readonly [] };
-                                board = tmp_28 as unknown as Lens<
-                                    Vector<
-                                        | { readonly tag: 'Empty'; readonly items: readonly [] }
-                                        | { readonly tag: 'O'; readonly items: readonly [] }
-                                        | { readonly tag: 'X'; readonly items: readonly [] }
-                                    >,
-                                    Vector<
-                                        | { readonly tag: 'Empty'; readonly items: readonly [] }
-                                        | { readonly tag: 'O'; readonly items: readonly [] }
-                                        | { readonly tag: 'X'; readonly items: readonly [] }
-                                    >
-                                >;
-                                continue tail;
-                            } else {
-                                const tmp_32: Lens<
-                                    Vector<
-                                        | { readonly tag: 'Empty'; readonly items: readonly [] }
-                                        | { readonly tag: 'O'; readonly items: readonly [] }
-                                        | { readonly tag: 'X'; readonly items: readonly [] }
-                                    >,
-                                    Vector<
-                                        | { readonly tag: 'Empty'; readonly items: readonly [] }
-                                        | { readonly tag: 'O'; readonly items: readonly [] }
-                                        | { readonly tag: 'X'; readonly items: readonly [] }
-                                    >
-                                > = rt.borrow<
-                                    Vector<
-                                        | { readonly tag: 'Empty'; readonly items: readonly [] }
-                                        | { readonly tag: 'O'; readonly items: readonly [] }
-                                        | { readonly tag: 'X'; readonly items: readonly [] }
-                                    >,
-                                    Vector<
-                                        | { readonly tag: 'Empty'; readonly items: readonly [] }
-                                        | { readonly tag: 'O'; readonly items: readonly [] }
-                                        | { readonly tag: 'X'; readonly items: readonly [] }
-                                    >
-                                >(board_2 as Lens<unknown, unknown>, []);
-                                const tmp_33: (
-                                    a0: number,
-                                    a1: Lens<
-                                        Vector<
-                                            | { readonly tag: 'Empty'; readonly items: readonly [] }
-                                            | { readonly tag: 'O'; readonly items: readonly [] }
-                                            | { readonly tag: 'X'; readonly items: readonly [] }
-                                        >,
-                                        Vector<
-                                            | { readonly tag: 'Empty'; readonly items: readonly [] }
-                                            | { readonly tag: 'O'; readonly items: readonly [] }
-                                            | { readonly tag: 'X'; readonly items: readonly [] }
-                                        >
-                                    >,
-                                ) => Lens<
-                                    | { readonly tag: 'Empty'; readonly items: readonly [] }
-                                    | { readonly tag: 'O'; readonly items: readonly [] }
-                                    | { readonly tag: 'X'; readonly items: readonly [] },
-                                    | { readonly tag: 'Empty'; readonly items: readonly [] }
-                                    | { readonly tag: 'O'; readonly items: readonly [] }
-                                    | { readonly tag: 'X'; readonly items: readonly [] }
-                                > = (
-                                    a0: number,
-                                    a1: Lens<
-                                        Vector<
-                                            | { readonly tag: 'Empty'; readonly items: readonly [] }
-                                            | { readonly tag: 'O'; readonly items: readonly [] }
-                                            | { readonly tag: 'X'; readonly items: readonly [] }
-                                        >,
-                                        Vector<
-                                            | { readonly tag: 'Empty'; readonly items: readonly [] }
-                                            | { readonly tag: 'O'; readonly items: readonly [] }
-                                            | { readonly tag: 'X'; readonly items: readonly [] }
-                                        >
-                                    >,
-                                ): Lens<
-                                    | { readonly tag: 'Empty'; readonly items: readonly [] }
-                                    | { readonly tag: 'O'; readonly items: readonly [] }
-                                    | { readonly tag: 'X'; readonly items: readonly [] },
-                                    | { readonly tag: 'Empty'; readonly items: readonly [] }
-                                    | { readonly tag: 'O'; readonly items: readonly [] }
-                                    | { readonly tag: 'X'; readonly items: readonly [] }
-                                > => rt.element(a0, a1, false);
-                                const tmp_34: Lens<
-                                    | { readonly tag: 'C0'; readonly items: readonly [] }
-                                    | { readonly tag: 'C1'; readonly items: readonly [] }
-                                    | { readonly tag: 'C2'; readonly items: readonly [] }
-                                    | { readonly tag: 'C3'; readonly items: readonly [] }
-                                    | { readonly tag: 'C4'; readonly items: readonly [] }
-                                    | { readonly tag: 'C5'; readonly items: readonly [] }
-                                    | { readonly tag: 'C6'; readonly items: readonly [] }
-                                    | { readonly tag: 'C7'; readonly items: readonly [] }
-                                    | { readonly tag: 'C8'; readonly items: readonly [] },
-                                    | { readonly tag: 'C0'; readonly items: readonly [] }
-                                    | { readonly tag: 'C1'; readonly items: readonly [] }
-                                    | { readonly tag: 'C2'; readonly items: readonly [] }
-                                    | { readonly tag: 'C3'; readonly items: readonly [] }
-                                    | { readonly tag: 'C4'; readonly items: readonly [] }
-                                    | { readonly tag: 'C5'; readonly items: readonly [] }
-                                    | { readonly tag: 'C6'; readonly items: readonly [] }
-                                    | { readonly tag: 'C7'; readonly items: readonly [] }
-                                    | { readonly tag: 'C8'; readonly items: readonly [] }
-                                > = rt.project<
-                                    | { readonly tag: 'C0'; readonly items: readonly [] }
-                                    | { readonly tag: 'C1'; readonly items: readonly [] }
-                                    | { readonly tag: 'C2'; readonly items: readonly [] }
-                                    | { readonly tag: 'C3'; readonly items: readonly [] }
-                                    | { readonly tag: 'C4'; readonly items: readonly [] }
-                                    | { readonly tag: 'C5'; readonly items: readonly [] }
-                                    | { readonly tag: 'C6'; readonly items: readonly [] }
-                                    | { readonly tag: 'C7'; readonly items: readonly [] }
-                                    | { readonly tag: 'C8'; readonly items: readonly [] },
-                                    | { readonly tag: 'C0'; readonly items: readonly [] }
-                                    | { readonly tag: 'C1'; readonly items: readonly [] }
-                                    | { readonly tag: 'C2'; readonly items: readonly [] }
-                                    | { readonly tag: 'C3'; readonly items: readonly [] }
-                                    | { readonly tag: 'C4'; readonly items: readonly [] }
-                                    | { readonly tag: 'C5'; readonly items: readonly [] }
-                                    | { readonly tag: 'C6'; readonly items: readonly [] }
-                                    | { readonly tag: 'C7'; readonly items: readonly [] }
-                                    | { readonly tag: 'C8'; readonly items: readonly [] }
-                                >(
-                                    rt.ref<unknown, unknown>(
-                                        () => square,
-                                        (v) => {
-                                            square = v;
-                                        },
-                                    ),
-                                    [],
-                                );
-                                const tmp_35: (
-                                    a0: Lens<
-                                        | { readonly tag: 'C0'; readonly items: readonly [] }
-                                        | { readonly tag: 'C1'; readonly items: readonly [] }
-                                        | { readonly tag: 'C2'; readonly items: readonly [] }
-                                        | { readonly tag: 'C3'; readonly items: readonly [] }
-                                        | { readonly tag: 'C4'; readonly items: readonly [] }
-                                        | { readonly tag: 'C5'; readonly items: readonly [] }
-                                        | { readonly tag: 'C6'; readonly items: readonly [] }
-                                        | { readonly tag: 'C7'; readonly items: readonly [] }
-                                        | { readonly tag: 'C8'; readonly items: readonly [] },
-                                        | { readonly tag: 'C0'; readonly items: readonly [] }
-                                        | { readonly tag: 'C1'; readonly items: readonly [] }
-                                        | { readonly tag: 'C2'; readonly items: readonly [] }
-                                        | { readonly tag: 'C3'; readonly items: readonly [] }
-                                        | { readonly tag: 'C4'; readonly items: readonly [] }
-                                        | { readonly tag: 'C5'; readonly items: readonly [] }
-                                        | { readonly tag: 'C6'; readonly items: readonly [] }
-                                        | { readonly tag: 'C7'; readonly items: readonly [] }
-                                        | { readonly tag: 'C8'; readonly items: readonly [] }
-                                    >,
-                                ) =>
-                                    | { readonly tag: 'C0'; readonly items: readonly [] }
-                                    | { readonly tag: 'C1'; readonly items: readonly [] }
-                                    | { readonly tag: 'C2'; readonly items: readonly [] }
-                                    | { readonly tag: 'C3'; readonly items: readonly [] }
-                                    | { readonly tag: 'C4'; readonly items: readonly [] }
-                                    | { readonly tag: 'C5'; readonly items: readonly [] }
-                                    | { readonly tag: 'C6'; readonly items: readonly [] }
-                                    | { readonly tag: 'C7'; readonly items: readonly [] }
-                                    | { readonly tag: 'C8'; readonly items: readonly [] } = (
-                                    a0: Lens<
-                                        | { readonly tag: 'C0'; readonly items: readonly [] }
-                                        | { readonly tag: 'C1'; readonly items: readonly [] }
-                                        | { readonly tag: 'C2'; readonly items: readonly [] }
-                                        | { readonly tag: 'C3'; readonly items: readonly [] }
-                                        | { readonly tag: 'C4'; readonly items: readonly [] }
-                                        | { readonly tag: 'C5'; readonly items: readonly [] }
-                                        | { readonly tag: 'C6'; readonly items: readonly [] }
-                                        | { readonly tag: 'C7'; readonly items: readonly [] }
-                                        | { readonly tag: 'C8'; readonly items: readonly [] },
-                                        | { readonly tag: 'C0'; readonly items: readonly [] }
-                                        | { readonly tag: 'C1'; readonly items: readonly [] }
-                                        | { readonly tag: 'C2'; readonly items: readonly [] }
-                                        | { readonly tag: 'C3'; readonly items: readonly [] }
-                                        | { readonly tag: 'C4'; readonly items: readonly [] }
-                                        | { readonly tag: 'C5'; readonly items: readonly [] }
-                                        | { readonly tag: 'C6'; readonly items: readonly [] }
-                                        | { readonly tag: 'C7'; readonly items: readonly [] }
-                                        | { readonly tag: 'C8'; readonly items: readonly [] }
-                                    >,
-                                ):
-                                    | { readonly tag: 'C0'; readonly items: readonly [] }
-                                    | { readonly tag: 'C1'; readonly items: readonly [] }
-                                    | { readonly tag: 'C2'; readonly items: readonly [] }
-                                    | { readonly tag: 'C3'; readonly items: readonly [] }
-                                    | { readonly tag: 'C4'; readonly items: readonly [] }
-                                    | { readonly tag: 'C5'; readonly items: readonly [] }
-                                    | { readonly tag: 'C6'; readonly items: readonly [] }
-                                    | { readonly tag: 'C7'; readonly items: readonly [] }
-                                    | { readonly tag: 'C8'; readonly items: readonly [] } =>
-                                    rt.copy(rt.read(a0));
-                                const tmp_36:
-                                    | { readonly tag: 'C0'; readonly items: readonly [] }
-                                    | { readonly tag: 'C1'; readonly items: readonly [] }
-                                    | { readonly tag: 'C2'; readonly items: readonly [] }
-                                    | { readonly tag: 'C3'; readonly items: readonly [] }
-                                    | { readonly tag: 'C4'; readonly items: readonly [] }
-                                    | { readonly tag: 'C5'; readonly items: readonly [] }
-                                    | { readonly tag: 'C6'; readonly items: readonly [] }
-                                    | { readonly tag: 'C7'; readonly items: readonly [] }
-                                    | { readonly tag: 'C8'; readonly items: readonly [] } = (() => {
-                                    tmp_34.replace(
-                                        tmp_34.peek() as
-                                            | { readonly tag: 'C0'; readonly items: readonly [] }
-                                            | { readonly tag: 'C1'; readonly items: readonly [] }
-                                            | { readonly tag: 'C2'; readonly items: readonly [] }
-                                            | { readonly tag: 'C3'; readonly items: readonly [] }
-                                            | { readonly tag: 'C4'; readonly items: readonly [] }
-                                            | { readonly tag: 'C5'; readonly items: readonly [] }
-                                            | { readonly tag: 'C6'; readonly items: readonly [] }
-                                            | { readonly tag: 'C7'; readonly items: readonly [] }
-                                            | {
-                                                  readonly tag: 'C8';
-                                                  readonly items: readonly [];
-                                              } as unknown as
-                                            | { readonly tag: 'C0'; readonly items: readonly [] }
-                                            | { readonly tag: 'C1'; readonly items: readonly [] }
-                                            | { readonly tag: 'C2'; readonly items: readonly [] }
-                                            | { readonly tag: 'C3'; readonly items: readonly [] }
-                                            | { readonly tag: 'C4'; readonly items: readonly [] }
-                                            | { readonly tag: 'C5'; readonly items: readonly [] }
-                                            | { readonly tag: 'C6'; readonly items: readonly [] }
-                                            | { readonly tag: 'C7'; readonly items: readonly [] }
-                                            | { readonly tag: 'C8'; readonly items: readonly [] },
-                                    );
-                                    let result:
-                                        | { readonly tag: 'C0'; readonly items: readonly [] }
-                                        | { readonly tag: 'C1'; readonly items: readonly [] }
-                                        | { readonly tag: 'C2'; readonly items: readonly [] }
-                                        | { readonly tag: 'C3'; readonly items: readonly [] }
-                                        | { readonly tag: 'C4'; readonly items: readonly [] }
-                                        | { readonly tag: 'C5'; readonly items: readonly [] }
-                                        | { readonly tag: 'C6'; readonly items: readonly [] }
-                                        | { readonly tag: 'C7'; readonly items: readonly [] }
-                                        | { readonly tag: 'C8'; readonly items: readonly [] };
-                                    try {
-                                        result = tmp_35(tmp_34);
-                                    } catch (error) {
-                                        if (!(error instanceof LaminarThrow)) throw error;
-                                        tmp_34.finish();
-                                        throw error;
-                                    }
-                                    tmp_34.finish();
-                                    return result;
-                                })();
-                                const tmp_37 = slot(tmp_36);
-                                const tmp_38: Lens<
-                                    | { readonly tag: 'Empty'; readonly items: readonly [] }
-                                    | { readonly tag: 'O'; readonly items: readonly [] }
-                                    | { readonly tag: 'X'; readonly items: readonly [] },
-                                    | { readonly tag: 'Empty'; readonly items: readonly [] }
-                                    | { readonly tag: 'O'; readonly items: readonly [] }
-                                    | { readonly tag: 'X'; readonly items: readonly [] }
-                                > = (() => {
-                                    tmp_32.replace(
-                                        tmp_32.peek() as Vector<
-                                            | { readonly tag: 'Empty'; readonly items: readonly [] }
-                                            | { readonly tag: 'O'; readonly items: readonly [] }
-                                            | { readonly tag: 'X'; readonly items: readonly [] }
-                                        > as unknown as Vector<
-                                            | { readonly tag: 'Empty'; readonly items: readonly [] }
-                                            | { readonly tag: 'O'; readonly items: readonly [] }
-                                            | { readonly tag: 'X'; readonly items: readonly [] }
-                                        >,
-                                    );
-                                    let result: Lens<
-                                        | { readonly tag: 'Empty'; readonly items: readonly [] }
-                                        | { readonly tag: 'O'; readonly items: readonly [] }
-                                        | { readonly tag: 'X'; readonly items: readonly [] },
-                                        | { readonly tag: 'Empty'; readonly items: readonly [] }
-                                        | { readonly tag: 'O'; readonly items: readonly [] }
-                                        | { readonly tag: 'X'; readonly items: readonly [] }
-                                    >;
-                                    try {
-                                        result = tmp_33(tmp_37, tmp_32);
-                                    } catch (error) {
-                                        if (!(error instanceof LaminarThrow)) throw error;
-                                        tmp_32.finish();
-                                        throw error;
-                                    }
-                                    return rt.scoped(result, () => {
-                                        tmp_32.finish();
-                                    });
-                                })();
-                                const tmp_39: Lens<
-                                    | { readonly tag: 'Empty'; readonly items: readonly [] }
-                                    | { readonly tag: 'O'; readonly items: readonly [] }
-                                    | { readonly tag: 'X'; readonly items: readonly [] },
-                                    | { readonly tag: 'Empty'; readonly items: readonly [] }
-                                    | { readonly tag: 'O'; readonly items: readonly [] }
-                                    | { readonly tag: 'X'; readonly items: readonly [] }
-                                > = rt.project<
-                                    | { readonly tag: 'Empty'; readonly items: readonly [] }
-                                    | { readonly tag: 'O'; readonly items: readonly [] }
-                                    | { readonly tag: 'X'; readonly items: readonly [] },
-                                    | { readonly tag: 'Empty'; readonly items: readonly [] }
-                                    | { readonly tag: 'O'; readonly items: readonly [] }
-                                    | { readonly tag: 'X'; readonly items: readonly [] }
-                                >(
-                                    rt.ref<unknown, unknown>(
-                                        () => player_2,
-                                        (v) => {
-                                            player_2 = v;
-                                        },
-                                    ),
-                                    [],
-                                );
-                                const tmp_40: (
-                                    a0: Lens<
-                                        | { readonly tag: 'Empty'; readonly items: readonly [] }
-                                        | { readonly tag: 'O'; readonly items: readonly [] }
-                                        | { readonly tag: 'X'; readonly items: readonly [] },
-                                        | { readonly tag: 'Empty'; readonly items: readonly [] }
-                                        | { readonly tag: 'O'; readonly items: readonly [] }
-                                        | { readonly tag: 'X'; readonly items: readonly [] }
-                                    >,
-                                ) =>
-                                    | { readonly tag: 'Empty'; readonly items: readonly [] }
-                                    | { readonly tag: 'O'; readonly items: readonly [] }
-                                    | { readonly tag: 'X'; readonly items: readonly [] } = (
-                                    a0: Lens<
-                                        | { readonly tag: 'Empty'; readonly items: readonly [] }
-                                        | { readonly tag: 'O'; readonly items: readonly [] }
-                                        | { readonly tag: 'X'; readonly items: readonly [] },
-                                        | { readonly tag: 'Empty'; readonly items: readonly [] }
-                                        | { readonly tag: 'O'; readonly items: readonly [] }
-                                        | { readonly tag: 'X'; readonly items: readonly [] }
-                                    >,
-                                ):
-                                    | { readonly tag: 'Empty'; readonly items: readonly [] }
-                                    | { readonly tag: 'O'; readonly items: readonly [] }
-                                    | { readonly tag: 'X'; readonly items: readonly [] } =>
-                                    rt.copy(rt.read(a0));
-                                const tmp_41:
-                                    | { readonly tag: 'Empty'; readonly items: readonly [] }
-                                    | { readonly tag: 'O'; readonly items: readonly [] }
-                                    | { readonly tag: 'X'; readonly items: readonly [] } = (() => {
-                                    tmp_39.replace(
-                                        tmp_39.peek() as
-                                            | { readonly tag: 'Empty'; readonly items: readonly [] }
-                                            | { readonly tag: 'O'; readonly items: readonly [] }
-                                            | {
-                                                  readonly tag: 'X';
-                                                  readonly items: readonly [];
-                                              } as unknown as
-                                            | { readonly tag: 'Empty'; readonly items: readonly [] }
-                                            | { readonly tag: 'O'; readonly items: readonly [] }
-                                            | { readonly tag: 'X'; readonly items: readonly [] },
-                                    );
-                                    let result:
-                                        | { readonly tag: 'Empty'; readonly items: readonly [] }
-                                        | { readonly tag: 'O'; readonly items: readonly [] }
-                                        | { readonly tag: 'X'; readonly items: readonly [] };
-                                    try {
-                                        result = tmp_40(tmp_39);
-                                    } catch (error) {
-                                        if (!(error instanceof LaminarThrow)) throw error;
-                                        tmp_39.finish();
-                                        throw error;
-                                    }
-                                    tmp_39.finish();
-                                    return result;
-                                })();
-                                rt.swap(tmp_38, tmp_41) as
-                                    | { readonly tag: 'Empty'; readonly items: readonly [] }
-                                    | { readonly tag: 'O'; readonly items: readonly [] }
-                                    | { readonly tag: 'X'; readonly items: readonly [] };
-                                return settle(null);
-                            }
-                        }
+                            );
+                            return tmp_38(tmp_37);
+                        })();
+                        rt.swap(tmp_36, tmp_39) as
+                            | { readonly tag: 'Empty'; readonly items: readonly [] }
+                            | { readonly tag: 'O'; readonly items: readonly [] }
+                            | { readonly tag: 'X'; readonly items: readonly [] };
+                        return null;
                     }
                 }
             }
         }
-    } catch (error) {
-        if (error instanceof LaminarThrow) drain(true);
-        throw error;
     }
 }
 function play<T, U>(
@@ -9545,553 +8739,174 @@ function play<T, U>(
                     : never;
           };
       }[keyof U] {
-    const pending: { ok: () => void; lens: () => void; prepare: () => void; raised: () => void }[] =
-        [];
-    const drain = (raised: boolean, lens = false) => {
-        while (pending.length) {
-            const step = pending.pop()!;
-            if (raised) step.raised();
-            else if (lens) step.lens();
-            else step.ok();
-        }
-    };
-    const settle = (
-        result:
-            | { readonly tag: 'Draw'; readonly items: readonly [] }
-            | {
-                  readonly tag: 'Won';
-                  readonly items: readonly [
-                      | { readonly tag: 'Empty'; readonly items: readonly [] }
-                      | { readonly tag: 'O'; readonly items: readonly [] }
-                      | { readonly tag: 'X'; readonly items: readonly [] },
-                  ];
-              }
-            | {
-                  [K in keyof U]: {
-                      readonly tag: K;
-                      readonly items: U[K] extends null
-                          ? readonly []
-                          : U[K] extends readonly unknown[]
-                            ? U[K]
-                            : never;
-                  };
-              }[keyof U],
-    ):
-        | { readonly tag: 'Draw'; readonly items: readonly [] }
-        | {
-              readonly tag: 'Won';
-              readonly items: readonly [
-                  | { readonly tag: 'Empty'; readonly items: readonly [] }
-                  | { readonly tag: 'O'; readonly items: readonly [] }
-                  | { readonly tag: 'X'; readonly items: readonly [] },
-              ];
-          }
-        | {
-              [K in keyof U]: {
-                  readonly tag: K;
-                  readonly items: U[K] extends null
-                      ? readonly []
-                      : U[K] extends readonly unknown[]
-                        ? U[K]
-                        : never;
-              };
-          }[keyof U] => {
-        drain(false);
-        return result;
-    };
-    try {
-        tail: while (true) {
-            let player_2: unknown;
-            let turns_2: unknown;
-            let board_2: unknown;
-            let owner: unknown;
-            player_2 = player;
-            turns_2 = turns;
-            board_2 = board;
-            const tmp: Lens<
-                Vector<
-                    | { readonly tag: 'Empty'; readonly items: readonly [] }
-                    | { readonly tag: 'O'; readonly items: readonly [] }
-                    | { readonly tag: 'X'; readonly items: readonly [] }
-                >,
-                Vector<
-                    | { readonly tag: 'Empty'; readonly items: readonly [] }
-                    | { readonly tag: 'O'; readonly items: readonly [] }
-                    | { readonly tag: 'X'; readonly items: readonly [] }
-                >
-            > = rt.borrow<
-                Vector<
-                    | { readonly tag: 'Empty'; readonly items: readonly [] }
-                    | { readonly tag: 'O'; readonly items: readonly [] }
-                    | { readonly tag: 'X'; readonly items: readonly [] }
-                >,
-                Vector<
-                    | { readonly tag: 'Empty'; readonly items: readonly [] }
-                    | { readonly tag: 'O'; readonly items: readonly [] }
-                    | { readonly tag: 'X'; readonly items: readonly [] }
-                >
-            >(board_2 as Lens<unknown, unknown>, []);
-            (() => {
-                tmp.replace(
-                    tmp.peek() as Vector<
-                        | { readonly tag: 'Empty'; readonly items: readonly [] }
-                        | { readonly tag: 'O'; readonly items: readonly [] }
-                        | { readonly tag: 'X'; readonly items: readonly [] }
-                    > as unknown as Vector<
-                        | { readonly tag: 'Empty'; readonly items: readonly [] }
-                        | { readonly tag: 'O'; readonly items: readonly [] }
-                        | { readonly tag: 'X'; readonly items: readonly [] }
-                    >,
-                );
-                let result: null;
-                try {
-                    result = render<T>(tmp);
-                } catch (error) {
-                    if (!(error instanceof LaminarThrow)) throw error;
-                    tmp.finish();
-                    throw error;
-                }
-                tmp.finish();
-                return result;
-            })();
-            const tmp_2: Lens<
-                Vector<
-                    | { readonly tag: 'Empty'; readonly items: readonly [] }
-                    | { readonly tag: 'O'; readonly items: readonly [] }
-                    | { readonly tag: 'X'; readonly items: readonly [] }
-                >,
-                Vector<
-                    | { readonly tag: 'Empty'; readonly items: readonly [] }
-                    | { readonly tag: 'O'; readonly items: readonly [] }
-                    | { readonly tag: 'X'; readonly items: readonly [] }
-                >
-            > = rt.borrow<
-                Vector<
-                    | { readonly tag: 'Empty'; readonly items: readonly [] }
-                    | { readonly tag: 'O'; readonly items: readonly [] }
-                    | { readonly tag: 'X'; readonly items: readonly [] }
-                >,
-                Vector<
-                    | { readonly tag: 'Empty'; readonly items: readonly [] }
-                    | { readonly tag: 'O'; readonly items: readonly [] }
-                    | { readonly tag: 'X'; readonly items: readonly [] }
-                >
-            >(board_2 as Lens<unknown, unknown>, []);
-            const tmp_3:
+    tail: while (true) {
+        let player_2: unknown;
+        let turns_2: unknown;
+        let board_2: unknown;
+        let owner: unknown;
+        player_2 = player;
+        turns_2 = turns;
+        board_2 = board;
+        const tmp: Lens<
+            Vector<
                 | { readonly tag: 'Empty'; readonly items: readonly [] }
                 | { readonly tag: 'O'; readonly items: readonly [] }
-                | { readonly tag: 'X'; readonly items: readonly [] } = (() => {
-                tmp_2.replace(
-                    tmp_2.peek() as Vector<
-                        | { readonly tag: 'Empty'; readonly items: readonly [] }
-                        | { readonly tag: 'O'; readonly items: readonly [] }
-                        | { readonly tag: 'X'; readonly items: readonly [] }
-                    > as unknown as Vector<
-                        | { readonly tag: 'Empty'; readonly items: readonly [] }
-                        | { readonly tag: 'O'; readonly items: readonly [] }
-                        | { readonly tag: 'X'; readonly items: readonly [] }
-                    >,
-                );
-                let result:
+                | { readonly tag: 'X'; readonly items: readonly [] }
+            >,
+            Vector<
+                | { readonly tag: 'Empty'; readonly items: readonly [] }
+                | { readonly tag: 'O'; readonly items: readonly [] }
+                | { readonly tag: 'X'; readonly items: readonly [] }
+            >
+        > = rt.borrow<
+            Vector<
+                | { readonly tag: 'Empty'; readonly items: readonly [] }
+                | { readonly tag: 'O'; readonly items: readonly [] }
+                | { readonly tag: 'X'; readonly items: readonly [] }
+            >,
+            Vector<
+                | { readonly tag: 'Empty'; readonly items: readonly [] }
+                | { readonly tag: 'O'; readonly items: readonly [] }
+                | { readonly tag: 'X'; readonly items: readonly [] }
+            >
+        >(board_2 as Lens<unknown, unknown>, []);
+        (() => {
+            tmp.replace(
+                tmp.peek() as Vector<
                     | { readonly tag: 'Empty'; readonly items: readonly [] }
                     | { readonly tag: 'O'; readonly items: readonly [] }
-                    | { readonly tag: 'X'; readonly items: readonly [] };
-                try {
-                    result = winner<{ readonly O: null; readonly X: null }, T>(tmp_2);
-                } catch (error) {
-                    if (!(error instanceof LaminarThrow)) throw error;
-                    tmp_2.finish();
-                    throw error;
-                }
-                tmp_2.finish();
-                return result;
-            })();
-            {
-                const matched:
+                    | { readonly tag: 'X'; readonly items: readonly [] }
+                > as unknown as Vector<
                     | { readonly tag: 'Empty'; readonly items: readonly [] }
                     | { readonly tag: 'O'; readonly items: readonly [] }
-                    | { readonly tag: 'X'; readonly items: readonly [] } = tmp_3 as
+                    | { readonly tag: 'X'; readonly items: readonly [] }
+                >,
+            );
+            let result: null;
+            try {
+                result = render<T>(tmp);
+            } catch (error) {
+                if (!(error instanceof LaminarThrow)) throw error;
+                throw error;
+            }
+            return result;
+        })();
+        const tmp_2: Lens<
+            Vector<
+                | { readonly tag: 'Empty'; readonly items: readonly [] }
+                | { readonly tag: 'O'; readonly items: readonly [] }
+                | { readonly tag: 'X'; readonly items: readonly [] }
+            >,
+            Vector<
+                | { readonly tag: 'Empty'; readonly items: readonly [] }
+                | { readonly tag: 'O'; readonly items: readonly [] }
+                | { readonly tag: 'X'; readonly items: readonly [] }
+            >
+        > = rt.borrow<
+            Vector<
+                | { readonly tag: 'Empty'; readonly items: readonly [] }
+                | { readonly tag: 'O'; readonly items: readonly [] }
+                | { readonly tag: 'X'; readonly items: readonly [] }
+            >,
+            Vector<
+                | { readonly tag: 'Empty'; readonly items: readonly [] }
+                | { readonly tag: 'O'; readonly items: readonly [] }
+                | { readonly tag: 'X'; readonly items: readonly [] }
+            >
+        >(board_2 as Lens<unknown, unknown>, []);
+        const tmp_3:
+            | { readonly tag: 'Empty'; readonly items: readonly [] }
+            | { readonly tag: 'O'; readonly items: readonly [] }
+            | { readonly tag: 'X'; readonly items: readonly [] } = (() => {
+            tmp_2.replace(
+                tmp_2.peek() as Vector<
                     | { readonly tag: 'Empty'; readonly items: readonly [] }
                     | { readonly tag: 'O'; readonly items: readonly [] }
-                    | { readonly tag: 'X'; readonly items: readonly [] };
-                switch (matched['tag']) {
-                    case 'Empty': {
-                        const tmp_4: (a0: number, a1: number) => boolean = (
-                            a0: number,
-                            a1: number,
-                        ): boolean => scalarEqual(a0, a1);
-                        const tmp_5: Lens<number, number> = rt.project<number, number>(
-                            rt.ref<unknown, unknown>(
-                                () => turns_2,
-                                (v) => {
-                                    turns_2 = v;
-                                },
-                            ),
-                            [],
-                        );
-                        const tmp_6: (a0: Lens<number, number>) => number = (
-                            a0: Lens<number, number>,
-                        ): number => rt.copy(rt.read(a0));
-                        const tmp_7: number = (() => {
-                            tmp_5.replace(tmp_5.peek() as number as unknown as number);
-                            let result: number;
-                            try {
-                                result = tmp_6(tmp_5);
-                            } catch (error) {
-                                if (!(error instanceof LaminarThrow)) throw error;
-                                tmp_5.finish();
-                                throw error;
-                            }
-                            tmp_5.finish();
-                            return result;
-                        })();
-                        const tmp_8: boolean = tmp_4(tmp_7, 9);
-                        {
-                            const matched: boolean = tmp_8 as boolean;
-                            if (matched) {
-                                const tmp_9:
-                                    | { readonly tag: 'Draw'; readonly items: readonly [] }
-                                    | {
-                                          readonly tag: 'Won';
-                                          readonly items: readonly [
-                                              | {
-                                                    readonly tag: 'Empty';
-                                                    readonly items: readonly [];
-                                                }
-                                              | { readonly tag: 'O'; readonly items: readonly [] }
-                                              | { readonly tag: 'X'; readonly items: readonly [] },
-                                          ];
-                                      }
-                                    | {
-                                          [K in keyof U]: {
-                                              readonly tag: K;
-                                              readonly items: U[K] extends null
-                                                  ? readonly []
-                                                  : U[K] extends readonly unknown[]
-                                                    ? U[K]
-                                                    : never;
-                                          };
-                                      }[keyof U] = { tag: 'Draw', items: [] };
-                                return settle(tmp_9);
-                            } else {
-                                const tmp_10: Lens<
-                                    Vector<
-                                        | { readonly tag: 'Empty'; readonly items: readonly [] }
-                                        | { readonly tag: 'O'; readonly items: readonly [] }
-                                        | { readonly tag: 'X'; readonly items: readonly [] }
-                                    >,
-                                    Vector<
-                                        | { readonly tag: 'Empty'; readonly items: readonly [] }
-                                        | { readonly tag: 'O'; readonly items: readonly [] }
-                                        | { readonly tag: 'X'; readonly items: readonly [] }
-                                    >
-                                > = rt.borrow<
-                                    Vector<
-                                        | { readonly tag: 'Empty'; readonly items: readonly [] }
-                                        | { readonly tag: 'O'; readonly items: readonly [] }
-                                        | { readonly tag: 'X'; readonly items: readonly [] }
-                                    >,
-                                    Vector<
-                                        | { readonly tag: 'Empty'; readonly items: readonly [] }
-                                        | { readonly tag: 'O'; readonly items: readonly [] }
-                                        | { readonly tag: 'X'; readonly items: readonly [] }
-                                    >
-                                >(board_2 as Lens<unknown, unknown>, []);
-                                const tmp_11: Lens<
-                                    | { readonly tag: 'Empty'; readonly items: readonly [] }
-                                    | { readonly tag: 'O'; readonly items: readonly [] }
-                                    | { readonly tag: 'X'; readonly items: readonly [] },
-                                    | { readonly tag: 'Empty'; readonly items: readonly [] }
-                                    | { readonly tag: 'O'; readonly items: readonly [] }
-                                    | { readonly tag: 'X'; readonly items: readonly [] }
-                                > = rt.project<
-                                    | { readonly tag: 'Empty'; readonly items: readonly [] }
-                                    | { readonly tag: 'O'; readonly items: readonly [] }
-                                    | { readonly tag: 'X'; readonly items: readonly [] },
-                                    | { readonly tag: 'Empty'; readonly items: readonly [] }
-                                    | { readonly tag: 'O'; readonly items: readonly [] }
-                                    | { readonly tag: 'X'; readonly items: readonly [] }
-                                >(
-                                    rt.ref<unknown, unknown>(
-                                        () => player_2,
-                                        (v) => {
-                                            player_2 = v;
-                                        },
-                                    ),
-                                    [],
-                                );
-                                const tmp_12: (
-                                    a0: Lens<
-                                        | { readonly tag: 'Empty'; readonly items: readonly [] }
-                                        | { readonly tag: 'O'; readonly items: readonly [] }
-                                        | { readonly tag: 'X'; readonly items: readonly [] },
-                                        | { readonly tag: 'Empty'; readonly items: readonly [] }
-                                        | { readonly tag: 'O'; readonly items: readonly [] }
-                                        | { readonly tag: 'X'; readonly items: readonly [] }
-                                    >,
-                                ) =>
-                                    | { readonly tag: 'Empty'; readonly items: readonly [] }
-                                    | { readonly tag: 'O'; readonly items: readonly [] }
-                                    | { readonly tag: 'X'; readonly items: readonly [] } = (
-                                    a0: Lens<
-                                        | { readonly tag: 'Empty'; readonly items: readonly [] }
-                                        | { readonly tag: 'O'; readonly items: readonly [] }
-                                        | { readonly tag: 'X'; readonly items: readonly [] },
-                                        | { readonly tag: 'Empty'; readonly items: readonly [] }
-                                        | { readonly tag: 'O'; readonly items: readonly [] }
-                                        | { readonly tag: 'X'; readonly items: readonly [] }
-                                    >,
-                                ):
-                                    | { readonly tag: 'Empty'; readonly items: readonly [] }
-                                    | { readonly tag: 'O'; readonly items: readonly [] }
-                                    | { readonly tag: 'X'; readonly items: readonly [] } =>
-                                    rt.copy(rt.read(a0));
-                                const tmp_13:
-                                    | { readonly tag: 'Empty'; readonly items: readonly [] }
-                                    | { readonly tag: 'O'; readonly items: readonly [] }
-                                    | { readonly tag: 'X'; readonly items: readonly [] } = (() => {
-                                    tmp_11.replace(
-                                        tmp_11.peek() as
-                                            | { readonly tag: 'Empty'; readonly items: readonly [] }
-                                            | { readonly tag: 'O'; readonly items: readonly [] }
-                                            | {
-                                                  readonly tag: 'X';
-                                                  readonly items: readonly [];
-                                              } as unknown as
-                                            | { readonly tag: 'Empty'; readonly items: readonly [] }
-                                            | { readonly tag: 'O'; readonly items: readonly [] }
-                                            | { readonly tag: 'X'; readonly items: readonly [] },
-                                    );
-                                    let result:
-                                        | { readonly tag: 'Empty'; readonly items: readonly [] }
-                                        | { readonly tag: 'O'; readonly items: readonly [] }
-                                        | { readonly tag: 'X'; readonly items: readonly [] };
-                                    try {
-                                        result = tmp_12(tmp_11);
-                                    } catch (error) {
-                                        if (!(error instanceof LaminarThrow)) throw error;
-                                        tmp_11.finish();
-                                        throw error;
-                                    }
-                                    tmp_11.finish();
-                                    return result;
-                                })();
-                                (() => {
-                                    tmp_10.replace(
-                                        tmp_10.peek() as Vector<
-                                            | { readonly tag: 'Empty'; readonly items: readonly [] }
-                                            | { readonly tag: 'O'; readonly items: readonly [] }
-                                            | { readonly tag: 'X'; readonly items: readonly [] }
-                                        > as unknown as Vector<
-                                            | { readonly tag: 'Empty'; readonly items: readonly [] }
-                                            | { readonly tag: 'O'; readonly items: readonly [] }
-                                            | { readonly tag: 'X'; readonly items: readonly [] }
-                                        >,
-                                    );
-                                    let result: null;
-                                    try {
-                                        result = takeTurn<T>(tmp_13, tmp_10);
-                                    } catch (error) {
-                                        if (!(error instanceof LaminarThrow)) throw error;
-                                        tmp_10.finish();
-                                        throw error;
-                                    }
-                                    tmp_10.finish();
-                                    return result;
-                                })();
-                                const tmp_14: Lens<
-                                    Vector<
-                                        | { readonly tag: 'Empty'; readonly items: readonly [] }
-                                        | { readonly tag: 'O'; readonly items: readonly [] }
-                                        | { readonly tag: 'X'; readonly items: readonly [] }
-                                    >,
-                                    Vector<
-                                        | { readonly tag: 'Empty'; readonly items: readonly [] }
-                                        | { readonly tag: 'O'; readonly items: readonly [] }
-                                        | { readonly tag: 'X'; readonly items: readonly [] }
-                                    >
-                                > = rt.borrow<
-                                    Vector<
-                                        | { readonly tag: 'Empty'; readonly items: readonly [] }
-                                        | { readonly tag: 'O'; readonly items: readonly [] }
-                                        | { readonly tag: 'X'; readonly items: readonly [] }
-                                    >,
-                                    Vector<
-                                        | { readonly tag: 'Empty'; readonly items: readonly [] }
-                                        | { readonly tag: 'O'; readonly items: readonly [] }
-                                        | { readonly tag: 'X'; readonly items: readonly [] }
-                                    >
-                                >(board_2 as Lens<unknown, unknown>, []);
-                                const tmp_15: Lens<
-                                    | { readonly tag: 'Empty'; readonly items: readonly [] }
-                                    | { readonly tag: 'O'; readonly items: readonly [] }
-                                    | { readonly tag: 'X'; readonly items: readonly [] },
-                                    | { readonly tag: 'Empty'; readonly items: readonly [] }
-                                    | { readonly tag: 'O'; readonly items: readonly [] }
-                                    | { readonly tag: 'X'; readonly items: readonly [] }
-                                > = rt.project<
-                                    | { readonly tag: 'Empty'; readonly items: readonly [] }
-                                    | { readonly tag: 'O'; readonly items: readonly [] }
-                                    | { readonly tag: 'X'; readonly items: readonly [] },
-                                    | { readonly tag: 'Empty'; readonly items: readonly [] }
-                                    | { readonly tag: 'O'; readonly items: readonly [] }
-                                    | { readonly tag: 'X'; readonly items: readonly [] }
-                                >(
-                                    rt.ref<unknown, unknown>(
-                                        () => player_2,
-                                        (v) => {
-                                            player_2 = v;
-                                        },
-                                    ),
-                                    [],
-                                );
-                                const tmp_16: (
-                                    a0: Lens<
-                                        | { readonly tag: 'Empty'; readonly items: readonly [] }
-                                        | { readonly tag: 'O'; readonly items: readonly [] }
-                                        | { readonly tag: 'X'; readonly items: readonly [] },
-                                        | { readonly tag: 'Empty'; readonly items: readonly [] }
-                                        | { readonly tag: 'O'; readonly items: readonly [] }
-                                        | { readonly tag: 'X'; readonly items: readonly [] }
-                                    >,
-                                ) =>
-                                    | { readonly tag: 'Empty'; readonly items: readonly [] }
-                                    | { readonly tag: 'O'; readonly items: readonly [] }
-                                    | { readonly tag: 'X'; readonly items: readonly [] } = (
-                                    a0: Lens<
-                                        | { readonly tag: 'Empty'; readonly items: readonly [] }
-                                        | { readonly tag: 'O'; readonly items: readonly [] }
-                                        | { readonly tag: 'X'; readonly items: readonly [] },
-                                        | { readonly tag: 'Empty'; readonly items: readonly [] }
-                                        | { readonly tag: 'O'; readonly items: readonly [] }
-                                        | { readonly tag: 'X'; readonly items: readonly [] }
-                                    >,
-                                ):
-                                    | { readonly tag: 'Empty'; readonly items: readonly [] }
-                                    | { readonly tag: 'O'; readonly items: readonly [] }
-                                    | { readonly tag: 'X'; readonly items: readonly [] } =>
-                                    rt.copy(rt.read(a0));
-                                const tmp_17:
-                                    | { readonly tag: 'Empty'; readonly items: readonly [] }
-                                    | { readonly tag: 'O'; readonly items: readonly [] }
-                                    | { readonly tag: 'X'; readonly items: readonly [] } = (() => {
-                                    tmp_15.replace(
-                                        tmp_15.peek() as
-                                            | { readonly tag: 'Empty'; readonly items: readonly [] }
-                                            | { readonly tag: 'O'; readonly items: readonly [] }
-                                            | {
-                                                  readonly tag: 'X';
-                                                  readonly items: readonly [];
-                                              } as unknown as
-                                            | { readonly tag: 'Empty'; readonly items: readonly [] }
-                                            | { readonly tag: 'O'; readonly items: readonly [] }
-                                            | { readonly tag: 'X'; readonly items: readonly [] },
-                                    );
-                                    let result:
-                                        | { readonly tag: 'Empty'; readonly items: readonly [] }
-                                        | { readonly tag: 'O'; readonly items: readonly [] }
-                                        | { readonly tag: 'X'; readonly items: readonly [] };
-                                    try {
-                                        result = tmp_16(tmp_15);
-                                    } catch (error) {
-                                        if (!(error instanceof LaminarThrow)) throw error;
-                                        tmp_15.finish();
-                                        throw error;
-                                    }
-                                    tmp_15.finish();
-                                    return result;
-                                })();
-                                const tmp_18:
-                                    | { readonly tag: 'Empty'; readonly items: readonly [] }
-                                    | { readonly tag: 'O'; readonly items: readonly [] }
-                                    | { readonly tag: 'X'; readonly items: readonly [] } = other<
-                                    { readonly Empty: null; readonly O: null },
-                                    { readonly Empty: null }
-                                >(tmp_17);
-                                const tmp_19: (a0: number, a1: number) => number = (
-                                    a0: number,
-                                    a1: number,
-                                ): number => checkedInt(a0 + a1);
-                                const tmp_20: Lens<number, number> = rt.project<number, number>(
-                                    rt.ref<unknown, unknown>(
-                                        () => turns_2,
-                                        (v) => {
-                                            turns_2 = v;
-                                        },
-                                    ),
-                                    [],
-                                );
-                                const tmp_21: (a0: Lens<number, number>) => number = (
-                                    a0: Lens<number, number>,
-                                ): number => rt.copy(rt.read(a0));
-                                const tmp_22: number = (() => {
-                                    tmp_20.replace(tmp_20.peek() as number as unknown as number);
-                                    let result: number;
-                                    try {
-                                        result = tmp_21(tmp_20);
-                                    } catch (error) {
-                                        if (!(error instanceof LaminarThrow)) throw error;
-                                        tmp_20.finish();
-                                        throw error;
-                                    }
-                                    tmp_20.finish();
-                                    return result;
-                                })();
-                                const tmp_23: number = tmp_19(tmp_22, 1);
-                                pending.push({
-                                    ok: () => {
-                                        tmp_14.finish();
-                                    },
-                                    lens: () => {
-                                        tmp_14.finish();
-                                    },
-                                    prepare: () => {},
-                                    raised: () => {
-                                        tmp_14.finish();
-                                    },
-                                });
-                                tmp_14.replace(
-                                    tmp_14.peek() as Vector<
-                                        | { readonly tag: 'Empty'; readonly items: readonly [] }
-                                        | { readonly tag: 'O'; readonly items: readonly [] }
-                                        | { readonly tag: 'X'; readonly items: readonly [] }
-                                    > as unknown as Vector<
-                                        | { readonly tag: 'Empty'; readonly items: readonly [] }
-                                        | { readonly tag: 'O'; readonly items: readonly [] }
-                                        | { readonly tag: 'X'; readonly items: readonly [] }
-                                    >,
-                                );
-                                player = tmp_18 as unknown as
-                                    | { readonly tag: 'Empty'; readonly items: readonly [] }
-                                    | { readonly tag: 'O'; readonly items: readonly [] }
-                                    | { readonly tag: 'X'; readonly items: readonly [] };
-                                turns = tmp_23 as unknown as number;
-                                board = tmp_14 as unknown as Lens<
-                                    Vector<
-                                        | { readonly tag: 'Empty'; readonly items: readonly [] }
-                                        | { readonly tag: 'O'; readonly items: readonly [] }
-                                        | { readonly tag: 'X'; readonly items: readonly [] }
-                                    >,
-                                    Vector<
-                                        | { readonly tag: 'Empty'; readonly items: readonly [] }
-                                        | { readonly tag: 'O'; readonly items: readonly [] }
-                                        | { readonly tag: 'X'; readonly items: readonly [] }
-                                    >
-                                >;
-                                continue tail;
-                            }
-                        }
-                    }
-                    default: {
-                        owner = matched;
-                        const tmp_24: Lens<
+                    | { readonly tag: 'X'; readonly items: readonly [] }
+                > as unknown as Vector<
+                    | { readonly tag: 'Empty'; readonly items: readonly [] }
+                    | { readonly tag: 'O'; readonly items: readonly [] }
+                    | { readonly tag: 'X'; readonly items: readonly [] }
+                >,
+            );
+            let result:
+                | { readonly tag: 'Empty'; readonly items: readonly [] }
+                | { readonly tag: 'O'; readonly items: readonly [] }
+                | { readonly tag: 'X'; readonly items: readonly [] };
+            try {
+                result = winner<{ readonly O: null; readonly X: null }, T>(tmp_2);
+            } catch (error) {
+                if (!(error instanceof LaminarThrow)) throw error;
+                throw error;
+            }
+            return result;
+        })();
+        {
+            const matched:
+                | { readonly tag: 'Empty'; readonly items: readonly [] }
+                | { readonly tag: 'O'; readonly items: readonly [] }
+                | { readonly tag: 'X'; readonly items: readonly [] } = tmp_3 as
+                | { readonly tag: 'Empty'; readonly items: readonly [] }
+                | { readonly tag: 'O'; readonly items: readonly [] }
+                | { readonly tag: 'X'; readonly items: readonly [] };
+            switch (matched['tag']) {
+                case 'Empty': {
+                    const tmp_4 = rt.scalarRead<number>(turns_2);
+                    const tmp_5: boolean = scalarEqual(tmp_4, 9);
+                    if (tmp_5) {
+                        const tmp_6:
+                            | { readonly tag: 'Draw'; readonly items: readonly [] }
+                            | {
+                                  readonly tag: 'Won';
+                                  readonly items: readonly [
+                                      | { readonly tag: 'Empty'; readonly items: readonly [] }
+                                      | { readonly tag: 'O'; readonly items: readonly [] }
+                                      | { readonly tag: 'X'; readonly items: readonly [] },
+                                  ];
+                              }
+                            | {
+                                  [K in keyof U]: {
+                                      readonly tag: K;
+                                      readonly items: U[K] extends null
+                                          ? readonly []
+                                          : U[K] extends readonly unknown[]
+                                            ? U[K]
+                                            : never;
+                                  };
+                              }[keyof U] = { tag: 'Draw', items: [] };
+                        return tmp_6;
+                    } else {
+                        const tmp_7: Lens<
+                            Vector<
+                                | { readonly tag: 'Empty'; readonly items: readonly [] }
+                                | { readonly tag: 'O'; readonly items: readonly [] }
+                                | { readonly tag: 'X'; readonly items: readonly [] }
+                            >,
+                            Vector<
+                                | { readonly tag: 'Empty'; readonly items: readonly [] }
+                                | { readonly tag: 'O'; readonly items: readonly [] }
+                                | { readonly tag: 'X'; readonly items: readonly [] }
+                            >
+                        > = rt.borrow<
+                            Vector<
+                                | { readonly tag: 'Empty'; readonly items: readonly [] }
+                                | { readonly tag: 'O'; readonly items: readonly [] }
+                                | { readonly tag: 'X'; readonly items: readonly [] }
+                            >,
+                            Vector<
+                                | { readonly tag: 'Empty'; readonly items: readonly [] }
+                                | { readonly tag: 'O'; readonly items: readonly [] }
+                                | { readonly tag: 'X'; readonly items: readonly [] }
+                            >
+                        >(board_2 as Lens<unknown, unknown>, []);
+                        const tmp_8: Lens<
                             | { readonly tag: 'Empty'; readonly items: readonly [] }
                             | { readonly tag: 'O'; readonly items: readonly [] }
                             | { readonly tag: 'X'; readonly items: readonly [] },
                             | { readonly tag: 'Empty'; readonly items: readonly [] }
                             | { readonly tag: 'O'; readonly items: readonly [] }
                             | { readonly tag: 'X'; readonly items: readonly [] }
-                        > = rt.project<
+                        > = rt.ref<
                             | { readonly tag: 'Empty'; readonly items: readonly [] }
                             | { readonly tag: 'O'; readonly items: readonly [] }
                             | { readonly tag: 'X'; readonly items: readonly [] },
@@ -10099,15 +8914,19 @@ function play<T, U>(
                             | { readonly tag: 'O'; readonly items: readonly [] }
                             | { readonly tag: 'X'; readonly items: readonly [] }
                         >(
-                            rt.ref<unknown, unknown>(
-                                () => owner,
-                                (v) => {
-                                    owner = v;
-                                },
-                            ),
-                            [],
+                            () =>
+                                player_2 as
+                                    | (
+                                          | { readonly tag: 'Empty'; readonly items: readonly [] }
+                                          | { readonly tag: 'O'; readonly items: readonly [] }
+                                          | { readonly tag: 'X'; readonly items: readonly [] }
+                                      )
+                                    | Empty,
+                            (v) => {
+                                player_2 = v;
+                            },
                         );
-                        const tmp_25: (
+                        const tmp_9: (
                             a0: Lens<
                                 | { readonly tag: 'Empty'; readonly items: readonly [] }
                                 | { readonly tag: 'O'; readonly items: readonly [] }
@@ -10133,12 +8952,12 @@ function play<T, U>(
                             | { readonly tag: 'O'; readonly items: readonly [] }
                             | { readonly tag: 'X'; readonly items: readonly [] } =>
                             rt.copy(rt.read(a0));
-                        const tmp_26:
+                        const tmp_10:
                             | { readonly tag: 'Empty'; readonly items: readonly [] }
                             | { readonly tag: 'O'; readonly items: readonly [] }
                             | { readonly tag: 'X'; readonly items: readonly [] } = (() => {
-                            tmp_24.replace(
-                                tmp_24.peek() as
+                            tmp_8.replace(
+                                tmp_8.peek() as
                                     | { readonly tag: 'Empty'; readonly items: readonly [] }
                                     | { readonly tag: 'O'; readonly items: readonly [] }
                                     | {
@@ -10149,48 +8968,257 @@ function play<T, U>(
                                     | { readonly tag: 'O'; readonly items: readonly [] }
                                     | { readonly tag: 'X'; readonly items: readonly [] },
                             );
-                            let result:
-                                | { readonly tag: 'Empty'; readonly items: readonly [] }
-                                | { readonly tag: 'O'; readonly items: readonly [] }
-                                | { readonly tag: 'X'; readonly items: readonly [] };
+                            return tmp_9(tmp_8);
+                        })();
+                        (() => {
+                            tmp_7.replace(
+                                tmp_7.peek() as Vector<
+                                    | { readonly tag: 'Empty'; readonly items: readonly [] }
+                                    | { readonly tag: 'O'; readonly items: readonly [] }
+                                    | { readonly tag: 'X'; readonly items: readonly [] }
+                                > as unknown as Vector<
+                                    | { readonly tag: 'Empty'; readonly items: readonly [] }
+                                    | { readonly tag: 'O'; readonly items: readonly [] }
+                                    | { readonly tag: 'X'; readonly items: readonly [] }
+                                >,
+                            );
+                            let result: null;
                             try {
-                                result = tmp_25(tmp_24);
+                                result = takeTurn<T>(tmp_10, tmp_7);
                             } catch (error) {
                                 if (!(error instanceof LaminarThrow)) throw error;
-                                tmp_24.finish();
                                 throw error;
                             }
-                            tmp_24.finish();
                             return result;
                         })();
-                        const tmp_27:
-                            | { readonly tag: 'Draw'; readonly items: readonly [] }
-                            | {
-                                  readonly tag: 'Won';
-                                  readonly items: readonly [
+                        const tmp_11: Lens<
+                            Vector<
+                                | { readonly tag: 'Empty'; readonly items: readonly [] }
+                                | { readonly tag: 'O'; readonly items: readonly [] }
+                                | { readonly tag: 'X'; readonly items: readonly [] }
+                            >,
+                            Vector<
+                                | { readonly tag: 'Empty'; readonly items: readonly [] }
+                                | { readonly tag: 'O'; readonly items: readonly [] }
+                                | { readonly tag: 'X'; readonly items: readonly [] }
+                            >
+                        > = rt.borrow<
+                            Vector<
+                                | { readonly tag: 'Empty'; readonly items: readonly [] }
+                                | { readonly tag: 'O'; readonly items: readonly [] }
+                                | { readonly tag: 'X'; readonly items: readonly [] }
+                            >,
+                            Vector<
+                                | { readonly tag: 'Empty'; readonly items: readonly [] }
+                                | { readonly tag: 'O'; readonly items: readonly [] }
+                                | { readonly tag: 'X'; readonly items: readonly [] }
+                            >
+                        >(board_2 as Lens<unknown, unknown>, []);
+                        const tmp_12: Lens<
+                            | { readonly tag: 'Empty'; readonly items: readonly [] }
+                            | { readonly tag: 'O'; readonly items: readonly [] }
+                            | { readonly tag: 'X'; readonly items: readonly [] },
+                            | { readonly tag: 'Empty'; readonly items: readonly [] }
+                            | { readonly tag: 'O'; readonly items: readonly [] }
+                            | { readonly tag: 'X'; readonly items: readonly [] }
+                        > = rt.ref<
+                            | { readonly tag: 'Empty'; readonly items: readonly [] }
+                            | { readonly tag: 'O'; readonly items: readonly [] }
+                            | { readonly tag: 'X'; readonly items: readonly [] },
+                            | { readonly tag: 'Empty'; readonly items: readonly [] }
+                            | { readonly tag: 'O'; readonly items: readonly [] }
+                            | { readonly tag: 'X'; readonly items: readonly [] }
+                        >(
+                            () =>
+                                player_2 as
+                                    | (
+                                          | { readonly tag: 'Empty'; readonly items: readonly [] }
+                                          | { readonly tag: 'O'; readonly items: readonly [] }
+                                          | { readonly tag: 'X'; readonly items: readonly [] }
+                                      )
+                                    | Empty,
+                            (v) => {
+                                player_2 = v;
+                            },
+                        );
+                        const tmp_13: (
+                            a0: Lens<
+                                | { readonly tag: 'Empty'; readonly items: readonly [] }
+                                | { readonly tag: 'O'; readonly items: readonly [] }
+                                | { readonly tag: 'X'; readonly items: readonly [] },
+                                | { readonly tag: 'Empty'; readonly items: readonly [] }
+                                | { readonly tag: 'O'; readonly items: readonly [] }
+                                | { readonly tag: 'X'; readonly items: readonly [] }
+                            >,
+                        ) =>
+                            | { readonly tag: 'Empty'; readonly items: readonly [] }
+                            | { readonly tag: 'O'; readonly items: readonly [] }
+                            | { readonly tag: 'X'; readonly items: readonly [] } = (
+                            a0: Lens<
+                                | { readonly tag: 'Empty'; readonly items: readonly [] }
+                                | { readonly tag: 'O'; readonly items: readonly [] }
+                                | { readonly tag: 'X'; readonly items: readonly [] },
+                                | { readonly tag: 'Empty'; readonly items: readonly [] }
+                                | { readonly tag: 'O'; readonly items: readonly [] }
+                                | { readonly tag: 'X'; readonly items: readonly [] }
+                            >,
+                        ):
+                            | { readonly tag: 'Empty'; readonly items: readonly [] }
+                            | { readonly tag: 'O'; readonly items: readonly [] }
+                            | { readonly tag: 'X'; readonly items: readonly [] } =>
+                            rt.copy(rt.read(a0));
+                        const tmp_14:
+                            | { readonly tag: 'Empty'; readonly items: readonly [] }
+                            | { readonly tag: 'O'; readonly items: readonly [] }
+                            | { readonly tag: 'X'; readonly items: readonly [] } = (() => {
+                            tmp_12.replace(
+                                tmp_12.peek() as
+                                    | { readonly tag: 'Empty'; readonly items: readonly [] }
+                                    | { readonly tag: 'O'; readonly items: readonly [] }
+                                    | {
+                                          readonly tag: 'X';
+                                          readonly items: readonly [];
+                                      } as unknown as
+                                    | { readonly tag: 'Empty'; readonly items: readonly [] }
+                                    | { readonly tag: 'O'; readonly items: readonly [] }
+                                    | { readonly tag: 'X'; readonly items: readonly [] },
+                            );
+                            return tmp_13(tmp_12);
+                        })();
+                        const tmp_15:
+                            | { readonly tag: 'Empty'; readonly items: readonly [] }
+                            | { readonly tag: 'O'; readonly items: readonly [] }
+                            | { readonly tag: 'X'; readonly items: readonly [] } = other<
+                            { readonly Empty: null; readonly O: null },
+                            { readonly Empty: null }
+                        >(tmp_14);
+                        const tmp_16 = rt.scalarRead<number>(turns_2);
+                        const tmp_17 = checkedInt(tmp_16 + 1);
+                        tmp_11.replace(
+                            tmp_11.peek() as Vector<
+                                | { readonly tag: 'Empty'; readonly items: readonly [] }
+                                | { readonly tag: 'O'; readonly items: readonly [] }
+                                | { readonly tag: 'X'; readonly items: readonly [] }
+                            > as unknown as Vector<
+                                | { readonly tag: 'Empty'; readonly items: readonly [] }
+                                | { readonly tag: 'O'; readonly items: readonly [] }
+                                | { readonly tag: 'X'; readonly items: readonly [] }
+                            >,
+                        );
+                        player = tmp_15 as unknown as
+                            | { readonly tag: 'Empty'; readonly items: readonly [] }
+                            | { readonly tag: 'O'; readonly items: readonly [] }
+                            | { readonly tag: 'X'; readonly items: readonly [] };
+                        turns = tmp_17 as unknown as number;
+                        board = tmp_11 as unknown as Lens<
+                            Vector<
+                                | { readonly tag: 'Empty'; readonly items: readonly [] }
+                                | { readonly tag: 'O'; readonly items: readonly [] }
+                                | { readonly tag: 'X'; readonly items: readonly [] }
+                            >,
+                            Vector<
+                                | { readonly tag: 'Empty'; readonly items: readonly [] }
+                                | { readonly tag: 'O'; readonly items: readonly [] }
+                                | { readonly tag: 'X'; readonly items: readonly [] }
+                            >
+                        >;
+                        continue tail;
+                    }
+                }
+                default: {
+                    owner = matched;
+                    const tmp_18: Lens<
+                        | { readonly tag: 'Empty'; readonly items: readonly [] }
+                        | { readonly tag: 'O'; readonly items: readonly [] }
+                        | { readonly tag: 'X'; readonly items: readonly [] },
+                        | { readonly tag: 'Empty'; readonly items: readonly [] }
+                        | { readonly tag: 'O'; readonly items: readonly [] }
+                        | { readonly tag: 'X'; readonly items: readonly [] }
+                    > = rt.ref<
+                        | { readonly tag: 'Empty'; readonly items: readonly [] }
+                        | { readonly tag: 'O'; readonly items: readonly [] }
+                        | { readonly tag: 'X'; readonly items: readonly [] },
+                        | { readonly tag: 'Empty'; readonly items: readonly [] }
+                        | { readonly tag: 'O'; readonly items: readonly [] }
+                        | { readonly tag: 'X'; readonly items: readonly [] }
+                    >(
+                        () =>
+                            owner as
+                                | (
                                       | { readonly tag: 'Empty'; readonly items: readonly [] }
                                       | { readonly tag: 'O'; readonly items: readonly [] }
-                                      | { readonly tag: 'X'; readonly items: readonly [] },
-                                  ];
-                              }
-                            | {
-                                  [K in keyof U]: {
-                                      readonly tag: K;
-                                      readonly items: U[K] extends null
-                                          ? readonly []
-                                          : U[K] extends readonly unknown[]
-                                            ? U[K]
-                                            : never;
-                                  };
-                              }[keyof U] = { tag: 'Won', items: [tmp_26] };
-                        return settle(tmp_27);
-                    }
+                                      | { readonly tag: 'X'; readonly items: readonly [] }
+                                  )
+                                | Empty,
+                        (v) => {
+                            owner = v;
+                        },
+                    );
+                    const tmp_19: (
+                        a0: Lens<
+                            | { readonly tag: 'Empty'; readonly items: readonly [] }
+                            | { readonly tag: 'O'; readonly items: readonly [] }
+                            | { readonly tag: 'X'; readonly items: readonly [] },
+                            | { readonly tag: 'Empty'; readonly items: readonly [] }
+                            | { readonly tag: 'O'; readonly items: readonly [] }
+                            | { readonly tag: 'X'; readonly items: readonly [] }
+                        >,
+                    ) =>
+                        | { readonly tag: 'Empty'; readonly items: readonly [] }
+                        | { readonly tag: 'O'; readonly items: readonly [] }
+                        | { readonly tag: 'X'; readonly items: readonly [] } = (
+                        a0: Lens<
+                            | { readonly tag: 'Empty'; readonly items: readonly [] }
+                            | { readonly tag: 'O'; readonly items: readonly [] }
+                            | { readonly tag: 'X'; readonly items: readonly [] },
+                            | { readonly tag: 'Empty'; readonly items: readonly [] }
+                            | { readonly tag: 'O'; readonly items: readonly [] }
+                            | { readonly tag: 'X'; readonly items: readonly [] }
+                        >,
+                    ):
+                        | { readonly tag: 'Empty'; readonly items: readonly [] }
+                        | { readonly tag: 'O'; readonly items: readonly [] }
+                        | { readonly tag: 'X'; readonly items: readonly [] } =>
+                        rt.copy(rt.read(a0));
+                    const tmp_20:
+                        | { readonly tag: 'Empty'; readonly items: readonly [] }
+                        | { readonly tag: 'O'; readonly items: readonly [] }
+                        | { readonly tag: 'X'; readonly items: readonly [] } = (() => {
+                        tmp_18.replace(
+                            tmp_18.peek() as
+                                | { readonly tag: 'Empty'; readonly items: readonly [] }
+                                | { readonly tag: 'O'; readonly items: readonly [] }
+                                | { readonly tag: 'X'; readonly items: readonly [] } as unknown as
+                                | { readonly tag: 'Empty'; readonly items: readonly [] }
+                                | { readonly tag: 'O'; readonly items: readonly [] }
+                                | { readonly tag: 'X'; readonly items: readonly [] },
+                        );
+                        return tmp_19(tmp_18);
+                    })();
+                    const tmp_21:
+                        | { readonly tag: 'Draw'; readonly items: readonly [] }
+                        | {
+                              readonly tag: 'Won';
+                              readonly items: readonly [
+                                  | { readonly tag: 'Empty'; readonly items: readonly [] }
+                                  | { readonly tag: 'O'; readonly items: readonly [] }
+                                  | { readonly tag: 'X'; readonly items: readonly [] },
+                              ];
+                          }
+                        | {
+                              [K in keyof U]: {
+                                  readonly tag: K;
+                                  readonly items: U[K] extends null
+                                      ? readonly []
+                                      : U[K] extends readonly unknown[]
+                                        ? U[K]
+                                        : never;
+                              };
+                          }[keyof U] = { tag: 'Won', items: [tmp_20] };
+                    return tmp_21;
                 }
             }
         }
-    } catch (error) {
-        if (error instanceof LaminarThrow) drain(true);
-        throw error;
     }
 }
 function game():
@@ -10249,7 +9277,7 @@ function game():
             | { readonly tag: 'O'; readonly items: readonly [] }
             | { readonly tag: 'X'; readonly items: readonly [] }
         >
-    > = rt.project<
+    > = rt.ref<
         Vector<
             | { readonly tag: 'Empty'; readonly items: readonly [] }
             | { readonly tag: 'O'; readonly items: readonly [] }
@@ -10261,13 +9289,17 @@ function game():
             | { readonly tag: 'X'; readonly items: readonly [] }
         >
     >(
-        rt.ref<unknown, unknown>(
-            () => board,
-            (v) => {
-                board = v;
-            },
-        ),
-        [],
+        () =>
+            board as
+                | Vector<
+                      | { readonly tag: 'Empty'; readonly items: readonly [] }
+                      | { readonly tag: 'O'; readonly items: readonly [] }
+                      | { readonly tag: 'X'; readonly items: readonly [] }
+                  >
+                | Empty,
+        (v) => {
+            board = v;
+        },
     );
     const tmp_5:
         | { readonly tag: 'Empty'; readonly items: readonly [] }
@@ -10308,10 +9340,8 @@ function game():
             result = play<unknown, {}>(tmp_5, 0, tmp_4);
         } catch (error) {
             if (!(error instanceof LaminarThrow)) throw error;
-            tmp_4.finish();
             throw error;
         }
-        tmp_4.finish();
         return result;
     })();
     result_2 = tmp_6;
@@ -10335,7 +9365,7 @@ function game():
                   | { readonly tag: 'X'; readonly items: readonly [] },
               ];
           }
-    > = rt.project<
+    > = rt.ref<
         | { readonly tag: 'Draw'; readonly items: readonly [] }
         | {
               readonly tag: 'Won';
@@ -10355,13 +9385,23 @@ function game():
               ];
           }
     >(
-        rt.ref<unknown, unknown>(
-            () => result_2,
-            (v) => {
-                result_2 = v;
-            },
-        ),
-        [],
+        () =>
+            result_2 as
+                | (
+                      | { readonly tag: 'Draw'; readonly items: readonly [] }
+                      | {
+                            readonly tag: 'Won';
+                            readonly items: readonly [
+                                | { readonly tag: 'Empty'; readonly items: readonly [] }
+                                | { readonly tag: 'O'; readonly items: readonly [] }
+                                | { readonly tag: 'X'; readonly items: readonly [] },
+                            ];
+                        }
+                  )
+                | Empty,
+        (v) => {
+            result_2 = v;
+        },
     );
     const tmp_8: (
         a0: Lens<
@@ -10455,25 +9495,7 @@ function game():
                       ];
                   },
         );
-        let result:
-            | { readonly tag: 'Draw'; readonly items: readonly [] }
-            | {
-                  readonly tag: 'Won';
-                  readonly items: readonly [
-                      | { readonly tag: 'Empty'; readonly items: readonly [] }
-                      | { readonly tag: 'O'; readonly items: readonly [] }
-                      | { readonly tag: 'X'; readonly items: readonly [] },
-                  ];
-              };
-        try {
-            result = tmp_8(tmp_7);
-        } catch (error) {
-            if (!(error instanceof LaminarThrow)) throw error;
-            tmp_7.finish();
-            throw error;
-        }
-        tmp_7.finish();
-        return result;
+        return tmp_8(tmp_7);
     })();
     let tmp_10: null;
     {
@@ -10507,7 +9529,7 @@ function game():
                     | { readonly tag: 'Empty'; readonly items: readonly [] }
                     | { readonly tag: 'O'; readonly items: readonly [] }
                     | { readonly tag: 'X'; readonly items: readonly [] }
-                > = rt.project<
+                > = rt.ref<
                     | { readonly tag: 'Empty'; readonly items: readonly [] }
                     | { readonly tag: 'O'; readonly items: readonly [] }
                     | { readonly tag: 'X'; readonly items: readonly [] },
@@ -10515,13 +9537,17 @@ function game():
                     | { readonly tag: 'O'; readonly items: readonly [] }
                     | { readonly tag: 'X'; readonly items: readonly [] }
                 >(
-                    rt.ref<unknown, unknown>(
-                        () => who,
-                        (v) => {
-                            who = v;
-                        },
-                    ),
-                    [],
+                    () =>
+                        who as
+                            | (
+                                  | { readonly tag: 'Empty'; readonly items: readonly [] }
+                                  | { readonly tag: 'O'; readonly items: readonly [] }
+                                  | { readonly tag: 'X'; readonly items: readonly [] }
+                              )
+                            | Empty,
+                    (v) => {
+                        who = v;
+                    },
                 );
                 const tmp_13: (
                     a0: Lens<
@@ -10561,19 +9587,7 @@ function game():
                             | { readonly tag: 'O'; readonly items: readonly [] }
                             | { readonly tag: 'X'; readonly items: readonly [] },
                     );
-                    let result:
-                        | { readonly tag: 'Empty'; readonly items: readonly [] }
-                        | { readonly tag: 'O'; readonly items: readonly [] }
-                        | { readonly tag: 'X'; readonly items: readonly [] };
-                    try {
-                        result = tmp_13(tmp_12);
-                    } catch (error) {
-                        if (!(error instanceof LaminarThrow)) throw error;
-                        tmp_12.finish();
-                        throw error;
-                    }
-                    tmp_12.finish();
-                    return result;
+                    return tmp_13(tmp_12);
                 })();
                 const tmp_15 = _kw_symbol(tmp_14);
                 const tmp_16: string = '' + scalarDisplay(tmp_15) + ' wins!';
@@ -10629,7 +9643,7 @@ function game():
                   | { readonly tag: 'X'; readonly items: readonly [] },
               ];
           }
-    > = rt.project<
+    > = rt.ref<
         | { readonly tag: 'Draw'; readonly items: readonly [] }
         | {
               readonly tag: 'Won';
@@ -10649,13 +9663,23 @@ function game():
               ];
           }
     >(
-        rt.ref<unknown, unknown>(
-            () => result_2,
-            (v) => {
-                result_2 = v;
-            },
-        ),
-        [],
+        () =>
+            result_2 as
+                | (
+                      | { readonly tag: 'Draw'; readonly items: readonly [] }
+                      | {
+                            readonly tag: 'Won';
+                            readonly items: readonly [
+                                | { readonly tag: 'Empty'; readonly items: readonly [] }
+                                | { readonly tag: 'O'; readonly items: readonly [] }
+                                | { readonly tag: 'X'; readonly items: readonly [] },
+                            ];
+                        }
+                  )
+                | Empty,
+        (v) => {
+            result_2 = v;
+        },
     );
     const tmp_22: (
         a0: Lens<
@@ -10749,25 +9773,7 @@ function game():
                       ];
                   },
         );
-        let result:
-            | { readonly tag: 'Draw'; readonly items: readonly [] }
-            | {
-                  readonly tag: 'Won';
-                  readonly items: readonly [
-                      | { readonly tag: 'Empty'; readonly items: readonly [] }
-                      | { readonly tag: 'O'; readonly items: readonly [] }
-                      | { readonly tag: 'X'; readonly items: readonly [] },
-                  ];
-              };
-        try {
-            result = tmp_22(tmp_21);
-        } catch (error) {
-            if (!(error instanceof LaminarThrow)) throw error;
-            tmp_21.finish();
-            throw error;
-        }
-        tmp_21.finish();
-        return result;
+        return tmp_22(tmp_21);
     })();
     return tmp_23;
 }
@@ -10992,7 +9998,7 @@ function program():
                               ];
                           }
                         | { readonly tag: 'ResourceLimit'; readonly items: readonly [string] }
-                    > = rt.project<
+                    > = rt.ref<
                         | {
                               readonly tag: 'IndexOutOfBounds';
                               readonly items: readonly [
@@ -11030,13 +10036,38 @@ function program():
                           }
                         | { readonly tag: 'ResourceLimit'; readonly items: readonly [string] }
                     >(
-                        rt.ref<unknown, unknown>(
-                            () => error_2,
-                            (v) => {
-                                error_2 = v;
-                            },
-                        ),
-                        [],
+                        () =>
+                            error_2 as
+                                | (
+                                      | {
+                                            readonly tag: 'IndexOutOfBounds';
+                                            readonly items: readonly [
+                                                { readonly index: number; readonly length: number },
+                                            ];
+                                        }
+                                      | {
+                                            readonly tag: 'InvalidArrayLength';
+                                            readonly items: readonly [number];
+                                        }
+                                      | {
+                                            readonly tag: 'IoError';
+                                            readonly items: readonly [
+                                                {
+                                                    readonly message: string;
+                                                    readonly operation: string;
+                                                    readonly resource: string;
+                                                },
+                                            ];
+                                        }
+                                      | {
+                                            readonly tag: 'ResourceLimit';
+                                            readonly items: readonly [string];
+                                        }
+                                  )
+                                | Empty,
+                        (v) => {
+                            error_2 = v;
+                        },
                     );
                     const tmp_5: (
                         a0: Lens<
@@ -11237,40 +10268,7 @@ function program():
                                           readonly items: readonly [string];
                                       },
                             );
-                            let result:
-                                | {
-                                      readonly tag: 'IndexOutOfBounds';
-                                      readonly items: readonly [
-                                          { readonly index: number; readonly length: number },
-                                      ];
-                                  }
-                                | {
-                                      readonly tag: 'InvalidArrayLength';
-                                      readonly items: readonly [number];
-                                  }
-                                | {
-                                      readonly tag: 'IoError';
-                                      readonly items: readonly [
-                                          {
-                                              readonly message: string;
-                                              readonly operation: string;
-                                              readonly resource: string;
-                                          },
-                                      ];
-                                  }
-                                | {
-                                      readonly tag: 'ResourceLimit';
-                                      readonly items: readonly [string];
-                                  };
-                            try {
-                                result = tmp_5(tmp_4);
-                            } catch (error) {
-                                if (!(error instanceof LaminarThrow)) throw error;
-                                tmp_4.finish();
-                                throw error;
-                            }
-                            tmp_4.finish();
-                            return result;
+                            return tmp_5(tmp_4);
                         })();
                     const tmp_7:
                         | {

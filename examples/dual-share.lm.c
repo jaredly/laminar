@@ -50,9 +50,9 @@ int64_t _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flamina
             release_context(xs_2.as.v1);
             int64_t head = v4.item0;
             List_Int tail = share_List_Int(v4.item1);
-            int64_t v11 = _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fdual_u2d_share_u25_2Elm_u40_sum(NULL, tail);
+            int64_t v8 = _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fdual_u2d_share_u25_2Elm_u40_sum(NULL, tail);
             drop_List_Int(v4.item1);
-            v2 = int_add(head, v11);
+            v2 = int_add(head, v8);
             break;
         }
     }
@@ -75,8 +75,8 @@ Unit _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u
                 Tuple_Int_List_Int *v6 = v4.as.v1;
                 int64_t head = ((*v6)).item0;
                 (*v6).item0 = int_add(head, 1);
-                Lens_List_Int v16 = (Lens_List_Int){.read=&(*v6).item1};
-                xs = v16;
+                Lens_List_Int v15 = (Lens_List_Int){.read=&(*v6).item1};
+                xs = v15;
                 continue;
                 break;
             }

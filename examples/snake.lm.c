@@ -70,35 +70,35 @@ void builder_string(string_builder *b, laminar_string *s);
 void builder_int(string_builder *b, int64_t x);
 laminar_string *builder_finish(string_builder *b);
 void print_string(laminar_string *s);
-bool _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fsnake_u25_2Elm_u40_contains(void *environment, List_Tuple_Int_Int body, Tuple_Int_Int spot);
-int64_t _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fsnake_u25_2Elm_u40_height(void *environment);
-int64_t _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fsnake_u25_2Elm_u40_width(void *environment);
-Tuple_Int_Int _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fsnake_u25_2Elm_u40_step(void *environment, Tuple_Int_Int spot, Union_Down_Left_Right_Up dir);
-String _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fsnake_u25_2Elm_u40_rowText(void *environment, int64_t x, int64_t y, List_Tuple_Int_Int body, Tuple_Int_Int food);
-Union_Down_Left_Right_Up _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fsnake_u25_2Elm_u40_turn(void *environment, Union_Down_Left_Right_Up dir, String key);
-Outcome0 _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fsnake_u25_2Elm_u40_placeFood(void *environment, List_Tuple_Int_Int body);
-Outcome3 _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fsnake_u25_2Elm_u40_render(void *environment, List_Tuple_Int_Int body, Tuple_Int_Int food, int64_t score);
 List_Tuple_Int_Int _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fsnake_u25_2Elm_u40_dropLast(void *environment, List_Tuple_Int_Int body);
-Outcome1 _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fsnake_u25_2Elm_u40_play(void *environment, List_Tuple_Int_Int body, Union_Down_Left_Right_Up dir, Tuple_Int_Int food, int64_t score);
-Outcome3 _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fsnake_u25_2Elm_u40_drawRows(void *environment, int64_t y, List_Tuple_Int_Int body, Tuple_Int_Int food);
+Union_Down_Left_Right_Up _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fsnake_u25_2Elm_u40_turn(void *environment, Union_Down_Left_Right_Up dir, String key);
 String _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fsnake_u25_2Elm_u40_cell(void *environment, Tuple_Int_Int spot, List_Tuple_Int_Int body, Tuple_Int_Int food);
-Outcome1 _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fsnake_u25_2Elm_u40_game(void *environment);
 bool _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fsnake_u25_2Elm_u40_crashed(void *environment, Tuple_Int_Int head, List_Tuple_Int_Int body);
+int64_t _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fsnake_u25_2Elm_u40_height(void *environment);
+Outcome1 _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fsnake_u25_2Elm_u40_game(void *environment);
+Outcome1 _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fsnake_u25_2Elm_u40_play(void *environment, List_Tuple_Int_Int body, Union_Down_Left_Right_Up dir, Tuple_Int_Int food, int64_t score);
+Outcome0 _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fsnake_u25_2Elm_u40_placeFood(void *environment, List_Tuple_Int_Int body);
+Tuple_Int_Int _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fsnake_u25_2Elm_u40_step(void *environment, Tuple_Int_Int spot, Union_Down_Left_Right_Up dir);
+int64_t _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fsnake_u25_2Elm_u40_width(void *environment);
+Outcome3 _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fsnake_u25_2Elm_u40_render(void *environment, List_Tuple_Int_Int body, Tuple_Int_Int food, int64_t score);
+bool _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fsnake_u25_2Elm_u40_contains(void *environment, List_Tuple_Int_Int body, Tuple_Int_Int spot);
+Outcome3 _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fsnake_u25_2Elm_u40_drawRows(void *environment, int64_t y, List_Tuple_Int_Int body, Tuple_Int_Int food);
+String _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fsnake_u25_2Elm_u40_rowText(void *environment, int64_t x, int64_t y, List_Tuple_Int_Int body, Tuple_Int_Int food);
 Union_Completed_Failed_Int_Union_InvalidRandomBound_IoError_Int_Tuple_String_String_String entry(void *environment);
-Outcome3 native0(void *environment, String arg0);
-Outcome4 native1(void *environment, int64_t arg0);
-Outcome3 native2(void *environment, String arg0);
-Outcome2 native3(void *environment, int64_t arg0);
+Outcome2 native0(void *environment, int64_t arg0);
 int64_t host_random_int64_t(int64_t value);
+Outcome3 native1(void *environment, String arg0);
+Outcome3 native2(void *environment, String arg0);
+Outcome4 native3(void *environment, int64_t arg0);
 List_Tuple_Int_Int share_List_Tuple_Int_Int(List_Tuple_Int_Int value);
-_Bool equals_Tuple_Int_Int(Tuple_Int_Int left, Tuple_Int_Int right);
-_Bool equal_Tuple_Int_Int(Tuple_Int_Int left, Tuple_Int_Int right);
 Unit drop_List_Tuple_Int_Int(List_Tuple_Int_Int value);
 Union_Down_Left_Right_Up share_Union_Down_Left_Right_Up(Union_Down_Left_Right_Up value);
 Unit drop_Union_Down_Left_Right_Up(Union_Down_Left_Right_Up value);
-Union_InvalidRandomBound_IoError_Int_Tuple_String_String_String convert_error0(Union_IoError_Tuple_String_String_String from);
+_Bool equals_Tuple_Int_Int(Tuple_Int_Int left, Tuple_Int_Int right);
+_Bool equal_Tuple_Int_Int(Tuple_Int_Int left, Tuple_Int_Int right);
+Union_InvalidRandomBound_IoError_Int_Tuple_String_String_String convert_error0(Union_InvalidRandomBound_Int from);
+Union_InvalidRandomBound_IoError_Int_Tuple_String_String_String convert_error1(Union_IoError_Tuple_String_String_String from);
 _Bool equals_String(String left, String right);
-Union_InvalidRandomBound_IoError_Int_Tuple_String_String_String convert_error1(Union_InvalidRandomBound_Int from);
 Union_InvalidRandomBound_IoError_Int_Tuple_String_String_String share_Union_InvalidRandomBound_IoError_Int_Tuple_String_String_String(Union_InvalidRandomBound_IoError_Int_Tuple_String_String_String value);
 Unit drop_Union_InvalidRandomBound_IoError_Int_Tuple_String_String_String(Union_InvalidRandomBound_IoError_Int_Tuple_String_String_String value);
 int64_t int_add(int64_t a, int64_t b);
@@ -107,35 +107,174 @@ void print_int(int64_t value);
 void print_Union_Completed_Failed_Int_Union_InvalidRandomBound_IoError_Int_Tuple_String_String_String(Union_Completed_Failed_Int_Union_InvalidRandomBound_IoError_Int_Tuple_String_String_String value);
 void print_Union_InvalidRandomBound_IoError_Int_Tuple_String_String_String(Union_InvalidRandomBound_IoError_Int_Tuple_String_String_String value);
 Unit drop_Union_Completed_Failed_Int_Union_InvalidRandomBound_IoError_Int_Tuple_String_String_String(Union_Completed_Failed_Int_Union_InvalidRandomBound_IoError_Int_Tuple_String_String_String value);
-bool _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fsnake_u25_2Elm_u40_contains(void *environment, List_Tuple_Int_Int body, Tuple_Int_Int spot) {
+List_Tuple_Int_Int _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fsnake_u25_2Elm_u40_dropLast(void *environment, List_Tuple_Int_Int body) {
     (void)environment;
     List_Tuple_Int_Int body_2 = share_List_Tuple_Int_Int(body);
-    bool v2 = false;
+    List_Tuple_Int_Int v2 = {0};
+    if (body_2.tag == List_Tuple_Int_Int_nil) {
+        v2 = (List_Tuple_Int_Int){.tag=List_Tuple_Int_Int_nil, .as.v0=(Unit){0}};
+    }
+    else if (body_2.tag == List_Tuple_Int_Int_cons && (*body_2.as.v1).item1.tag == List_Tuple_Int_Int_nil) {
+        Tuple_Tuple_Int_Int_List_Tuple_Int_Int v4 = (unique_context(body_2.as.v1) ? *body_2.as.v1 : (Tuple_Tuple_Int_Int_List_Tuple_Int_Int){(*body_2.as.v1).item0, share_List_Tuple_Int_Int((*body_2.as.v1).item1)});
+        (void)v4;
+        release_context(body_2.as.v1);
+        v2 = (List_Tuple_Int_Int){.tag=List_Tuple_Int_Int_nil, .as.v0=(Unit){0}};
+    }
+    else if (body_2.tag == List_Tuple_Int_Int_cons) {
+        Tuple_Tuple_Int_Int_List_Tuple_Int_Int v6 = (unique_context(body_2.as.v1) ? *body_2.as.v1 : (Tuple_Tuple_Int_Int_List_Tuple_Int_Int){(*body_2.as.v1).item0, share_List_Tuple_Int_Int((*body_2.as.v1).item1)});
+        release_context(body_2.as.v1);
+        Tuple_Int_Int segment = v6.item0;
+        List_Tuple_Int_Int rest = share_List_Tuple_Int_Int(v6.item1);
+        List_Tuple_Int_Int v12 = _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fsnake_u25_2Elm_u40_dropLast(NULL, rest);
+        Tuple_Tuple_Int_Int_List_Tuple_Int_Int *v14 = allocate_context(sizeof *v14);
+        *v14 = (Tuple_Tuple_Int_Int_List_Tuple_Int_Int){segment, v12};
+        List_Tuple_Int_Int v13 = (List_Tuple_Int_Int){.tag=List_Tuple_Int_Int_cons, .as.v1=v14};
+        drop_List_Tuple_Int_Int(v6.item1);
+        v2 = v13;
+    }
+    else {
+        abort();
+    }
+    drop_List_Tuple_Int_Int(body);
+    return v2;
+}
+Union_Down_Left_Right_Up _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fsnake_u25_2Elm_u40_turn(void *environment, Union_Down_Left_Right_Up dir, String key) {
+    (void)environment;
+    String key_2 = string_share(key);
+    Union_Down_Left_Right_Up dir_2 = share_Union_Down_Left_Right_Up(dir);
+    Tuple_String_Union_Down_Left_Right_Up v2 = (Tuple_String_Union_Down_Left_Right_Up){key_2, dir_2};
+    Union_Down_Left_Right_Up v3 = {0};
+    if (string_equals(v2.item0, "w", 1) && v2.item1.tag == Union_Down_Left_Right_Up_Down) {
+        string_drop(v2.item0);
+        v3 = share_Union_Down_Left_Right_Up(dir);
+    }
+    else if (string_equals(v2.item0, "s", 1) && v2.item1.tag == Union_Down_Left_Right_Up_Up) {
+        string_drop(v2.item0);
+        v3 = share_Union_Down_Left_Right_Up(dir);
+    }
+    else if (string_equals(v2.item0, "a", 1) && v2.item1.tag == Union_Down_Left_Right_Up_Right) {
+        string_drop(v2.item0);
+        v3 = share_Union_Down_Left_Right_Up(dir);
+    }
+    else if (string_equals(v2.item0, "d", 1) && v2.item1.tag == Union_Down_Left_Right_Up_Left) {
+        string_drop(v2.item0);
+        v3 = share_Union_Down_Left_Right_Up(dir);
+    }
+    else if (string_equals(v2.item0, "w", 1) && 1) {
+        string_drop(v2.item0);
+        drop_Union_Down_Left_Right_Up(v2.item1);
+        v3 = (Union_Down_Left_Right_Up){.tag=Union_Down_Left_Right_Up_Up, .as.v3=(Unit){0}};
+    }
+    else if (string_equals(v2.item0, "s", 1) && 1) {
+        string_drop(v2.item0);
+        drop_Union_Down_Left_Right_Up(v2.item1);
+        v3 = (Union_Down_Left_Right_Up){.tag=Union_Down_Left_Right_Up_Down, .as.v0=(Unit){0}};
+    }
+    else if (string_equals(v2.item0, "a", 1) && 1) {
+        string_drop(v2.item0);
+        drop_Union_Down_Left_Right_Up(v2.item1);
+        v3 = (Union_Down_Left_Right_Up){.tag=Union_Down_Left_Right_Up_Left, .as.v1=(Unit){0}};
+    }
+    else if (string_equals(v2.item0, "d", 1) && 1) {
+        string_drop(v2.item0);
+        drop_Union_Down_Left_Right_Up(v2.item1);
+        v3 = (Union_Down_Left_Right_Up){.tag=Union_Down_Left_Right_Up_Right, .as.v2=(Unit){0}};
+    }
+    else {
+        string_drop(v2.item0);
+        drop_Union_Down_Left_Right_Up(v2.item1);
+        v3 = share_Union_Down_Left_Right_Up(dir);
+    }
+    drop_Union_Down_Left_Right_Up(dir);
+    string_drop(key);
+    return v3;
+}
+String _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fsnake_u25_2Elm_u40_cell(void *environment, Tuple_Int_Int spot, List_Tuple_Int_Int body, Tuple_Int_Int food) {
+    (void)environment;
+    List_Tuple_Int_Int body_2 = share_List_Tuple_Int_Int(body);
+    String v2 = NULL;
     switch (body_2.tag) {
-        case List_Tuple_Int_Int_nil:
-        {
-            v2 = false;
-            break;
-        }
         case List_Tuple_Int_Int_cons:
         {
-            Tuple_Tuple_Int_Int_List_Tuple_Int_Int v4 = (unique_context(body_2.as.v1) ? *body_2.as.v1 : (Tuple_Tuple_Int_Int_List_Tuple_Int_Int){(*body_2.as.v1).item0, share_List_Tuple_Int_Int((*body_2.as.v1).item1)});
+            Tuple_Tuple_Int_Int_List_Tuple_Int_Int v3 = (unique_context(body_2.as.v1) ? *body_2.as.v1 : (Tuple_Tuple_Int_Int_List_Tuple_Int_Int){(*body_2.as.v1).item0, share_List_Tuple_Int_Int((*body_2.as.v1).item1)});
             release_context(body_2.as.v1);
-            Tuple_Int_Int segment = v4.item0;
-            bool v10 = equals_Tuple_Int_Int(segment, spot);
-            bool v11 = false;
-            if (v10) {
-                v11 = true;
+            drop_List_Tuple_Int_Int(v3.item1);
+            Tuple_Int_Int head = v3.item0;
+            bool v8 = equals_Tuple_Int_Int(spot, head);
+            String v9 = NULL;
+            if (v8) {
+                v9 = string_new("O", 1);
             }
             else {
-                List_Tuple_Int_Int rest = share_List_Tuple_Int_Int(v4.item1);
-                v11 = _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fsnake_u25_2Elm_u40_contains(NULL, rest, spot);
+                List_Tuple_Int_Int body_3 = share_List_Tuple_Int_Int(body);
+                bool v16 = _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fsnake_u25_2Elm_u40_contains(NULL, body_3, spot);
+                String v17 = NULL;
+                if (v16) {
+                    v17 = string_new("o", 1);
+                }
+                else {
+                    bool v23 = equals_Tuple_Int_Int(spot, food);
+                    String v24 = NULL;
+                    if (v23) {
+                        v24 = string_new("*", 1);
+                    }
+                    else {
+                        v24 = string_new(".", 1);
+                    }
+                    v17 = v24;
+                }
+                v9 = v17;
             }
-            drop_List_Tuple_Int_Int(v4.item1);
-            v2 = v11;
+            v2 = v9;
+            break;
+        }
+        case List_Tuple_Int_Int_nil:
+        {
+            v2 = string_new(".", 1);
             break;
         }
     }
+    drop_List_Tuple_Int_Int(body);
+    return v2;
+}
+bool _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fsnake_u25_2Elm_u40_crashed(void *environment, Tuple_Int_Int head, List_Tuple_Int_Int body) {
+    (void)environment;
+    int64_t x = head.item0;
+    bool v5 = false;
+    if (x < 0) {
+        v5 = true;
+    }
+    else {
+        int64_t x_2 = head.item0;
+        int64_t v8 = _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fsnake_u25_2Elm_u40_width(NULL);
+        v5 = x_2 >= v8;
+    }
+    bool v10 = false;
+    if (v5) {
+        v10 = true;
+    }
+    else {
+        int64_t y = head.item1;
+        v10 = y < 0;
+    }
+    bool v14 = false;
+    if (v10) {
+        v14 = true;
+    }
+    else {
+        int64_t y_2 = head.item1;
+        int64_t v17 = _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fsnake_u25_2Elm_u40_height(NULL);
+        v14 = y_2 >= v17;
+    }
+    bool v19 = false;
+    if (v14) {
+        v19 = true;
+    }
+    else {
+        List_Tuple_Int_Int body_2 = share_List_Tuple_Int_Int(body);
+        v19 = _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fsnake_u25_2Elm_u40_contains(NULL, body_2, head);
+    }
+    bool v2 = v19;
     drop_List_Tuple_Int_Int(body);
     return v2;
 }
@@ -143,9 +282,209 @@ int64_t _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flamina
     (void)environment;
     return 10;
 }
-int64_t _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fsnake_u25_2Elm_u40_width(void *environment) {
+Outcome1 _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fsnake_u25_2Elm_u40_game(void *environment) {
     (void)environment;
-    return 20;
+    Tuple_Int_Int v2 = (Tuple_Int_Int){5, 5};
+    Tuple_Int_Int v5 = (Tuple_Int_Int){4, 5};
+    Tuple_Int_Int v8 = (Tuple_Int_Int){3, 5};
+    List_Tuple_Int_Int v9 = (List_Tuple_Int_Int){.tag=List_Tuple_Int_Int_nil, .as.v0=(Unit){0}};
+    Tuple_Tuple_Int_Int_List_Tuple_Int_Int *v11 = allocate_context(sizeof *v11);
+    *v11 = (Tuple_Tuple_Int_Int_List_Tuple_Int_Int){v8, v9};
+    List_Tuple_Int_Int v10 = (List_Tuple_Int_Int){.tag=List_Tuple_Int_Int_cons, .as.v1=v11};
+    Tuple_Tuple_Int_Int_List_Tuple_Int_Int *v13 = allocate_context(sizeof *v13);
+    *v13 = (Tuple_Tuple_Int_Int_List_Tuple_Int_Int){v5, v10};
+    List_Tuple_Int_Int v12 = (List_Tuple_Int_Int){.tag=List_Tuple_Int_Int_cons, .as.v1=v13};
+    Tuple_Tuple_Int_Int_List_Tuple_Int_Int *v14 = allocate_context(sizeof *v14);
+    *v14 = (Tuple_Tuple_Int_Int_List_Tuple_Int_Int){v2, v12};
+    List_Tuple_Int_Int body = (List_Tuple_Int_Int){.tag=List_Tuple_Int_Int_cons, .as.v1=v14};
+    List_Tuple_Int_Int body_2 = share_List_Tuple_Int_Int(body);
+    Union_Down_Left_Right_Up v19 = (Union_Down_Left_Right_Up){.tag=Union_Down_Left_Right_Up_Right, .as.v2=(Unit){0}};
+    List_Tuple_Int_Int body_3 = share_List_Tuple_Int_Int(body);
+    Outcome0 raised0 = _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fsnake_u25_2Elm_u40_placeFood(NULL, body_3);
+    if (__builtin_expect(raised0.failed, 0)) {
+        drop_Union_Down_Left_Right_Up(v19);
+        drop_List_Tuple_Int_Int(body_2);
+        if (((Callable_Value_196fc0868a){0}).dispose) {
+            ((Callable_Value_196fc0868a){0}).dispose(((Callable_Value_196fc0868a){0}).environment);
+        }
+        drop_List_Tuple_Int_Int(body);
+        return (Outcome1){.failed = true, .as.error = convert_error0(raised0.as.error)};
+    }
+    Tuple_Int_Int v23 = raised0.as.ok;
+    Outcome1 raised1 = _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fsnake_u25_2Elm_u40_play(NULL, body_2, v19, v23, 0);
+    if (__builtin_expect(raised1.failed, 0)) {
+        drop_List_Tuple_Int_Int(body);
+        return (Outcome1){.failed = true, .as.error = raised1.as.error};
+    }
+    int64_t score = raised1.as.ok;
+    string_builder v28 = {0};
+    builder_bytes(&v28, "game over, score ", 17);
+    builder_int(&v28, score);
+    builder_bytes(&v28, "", 0);
+    String v27 = builder_finish(&v28);
+    Outcome3 raised2 = native2(NULL, v27);
+    if (__builtin_expect(raised2.failed, 0)) {
+        drop_List_Tuple_Int_Int(body);
+        return (Outcome1){.failed = true, .as.error = convert_error1(raised2.as.error)};
+    }
+    drop_List_Tuple_Int_Int(body);
+    return (Outcome1){.as.ok = score};
+}
+Outcome1 _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fsnake_u25_2Elm_u40_play(void *environment, List_Tuple_Int_Int body, Union_Down_Left_Right_Up dir, Tuple_Int_Int food, int64_t score) {
+    (void)environment;
+    List_Tuple_Int_Int body_2 = share_List_Tuple_Int_Int(body);
+    Outcome3 raised3 = _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fsnake_u25_2Elm_u40_render(NULL, body_2, food, score);
+    if (__builtin_expect(raised3.failed, 0)) {
+        drop_Union_Down_Left_Right_Up(dir);
+        drop_List_Tuple_Int_Int(body);
+        return (Outcome1){.failed = true, .as.error = convert_error1(raised3.as.error)};
+    }
+    Outcome4 raised4 = native3(NULL, 150);
+    if (__builtin_expect(raised4.failed, 0)) {
+        drop_Union_Down_Left_Right_Up(dir);
+        drop_List_Tuple_Int_Int(body);
+        return (Outcome1){.failed = true, .as.error = convert_error1(raised4.as.error)};
+    }
+    String key = raised4.as.ok;
+    String key_2 = string_share(key);
+    String v10 = string_new("q", 1);
+    bool v11 = equals_String(key_2, v10);
+    int64_t v12 = 0;
+    if (v11) {
+        v12 = score;
+    }
+    else {
+        Union_Down_Left_Right_Up dir_3 = share_Union_Down_Left_Right_Up(dir);
+        String key_3 = string_share(key);
+        Union_Down_Left_Right_Up dir_2 = _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fsnake_u25_2Elm_u40_turn(NULL, dir_3, key_3);
+        List_Tuple_Int_Int body_3 = share_List_Tuple_Int_Int(body);
+        int64_t v19 = 0;
+        switch (body_3.tag) {
+            case List_Tuple_Int_Int_nil:
+            {
+                v19 = score;
+                break;
+            }
+            case List_Tuple_Int_Int_cons:
+            {
+                Tuple_Tuple_Int_Int_List_Tuple_Int_Int v20 = (unique_context(body_3.as.v1) ? *body_3.as.v1 : (Tuple_Tuple_Int_Int_List_Tuple_Int_Int){(*body_3.as.v1).item0, share_List_Tuple_Int_Int((*body_3.as.v1).item1)});
+                release_context(body_3.as.v1);
+                drop_List_Tuple_Int_Int(v20.item1);
+                Tuple_Int_Int head = v20.item0;
+                Union_Down_Left_Right_Up dir_2_2 = share_Union_Down_Left_Right_Up(dir_2);
+                Tuple_Int_Int next = _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fsnake_u25_2Elm_u40_step(NULL, head, dir_2_2);
+                List_Tuple_Int_Int body_4 = share_List_Tuple_Int_Int(body);
+                bool v32 = _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fsnake_u25_2Elm_u40_crashed(NULL, next, body_4);
+                int64_t v33 = 0;
+                if (v32) {
+                    v33 = score;
+                }
+                else {
+                    bool v38 = equals_Tuple_Int_Int(next, food);
+                    int64_t v39 = 0;
+                    if (v38) {
+                        List_Tuple_Int_Int body_5 = share_List_Tuple_Int_Int(body);
+                        Tuple_Tuple_Int_Int_List_Tuple_Int_Int *v44 = allocate_context(sizeof *v44);
+                        *v44 = (Tuple_Tuple_Int_Int_List_Tuple_Int_Int){next, body_5};
+                        List_Tuple_Int_Int grown = (List_Tuple_Int_Int){.tag=List_Tuple_Int_Int_cons, .as.v1=v44};
+                        List_Tuple_Int_Int grown_2 = share_List_Tuple_Int_Int(grown);
+                        Union_Down_Left_Right_Up dir_2_3 = share_Union_Down_Left_Right_Up(dir_2);
+                        List_Tuple_Int_Int grown_3 = share_List_Tuple_Int_Int(grown);
+                        Outcome0 raised5 = _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fsnake_u25_2Elm_u40_placeFood(NULL, grown_3);
+                        if (__builtin_expect(raised5.failed, 0)) {
+                            drop_Union_Down_Left_Right_Up(dir_2_3);
+                            drop_List_Tuple_Int_Int(grown_2);
+                            if (((Callable_Value_196fc0868a){0}).dispose) {
+                                ((Callable_Value_196fc0868a){0}).dispose(((Callable_Value_196fc0868a){0}).environment);
+                            }
+                            drop_List_Tuple_Int_Int(grown);
+                            drop_Union_Down_Left_Right_Up(dir_2);
+                            string_drop(key);
+                            drop_Union_Down_Left_Right_Up(dir);
+                            drop_List_Tuple_Int_Int(body);
+                            return (Outcome1){.failed = true, .as.error = convert_error0(raised5.as.error)};
+                        }
+                        Tuple_Int_Int v54 = raised5.as.ok;
+                        Outcome1 raised6 = _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fsnake_u25_2Elm_u40_play(NULL, grown_2, dir_2_3, v54, int_add(score, 1));
+                        if (__builtin_expect(raised6.failed, 0)) {
+                            drop_List_Tuple_Int_Int(grown);
+                            drop_Union_Down_Left_Right_Up(dir_2);
+                            string_drop(key);
+                            drop_Union_Down_Left_Right_Up(dir);
+                            drop_List_Tuple_Int_Int(body);
+                            return (Outcome1){.failed = true, .as.error = raised6.as.error};
+                        }
+                        int64_t v57 = raised6.as.ok;
+                        drop_List_Tuple_Int_Int(grown);
+                        v39 = v57;
+                    }
+                    else {
+                        List_Tuple_Int_Int body_6 = share_List_Tuple_Int_Int(body);
+                        List_Tuple_Int_Int v64 = _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fsnake_u25_2Elm_u40_dropLast(NULL, body_6);
+                        Tuple_Tuple_Int_Int_List_Tuple_Int_Int *v66 = allocate_context(sizeof *v66);
+                        *v66 = (Tuple_Tuple_Int_Int_List_Tuple_Int_Int){next, v64};
+                        List_Tuple_Int_Int v65 = (List_Tuple_Int_Int){.tag=List_Tuple_Int_Int_cons, .as.v1=v66};
+                        Union_Down_Left_Right_Up dir_2_4 = share_Union_Down_Left_Right_Up(dir_2);
+                        Outcome1 raised7 = _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fsnake_u25_2Elm_u40_play(NULL, v65, dir_2_4, food, score);
+                        if (__builtin_expect(raised7.failed, 0)) {
+                            drop_Union_Down_Left_Right_Up(dir_2);
+                            string_drop(key);
+                            drop_Union_Down_Left_Right_Up(dir);
+                            drop_List_Tuple_Int_Int(body);
+                            return (Outcome1){.failed = true, .as.error = raised7.as.error};
+                        }
+                        v39 = raised7.as.ok;
+                    }
+                    v33 = v39;
+                }
+                v19 = v33;
+                break;
+            }
+        }
+        drop_Union_Down_Left_Right_Up(dir_2);
+        v12 = v19;
+    }
+    string_drop(key);
+    int64_t v9 = v12;
+    drop_List_Tuple_Int_Int(body);
+    drop_Union_Down_Left_Right_Up(dir);
+    return (Outcome1){.as.ok = v9};
+}
+Outcome0 _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fsnake_u25_2Elm_u40_placeFood(void *environment, List_Tuple_Int_Int body) {
+    (void)environment;
+    int64_t v2 = _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fsnake_u25_2Elm_u40_width(NULL);
+    Outcome2 raised8 = native0(NULL, v2);
+    if (__builtin_expect(raised8.failed, 0)) {
+        drop_List_Tuple_Int_Int(body);
+        return (Outcome0){.failed = true, .as.error = raised8.as.error};
+    }
+    int64_t v3 = raised8.as.ok;
+    int64_t v6 = _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fsnake_u25_2Elm_u40_height(NULL);
+    Outcome2 raised9 = native0(NULL, v6);
+    if (__builtin_expect(raised9.failed, 0)) {
+        drop_List_Tuple_Int_Int(body);
+        return (Outcome0){.failed = true, .as.error = raised9.as.error};
+    }
+    int64_t v7 = raised9.as.ok;
+    Tuple_Int_Int spot = (Tuple_Int_Int){v3, v7};
+    List_Tuple_Int_Int body_2 = share_List_Tuple_Int_Int(body);
+    bool v14 = _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fsnake_u25_2Elm_u40_contains(NULL, body_2, spot);
+    Tuple_Int_Int v15 = {0};
+    if (v14) {
+        List_Tuple_Int_Int body_3 = share_List_Tuple_Int_Int(body);
+        Outcome0 raised10 = _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fsnake_u25_2Elm_u40_placeFood(NULL, body_3);
+        if (__builtin_expect(raised10.failed, 0)) {
+            drop_List_Tuple_Int_Int(body);
+            return (Outcome0){.failed = true, .as.error = raised10.as.error};
+        }
+        v15 = raised10.as.ok;
+    }
+    else {
+        v15 = spot;
+    }
+    Tuple_Int_Int v8 = v15;
+    drop_List_Tuple_Int_Int(body);
+    return (Outcome0){.as.ok = v8};
 }
 Tuple_Int_Int _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fsnake_u25_2Elm_u40_step(void *environment, Tuple_Int_Int spot, Union_Down_Left_Right_Up dir) {
     (void)environment;
@@ -185,458 +524,119 @@ Tuple_Int_Int _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2F
     drop_Union_Down_Left_Right_Up(dir);
     return v2;
 }
-String _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fsnake_u25_2Elm_u40_rowText(void *environment, int64_t x, int64_t y, List_Tuple_Int_Int body, Tuple_Int_Int food) {
+int64_t _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fsnake_u25_2Elm_u40_width(void *environment) {
     (void)environment;
-    int64_t v4 = _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fsnake_u25_2Elm_u40_width(NULL);
-    String v6 = NULL;
-    if (x >= v4) {
-        v6 = string_new("", 0);
-    }
-    else {
-        Tuple_Int_Int v13 = (Tuple_Int_Int){x, y};
-        List_Tuple_Int_Int body_2 = share_List_Tuple_Int_Int(body);
-        String v18 = _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fsnake_u25_2Elm_u40_cell(NULL, v13, body_2, food);
-        List_Tuple_Int_Int body_3 = share_List_Tuple_Int_Int(body);
-        String v31 = _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fsnake_u25_2Elm_u40_rowText(NULL, int_add(x, 1), y, body_3, food);
-        string_builder v33 = {0};
-        builder_bytes(&v33, "", 0);
-        builder_string(&v33, v18);
-        builder_bytes(&v33, "", 0);
-        builder_string(&v33, v31);
-        builder_bytes(&v33, "", 0);
-        v6 = builder_finish(&v33);
-    }
-    drop_List_Tuple_Int_Int(body);
-    return v6;
-}
-Union_Down_Left_Right_Up _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fsnake_u25_2Elm_u40_turn(void *environment, Union_Down_Left_Right_Up dir, String key) {
-    (void)environment;
-    String key_2 = string_share(key);
-    Union_Down_Left_Right_Up dir_2 = share_Union_Down_Left_Right_Up(dir);
-    Tuple_String_Union_Down_Left_Right_Up v4 = (Tuple_String_Union_Down_Left_Right_Up){key_2, dir_2};
-    Union_Down_Left_Right_Up v5 = {0};
-    if (string_equals(v4.item0, "w", 1) && v4.item1.tag == Union_Down_Left_Right_Up_Down) {
-        string_drop(v4.item0);
-        v5 = share_Union_Down_Left_Right_Up(dir);
-    }
-    else if (string_equals(v4.item0, "s", 1) && v4.item1.tag == Union_Down_Left_Right_Up_Up) {
-        string_drop(v4.item0);
-        v5 = share_Union_Down_Left_Right_Up(dir);
-    }
-    else if (string_equals(v4.item0, "a", 1) && v4.item1.tag == Union_Down_Left_Right_Up_Right) {
-        string_drop(v4.item0);
-        v5 = share_Union_Down_Left_Right_Up(dir);
-    }
-    else if (string_equals(v4.item0, "d", 1) && v4.item1.tag == Union_Down_Left_Right_Up_Left) {
-        string_drop(v4.item0);
-        v5 = share_Union_Down_Left_Right_Up(dir);
-    }
-    else if (string_equals(v4.item0, "w", 1) && 1) {
-        string_drop(v4.item0);
-        drop_Union_Down_Left_Right_Up(v4.item1);
-        v5 = (Union_Down_Left_Right_Up){.tag=Union_Down_Left_Right_Up_Up, .as.v3=(Unit){0}};
-    }
-    else if (string_equals(v4.item0, "s", 1) && 1) {
-        string_drop(v4.item0);
-        drop_Union_Down_Left_Right_Up(v4.item1);
-        v5 = (Union_Down_Left_Right_Up){.tag=Union_Down_Left_Right_Up_Down, .as.v0=(Unit){0}};
-    }
-    else if (string_equals(v4.item0, "a", 1) && 1) {
-        string_drop(v4.item0);
-        drop_Union_Down_Left_Right_Up(v4.item1);
-        v5 = (Union_Down_Left_Right_Up){.tag=Union_Down_Left_Right_Up_Left, .as.v1=(Unit){0}};
-    }
-    else if (string_equals(v4.item0, "d", 1) && 1) {
-        string_drop(v4.item0);
-        drop_Union_Down_Left_Right_Up(v4.item1);
-        v5 = (Union_Down_Left_Right_Up){.tag=Union_Down_Left_Right_Up_Right, .as.v2=(Unit){0}};
-    }
-    else {
-        string_drop(v4.item0);
-        drop_Union_Down_Left_Right_Up(v4.item1);
-        v5 = share_Union_Down_Left_Right_Up(dir);
-    }
-    drop_Union_Down_Left_Right_Up(dir);
-    string_drop(key);
-    return v5;
-}
-Outcome0 _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fsnake_u25_2Elm_u40_placeFood(void *environment, List_Tuple_Int_Int body) {
-    (void)environment;
-    int64_t v2 = _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fsnake_u25_2Elm_u40_width(NULL);
-    Outcome2 raised0 = native3(NULL, v2);
-    if (__builtin_expect(raised0.failed, 0)) {
-        drop_List_Tuple_Int_Int(body);
-        return (Outcome0){.failed = true, .as.error = raised0.as.error};
-    }
-    int64_t v3 = raised0.as.ok;
-    int64_t v6 = _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fsnake_u25_2Elm_u40_height(NULL);
-    Outcome2 raised1 = native3(NULL, v6);
-    if (__builtin_expect(raised1.failed, 0)) {
-        drop_List_Tuple_Int_Int(body);
-        return (Outcome0){.failed = true, .as.error = raised1.as.error};
-    }
-    int64_t v7 = raised1.as.ok;
-    Tuple_Int_Int spot = (Tuple_Int_Int){v3, v7};
-    List_Tuple_Int_Int body_2 = share_List_Tuple_Int_Int(body);
-    bool v14 = _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fsnake_u25_2Elm_u40_contains(NULL, body_2, spot);
-    Tuple_Int_Int v15 = {0};
-    if (v14) {
-        List_Tuple_Int_Int body_3 = share_List_Tuple_Int_Int(body);
-        Outcome0 raised2 = _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fsnake_u25_2Elm_u40_placeFood(NULL, body_3);
-        if (__builtin_expect(raised2.failed, 0)) {
-            drop_List_Tuple_Int_Int(body);
-            return (Outcome0){.failed = true, .as.error = raised2.as.error};
-        }
-        v15 = raised2.as.ok;
-    }
-    else {
-        v15 = spot;
-    }
-    Tuple_Int_Int v8 = v15;
-    drop_List_Tuple_Int_Int(body);
-    return (Outcome0){.as.ok = v8};
+    return 20;
 }
 Outcome3 _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fsnake_u25_2Elm_u40_render(void *environment, List_Tuple_Int_Int body, Tuple_Int_Int food, int64_t score) {
     (void)environment;
     String v1 = string_new("\033[H\033[2J", 7);
-    Outcome3 raised3 = native0(NULL, v1);
-    if (__builtin_expect(raised3.failed, 0)) {
+    Outcome3 raised11 = native1(NULL, v1);
+    if (__builtin_expect(raised11.failed, 0)) {
         drop_List_Tuple_Int_Int(body);
-        return (Outcome3){.failed = true, .as.error = raised3.as.error};
+        return (Outcome3){.failed = true, .as.error = raised11.as.error};
     }
-    string_builder v8 = {0};
-    builder_bytes(&v8, "score: ", 7);
-    builder_int(&v8, score);
-    builder_bytes(&v8, "   (w/a/s/d to steer, q to quit)", 32);
-    String v7 = builder_finish(&v8);
-    Outcome3 raised4 = native2(NULL, v7);
-    if (__builtin_expect(raised4.failed, 0)) {
+    string_builder v6 = {0};
+    builder_bytes(&v6, "score: ", 7);
+    builder_int(&v6, score);
+    builder_bytes(&v6, "   (w/a/s/d to steer, q to quit)", 32);
+    String v5 = builder_finish(&v6);
+    Outcome3 raised12 = native2(NULL, v5);
+    if (__builtin_expect(raised12.failed, 0)) {
         drop_List_Tuple_Int_Int(body);
-        return (Outcome3){.failed = true, .as.error = raised4.as.error};
+        return (Outcome3){.failed = true, .as.error = raised12.as.error};
     }
     List_Tuple_Int_Int body_2 = share_List_Tuple_Int_Int(body);
-    Outcome3 raised5 = _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fsnake_u25_2Elm_u40_drawRows(NULL, 0, body_2, food);
-    if (__builtin_expect(raised5.failed, 0)) {
+    Outcome3 raised13 = _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fsnake_u25_2Elm_u40_drawRows(NULL, 0, body_2, food);
+    if (__builtin_expect(raised13.failed, 0)) {
         drop_List_Tuple_Int_Int(body);
-        return (Outcome3){.failed = true, .as.error = raised5.as.error};
+        return (Outcome3){.failed = true, .as.error = raised13.as.error};
     }
-    Unit v17 = raised5.as.ok;
+    Unit v15 = raised13.as.ok;
     drop_List_Tuple_Int_Int(body);
-    return (Outcome3){.as.ok = v17};
+    return (Outcome3){.as.ok = v15};
 }
-List_Tuple_Int_Int _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fsnake_u25_2Elm_u40_dropLast(void *environment, List_Tuple_Int_Int body) {
+bool _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fsnake_u25_2Elm_u40_contains(void *environment, List_Tuple_Int_Int body, Tuple_Int_Int spot) {
     (void)environment;
     List_Tuple_Int_Int body_2 = share_List_Tuple_Int_Int(body);
-    List_Tuple_Int_Int v2 = {0};
-    if (body_2.tag == List_Tuple_Int_Int_nil) {
-        v2 = (List_Tuple_Int_Int){.tag=List_Tuple_Int_Int_nil, .as.v0=(Unit){0}};
-    }
-    else if (body_2.tag == List_Tuple_Int_Int_cons && (*body_2.as.v1).item1.tag == List_Tuple_Int_Int_nil) {
-        Tuple_Tuple_Int_Int_List_Tuple_Int_Int v4 = (unique_context(body_2.as.v1) ? *body_2.as.v1 : (Tuple_Tuple_Int_Int_List_Tuple_Int_Int){(*body_2.as.v1).item0, share_List_Tuple_Int_Int((*body_2.as.v1).item1)});
-        (void)v4;
-        release_context(body_2.as.v1);
-        v2 = (List_Tuple_Int_Int){.tag=List_Tuple_Int_Int_nil, .as.v0=(Unit){0}};
-    }
-    else if (body_2.tag == List_Tuple_Int_Int_cons) {
-        Tuple_Tuple_Int_Int_List_Tuple_Int_Int v6 = (unique_context(body_2.as.v1) ? *body_2.as.v1 : (Tuple_Tuple_Int_Int_List_Tuple_Int_Int){(*body_2.as.v1).item0, share_List_Tuple_Int_Int((*body_2.as.v1).item1)});
-        release_context(body_2.as.v1);
-        Tuple_Int_Int segment = v6.item0;
-        List_Tuple_Int_Int rest = share_List_Tuple_Int_Int(v6.item1);
-        List_Tuple_Int_Int v12 = _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fsnake_u25_2Elm_u40_dropLast(NULL, rest);
-        Tuple_Tuple_Int_Int_List_Tuple_Int_Int *v14 = allocate_context(sizeof *v14);
-        *v14 = (Tuple_Tuple_Int_Int_List_Tuple_Int_Int){segment, v12};
-        List_Tuple_Int_Int v13 = (List_Tuple_Int_Int){.tag=List_Tuple_Int_Int_cons, .as.v1=v14};
-        drop_List_Tuple_Int_Int(v6.item1);
-        v2 = v13;
-    }
-    else {
-        abort();
-    }
-    drop_List_Tuple_Int_Int(body);
-    return v2;
-}
-Outcome1 _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fsnake_u25_2Elm_u40_play(void *environment, List_Tuple_Int_Int body, Union_Down_Left_Right_Up dir, Tuple_Int_Int food, int64_t score) {
-    (void)environment;
-    List_Tuple_Int_Int body_2 = share_List_Tuple_Int_Int(body);
-    Outcome3 raised6 = _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fsnake_u25_2Elm_u40_render(NULL, body_2, food, score);
-    if (__builtin_expect(raised6.failed, 0)) {
-        drop_Union_Down_Left_Right_Up(dir);
-        drop_List_Tuple_Int_Int(body);
-        return (Outcome1){.failed = true, .as.error = convert_error0(raised6.as.error)};
-    }
-    Outcome4 raised7 = native1(NULL, 150);
-    if (__builtin_expect(raised7.failed, 0)) {
-        drop_Union_Down_Left_Right_Up(dir);
-        drop_List_Tuple_Int_Int(body);
-        return (Outcome1){.failed = true, .as.error = convert_error0(raised7.as.error)};
-    }
-    String key = raised7.as.ok;
-    String key_2 = string_share(key);
-    String v15 = string_new("q", 1);
-    bool v16 = equals_String(key_2, v15);
-    int64_t v17 = 0;
-    if (v16) {
-        v17 = score;
-    }
-    else {
-        Union_Down_Left_Right_Up dir_3 = share_Union_Down_Left_Right_Up(dir);
-        String key_3 = string_share(key);
-        Union_Down_Left_Right_Up dir_2 = _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fsnake_u25_2Elm_u40_turn(NULL, dir_3, key_3);
-        List_Tuple_Int_Int body_3 = share_List_Tuple_Int_Int(body);
-        int64_t v28 = 0;
-        switch (body_3.tag) {
-            case List_Tuple_Int_Int_nil:
-            {
-                v28 = score;
-                break;
-            }
-            case List_Tuple_Int_Int_cons:
-            {
-                Tuple_Tuple_Int_Int_List_Tuple_Int_Int v31 = (unique_context(body_3.as.v1) ? *body_3.as.v1 : (Tuple_Tuple_Int_Int_List_Tuple_Int_Int){(*body_3.as.v1).item0, share_List_Tuple_Int_Int((*body_3.as.v1).item1)});
-                release_context(body_3.as.v1);
-                drop_List_Tuple_Int_Int(v31.item1);
-                Tuple_Int_Int head = v31.item0;
-                Union_Down_Left_Right_Up dir_2_2 = share_Union_Down_Left_Right_Up(dir_2);
-                Tuple_Int_Int next = _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fsnake_u25_2Elm_u40_step(NULL, head, dir_2_2);
-                List_Tuple_Int_Int body_4 = share_List_Tuple_Int_Int(body);
-                bool v43 = _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fsnake_u25_2Elm_u40_crashed(NULL, next, body_4);
-                int64_t v44 = 0;
-                if (v43) {
-                    v44 = score;
-                }
-                else {
-                    bool v52 = equals_Tuple_Int_Int(next, food);
-                    int64_t v53 = 0;
-                    if (v52) {
-                        List_Tuple_Int_Int body_5 = share_List_Tuple_Int_Int(body);
-                        Tuple_Tuple_Int_Int_List_Tuple_Int_Int *v58 = allocate_context(sizeof *v58);
-                        *v58 = (Tuple_Tuple_Int_Int_List_Tuple_Int_Int){next, body_5};
-                        List_Tuple_Int_Int grown = (List_Tuple_Int_Int){.tag=List_Tuple_Int_Int_cons, .as.v1=v58};
-                        List_Tuple_Int_Int grown_2 = share_List_Tuple_Int_Int(grown);
-                        Union_Down_Left_Right_Up dir_2_3 = share_Union_Down_Left_Right_Up(dir_2);
-                        List_Tuple_Int_Int grown_3 = share_List_Tuple_Int_Int(grown);
-                        Outcome0 raised8 = _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fsnake_u25_2Elm_u40_placeFood(NULL, grown_3);
-                        if (__builtin_expect(raised8.failed, 0)) {
-                            drop_Union_Down_Left_Right_Up(dir_2_3);
-                            drop_List_Tuple_Int_Int(grown_2);
-                            if (((Callable_Value_196fc0868a){0}).dispose) {
-                                ((Callable_Value_196fc0868a){0}).dispose(((Callable_Value_196fc0868a){0}).environment);
-                            }
-                            drop_List_Tuple_Int_Int(grown);
-                            drop_Union_Down_Left_Right_Up(dir_2);
-                            string_drop(key);
-                            drop_Union_Down_Left_Right_Up(dir);
-                            drop_List_Tuple_Int_Int(body);
-                            return (Outcome1){.failed = true, .as.error = convert_error1(raised8.as.error)};
-                        }
-                        Tuple_Int_Int v68 = raised8.as.ok;
-                        Outcome1 raised9 = _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fsnake_u25_2Elm_u40_play(NULL, grown_2, dir_2_3, v68, int_add(score, 1));
-                        if (__builtin_expect(raised9.failed, 0)) {
-                            drop_List_Tuple_Int_Int(grown);
-                            drop_Union_Down_Left_Right_Up(dir_2);
-                            string_drop(key);
-                            drop_Union_Down_Left_Right_Up(dir);
-                            drop_List_Tuple_Int_Int(body);
-                            return (Outcome1){.failed = true, .as.error = raised9.as.error};
-                        }
-                        int64_t v74 = raised9.as.ok;
-                        drop_List_Tuple_Int_Int(grown);
-                        v53 = v74;
-                    }
-                    else {
-                        List_Tuple_Int_Int body_6 = share_List_Tuple_Int_Int(body);
-                        List_Tuple_Int_Int v81 = _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fsnake_u25_2Elm_u40_dropLast(NULL, body_6);
-                        Tuple_Tuple_Int_Int_List_Tuple_Int_Int *v83 = allocate_context(sizeof *v83);
-                        *v83 = (Tuple_Tuple_Int_Int_List_Tuple_Int_Int){next, v81};
-                        List_Tuple_Int_Int v82 = (List_Tuple_Int_Int){.tag=List_Tuple_Int_Int_cons, .as.v1=v83};
-                        Union_Down_Left_Right_Up dir_2_4 = share_Union_Down_Left_Right_Up(dir_2);
-                        Outcome1 raised10 = _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fsnake_u25_2Elm_u40_play(NULL, v82, dir_2_4, food, score);
-                        if (__builtin_expect(raised10.failed, 0)) {
-                            drop_Union_Down_Left_Right_Up(dir_2);
-                            string_drop(key);
-                            drop_Union_Down_Left_Right_Up(dir);
-                            drop_List_Tuple_Int_Int(body);
-                            return (Outcome1){.failed = true, .as.error = raised10.as.error};
-                        }
-                        v53 = raised10.as.ok;
-                    }
-                    v44 = v53;
-                }
-                v28 = v44;
-                break;
-            }
-        }
-        drop_Union_Down_Left_Right_Up(dir_2);
-        v17 = v28;
-    }
-    string_drop(key);
-    int64_t v11 = v17;
-    drop_List_Tuple_Int_Int(body);
-    drop_Union_Down_Left_Right_Up(dir);
-    return (Outcome1){.as.ok = v11};
-}
-Outcome3 _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fsnake_u25_2Elm_u40_drawRows(void *environment, int64_t y, List_Tuple_Int_Int body, Tuple_Int_Int food) {
-    (void)environment;
-    int64_t v4 = _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fsnake_u25_2Elm_u40_height(NULL);
-    Unit v6 = {0};
-    if (y >= v4) {
-        v6 = (Unit){0};
-    }
-    else {
-        List_Tuple_Int_Int body_2 = share_List_Tuple_Int_Int(body);
-        String v17 = _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fsnake_u25_2Elm_u40_rowText(NULL, 0, y, body_2, food);
-        Outcome3 raised11 = native2(NULL, v17);
-        if (__builtin_expect(raised11.failed, 0)) {
-            drop_List_Tuple_Int_Int(body);
-            return (Outcome3){.failed = true, .as.error = raised11.as.error};
-        }
-        List_Tuple_Int_Int body_3 = share_List_Tuple_Int_Int(body);
-        Outcome3 raised12 = _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fsnake_u25_2Elm_u40_drawRows(NULL, int_add(y, 1), body_3, food);
-        if (__builtin_expect(raised12.failed, 0)) {
-            drop_List_Tuple_Int_Int(body);
-            return (Outcome3){.failed = true, .as.error = raised12.as.error};
-        }
-        v6 = raised12.as.ok;
-    }
-    drop_List_Tuple_Int_Int(body);
-    return (Outcome3){.as.ok = v6};
-}
-String _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fsnake_u25_2Elm_u40_cell(void *environment, Tuple_Int_Int spot, List_Tuple_Int_Int body, Tuple_Int_Int food) {
-    (void)environment;
-    List_Tuple_Int_Int body_2 = share_List_Tuple_Int_Int(body);
-    String v2 = NULL;
+    bool v2 = false;
     switch (body_2.tag) {
+        case List_Tuple_Int_Int_nil:
+        {
+            v2 = false;
+            break;
+        }
         case List_Tuple_Int_Int_cons:
         {
-            Tuple_Tuple_Int_Int_List_Tuple_Int_Int v3 = (unique_context(body_2.as.v1) ? *body_2.as.v1 : (Tuple_Tuple_Int_Int_List_Tuple_Int_Int){(*body_2.as.v1).item0, share_List_Tuple_Int_Int((*body_2.as.v1).item1)});
+            Tuple_Tuple_Int_Int_List_Tuple_Int_Int v4 = (unique_context(body_2.as.v1) ? *body_2.as.v1 : (Tuple_Tuple_Int_Int_List_Tuple_Int_Int){(*body_2.as.v1).item0, share_List_Tuple_Int_Int((*body_2.as.v1).item1)});
             release_context(body_2.as.v1);
-            drop_List_Tuple_Int_Int(v3.item1);
-            Tuple_Int_Int head = v3.item0;
-            bool v9 = equals_Tuple_Int_Int(spot, head);
-            String v10 = NULL;
+            Tuple_Int_Int segment = v4.item0;
+            bool v9 = equals_Tuple_Int_Int(segment, spot);
+            bool v10 = false;
             if (v9) {
-                v10 = string_new("O", 1);
+                v10 = true;
             }
             else {
-                List_Tuple_Int_Int body_3 = share_List_Tuple_Int_Int(body);
-                bool v17 = _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fsnake_u25_2Elm_u40_contains(NULL, body_3, spot);
-                String v18 = NULL;
-                if (v17) {
-                    v18 = string_new("o", 1);
-                }
-                else {
-                    bool v25 = equals_Tuple_Int_Int(spot, food);
-                    String v26 = NULL;
-                    if (v25) {
-                        v26 = string_new("*", 1);
-                    }
-                    else {
-                        v26 = string_new(".", 1);
-                    }
-                    v18 = v26;
-                }
-                v10 = v18;
+                List_Tuple_Int_Int rest = share_List_Tuple_Int_Int(v4.item1);
+                v10 = _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fsnake_u25_2Elm_u40_contains(NULL, rest, spot);
             }
+            drop_List_Tuple_Int_Int(v4.item1);
             v2 = v10;
             break;
         }
-        case List_Tuple_Int_Int_nil:
-        {
-            v2 = string_new(".", 1);
-            break;
-        }
     }
     drop_List_Tuple_Int_Int(body);
     return v2;
 }
-Outcome1 _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fsnake_u25_2Elm_u40_game(void *environment) {
+Outcome3 _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fsnake_u25_2Elm_u40_drawRows(void *environment, int64_t y, List_Tuple_Int_Int body, Tuple_Int_Int food) {
     (void)environment;
-    Tuple_Int_Int v2 = (Tuple_Int_Int){5, 5};
-    Tuple_Int_Int v5 = (Tuple_Int_Int){4, 5};
-    Tuple_Int_Int v8 = (Tuple_Int_Int){3, 5};
-    List_Tuple_Int_Int v9 = (List_Tuple_Int_Int){.tag=List_Tuple_Int_Int_nil, .as.v0=(Unit){0}};
-    Tuple_Tuple_Int_Int_List_Tuple_Int_Int *v11 = allocate_context(sizeof *v11);
-    *v11 = (Tuple_Tuple_Int_Int_List_Tuple_Int_Int){v8, v9};
-    List_Tuple_Int_Int v10 = (List_Tuple_Int_Int){.tag=List_Tuple_Int_Int_cons, .as.v1=v11};
-    Tuple_Tuple_Int_Int_List_Tuple_Int_Int *v13 = allocate_context(sizeof *v13);
-    *v13 = (Tuple_Tuple_Int_Int_List_Tuple_Int_Int){v5, v10};
-    List_Tuple_Int_Int v12 = (List_Tuple_Int_Int){.tag=List_Tuple_Int_Int_cons, .as.v1=v13};
-    Tuple_Tuple_Int_Int_List_Tuple_Int_Int *v14 = allocate_context(sizeof *v14);
-    *v14 = (Tuple_Tuple_Int_Int_List_Tuple_Int_Int){v2, v12};
-    List_Tuple_Int_Int body = (List_Tuple_Int_Int){.tag=List_Tuple_Int_Int_cons, .as.v1=v14};
-    List_Tuple_Int_Int body_2 = share_List_Tuple_Int_Int(body);
-    Union_Down_Left_Right_Up v19 = (Union_Down_Left_Right_Up){.tag=Union_Down_Left_Right_Up_Right, .as.v2=(Unit){0}};
-    List_Tuple_Int_Int body_3 = share_List_Tuple_Int_Int(body);
-    Outcome0 raised13 = _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fsnake_u25_2Elm_u40_placeFood(NULL, body_3);
-    if (__builtin_expect(raised13.failed, 0)) {
-        drop_Union_Down_Left_Right_Up(v19);
-        drop_List_Tuple_Int_Int(body_2);
-        if (((Callable_Value_196fc0868a){0}).dispose) {
-            ((Callable_Value_196fc0868a){0}).dispose(((Callable_Value_196fc0868a){0}).environment);
-        }
-        drop_List_Tuple_Int_Int(body);
-        return (Outcome1){.failed = true, .as.error = convert_error1(raised13.as.error)};
-    }
-    Tuple_Int_Int v23 = raised13.as.ok;
-    Outcome1 raised14 = _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fsnake_u25_2Elm_u40_play(NULL, body_2, v19, v23, 0);
-    if (__builtin_expect(raised14.failed, 0)) {
-        drop_List_Tuple_Int_Int(body);
-        return (Outcome1){.failed = true, .as.error = raised14.as.error};
-    }
-    int64_t score = raised14.as.ok;
-    string_builder v30 = {0};
-    builder_bytes(&v30, "game over, score ", 17);
-    builder_int(&v30, score);
-    builder_bytes(&v30, "", 0);
-    String v29 = builder_finish(&v30);
-    Outcome3 raised15 = native2(NULL, v29);
-    if (__builtin_expect(raised15.failed, 0)) {
-        drop_List_Tuple_Int_Int(body);
-        return (Outcome1){.failed = true, .as.error = convert_error0(raised15.as.error)};
-    }
-    drop_List_Tuple_Int_Int(body);
-    return (Outcome1){.as.ok = score};
-}
-bool _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fsnake_u25_2Elm_u40_crashed(void *environment, Tuple_Int_Int head, List_Tuple_Int_Int body) {
-    (void)environment;
-    int64_t x = head.item0;
-    bool v8 = false;
-    if (x < 0) {
-        v8 = true;
-    }
-    else {
-        int64_t x_2 = head.item0;
-        int64_t v14 = _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fsnake_u25_2Elm_u40_width(NULL);
-        v8 = x_2 >= v14;
-    }
-    bool v16 = false;
-    if (v8) {
-        v16 = true;
-    }
-    else {
-        int64_t y = head.item1;
-        v16 = y < 0;
-    }
-    bool v23 = false;
-    if (v16) {
-        v23 = true;
-    }
-    else {
-        int64_t y_2 = head.item1;
-        int64_t v29 = _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fsnake_u25_2Elm_u40_height(NULL);
-        v23 = y_2 >= v29;
-    }
-    bool v31 = false;
-    if (v23) {
-        v31 = true;
+    int64_t v1 = _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fsnake_u25_2Elm_u40_height(NULL);
+    Unit v3 = {0};
+    if (y >= v1) {
+        v3 = (Unit){0};
     }
     else {
         List_Tuple_Int_Int body_2 = share_List_Tuple_Int_Int(body);
-        v31 = _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fsnake_u25_2Elm_u40_contains(NULL, body_2, head);
+        String v12 = _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fsnake_u25_2Elm_u40_rowText(NULL, 0, y, body_2, food);
+        Outcome3 raised14 = native2(NULL, v12);
+        if (__builtin_expect(raised14.failed, 0)) {
+            drop_List_Tuple_Int_Int(body);
+            return (Outcome3){.failed = true, .as.error = raised14.as.error};
+        }
+        List_Tuple_Int_Int body_3 = share_List_Tuple_Int_Int(body);
+        Outcome3 raised15 = _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fsnake_u25_2Elm_u40_drawRows(NULL, int_add(y, 1), body_3, food);
+        if (__builtin_expect(raised15.failed, 0)) {
+            drop_List_Tuple_Int_Int(body);
+            return (Outcome3){.failed = true, .as.error = raised15.as.error};
+        }
+        v3 = raised15.as.ok;
     }
-    bool v2 = v31;
     drop_List_Tuple_Int_Int(body);
-    return v2;
+    return (Outcome3){.as.ok = v3};
+}
+String _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fsnake_u25_2Elm_u40_rowText(void *environment, int64_t x, int64_t y, List_Tuple_Int_Int body, Tuple_Int_Int food) {
+    (void)environment;
+    int64_t v1 = _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fsnake_u25_2Elm_u40_width(NULL);
+    String v3 = NULL;
+    if (x >= v1) {
+        v3 = string_new("", 0);
+    }
+    else {
+        Tuple_Int_Int v6 = (Tuple_Int_Int){x, y};
+        List_Tuple_Int_Int body_2 = share_List_Tuple_Int_Int(body);
+        String v11 = _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fsnake_u25_2Elm_u40_cell(NULL, v6, body_2, food);
+        List_Tuple_Int_Int body_3 = share_List_Tuple_Int_Int(body);
+        String v19 = _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fsnake_u25_2Elm_u40_rowText(NULL, int_add(x, 1), y, body_3, food);
+        string_builder v21 = {0};
+        builder_bytes(&v21, "", 0);
+        builder_string(&v21, v11);
+        builder_bytes(&v21, "", 0);
+        builder_string(&v21, v19);
+        builder_bytes(&v21, "", 0);
+        v3 = builder_finish(&v21);
+    }
+    drop_List_Tuple_Int_Int(body);
+    return v3;
 }
 Union_Completed_Failed_Int_Union_InvalidRandomBound_IoError_Int_Tuple_String_String_String entry(void *environment) {
     (void)environment;
@@ -664,7 +664,33 @@ Union_Completed_Failed_Int_Union_InvalidRandomBound_IoError_Int_Tuple_String_Str
     caught16: ;
     return v0;
 }
-Outcome3 native0(void *environment, String arg0) {
+int64_t host_random_int64_t(int64_t value) {
+    (void)value;
+    static uint32_t state = 0;
+    if (value < 1 || value >= INT64_C(4294967296)) {
+        abort();
+    }
+    if (state == 0) {
+        const char *seed = getenv("LAMINAR_SEED");
+        state = seed ? (uint32_t)strtoul(seed, NULL, 10) : (uint32_t)time(NULL);
+        if (state == 0) {
+            state = 2463534242u;
+        }
+    }
+    state ^= state << 13;
+    state ^= state >> 17;
+    state ^= state << 5;
+    return (int64_t)(state % (uint32_t)value);
+}
+Outcome2 native0(void *environment, int64_t arg0) {
+    (void)environment;
+    (void)arg0;
+    if (arg0 < 1 || arg0 >= INT64_C(4294967296)) {
+        return (Outcome2){.failed=true, .as.error=(Union_InvalidRandomBound_Int){.tag=Union_InvalidRandomBound_Int_InvalidRandomBound, .as.v0=arg0}};
+    }
+    return (Outcome2){.as.ok = host_random_int64_t(arg0)};
+}
+Outcome3 native1(void *environment, String arg0) {
     (void)environment;
     (void)arg0;
     int outputFailed = 0;
@@ -679,7 +705,25 @@ Outcome3 native0(void *environment, String arg0) {
     }
     return (Outcome3){.as.ok = (Unit){0}};
 }
-Outcome4 native1(void *environment, int64_t arg0) {
+Outcome3 native2(void *environment, String arg0) {
+    (void)environment;
+    (void)arg0;
+    int outputFailed = 0;
+    if (arg0 && fwrite(arg0->bytes, 1, arg0->length, stdout) != arg0->length) {
+        outputFailed = 1;
+    }
+    if (fputc('\n', stdout) == EOF) {
+        outputFailed = 1;
+    }
+    if (fflush(stdout) != 0) outputFailed = 1;
+    string_drop(arg0);
+    if (outputFailed) {
+        int savedError = errno ? errno : EIO;
+        return (Outcome3){.failed=true, .as.error=(Union_IoError_Tuple_String_String_String){.tag=Union_IoError_Tuple_String_String_String_IoError, .as.v0=(Tuple_String_String_String){.item0=string_new(strerror(savedError), strlen(strerror(savedError))), .item1=string_new("print", 5), .item2=string_new("stdout", 6)}}};
+    }
+    return (Outcome3){.as.ok = (Unit){0}};
+}
+Outcome4 native3(void *environment, int64_t arg0) {
     (void)environment;
     (void)arg0;
     if (fflush(stdout) != 0) {
@@ -729,67 +773,12 @@ Outcome4 native1(void *environment, int64_t arg0) {
     }
     return (Outcome4){.as.ok = string_new(&byte, count == 1 ? 1 : 0)};
 }
-Outcome3 native2(void *environment, String arg0) {
-    (void)environment;
-    (void)arg0;
-    int outputFailed = 0;
-    if (arg0 && fwrite(arg0->bytes, 1, arg0->length, stdout) != arg0->length) {
-        outputFailed = 1;
-    }
-    if (fputc('\n', stdout) == EOF) {
-        outputFailed = 1;
-    }
-    if (fflush(stdout) != 0) outputFailed = 1;
-    string_drop(arg0);
-    if (outputFailed) {
-        int savedError = errno ? errno : EIO;
-        return (Outcome3){.failed=true, .as.error=(Union_IoError_Tuple_String_String_String){.tag=Union_IoError_Tuple_String_String_String_IoError, .as.v0=(Tuple_String_String_String){.item0=string_new(strerror(savedError), strlen(strerror(savedError))), .item1=string_new("print", 5), .item2=string_new("stdout", 6)}}};
-    }
-    return (Outcome3){.as.ok = (Unit){0}};
-}
-int64_t host_random_int64_t(int64_t value) {
-    (void)value;
-    static uint32_t state = 0;
-    if (value < 1 || value >= INT64_C(4294967296)) {
-        abort();
-    }
-    if (state == 0) {
-        const char *seed = getenv("LAMINAR_SEED");
-        state = seed ? (uint32_t)strtoul(seed, NULL, 10) : (uint32_t)time(NULL);
-        if (state == 0) {
-            state = 2463534242u;
-        }
-    }
-    state ^= state << 13;
-    state ^= state >> 17;
-    state ^= state << 5;
-    return (int64_t)(state % (uint32_t)value);
-}
-Outcome2 native3(void *environment, int64_t arg0) {
-    (void)environment;
-    (void)arg0;
-    if (arg0 < 1 || arg0 >= INT64_C(4294967296)) {
-        return (Outcome2){.failed=true, .as.error=(Union_InvalidRandomBound_Int){.tag=Union_InvalidRandomBound_Int_InvalidRandomBound, .as.v0=arg0}};
-    }
-    return (Outcome2){.as.ok = host_random_int64_t(arg0)};
-}
 List_Tuple_Int_Int share_List_Tuple_Int_Int(List_Tuple_Int_Int value) {
     (void)value;
     if (value.tag == List_Tuple_Int_Int_cons) {
         retain_context(value.as.v1);
     }
     return value;
-}
-_Bool equal_Tuple_Int_Int(Tuple_Int_Int left, Tuple_Int_Int right) {
-    (void)left;
-    (void)right;
-    return (left.item0 == right.item0) && (left.item1 == right.item1);
-}
-_Bool equals_Tuple_Int_Int(Tuple_Int_Int left, Tuple_Int_Int right) {
-    (void)left;
-    (void)right;
-    _Bool same = equal_Tuple_Int_Int(left, right);
-    return same;
 }
 Unit drop_List_Tuple_Int_Int(List_Tuple_Int_Int value) {
     (void)value;
@@ -809,7 +798,24 @@ Unit drop_Union_Down_Left_Right_Up(Union_Down_Left_Right_Up value) {
     (void)value;
     return (Unit){0};
 }
-Union_InvalidRandomBound_IoError_Int_Tuple_String_String_String convert_error0(Union_IoError_Tuple_String_String_String from) {
+_Bool equal_Tuple_Int_Int(Tuple_Int_Int left, Tuple_Int_Int right) {
+    (void)left;
+    (void)right;
+    return (left.item0 == right.item0) && (left.item1 == right.item1);
+}
+_Bool equals_Tuple_Int_Int(Tuple_Int_Int left, Tuple_Int_Int right) {
+    (void)left;
+    (void)right;
+    _Bool same = equal_Tuple_Int_Int(left, right);
+    return same;
+}
+Union_InvalidRandomBound_IoError_Int_Tuple_String_String_String convert_error0(Union_InvalidRandomBound_Int from) {
+    if (from.tag == Union_InvalidRandomBound_Int_InvalidRandomBound) {
+        return (Union_InvalidRandomBound_IoError_Int_Tuple_String_String_String){.tag = Union_InvalidRandomBound_IoError_Int_Tuple_String_String_String_InvalidRandomBound, .as.v0 = from.as.v0};
+    }
+    abort();
+}
+Union_InvalidRandomBound_IoError_Int_Tuple_String_String_String convert_error1(Union_IoError_Tuple_String_String_String from) {
     if (from.tag == Union_IoError_Tuple_String_String_String_IoError) {
         return (Union_InvalidRandomBound_IoError_Int_Tuple_String_String_String){.tag = Union_InvalidRandomBound_IoError_Int_Tuple_String_String_String_IoError, .as.v1 = from.as.v0};
     }
@@ -822,12 +828,6 @@ _Bool equals_String(String left, String right) {
     string_drop(left);
     string_drop(right);
     return same;
-}
-Union_InvalidRandomBound_IoError_Int_Tuple_String_String_String convert_error1(Union_InvalidRandomBound_Int from) {
-    if (from.tag == Union_InvalidRandomBound_Int_InvalidRandomBound) {
-        return (Union_InvalidRandomBound_IoError_Int_Tuple_String_String_String){.tag = Union_InvalidRandomBound_IoError_Int_Tuple_String_String_String_InvalidRandomBound, .as.v0 = from.as.v0};
-    }
-    abort();
 }
 Union_InvalidRandomBound_IoError_Int_Tuple_String_String_String share_Union_InvalidRandomBound_IoError_Int_Tuple_String_String_String(Union_InvalidRandomBound_IoError_Int_Tuple_String_String_String value) {
     (void)value;

@@ -10,27 +10,28 @@ function nextGuess<T>(
     min: Lens<readonly [number, number, number], readonly [number, number, number]>,
 ): number {
     let direction_2: unknown;
-    let min_2: unknown;
     direction_2 = direction;
-    min_2 = min;
     const tmp: Lens<
         | { readonly tag: 'Higher'; readonly items: readonly [] }
         | { readonly tag: 'Lower'; readonly items: readonly [] },
         | { readonly tag: 'Higher'; readonly items: readonly [] }
         | { readonly tag: 'Lower'; readonly items: readonly [] }
-    > = rt.project<
+    > = rt.ref<
         | { readonly tag: 'Higher'; readonly items: readonly [] }
         | { readonly tag: 'Lower'; readonly items: readonly [] },
         | { readonly tag: 'Higher'; readonly items: readonly [] }
         | { readonly tag: 'Lower'; readonly items: readonly [] }
     >(
-        rt.ref<unknown, unknown>(
-            () => direction_2,
-            (v) => {
-                direction_2 = v;
-            },
-        ),
-        [],
+        () =>
+            direction_2 as
+                | (
+                      | { readonly tag: 'Higher'; readonly items: readonly [] }
+                      | { readonly tag: 'Lower'; readonly items: readonly [] }
+                  )
+                | Empty,
+        (v) => {
+            direction_2 = v;
+        },
     );
     const tmp_2: (
         a0: Lens<
@@ -61,18 +62,7 @@ function nextGuess<T>(
                 | { readonly tag: 'Higher'; readonly items: readonly [] }
                 | { readonly tag: 'Lower'; readonly items: readonly [] },
         );
-        let result:
-            | { readonly tag: 'Higher'; readonly items: readonly [] }
-            | { readonly tag: 'Lower'; readonly items: readonly [] };
-        try {
-            result = tmp_2(tmp);
-        } catch (error) {
-            if (!(error instanceof LaminarThrow)) throw error;
-            tmp.finish();
-            throw error;
-        }
-        tmp.finish();
-        return result;
+        return tmp_2(tmp);
     })();
     {
         const matched:
@@ -82,140 +72,36 @@ function nextGuess<T>(
             | { readonly tag: 'Lower'; readonly items: readonly [] };
         switch (matched['tag']) {
             case 'Higher': {
-                const tmp_4: (a0: number, a1: number) => number = (
-                    a0: number,
-                    a1: number,
-                ): number =>
-                    a1 === 0 ? scalarError('DivisionByZero') : checkedInt(Math.trunc(a0 / a1));
-                const tmp_5: (a0: number, a1: number) => number = (
-                    a0: number,
-                    a1: number,
-                ): number => checkedInt(a0 + a1);
-                const tmp_6: (a0: number, a1: number) => number = (
-                    a0: number,
-                    a1: number,
-                ): number => checkedInt(a0 + a1);
-                const tmp_7: Lens<number, number> = rt.borrow<number, number>(
-                    min_2 as Lens<unknown, unknown>,
-                    [1],
-                );
-                const tmp_8: (a0: Lens<number, number>) => number = (
-                    a0: Lens<number, number>,
-                ): number => rt.copy(rt.read(a0));
-                const tmp_9: number = (() => {
-                    tmp_7.replace(tmp_7.peek() as number as unknown as number);
-                    let result: number;
-                    try {
-                        result = tmp_8(tmp_7);
-                    } catch (error) {
-                        if (!(error instanceof LaminarThrow)) throw error;
-                        tmp_7.finish();
-                        throw error;
-                    }
-                    tmp_7.finish();
-                    return result;
-                })();
-                const tmp_10: Lens<number, number> = rt.borrow<number, number>(
-                    min_2 as Lens<unknown, unknown>,
-                    [2],
-                );
-                const tmp_11: (a0: Lens<number, number>) => number = (
-                    a0: Lens<number, number>,
-                ): number => rt.copy(rt.read(a0));
-                const tmp_12: number = (() => {
-                    tmp_10.replace(tmp_10.peek() as number as unknown as number);
-                    let result: number;
-                    try {
-                        result = tmp_11(tmp_10);
-                    } catch (error) {
-                        if (!(error instanceof LaminarThrow)) throw error;
-                        tmp_10.finish();
-                        throw error;
-                    }
-                    tmp_10.finish();
-                    return result;
-                })();
-                const tmp_13: number = tmp_6(tmp_9, tmp_12);
-                const tmp_14: number = tmp_5(tmp_13, 1);
-                const tmp_15: number = (() => {
-                    let result: number;
-                    try {
-                        result = tmp_4(tmp_14, 2);
-                    } catch (error) {
-                        if (!(error instanceof LaminarThrow)) throw error;
-                        throw error;
-                    }
-                    return result;
-                })();
-                return tmp_15;
+                const tmp_4 = rt.scalarRead<number>((min as Lens<unknown, unknown>).peek(), [1]);
+                const tmp_5 = rt.scalarRead<number>((min as Lens<unknown, unknown>).peek(), [2]);
+                const tmp_6 = checkedInt(tmp_4 + tmp_5);
+                const tmp_7 = checkedInt(tmp_6 + 1);
+                let tmp_8: number;
+                try {
+                    tmp_8 = Object.is(2, 0)
+                        ? scalarError('DivisionByZero')
+                        : checkedInt(Math.trunc(tmp_7 / 2));
+                } catch (error) {
+                    if (!(error instanceof LaminarThrow)) throw error;
+                    throw error;
+                }
+                return tmp_8;
             }
             case 'Lower': {
-                const tmp_16: (a0: number, a1: number) => number = (
-                    a0: number,
-                    a1: number,
-                ): number =>
-                    a1 === 0 ? scalarError('DivisionByZero') : checkedInt(Math.trunc(a0 / a1));
-                const tmp_17: (a0: number, a1: number) => number = (
-                    a0: number,
-                    a1: number,
-                ): number => checkedInt(a0 + a1);
-                const tmp_18: (a0: number, a1: number) => number = (
-                    a0: number,
-                    a1: number,
-                ): number => checkedInt(a0 + a1);
-                const tmp_19: Lens<number, number> = rt.borrow<number, number>(
-                    min_2 as Lens<unknown, unknown>,
-                    [2],
-                );
-                const tmp_20: (a0: Lens<number, number>) => number = (
-                    a0: Lens<number, number>,
-                ): number => rt.copy(rt.read(a0));
-                const tmp_21: number = (() => {
-                    tmp_19.replace(tmp_19.peek() as number as unknown as number);
-                    let result: number;
-                    try {
-                        result = tmp_20(tmp_19);
-                    } catch (error) {
-                        if (!(error instanceof LaminarThrow)) throw error;
-                        tmp_19.finish();
-                        throw error;
-                    }
-                    tmp_19.finish();
-                    return result;
-                })();
-                const tmp_22: Lens<number, number> = rt.borrow<number, number>(
-                    min_2 as Lens<unknown, unknown>,
-                    [0],
-                );
-                const tmp_23: (a0: Lens<number, number>) => number = (
-                    a0: Lens<number, number>,
-                ): number => rt.copy(rt.read(a0));
-                const tmp_24: number = (() => {
-                    tmp_22.replace(tmp_22.peek() as number as unknown as number);
-                    let result: number;
-                    try {
-                        result = tmp_23(tmp_22);
-                    } catch (error) {
-                        if (!(error instanceof LaminarThrow)) throw error;
-                        tmp_22.finish();
-                        throw error;
-                    }
-                    tmp_22.finish();
-                    return result;
-                })();
-                const tmp_25: number = tmp_18(tmp_21, tmp_24);
-                const tmp_26: number = tmp_17(tmp_25, 1);
-                const tmp_27: number = (() => {
-                    let result: number;
-                    try {
-                        result = tmp_16(tmp_26, 2);
-                    } catch (error) {
-                        if (!(error instanceof LaminarThrow)) throw error;
-                        throw error;
-                    }
-                    return result;
-                })();
-                return tmp_27;
+                const tmp_9 = rt.scalarRead<number>((min as Lens<unknown, unknown>).peek(), [2]);
+                const tmp_10 = rt.scalarRead<number>((min as Lens<unknown, unknown>).peek(), [0]);
+                const tmp_11 = checkedInt(tmp_9 + tmp_10);
+                const tmp_12 = checkedInt(tmp_11 + 1);
+                let tmp_13: number;
+                try {
+                    tmp_13 = Object.is(2, 0)
+                        ? scalarError('DivisionByZero')
+                        : checkedInt(Math.trunc(tmp_12 / 2));
+                } catch (error) {
+                    if (!(error instanceof LaminarThrow)) throw error;
+                    throw error;
+                }
+                return tmp_13;
             }
         }
     }
@@ -225,146 +111,117 @@ function handleResponse<T>(
     state: Lens<readonly [number, number, number], readonly [number, number, number]>,
 ): boolean {
     let response_2: unknown;
-    let state_2: unknown;
+    let next: number | Empty;
+    let next_2: number | Empty;
     response_2 = response;
-    state_2 = state;
-    const tmp: Lens<string, string> = rt.project<string, string>(
-        rt.ref<unknown, unknown>(
-            () => response_2,
-            (v) => {
-                response_2 = v;
-            },
-        ),
-        [],
-    );
-    const tmp_2: (a0: Lens<string, string>) => string = (a0: Lens<string, string>): string =>
-        rt.copy(rt.read(a0));
-    const tmp_3: string = (() => {
-        tmp.replace(tmp.peek() as string as unknown as string);
-        let result: string;
-        try {
-            result = tmp_2(tmp);
-        } catch (error) {
-            if (!(error instanceof LaminarThrow)) throw error;
-            tmp.finish();
-            throw error;
-        }
-        tmp.finish();
-        return result;
-    })();
+    const tmp = rt.scalarRead<string>(response_2);
     {
-        const matched: string = tmp_3 as string;
+        const matched: string = tmp as string;
         switch (matched) {
             case 'higher': {
-                const tmp_4: Lens<
+                const tmp_2: Lens<
                     readonly [number, number, number],
                     readonly [number, number, number]
                 > = rt.borrow<readonly [number, number, number], readonly [number, number, number]>(
-                    state_2 as Lens<unknown, unknown>,
+                    state,
                     [],
                 );
-                const tmp_5:
+                const tmp_3:
                     | { readonly tag: 'Higher'; readonly items: readonly [] }
                     | { readonly tag: 'Lower'; readonly items: readonly [] } = {
                     tag: 'Higher',
                     items: [],
                 };
-                const tmp_6: number = (() => {
-                    tmp_4.replace([
-                        (tmp_4.peek() as readonly [number, number, number])[0],
-                        (tmp_4.peek() as readonly [number, number, number])[1],
-                        (tmp_4.peek() as readonly [number, number, number])[2],
+                const tmp_4: number = (() => {
+                    tmp_2.replace([
+                        (tmp_2.peek() as readonly [number, number, number])[0],
+                        (tmp_2.peek() as readonly [number, number, number])[1],
+                        (tmp_2.peek() as readonly [number, number, number])[2],
                     ] as unknown as readonly [number, number, number]);
                     let result: number;
                     try {
-                        result = nextGuess<T>(tmp_5, tmp_4);
+                        result = nextGuess<T>(tmp_3, tmp_2);
                     } catch (error) {
                         if (!(error instanceof LaminarThrow)) throw error;
-                        tmp_4.finish();
                         throw error;
                     }
-                    tmp_4.finish();
                     return result;
                 })();
-                const tmp_7: Lens<
+                next = tmp_4;
+
+                const tmp_5: Lens<
                     readonly [number, number, number],
                     readonly [number, number, number]
                 > = rt.borrow<readonly [number, number, number], readonly [number, number, number]>(
-                    state_2 as Lens<unknown, unknown>,
+                    state,
                     [],
                 );
-                const tmp_8 = tmp_7;
+                const tmp_6 = tmp_5;
 
-                const tmp_9: Lens<number, number> = rt.borrow<number, number>(
-                    state_2 as Lens<unknown, unknown>,
-                    [0],
-                );
-                const tmp_10: number = rt.move(
-                    rt.borrow<number, number>(state_2 as Lens<unknown, unknown>, [2]),
-                );
-                rt.swap(tmp_9, tmp_10) as number;
-                const tmp_11: Lens<null, number> = rt.borrow<null, number>(
-                    state_2 as Lens<unknown, unknown>,
-                    [2],
-                );
-                rt.swap(tmp_11, tmp_6) as null;
-                tmp_8.finish();
+                const tmp_7: Lens<number, number> = rt.borrow<number, number>(state, [0]);
+                const tmp_8: number = rt.move(rt.borrow<number, number>(state, [2]));
+                rt.swap(tmp_7, tmp_8) as number;
+                const tmp_9: Lens<null, number> = rt.borrow<null, number>(state, [2]);
+                const tmp_10: number = (() => {
+                    const value = next as number;
+                    next = EMPTY;
+                    return value;
+                })();
+                rt.swap(tmp_9, tmp_10) as null;
+                tmp_6.finish();
                 return false;
             }
             case 'lower': {
-                const tmp_12: Lens<
+                const tmp_11: Lens<
                     readonly [number, number, number],
                     readonly [number, number, number]
                 > = rt.borrow<readonly [number, number, number], readonly [number, number, number]>(
-                    state_2 as Lens<unknown, unknown>,
+                    state,
                     [],
                 );
-                const tmp_13:
+                const tmp_12:
                     | { readonly tag: 'Higher'; readonly items: readonly [] }
                     | { readonly tag: 'Lower'; readonly items: readonly [] } = {
                     tag: 'Lower',
                     items: [],
                 };
-                const tmp_14: number = (() => {
-                    tmp_12.replace([
-                        (tmp_12.peek() as readonly [number, number, number])[0],
-                        (tmp_12.peek() as readonly [number, number, number])[1],
-                        (tmp_12.peek() as readonly [number, number, number])[2],
+                const tmp_13: number = (() => {
+                    tmp_11.replace([
+                        (tmp_11.peek() as readonly [number, number, number])[0],
+                        (tmp_11.peek() as readonly [number, number, number])[1],
+                        (tmp_11.peek() as readonly [number, number, number])[2],
                     ] as unknown as readonly [number, number, number]);
                     let result: number;
                     try {
-                        result = nextGuess<T>(tmp_13, tmp_12);
+                        result = nextGuess<T>(tmp_12, tmp_11);
                     } catch (error) {
                         if (!(error instanceof LaminarThrow)) throw error;
-                        tmp_12.finish();
                         throw error;
                     }
-                    tmp_12.finish();
                     return result;
                 })();
-                const tmp_15: Lens<
+                next_2 = tmp_13;
+
+                const tmp_14: Lens<
                     readonly [number, number, number],
                     readonly [number, number, number]
                 > = rt.borrow<readonly [number, number, number], readonly [number, number, number]>(
-                    state_2 as Lens<unknown, unknown>,
+                    state,
                     [],
                 );
-                const tmp_16 = tmp_15;
+                const tmp_15 = tmp_14;
 
-                const tmp_17: Lens<number, number> = rt.borrow<number, number>(
-                    state_2 as Lens<unknown, unknown>,
-                    [1],
-                );
-                const tmp_18: number = rt.move(
-                    rt.borrow<number, number>(state_2 as Lens<unknown, unknown>, [2]),
-                );
-                rt.swap(tmp_17, tmp_18) as number;
-                const tmp_19: Lens<null, number> = rt.borrow<null, number>(
-                    state_2 as Lens<unknown, unknown>,
-                    [2],
-                );
-                rt.swap(tmp_19, tmp_14) as null;
-                tmp_16.finish();
+                const tmp_16: Lens<number, number> = rt.borrow<number, number>(state, [1]);
+                const tmp_17: number = rt.move(rt.borrow<number, number>(state, [2]));
+                rt.swap(tmp_16, tmp_17) as number;
+                const tmp_18: Lens<null, number> = rt.borrow<null, number>(state, [2]);
+                const tmp_19: number = (() => {
+                    const value = next_2 as number;
+                    next_2 = EMPTY;
+                    return value;
+                })();
+                rt.swap(tmp_18, tmp_19) as null;
+                tmp_15.finish();
                 return false;
             }
             case 'match': {
@@ -394,269 +251,108 @@ function step_2(
     steps: number,
     min: Lens<readonly [number, number, number], readonly [number, number, number]>,
 ): number {
-    const pending: { ok: () => void; lens: () => void; prepare: () => void; raised: () => void }[] =
-        [];
-    const drain = (raised: boolean, lens = false) => {
-        while (pending.length) {
-            const step = pending.pop()!;
-            if (raised) step.raised();
-            else if (lens) step.lens();
-            else step.ok();
-        }
-    };
-    const settle = (result: number): number => {
-        drain(false);
-        return result;
-    };
-    try {
-        tail: while (true) {
-            let steps_2: unknown;
-            let min_2: unknown;
-            let input: unknown;
-            let next: unknown;
-            steps_2 = steps;
-            min_2 = min;
-            const tmp: (a0: string) => string = (a0: string): string => rt.getInput(a0);
-            const tmp_2: Lens<number, number> = rt.borrow<number, number>(
-                min_2 as Lens<unknown, unknown>,
-                [2],
-            );
-            const tmp_3: (a0: Lens<number, number>) => number = (
-                a0: Lens<number, number>,
-            ): number => rt.copy(rt.read(a0));
-            const tmp_4: number = (() => {
-                tmp_2.replace(tmp_2.peek() as number as unknown as number);
-                let result: number;
-                try {
-                    result = tmp_3(tmp_2);
-                } catch (error) {
-                    if (!(error instanceof LaminarThrow)) throw error;
-                    tmp_2.finish();
-                    throw error;
-                }
-                tmp_2.finish();
-                return result;
-            })();
-            const tmp_5: string = 'My guess is ' + scalarDisplay(tmp_4) + ' (higher/lower/match): ';
-            const tmp_6: string = (() => {
-                let result: string;
-                try {
-                    result = tmp(tmp_5);
-                } catch (error) {
-                    if (!(error instanceof LaminarThrow)) throw error;
-                    throw error;
-                }
-                return result;
-            })();
-            input = tmp_6;
+    tail: while (true) {
+        let steps_2: unknown;
+        let min_2: unknown;
+        let input: unknown;
+        let next: unknown;
+        steps_2 = steps;
+        min_2 = min;
+        const tmp: (a0: string) => string = (a0: string): string => rt.getInput(a0);
+        const tmp_2 = rt.scalarRead<number>((min_2 as Lens<unknown, unknown>).peek(), [2]);
+        const tmp_3: string = 'My guess is ' + scalarDisplay(tmp_2) + ' (higher/lower/match): ';
+        const tmp_4: string = (() => {
+            let result: string;
+            try {
+                result = tmp(tmp_3);
+            } catch (error) {
+                if (!(error instanceof LaminarThrow)) throw error;
+                throw error;
+            }
+            return result;
+        })();
+        input = tmp_4;
 
-            const tmp_7: Lens<number, number> = rt.borrow<number, number>(
+        const tmp_5: Lens<number, number> = rt.borrow<number, number>(
+            min_2 as Lens<unknown, unknown>,
+            [0],
+        );
+        const tmp_6: Lens<number, number> = rt.borrow<number, number>(
+            min_2 as Lens<unknown, unknown>,
+            [1],
+        );
+        const tmp_7: Lens<number, number> = rt.borrow<number, number>(
+            min_2 as Lens<unknown, unknown>,
+            [2],
+        );
+        const tmp_8: Lens<readonly [number, number, number], readonly [number, number, number]> =
+            rt.tupleLens([tmp_5, tmp_6, tmp_7] as const);
+        const tmp_9 = rt.scalarRead<string>(input);
+        const tmp_10: boolean = (() => {
+            tmp_8.replace([
+                (tmp_8.peek() as readonly [number, number, number])[0],
+                (tmp_8.peek() as readonly [number, number, number])[1],
+                (tmp_8.peek() as readonly [number, number, number])[2],
+            ] as unknown as readonly [number, number, number]);
+            let result: boolean;
+            try {
+                result = handleResponse<unknown>(tmp_9, tmp_8);
+            } catch (error) {
+                if (!(error instanceof LaminarThrow)) throw error;
+                throw error;
+            }
+            return result;
+        })();
+        next = tmp_10;
+
+        const tmp_11 = rt.scalarRead<boolean>(next);
+        if (tmp_11) {
+            return rt.scalarRead<number>(steps_2);
+        } else {
+            const tmp_13: Lens<number, number> = rt.borrow<number, number>(
                 min_2 as Lens<unknown, unknown>,
                 [0],
             );
-            const tmp_8: Lens<number, number> = rt.borrow<number, number>(
+            const tmp_14: Lens<number, number> = rt.borrow<number, number>(
                 min_2 as Lens<unknown, unknown>,
                 [1],
             );
-            const tmp_9: Lens<number, number> = rt.borrow<number, number>(
+            const tmp_15: Lens<number, number> = rt.borrow<number, number>(
                 min_2 as Lens<unknown, unknown>,
                 [2],
             );
-            const tmp_10: Lens<
+            const tmp_16: Lens<
                 readonly [number, number, number],
                 readonly [number, number, number]
-            > = rt.tupleLens([tmp_7, tmp_8, tmp_9] as const);
-            const tmp_11: Lens<string, string> = rt.project<string, string>(
-                rt.ref<unknown, unknown>(
-                    () => input,
-                    (v) => {
-                        input = v;
-                    },
-                ),
-                [],
-            );
-            const tmp_12: (a0: Lens<string, string>) => string = (
-                a0: Lens<string, string>,
-            ): string => rt.copy(rt.read(a0));
-            const tmp_13: string = (() => {
-                tmp_11.replace(tmp_11.peek() as string as unknown as string);
-                let result: string;
-                try {
-                    result = tmp_12(tmp_11);
-                } catch (error) {
-                    if (!(error instanceof LaminarThrow)) throw error;
-                    tmp_11.finish();
-                    throw error;
-                }
-                tmp_11.finish();
-                return result;
-            })();
-            const tmp_14: boolean = (() => {
-                tmp_10.replace([
-                    (tmp_10.peek() as readonly [number, number, number])[0],
-                    (tmp_10.peek() as readonly [number, number, number])[1],
-                    (tmp_10.peek() as readonly [number, number, number])[2],
-                ] as unknown as readonly [number, number, number]);
-                let result: boolean;
-                try {
-                    result = handleResponse<unknown>(tmp_13, tmp_10);
-                } catch (error) {
-                    if (!(error instanceof LaminarThrow)) throw error;
-                    tmp_10.finish();
-                    throw error;
-                }
-                tmp_10.finish();
-                return result;
-            })();
-            next = tmp_14;
-
-            const tmp_15: Lens<boolean, boolean> = rt.project<boolean, boolean>(
-                rt.ref<unknown, unknown>(
-                    () => next,
-                    (v) => {
-                        next = v;
-                    },
-                ),
-                [],
-            );
-            const tmp_16: (a0: Lens<boolean, boolean>) => boolean = (
-                a0: Lens<boolean, boolean>,
-            ): boolean => rt.copy(rt.read(a0));
-            const tmp_17: boolean = (() => {
-                tmp_15.replace(tmp_15.peek() as boolean as unknown as boolean);
-                let result: boolean;
-                try {
-                    result = tmp_16(tmp_15);
-                } catch (error) {
-                    if (!(error instanceof LaminarThrow)) throw error;
-                    tmp_15.finish();
-                    throw error;
-                }
-                tmp_15.finish();
-                return result;
-            })();
-            {
-                const matched: boolean = tmp_17 as boolean;
-                if (matched) {
-                    const tmp_18: Lens<number, number> = rt.project<number, number>(
-                        rt.ref<unknown, unknown>(
-                            () => steps_2,
-                            (v) => {
-                                steps_2 = v;
-                            },
-                        ),
-                        [],
-                    );
-                    const tmp_19: (a0: Lens<number, number>) => number = (
-                        a0: Lens<number, number>,
-                    ): number => rt.copy(rt.read(a0));
-                    const tmp_20: number = (() => {
-                        tmp_18.replace(tmp_18.peek() as number as unknown as number);
-                        let result: number;
-                        try {
-                            result = tmp_19(tmp_18);
-                        } catch (error) {
-                            if (!(error instanceof LaminarThrow)) throw error;
-                            tmp_18.finish();
-                            throw error;
-                        }
-                        tmp_18.finish();
-                        return result;
-                    })();
-                    return settle(tmp_20);
-                } else {
-                    const tmp_21: Lens<number, number> = rt.borrow<number, number>(
-                        min_2 as Lens<unknown, unknown>,
-                        [0],
-                    );
-                    const tmp_22: Lens<number, number> = rt.borrow<number, number>(
-                        min_2 as Lens<unknown, unknown>,
-                        [1],
-                    );
-                    const tmp_23: Lens<number, number> = rt.borrow<number, number>(
-                        min_2 as Lens<unknown, unknown>,
-                        [2],
-                    );
-                    const tmp_24: Lens<
-                        readonly [number, number, number],
-                        readonly [number, number, number]
-                    > = rt.tupleLens([tmp_21, tmp_22, tmp_23] as const);
-                    const tmp_25: (a0: number, a1: number) => number = (
-                        a0: number,
-                        a1: number,
-                    ): number => checkedInt(a0 + a1);
-                    const tmp_26: Lens<number, number> = rt.project<number, number>(
-                        rt.ref<unknown, unknown>(
-                            () => steps_2,
-                            (v) => {
-                                steps_2 = v;
-                            },
-                        ),
-                        [],
-                    );
-                    const tmp_27: (a0: Lens<number, number>) => number = (
-                        a0: Lens<number, number>,
-                    ): number => rt.copy(rt.read(a0));
-                    const tmp_28: number = (() => {
-                        tmp_26.replace(tmp_26.peek() as number as unknown as number);
-                        let result: number;
-                        try {
-                            result = tmp_27(tmp_26);
-                        } catch (error) {
-                            if (!(error instanceof LaminarThrow)) throw error;
-                            tmp_26.finish();
-                            throw error;
-                        }
-                        tmp_26.finish();
-                        return result;
-                    })();
-                    const tmp_29: number = tmp_25(tmp_28, 1);
-                    pending.push({
-                        ok: () => {
-                            tmp_24.finish();
-                        },
-                        lens: () => {
-                            tmp_24.finish();
-                        },
-                        prepare: () => {},
-                        raised: () => {
-                            tmp_24.finish();
-                        },
-                    });
-                    tmp_24.replace([
-                        (tmp_24.peek() as readonly [number, number, number])[0],
-                        (tmp_24.peek() as readonly [number, number, number])[1],
-                        (tmp_24.peek() as readonly [number, number, number])[2],
-                    ] as unknown as readonly [number, number, number]);
-                    steps = tmp_29 as unknown as number;
-                    min = tmp_24 as unknown as Lens<
-                        readonly [number, number, number],
-                        readonly [number, number, number]
-                    >;
-                    continue tail;
-                }
-            }
+            > = rt.tupleLens([tmp_13, tmp_14, tmp_15] as const);
+            const tmp_17 = rt.scalarRead<number>(steps_2);
+            const tmp_18 = checkedInt(tmp_17 + 1);
+            tmp_16.replace([
+                (tmp_16.peek() as readonly [number, number, number])[0],
+                (tmp_16.peek() as readonly [number, number, number])[1],
+                (tmp_16.peek() as readonly [number, number, number])[2],
+            ] as unknown as readonly [number, number, number]);
+            steps = tmp_18 as unknown as number;
+            min = tmp_16 as unknown as Lens<
+                readonly [number, number, number],
+                readonly [number, number, number]
+            >;
+            continue tail;
         }
-    } catch (error) {
-        if (error instanceof LaminarThrow) drain(true);
-        throw error;
     }
 }
 function game(): readonly [readonly [number, number, number], number] {
     let state: unknown;
-    let steps: unknown;
+    let steps: number | Empty;
     const tmp: readonly [number, number, number] = [0, 100, 50];
     state = tmp;
 
     const tmp_2: Lens<readonly [number, number, number], readonly [number, number, number]> =
-        rt.project<readonly [number, number, number], readonly [number, number, number]>(
-            rt.ref<unknown, unknown>(
-                () => state,
-                (v) => {
-                    state = v;
-                },
-            ),
-            [],
+        rt.ref<readonly [number, number, number], readonly [number, number, number]>(
+            () => state as readonly [number, number, number] | Empty,
+            (v) => {
+                state = v;
+            },
         );
     const tmp_3: number = (() => {
         tmp_2.replace([
@@ -669,10 +365,8 @@ function game(): readonly [readonly [number, number, number], number] {
             result = step_2(0, tmp_2);
         } catch (error) {
             if (!(error instanceof LaminarThrow)) throw error;
-            tmp_2.finish();
             throw error;
         }
-        tmp_2.finish();
         return result;
     })();
     steps = tmp_3;
@@ -682,31 +376,7 @@ function game(): readonly [readonly [number, number, number], number] {
         state = EMPTY;
         return value;
     })();
-    const tmp_5: Lens<number, number> = rt.project<number, number>(
-        rt.ref<unknown, unknown>(
-            () => steps,
-            (v) => {
-                steps = v;
-            },
-        ),
-        [],
-    );
-    const tmp_6: (a0: Lens<number, number>) => number = (a0: Lens<number, number>): number =>
-        rt.copy(rt.read(a0));
-    const tmp_7: number = (() => {
-        tmp_5.replace(tmp_5.peek() as number as unknown as number);
-        let result: number;
-        try {
-            result = tmp_6(tmp_5);
-        } catch (error) {
-            if (!(error instanceof LaminarThrow)) throw error;
-            tmp_5.finish();
-            throw error;
-        }
-        tmp_5.finish();
-        return result;
-    })();
-    return [tmp_4, tmp_7];
+    return [tmp_4, rt.scalarRead<number>(steps)];
 }
 
 function program():
@@ -850,7 +520,7 @@ function program():
                                   },
                               ];
                           }
-                    > = rt.project<
+                    > = rt.ref<
                         | { readonly tag: 'DivisionByZero'; readonly items: readonly [] }
                         | {
                               readonly tag: 'IoError';
@@ -874,13 +544,28 @@ function program():
                               ];
                           }
                     >(
-                        rt.ref<unknown, unknown>(
-                            () => error_2,
-                            (v) => {
-                                error_2 = v;
-                            },
-                        ),
-                        [],
+                        () =>
+                            error_2 as
+                                | (
+                                      | {
+                                            readonly tag: 'DivisionByZero';
+                                            readonly items: readonly [];
+                                        }
+                                      | {
+                                            readonly tag: 'IoError';
+                                            readonly items: readonly [
+                                                {
+                                                    readonly message: string;
+                                                    readonly operation: string;
+                                                    readonly resource: string;
+                                                },
+                                            ];
+                                        }
+                                  )
+                                | Empty,
+                        (v) => {
+                            error_2 = v;
+                        },
                     );
                     const tmp_5: (
                         a0: Lens<
@@ -992,27 +677,7 @@ function program():
                                       ];
                                   },
                         );
-                        let result:
-                            | { readonly tag: 'DivisionByZero'; readonly items: readonly [] }
-                            | {
-                                  readonly tag: 'IoError';
-                                  readonly items: readonly [
-                                      {
-                                          readonly message: string;
-                                          readonly operation: string;
-                                          readonly resource: string;
-                                      },
-                                  ];
-                              };
-                        try {
-                            result = tmp_5(tmp_4);
-                        } catch (error) {
-                            if (!(error instanceof LaminarThrow)) throw error;
-                            tmp_4.finish();
-                            throw error;
-                        }
-                        tmp_4.finish();
-                        return result;
+                        return tmp_5(tmp_4);
                     })();
                     const tmp_7:
                         | {

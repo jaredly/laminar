@@ -21,9 +21,9 @@ void print_int(int64_t value);
 Unit _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2F2_u2d_little_u2d_lens_u25_2Elm_u40_inc(void *environment, Lens_int64_t x) {
     (void)environment;
     int64_t x_2 = *x.read;
-    Unit v4 = {0};
+    Unit v3 = {0};
     *x.read = int_add(x_2, 1);
-    return v4;
+    return v3;
 }
 int64_t entry(void *environment) {
     (void)environment;
