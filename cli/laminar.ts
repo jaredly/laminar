@@ -11,7 +11,7 @@ import { createFilesystemModuleHost } from '../src/module-filesystem.ts';
  *   laminar test  <file> [--target reference|native|go] [--filter <text>]
  *                        [--optimize] [--sanitize]
  *   laminar run   <file> [--target native|wasm32|go|reference|js|ts] [--optimize] [--sanitize]
- *                        [--ints default|exact]
+ *                        [--ints default|exact] [--time]
  *   laminar emit  <file> --target linear|js|ts [-o <path>] [--runtime ./some/runtime.ts] [--ints default|exact]
  *
  * `emit` writes C (native, wasm32) or Go source without invoking a compiler. With
@@ -71,7 +71,7 @@ import { format as formatTypeScript } from 'oxfmt';
 const usage = `usage: laminar check <file>
        laminar emit <file> [--target native|wasm32|go|ts] [-o <path>] [--export <name,...> --header <path>] [--concrete]
        laminar emit <file> --target linear|js|ts [-o <path>] [--ints default|exact]
-       laminar run <file> [--target native|wasm32|go|reference|js|ts] [--optimize] [--sanitize]
+       laminar run <file> [--target native|wasm32|go|reference|js|ts] [--optimize] [--sanitize] [--time]
        laminar run <file> --target ts [--i ./some/runtime/dir] [--ints default|exact]
        laminar build <file> [--target native|wasm32|go|reference|js] [--optimize] [--sanitize]
        laminar test <file> [--target reference|native|go] [--filter <text>] [--optimize] [--sanitize]
@@ -98,6 +98,7 @@ function parseArgs(argv: string[]) {
         dependencies: false,
         ints: undefined as 'default' | 'exact' | undefined,
         runtime: undefined as string | undefined,
+        time: undefined as true | undefined,
     };
     for (let i = 0; i < rest.length; i++) {
         const arg = rest[i]!;
@@ -137,6 +138,8 @@ function parseArgs(argv: string[]) {
         } else if (arg === '--runtime') {
             const path = rest[++i] ?? '';
             flags.runtime = path;
+        } else if (arg === '--time') {
+            flags.time = true;
         } else if (arg === '--ints') {
             const ints = rest[++i] ?? '';
             if (ints !== 'default' && ints !== 'exact')
@@ -175,7 +178,8 @@ function parseArgs(argv: string[]) {
                   ...(command === 'build' ? ['js', 'ts'] : []),
                   ...(command === 'emit' ? ['linear', 'js'] : []),
               ];
-    const target = flags.target ?? (command === 'test' ? 'reference' : 'native');
+    let target = flags.target ?? (command === 'test' ? 'reference' : 'native');
+    if (target === 'c') target = 'native';
     if (!targets.includes(target))
         throw new CompileError(
             'usage',
@@ -247,7 +251,7 @@ try {
 `;
 
 /** Run a generated module through its host and print the result protocol. */
-function runTs(code: string): number {
+function runTs(code: string, time = false): number {
     const directory = mkdtempSync(join(tmpdir(), 'laminar-ts-run-'));
     const host = new URL('../src/backends/ts/hosts/node.ts', import.meta.url).href;
     writeFileSync(join(directory, 'program.ts'), code);
@@ -257,9 +261,13 @@ function runTs(code: string): number {
 ${tsRuntime(host)}
 `,
     );
+    const start = Date.now();
     const result = spawnSync(process.execPath, [join(directory, 'runner.ts')], {
         stdio: 'inherit',
     });
+    if (time) {
+        console.log(`Time: ${Date.now() - start}ms`);
+    }
     rmSync(directory, { recursive: true, force: true });
     return result.status ?? 1;
 }
@@ -359,7 +367,7 @@ async function main(argv: string[]): Promise<number> {
                 );
                 return 0;
             }
-            return runTs(compiled.code);
+            return runTs(compiled.code, args.time);
         }
         // The value-passing backend branches off here too: it has no ABI or layout.
         if (args.target === 'linear' || (args.command !== 'test' && args.target === 'js')) {
@@ -416,6 +424,7 @@ async function main(argv: string[]): Promise<number> {
             return 0;
         }
         return await new Promise<number>((resolve) => {
+            const start = Date.now();
             const child = spawn(built.command, built.args, {
                 stdio: ['inherit', 'pipe', 'inherit'],
             });
@@ -425,6 +434,9 @@ async function main(argv: string[]): Promise<number> {
             );
             child.on('close', (code, signal) => {
                 rmSync(built.directory, { recursive: true, force: true });
+                if (args.time) {
+                    console.log(`Time: ${Date.now() - start}ms`);
+                }
                 resolve(code ?? (signal ? 1 : 0));
             });
         });
