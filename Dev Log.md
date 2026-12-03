@@ -1,4 +1,15 @@
 
+---
+
+- fix lexer papercuts ({x: 1 + 2}) doesn't parse
+- make linear IR a little more normal looking, the @ looks weird, we don't need suffixes for names that aren't shadowed
+- binary ops should be inline instead of prefix x == y, not @==(x, y)
+- let t0 = nil; let t1 = cons(4, t0); let t2 = cons(2, t1)... let's inline simple expressions and constants
+
+- ooh what was the thing about loop/recur? I wonder if I should add that.
+
+---
+
 Roc uses ? for functions that might throw.
 Do I want that?
 Right now I don't require babysitting exception-throwing functions.
