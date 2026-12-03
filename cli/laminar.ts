@@ -1,5 +1,5 @@
 #!/usr/bin/env bun
-import { resolve } from 'node:path';
+import { dirname, relative, resolve } from 'node:path';
 import { createFilesystemModuleHost } from '../src/module-filesystem.ts';
 /**
  * Laminar compiler command.
@@ -172,7 +172,7 @@ function parseArgs(argv: string[]) {
                   ...targetNames,
                   ...(command === 'run' || command === 'emit' ? ['ts'] : []),
                   ...(command === 'run' ? ['reference', 'js'] : []),
-                  ...(command === 'build' ? ['js'] : []),
+                  ...(command === 'build' ? ['js', 'ts'] : []),
                   ...(command === 'emit' ? ['linear', 'js'] : []),
               ];
     const target = flags.target ?? (command === 'test' ? 'reference' : 'native');
@@ -221,14 +221,7 @@ function printResult(result: unknown): void {
     process.stdout.write(printed + '\n');
 }
 
-/** Run a generated module through its host and print the result protocol. */
-function runTs(code: string): number {
-    const directory = mkdtempSync(join(tmpdir(), 'laminar-ts-run-'));
-    const host = new URL('../src/backends/ts/hosts/node.ts', import.meta.url).href;
-    writeFileSync(join(directory, 'program.ts'), code);
-    writeFileSync(
-        join(directory, 'runner.ts'),
-        `import { main, resultProtocol, LaminarTrap } from './program.ts';
+const tsRuntime = (host: string) => `
 import { nodeHost } from ${JSON.stringify(host)};
 // Report an exact Int the way the reference does: as a number when it fits exactly.
 const canonical = (value: unknown): unknown => {
@@ -251,6 +244,17 @@ try {
     process.stderr.write('trap ' + error.code + '\\n');
     process.exitCode = 1;
 }
+`;
+
+/** Run a generated module through its host and print the result protocol. */
+function runTs(code: string): number {
+    const directory = mkdtempSync(join(tmpdir(), 'laminar-ts-run-'));
+    const host = new URL('../src/backends/ts/hosts/node.ts', import.meta.url).href;
+    writeFileSync(join(directory, 'program.ts'), code);
+    writeFileSync(
+        join(directory, 'runner.ts'),
+        `import { main, resultProtocol, LaminarTrap } from './program.ts';
+${tsRuntime(host)}
 `,
     );
     const result = spawnSync(process.execPath, [join(directory, 'runner.ts')], {
@@ -339,6 +343,20 @@ async function main(argv: string[]): Promise<number> {
                 const code = await refmtTS(compiled.code);
                 if (args.output) writeFileSync(args.output, code);
                 else process.stdout.write(code);
+                return 0;
+            }
+            if (args.command === 'build') {
+                const host = new URL('../src/backends/ts/hosts/node.ts', import.meta.url).pathname;
+                if (!args.output)
+                    throw new CompileError(
+                        'build',
+                        'build',
+                        `Must provide output when building ts so imports can be resolved.`,
+                    );
+                writeFileSync(
+                    args.output,
+                    `${compiled.code}\n\n${tsRuntime('./' + relative(dirname(args.output), host))}`,
+                );
                 return 0;
             }
             return runTs(compiled.code);
