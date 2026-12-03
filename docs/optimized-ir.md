@@ -1,9 +1,10 @@
 # Generic optimization contract and Stage 0 audit
 
-Stages 0–2, 2026-12-02. This document fixes the contracts for the implementation in
+Stages 0–3, 2026-12-02. This document fixes the contracts for the implementation in
 [the staged plan](plans/shared-generic-optimization-plan.md). Stage 1 implements the
 verified optimization boundary; Stage 2 adds the direct native form and its first
-canonicalization pass. Later semantic rewrite passes remain pending.
+canonicalization pass. Stage 3 adds shared provenance and scalar-read canonicalization.
+Later simplification and backend adoption stages remain pending.
 
 ## Program and fact ownership
 
@@ -236,3 +237,72 @@ boundary; Stage 6 should remove the expansion once C/Go consume the canonical id
 The same optimized generic body therefore feeds both direct TypeScript and
 specialization-based C/Go compilation. Stage 2 tests live in
 `test/optimized-ir/native.test.ts`.
+
+## Stage 3 scalar reads and shared provenance
+
+`scalar-read` is a non-consuming scalar snapshot at its instruction, not a recipe
+for a later load. It carries a `SlotRef`, the original copy call's `origin` and
+output (including shared/owned mode), and `copy`, the original `native/dup`
+`Instance`. The instance is semantic compatibility data, not a target dictionary.
+The verifier checks the native instance, scalar identity, matching read/write and
+result types, lexical visibility, active loan permissions, and fullness. Scalars
+come from the central scalar table; generic variables, aggregates, closures,
+vectors and opaque nominal wrappers cannot acquire scalar-copy identity through
+their representation.
+
+The pass recognizes a same-block direct `acquire` and unadapted `global native/dup`
+whose only consumers are that nondetached copy call. Whole-root uses include nested
+blocks and unwind discards. It replaces the call at its original sequencing point,
+then removes only the now unused acquired reference and global. It does not move
+reads across writes, calls, branches or cleanup. An alias through a computed,
+scoped, joined, aggregate or unknown lens value keeps the original copy graph;
+a direct reborrow into an existing computed/scoped owner may still be read because
+that reference does not own its owner's restoration.
+
+A direct lexical loan used solely by scalar reads can also be retired. Its source
+must be one direct acquisition, with no computed owners, surviving child loans,
+give/focus consumers or other permitted operations. The pass replaces each read's
+permission with the parent permission and removes the source acquire, borrow,
+normal/exceptional release edges and unit loan entry together. Computed loan
+backing and its cleanup remain intact. Every transformed graph is reverified and
+its facts recomputed before freezing; bindings, origins and nominal metadata stay
+available even when a loan is removed.
+
+`typed-ir/place-semantics.ts` extracts linear lowering's `Shape`, `shapeOf`,
+`stepAt`, `partAt` and direct-lens distinction as `PlaceShape`, `placeShape` and
+`directLens`. Linear lowering uses the shared queries and retains SSA/storage
+transfer emission. Typed verification now uses `placeComponent`, built from those
+same semantic record/tuple/wrapper paths. This extraction preserves open record
+remainders and `UNWRAP`; it introduces no positional assumption into generic IR.
+
+The instruction index now includes recomputable descriptive effects, escape,
+provenance and completion. Scalar reads report mutable-read/debug-fullness effects,
+no lens escape, and empty completion. Acquired references/reborrows have empty
+completion independently of their source's restoration; a unique nondetached dup
+consumer proves that reference does not escape. Other uses stay unknown. Scoped
+lenses carry their exact cleanup block as an obligation; aggregates concatenate
+known child obligations in source order. Incoming source restoration, unknown
+calls, returned lenses, joins, capture retention and recursive summaries stay
+unknown. Each nested region, including deferred cleanup and handlers, is analyzed
+independently; facts never flow optimistically through a join. These facts grant
+no permission to remove executable cleanup. Verification checks embedded body
+identities as well as fact contents, rejecting structurally equal foreign blocks.
+
+The evaluator performs the same scalar copy through the existing copy/owned
+semantics. TS emits a snapshot local through `rt.scalarRead`, which uses the
+existing `getPath` and `checkFull` implementations with the original projection and
+empty-place diagnostics; it constructs no lens for a scalar read. Incoming storage
+is peeked without ending it. `expandNativeProgram`/`expandNativeUnit` now expand
+both canonical forms: a scalar read becomes a deterministic fresh acquire/global/
+call sequence with its retained dup instance and sharing mode. Specialization,
+linear lowering and consequently C/Go use this verified compatibility boundary.
+Native consumption of the canonical forms themselves remains Stage 6 work.
+
+`test/optimized-ir/scalar-read.test.ts` covers original/transformed/expanded
+execution, enabled/disabled TS passes in both integer modes and debug settings,
+read snapshots around mutation and calls, captures, joins, record projections,
+lexical and computed loans, cleanup bodies, checked unwind, incoming restoration
+and overflow traps, sharing, non-scalar/opaque/generic counterexamples, malformed
+reads, stale facts, ordered aggregate obligations, deterministic optimization and
+selected C/Go/TS backend execution. Historical Stage 0 snapshots stay unchanged;
+`examples/1-plain-fns.lm.ts` is refreshed from the real CLI.

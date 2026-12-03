@@ -494,8 +494,9 @@ export function lconcrete(program: ConcreteProgram, options: ConcretePrintOption
                         block(i.handler),
                     );
                     break;
+                case 'scalar-read':
                 case 'native':
-                    throw new Error('Direct native calls are expanded before concrete printing');
+                    throw new Error('Canonical calls/reads are expanded before concrete printing');
                 default: {
                     const unknown: never = i;
                     throw new Error(`Unknown concrete operation: ${JSON.stringify(unknown)}`);

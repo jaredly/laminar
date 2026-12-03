@@ -1,0 +1,82 @@
+import { nestedBlocks, type IRBlock, type SlotRef } from '../typed-ir/typed-ir.ts';
+import { countUses } from './native.ts';
+import { directLens } from '../typed-ir/place-semantics.ts';
+import type { InstructionFacts } from './optimized-ir.ts';
+
+/** Descriptive facts only: these never authorize deleting executable cleanup. */
+export type Completion = 'unknown' | 'empty' | readonly { kind: 'cleanup'; body: IRBlock }[];
+export type LensProvenance =
+    | 'unknown'
+    | { kind: 'reference' | 'reborrow'; slot: SlotRef }
+    | { kind: 'aggregate'; children: readonly LensProvenance[] }
+    | { kind: 'scoped'; backing: string };
+export type Observation = 'mutable-read' | 'debug-fullness';
+
+/** Transfer of the direct/bundle/scope distinction used by linear lowering. Nested
+ * regions get independent maps: no optimistic facts flow through joins or handlers.
+ * Instructions in restoration bodies are analyzed, but their obligations remain owned. */
+export function analyzeBlock(
+    block: IRBlock,
+    visit: (fact: InstructionFacts) => void,
+    incoming: ReadonlySet<string> = new Set(),
+    rootUses?: Map<string, number>,
+): void {
+    const uses = rootUses ?? new Map<string, number>();
+    if (!rootUses) countUses(block, uses);
+    const globals = new Map(
+        block.instructions.flatMap((i) =>
+            i.op === 'global' ? [[i.out.id, i.instance.definition] as const] : [],
+        ),
+    );
+    const copied = new Set(
+        block.instructions.flatMap((i) =>
+            i.op === 'call' && !i.detached && globals.get(i.callee) === 'native/dup' ? i.args : [],
+        ),
+    );
+    const values = new Map<string, InstructionFacts>();
+    for (const instruction of block.instructions) {
+        let completion: Completion = 'unknown';
+        let provenance: LensProvenance = 'unknown';
+        let effects: InstructionFacts['effects'] = 'unknown';
+        let escape: InstructionFacts['escape'] = 'unknown';
+        if (instruction.op === 'acquire') {
+            const lens = directLens(instruction.slot);
+            provenance = {
+                kind: lens.slot.permit || incoming.has(lens.slot.place) ? 'reborrow' : 'reference',
+                slot: lens.slot,
+            };
+            completion = 'empty';
+            effects = [];
+            if (uses.get(instruction.out.id) === 1 && copied.has(instruction.out.id))
+                escape = 'none';
+        } else if (instruction.op === 'scalar-read') {
+            effects = ['mutable-read', 'debug-fullness'];
+            escape = 'none';
+            completion = 'empty';
+        } else if (instruction.op === 'aslens') {
+            provenance = { kind: 'scoped', backing: instruction.backing };
+            completion = [{ kind: 'cleanup', body: instruction.cleanup }];
+        } else if (
+            instruction.op === 'lens-tuple' ||
+            instruction.op === 'lens-construct' ||
+            instruction.op === 'lens-variant'
+        ) {
+            const children = instruction.items.map((id) => values.get(id));
+            provenance = {
+                kind: 'aggregate',
+                children: children.map((f) => f?.provenance ?? 'unknown'),
+            };
+            // Aggregates complete in source order, unlike borrowed call arguments.
+            if (children.every((f) => f && f.completion !== 'unknown')) {
+                const obligations = children.flatMap((f) =>
+                    Array.isArray(f!.completion) ? f!.completion : [],
+                );
+                completion = obligations.length ? obligations : 'empty';
+            }
+        }
+        const fact: InstructionFacts = { instruction, effects, completion, provenance, escape };
+        if ('out' in instruction) values.set(instruction.out.id, fact);
+        visit(fact);
+        nestedBlocks(instruction).forEach((b) => analyzeBlock(b, visit, incoming, uses));
+    }
+}

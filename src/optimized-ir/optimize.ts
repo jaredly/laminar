@@ -1,6 +1,7 @@
 import { verifyTypedProgram } from '../typed-ir/verify-ir.ts';
 import type { TypedProgram } from '../typed-ir/typed-ir.ts';
 import type { OptimizedProgram, OptimizationOptions } from './optimized-ir.ts';
+import { canonicalizeScalarReads } from './scalar-read.ts';
 import { canonicalizeNativeCalls } from './native.ts';
 import { graphNodes, indexProgram } from './walk.ts';
 import { verifyOptimizedProgram } from './verify.ts';
@@ -14,7 +15,10 @@ export function optimizeTypedProgram(
     // Validate before cloning: structuredClone can silently erase custom prototypes.
     graphNodes(input);
     const body = structuredClone(input);
-    if (options.optimize !== false) canonicalizeNativeCalls(body);
+    if (options.optimize !== false) {
+        canonicalizeScalarReads(body);
+        canonicalizeNativeCalls(body);
+    }
     const result: OptimizedProgram = {
         format: 'laminar-optimized',
         version: 1,

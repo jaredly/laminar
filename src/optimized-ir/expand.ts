@@ -16,14 +16,47 @@ function usedIds(roots: readonly IRBlock[]): Set<ValueId> {
 }
 
 /**
- * Expand direct native calls into the original vocabulary: a first-class `global` native
- * and a `call` of it. This is a verified compatibility adapter for consumers that have not
- * adopted the direct form; the result must pass typed verification like any other graph.
+ * Expand canonical calls/reads into globals and calls, with an acquired reference
+ * for each scalar read. Consumers that have not adopted the canonical forms use
+ * this compatibility adapter; the result must pass typed verification like any other graph.
  */
 function expandBlock(b: IRBlock, ids: Set<ValueId>): void {
     const instructions: Instruction[] = [];
     for (const i of b.instructions) {
-        if (i.op === 'native') {
+        if (i.op === 'scalar-read') {
+            const fresh = (suffix: string) => {
+                let id = `${i.out.id}/${suffix}`;
+                for (let n = 2; ids.has(id); n++) id = `${i.out.id}/${suffix}#${n}`;
+                ids.add(id);
+                return id;
+            };
+            const lens = fresh('read'),
+                callee = fresh('copy');
+            const signature = i.copy.type;
+            if (signature.tag !== 'fn') throw new Error('Invalid scalar copy instance');
+            instructions.push({
+                op: 'acquire',
+                origin: i.origin,
+                out: { id: lens, type: signature.args[0]! },
+                slot: i.slot,
+            });
+            instructions.push({
+                op: 'global',
+                origin: i.origin,
+                out: { id: callee, type: { tag: 'plain', value: signature } },
+                instance: i.copy,
+            });
+            instructions.push({
+                op: 'call',
+                origin: i.origin,
+                out: i.out,
+                callee,
+                args: [lens],
+                ...(i.out.type.tag === 'plain' && i.out.type.mode === 'shared'
+                    ? { share: true as const }
+                    : {}),
+            });
+        } else if (i.op === 'native') {
             let id = `${i.out.id}/native`;
             for (let n = 2; ids.has(id); n++) id = `${i.out.id}/native#${n}`;
             ids.add(id);

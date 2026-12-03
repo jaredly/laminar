@@ -12,7 +12,7 @@ import { nativeSemantics } from '../native-semantics.ts';
  * The values an instruction reads. `block.result` and the values named by unwind steps are
  * counted separately, so a callee that is also returned or cleaned up is not treated as dead.
  */
-function operands(i: Instruction): readonly ValueId[] {
+export function operands(i: Instruction): readonly ValueId[] {
     switch (i.op) {
         case 'string':
             return i.parts.map((p) => p.value);
@@ -56,6 +56,7 @@ function operands(i: Instruction): readonly ValueId[] {
         case 'constant':
         case 'need':
         case 'global':
+        case 'scalar-read':
         case 'move':
         case 'acquire':
         case 'give':
@@ -66,7 +67,7 @@ function operands(i: Instruction): readonly ValueId[] {
 }
 
 /** Uses of a value in a whole function root, including nested blocks and exceptional edges. */
-function countUses(root: IRBlock, uses: Map<ValueId, number>): void {
+export function countUses(root: IRBlock, uses: Map<ValueId, number>): void {
     const count = (id: ValueId) => uses.set(id, (uses.get(id) ?? 0) + 1);
     const walk = (b: IRBlock): void => {
         count(b.result);

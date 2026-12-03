@@ -763,6 +763,7 @@ export function lowerOptimizedTs(optimized: OptimizedProgram, options: TsOptions
                 case 'constant':
                 case 'need':
                 case 'global':
+                case 'scalar-read':
                 case 'move':
                 case 'acquire':
                 case 'give':
@@ -1055,6 +1056,16 @@ export function lowerOptimizedTs(optimized: OptimizedProgram, options: TsOptions
                             i.slot.path.length || lensPlaces.has(i.slot.place)
                                 ? `rt.move(${slot(i.slot, t.value)})`
                                 : `(()=>{const value=${cast(name(i.slot.place), type(t.value))};${options.debug ? `rt.restored(value);` : ''}${name(i.slot.place)}=EMPTY;return value;})()`;
+                        break;
+                    }
+                    case 'scalar-read': {
+                        const t = i.out.type;
+                        if (t.tag !== 'plain') return fail('Scalar read type');
+                        locals.add(i.slot.place);
+                        const base = lensPlaces.has(i.slot.place)
+                            ? `(${cast(name(i.slot.place), 'Lens<unknown,unknown>')}).peek()`
+                            : name(i.slot.place);
+                        e = `rt.scalarRead${typeArgs([type(t.value)])}(${base}${i.slot.path.length ? ',' + q(pathOf(i.slot)) : ''})`;
                         break;
                     }
                     case 'acquire': {

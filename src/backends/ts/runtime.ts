@@ -921,6 +921,8 @@ export function createRuntime(options: RuntimeOptions = {}) {
         move,
         swap,
         finishBorrowed,
+        scalarRead: <T>(value: unknown, path: Path = []): T =>
+            checkFull(getPath(value, path) as T | Empty),
         read: <R, W>(lens: Lens<R, W>): R => checkFull(lens.peek()),
         restored: (value: unknown): void => {
             checkFull(value, 'restored-empty');

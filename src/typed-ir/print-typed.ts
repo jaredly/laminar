@@ -221,6 +221,7 @@ export function ltyped(program: TypedProgram): Node {
                         ...(i.unwind ? [unwind(i.unwind)] : []),
                     );
                     break;
+                case 'scalar-read':
                 case 'move':
                 case 'acquire':
                     expression = words(i.op, slot(i.slot));

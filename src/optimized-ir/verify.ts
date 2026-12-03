@@ -21,13 +21,39 @@ export function verifyOptimizedProgram(input: OptimizedProgram): void {
     }
     if (input.facts.instructions.length !== expected.instructions.length)
         fail('Foreign, stale or unsupported instruction facts');
+    const bodyNodes = new Set(expected.nodes);
+    const sameFact = (actual: unknown, wanted: unknown): boolean => {
+        if (!wanted || typeof wanted !== 'object') return actual === wanted;
+        if (bodyNodes.has(wanted)) return actual === wanted;
+        if (
+            !actual ||
+            typeof actual !== 'object' ||
+            Array.isArray(actual) !== Array.isArray(wanted)
+        )
+            return false;
+        if (Array.isArray(wanted) && (actual as unknown[]).length !== wanted.length) return false;
+        const keys = Object.keys(wanted);
+        return (
+            keys.length === Object.keys(actual).length &&
+            keys.every(
+                (key) =>
+                    Object.hasOwn(actual, key) &&
+                    sameFact(
+                        (actual as Record<string, unknown>)[key],
+                        (wanted as Record<string, unknown>)[key],
+                    ),
+            )
+        );
+    };
     for (let i = 0; i < expected.instructions.length; i++) {
         const fact = input.facts.instructions[i];
         if (
             !fact ||
             fact.instruction !== expected.instructions[i]!.instruction ||
-            fact.effects !== 'unknown' ||
-            fact.completion !== 'unknown'
+            !sameFact(fact.effects, expected.instructions[i]!.effects) ||
+            !sameFact(fact.completion, expected.instructions[i]!.completion) ||
+            !sameFact(fact.provenance, expected.instructions[i]!.provenance) ||
+            fact.escape !== expected.instructions[i]!.escape
         )
             fail('Foreign, stale or unsupported instruction facts');
     }
