@@ -65,6 +65,16 @@ it('summarizes each top-level item with its inferred type and source position', 
     expect(invalid.items).toEqual([]);
 });
 
+it('abbreviates a closed row of thrown errors and keeps its cases', () => {
+    const result = inspectSource('fn fail() { throw Boom }\n{0}', 'c');
+    const item = result.items[0]!;
+    expect(item.type).toBe('() ={[1 Exception]}> a');
+    expect(item.throws).toEqual(['Boom']);
+    expect(item.type.slice(item.throwsSpan![0], item.throwsSpan![1])).toBe('[1 Exception]');
+    const many = inspectSource('fn fail() { throw Boom }\nfn again() { fail() }\n{0}', 'c');
+    expect(many.items[1]!.type).toBe('() ={[1 Exception]}> a');
+});
+
 it('honors pure, dual and default-pure source modes', () => {
     const pure = 'fn bump(~x) {x := dup(~x) + 1}\n{let x = 1\nbump(~x)\nx}';
     for (const source of [pure, `// laminar: pure\n${pure}`]) {

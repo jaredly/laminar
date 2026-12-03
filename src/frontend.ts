@@ -41,7 +41,7 @@ import { printSemanticType } from './typed-ir/print-typed.ts';
 import type { Elaboration } from './frontend/elaborated.ts';
 import type { TypedProgram } from './typed-ir/typed-ir.ts';
 import { BackendDiagnostic } from './backend/target.ts';
-import { printScheme, printType, TypeDiagnostic } from './frontend/types.ts';
+import { printScheme, printType, TypeDiagnostic, type Scheme } from './frontend/types.ts';
 import {
     declaredInts,
     declaredMode,
@@ -275,10 +275,17 @@ export type TopLevelItem = {
     /** The definition's name, or `entry` for the file's final expression. */
     name: string;
     kind: 'function' | 'constant' | 'entry';
-    /** The inferred type, written as a diagnostic would write it. */
+    /**
+     * The inferred type, written as a diagnostic would write it. A closed row of thrown
+     * errors is abbreviated to `[N Exceptions]`.
+     */
     type: string;
     /** The offset of the item's first character in the source. */
     loc: number;
+    /** The thrown cases, one per line, when the type's error row is closed. */
+    throws?: string[];
+    /** The `[N Exceptions]` abbreviation's range in `type`, for a view to make clickable. */
+    throwsSpan?: [number, number];
 };
 
 /**
@@ -336,17 +343,106 @@ function topLevelItems(
             };
         const scheme = iface.values.get(ast.name)?.scheme;
         const constant = ast.constant === true;
-        // A constant is checked as a function of no arguments; its value is what it names.
-        const type =
-            scheme && constant && scheme.body.tag === 'fn' && scheme.body.args.length === 0
-                ? scheme.body.result.tag === 'plain'
-                    ? printType(scheme.body.result.value, scheme, marks)
-                    : printScheme(scheme, marks)
-                : scheme
-                  ? printScheme(scheme, marks)
-                  : printSemanticType(elaboration.signature.type, elaboration.signature.quantified);
-        return { name: ast.name, kind: constant ? 'constant' : 'function', type, loc };
+        let shown: { type: string; throws: string[]; throwsSpan?: [number, number] };
+        if (!scheme)
+            shown = {
+                type: printSemanticType(
+                    elaboration.signature.type,
+                    elaboration.signature.quantified,
+                ),
+                throws: [],
+            };
+        else if (
+            constant &&
+            scheme.body.tag === 'fn' &&
+            !scheme.body.throws &&
+            scheme.body.args.length === 0 &&
+            scheme.body.result.tag === 'plain'
+        )
+            // A constant is checked as a function of no arguments; its value is what it names.
+            shown = { type: printType(scheme.body.result.value, scheme, marks), throws: [] };
+        else shown = abbreviateThrows(scheme, marks);
+        return {
+            name: ast.name,
+            kind: constant ? 'constant' : 'function',
+            type: shown.type,
+            loc,
+            ...(shown.throws.length ? { throws: shown.throws } : {}),
+            ...(shown.throwsSpan ? { throwsSpan: shown.throwsSpan } : {}),
+        };
     });
+}
+
+/**
+ * A printed type with its closed row of thrown errors abbreviated. The cases are also
+ * returned, so a view can list them when the abbreviation is opened.
+ */
+function abbreviateThrows(
+    scheme: Scheme,
+    marks: boolean,
+): { type: string; throws: string[]; throwsSpan?: [number, number] } {
+    const type = printScheme(scheme, marks);
+    const body = scheme.body;
+    if (body.tag !== 'fn' || body.throws?.tag !== 'record' || body.throws.rest) {
+        return { type, throws: [] };
+    }
+    const fields = body.throws.fields;
+    const arrow = topLevelArrow(type);
+    const list = arrow && lastBracket(type, arrow.start, arrow.end);
+    if (!fields.length || !list) return { type, throws: [] };
+    // Print each case on its own: the scheme's bounds belong to the whole type, not one case.
+    const thrown = fields.map((field) =>
+        printType(
+            { tag: 'union', row: { tag: 'record', fields: [field] } },
+            undefined,
+            marks,
+        ).slice(1, -1),
+    );
+    const label = `[${thrown.length} Exception${thrown.length === 1 ? '' : 's'}]`;
+    return {
+        type: type.slice(0, list.start) + label + type.slice(list.end),
+        throws: thrown,
+        throwsSpan: [list.start, list.start + label.length],
+    };
+}
+
+/** The range of the top-level `={`…`}>` token of a printed function type. */
+function topLevelArrow(type: string): { start: number; end: number } | undefined {
+    let at = 0;
+    for (const prefix of ['once ', 'linear ']) if (type.startsWith(prefix)) at = prefix.length;
+    if (type[at] !== '(') return undefined;
+    at = closing(type, at, '(', ')') + 1;
+    if (at <= 0) return undefined;
+    while (type[at] === ' ') at++;
+    if (type[at] !== '=' || type[at + 1] !== '{') return undefined;
+    const close = closing(type, at + 1, '{', '}');
+    return close < 0 || type[close + 1] !== '>' ? undefined : { start: at, end: close + 2 };
+}
+
+/** The index of the bracket that closes the one at `start`, or -1. */
+function closing(text: string, start: number, open: string, close: string): number {
+    let depth = 0;
+    for (let at = start; at < text.length; at++) {
+        if (text[at] === open) depth++;
+        else if (text[at] === close && --depth === 0) return at;
+    }
+    return -1;
+}
+
+/** The last top-level `[...]` in the arrow at `start`–`end`: the printed row of errors. */
+function lastBracket(
+    text: string,
+    start: number,
+    end: number,
+): { start: number; end: number } | undefined {
+    // `end - 2` is the arrow's `}`, so the row, when there is one, ends just before it.
+    if (text[end - 3] !== ']') return undefined;
+    let depth = 0;
+    for (let at = end - 3; at > start + 1; at--) {
+        if (text[at] === ']') depth++;
+        else if (text[at] === '[' && --depth === 0) return { start: at, end: end - 2 };
+    }
+    return undefined;
 }
 
 /**
