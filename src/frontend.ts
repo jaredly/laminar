@@ -38,7 +38,8 @@ import {
 import type { Names, Scope, Expansion } from './frontend/impls.ts';
 import { lowerTypedProgram } from './typed-ir/lower-typed.ts';
 import { printSemanticType } from './typed-ir/print-typed.ts';
-import type { Elaboration } from './frontend/elaborated.ts';
+import type { DefinitionId, Elaboration } from './frontend/elaborated.ts';
+import { buildThrowProvenance, type ThrowProvenanceGraph } from './throw-provenance.ts';
 import type { TypedProgram } from './typed-ir/typed-ir.ts';
 import { BackendDiagnostic } from './backend/target.ts';
 import { printScheme, printType, TypeDiagnostic, type Scheme } from './frontend/types.ts';
@@ -270,6 +271,14 @@ export type CheckedRejection = {
     failure?: TestFailure;
 };
 
+/** One case listed under an item's `[N Exceptions]` abbreviation. */
+export type ThrownCase = {
+    /** The row label. */
+    name: string;
+    /** The printed single-case type, e.g. `Panic(String)` or `Boom`. */
+    type: string;
+};
+
 /** One top-level definition or expression, as the type checker inferred it. */
 export type TopLevelItem = {
     /** The definition's name, or `entry` for the file's final expression. */
@@ -282,8 +291,10 @@ export type TopLevelItem = {
     type: string;
     /** The offset of the item's first character in the source. */
     loc: number;
+    /** Stable identity used to look the item up in the provenance graph. */
+    id?: DefinitionId;
     /** The thrown cases, one per line, when the type's error row is closed. */
-    throws?: string[];
+    throws?: ThrownCase[];
     /** The `[N Exceptions]` abbreviation's range in `type`, for a view to make clickable. */
     throwsSpan?: [number, number];
 };
@@ -303,10 +314,21 @@ export function checkSource(source: string, options: SourceOptions = {}): TypedP
 export function checkSourceWithItems(
     source: string,
     options: SourceOptions = {},
-): { program: TypedProgram; items: TopLevelItem[] } {
+): { program: TypedProgram; items: TopLevelItem[]; throwProvenance: ThrowProvenanceGraph } {
+    const empty = { definitions: [] };
     if (hasProgramHost(options))
-        return { program: checkProgram(programSource(source, options), options), items: [] };
-    const { elaborations, imports, nominalTypes, interface: iface } = analyze(source, options);
+        return {
+            program: checkProgram(programSource(source, options), options),
+            items: [],
+            throwProvenance: empty,
+        };
+    const {
+        elaborations,
+        imports,
+        nominalTypes,
+        interface: iface,
+        throwSightings,
+    } = analyze(source, options);
     try {
         const program = lowerTypedProgram(elaborations, imports, nominalTypes);
         const ints = declaredInts(source);
@@ -316,6 +338,12 @@ export function checkSourceWithItems(
         return {
             program: ints ? { ...program, ints } : program,
             items: topLevelItems(elaborations, iface, marks),
+            throwProvenance: buildThrowProvenance({
+                source,
+                elaborations,
+                values: iface.values,
+                sightings: throwSightings,
+            }),
         };
     } catch (error) {
         throw backendError(error, source);
@@ -343,7 +371,7 @@ function topLevelItems(
             };
         const scheme = iface.values.get(ast.name)?.scheme;
         const constant = ast.constant === true;
-        let shown: { type: string; throws: string[]; throwsSpan?: [number, number] };
+        let shown: { type: string; throws: ThrownCase[]; throwsSpan?: [number, number] };
         if (!scheme)
             shown = {
                 type: printSemanticType(
@@ -367,6 +395,7 @@ function topLevelItems(
             kind: constant ? 'constant' : 'function',
             type: shown.type,
             loc,
+            id: elaboration.id,
             ...(shown.throws.length ? { throws: shown.throws } : {}),
             ...(shown.throwsSpan ? { throwsSpan: shown.throwsSpan } : {}),
         };
@@ -380,7 +409,7 @@ function topLevelItems(
 function abbreviateThrows(
     scheme: Scheme,
     marks: boolean,
-): { type: string; throws: string[]; throwsSpan?: [number, number] } {
+): { type: string; throws: ThrownCase[]; throwsSpan?: [number, number] } {
     const type = printScheme(scheme, marks);
     const body = scheme.body;
     if (body.tag !== 'fn' || body.throws?.tag !== 'record' || body.throws.rest) {
@@ -391,13 +420,14 @@ function abbreviateThrows(
     const list = arrow && lastBracket(type, arrow.start, arrow.end);
     if (!fields.length || !list) return { type, throws: [] };
     // Print each case on its own: the scheme's bounds belong to the whole type, not one case.
-    const thrown = fields.map((field) =>
-        printType(
+    const thrown = fields.map((field) => ({
+        name: field.name,
+        type: printType(
             { tag: 'union', row: { tag: 'record', fields: [field] } },
             undefined,
             marks,
         ).slice(1, -1),
-    );
+    }));
     const label = `[${thrown.length} Exception${thrown.length === 1 ? '' : 's'}]`;
     return {
         type: type.slice(0, list.start) + label + type.slice(list.end),
@@ -922,6 +952,7 @@ function analyze(
         imports: checker.imports,
         nominalTypes: checker.nominalTypes,
         interface: checker.checkedInterface,
+        throwSightings: checker.throwSightingsSnapshot,
         names: prepared.names,
     };
 }

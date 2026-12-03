@@ -1,8 +1,13 @@
 # Plan: exception provenance graph
 
-Status: proposed (revised), 2026-12-03. Targets the "Inferred types" inspector introduced
+Status: implemented, 2026-12-03. Targets the "Inferred types" inspector introduced
 on `worktree-toplevel-types-panel` (commit 22e4e28). The work for this plan lives on
 `exception-provenance`, branched from that commit.
+
+Implementation note: branch-local `throw` expressions inherit the enclosing `if`'s
+offset from the parser (for example both `then throw A` and `else throw B` record the
+`if` location). Routes are otherwise line-accurate; the offsets come from the same AST
+locations diagnostics already use, and this plan does not change the parser.
 
 ## Objective
 

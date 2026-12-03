@@ -34,7 +34,19 @@ import { emitTs } from './backends/ts/emit.ts';
 import { lowerTs } from './backends/ts/lower.ts';
 
 export { CompileError, checkSource, checkSourceWithItems, resolvePolicy } from './frontend.ts';
-export type { TopLevelItem } from './frontend.ts';
+export type { TopLevelItem, ThrownCase } from './frontend.ts';
+export { throwProvenancePaths, provenancePathLimit } from './throw-provenance.ts';
+export type {
+    CalleeRef,
+    DefinitionId,
+    DefinitionProvenance,
+    ProvenanceEnd,
+    ProvenancePath,
+    ProvenanceStep,
+    ThrowCaseProvenance,
+    ThrowProvenanceGraph,
+    ThrowSite,
+} from './throw-provenance.ts';
 export { optimizeTypedProgram, prepareProgram } from './optimized-ir/optimize.ts';
 export { verifyOptimizedProgram } from './optimized-ir/verify.ts';
 export { printOptimizedProgram } from './optimized-ir/print.ts';

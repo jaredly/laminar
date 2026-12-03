@@ -70,9 +70,16 @@ import {
     type RecordTy,
     NO_THROWS,
 } from './types.ts';
-import { Throws, type Later, type Sink, type Variable } from '../throws.ts';
+import {
+    Throws,
+    type Later,
+    type Sink,
+    type ThrowOrigin,
+    type ThrowSighting,
+    type Variable,
+} from '../throws.ts';
 import { similarName } from './similar-name.ts';
-import { methodTargetFromScheme, requireMethodEligibility } from './methods.ts';
+import { methodTargetFromScheme, requireMethodEligibility, type MethodTarget } from './methods.ts';
 import { builtinTypeArity, isBuiltinTypeName } from './type-names.ts';
 export { isBuiltinTypeName };
 import {
@@ -218,7 +225,12 @@ export type InferOptions = {
      * environment. Inference checks its own group first, so a recursive method is found here
      * only when it is visible already.
      */
-    methodMember?: (owner: string, member: string, loc: number) => { scheme: Scheme };
+    methodMember?: (owner: string, member: string, loc: number) => MethodTarget;
+    /**
+     * The stable identity of each visible name, for the call edges that throw provenance
+     * records. Inference itself never needs it; only a caller inspecting `throwSightings` does.
+     */
+    definitions?: ReadonlyMap<string, string>;
 };
 export type DeclaredNames = { types: ReadonlySet<string>; members: ReadonlySet<string> };
 /** The full name of a member, such as `Point.add`. */
@@ -295,6 +307,8 @@ export type Inference = {
     elaboration: Elaboration;
     /** Parameters that are only ever called, once on every path, so they take linear closures. */
     acceptsLinear: ReadonlySet<number>;
+    /** Every place this body saw each case of its thrown row: see `src/throw-provenance.ts`. */
+    throwSightings?: ReadonlyMap<string, readonly ThrowSighting[]>;
 };
 
 /** A function whose kind cannot be shared or copied, so every position of it is owned. */
@@ -360,7 +374,13 @@ export class Group {
     /** Why rows that something outside could have filled were required to be empty. */
     readonly silenced = new Set<string>();
     /** Everything in the row `from` is also thrown into `into`: see `Later`. */
-    readonly throwEdges: { into: Sink; from: Variable; loc: number }[] = [];
+    readonly throwEdges: {
+        into: Sink;
+        from: Variable;
+        loc: number;
+        origin: ThrowOrigin;
+        inherited?: Sink;
+    }[] = [];
     /** The rows of the bodies that `throwEdges` has yet to fill. */
     readonly openRows: Ty[] = [];
     /** Rows in `throwEdges` that something outside the group has a say in. */
@@ -960,6 +980,10 @@ export class Inferencer {
     private parameterTypes: Ty[] = [];
     /** What the definition's own body throws, as against what only its row lists. */
     private ownErrors: ReadonlyMap<string, number> = new Map();
+    /** Every place the definition's own body saw each case. */
+    private ownSightings: ReadonlyMap<string, readonly ThrowSighting[]> = new Map();
+    /** The stable identity of a member a dot call selected, keyed by the node it built. */
+    private calleeDefinitions = new WeakMap<object, string>();
     /** The group's, so that a member's scheme says why, whichever body required it. */
     private readonly silenced: Set<string>;
     /** The `silenced` of what the item uses. */
@@ -2218,24 +2242,24 @@ export class Inferencer {
         };
         for (let changed = true; changed;) {
             changed = false;
-            for (const { into, from, loc } of group.throwEdges) {
+            for (const { into, from, loc, origin, inherited } of group.throwEdges) {
                 const cases = listed(from);
                 if (!cases.length) continue;
                 const have = new Set(listed(into.row).map((f) => f.name));
                 if (cases.some((f) => !have.has(f.name))) changed = true;
-                throws.include(into, record([...cases]), loc);
+                throws.include(into, record([...cases]), loc, origin, inherited);
             }
             if (changed) continue;
             // Then what is still unknown, where something outside could fill it. One at a
             // time, since it can bring cases that have to arrive before the next.
             const outside = given();
-            for (const { into, from, loc } of group.throwEdges) {
+            for (const { into, from, loc, origin, inherited } of group.throwEdges) {
                 const tail = throws.tail(from);
                 if (!tail || (throws.bindable(tail) && !outside.has(tail.id))) continue;
                 if (throws.tail(into.row)?.id === tail.id) continue;
                 if (into.caught) first.nameCaught(into, tail, loc);
                 const rest = throws.tail(from)!;
-                throws.include(into, rest, loc);
+                throws.include(into, rest, loc, origin, inherited);
                 throws.settle(into, new Set([...outside, rest.id]));
                 changed = true;
                 break;
@@ -2507,6 +2531,7 @@ export class Inferencer {
             acceptsLinear: new Set(callsOnce),
             type: this.solver.resolve(type),
             scheme,
+            throwSightings: this.ownSightings,
             types: new Map(
                 [...this.types].map(([n, t]) => [n, mapFlow(t, (v) => this.solver.resolve(v))]),
             ),
@@ -4036,7 +4061,7 @@ export class Inferencer {
                     : `Only a structural union can be thrown, and this is ${shown}`,
             );
         }
-        this.throws.include(this.sink, t.row, n.loc);
+        this.throws.include(this.sink, t.row, n.loc, { kind: 'throw' });
         this.throwPoint(t.row, n.loc, '`throw`');
         this.diverged = true;
         // Nothing comes back, so this stands for any type.
@@ -4194,8 +4219,8 @@ export class Inferencer {
         const parameters = [...this.external];
         return {
             unfinished: (row) => this.isUnfinished(row.id, parameters),
-            include: (into, from, loc, outside) => {
-                group.throwEdges.push({ into, from, loc });
+            include: (into, from, loc, outside, origin, inherited) => {
+                group.throwEdges.push({ into, from, loc, origin, inherited });
                 group.openRows.push(into.row);
                 if (outside) group.outsideRows.push(from);
             },
@@ -4249,7 +4274,7 @@ export class Inferencer {
                       'union',
                   )
                 : row;
-        this.throws.include(into, rest, n.loc);
+        this.throws.include(into, rest, n.loc, { kind: 'rethrow' }, thrown);
         this.throwPoint(rest, n.loc, 'this `try`');
     }
     /**
@@ -5103,7 +5128,10 @@ export class Inferencer {
         // What the definition itself throws is settled by its own body.
         if (own) variables.delete(this.throws.tail(this.selfThrows)?.id ?? -1);
         this.throws.settle(thrown, variables, later);
-        if (own) this.ownErrors = thrown.origins;
+        if (own) {
+            this.ownErrors = thrown.origins;
+            this.ownSightings = thrown.sightings;
+        }
         this.external.length = outside;
         this.sink = surroundingSink;
         this.diverged = surroundingDiverged;
@@ -5299,6 +5327,7 @@ export class Inferencer {
     private methodCallee(owner: string, member: string, loc: number, env: Env): Linear {
         const qualified = `${owner}.${member}`;
         const scheme = env.get(qualified)?.scheme;
+        let definition: string | undefined;
         if (scheme !== undefined) {
             // A member of the group being checked may not have a type yet, but what it is
             // written as still says whether it can take a receiver.
@@ -5312,14 +5341,19 @@ export class Inferencer {
                     loc,
                 );
             else methodTargetFromScheme({ ...scheme, body }, qualified, qualified, loc);
-        } else if (this.options.methodMember) this.options.methodMember(owner, member, loc);
+            definition =
+                member?.builder.context.id ?? this.options.definitions?.get(qualified);
+        } else if (this.options.methodMember)
+            definition = this.options.methodMember(owner, member, loc).definition;
         else
             throw new TypeDiagnostic(
                 'unknown-member',
                 loc,
                 `\`${owner}\` has no member \`${member}\``,
             );
-        return { type: 'id', text: qualified, loc };
+        const node: Linear = { type: 'id', text: qualified, loc };
+        if (definition !== undefined) this.calleeDefinitions.set(node, definition);
+        return node;
     }
     /** A temporary receiver whose type is not nominal: there is no field call to fall back to. */
     private methodReceiver(type: Ty, name: string, loc: number): never {
@@ -6160,7 +6194,18 @@ export class Inferencer {
         if ((n as { detached?: boolean }).detached) {
             if (other) this.group.silentTasks.push(() => this.requireSilentTask(thrown, n.loc));
             else this.requireSilentTask(thrown, n.loc);
-        } else this.throws.include(this.sink, thrown, n.loc);
+        } else {
+            const name =
+                global ?? (calleeNode.type === 'id' ? calleeNode.text : undefined);
+            const definition =
+                target?.builder.context.id ??
+                this.calleeDefinitions.get(calleeNode) ??
+                (name ? this.options.definitions?.get(name) : undefined);
+            this.throws.include(this.sink, thrown, n.loc, {
+                kind: 'call',
+                ...(name ? { callee: { name, definition } } : {}),
+            });
+        }
         const what =
             calleeNode.type === 'id' || calleeNode.type === 'op'
                 ? `\`${calleeNode.text}\``

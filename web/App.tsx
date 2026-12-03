@@ -7,7 +7,13 @@ import { backends, type Backend } from './backends.ts';
 import { useInspection } from './useInspection.ts';
 import './editor.css';
 import { declaredMode } from '../src/frontend/mode.ts';
-import type { TopLevelItem } from '../src/compiler-core.ts';
+import type {
+    ProvenanceEnd,
+    ProvenanceStep,
+    ThrowProvenanceGraph,
+    TopLevelItem,
+} from '../src/compiler-core.ts';
+import { throwProvenancePaths } from '../src/compiler-core.ts';
 import { formatSource } from './format-source.ts';
 
 type View = 'code' | 'concrete' | 'linear' | 'optimized' | 'typed' | 'types';
@@ -318,6 +324,7 @@ export function App() {
                                 {inspection.result?.items.length ? (
                                     <InferredTypes
                                         items={inspection.result.items}
+                                        throwProvenance={inspection.result.throwProvenance}
                                         expanded={expanded}
                                         onToggle={(key) =>
                                             setExpanded((current) => (current === key ? null : key))
@@ -384,17 +391,62 @@ export function App() {
     );
 }
 
+/** What a hop along a route says, with the callee named for a reader rather than an id. */
+function stepLabel(step: ProvenanceStep, names: ReadonlyMap<string, string>): string {
+    const owner = names.get(step.owner) ?? step.owner;
+    const { site } = step;
+    if (site.kind === 'throw') return `\`${owner}\` throws here`;
+    if (site.kind === 'rethrow') return `\`${owner}\` rethrows here`;
+    const callee = site.callee;
+    switch (callee.kind) {
+        case 'builtin':
+            return `\`${owner}\` calls builtin \`${callee.name}\``;
+        case 'imported':
+            return `\`${owner}\` calls imported \`${callee.name}\``;
+        case 'definition':
+            return `\`${owner}\` calls \`${names.get(callee.id) ?? callee.name}\``;
+        case 'unknown':
+            return callee.name
+                ? `\`${owner}\` calls \`${callee.name}\``
+                : `\`${owner}\` calls a function`;
+    }
+}
+
+/** Where a route ends, when the end is not one of the steps already shown. */
+function endLabel(end: ProvenanceEnd): string | undefined {
+    switch (end.kind) {
+        case 'builtin':
+            return `the compiler stops at builtin \`${end.name}\``;
+        case 'imported':
+            return `the compiler stops at imported \`${end.name}\``;
+        case 'cycle':
+            return 'throws through a recursive call';
+        case 'declared':
+            return 'declared in the signature; never thrown here';
+        case 'unknown':
+            return `stops at ${end.name ? `\`${end.name}\`` : 'a call'} with no stable definition`;
+        default:
+            return undefined;
+    }
+}
+
 function InferredTypes({
     items,
+    throwProvenance,
     expanded,
     onToggle,
     onJump,
 }: {
     items: TopLevelItem[];
+    throwProvenance: ThrowProvenanceGraph;
     expanded: string | null;
     onToggle: (key: string) => void;
     onJump: (offset: number) => void;
 }) {
+    const [expandedCase, setExpandedCase] = React.useState<string | null>(null);
+    const names = new Map(
+        throwProvenance.definitions.map((definition) => [definition.id, definition.name]),
+    );
     return (
         <ol className="types-list">
             {items.map((item, index) => {
@@ -451,9 +503,79 @@ function InferredTypes({
                         </div>
                         {open && (
                             <ul className="type-exceptions">
-                                {item.throws!.map((thrown) => (
-                                    <li key={thrown}>{thrown}</li>
-                                ))}
+                                {item.throws!.map((thrown) => {
+                                    const caseKey = `${key}:${thrown.name}`;
+                                    const caseOpen = expandedCase === caseKey;
+                                    const paths = item.id
+                                        ? throwProvenancePaths(
+                                              throwProvenance,
+                                              item.id,
+                                              thrown.name,
+                                          )
+                                        : [];
+                                    const declaredOnly =
+                                        paths.length > 0 &&
+                                        paths.every((path) => path.end.kind === 'declared');
+                                    const count = declaredOnly
+                                        ? 'declared in the signature; never thrown here'
+                                        : `${paths.length} route${paths.length === 1 ? '' : 's'}`;
+                                    return (
+                                        <li key={thrown.name}>
+                                            <button
+                                                className="type-exception"
+                                                aria-expanded={caseOpen}
+                                                disabled={!item.id}
+                                                onClick={(event) => {
+                                                    event.stopPropagation();
+                                                    setExpandedCase((current) =>
+                                                        current === caseKey
+                                                            ? null
+                                                            : caseKey,
+                                                    );
+                                                }}
+                                                onKeyDown={(event) => event.stopPropagation()}
+                                            >
+                                                <span>{thrown.type}</span>
+                                                {item.id && (
+                                                    <span className="type-site-count">
+                                                        {count}
+                                                    </span>
+                                                )}
+                                            </button>
+                                            {caseOpen && (
+                                                <ul className="type-throw-sites">
+                                                    {paths.map((path, route) => (
+                                                        <li key={route} className="type-route">
+                                                            {[...path.steps]
+                                                                .reverse()
+                                                                .map((step, at) => (
+                                                                    <button
+                                                                        key={at}
+                                                                        className="type-site"
+                                                                        title="Jump to this site"
+                                                                        onClick={() =>
+                                                                            onJump(step.site.loc)
+                                                                        }
+                                                                    >
+                                                                        <span className="type-site-line">
+                                                                            line{' '}
+                                                                            {step.site.line}
+                                                                        </span>
+                                                                        {stepLabel(step, names)}
+                                                                    </button>
+                                                                ))}
+                                                            {endLabel(path.end) && (
+                                                                <span className="type-site-end">
+                                                                    {endLabel(path.end)}
+                                                                </span>
+                                                            )}
+                                                        </li>
+                                                    ))}
+                                                </ul>
+                                            )}
+                                        </li>
+                                    );
+                                })}
                             </ul>
                         )}
                     </li>

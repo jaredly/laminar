@@ -6,6 +6,7 @@ import {
     resolvePolicy,
     CompileError,
     type TopLevelItem,
+    type ThrowProvenanceGraph,
 } from '../src/compiler-core.ts';
 import { backends, type Backend } from './backends.ts';
 import { printTypedProgram } from '../src/typed-ir/print-typed.ts';
@@ -27,6 +28,8 @@ export type Inspection = {
     error?: string;
     /** Each top-level item's inferred type and source position. */
     items: TopLevelItem[];
+    /** Calls and `throw`s that explain each definition's thrown cases. */
+    throwProvenance: ThrowProvenanceGraph;
 };
 export type InspectRequest = { id: number; source: string; backend: Backend };
 export type InspectResponse = Inspection & { id: number };
@@ -40,10 +43,12 @@ export function inspectSource(source: string, backend: Backend): Inspection {
         concrete: '',
         code: '',
         items: [],
+        throwProvenance: { definitions: [] },
     };
     try {
-        const { program, items } = checkSourceWithItems(source);
+        const { program, items, throwProvenance } = checkSourceWithItems(source);
         result.items = items;
+        result.throwProvenance = throwProvenance;
         result.typed = printTypedProgram(program);
         if (resolvePolicy(source).mode === 'pure') {
             try {

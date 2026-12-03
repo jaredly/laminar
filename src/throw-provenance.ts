@@ -1,0 +1,202 @@
+/**
+ * Why a definition's type says it can throw a case: the call sites and `throw`s that lead
+ * from the definition to the place a case actually arises. This is compile-time provenance
+ * for the source being inspected, not a runtime stack trace.
+ *
+ * The graph is a plain, structured-clone-safe DTO keyed by stable definition identities, so
+ * the view can follow it without matching names.
+ */
+import { locate } from './diagnostics.ts';
+import type { CheckedInterface } from './frontend/check.ts';
+import type { DefinitionId, Elaboration } from './frontend/elaborated.ts';
+import type { ThrowSighting } from './throws.ts';
+
+export type { DefinitionId } from './frontend/elaborated.ts';
+
+/** A call edge's target, resolved by identity. */
+export type CalleeRef =
+    | { kind: 'definition'; id: DefinitionId; name: string }
+    | { kind: 'builtin'; id: DefinitionId; name: string }
+    | { kind: 'imported'; id: DefinitionId; name: string }
+    | { kind: 'unknown'; name?: string };
+
+/** One immediate place a case was seen in a definition. */
+export type ThrowSite =
+    | { kind: 'throw'; loc: number; line: number; column: number }
+    | { kind: 'rethrow'; loc: number; line: number; column: number }
+    | { kind: 'call'; loc: number; line: number; column: number; callee: CalleeRef };
+
+/** One case in a definition's throws row. */
+export type ThrowCaseProvenance = {
+    /** Row label, e.g. `Panic`. */
+    name: string;
+    /** Every immediate sighting. Empty for a declared-only case. */
+    sites: ThrowSite[];
+};
+
+/** One graph node. */
+export type DefinitionProvenance = {
+    id: DefinitionId;
+    /** Display name, e.g. `f`. */
+    name: string;
+    /** Every case in the definition's closed throws row, in printed order. */
+    cases: ThrowCaseProvenance[];
+};
+
+/** Plain, structured-clone-safe graph. The traversal helper indexes it. */
+export type ThrowProvenanceGraph = {
+    definitions: DefinitionProvenance[];
+};
+
+/** Where a route ends. */
+export type ProvenanceEnd =
+    | { kind: 'throw'; definition: DefinitionId }
+    | { kind: 'rethrow'; definition: DefinitionId }
+    | { kind: 'builtin'; id: DefinitionId; name: string }
+    | { kind: 'imported'; id: DefinitionId; name: string }
+    | { kind: 'declared'; definition: DefinitionId }
+    | { kind: 'cycle'; definition: DefinitionId }
+    | { kind: 'unknown'; name?: string };
+
+/** One hop on a route: a site and the definition whose body contains it. */
+export type ProvenanceStep = {
+    /** The definition whose body the site is in. */
+    owner: DefinitionId;
+    site: ThrowSite;
+};
+
+/** One route from the queried definition to a leaf. Steps are root-to-leaf. */
+export type ProvenancePath = {
+    case: string;
+    steps: ProvenanceStep[];
+    end: ProvenanceEnd;
+};
+
+/** How many routes a single query reports, so a diamond-shaped recursion stays legible. */
+export const provenancePathLimit = 100;
+
+/** Build the graph from one checked source file. */
+export function buildThrowProvenance(input: {
+    source: string;
+    elaborations: readonly Elaboration[];
+    /** `iface.values`; supplies each definition's scheme and closed throws cases. */
+    values: CheckedInterface['values'];
+    /** Raw sightings from the checker, keyed by elaboration id. */
+    sightings: ReadonlyMap<DefinitionId, ReadonlyMap<string, readonly ThrowSighting[]>>;
+}): ThrowProvenanceGraph {
+    const { source, elaborations, values, sightings } = input;
+    const local = new Set<string>(elaborations.map((elaboration) => elaboration.id));
+    const definitions: DefinitionProvenance[] = [];
+    for (const elaboration of elaborations) {
+        const ast = elaboration.source;
+        if (ast.type !== 'fn' || !ast.name) continue;
+        const scheme = values.get(ast.name)?.scheme;
+        const body = scheme?.body;
+        // An open row still contributes the cases it names; the inspector only abbreviates
+        // closed rows, but a route from one of the named cases is still real.
+        const fields =
+            body?.tag === 'fn' && body.throws?.tag === 'record' ? body.throws.fields : [];
+        const byCase = sightings.get(elaboration.id);
+        const cases = fields.map((field) => ({
+            name: field.name,
+            sites: (byCase?.get(field.name) ?? [])
+                .map((sighting) => throwSite(source, sighting, local))
+                .sort((a, b) => a.loc - b.loc),
+        }));
+        definitions.push({ id: elaboration.id, name: ast.name, cases });
+    }
+    return { definitions };
+}
+
+function throwSite(
+    source: string,
+    sighting: ThrowSighting,
+    local: ReadonlySet<string>,
+): ThrowSite {
+    const { line, column } = locate(source, sighting.loc);
+    if (sighting.kind === 'call')
+        return {
+            kind: 'call',
+            loc: sighting.loc,
+            line,
+            column,
+            callee: classify(sighting.callee, local),
+        };
+    return { kind: sighting.kind, loc: sighting.loc, line, column };
+}
+
+function classify(
+    callee: { name: string; definition?: string } | undefined,
+    local: ReadonlySet<string>,
+): CalleeRef {
+    if (!callee?.definition)
+        return { kind: 'unknown', ...(callee?.name ? { name: callee.name } : {}) };
+    const name = callee.name;
+    const definition = callee.definition;
+    if (definition.startsWith('native/') || definition.startsWith('constructor/'))
+        return { kind: 'builtin', id: definition, name };
+    if (local.has(definition)) return { kind: 'definition', id: definition, name };
+    return { kind: 'imported', id: definition, name };
+}
+
+/**
+ * Every route from `definition` to where `caseName` arises. Depth-first, with a visited set
+ * so recursion terminates at a `cycle` leaf. A definition that lists the case but never
+ * throws it ends at `declared`; a named callee with no stable identity ends at `unknown`.
+ */
+export function throwProvenancePaths(
+    graph: ThrowProvenanceGraph,
+    definition: DefinitionId,
+    caseName: string,
+): ProvenancePath[] {
+    const byId = new Map(graph.definitions.map((node) => [node.id, node]));
+    const paths: ProvenancePath[] = [];
+    const visit = (
+        id: DefinitionId,
+        steps: ProvenanceStep[],
+        visited: ReadonlySet<DefinitionId>,
+    ): void => {
+        if (paths.length >= provenancePathLimit) return;
+        const node = byId.get(id);
+        const sites = node?.cases.find((entry) => entry.name === caseName)?.sites ?? [];
+        if (!sites.length) {
+            paths.push({ case: caseName, steps, end: { kind: 'declared', definition: id } });
+            return;
+        }
+        for (const site of sites) {
+            if (paths.length >= provenancePathLimit) return;
+            const step: ProvenanceStep = { owner: id, site };
+            const route = [...steps, step];
+            if (site.kind === 'throw' || site.kind === 'rethrow') {
+                paths.push({
+                    case: caseName,
+                    steps: route,
+                    end: { kind: site.kind, definition: id },
+                });
+                continue;
+            }
+            const callee = site.callee;
+            if (callee.kind === 'builtin' || callee.kind === 'imported')
+                paths.push({
+                    case: caseName,
+                    steps: route,
+                    end: { kind: callee.kind, id: callee.id, name: callee.name },
+                });
+            else if (callee.kind === 'unknown')
+                paths.push({
+                    case: caseName,
+                    steps: route,
+                    end: { kind: 'unknown', ...(callee.name ? { name: callee.name } : {}) },
+                });
+            else if (visited.has(callee.id))
+                paths.push({
+                    case: caseName,
+                    steps: route,
+                    end: { kind: 'cycle', definition: callee.id },
+                });
+            else visit(callee.id, route, new Set([...visited, callee.id]));
+        }
+    };
+    visit(definition, [], new Set([definition]));
+    return paths;
+}
