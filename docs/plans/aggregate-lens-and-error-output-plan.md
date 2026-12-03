@@ -1,0 +1,389 @@
+# Smaller aggregate-lens and checked-error output
+
+Status: proposed, 2026-12-03. This document plans the next implementation; it
+does not claim the optimizations below already exist.
+
+Builds on [Readable TypeScript output](ts-output-readability-plan.md) and
+[Shared generic optimization](shared-generic-optimization-plan.md). Retain their
+completed behavior and verified `OptimizedProgram` boundary. Related:
+[compiler output readability](compiler-output-readability.md) and
+[shared backend core](shared-backend-core.md).
+
+## Goal
+
+Make `bump.lm`, `deep-update.lm`, and `errors.lm` recognizable in generated source.
+Move semantic focus, copy, and completion reasoning into optimized generic IR so
+TypeScript and C/Go consume the same proofs. Keep physical storage and error ABI
+choices in the appropriate lowerers. Improve `errors` in C/Go as well as TS.
+
+There are three workstreams: aggregate lens views and restoration; checked-error
+control flow and cleanup; and target declaration/control-flow presentation.
+Formatting or extracting repeated text into runtime helpers cannot by itself
+satisfy the goal. Measure generated code, runtime work, and compiler duplication.
+
+## Current evidence
+
+Fresh default release emission on 2026-12-03 agrees with all nine checked-in
+TS/C/Go artifacts for the three examples. TS measurements below use formatted
+`lowerTs(checkSource(source)).code`, excluding the two external-runtime imports
+and separator, and including entry adapters. Arrow tokens include function types.
+
+| Example         | TS lines | TS bytes | Locals | IIFEs | Casts | Arrow tokens | Go lines | C lines |
+| --------------- | -------: | -------: | -----: | ----: | ----: | -----------: | -------: | ------: |
+| `1-plain-fns`   |       30 |      656 |      1 |     0 |     0 |            0 |        — |       — |
+| `2-little-lens` |       32 |      648 |      3 |     0 |     0 |            2 |        — |       — |
+| `bump`          |      161 |    6,409 |     28 |     2 |    29 |           16 |       89 |     146 |
+| `deep-update`   |      449 |   19,045 |     91 |    11 |    98 |           57 |      153 |     213 |
+| `errors`        |    1,384 |   63,733 |    192 |    28 |    65 |          134 |      905 |   1,353 |
+
+Go/C counts are complete CLI modules, including required helpers, layouts, and
+result printers. They are useful within-target baselines, not runtime-normalized
+comparisons with TS. Go bytes are 1,947 / 3,875 / 33,134 respectively. C bytes are
+4,929 / 7,998 / 65,730.
+
+Reproduce from `ts/`:
+
+```sh
+bun cli/laminar.ts emit examples/bump.lm --target ts --runtime ../src/backends/ts/
+bun cli/laminar.ts emit examples/deep-update.lm --target ts --runtime ../src/backends/ts/
+bun cli/laminar.ts emit examples/errors.lm --target ts --runtime ../src/backends/ts/
+bun cli/laminar.ts emit examples/errors.lm --target go
+bun cli/laminar.ts emit examples/errors.lm --target native
+```
+
+### Borrowed patterns dominate bump and deep-update
+
+TS `lower.ts`'s `armStart` always opens a focus into `rt.cell(view(...))` and
+`rt.scoped`, with a callback rebuilding the constructor and replacing the owner.
+Even a nil arm gets a cell and reconstruction callback. Subsequent accesses
+reborrow this temporary view through erased `unknown` places and casts.
+
+`bump` then needs pending continuations to reconstruct each enclosing cons after
+the recursive call. `replace` has the same structure. `find` additionally builds
+an `Option` lens and defers arm and argument completion until its result ends.
+The TS artifacts contain 2 / 10 `rt.scoped` calls and 1 / 2 pending pushes.
+
+C/Go already have useful machinery:
+
+- `concrete-ir/lower-concrete.ts` marks a focus arm `in-place` when
+  `typeKey(pattern.type) === typeKey(written.type)`, otherwise `rebuild`.
+  `verify-concrete.ts` checks that permission.
+- Go `lower.ts:enterFocus` opens symbolic storage views; `open`/close and
+  `backend/storage.ts` preserve cell identity across updates. Compatible boxed
+  payloads can be addressed directly. `bump` becomes a loop over head/tail fields.
+- Go `forwardable` can forward a returned lens or package its real restoration
+  as a closure. This is why `find` can return fields pointing into list storage.
+
+The semantic shape test and restoration reasoning can be shared. Native pointers,
+boxed payload lifetime, concrete layout equality, and write-back emission cannot
+simply move into generic IR. TS currently exposes readonly tuples/constructors;
+equal input/output types do not alone authorize mutating shared JS payloads or
+discarding reconstruction. The plan must prove representation eligibility too.
+
+### Errors has several independent sources of growth
+
+`errors` contains real work: IO failures, vector bounds failures, partial handlers,
+effect-polymorphic callbacks, and the cleanup of an escaping `log` lens. These
+cannot disappear just because the successful run is simple.
+
+The current output also contains avoidable machinery:
+
+- TS expands structural error unions repeatedly in declarations, casts, and
+  `caughtValue` type arguments. `ts/types.ts` names nominals but prints structural
+  unions inline; `log`'s handler is a particularly large example.
+- TS emits catch-and-rethrow wrappers with no effective release cleanup, throws
+  inside IIFEs, and intermediate branch/unit results. Many relevant operations
+  still enter its target tree as opaque text, blocking local simplification.
+- Fourteen `rt.dispose` calls remain in release `errors` output, including
+  discarded scalars and function references. The release no-op alone does not
+  justify deleting evaluation of an arbitrary argument or lens completion.
+- `optimized-ir/native.ts:countUses` counts unwind `discard` references as uses.
+  Consequently a known native such as the addition in `digits` may retain a
+  forwarding function even when its only computational use is a direct call.
+  Other natives (`dup`, element access, print, character-list conversion) are
+  outside the initial direct-call/scalar-read subset.
+- `digits` copies recursive lists via borrow + `dup` wrappers. `replace`/`find`
+  must copy generic `T`; the scalar identity rule cannot apply to arbitrary `T`.
+- Go/C emit explicit result/error/failed protocols, per-row union declarations,
+  conversion helpers, callable adapters, and handler routing. Go already caches
+  `converted` helpers by source/target layout: adding the same cache again is
+  not a new optimization. Some conversions are necessary because tags differ.
+- CLI native names currently encode full canonical module paths. TS recovers
+  short names. This inflates native bytes independently of control-flow size.
+
+## Ownership of the new work
+
+| Shared generic optimization                                           | Specialization / concrete / target lowering                      |
+| --------------------------------------------------------------------- | ---------------------------------------------------------------- |
+| Semantic focus shape and path mapping; root/version/loan identity     | Layout compatibility, addressability, JS backing strategy        |
+| Ordered completion ownership and observable obligations by exit       | Callback allocation, pending stack, pointer/context fields       |
+| Copy/read operation with explicit language copy semantics             | `rt.copy`, scalar identity, storage-specific copy implementation |
+| Computational versus cleanup uses; known callees and error rows       | Numeric dictionaries, native spellings, concrete callable ABI    |
+| Checked-error edge summaries; identity/composed row mappings          | Go/C result protocol and tag conversion implementation           |
+| Permissions for dead storage/invalidation and release cleanup elision | TS AST simplification, aliases, Go local declarations and names  |
+
+Extend `optimized-ir/{provenance,permissions,optimized-ir,walk,verify,print}.ts`
+and the central native semantics rather than introducing a parallel analyzer in
+TS. Current provenance is deliberately limited: `Observation` has only mutable
+read/debug-fullness, facts are block-local, and completions are descriptive
+cleanup lists. They are not an existing general effect or completion proof.
+
+Keep the original `TypedProgram` immutable and executable as the oracle. New
+permissions must be recomputed and checked against the exact transformed body,
+including exceptional paths. Version the contract if its interpretation changes.
+If a new executable operation is required, update typed verification, evaluator,
+specialization, concrete verification, printing, and the verified linear
+compatibility expansion before enabling it. Facts alone can support initial
+lowering permissions; do not add an instruction solely to abbreviate TS text.
+
+## Implementation stages
+
+### 0. Capture a decomposed baseline and executable witnesses
+
+Extend the existing `test/optimized-ir` capture/metrics helpers without replacing
+historical stage records. Add these three examples and preserve plain/lens/generic
+controls. Capture fresh CLI artifacts, exact external-runtime assembly, enabled
+and disabled optimization, and deterministic output.
+
+Report per-function bodies, type declarations, ABI/runtime helpers, result
+printers, and adapters separately. Count focus cells/rebuilds, copied values,
+completion obligations, pending entries, catch/rethrow wrappers, type bytes,
+error conversions, callable adapters, and total emitted bytes. Use IR/AST counts
+where possible; text counts are observations, never optimization logic.
+
+Run the examples through the original evaluator and each affected backend.
+`bump` returns `[2,3,4]`; `deep-update` returns `[1,5,3,4]`. Record the exact
+reference result and output trace for `errors`, including both log closing
+messages, and add injected IO/bounds failures. The successful example alone
+cannot validate its cleanup behavior.
+
+Exit: reproducible metrics and semantic witnesses identify what each later stage
+removes. Do not implement a large optimizer before establishing this baseline.
+
+### 1. Describe focus views and completion ownership in shared IR
+
+Extract the semantic portion of concrete focus classification and audit it
+against `linear-ir/lower-linear.ts`, evaluator view/rebuild semantics, and the
+existing borrowed-pattern/nominal/lens-result samples. Keep one implementation
+of semantic pattern-to-view mapping; do not copy Go's `Data`/layout logic.
+
+For each focus arm, describe the selected constructor, semantic field paths,
+read/write view types, preserved fields/tag, root and version, loan owner, and
+whether reconstruction is semantically identity-shaped. Track nested wrappers,
+records, literal-tested fields, and partial/type-changing views explicitly.
+
+Represent ordered completion obligations and their owner separately from the
+view. Include normal, checked-throw, deferred returned-lens, trap, and debug
+behavior. A local reborrow can have empty completion while its parent owns
+nonempty cleanup. Incoming lens cleanup remains unknown unless contractually
+known; returned sublenses retain the root and deferred obligations.
+
+Add conservative joins and recursive summaries with bounded fixed points or
+explicit unknown. Preserve reverse argument completion, source-order aggregate
+completion, exactly-once cleanup, and checked-throw versus trap behavior.
+
+Exit: inspectable verified facts distinguish structural reconstruction from user
+cleanup for all three list functions. Concrete lowering consumes the shared
+shape permission and adds its physical checks; remove its duplicate semantic
+test. Unknown/type-changing/restoring cases retain the existing fallback.
+
+### 2. Lower symbolic views before allocating runtime lenses
+
+Give TS lowering a typed symbolic lens descriptor: direct root/path, selected
+focus view, aggregate of views, or opaque runtime lens, together with completion
+ownership. Keep these descriptors until an actual ABI escape or unsupported
+operation requires a runtime `Lens`. Consume Stage 1 facts rather than finding
+the same proof in emitted expressions. Reuse neutral storage/view algorithms;
+adapt constructor/record paths instead of forcing semantic paths into positional
+`backend/storage.ts` paths without a mapping.
+
+Lower projected reads, moves, replacements, and dead old swap results directly
+where permissions allow. Preserve snapshots across writes/calls and preserve
+generic copying. Empty nil arms need no held payload cell. Aggregate `Some`
+lenses should carry the existing view and its obligations, rather than copying
+out contents and reconstructing wrappers merely to match them again.
+
+For TS, make physical update eligibility an explicit, tested decision:
+
+1. Establish whether existing owned backing permits private payload updates
+   without changing copy isolation, readonly public types, snapshot behavior,
+   reporting metadata, or debug observations. Use typed internal backing/views
+   where justified; a broad cast that mutates readonly values is not the proof.
+2. If eligible, use direct backing projections and preserve only actual cleanup.
+   Otherwise retain functional reconstruction, represented as a compact ordered
+   update plan. Do not erase reconstruction to achieve a snapshot target.
+3. Keep the public `Lens<R,W>` ABI; materialize at incoming/escaping boundaries.
+   Arbitrary host/incoming lenses can have observable `replace`/`finish` behavior.
+
+After view lowering, recompute which tail calls need pending continuations.
+Remove per-element entries only when they contain no remaining obligations.
+Structural reconstruction under an immutable strategy may legitimately retain
+O(depth) work; measure that explicitly. Returned `find` views must keep their
+backing alive and defer restoration until the consumer ends them.
+
+Exit: `bump`/`replace` lower as a tag test, head update, and tail traversal with
+minimal boundary adaptation. No unconditional focus cell/scoped pair for each
+arm. `find` remains generic and returns a selected view with exactly its required
+restoration. Prove whether constant auxiliary storage is achieved; if blocked by
+the backing strategy, record the exact remaining obligation and its measured
+cost. Hiding the same closure stack in a helper does not meet that objective.
+
+### 3. Canonicalize generic copy reads and more known calls
+
+Generalize scalar-read recognition to an explicit copy-read of a known place or
+symbolic view. Preserve language copy behavior: `copy-read<T>` may invoke
+`rt.copy`, whereas scalar-copy identity is a stronger proof. Do not treat `T`,
+lists, vectors, or closures as scalar because the example instantiates numbers.
+Never move the read past a mutation, effectful restoration, or throwing call.
+
+Separate computational uses from disposal/debug references in the shared use
+index. Canonicalize known direct natives when cleanup-only references can be
+preserved or discharged correctly in every supported policy. Do not simply stop
+counting unwind operands; remaining debug cleanup must still reference a valid
+value, and consuming/discarding affine values can be observable.
+
+Extend native eligibility incrementally for the operations these examples use:
+copy, character-list conversion, print, and element access. Each retains its
+copy/allocation behavior, checked error row, argument completion, and dictionaries.
+Direct invocation is independent of purity. Keep genuinely first-class and
+effect-polymorphic callbacks, including both uses of `twice`.
+
+Exit: `digits` and generic equality operands no longer construct a lens and
+forwarding arrow just to copy a known view. `digits`'s addition is direct despite
+cleanup-only callee references. Both arithmetic checks and evaluation order stay
+intact. C/Go consume the canonical forms; remove superseded recognition code.
+
+### 4. Normalize checked-error edges and effective cleanup
+
+Add shared summaries of possible checked errors, handlers/residual rows, live
+cleanup operands, and ordered cleanup obligations per exceptional edge. Account
+for user functions, native effects, callback error variables, and cleanup bodies
+that can themselves fail. Unknown/open rows remain conservative.
+
+Classify discard observations separately from lens ending/restoration. Attach
+release elision permissions without removing debug semantics from the reusable
+optimized body. Filter no-op obligations before backends decide to allocate
+catch wrappers, locals, or pending entries. A catch that only rethrows the same
+error with no effective cleanup can disappear; a source handler or `log` cleanup
+cannot. Scalar/native callee discards must not keep otherwise dead forwarding
+values alive in release output.
+
+Describe identity, injection, and residual error-row mappings semantically.
+Compose redundant mappings before representation lowering when provenance and
+ownership permit. Concrete targets still remap differing physical tags. Preserve
+public inferred/annotated throws contracts; narrower internal facts do not
+silently change exported function types or the reference program.
+
+Exit: no release catch wrapper whose only work is no-op disposal plus rethrow.
+Partial catches continue propagating unhandled cases, `twice` retains callback
+errors, checked unwinding closes the log once, and traps follow their existing
+cleanup policy. C/Go avoid provably redundant routing/conversion chains while
+retaining their existing error ABI.
+
+### 5. Finish target structure and declaration reuse
+
+This can start alongside Stages 1–2 after Stage 0; it does not depend on proving
+private aggregate mutation.
+
+For TS, migrate affected focus/call/throw/try/handler fragments to real syntax
+nodes with return, assignment, discard, and unreachable completions. Emit direct
+`throw new LaminarThrow(value)` in statement position. Share the traversal and
+local-use infrastructure already adopted by the earlier plan; extend effect
+barriers rather than adding another text optimizer. Keep needed result storage
+when cleanup separates evaluation from use. Eliminate unused unit join variables
+and cast/identity scaffolding only with correct scope and type narrowing.
+
+Intern repeated structural error types using semantic type identity, with stable
+short names and deterministic free-type-variable parameterization. Prefer source
+aliases such as `ParseError` when retained metadata makes them available; otherwise
+use deterministic generated names. `ts/types.ts` currently has nominal naming,
+so structural alias support is new work. Reuse aliases in `caughtValue`, signatures,
+and locals; let inference carry simple intermediates. Preserve open rows, recursive
+nominals, `.d.ts` exports, and distinct nominal identities.
+
+For C/Go, inspect the Stage 0 breakdown before choosing the largest remaining
+reductions. Remove unused error return components and empty branches through
+structured target passes; prune declarations/adapters after reachability changes.
+Keep one cached conversion per genuinely needed layout pair and simplify
+identity/composed conversions using Stage 4 facts. Share canonical equivalent
+layout/helper definitions only when ABI and nominal identity allow it. Do not
+widen every function to one program-wide error union merely to save declarations.
+
+Repair source display provenance at the module boundary so CLI native functions
+use `digit`, `session`, etc., reserving canonical paths for identity. Extend
+`backend/names.ts` and existing naming tests; do not strip module strings with a
+regex. Test same-named imports, shadowing, keywords, and specialization suffixes.
+
+Exit: `errors` uses reusable error names and source-shaped handlers. TS has no
+throw IIFEs in statement position and no repeated large inline row for the same
+type. C/Go show fewer measured helper/routing declarations, without weakening
+typed errors or moving all program-specific logic into an unmeasured runtime.
+
+### 6. Integrate, regenerate, and ratchet
+
+Run all relevant compilation paths through the extended boundary: TS direct,
+standalone/external runtime, embedded JS, libraries and exported declarations;
+C/Go entry/library compilation; inspection and linear compatibility expansion.
+Verify metadata and facts after transformations, and preserve the disabled path.
+
+Regenerate all three examples through the CLI and retain the earlier control
+artifacts. Record per-stage metrics and reasons for retained fallback machinery.
+Add structural assertions tied to proofs, plus per-example byte/line regression
+ceilings established from the resulting implementation. Do not invent a universal
+line budget or claim success from alias formatting alone.
+
+## Validation and completion
+
+Use original evaluator versus transformed evaluator, original behavior versus
+each backend, and optimization disabled versus enabled. Normalize only target
+representation at test boundaries. Compare values, stdout/host-effect order,
+checked errors, trap category/origin, restoration order, disposal/leak diagnostics,
+and lazy/suspending entry behavior.
+
+Extend existing borrowed-pattern, nominal, lens-result, captured-cleanup,
+checked-error, and module fixtures. Required focused witnesses include:
+
+- Empty/singleton/long lists; replace hit/miss; returned find view hit/miss;
+  consumer write through that view, and escape beyond the producing call.
+- Generic element copies, duplicate lists used after updates, nested focuses,
+  type-changing fields, partial moves, old swap results, and snapshots across calls.
+- Custom incoming lens replacement/finish effects; reverse argument versus
+  aggregate completion; nested cleanup, and exactly-once deferred restoration.
+- Successful and failing log cleanup, partial handlers, rethrow, open error rows,
+  callback errors, arithmetic traps, vector bounds, and injected IO failures.
+- Long recursion measuring stack safety, pending entries, and allocations.
+  Test failure partway through traversal as well as successful completion.
+- Debug versus release; default/exact integers; Bun and Node; C with sanitizers
+  and optimization; Go; tasks/generator paths affected by the lowering changes.
+
+Start with focused tests in `test/optimized-ir`, `test/ts/readability.test.ts`,
+`test/go/{lens-staging,writeback,tail-calls,names}.test.ts`, and the existing C
+counterparts. Before completion run the full affected suites and corpus gates:
+
+```sh
+bun test test/optimized-ir
+bun test --parallel=4 test/ts
+bun run test:native
+bun run test:go
+node node_modules/typescript/bin/tsc --noEmit
+git diff --check
+```
+
+Also run the affected specialization/representation/concrete/linear verification
+suites and targeted formatter checks, using their current repository commands.
+Do not exclude generated artifacts to obtain a passing type check.
+
+Completion requires demonstrably smaller function bodies for both aggregate
+examples, smaller TS declarations/control flow and smaller C/Go output for
+`errors`, shared proofs actually consumed by TS and native lowerers, and removal
+of the corresponding duplicate semantic reasoning. Preserve the 30/32-line
+plain/lens controls structurally. Record necessary target-specific work and
+remaining asymptotic costs rather than treating native pointer behavior as a
+portable generic guarantee.
+
+No mandatory TS monomorphization, universal concrete backend, dual-mode linear
+IR project, public lens ABI redesign, broad inlining, arithmetic reassociation,
+unchecked mutation, error ABI replacement, or printed-text cleanup is required.
+Implement Stages 0–2 first to establish the aggregate strategy; Stages 3–4 then
+reduce executable scaffolding, and Stage 5 removes the independent presentation
+cost. Each stage should be reviewable and validated on its own.
