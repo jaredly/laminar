@@ -39,57 +39,49 @@ test "incfst" {
 idf :: (~a) => ()
 fn idf(~x) ()
 
-{
+test "idf" {
     let x = 2
     idf(~x)
-    x
+    assertEqual(x, 2)
 }
-
-2
 
 idl :: (a/b) => a/b
 fn idl(~x) ~x
 
-{
+test "idl" {
     let x = 2
     let z = {
         let m = ~idl(~x)
         m := 4
     }
-    (z, x)
+    assertEqual((z, x), (2,4))
 }
-
-(2, 4)
 
 united :: (~a) => ~()
 fn united(~x) ~()
 
-{
+test "united" {
     let x = 2
     let z = {
         let m = ~united(~x)
         m := ()
     }
-    (z, x)
+    assertEqual((z, x), ((), 2))
 }
-
-((), 2)
 
 fn gimme(initial) ~{
     lens b <- initial
     ()
 }
 
-{
+test "gimme" {
     let x = 2
     let z = {
         let m = ~gimme(5)
         m := ()
     }
-    (z, x)
+    assertEqual((z, x), (5,2))
 }
-
-(5, 2)
 
 /*
 This should fail, but doesn't.
@@ -108,7 +100,7 @@ but right now I don't.
 
 (1, 3, 2)
 */
-{
+test "ok" {
     let m = ()
     let n = {
         let ok = ~{
@@ -117,86 +109,68 @@ but right now I don't.
         }
         ok := 10
     }
-    (m, n)
+    assertEqual((m, n), (10,5))
 }
-
-(10, 5)
 
 swap :: ((a, b)/(c, d)) => (b, a)/(d, c)
 fn swap(~(x, y)) ~(y, x)
 
-{
+test "swap" {
     let x = (1, 2)
     {
         let z = ~swap(~x)
         incFst(~z)
     }
-    x
+    assertEqual(x , (1,3))
 }
 
-(1, 3)
-
-{
+test "incfst swap" {
     let x = (1, 2)
     {incFst(~swap(~x))}
-    x
+    assertEqual(x, (1,3))
 }
-
-(1, 3)
 
 united' :: (~a) => ()
 fn united'(~x) ()
 
-{
+test "united2" {
     let x = 1
     united'(~x)
-    x
+    assertEqual(x, 1)
 }
-
-1
 
 makeunit :: (()) => mut ~()
 fn makeunit(()) ~()
 
-1
-
 take :: (a/()) => a
 fn take(~a) {a := ()}
 
-{
+test "take" {
     let x = 1
     take(~x)
-    x
+    assertEqual(x, ())
 }
-
-()
 
 map :: ((a) => b, a/b) => ()
 fn map(f, ~x) {x := f(x)}
 
 fn double(x) {(x * 2)}
 
-{
+test "map double" {
     let x = 10
     map(double, ~x)
-    x
+    assertEqual(x, 20)
 }
 
-20
-
-{
+test "nothing" {
     fn nothing() {4}
-    nothing()
+    assertEqual(nothing(), 4)
 }
 
-4
-
-{
+test "multi" {
     fn multi(a, b, c) {(a, b + c)}
-    multi(2, 3, 4)
+    assertEqual(multi(2, 3, 4), (2,7))
 }
-
-(2, 7)
 
 unmap :: ((a/b) => (), a) => b
 fn unmap(f, x) {
@@ -204,41 +178,33 @@ fn unmap(f, x) {
     x
 }
 
-{unmap(inc, 5)}
+test "unmap" {assertEqual(unmap(inc, 5), 6)}
 
-6
-
-{
+test "swapp" {
     let a = (1, 2)
     let m = {
         let x = ~swap(~a)
         5
     }
-    (m, a)
+    assertEqual((m, a), (5,(1,2)))
 }
-
-(5, (1, 2))
 
 fn swap2(~v) ~swap(~v)
 
-{
+test "fst swap" {
     let x = (1, 2)
     inc(~fst(~swap2(~x)))
-    x
+    assertEqual(x, (1,3))
 }
-
-(1, 3)
 
 fcomp :: ((b/b') => c/c', (a/a') => b/b', a/a') => c/c'
 fn fcomp(g, f, ~x) {~g(~f(~x))}
 
-{
+test "fcomp" {
     let x = ((1, 2), 3)
     fcomp(fst, fst, ~x) := 5
-    x
+    assertEqual(x, ((5,2),3))
 }
-
-((5, 2), 3)
 
 over :: (((a) => b), ((c/d) => a/b), c) => d
 fn over(f, g, x) {
@@ -246,12 +212,10 @@ fn over(f, g, x) {
     x
 }
 
-{
+test "over double" {
     let x = (5, 2)
-    over(double, fst, (5, 2))
+    assertEqual(over(double, fst, (5, 2)), (10, 2))
 }
-
-(10, 2)
 
 // join :: ((a/a' => b/b'), (c/c' => d/d'), (a,c)/(a',c')) => (b,d)/(b',d')
 fn join(f, g, ~(x, y)) ~(f(~x), g(~y))
@@ -263,13 +227,11 @@ fn join(f, g, ~(x, y)) ~(f(~x), g(~y))
 // swapPair :: (a, b)/(b, a) -> ()
 fn swapPair(~(x, y)) {y := x := y}
 
-{
+test "swapPair" {
     let x = (1, 2)
     swapPair(~x)
-    x
+    assertEqual(x, (2,1))
 }
-
-(2, 1)
 
 /*
 // --------------------
@@ -316,37 +278,33 @@ fn pop(~xs) (
     }
 )
 
-try {
-    let x = [1, 2, 3]
-    pop(~x)
-    x
-} catch {_ -> []}
-
-[2, 3]
+test "ok folks" {
+    try {
+        let x = [1, 2, 3]
+        pop(~x)
+        assertEqual(x, [2,3])
+    } catch {_ -> ()}
+}
 
 // Push an element onto a list in-place.
 // push :: Float -> ~(List Float) -> ()
 fn push(x, ~xs) {xs := [x, ...xs]}
 
-{
+test "push" {
     let x = [1, 2]
     push(5, ~x)
-    x
+    assertEqual(x, [5,1,2])
 }
 
-[5, 1, 2]
-
 // Making sure match on string works
-{
+test "match on string" {
     let x = "Hello"
-    match x {
+    assertEqual(match x {
         "One" -> 5
         "Hello" -> 10
         _ -> 0
-    }
+    }, 10)
 }
-
-10
 
 // exec :: List (Either Float Char) -> ~(List Float, World) -> ()
 fn exec(is, ~(stk, w)) (
@@ -397,17 +355,19 @@ fn run(is) {
     stk
 }
 
-try {run([Left(5), Left(3), Right("+")])} catch {_ -> []}
+test "run 5 + 3" {
+    try {
+        assertEqual(run([Left(5), Left(3), Right("+")]), [8])
+    } catch {_ -> ()}
+}
 
-[8]
-
-try {run(
-    [
-        Left(5), Left(10), Right("*"), Left(52), Right("-")
-    ]
-)} catch {_ -> []}
-
-[2]
+test "run 52 - 5 * 10" {
+    try {
+        assertEqual(run( [
+            Left(5), Left(10), Right("*"), Left(52), Right("-")
+        ] ), [2])
+    } catch {_ -> ()}
+}
 
 // --------------------
 // Examples from "From Linearity to Borrowing", Wagner et al.
@@ -423,9 +383,7 @@ fn negate(b) (
     }
 )
 
-{negate(true)}
-
-false
+test "negate" {assertEqual(negate(true), false)}
 
 // Consumes the input.
 // length' :: List String -> Float
@@ -439,9 +397,7 @@ fn length'(xs) (
     }
 )
 
-{length'([1, 2, 3])}
-
-3
+test "length" {assertEqual(length'([1, 2, 3]), 3)}
 
 // length :: ~List a -> Float
 fn length(~xs) (
@@ -451,12 +407,11 @@ fn length(~xs) (
     }
 )
 
-{
+test "length ~" {
     let x = [1, 2, 3]
-    (length(~x), x)
+    assertEqual((length(~x), x), (3, [1, 2, 3]))
 }
 
-(3, [1, 2, 3])
 
 split :: (Char, List(Char)) => (List(Char), List(Char))
 fn split(c, xs) (
