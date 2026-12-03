@@ -29,7 +29,15 @@ import { isBuiltinTypeName, isPreludeTypeName } from './type-names.ts';
 import { TypeDiagnostic, NOWHERE, mapType, printType, type Scheme, type Ty } from './types.ts';
 import { desugarRecords } from './desugar-records.ts';
 import { verifyElaboration } from '../backend/verify-elaboration.ts';
-import { OPENED, UNWRAP, type Elaboration, type SemanticType, type Step } from './elaborated.ts';
+import {
+    OPENED,
+    UNWRAP,
+    type DefinitionId,
+    type Elaboration,
+    type SemanticType,
+    type Step,
+} from './elaborated.ts';
+import type { ThrowSighting } from '../throws.ts';
 import { importScheme, lowerTypedProgram, lowerTypedUnit } from '../typed-ir/lower-typed.ts';
 import {
     nominalCase,
@@ -73,6 +81,11 @@ export class Checker {
     private implementationTypes = new Map<string, TypeDefinition>();
     private implementationConstructors = new Map<string, Scheme>();
     private definitionIds = new Map<string, string>();
+    /** Every place each checked body saw a thrown case, keyed by elaboration id. */
+    private throwSightings = new Map<
+        DefinitionId,
+        ReadonlyMap<string, readonly ThrowSighting[]>
+    >();
     /** The types and members of the source, whether or not they have been checked. */
     private declaredNames = { types: new Set<string>(), members: new Set<string>() };
     private nextExpression = 0;
@@ -152,6 +165,13 @@ export class Checker {
         for (const [name, type] of checked.types) this.types.set(name, structuredClone(type));
         for (const [name, scheme] of checked.constructors)
             this.constructors.set(name, structuredClone(scheme));
+    }
+    /** A snapshot of where each checked body saw its thrown cases, by elaboration id. */
+    get throwSightingsSnapshot(): ReadonlyMap<
+        DefinitionId,
+        ReadonlyMap<string, readonly ThrowSighting[]>
+    > {
+        return new Map(this.throwSightings);
     }
     /** A snapshot of local declarations only. The coordinator selects the public interface. */
     get checkedInterface(): CheckedInterface {
@@ -620,6 +640,7 @@ export class Checker {
                     aliasDefinitions: this.implementationTypes,
                     plainBinders,
                     declaredNames: this.declaredNames,
+                    definitions: this.definitionIds,
                     methodMember: (owner, member, loc) =>
                         this.methodMember(owner, member, loc),
                 },
@@ -665,6 +686,10 @@ export class Checker {
                 group: checked,
             });
         });
+        // A failed definition publishes nothing, which matches the scheme behavior above.
+        for (const member of checked)
+            if (member.throwSightings)
+                this.throwSightings.set(member.elaboration.id, member.throwSightings);
         return checked;
     }
     /**

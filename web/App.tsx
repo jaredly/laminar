@@ -7,15 +7,27 @@ import { backends, type Backend } from './backends.ts';
 import { useInspection } from './useInspection.ts';
 import './editor.css';
 import { declaredMode } from '../src/frontend/mode.ts';
+import type {
+    ProvenanceLeaf,
+    ThrowProvenanceGraph,
+    ThrowSite,
+    TopLevelItem,
+} from '../src/compiler-core.ts';
+import {
+    throwProvenanceLeaves,
+    throwProvenancePaths,
+    throwProvenanceSites,
+} from '../src/compiler-core.ts';
 import { formatSource } from './format-source.ts';
 
-type View = 'code' | 'concrete' | 'linear' | 'optimized' | 'typed';
+type View = 'code' | 'concrete' | 'linear' | 'optimized' | 'typed' | 'types';
 const views: { id: View; label: string }[] = [
     { id: 'code', label: 'Generated source' },
     { id: 'concrete', label: 'Concrete IR' },
     { id: 'linear', label: 'Linear IR' },
     { id: 'optimized', label: 'Optimized IR' },
     { id: 'typed', label: 'Typed IR' },
+    { id: 'types', label: 'Inferred types' },
 ];
 
 export function App() {
@@ -52,7 +64,13 @@ export function App() {
     const inspection = useInspection(code, backend);
     const editor = React.useRef<SourceEditorHandle>(null);
     const screen = React.useRef<HTMLPreElement>(null);
-    const text = inspection.result?.[view] ?? '';
+    const [expanded, setExpanded] = React.useState<string | null>(null);
+    const text =
+        view === 'types'
+            ? (inspection.result?.items ?? [])
+                  .map((item) => `${item.name} : ${item.type}`)
+                  .join('\n')
+            : (inspection.result?.[view] ?? '');
     const diagnostic =
         view === 'linear' && inspection.result?.typed
             ? inspection.result.linearError
@@ -160,50 +178,6 @@ export function App() {
                         <span>{code.split('\n').length} lines</span>
                     </footer>
                 </section>
-                <section className="panel types-panel" aria-label="Inferred types">
-                    <div className="panel-toolbar">
-                        <div>
-                            <span className="eyebrow">02 / TYPES</span>
-                            <h2>Inferred types</h2>
-                        </div>
-                        <span className="types-count">
-                            {inspection.pending
-                                ? 'Checking…'
-                                : `${inspection.result?.items.length ?? 0} items`}
-                        </span>
-                    </div>
-                    {inspection.pending ? (
-                        <div className="empty-state">Checking…</div>
-                    ) : inspection.result?.items.length ? (
-                        <ol className="types-list">
-                            {inspection.result.items.map((item, index) => (
-                                <li key={`${index}-${item.loc}`}>
-                                    <button
-                                        className="type-item"
-                                        onClick={() => editor.current?.focusAt(item.loc)}
-                                        title={`Jump to ${item.name} in the source`}
-                                    >
-                                        <span className={`type-kind ${item.kind}`}>
-                                            {item.kind === 'entry'
-                                                ? 'expr'
-                                                : item.kind === 'constant'
-                                                  ? 'const'
-                                                  : 'fn'}
-                                        </span>
-                                        <span className="type-name">{item.name}</span>
-                                        <span className="type-signature">{item.type}</span>
-                                    </button>
-                                </li>
-                            ))}
-                        </ol>
-                    ) : (
-                        <div className="empty-state">
-                            {inspection.result?.error
-                                ? 'Types are unavailable while the program does not check.'
-                                : 'Add a definition to see its inferred type.'}
-                        </div>
-                    )}
-                </section>
                 <section className="panel console-panel" aria-label="Program console">
                     <div className="console-heading">
                         <h2>
@@ -274,7 +248,7 @@ export function App() {
                 <section className="panel compiler-panel" aria-label="Compiler output">
                     <div className="panel-toolbar">
                         <div>
-                            <span className="eyebrow">03 / INSPECT</span>
+                            <span className="eyebrow">02 / INSPECT</span>
                             <h2>Inside the compiler</h2>
                         </div>
                         <label className="select-label">
@@ -344,6 +318,31 @@ export function App() {
                     >
                         {inspection.pending ? (
                             <div className="empty-state">Compiling…</div>
+                        ) : view === 'types' ? (
+                            <>
+                                {diagnostic && (
+                                    <pre className="diagnostic" role="alert">
+                                        {diagnostic}
+                                    </pre>
+                                )}
+                                {inspection.result?.items.length ? (
+                                    <InferredTypes
+                                        items={inspection.result.items}
+                                        throwProvenance={inspection.result.throwProvenance}
+                                        expanded={expanded}
+                                        onToggle={(key) =>
+                                            setExpanded((current) => (current === key ? null : key))
+                                        }
+                                        onJump={(loc) => editor.current?.focusAt(loc)}
+                                    />
+                                ) : (
+                                    !diagnostic && (
+                                        <div className="empty-state">
+                                            Add a definition to see its inferred type.
+                                        </div>
+                                    )
+                                )}
+                            </>
                         ) : (
                             <>
                                 {diagnostic && (
@@ -367,15 +366,17 @@ export function App() {
                     </div>
                     <footer className="panel-footer">
                         <span>
-                            {view === 'typed'
-                                ? 'Generic, typed IR'
-                                : view === 'optimized'
-                                  ? 'Verified generic optimization IR'
-                                  : view === 'linear'
-                                    ? 'Target-independent linear IR · pure mode'
-                                    : view === 'concrete'
-                                      ? 'Specialized, target-specific IR'
-                                      : 'Emitted source · no native build required'}
+                            {view === 'types'
+                                ? 'Inferred types of top-level definitions'
+                                : view === 'typed'
+                                  ? 'Generic, typed IR'
+                                  : view === 'optimized'
+                                    ? 'Verified generic optimization IR'
+                                    : view === 'linear'
+                                      ? 'Target-independent linear IR · pure mode'
+                                      : view === 'concrete'
+                                        ? 'Specialized, target-specific IR'
+                                        : 'Emitted source · no native build required'}
                         </span>
                         <span
                             className={diagnostic ? 'error-status' : 'compile-status'}
@@ -391,5 +392,282 @@ export function App() {
                 </section>
             </div>
         </main>
+    );
+}
+
+/** Whether a builtin is spelled as an operator, rather than as a named function. */
+const isOperator = (name: string) => name.length > 0 && /^[^\p{L}\p{N}_']+$/u.test(name);
+
+/** What a site says, with the callee named for a reader rather than an id. */
+function siteLabel(owner: string, site: ThrowSite, names: ReadonlyMap<string, string>): string {
+    const at = names.get(owner) ?? owner;
+    if (site.kind === 'throw') return `\`${at}\` throws here`;
+    if (site.kind === 'rethrow') return `\`${at}\` rethrows here`;
+    const callee = site.callee;
+    switch (callee.kind) {
+        case 'builtin':
+            return isOperator(callee.name)
+                ? `\`${at}\` uses builtin operator \`${callee.name}\``
+                : `\`${at}\` calls builtin \`${callee.name}\``;
+        case 'imported':
+            return `\`${at}\` calls imported \`${callee.name}\``;
+        case 'definition':
+            return `\`${at}\` calls \`${names.get(callee.id) ?? callee.name}\``;
+        case 'unknown':
+            return callee.name ? `\`${at}\` calls \`${callee.name}\`` : `\`${at}\` calls a function`;
+    }
+}
+
+/** A leaf that ends without a final site: a declared-only case or a recursion cycle. */
+function leafLabel(leaf: ProvenanceLeaf, names: ReadonlyMap<string, string>): string {
+    const owner = leaf.owner ? (names.get(leaf.owner) ?? leaf.owner) : undefined;
+    if (leaf.end.kind === 'declared')
+        return owner
+            ? `\`${owner}\` declares it in its signature but never throws it`
+            : 'declared in the signature; never thrown here';
+    if (leaf.end.kind === 'cycle') return `recursive call back into \`${owner ?? leaf.end.definition}\``;
+    return 'no further site';
+}
+
+function InferredTypes({
+    items,
+    throwProvenance,
+    expanded,
+    onToggle,
+    onJump,
+}: {
+    items: TopLevelItem[];
+    throwProvenance: ThrowProvenanceGraph;
+    expanded: string | null;
+    onToggle: (key: string) => void;
+    onJump: (offset: number) => void;
+}) {
+    const [expandedCase, setExpandedCase] = React.useState<string | null>(null);
+    /** The case whose disclosure is showing final sites rather than immediate ones. */
+    const [leafView, setLeafView] = React.useState<string | null>(null);
+    const names = new Map(
+        throwProvenance.definitions.map((definition) => [definition.id, definition.name]),
+    );
+    return (
+        <ol className="types-list">
+            {items.map((item, index) => {
+                const key = `${item.name}:${item.loc}`;
+                const open = expanded === key && !!item.throws?.length;
+                return (
+                    <li key={`${index}-${item.loc}`}>
+                        <div
+                            className="type-item"
+                            role="button"
+                            tabIndex={0}
+                            title={`Jump to ${item.name} in the source`}
+                            onClick={() => onJump(item.loc)}
+                            onKeyDown={(event) => {
+                                if (event.key === 'Enter' || event.key === ' ') {
+                                    event.preventDefault();
+                                    onJump(item.loc);
+                                }
+                            }}
+                        >
+                            <span className={`type-kind ${item.kind}`}>
+                                {item.kind === 'entry'
+                                    ? 'expr'
+                                    : item.kind === 'constant'
+                                      ? 'const'
+                                      : 'fn'}
+                            </span>
+                            <span className="type-name">{item.name}</span>
+                            <span className="type-signature">
+                                {item.throwsSpan ? (
+                                    <>
+                                        {item.type.slice(0, item.throwsSpan[0])}
+                                        <button
+                                            className="type-throws"
+                                            title="Show thrown errors"
+                                            aria-expanded={open}
+                                            onClick={(event) => {
+                                                event.stopPropagation();
+                                                onToggle(key);
+                                            }}
+                                            onKeyDown={(event) => event.stopPropagation()}
+                                        >
+                                            {item.type.slice(
+                                                item.throwsSpan[0],
+                                                item.throwsSpan[1],
+                                            )}
+                                        </button>
+                                        {item.type.slice(item.throwsSpan[1])}
+                                    </>
+                                ) : (
+                                    item.type
+                                )}
+                            </span>
+                        </div>
+                        {open && (
+                            <ul className="type-exceptions">
+                                {item.throws!.map((thrown) => {
+                                    const caseKey = `${key}:${thrown.name}`;
+                                    const caseOpen = expandedCase === caseKey;
+                                    const paths = item.id
+                                        ? throwProvenancePaths(
+                                              throwProvenance,
+                                              item.id,
+                                              thrown.name,
+                                          )
+                                        : [];
+                                    const sites = item.id
+                                        ? throwProvenanceSites(
+                                              throwProvenance,
+                                              item.id,
+                                              thrown.name,
+                                          )
+                                        : [];
+                                    const leaves = item.id
+                                        ? throwProvenanceLeaves(
+                                              throwProvenance,
+                                              item.id,
+                                              thrown.name,
+                                          )
+                                        : [];
+                                    const declaredOnly =
+                                        paths.length > 0 &&
+                                        paths.every((path) => path.end.kind === 'declared');
+                                    const count = declaredOnly
+                                        ? 'declared in the signature; never thrown here'
+                                        : `${paths.length} route${paths.length === 1 ? '' : 's'}`;
+                                    const showLeaves = leafView === caseKey;
+                                    // A toggle only helps when a route leaves this body or ends
+                                    // somewhere other than the immediate site it shows.
+                                    const canToggle = paths.some(
+                                        (path) =>
+                                            path.steps.length > 1 ||
+                                            path.end.kind === 'declared' ||
+                                            path.end.kind === 'cycle',
+                                    );
+                                    return (
+                                        <li key={thrown.name}>
+                                            <button
+                                                className="type-exception"
+                                                aria-expanded={caseOpen}
+                                                disabled={!item.id}
+                                                onClick={(event) => {
+                                                    event.stopPropagation();
+                                                    if (caseOpen && showLeaves) setLeafView(null);
+                                                    setExpandedCase((current) =>
+                                                        current === caseKey
+                                                            ? null
+                                                            : caseKey,
+                                                    );
+                                                }}
+                                                onKeyDown={(event) => event.stopPropagation()}
+                                            >
+                                                <span>{thrown.type}</span>
+                                                {item.id && (
+                                                    <span className="type-site-count">
+                                                        {count}
+                                                    </span>
+                                                )}
+                                            </button>
+                                            {caseOpen && (
+                                                <div className="type-sites">
+                                                    {showLeaves ? (
+                                                        <ul className="type-throw-sites">
+                                                            {leaves.map((leaf, at) => (
+                                                                <li key={at}>
+                                                                    {leaf.site ? (
+                                                                        <button
+                                                                            className="type-site"
+                                                                            title="Jump to this site"
+                                                                            onClick={() =>
+                                                                                onJump(
+                                                                                    leaf.site!.loc,
+                                                                                )
+                                                                            }
+                                                                        >
+                                                                            <span className="type-site-line">
+                                                                                line{' '}
+                                                                                {leaf.site.line}
+                                                                            </span>
+                                                                            {siteLabel(
+                                                                                leaf.owner ??
+                                                                                    item.id!,
+                                                                                leaf.site,
+                                                                                names,
+                                                                            )}
+                                                                            {leaf.count > 1 && (
+                                                                                <span className="type-route-count">
+                                                                                    ×{leaf.count}
+                                                                                </span>
+                                                                            )}
+                                                                        </button>
+                                                                    ) : (
+                                                                        <span className="type-site-end">
+                                                                            {leafLabel(
+                                                                                leaf,
+                                                                                names,
+                                                                            )}
+                                                                        </span>
+                                                                    )}
+                                                                </li>
+                                                            ))}
+                                                        </ul>
+                                                    ) : sites.length ? (
+                                                        <ul className="type-throw-sites">
+                                                            {sites.map((site, at) => (
+                                                                <li key={at}>
+                                                                    <button
+                                                                        className="type-site"
+                                                                        title="Jump to this site"
+                                                                        onClick={() =>
+                                                                            onJump(site.loc)
+                                                                        }
+                                                                    >
+                                                                        <span className="type-site-line">
+                                                                            line {site.line}
+                                                                        </span>
+                                                                        {siteLabel(
+                                                                            item.id!,
+                                                                            site,
+                                                                            names,
+                                                                        )}
+                                                                    </button>
+                                                                </li>
+                                                            ))}
+                                                        </ul>
+                                                    ) : (
+                                                        <span className="type-site-end">
+                                                            declared in the signature; never
+                                                            thrown here
+                                                        </span>
+                                                    )}
+                                                    {canToggle && (
+                                                        <button
+                                                            className="type-leaf-toggle"
+                                                            aria-pressed={showLeaves}
+                                                            onClick={(event) => {
+                                                                event.stopPropagation();
+                                                                setLeafView(
+                                                                    showLeaves ? null : caseKey,
+                                                                );
+                                                            }}
+                                                            onKeyDown={(event) =>
+                                                                event.stopPropagation()
+                                                            }
+                                                        >
+                                                            {showLeaves
+                                                                ? 'Show first level'
+                                                                : 'Show final sites'}
+                                                        </button>
+                                                    )}
+                                                </div>
+                                            )}
+                                        </li>
+                                    );
+                                })}
+                            </ul>
+                        )}
+                    </li>
+                );
+            })}
+        </ol>
     );
 }

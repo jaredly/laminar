@@ -37,6 +37,7 @@ export function useInspection(source: string, backend: Backend): Pick<State, 'pe
                         concrete: '',
                         code: '',
                         items: [],
+                        throwProvenance: { definitions: [] },
                         error: `Compiler worker failed: ${detail}${location}`,
                     });
                     worker?.terminate();
@@ -50,6 +51,7 @@ export function useInspection(source: string, backend: Backend): Pick<State, 'pe
                     concrete: '',
                     code: '',
                     items: [],
+                    throwProvenance: { definitions: [] },
                     error: String(error),
                 });
             }
