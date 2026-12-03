@@ -1,7 +1,7 @@
-# Plan: exception provenance
+# Plan: exception provenance graph
 
-Status: proposed, 2026-12-03. Targets the "Inferred types" inspector introduced on
-`worktree-toplevel-types-panel` (commit 22e4e28). The work for this plan lives on
+Status: proposed (revised), 2026-12-03. Targets the "Inferred types" inspector introduced
+on `worktree-toplevel-types-panel` (commit 22e4e28). The work for this plan lives on
 `exception-provenance`, branched from that commit.
 
 ## Objective
@@ -10,16 +10,19 @@ The playground's **Inferred types** tab lists each top-level item's inferred typ
 for a closed error row, abbreviates it to `[N Exceptions]`. Expanding the abbreviation
 lists the cases (`Panic(String)`, `Boom`, …). Today that is where the information stops.
 
-Make each listed exception expandable in turn, showing where it can leave the definition:
+Build a **provenance graph in the compiler**, keyed by stable definition identities, so
+that following an exception from a definition through the functions it calls down to the
+place it is actually thrown is a short recursive walk — not a name-matching exercise in
+the view. Then make each listed exception expandable in the inspector, showing:
 
-- the exact source lines of `throw` expressions in the item's own body;
-- the call sites of builtins and imported functions whose declared throws row produces
-  the case (for example `line 7: calls builtin panic`);
-- the call sites of other definitions, identified by the name written at the call;
-- rethrow sites for errors a `try` does not catch, with the original throw site when the
-  `try` body knows it.
+- the exact source lines of `throw` expressions at the end of each route;
+- each call edge along the route, with the callee's stable identity and the line it is
+  called on;
+- terminal builtin and imported calls, which are where the compiler stops;
+- declared-only cases (listed in a signature but never thrown in the body) and recursion
+  cycles, without pretending they have a throw site.
 
-Clicking a site jumps the editor to that offset, exactly as clicking an item does today.
+Clicking any site jumps the editor to that offset, exactly as clicking an item does today.
 
 This is compile-time provenance, not a runtime stack trace. It answers "why does this
 definition's type say it can throw X?" for the source being inspected.
@@ -45,24 +48,30 @@ Relevant existing machinery:
 
 - **`Sink`** (`src/throws.ts:9`) collects what a body throws. Its `origins:
   Map<string, number>` records only the *first* location each case arose, and only for
-  diagnostics (`requireNoThrows`, `requireCleanupThrows`, …). It cannot say "Boom is
+  diagnostics (`requireNoThrows`, `requireNoCleanupThrows`, …). It cannot say "Boom is
   thrown at lines 1 and 5", and it does not distinguish a direct `throw` from a call.
 - **`ownErrors`** (`src/frontend/infer.ts:962`) is set for the root body at
   `src/frontend/infer.ts:5106` from `thrown.origins`. It is used only for diagnostics
   involving recursion (`loopedBy`). It never leaves the inferencer.
 - **`throwPoint`** (`src/frontend/infer.ts:1312`) sounds related but is not provenance:
   it records unwind/cleanup state for lenses at a throw. Do not extend it for this.
-- **Calldefinition identities** are available as `Checker.definitionIds`
+- **Definition identities** are already stable and available as `Checker.definitionIds`
   (`src/frontend/check.ts:75`): `native/…` for builtins, `<unit>/definition/<name>` for
-  source definitions, and imported identities for modules. The checker already threads
-  this map into inference as `ElaborationContext.definitions` (`src/frontend/check.ts:616`),
-  though the inferencer currently uses it only to name generic parameters.
+  source definitions, and imported identities for modules. This is the key that makes
+  the graph traversable. `Elaboration.id` (`src/frontend/elaborated.ts:144`) carries the
+  same identity for a checked body.
+- The checker threads `definitionIds` into inference as `ElaborationContext.definitions`
+  (`src/frontend/check.ts:616`), but the inferencer currently uses it only to name
+  generic parameters. It is not stored for call-site resolution.
 - **Builtin throws rows** come from `checkedErrors` / `runtimeErrorRow` in
   `src/runtime-imports.ts:572` and `src/runtime-errors.ts:30`. A call to `panic` already
   has `Scheme.body.throws = record([Panic: …])`, so the case is known at the call.
 - **`Inference`** (`src/frontend/infer.ts:290`) is what `publish()` returns per body; it
   already carries the scheme, elaboration and resolved types. `CheckedExpression` extends
-  it. This is the natural carrier for per-definition provenance.
+  it. This is the natural carrier for per-definition sightings.
+- The web worker passes `Inspection` by `postMessage` (`web/useInspection.ts:21`,
+  `web/compiler.worker.ts:5`), so the graph DTO must be structured-clone-safe. Plain
+  arrays and objects satisfy that and keep tests readable.
 
 The current output, verified on this branch with `inspectSource`, is:
 
@@ -79,52 +88,61 @@ The current output, verified on this branch with `inspectSource`, is:
 
 There is no `sites` information.
 
-## What provenance means
+## The graph
 
-Record one **edge**, not a transitive tree, per place a case enters the definition:
-
-| Site kind | Recorded at | Meaning |
-| --- | --- | --- |
-| `throw` | a `throw e` expression | the case leaves here directly |
-| `call` | an application whose callee's row lists the case | the case comes from the callee |
-| `rethrow` | a `try` whose uncaught remainder includes the case | a fallback when the body has no better site |
-
-A `call` site carries the callee's source spelling and definition identity. The view
-classifies that identity as `builtin`, `imported` or `definition`. This is enough to
-satisfy the request: direct throws show exact lines; builtin/imported calls name the
-callee and line.
-
-Transitive expansion through a local definition is deliberately *not* flattened into the
-caller. Each top-level item carries its own provenance, so a future view can follow a
-`definition` call into that item's sites (with cycle protection) without making the
-inference engine duplicate information. Cross-file transitive provenance is out of scope.
-
-For example:
-
-```laminar
-fn alpha() { throw Boom }        // line 1
-fn beta()  { alpha() }           // line 2
-fn gamma() { beta(); throw Zap } // line 3
-fn usesBuiltin(x) { panic(x) }   // line 4
-{0}
-```
-
-Opening `gamma`'s `Boom` should show:
+Model provenance as a graph whose **nodes are `(definition id, case name)`** and whose
+**edges are call sites**. A call site stores the callee's stable `DefinitionId`, not just
+its spelling, so an edge is a direct pointer into the graph. Names are presentation only.
 
 ```text
-line 2  calls `beta` (definition in this file)
-line 3  thrown here
+gamma:Boom ──call beta@line 3──▶ beta:Boom ──call alpha@line 2──▶ alpha:Boom ──throw@line 1
+     │
+     └──throw Zap@line 3──▶ (leaf)
 ```
 
-and `usesBuiltin`'s `Panic(String)`:
+Leaf kinds:
 
-```text
-line 4  calls builtin `panic`
+| Leaf | Meaning |
+| --- | --- |
+| `throw` | the case is thrown directly at this site |
+| `rethrow` | a `try` passes it on and the body has no better site |
+| `builtin` | the case comes from a builtin's declared throws row (e.g. `native/panic`) |
+| `imported` | the case comes from another unit's declaration; its internals are not here |
+| `declared` | a definition lists the case in its signature but its body never throws it |
+| `cycle` | recursion re-enters a `(definition, case)` already on this route |
+
+Traversal is then a depth-first walk with a visited set; a dozen lines in
+`src/throw-provenance.ts`:
+
+```ts
+export function throwProvenancePaths(
+    graph: ThrowProvenanceGraph,
+    definition: DefinitionId,
+    caseName: string,
+): ProvenancePath[];
 ```
+
+The view calls that one function. It never compares names or guesses which definition a
+call meant.
+
+### Why not store the callee as a name
+
+A name is not enough to traverse for four reasons:
+
+1. The spelling at the call site can be an import alias, a qualified member
+   (`Array.slice`), or a local name that shadows another unit's definition.
+2. Mutual recursion members are not in the published environment yet when a sibling is
+   inferred; only the group's in-flight identity is stable.
+3. A route through `f -> g -> f` needs identity-based cycle detection.
+4. The graph must survive being built in one pass over all definitions, with callees
+   checked after callers. Edges are filled by identity and resolved lazily.
+
+The internal sighting therefore carries `callee.definition: DefinitionId | undefined`;
+the public graph resolves it to a tagged `CalleeRef`.
 
 ## Data model
 
-Internal, in `src/throws.ts`:
+### Internal (`src/throws.ts`)
 
 ```ts
 /** How a case entered a throws row. */
@@ -134,11 +152,15 @@ export type ThrowOrigin =
     | {
           kind: 'call';
           /** The callee as written at the call site, when it has a name. */
-          callee?: { name: string; definition?: string };
+          callee?: {
+              name: string;
+              /** Stable identity: `native/panic`, `<unit>/definition/f`, … */
+              definition?: string;
+          };
       };
 
 /** One place a case was seen, before source positions are resolved. */
-export type ThrowSite = ThrowOrigin & { loc: number };
+export type ThrowSighting = ThrowOrigin & { loc: number };
 ```
 
 `Sink` gains:
@@ -149,86 +171,134 @@ export type Sink = {
     pending: { from: Ty; loc: number; origin: ThrowOrigin; inherited?: Sink }[];
     origins: Map<string, number>;   // unchanged: first sighting, for diagnostics
     /** Every sighting of every case, deduplicated. */
-    sites: Map<string, ThrowSite[]>;
-    /** `${case}\0${kind}\0${loc}\0${definition}` keys already in `sites`. */
-    siteKeys: Set<string>;
+    sightings: Map<string, ThrowSighting[]>;
+    /** `${case}\0${kind}\0${loc}\0${definition}` keys already in `sightings`. */
+    sightingKeys: Set<string>;
     caught?: true;
 };
 ```
 
-Public, in `src/frontend.ts`:
+### Public (`src/throw-provenance.ts`)
 
 ```ts
-/** The kind of place an exception was seen leaving a definition. */
-export type ThrowSiteKind = 'throw' | 'call' | 'rethrow';
+// `DefinitionId` is the existing stable-id type from
+// `src/frontend/elaborated.ts:11`; re-export it rather than introducing a
+// second definition.
+export type { DefinitionId } from './frontend/elaborated.ts';
 
-/** Where a definition provides the callee that produced an exception. */
-export type CalleeSource = 'builtin' | 'imported' | 'definition';
+/** A call edge's target, resolved by identity. */
+export type CalleeRef =
+    | { kind: 'definition'; id: DefinitionId; name: string }
+    | { kind: 'builtin'; id: DefinitionId; name: string }
+    | { kind: 'imported'; id: DefinitionId; name: string }
+    | { kind: 'unknown'; name?: string };
 
-export type ThrowSite = {
-    kind: ThrowSiteKind;
-    /** Offset to pass to `focusAt`. */
-    loc: number;
-    /** 1-based, from `locate(source, loc)` (`src/diagnostics.ts:23`). */
-    line: number;
-    column: number;
-    /** Present for `kind: 'call'`. */
-    callee?: {
-        /** The spelling at the call site, e.g. `panic` or `beta`. */
-        name: string;
-        /** `native/…`, a `<unit>/definition/…` id, or another unit's identity. */
-        definition?: string;
-        source: CalleeSource;
-    };
+/** One immediate place a case was seen in a definition. */
+export type ThrowSite =
+    | { kind: 'throw'; loc: number; line: number; column: number }
+    | { kind: 'rethrow'; loc: number; line: number; column: number }
+    | { kind: 'call'; loc: number; line: number; column: number; callee: CalleeRef };
+
+/** One case in a definition's throws row. */
+export type ThrowCaseProvenance = {
+    /** Row label, e.g. `Panic`. */
+    name: string;
+    /** Every immediate sighting. Empty for a declared-only case. */
+    sites: ThrowSite[];
 };
 
-/** One case in a definition's closed throws row. */
+/** One graph node. */
+export type DefinitionProvenance = {
+    id: DefinitionId;
+    /** Display name, e.g. `f`. */
+    name: string;
+    /** Every case in the definition's closed throws row, in printed order. */
+    cases: ThrowCaseProvenance[];
+};
+
+/** Plain, structured-clone-safe graph. The traversal helper indexes it. */
+export type ThrowProvenanceGraph = {
+    definitions: DefinitionProvenance[];
+};
+
+/** Where a route ends. */
+export type ProvenanceEnd =
+    | { kind: 'throw'; definition: DefinitionId }
+    | { kind: 'rethrow'; definition: DefinitionId }
+    | { kind: 'builtin'; id: DefinitionId; name: string }
+    | { kind: 'imported'; id: DefinitionId; name: string }
+    | { kind: 'declared'; definition: DefinitionId }
+    | { kind: 'cycle'; definition: DefinitionId }
+    | { kind: 'unknown'; name?: string };
+
+/** One hop on a route: a site and the definition whose body contains it. */
+export type ProvenanceStep = {
+    /** The definition whose body the site is in. */
+    owner: DefinitionId;
+    site: ThrowSite;
+};
+
+/** One route from the queried definition to a leaf. Steps are root-to-leaf. */
+export type ProvenancePath = {
+    case: string;
+    steps: ProvenanceStep[];
+    end: ProvenanceEnd;
+};
+```
+
+`line`/`column` are 1-based and come from `locate(source, loc)`
+(`src/diagnostics.ts:23`). Including them in the compiler artifact keeps the React view
+from re-implementing offset math.
+
+### Item summary (`src/frontend.ts`)
+
+```ts
+/** One case listed under an item's `[N Exceptions]` abbreviation. */
 export type ThrownCase = {
-    /** The row label, e.g. `Panic`. */
+    /** The row label. */
     name: string;
     /** The printed single-case type, e.g. `Panic(String)` or `Boom`. */
     type: string;
-    /**
-     * Every place the case was seen. Empty when the case is only declared in the
-     * signature (`f :: () ={Boom}> …`) and the body never throws it.
-     */
-    sites: ThrowSite[];
 };
 
 export type TopLevelItem = {
     // …
+    /** Stable identity used to look the item up in the provenance graph. */
+    id?: DefinitionId;
     throws?: ThrownCase[];
     throwsSpan?: [number, number];
 };
 ```
 
-`throws` changes from `string[]` to `ThrownCase[]`; the printed case type remains
-available as `type`, so the view renders the same text as today.
+`TopLevelItem` keeps the printed case text (the view renders it); it no longer carries
+sites. The graph is the single source of truth for routes. `Inspection`
+(`web/inspect.ts:20`) gains `throwProvenance: ThrowProvenanceGraph`.
 
 ## Design
 
-### 1. Capture in `Throws` (`src/throws.ts`)
+### 1. Capture sightings in `Throws` (`src/throws.ts`)
 
-- Add `sites` and `siteKeys` to `Sink`; initialize both in `sink()`.
+- Add `sightings` and `sightingKeys` to `Sink`; initialize both in `sink()`.
 - Extend `include` and `addCase` with an `origin: ThrowOrigin` argument and an optional
   `inherited?: Sink`:
   - Record before the existing dedupe/unification so a case already in the row still
-    gains a new site.
+    gains a new route.
   - Deduplicate on `(case, kind, loc, callee.definition)`. Two calls to the same callee
     at different lines both survive; repeated `settle` passes over the same pending row
     do not.
-  - When `inherited` supplies sites for the case, copy those instead of synthesizing a
-    site at `loc`. This is how a `try` rethrow points at the original `throw` line.
+  - When `inherited` supplies sightings for the case, copy those instead of synthesizing
+    a site at `loc`. This is how a `try` rethrow points at the original `throw` line.
 - Extend `pending` entries with `origin` (and an optional `inherited` sink), and pass them
   through `settle` → `include` so cases that arrive after a callee's row is known are
-  still attributed to the call site.
+  still attributed to the call site and carry the callee identity.
 - Extend `Later.include` (`src/throws.ts:31`) to accept the origin, and store it in
-  `Group.throwEdges` (`src/frontend/infer.ts:363`).
+  `Group.throwEdges` (`src/frontend/infer.ts:363`). `Throws.postpone` must hand each
+  pending entry's origin to `Later.include` when it defers a mutual-recursion row.
 
 `origins` keeps its current first-sighting semantics. Do not derive diagnostics from
-`sites`; diagnostics must not shift when provenance dedup changes.
+`sightings`; diagnostics must not shift when provenance dedup changes.
 
-### 2. Thread origins at inclusion points (`src/frontend/infer.ts`)
+### 2. Resolve callee identities in inference (`src/frontend/infer.ts`)
 
 Every `throws.include` call gains an origin:
 
@@ -238,9 +308,9 @@ Every `throws.include` call gains an origin:
 | `apply` (~6163) | `include(this.sink, thrown, n.loc, …)` | `{ kind: 'call', callee }` |
 | `rethrow` (~4252) | `include(into, rest, n.loc, …)` | `{ kind: 'rethrow' }`, with `inherited: thrown` |
 | `settleGroupThrows` (~2226, ~2238) | `include(into, …, loc, edge.origin)` | the edge's stored origin |
-| `nameCaught` (~2260) | no `addCase` today | optionally a synthetic `rethrow` site at `loc`; otherwise leave it |
+| `nameCaught` (~2260) | no `addCase` today | optionally a synthetic `rethrow` at `loc`; otherwise leave it |
 
-For a call, resolve the callee identity once, before `include`:
+For a call, resolve the callee once, before `include`:
 
 ```ts
 const name =
@@ -250,93 +320,154 @@ const definition =
 const callee = name ? { name, definition } : undefined;
 ```
 
-`global` is already computed at `src/frontend/infer.ts:6047`; `target` is the mutual-group
-member at ~6051. For dot calls, keep the selected member's `definition` from
-`MethodTarget` (`src/frontend/methods.ts:8`): extend `InferOptions.methodMember`'s return
-type from `{ scheme }` to `MethodTarget`, and have `methodCallee` retain the identity.
-`this.options.definitions` is new: pass `this.definitionIds` from `Checker.checkGroup`
-(`src/frontend/check.ts:613`) so prior definitions, builtins and imports resolve.
+- `global` is already computed at `src/frontend/infer.ts:6047`.
+- `target` is the mutual-group member at ~6051; its `builder.context.id` is the in-flight
+  stable identity even before the member publishes.
+- Prior local definitions, builtins and imports resolve through
+  `this.options.definitions`, a new option copied from `Checker.definitionIds` at
+  `src/frontend/check.ts:613`.
+- Dot calls: `MethodTarget` (`src/frontend/methods.ts:8`) already carries its
+  `definition`. Extend `InferOptions.methodMember`'s return type from `{ scheme }` to
+  `MethodTarget` and retain the identity when `methodCallee` builds the qualified id
+  (for example in a `WeakMap<object, DefinitionId>` keyed by the created node). Fall
+  back to `undefined` only for genuinely anonymous callees.
 
-Recursive self-calls (`target === this`) may add a call site for every case the
-definition rethrows through recursion. That is truthful, but it can be noisy. Keep the
-sites; sort direct throws first in the view so the most useful line leads.
+Recursive self-calls (`target === this`) produce an edge back to the same definition.
+That is truthful and the traversal turns it into a `cycle` leaf. Keep the edge; the view
+sorts direct throws first so the useful lines lead.
 
-For a `try`, pass the try body's sink as `inherited`. Then an uncaught `Boom` reported
-from `try { throw Boom } catch { Other -> () }` points at the original `throw` line
-rather than the `try` keyword. If the body sink has no site for the case (for example an
-external row), the synthetic `rethrow` site at the `try` is recorded instead.
-
-At the root body (`src/frontend/infer.ts:5106`), retain the sink's sites next to the
+At the root body (`src/frontend/infer.ts:5106`), retain the sink's sightings next to the
 existing `ownErrors`:
 
 ```ts
 if (own) {
     this.ownErrors = thrown.origins;
-    this.ownSites = thrown.sites;
+    this.ownSightings = thrown.sightings;
 }
 ```
 
-Add `private ownSites: ReadonlyMap<string, ThrowSite[]> = new Map()`, include
-`throwSites: this.ownSites` in the `Inference` returned by `publish()`
-(`src/frontend/infer.ts:2472`), and add `throwSites` to the `Inference` type
+Add `private ownSightings: ReadonlyMap<string, ThrowSighting[]> = new Map()`, include
+`throwSightings: this.ownSightings` in the `Inference` returned by `publish()`
+(`src/frontend/infer.ts:2472`), and add it to the `Inference` type
 (`src/frontend/infer.ts:290`).
 
-### 3. Carry the sites out of the checker
+### 3. Carry sightings out of the checker
 
-- Add `private throwSites = new Map<string, ReadonlyMap<string, ThrowSite[]>>()` to
-  `Checker`, keyed by elaboration id.
-- At the end of `checkGroup` (`src/frontend/check.ts:641`), after building `checked`, do:
+- Add `private throwSightings = new Map<DefinitionId, ReadonlyMap<string, ThrowSighting[]>>()`
+  to `Checker`, keyed by elaboration id.
+- At the end of `checkGroup` (`src/frontend/check.ts:641`), after inference succeeds:
 
   ```ts
   for (const member of checked)
-      if (member.throwSites)
-          this.throwSites.set(member.elaboration.id, member.throwSites);
+      if (member.throwSightings)
+          this.throwSightings.set(member.elaboration.id, member.throwSightings);
   ```
 
-  Do it only after inference succeeds, matching how failed definitions publish nothing.
-- Expose a `get throwProvenance()` snapshot, mirroring `checkedInterface`'s defensive
-  cloning style but without needing `structuredClone` (the value is plain data).
+  A failed definition publishes nothing, matching the existing scheme behavior.
+- Expose `get throwSightingsSnapshot()`.
 - Return it from `analyze()` alongside `interface` (`src/frontend.ts:919`).
 - `analyzeUnit` spreads the result, so the field flows through unchanged. The module
   graph path may ignore it; items are already empty for a program host.
 
-Do **not** put sites in `Scheme` or `Elaboration`. Schemes are published, imported and
+Do **not** put sightings in `Scheme` or `Elaboration`. Schemes are published, imported and
 `structuredClone`d across modules; origins are source-local and would be wrong or stale
 after import. Elaborations are frozen and lowered into typed IR (`freezeTree`); provenance
-is a view concern.
+is a view artifact.
 
-### 4. Build the public summary (`src/frontend.ts`)
+### 4. Build the graph (`src/throw-provenance.ts`)
 
-`checkSourceWithItems` passes `source` and `throwProvenance` to `topLevelItems`.
-`topLevelItems` then:
+`checkSourceWithItems` builds the graph from `analyze`'s sightings, elaborations,
+`iface` and `source`:
 
-1. Builds the set of local definition ids from `elaborations.map((e) => e.id)`.
-2. Calls `abbreviateThrows`, which now returns the fields' names as well as their
-   printed single-case types.
-3. For each field, looks up `throwSites.get(elaboration.id)?.get(field.name) ?? []`,
-   resolves each site's `line`/`column` with `locate(source, site.loc)`, and classifies a
-   callee's `definition`:
+```ts
+export function buildThrowProvenance(input: {
+    source: string;
+    elaborations: readonly Elaboration[];
+    /** `iface.values`; supplies each definition's scheme and closed throws cases. */
+    values: CheckedInterface['values'];
+    /** Raw sightings from the checker, keyed by elaboration id. */
+    sightings: ReadonlyMap<DefinitionId, ReadonlyMap<string, readonly ThrowSighting[]>>;
+}): ThrowProvenanceGraph;
+```
+
+Steps:
+
+1. Build `local = new Set(elaborations.map((e) => e.id))`.
+2. For each named `fn` elaboration, look up `values.get(ast.name)?.scheme`:
+   - take the closed throws row (`scheme.body.throws` when it is a `record` without
+     `rest`) and keep its fields in printed order; a row with `rest` still contributes its
+     known fields, but the inspector does not abbreviate open rows today;
+   - for each field name, take
+     `sightings.get(elaboration.id)?.get(name) ?? []`, map each sighting to a public
+     `ThrowSite`, and sort by `loc`;
+   - include the definition even when it has no cases, so traversal into a
+     "throws nothing" callee can terminate cleanly.
+3. Resolve each call's callee:
 
    ```ts
-   const source = definition?.startsWith('native/')
-       ? 'builtin'
-       : definition && localIds.has(definition)
-         ? 'definition'
-         : 'imported'; // also the fallback when no identity is known
+   function classify(
+       callee: { name: string; definition?: string } | undefined,
+       local: ReadonlySet<string>,
+   ): CalleeRef {
+       if (!callee?.definition) return { kind: 'unknown', ...(callee?.name ? { name: callee.name } : {}) };
+       if (callee.definition.startsWith('native/'))
+           return { kind: 'builtin', id: callee.definition, name: callee.name };
+       if (local.has(callee.definition))
+           return { kind: 'definition', id: callee.definition, name: callee.name };
+       return { kind: 'imported', id: callee.definition, name: callee.name };
+   }
    ```
 
-   `constructor/…` identities never appear in throws rows today; if one does, treat it
-   as `builtin` rather than `imported`.
-4. Sorts sites by `loc` (stable within a kind), and keeps declared-only cases with
-   `sites: []`.
+   `constructor/…` identities never appear in throws rows today; if one does, treat it as
+   `builtin`.
+4. Resolve each sighting's `loc` to `line`/`column` with `locate(source, loc)`.
 
-`abbreviateThrows` keeps its existing printing and `throwsSpan` logic. Only the shape of
-the `throws` return value changes.
+The graph is a plain DTO: safe for `postMessage`, `JSON.stringify`, and hand-built test
+fixtures.
 
-`entry` items are unchanged: a top-level expression must not throw, so they have no
-throws row.
+### 5. Traverse the graph
 
-### 5. View (`web/App.tsx`, `web/editor.css`)
+`throwProvenancePaths(graph, definition, caseName)`:
+
+1. Index `graph.definitions` by id.
+2. Depth-first from `(definition, caseName)`. A `visited` set contains definition ids
+   already on the current route (the case name is fixed along a route).
+3. For each site, build the step `{ owner: currentDefinition, site }`:
+   - `throw` / `rethrow` → emit a path ending in that leaf;
+   - `call` with `builtin` or `imported` callee → emit a terminal path;
+   - `call` with a `definition` callee:
+     - if it is already visited → emit a `cycle` leaf;
+     - otherwise recurse into that callee with the step appended;
+   - `unknown` → emit an `unknown` leaf.
+4. A definition with no site for the case (declared-only, or absent from the graph)
+   emits a `declared` leaf.
+5. Keep results deterministic: preserve sorted site order; cap the result at a small
+   number of paths (for example 100) so pathological diamond-shaped recursion cannot
+   explode the view. Cycles already bound depth by the number of definitions.
+
+The helper is the only traversal machinery the view needs:
+
+```ts
+const paths = throwProvenancePaths(
+    inspection.result.throwProvenance,
+    item.id!,
+    thrown.name,
+);
+```
+
+### 6. Public surfaces
+
+- `checkSourceWithItems` gains `throwProvenance` in its return value and builds it from
+  `analyze`'s sightings, elaborations, `iface` and `source`.
+  `checkSource` keeps returning only `program`.
+- `analyze` returns `throwSightings`; `analyzeUnit` passes it through unchanged.
+- `web/inspect.ts` adds `throwProvenance` to `Inspection` and initializes
+  `{ definitions: [] }` on every early/error path (`web/inspect.ts:36`, and the two
+  fallback objects in `web/useInspection.ts:33` and `:46`).
+- `src/compiler-core.ts` re-exports `throwProvenancePaths`
+  and the graph types so `web/` imports them from the same boundary as `TopLevelItem`.
+
+### 7. View (`web/App.tsx`, `web/editor.css`)
 
 `InferredTypes` currently has one `expanded: string | null` state for the item. Add a
 second disclosure level:
@@ -344,72 +475,88 @@ second disclosure level:
 - `expandedCase: string | null`, keyed `${itemKey}:${caseName}`.
 - Inside the open item, render each `ThrownCase` as a button:
   - label: `thrown.type` (e.g. `Panic(String)`);
-  - a muted site count, or a note for `sites.length === 0`
-    (`declared in the signature; never thrown here`);
+  - a muted route count from `throwProvenancePaths(...).length`, or a note when the only
+    route is `declared` (`declared in the signature; never thrown here`);
   - `aria-expanded`; click toggles the case, `stopPropagation` so it does not jump the
     editor.
-- When a case is open, render its `sites` sorted by line:
+- When a case is open, render each `ProvenancePath` leaf-first (reverse `steps`), so the
+  actual throw line reads first. Resolve each step's `owner` through the graph's
+  `DefinitionProvenance.name` once per render:
 
   ```text
   line 1  thrown here
-  line 4  calls `beta`
-  line 7  calls builtin `panic`
-  line 9  rethrown here
+  line 2  `beta` calls `alpha`
+  line 3  `gamma` calls `beta`
+
+  line 7  `gamma` calls builtin `panic`
+  line 9  `gamma` calls imported `fs.readFile`
   ```
 
-  Each row is a button that calls `onJump(site.loc)`.
-- Reuse the existing `focusAt` path. `ThrowSite.loc` is a source offset; no new editor
-  API is needed.
+  Each row is a button calling `onJump(step.site.loc)`; the terminal builtin/imported
+  row jumps to its call site. For `cycle`, show `throws through a recursive call` with
+  no jump; for `declared`, show the description with no jump.
+- Reuse the existing `focusAt` path. Every `ThrowSite.loc` is a source offset; no editor
+  API changes.
 - CSS: extend the `.type-exceptions` block with `.type-exception`,
   `.type-site-count`, and `.type-throw-sites`; indent the second level and keep the
-  existing red error palette. Match the current 12px monospace grid.
+  existing red error palette and 12px monospace grid.
 
 Click behavior stays: the item row jumps to the definition; the two badge buttons only
 disclose.
 
 ## Phases
 
-1. **Core data structure** — `src/throws.ts`: `ThrowOrigin`/`ThrowSite`, `Sink.sites`,
-   dedupe, pending origins, `Later.include` origin. Add focused tests for dedupe and for
-   a pending row that becomes a record later.
-2. **Inference threading** — `src/frontend/infer.ts`: origin at `throw`, calls, `try`
-   rethrow, group edges; definition identity on calls; `ownSites` and `Inference.throwSites`.
-   Verify with a direct unit/probe script that `alpha`/`beta`/`gamma` shapes are right.
-3. **Checker and summary** — `src/frontend/check.ts`, `src/frontend.ts`: per-definition
-   map, `analyze` result, `ThrownCase[]` on `TopLevelItem`, line/column and callee
-   classification.
-4. **View** — `web/App.tsx`, `web/editor.css`: nested disclosure, site labels, jump.
-5. **Tests and docs** — update `test/web-inspect.test.ts` and add provenance cases; note
-   the design in the plan-adjacent docs if needed.
+1. **Core sightings** — `src/throws.ts`: `ThrowOrigin`/`ThrowSighting`, `Sink.sightings`,
+   dedupe, pending origins, `Later.include` origin. Unit-test dedupe and pending rows.
+2. **Identity-carrying inference** — `src/frontend/infer.ts`: origin at `throw`, calls,
+   `try` rethrow, group edges; stable callee ids from `group.byName`,
+   `options.definitions` and `MethodTarget`; `ownSightings` and `Inference.throwSightings`.
+3. **Graph build** — `src/frontend/check.ts`, `src/frontend.ts`,
+   `src/throw-provenance.ts`: checker snapshot, `buildThrowProvenance`, `analyze` result,
+   `TopLevelItem.id`, `ThrownCase`.
+4. **Traversal** — `src/throw-provenance.ts`: `throwProvenancePaths`, cycle/declared/
+   unknown leaves, path cap; export through `src/compiler-core.ts`.
+5. **View** — `web/inspect.ts`, `web/useInspection.ts`, `web/App.tsx`, `web/editor.css`:
+   nested disclosure over paths, site labels, jump.
+6. **Tests and docs** — graph and traversal tests plus inspector integration.
 
 ## Tests
 
 Run targeted tests only, per the project convention (never the full suite):
 
 ```sh
-bun test test/web-inspect.test.ts test/throws.test.ts test/throws-solver.test.ts
+bun test test/web-inspect.test.ts test/throws.test.ts test/throws-solver.test.ts test/throw-provenance.test.ts
 ```
+
+Add `test/throw-provenance.test.ts` for the pure graph/traversal layer:
+
+- **Direct**: a one-node graph with a `throw` site yields one path ending `throw`.
+- **Chain**: `gamma -> beta -> alpha -> throw` yields a path whose steps are
+  `[{gamma, call beta}, {beta, call alpha}, {alpha, throw}]` and whose end is `throw`.
+- **Multiple routes**: two throw sites yield two paths; a diamond (`f` calls `g` twice)
+  yields a path per call.
+- **Builtin/imported terminals**: `native/panic` and an imported id end at those leaves.
+- **Declared-only**: a callee node with the case and no sites ends `declared`.
+- **Cycle**: `f -> g -> f` terminates with a `cycle` leaf, no infinite recursion.
+- **Cap**: a synthetic wide graph stops at the configured path limit.
 
 Add to `test/web-inspect.test.ts`:
 
-- **Direct throw**: `fn fail() { throw Boom }` → one `throw` site at line 1.
-- **Multiple direct throws**: two `throw Boom` statements → two sites, both line-accurate.
-- **Local propagation**: `fn f() { throw Boom }\nfn g() { f() }` → `g`'s `Boom` has a
-  `call` site naming `f`, tagged `definition`, at line 2.
-- **Builtin**: `fn f(x) { panic(x) }` → `Panic(String)` has a `call` site naming `panic`,
-  tagged `builtin`, at line 1.
-- **Declared-only**: `f :: () ={E}> Int\nfn f() { 1 }` → the case is listed with
-  `sites: []`.
-- **Uncaught `try`**: a partial `catch` rethrows a case; its site is the original
+- **Direct throw**: `fn fail() { throw Boom }` → item has an `id`, its `Boom` case traces
+  to a `throw` at line 1.
+- **Local propagation**: `fn f() { throw Boom }\nfn g() { f() }` → `g`'s path is
+  `[call f (definition), throw in f]`, and the call site line is 2.
+- **Builtin**: `fn f(x) { panic(x) }` → `Panic(String)` ends at `builtin native/panic`
+  with the call line.
+- **Declared-only**: `f :: () ={E}> Int\nfn f() { 1 }` → `declared` leaf, no throw line.
+- **Uncaught `try`**: a partial `catch` rethrows a case; the path ends at the original
   `throw` line when the body knows it.
-- **Dedup**: a call that gets revisited by `settle` does not duplicate a site.
-- **Line numbers**: assert `line`/`column` against `locate`, not raw offsets, so the
-  view contract is tested.
+- **Line numbers**: assert `line`/`column` against `locate`, not raw offsets.
 
 Existing assertions that compare `item.throws` to strings will need to read
 `item.throws.map((t) => t.type)` instead.
 
-Also run a targeted inference test such as:
+Also run targeted inference tests such as:
 
 ```sh
 bun test test/infer.test.ts test/typed-ir-throws.test.ts
@@ -417,32 +564,39 @@ bun test test/infer.test.ts test/typed-ir-throws.test.ts
 
 ## Edge cases and decisions
 
-- **Open throws rows** (`...r`) are not abbreviated today and get no expander. Keep
-  that rule: provenance is only promised for a closed row. No new behavior for generic
-  or caller-supplied rows.
-- **Cases declared but not thrown** have no sites. The view must not pretend otherwise;
-  show them with a muted note.
+- **Open throws rows** (`...r`) are not abbreviated today and get no expander. Keep that
+  rule: the inspector only promises complete routes for a closed row. The graph still
+  records the known fields.
+- **Declared but not thrown** cases have `sites: []`; traversal reports `declared`, and
+  the view says so rather than inventing a line.
+- **Anonymous callees** (a lambda passed around, a function-valued parameter, a local
+  `let` binding) have no stable definition identity. Their call site is recorded as
+  `unknown` and the route ends there. Named top-level definitions, mutual-group members,
+  builtins and imports are all traversable.
+- **Nested closures**: throws inside a `fn` expression belong to that closure's row, not
+  the enclosing item's direct throw list. They reach the enclosing definition at the call
+  of the closure, which is where the route stops unless the closure has an identity we can
+  add later.
 - **Higher-order parameters**: a call through a parameter is attributed to the call
-  expression, with the parameter's spelling as the callee name. It is not traced into
-  every argument passed.
-- **Mutual recursion and external rows**: pending rows carry their call origin through
-  `throwEdges`; the site is the call into the group, not a synthetic group location.
-- **Recursive self-calls** may contribute their own call lines. Accepted; the view sorts
-  direct throws first.
-- **Builtin method calls**: `MethodTarget` already carries the definition id. Retain it
-  through `methodCallee`; if a future member resolution has no identity, the fallback
-  classification is `imported` and can be tightened later.
-- **Performance**: every sink now carries a map of arrays, but only root sinks are read
-  and the data is proportional to the number of throw/call edges in a definition. Benchmark
-  the playground check if noticeable; if needed, gate collection behind an `analyze`
-  option set only when items are requested. Do not gate `origins`, which diagnostics use.
+  expression, with the parameter's spelling as the name. It is not traced into every
+  argument passed.
+- **Recursion**: self- and mutual-recursion edges terminate at a `cycle` leaf via the
+  visited set. Do not silently drop them; showing the loop is useful.
+- **Cross-file**: edges to imported definitions carry the import's stable identity and
+  end at `imported`. Their internal throw lines live in the defining unit and are not
+  flattened into this one.
+- **Performance**: every sink now carries a map of arrays, but only root sinks are read,
+  and the data is proportional to the number of throw/call edges in a definition. The
+  graph is built once after checking. Benchmark the playground check if noticeable; if
+  needed, gate collection behind an `analyze` option set only when items are requested.
+  Do not gate `origins`, which diagnostics use.
 - **Diagnostics are unchanged**: `Sink.origins` and `requireNoThrows` keep their current
   first-sighting behavior, so error messages and `uncaught-error` positions do not move.
 
 ## Out of scope
 
 - Runtime stack traces or exception objects that carry provenance.
-- Transitive provenance across imported modules. Cross-file calls are identified by
-  their import-name and call site; their internal throw lines stay in the defining unit.
+- Flattening another unit's internal provenance across imports; imported calls are
+  identity-bearing terminals.
 - Changing the printed type format or the `[N Exceptions]` abbreviation.
 - Provenance for cleanup throws; those are rejected by `requireNoCleanupThrows`.
