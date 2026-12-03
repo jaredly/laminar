@@ -4,6 +4,73 @@ import {Num, checkedInt, scalarError, numInt, numFloat, numExact, numU8, wordBit
 type List<T> =
     | { readonly tag: 'nil'; readonly items: readonly [] }
     | { readonly tag: 'cons'; readonly items: readonly [T, List<T>] };
+type ParseError =
+    | { readonly tag: 'Empty'; readonly items: readonly [] }
+    | { readonly tag: 'NotADigit'; readonly items: readonly [string] };
+type ErrorRow2 =
+    | {
+          readonly tag: 'IndexOutOfBounds';
+          readonly items: readonly [{ readonly index: number; readonly length: number }];
+      }
+    | {
+          readonly tag: 'IoError';
+          readonly items: readonly [
+              { readonly message: string; readonly operation: string; readonly resource: string },
+          ];
+      };
+type ErrorRow3 =
+    | { readonly tag: 'Empty'; readonly items: readonly [] }
+    | {
+          readonly tag: 'IndexOutOfBounds';
+          readonly items: readonly [{ readonly index: number; readonly length: number }];
+      }
+    | { readonly tag: 'NotADigit'; readonly items: readonly [string] };
+type ErrorRow4 = {
+    readonly tag: 'IndexOutOfBounds';
+    readonly items: readonly [{ readonly index: number; readonly length: number }];
+};
+type ErrorRow5 =
+    | { readonly tag: 'DivisionByZero'; readonly items: readonly [] }
+    | {
+          readonly tag: 'IoError';
+          readonly items: readonly [
+              { readonly message: string; readonly operation: string; readonly resource: string },
+          ];
+      }
+    | { readonly tag: 'Odd'; readonly items: readonly [number] };
+type ErrorRow6 =
+    | { readonly tag: 'DivisionByZero'; readonly items: readonly [] }
+    | {
+          readonly tag: 'IoError';
+          readonly items: readonly [
+              { readonly message: string; readonly operation: string; readonly resource: string },
+          ];
+      };
+type ErrorRow7<T> =
+    | { readonly tag: 'Completed'; readonly items: readonly [null] }
+    | { readonly tag: 'Failed'; readonly items: readonly [ErrorRow8] }
+    | {
+          [K in keyof T]: {
+              readonly tag: K;
+              readonly items: T[K] extends null
+                  ? readonly []
+                  : T[K] extends readonly unknown[]
+                    ? T[K]
+                    : never;
+          };
+      }[keyof T];
+type ErrorRow8 =
+    | { readonly tag: 'DivisionByZero'; readonly items: readonly [] }
+    | {
+          readonly tag: 'IndexOutOfBounds';
+          readonly items: readonly [{ readonly index: number; readonly length: number }];
+      }
+    | {
+          readonly tag: 'IoError';
+          readonly items: readonly [
+              { readonly message: string; readonly operation: string; readonly resource: string },
+          ];
+      };
 type T_2 = unknown;
 const rt = createRuntime({ debug: false });
 function digit(c: Char): number {
@@ -40,10 +107,7 @@ function digit(c: Char): number {
                 tag: 'NotADigit',
                 items: [tmp_3],
             };
-            const tmp_5: number = (() => {
-                throw new LaminarThrow(tmp_4);
-            })();
-            return tmp_5;
+            throw new LaminarThrow(tmp_4);
         }
     }
 }
@@ -65,6 +129,7 @@ function digits(chars: List<Char>, total: number): number {
                 case 'cons': {
                     c = matched.items[0];
                     rest = matched.items[1];
+
                     const tmp_4: List<Char> = rt.copy(rt.scalarRead<List<Char>>(rest));
                     const tmp_5 = rt.scalarRead<number>(total_2);
                     const tmp_6 = checkedInt(tmp_5 * 10);
@@ -90,14 +155,11 @@ function _kw_number(text: string): number {
             tag: 'Empty',
             items: [],
         };
-        const tmp_5: number = (() => {
-            throw new LaminarThrow(tmp_4);
-        })();
-        return tmp_5;
+        throw new LaminarThrow(tmp_4);
     } else {
-        const tmp_6 = rt.scalarRead<string>(text_2);
-        const tmp_7: List<Char> = stringChars(tmp_6);
-        return digits(tmp_7, 0);
+        const tmp_5 = rt.scalarRead<string>(text_2);
+        const tmp_6: List<Char> = stringChars(tmp_5);
+        return digits(tmp_6, 0);
     }
 }
 function numberOrZero(text: string): number {
@@ -107,24 +169,16 @@ function numberOrZero(text: string): number {
     try {
         return _kw_number(rt.scalarRead<string>(text_2));
     } catch (error) {
-        const tmp_3:
-            | { readonly tag: 'Empty'; readonly items: readonly [] }
-            | { readonly tag: 'NotADigit'; readonly items: readonly [string] } = caughtValue<
-            | { readonly tag: 'Empty'; readonly items: readonly [] }
-            | { readonly tag: 'NotADigit'; readonly items: readonly [string] }
-        >(error);
+        const tmp_3: ParseError = caughtValue<ParseError>(error);
         {
-            const matched:
-                | { readonly tag: 'Empty'; readonly items: readonly [] }
-                | { readonly tag: 'NotADigit'; readonly items: readonly [string] } = tmp_3 as
-                | { readonly tag: 'Empty'; readonly items: readonly [] }
-                | { readonly tag: 'NotADigit'; readonly items: readonly [string] };
+            const matched: ParseError = tmp_3 as ParseError;
             switch (matched['tag']) {
                 case 'Empty': {
                     return 0;
                 }
                 default: {
                     tmp_4 = matched;
+
                     const tmp_5: { readonly tag: 'NotADigit'; readonly items: readonly [string] } =
                         (() => {
                             const value = tmp_4 as {
@@ -134,10 +188,7 @@ function numberOrZero(text: string): number {
                             tmp_4 = EMPTY;
                             return value;
                         })();
-                    const tmp_6: number = (() => {
-                        throw new LaminarThrow(tmp_5);
-                    })();
-                    return tmp_6;
+                    throw new LaminarThrow(tmp_5);
                 }
             }
         }
@@ -161,6 +212,7 @@ function describe(text: string): string {
             switch (matched['tag']) {
                 case 'NotADigit': {
                     c = matched.items[0];
+
                     const tmp_5 = rt.scalarRead<string>(c);
                     const tmp_6: string = 'not a number: ' + scalarDisplay(tmp_5) + '';
                     return tmp_6;
@@ -201,91 +253,23 @@ function log<T, U>(lines: T): Lens<T, Vector<U>> {
                             tmp_3.replace(tmp_3.peek() as Vector<U> as unknown as Vector<U>);
                             return rt.element(0, tmp_3, false);
                         })();
-                        const tmp_5: U = (() => {
-                            tmp_4.replace(tmp_4.peek() as U as unknown as U);
-                            let result: U;
-                            try {
-                                result = rt.copy(rt.read(tmp_4));
-                            } catch (error) {
-                                if (!(error instanceof LaminarThrow)) throw error;
-                                tmp_4.finish();
-                                throw error;
-                            }
+                        tmp_4.replace(tmp_4.peek() as U as unknown as U);
+                        let tmp_5: U;
+                        try {
+                            tmp_5 = rt.copy(rt.read(tmp_4));
+                        } catch (error) {
+                            if (!(error instanceof LaminarThrow)) throw error;
                             tmp_4.finish();
-                            return result;
-                        })();
+                            throw error;
+                        }
+                        tmp_4.finish();
                         const tmp_6: string = 'closing the log, ' + scalarDisplay(tmp_5) + '';
                         const tmp_7: null = (rt.print(tmp_6), null);
                         return tmp_7;
                     } catch (error) {
-                        const tmp_8:
-                            | {
-                                  readonly tag: 'IndexOutOfBounds';
-                                  readonly items: readonly [
-                                      { readonly index: number; readonly length: number },
-                                  ];
-                              }
-                            | {
-                                  readonly tag: 'IoError';
-                                  readonly items: readonly [
-                                      {
-                                          readonly message: string;
-                                          readonly operation: string;
-                                          readonly resource: string;
-                                      },
-                                  ];
-                              } = caughtValue<
-                            | {
-                                  readonly tag: 'IndexOutOfBounds';
-                                  readonly items: readonly [
-                                      { readonly index: number; readonly length: number },
-                                  ];
-                              }
-                            | {
-                                  readonly tag: 'IoError';
-                                  readonly items: readonly [
-                                      {
-                                          readonly message: string;
-                                          readonly operation: string;
-                                          readonly resource: string;
-                                      },
-                                  ];
-                              }
-                        >(error);
+                        const tmp_8: ErrorRow2 = caughtValue<ErrorRow2>(error);
                         {
-                            const matched:
-                                | {
-                                      readonly tag: 'IndexOutOfBounds';
-                                      readonly items: readonly [
-                                          { readonly index: number; readonly length: number },
-                                      ];
-                                  }
-                                | {
-                                      readonly tag: 'IoError';
-                                      readonly items: readonly [
-                                          {
-                                              readonly message: string;
-                                              readonly operation: string;
-                                              readonly resource: string;
-                                          },
-                                      ];
-                                  } = tmp_8 as
-                                | {
-                                      readonly tag: 'IndexOutOfBounds';
-                                      readonly items: readonly [
-                                          { readonly index: number; readonly length: number },
-                                      ];
-                                  }
-                                | {
-                                      readonly tag: 'IoError';
-                                      readonly items: readonly [
-                                          {
-                                              readonly message: string;
-                                              readonly operation: string;
-                                              readonly resource: string;
-                                          },
-                                      ];
-                                  };
+                            const matched: ErrorRow2 = tmp_8 as ErrorRow2;
                             switch (matched['tag']) {
                                 case 'IoError': {
                                     matched.items[0];
@@ -358,21 +342,18 @@ function session(text: string): string {
         [],
     );
     const tmp_9 = rt.scalarRead<string>(text_2);
-    (() => {
-        tmp_8.replace(tmp_8.peek() as Vector<string> as unknown as Vector<string>);
-        let result: null;
-        try {
-            result = record_2<unknown>(tmp_9, tmp_8);
-        } catch (error) {
-            if (!(error instanceof LaminarThrow)) throw error;
-            tmp_7.finish();
-            throw error;
-        }
-        return result;
-    })();
-    const tmp_10: string = 'done';
+    tmp_8.replace(tmp_8.peek() as Vector<string> as unknown as Vector<string>);
+    let tmp_10: null;
+    try {
+        tmp_10 = record_2<unknown>(tmp_9, tmp_8);
+    } catch (error) {
+        if (!(error instanceof LaminarThrow)) throw error;
+        tmp_7.finish();
+        throw error;
+    }
+    const tmp_11: string = 'done';
     tmp_7.finish();
-    return tmp_10;
+    return tmp_11;
 }
 function attempt(text: string): string {
     let text_2: unknown;
@@ -382,38 +363,9 @@ function attempt(text: string): string {
     try {
         return session(rt.scalarRead<string>(text_2));
     } catch (error) {
-        const tmp_3:
-            | { readonly tag: 'Empty'; readonly items: readonly [] }
-            | {
-                  readonly tag: 'IndexOutOfBounds';
-                  readonly items: readonly [{ readonly index: number; readonly length: number }];
-              }
-            | { readonly tag: 'NotADigit'; readonly items: readonly [string] } = caughtValue<
-            | { readonly tag: 'Empty'; readonly items: readonly [] }
-            | {
-                  readonly tag: 'IndexOutOfBounds';
-                  readonly items: readonly [{ readonly index: number; readonly length: number }];
-              }
-            | { readonly tag: 'NotADigit'; readonly items: readonly [string] }
-        >(error);
+        const tmp_3: ErrorRow3 = caughtValue<ErrorRow3>(error);
         {
-            const matched:
-                | { readonly tag: 'Empty'; readonly items: readonly [] }
-                | {
-                      readonly tag: 'IndexOutOfBounds';
-                      readonly items: readonly [
-                          { readonly index: number; readonly length: number },
-                      ];
-                  }
-                | { readonly tag: 'NotADigit'; readonly items: readonly [string] } = tmp_3 as
-                | { readonly tag: 'Empty'; readonly items: readonly [] }
-                | {
-                      readonly tag: 'IndexOutOfBounds';
-                      readonly items: readonly [
-                          { readonly index: number; readonly length: number },
-                      ];
-                  }
-                | { readonly tag: 'NotADigit'; readonly items: readonly [string] };
+            const matched: ErrorRow3 = tmp_3 as ErrorRow3;
             switch (matched['tag']) {
                 case 'Empty': {
                     const tmp_4: string = 'nothing to read';
@@ -421,31 +373,20 @@ function attempt(text: string): string {
                 }
                 case 'NotADigit': {
                     c = matched.items[0];
+
                     const tmp_5 = rt.scalarRead<string>(c);
                     const tmp_6: string = "stopped at '" + scalarDisplay(tmp_5) + "'";
                     return tmp_6;
                 }
                 default: {
                     tmp_7 = matched;
-                    const tmp_8: {
-                        readonly tag: 'IndexOutOfBounds';
-                        readonly items: readonly [
-                            { readonly index: number; readonly length: number },
-                        ];
-                    } = (() => {
-                        const value = tmp_7 as {
-                            readonly tag: 'IndexOutOfBounds';
-                            readonly items: readonly [
-                                { readonly index: number; readonly length: number },
-                            ];
-                        };
+
+                    const tmp_8: ErrorRow4 = (() => {
+                        const value = tmp_7 as ErrorRow4;
                         tmp_7 = EMPTY;
                         return value;
                     })();
-                    const tmp_9: string = (() => {
-                        throw new LaminarThrow(tmp_8);
-                    })();
-                    return tmp_9;
+                    throw new LaminarThrow(tmp_8);
                 }
             }
         }
@@ -480,53 +421,19 @@ function halve(n: number): number {
             tag: 'Odd',
             items: [tmp_5],
         };
-        const tmp_7: number = (() => {
-            throw new LaminarThrow(tmp_6);
-        })();
-        return tmp_7;
+        throw new LaminarThrow(tmp_6);
     } else {
-        const tmp_8 = rt.scalarRead<number>(n_2);
-        const tmp_9: number = Object.is(2, 0)
+        const tmp_7 = rt.scalarRead<number>(n_2);
+        const tmp_8: number = Object.is(2, 0)
             ? scalarError('DivisionByZero')
-            : checkedInt(Math.trunc(tmp_8 / 2));
-        return tmp_9;
+            : checkedInt(Math.trunc(tmp_7 / 2));
+        return tmp_8;
     }
 }
 
-function program():
-    | { readonly tag: 'Completed'; readonly items: readonly [null] }
-    | {
-          readonly tag: 'Failed';
-          readonly items: readonly [
-              | { readonly tag: 'DivisionByZero'; readonly items: readonly [] }
-              | {
-                    readonly tag: 'IndexOutOfBounds';
-                    readonly items: readonly [{ readonly index: number; readonly length: number }];
-                }
-              | {
-                    readonly tag: 'IoError';
-                    readonly items: readonly [
-                        {
-                            readonly message: string;
-                            readonly operation: string;
-                            readonly resource: string;
-                        },
-                    ];
-                },
-          ];
-      }
-    | {
-          [K in keyof T_2]: {
-              readonly tag: K;
-              readonly items: T_2[K] extends null
-                  ? readonly []
-                  : T_2[K] extends readonly unknown[]
-                    ? T_2[K]
-                    : never;
-          };
-      }[keyof T_2] {
+function program(): ErrorRow7<T_2> {
     let n_2: unknown;
-    let tmp_29: unknown;
+    let tmp_32: unknown;
     let error_2: unknown;
     try {
         const tmp: string = '42';
@@ -569,19 +476,21 @@ function program():
                             (rt.print(tmp_18), null);
                             let tmp_19: null;
                             {
-                                const tmp_32: null = (() => {
-                                    try {
-                                        const tmp_20 = twice<
-                                            number,
-                                            unknown,
-                                            {
-                                                readonly DivisionByZero: null;
-                                                readonly Odd: readonly [number];
-                                            }
-                                        >(halve, 12);
-                                        const tmp_21: string = '' + scalarDisplay(tmp_20) + '';
-                                        (rt.print(tmp_21), null);
-                                        const tmp_22 = twice<
+                                let tmp_20: null;
+                                try {
+                                    const tmp_21 = twice<
+                                        number,
+                                        unknown,
+                                        {
+                                            readonly DivisionByZero: null;
+                                            readonly Odd: readonly [number];
+                                        }
+                                    >(halve, 12);
+                                    const tmp_22: string = '' + scalarDisplay(tmp_21) + '';
+                                    (rt.print(tmp_22), null);
+                                    let tmp_23: null;
+                                    {
+                                        const tmp_24 = twice<
                                             number,
                                             unknown,
                                             {
@@ -589,122 +498,43 @@ function program():
                                                 readonly Odd: readonly [number];
                                             }
                                         >(halve, 6);
-                                        const tmp_23: string = '' + scalarDisplay(tmp_22) + '';
-                                        const tmp_24: null = (rt.print(tmp_23), null);
-                                        return tmp_24;
-                                    } catch (error) {
-                                        const tmp_25 = caughtValue<
-                                            | {
-                                                  readonly tag: 'DivisionByZero';
-                                                  readonly items: readonly [];
-                                              }
-                                            | {
-                                                  readonly tag: 'IoError';
-                                                  readonly items: readonly [
-                                                      {
-                                                          readonly message: string;
-                                                          readonly operation: string;
-                                                          readonly resource: string;
-                                                      },
-                                                  ];
-                                              }
-                                            | {
-                                                  readonly tag: 'Odd';
-                                                  readonly items: readonly [number];
-                                              }
-                                        >(error);
-                                        {
-                                            const matched:
-                                                | {
-                                                      readonly tag: 'DivisionByZero';
-                                                      readonly items: readonly [];
-                                                  }
-                                                | {
-                                                      readonly tag: 'IoError';
-                                                      readonly items: readonly [
-                                                          {
-                                                              readonly message: string;
-                                                              readonly operation: string;
-                                                              readonly resource: string;
-                                                          },
-                                                      ];
-                                                  }
-                                                | {
-                                                      readonly tag: 'Odd';
-                                                      readonly items: readonly [number];
-                                                  } = tmp_25 as
-                                                | {
-                                                      readonly tag: 'DivisionByZero';
-                                                      readonly items: readonly [];
-                                                  }
-                                                | {
-                                                      readonly tag: 'IoError';
-                                                      readonly items: readonly [
-                                                          {
-                                                              readonly message: string;
-                                                              readonly operation: string;
-                                                              readonly resource: string;
-                                                          },
-                                                      ];
-                                                  }
-                                                | {
-                                                      readonly tag: 'Odd';
-                                                      readonly items: readonly [number];
-                                                  };
-                                            switch (matched['tag']) {
-                                                case 'Odd': {
-                                                    n_2 = matched.items[0];
-                                                    const tmp_26 = rt.scalarRead<number>(n_2);
-                                                    const tmp_27: string =
-                                                        '' + scalarDisplay(tmp_26) + ' is odd';
-                                                    const tmp_28: null = (rt.print(tmp_27), null);
-                                                    return tmp_28;
-                                                }
-                                                default: {
-                                                    tmp_29 = matched;
-                                                    const tmp_30:
-                                                        | {
-                                                              readonly tag: 'DivisionByZero';
-                                                              readonly items: readonly [];
-                                                          }
-                                                        | {
-                                                              readonly tag: 'IoError';
-                                                              readonly items: readonly [
-                                                                  {
-                                                                      readonly message: string;
-                                                                      readonly operation: string;
-                                                                      readonly resource: string;
-                                                                  },
-                                                              ];
-                                                          } = (() => {
-                                                        const value = tmp_29 as
-                                                            | {
-                                                                  readonly tag: 'DivisionByZero';
-                                                                  readonly items: readonly [];
-                                                              }
-                                                            | {
-                                                                  readonly tag: 'IoError';
-                                                                  readonly items: readonly [
-                                                                      {
-                                                                          readonly message: string;
-                                                                          readonly operation: string;
-                                                                          readonly resource: string;
-                                                                      },
-                                                                  ];
-                                                              };
-                                                        tmp_29 = EMPTY;
-                                                        return value;
-                                                    })();
-                                                    const tmp_31: null = (() => {
-                                                        throw new LaminarThrow(tmp_30);
-                                                    })();
-                                                    return tmp_31;
-                                                }
+                                        const tmp_25: string = '' + scalarDisplay(tmp_24) + '';
+                                        const tmp_26: null = (rt.print(tmp_25), null);
+                                        tmp_23 = tmp_26;
+                                    }
+                                    tmp_20 = tmp_23;
+                                } catch (error) {
+                                    const tmp_28: ErrorRow5 = caughtValue<ErrorRow5>(error);
+                                    let tmp_27: null;
+                                    {
+                                        const matched: ErrorRow5 = tmp_28 as ErrorRow5;
+                                        switch (matched['tag']) {
+                                            case 'Odd': {
+                                                n_2 = matched.items[0];
+
+                                                const tmp_29 = rt.scalarRead<number>(n_2);
+                                                const tmp_30: string =
+                                                    '' + scalarDisplay(tmp_29) + ' is odd';
+                                                const tmp_31: null = (rt.print(tmp_30), null);
+                                                tmp_27 = tmp_31;
+                                                break;
+                                            }
+                                            default: {
+                                                tmp_32 = matched;
+
+                                                const tmp_33: ErrorRow6 = (() => {
+                                                    const value = tmp_32 as ErrorRow6;
+                                                    tmp_32 = EMPTY;
+                                                    return value;
+                                                })();
+                                                throw new LaminarThrow(tmp_33);
+                                                break;
                                             }
                                         }
                                     }
-                                })();
-                                tmp_19 = tmp_32;
+                                    tmp_20 = tmp_27;
+                                }
+                                tmp_19 = tmp_20;
                             }
                             tmp_15 = tmp_19;
                         }
@@ -716,186 +546,19 @@ function program():
             }
             tmp_3 = tmp_6;
         }
-        const tmp_33:
-            | { readonly tag: 'Completed'; readonly items: readonly [null] }
-            | {
-                  readonly tag: 'Failed';
-                  readonly items: readonly [
-                      | { readonly tag: 'DivisionByZero'; readonly items: readonly [] }
-                      | {
-                            readonly tag: 'IndexOutOfBounds';
-                            readonly items: readonly [
-                                { readonly index: number; readonly length: number },
-                            ];
-                        }
-                      | {
-                            readonly tag: 'IoError';
-                            readonly items: readonly [
-                                {
-                                    readonly message: string;
-                                    readonly operation: string;
-                                    readonly resource: string;
-                                },
-                            ];
-                        },
-                  ];
-              }
-            | {
-                  [K in keyof T_2]: {
-                      readonly tag: K;
-                      readonly items: T_2[K] extends null
-                          ? readonly []
-                          : T_2[K] extends readonly unknown[]
-                            ? T_2[K]
-                            : never;
-                  };
-              }[keyof T_2] = { tag: 'Completed', items: [tmp_3] };
-        return tmp_33;
+        const tmp_34: ErrorRow7<T_2> = { tag: 'Completed', items: [tmp_3] };
+        return tmp_34;
     } catch (error) {
-        const tmp_34:
-            | { readonly tag: 'DivisionByZero'; readonly items: readonly [] }
-            | {
-                  readonly tag: 'IndexOutOfBounds';
-                  readonly items: readonly [{ readonly index: number; readonly length: number }];
-              }
-            | {
-                  readonly tag: 'IoError';
-                  readonly items: readonly [
-                      {
-                          readonly message: string;
-                          readonly operation: string;
-                          readonly resource: string;
-                      },
-                  ];
-              } = caughtValue<
-            | { readonly tag: 'DivisionByZero'; readonly items: readonly [] }
-            | {
-                  readonly tag: 'IndexOutOfBounds';
-                  readonly items: readonly [{ readonly index: number; readonly length: number }];
-              }
-            | {
-                  readonly tag: 'IoError';
-                  readonly items: readonly [
-                      {
-                          readonly message: string;
-                          readonly operation: string;
-                          readonly resource: string;
-                      },
-                  ];
-              }
-        >(error);
+        const tmp_35: ErrorRow8 = caughtValue<ErrorRow8>(error);
         {
-            const matched:
-                | { readonly tag: 'DivisionByZero'; readonly items: readonly [] }
-                | {
-                      readonly tag: 'IndexOutOfBounds';
-                      readonly items: readonly [
-                          { readonly index: number; readonly length: number },
-                      ];
-                  }
-                | {
-                      readonly tag: 'IoError';
-                      readonly items: readonly [
-                          {
-                              readonly message: string;
-                              readonly operation: string;
-                              readonly resource: string;
-                          },
-                      ];
-                  } = tmp_34 as
-                | { readonly tag: 'DivisionByZero'; readonly items: readonly [] }
-                | {
-                      readonly tag: 'IndexOutOfBounds';
-                      readonly items: readonly [
-                          { readonly index: number; readonly length: number },
-                      ];
-                  }
-                | {
-                      readonly tag: 'IoError';
-                      readonly items: readonly [
-                          {
-                              readonly message: string;
-                              readonly operation: string;
-                              readonly resource: string;
-                          },
-                      ];
-                  };
+            const matched: ErrorRow8 = tmp_35 as ErrorRow8;
             switch (matched['tag']) {
                 default: {
                     error_2 = matched;
-                    const tmp_35:
-                        | { readonly tag: 'DivisionByZero'; readonly items: readonly [] }
-                        | {
-                              readonly tag: 'IndexOutOfBounds';
-                              readonly items: readonly [
-                                  { readonly index: number; readonly length: number },
-                              ];
-                          }
-                        | {
-                              readonly tag: 'IoError';
-                              readonly items: readonly [
-                                  {
-                                      readonly message: string;
-                                      readonly operation: string;
-                                      readonly resource: string;
-                                  },
-                              ];
-                          } = rt.copy(
-                        rt.scalarRead<
-                            | { readonly tag: 'DivisionByZero'; readonly items: readonly [] }
-                            | {
-                                  readonly tag: 'IndexOutOfBounds';
-                                  readonly items: readonly [
-                                      { readonly index: number; readonly length: number },
-                                  ];
-                              }
-                            | {
-                                  readonly tag: 'IoError';
-                                  readonly items: readonly [
-                                      {
-                                          readonly message: string;
-                                          readonly operation: string;
-                                          readonly resource: string;
-                                      },
-                                  ];
-                              }
-                        >(error_2),
-                    );
-                    const tmp_36:
-                        | { readonly tag: 'Completed'; readonly items: readonly [null] }
-                        | {
-                              readonly tag: 'Failed';
-                              readonly items: readonly [
-                                  | { readonly tag: 'DivisionByZero'; readonly items: readonly [] }
-                                  | {
-                                        readonly tag: 'IndexOutOfBounds';
-                                        readonly items: readonly [
-                                            { readonly index: number; readonly length: number },
-                                        ];
-                                    }
-                                  | {
-                                        readonly tag: 'IoError';
-                                        readonly items: readonly [
-                                            {
-                                                readonly message: string;
-                                                readonly operation: string;
-                                                readonly resource: string;
-                                            },
-                                        ];
-                                    },
-                              ];
-                          }
-                        | {
-                              [K in keyof T_2]: {
-                                  readonly tag: K;
-                                  readonly items: T_2[K] extends null
-                                      ? readonly []
-                                      : T_2[K] extends readonly unknown[]
-                                        ? T_2[K]
-                                        : never;
-                              };
-                          }[keyof T_2] = { tag: 'Failed', items: [tmp_35] };
-                    return tmp_36;
+
+                    const tmp_36: ErrorRow8 = rt.copy(rt.scalarRead<ErrorRow8>(error_2));
+                    const tmp_37: ErrorRow7<T_2> = { tag: 'Failed', items: [tmp_36] };
+                    return tmp_37;
                 }
             }
         }

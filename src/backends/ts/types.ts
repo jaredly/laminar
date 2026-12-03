@@ -1,6 +1,12 @@
 import type { SemanticType, SemanticFlow } from '../../frontend/elaborated.ts';
 import { BackendDiagnostic } from '../../backend/target.ts';
-import { constructorsOfType, nominalCase, type IRScheme } from '../../typed-ir/typed-ir.ts';
+import {
+    constructorsOfType,
+    nominalCase,
+    mapSemantic,
+    typeKey,
+    type IRScheme,
+} from '../../typed-ir/typed-ir.ts';
 import { OPENED } from '../../frontend/elaborated.ts';
 import { TsNames, genericName } from './names.ts';
 const q = JSON.stringify;
@@ -16,6 +22,7 @@ export function tsTypes(
         readonly suspending?: boolean;
         readonly names?: TsNames;
         readonly typeNames?: ReadonlyMap<string, string>;
+        readonly typeAliases?: readonly { name: string; type: SemanticType }[];
     } = {},
 ) {
     const names = options.names ?? new TsNames();
@@ -36,7 +43,59 @@ export function tsTypes(
         needed.add(n);
         return nominalNames.get(n)!;
     };
+    // Alpha-normalize free variables in occurrence order, preserving nominal identities.
+    // Definitions own their parameters: no alias can capture a function-local generic.
+    const structural = new Map<string, { name: string; type: SemanticType; ids: string[] }>();
+    const aliasKey = (t: SemanticType) => {
+        const ids: string[] = [];
+        return typeKey(
+            mapSemantic(t, (id) => {
+                if (!ids.includes(id)) ids.push(id);
+                return { tag: 'variable', id: `alias${ids.indexOf(id)}`, rigid: false };
+            }),
+        );
+    };
+    const sourceAliases = new Map(
+        (options.typeAliases ?? []).map((a) => [aliasKey(a.type), a.name]),
+    );
+    let expanding: string | undefined;
     const type = (t: SemanticType): string => {
+        if (
+            t.tag === 'union' &&
+            (t.row.tag !== 'record' ||
+                t.row.fields.length > 1 ||
+                t.row.rest ||
+                t.row.fields.some(
+                    (f) => f.type.tag === 'tuple' && f.type.items.some((t) => t.tag === 'record'),
+                ))
+        ) {
+            const ids: string[] = [];
+            const normalized = mapSemantic(t, (id) => {
+                if (!ids.includes(id)) ids.push(id);
+                return { tag: 'variable', id: `alias${ids.indexOf(id)}`, rigid: false };
+            });
+            const key = typeKey(normalized);
+            if (expanding !== key) {
+                let alias = structural.get(key);
+                if (!alias) {
+                    alias = {
+                        name: names.get(
+                            `structural/${key}`,
+                            sourceAliases.get(key) ?? `ErrorRow${structural.size + 1}`,
+                        ),
+                        type: normalized,
+                        ids: ids.map((_, k) => `alias${k}`),
+                    };
+                    structural.set(key, alias);
+                }
+                return (
+                    alias.name +
+                    (ids.length
+                        ? `<${ids.map((id) => type({ tag: 'variable', id, rigid: false })).join(',')}>`
+                        : '')
+                );
+            }
+        }
         switch (t.tag) {
             case 'variable':
                 if (parameters.has(t.id)) return parameters.get(t.id)!;
@@ -96,9 +155,25 @@ export function tsTypes(
         `{[K in keyof ${row}]:{readonly tag:K;readonly items:${row}[K] extends null ? readonly [] : ${row}[K] extends readonly unknown[] ? ${row}[K] : never}}[keyof ${row}]`;
     const declarations = () => {
         const rendered = new Map<string, string>();
+        const renderedAliases = new Map<string, string>();
         // Payloads enqueue nominal uses; each declaration is rendered once, so
         // recursive and mutually recursive references terminate naturally.
-        while ([...needed].some((n) => !rendered.has(n))) {
+        while (
+            [...needed].some((n) => !rendered.has(n)) ||
+            [...structural.keys()].some((k) => !renderedAliases.has(k))
+        ) {
+            for (const [key, alias] of structural) {
+                if (renderedAliases.has(key)) continue;
+                expanding = key;
+                parameters = new Map(alias.ids.map((id, k) => [id, genericName(k)]));
+                const payload = type(alias.type);
+                renderedAliases.set(
+                    key,
+                    `${options.exportDeclarations ? 'export ' : ''}type ${alias.name}${alias.ids.length ? `<${alias.ids.map((_, k) => genericName(k)).join(',')}>` : ''} = ${payload};`,
+                );
+                parameters = new Map();
+                expanding = undefined;
+            }
             for (const n of [...needed].sort()) {
                 if (rendered.has(n)) continue;
                 const scheme = imports.find((i) => i.definition.startsWith(`constructor/${n}/`))!;
@@ -129,6 +204,7 @@ export function tsTypes(
         return [...rendered]
             .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
             .map(([, source]) => source)
+            .concat([...renderedAliases.values()])
             .join('\n');
     };
     const flow = (t: SemanticFlow): string =>

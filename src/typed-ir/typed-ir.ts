@@ -437,6 +437,8 @@ export type IRNominalType = {
     deriveEq?: { loc: number };
 };
 export type TypedProgram = {
+    /** Source aliases for target presentation; never consulted by semantic checking. */
+    typeAliases?: { name: string; type: SemanticType }[];
     schemaVersion: 1;
     ints?: 'default' | 'exact';
     nominalTypes?: IRNominalType[];

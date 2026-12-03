@@ -513,6 +513,17 @@ ${joinCode(
     /** An error as one of a larger union, whose cases are numbered differently. */
     const converted = (error: Expr, from: string, to: string): Expr => {
         if (from === to) return error;
+        // A closed singleton has exactly one possible tag. Preserve its payload
+        // ownership and evaluate it once; no routing function or test is needed.
+        if (layout(from).fields.length === 1) {
+            const mapping = errorRowMapping(
+                layout(from).fields.map((f) => f.name),
+                layout(to).fields.map((f) => f.name),
+            );
+            const at = mapping.cases[0]!.to;
+            if (at < 0) return unsupported('An error its handler does not expect');
+            return go`${type(to)}{tag: ${tagValue(to, at)}, v${at}: ${dot(error, 'v0')}}`;
+        }
         const key = goText`${from}>${to}`;
         let name = conversions.get(key);
         if (!name) {
@@ -3885,10 +3896,15 @@ ${joinCode(
                         if (abi.error && !i.detached) {
                             // Names of their own: the local passes see only the call's operands.
                             const raised = goText`raised${raisedCounter++}`;
-                            body.push(
-                                go`${raised}_value, ${raised}_error, ${raised}_failed := ${code(expr)}`,
-                                goText`_, _ = ${raised}_value, ${raised}_error`,
-                            );
+                            const call = code(expr);
+                            // Select the result binding when its IR consumer requests it.
+                            // The call itself always runs here, before cleanup and routing.
+                            const invocation: Statement[] = [];
+                            const bindResult = (needed: boolean) => {
+                                invocation[0] = go`${needed ? goText`${raised}_value` : '_'}, ${raised}_error, ${raised}_failed := ${call}`;
+                            };
+                            bindResult(isLens);
+                            body.push(invocation);
                             const failure: Statement[] = [];
                             body.push({ head: goText`if ${raised}_failed`, body: failure });
                             // The callee left its lenses as a return would, so what follows a
@@ -3910,6 +3926,7 @@ ${joinCode(
                                 let materialized = false;
                                 values.set(i.out.id, () => {
                                     if (!materialized) {
+                                        bindResult(true);
                                         at.push(
                                             locals.declaration(
                                                 name,
@@ -4030,6 +4047,18 @@ ${joinCode(
                         handlers.push(handler);
                         const succeeded = side(i.body);
                         handlers.pop();
+                        if (!handler.edges.length) {
+                            // No checked edge reaches this handler. Keep the successful
+                            // body's storage state and skip the unreachable handler before
+                            // it can request declarations or callable/conversion helpers.
+                            declarations.length = 0;
+                            body.push(succeeded.nested);
+                            if (succeeded.data) {
+                                dataValues.set(i.out.id, succeeded.data);
+                                values.set(i.out.id, () => read(succeeded.data!, id));
+                            } else values.set(i.out.id, zero(id));
+                            continue;
+                        }
                         // The handler starts from whatever its ways in leave.
                         storage.reset(before);
                         const arrivals = handler.edges;

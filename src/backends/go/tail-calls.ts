@@ -30,11 +30,19 @@ const closureText = (text: string, open: number): string | undefined => {
 const passedOn: TailDialect['passedOn'] = (before, value) => {
     const raised = /^(\w+)_value$/.exec(value)?.[1];
     if (!raised) return undefined;
-    const [call, ignore, failure] = before.slice(-3);
-    if (call === undefined || !isExpr(call) || ignore === undefined || !isExpr(ignore))
-        return undefined;
-    const prefix = `${raised}_value, ${raised}_error, ${raised}_failed := `;
-    if (!String(call).startsWith(prefix)) return undefined;
+    const failure = before.at(-1);
+    const direct = before.at(-2);
+    const legacy = direct !== undefined && isExpr(direct) && String(direct).startsWith('_, _ = ');
+    const count = legacy ? 3 : 2;
+    const call = before.at(-count);
+    if (call === undefined || !isExpr(call)) return undefined;
+    const text = String(call);
+    const prefixes = [
+        `${raised}_value, ${raised}_error, ${raised}_failed := `,
+        `_, ${raised}_error, ${raised}_failed := `,
+    ];
+    const prefix = prefixes.find((p) => text.startsWith(p));
+    if (!prefix) return undefined;
     if (!failure || isExpr(failure) || !('head' in failure)) return undefined;
     if (String(failure.head) !== `if ${raised}_failed`) return undefined;
     const exit = flatten(failure.body);
@@ -43,7 +51,7 @@ const passedOn: TailDialect['passedOn'] = (before, value) => {
     const parts = line?.startsWith('return ') ? splitTop(line.slice(7)) : [];
     if (parts.length !== 3 || parts[1] !== `${raised}_error` || parts[2] !== 'true')
         return undefined;
-    return { rest: before.slice(0, -3), call: String(call).slice(prefix.length) };
+    return { rest: before.slice(0, -count), call: text.slice(prefix.length) };
 };
 
 /**
@@ -130,11 +138,18 @@ export function loopSelfTailCalls(fn: GoFunction): GoFunction {
         returned,
         statementCall: (statement) => statement,
         passedOn,
-        passedOnUnit: before => {
-            const call = before.at(-3);
-            if (call === undefined || !isExpr(call)) return undefined;
-            const raised = /^(\w+)_value,/.exec(String(call))?.[1];
-            return raised ? passedOn(before, `${raised}_value`) : undefined;
+        passedOnUnit: (before) => {
+            const call = before.at(-2);
+            const legacy = before.at(-3);
+            const raised =
+                call !== undefined && isExpr(call)
+                    ? /^(?:\w+_value|_), (\w+)_error,/.exec(String(call))?.[1]
+                    : undefined;
+            const old =
+                legacy !== undefined && isExpr(legacy)
+                    ? /^(\w+)_value,/.exec(String(legacy))?.[1]
+                    : undefined;
+            return raised || old ? passedOn(before, `${raised ?? old}_value`) : undefined;
         },
         reassign,
         jump: 'continue',

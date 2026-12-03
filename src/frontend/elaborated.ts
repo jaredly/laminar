@@ -128,6 +128,8 @@ export type PlaceState = {
     borrows: string[];
 };
 export type BindingRecord = {
+    /** Declaring source spelling, separate from canonical module identity. */
+    displayName?: string;
     id: BindingId;
     name: string;
     declaration?: NodeId;

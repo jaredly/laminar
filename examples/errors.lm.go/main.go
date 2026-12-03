@@ -206,14 +206,13 @@ type Backing_Vector_String_4f3c2fd8c1 struct {
 	read0 Vector_String
 }
 
-func _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Ferrors_u25_2Elm_u40_numberOrZero(text string) (int64, Union_NotADigit_String, bool) {
+func numberOrZero(text string) (int64, Union_NotADigit_String, bool) {
 	v1 := Union_Empty_NotADigit_String{}
 	v2 := false
 	_ = v1
 	var v22 int64
 	caught0: for {
-		raised1_value, raised1_error, raised1_failed := _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Ferrors_u25_2Elm_u40_number(text)
-		_, _ = raised1_value, raised1_error
+		raised1_value, raised1_error, raised1_failed := number(text)
 		if raised1_failed {
 			v1 = raised1_error
 			v2 = true
@@ -246,10 +245,9 @@ func _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u
 	return v22, Union_NotADigit_String{}, false
 }
 
-func _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Ferrors_u25_2Elm_u40_session(text string) (string, Union_Empty_IndexOutOfBounds_NotADigit_Tuple_Int_Int_String, bool) {
-	v12 := _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Ferrors_u25_2Elm_u40_log(append(Vector_String{}, "nothing yet"))
-	raised2_value, raised2_error, raised2_failed := _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Ferrors_u25_2Elm_u40_record(text, Lens_Vector_String{read: v12.read})
-	_, _ = raised2_value, raised2_error
+func session(text string) (string, Union_Empty_IndexOutOfBounds_NotADigit_Tuple_Int_Int_String, bool) {
+	v12 := log(append(Vector_String{}, "nothing yet"))
+	_, raised2_error, raised2_failed := record(text, Lens_Vector_String{read: v12.read})
 	if raised2_failed {
 		v19 := *v12.read
 		if v12.restore != nil {
@@ -266,16 +264,15 @@ func _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u
 	return "done", Union_Empty_IndexOutOfBounds_NotADigit_Tuple_Int_Int_String{}, false
 }
 
-func _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Ferrors_u25_2Elm_u40_twice_function(f Callable_int64_to_int64_a709efbc22, x int64) int64 {
+func twice_function(f Callable_int64_to_int64_a709efbc22, x int64) int64 {
 	first := f.invoke0(f.environment, x)
 	return f.invoke0(f.environment, first)
 }
 
-func _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Ferrors_u25_2Elm_u40_record(text string, out Lens_Vector_String) (Unit, Union_Empty_IndexOutOfBounds_NotADigit_Tuple_Int_Int_String, bool) {
+func record(text string, out Lens_Vector_String) (Unit, Union_Empty_IndexOutOfBounds_NotADigit_Tuple_Int_Int_String, bool) {
 	raised3_value, raised3_error, raised3_failed := native1(nil, int64(0), Lens_Vector_String{read: out.read})
-	_, _ = raised3_value, raised3_error
 	if raised3_failed {
-		return Unit{}, convertError0(raised3_error), true
+		return Unit{}, Union_Empty_IndexOutOfBounds_NotADigit_Tuple_Int_Int_String{tag: Union_Empty_IndexOutOfBounds_NotADigit_Tuple_Int_Int_String_IndexOutOfBounds, v1: raised3_error.v0}, true
 	}
 	v4 := raised3_value
 	v5 := "reading '" + text + "'"
@@ -284,16 +281,14 @@ func _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u
 	} else {
 		*v4.read = v5
 	}
-	raised4_value, raised4_error, raised4_failed := _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Ferrors_u25_2Elm_u40_number(text)
-	_, _ = raised4_value, raised4_error
+	raised4_value, raised4_error, raised4_failed := number(text)
 	if raised4_failed {
-		return Unit{}, convertError1(raised4_error), true
+		return Unit{}, convertError0(raised4_error), true
 	}
 	n := raised4_value
 	raised5_value, raised5_error, raised5_failed := native1(nil, int64(0), Lens_Vector_String{read: out.read})
-	_, _ = raised5_value, raised5_error
 	if raised5_failed {
-		return Unit{}, convertError0(raised5_error), true
+		return Unit{}, Union_Empty_IndexOutOfBounds_NotADigit_Tuple_Int_Int_String{tag: Union_Empty_IndexOutOfBounds_NotADigit_Tuple_Int_Int_String_IndexOutOfBounds, v1: raised5_error.v0}, true
 	}
 	v18 := raised5_value
 	v19 := "read " + strconv.FormatInt(n, 10)
@@ -305,36 +300,33 @@ func _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u
 	return Unit{}, Union_Empty_IndexOutOfBounds_NotADigit_Tuple_Int_Int_String{}, false
 }
 
-func _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Ferrors_u25_2Elm_u40_halve(n int64) (int64, Union_DivisionByZero_Odd_Int, bool) {
+func halve(n int64) (int64, Union_DivisionByZero_Odd_Int, bool) {
 	raised6_value, raised6_error, raised6_failed := native0(nil, n, int64(2))
-	_, _ = raised6_value, raised6_error
 	if raised6_failed {
-		return int64(0), convertError2(raised6_error), true
+		return int64(0), Union_DivisionByZero_Odd_Int{tag: Union_DivisionByZero_Odd_Int_DivisionByZero, v0: raised6_error.v0}, true
 	}
 	v2 := raised6_value
 	var v9 int64
 	if (!(v2 == int64(0))) {
 		v16 := Union_Odd_Int{tag: Union_Odd_Int_Odd, v0: n * int64(1)}
-		return int64(0), convertError3(v16), true
+		return int64(0), Union_DivisionByZero_Odd_Int{tag: Union_DivisionByZero_Odd_Int_Odd, v1: v16.v0}, true
 	} else {
 		raised7_value, raised7_error, raised7_failed := native3(nil, n, int64(2))
-		_, _ = raised7_value, raised7_error
 		if raised7_failed {
-			return int64(0), convertError2(raised7_error), true
+			return int64(0), Union_DivisionByZero_Odd_Int{tag: Union_DivisionByZero_Odd_Int_DivisionByZero, v0: raised7_error.v0}, true
 		}
 		v9 = raised7_value
 	}
 	return v9, Union_DivisionByZero_Odd_Int{}, false
 }
 
-func _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Ferrors_u25_2Elm_u40_attempt(text string) (string, Union_IndexOutOfBounds_Tuple_Int_Int, bool) {
+func attempt(text string) (string, Union_IndexOutOfBounds_Tuple_Int_Int, bool) {
 	v1 := Union_Empty_IndexOutOfBounds_NotADigit_Tuple_Int_Int_String{}
 	v2 := false
 	_ = v1
 	var v25 string
 	caught8: for {
-		raised9_value, raised9_error, raised9_failed := _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Ferrors_u25_2Elm_u40_session(text)
-		_, _ = raised9_value, raised9_error
+		raised9_value, raised9_error, raised9_failed := session(text)
 		if raised9_failed {
 			v1 = raised9_error
 			v2 = true
@@ -370,15 +362,13 @@ func _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u
 	return v25, Union_IndexOutOfBounds_Tuple_Int_Int{}, false
 }
 
-func _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Ferrors_u25_2Elm_u40_twice_function_2(f Callable_int64_to_int64_25d0c6e1a4, x int64) (int64, Union_DivisionByZero_Odd_Int, bool) {
+func twice_function_2(f Callable_int64_to_int64_25d0c6e1a4, x int64) (int64, Union_DivisionByZero_Odd_Int, bool) {
 	raised10_value, raised10_error, raised10_failed := f.invoke0(f.environment, x)
-	_, _ = raised10_value, raised10_error
 	if raised10_failed {
 		return int64(0), raised10_error, true
 	}
 	first := raised10_value
 	raised11_value, raised11_error, raised11_failed := f.invoke0(f.environment, first)
-	_, _ = raised11_value, raised11_error
 	if raised11_failed {
 		return int64(0), raised11_error, true
 	}
@@ -386,7 +376,7 @@ func _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u
 	return v2, Union_DivisionByZero_Odd_Int{}, false
 }
 
-func _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Ferrors_u25_2Elm_u40_digit(c rune) (int64, Union_NotADigit_String, bool) {
+func digit(c rune) (int64, Union_NotADigit_String, bool) {
 	var v1 int64
 	if c == '0' {
 		v1 = int64(0)
@@ -415,7 +405,7 @@ func _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u
 	return v1, Union_NotADigit_String{}, false
 }
 
-func _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Ferrors_u25_2Elm_u40_digits(chars List_Char, total int64) (int64, Union_NotADigit_String, bool) {
+func digits(chars List_Char, total int64) (int64, Union_NotADigit_String, bool) {
 	for {
 		var v1 int64
 		switch chars.tag {
@@ -425,8 +415,7 @@ func _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u
 			v7 := *chars.v1
 			rest := v7.item1
 			c := v7.item0
-			raised12_value, raised12_error, raised12_failed := _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Ferrors_u25_2Elm_u40_digit(c)
-			_, _ = raised12_value, raised12_error
+			raised12_value, raised12_error, raised12_failed := digit(c)
 			if raised12_failed {
 				return int64(0), raised12_error, true
 			}
@@ -438,14 +427,13 @@ func _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u
 	}
 }
 
-func _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Ferrors_u25_2Elm_u40_describe(text string) string {
+func describe(text string) string {
 	v1 := Union_NotADigit_String{}
 	v2 := false
 	_ = v1
 	var v15 string
 	caught14: for {
-		raised15_value, raised15_error, raised15_failed := _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Ferrors_u25_2Elm_u40_numberOrZero(text)
-		_, _ = raised15_value, raised15_error
+		raised15_value, raised15_error, raised15_failed := numberOrZero(text)
 		if raised15_failed {
 			v1 = raised15_error
 			v2 = true
@@ -467,23 +455,22 @@ func _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u
 	return v15
 }
 
-func _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Ferrors_u25_2Elm_u40_number(text string) (int64, Union_Empty_NotADigit_String, bool) {
+func number(text string) (int64, Union_Empty_NotADigit_String, bool) {
 	var v5 int64
 	if (text == "") {
 		v8 := Union_Empty{tag: Union_Empty_Empty, v0: Unit{}}
-		return int64(0), convertError4(v8), true
+		return int64(0), Union_Empty_NotADigit_String{tag: Union_Empty_NotADigit_String_Empty, v0: v8.v0}, true
 	} else {
-		raised16_value, raised16_error, raised16_failed := _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Ferrors_u25_2Elm_u40_digits(char_list_List_Char(text), int64(0))
-		_, _ = raised16_value, raised16_error
+		raised16_value, raised16_error, raised16_failed := digits(char_list_List_Char(text), int64(0))
 		if raised16_failed {
-			return int64(0), convertError5(raised16_error), true
+			return int64(0), Union_Empty_NotADigit_String{tag: Union_Empty_NotADigit_String_NotADigit, v1: raised16_error.v0}, true
 		}
 		v5 = raised16_value
 	}
 	return v5, Union_Empty_NotADigit_String{}, false
 }
 
-func _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Ferrors_u25_2Elm_u40_log(lines Vector_String) Lens_Vector_String {
+func log(lines Vector_String) Lens_Vector_String {
 	v1 := lines
 	v2 := Lens_Vector_String{read: &v1}
 	v2.restore = func(_ any, replacement Vector_String) Unit {
@@ -496,9 +483,8 @@ func _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u
 			back3.read0 = open
 			v11 := Lens_Vector_String{read: &back3.read0}
 			raised18_value, raised18_error, raised18_failed := native1(nil, int64(0), v11)
-			_, _ = raised18_value, raised18_error
 			if raised18_failed {
-				v4 = convertError6(raised18_error)
+				v4 = Union_IndexOutOfBounds_IoError_Tuple_Int_Int_Tuple_String_String_String{tag: Union_IndexOutOfBounds_IoError_Tuple_Int_Int_Tuple_String_String_String_IndexOutOfBounds, v0: raised18_error.v0}
 				v5 = true
 				break caught17
 			}
@@ -509,10 +495,9 @@ func _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u
 				v10.restore(v10.context, v15)
 			} else {
 			}
-			raised19_value, raised19_error, raised19_failed := native2(nil, "closing the log, " + v14)
-			_, _ = raised19_value, raised19_error
+			_, raised19_error, raised19_failed := native2(nil, "closing the log, " + v14)
 			if raised19_failed {
-				v4 = convertError7(raised19_error)
+				v4 = Union_IndexOutOfBounds_IoError_Tuple_Int_Int_Tuple_String_String_String{tag: Union_IndexOutOfBounds_IoError_Tuple_Int_Int_Tuple_String_String_String_IoError, v1: raised19_error.v0}
 				v5 = true
 				break caught17
 			}
@@ -539,65 +524,57 @@ func entry() Union_Completed_Failed_Unit_Union_DivisionByZero_IndexOutOfBounds_I
 	_ = v1
 	var v114 Union_Completed_Failed_Unit_Union_DivisionByZero_IndexOutOfBounds_IoEr_cd4f31e464
 	caught20: for {
-		v7 := _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Ferrors_u25_2Elm_u40_describe("42")
-		raised21_value, raised21_error, raised21_failed := native2(nil, v7)
-		_, _ = raised21_value, raised21_error
+		v7 := describe("42")
+		_, raised21_error, raised21_failed := native2(nil, v7)
 		if raised21_failed {
-			v1 = convertError8(raised21_error)
+			v1 = Union_DivisionByZero_IndexOutOfBounds_IoError_Tuple_Int_Int_Tuple_String_String_String{tag: Union_DivisionByZero_IndexOutOfBounds_IoError_Tuple_Int_Int_Tuple_String_String_String_IoError, v2: raised21_error.v0}
 			v2 = true
 			break caught20
 		}
-		v16 := _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Ferrors_u25_2Elm_u40_describe("")
-		raised22_value, raised22_error, raised22_failed := native2(nil, v16)
-		_, _ = raised22_value, raised22_error
+		v16 := describe("")
+		_, raised22_error, raised22_failed := native2(nil, v16)
 		if raised22_failed {
-			v1 = convertError8(raised22_error)
+			v1 = Union_DivisionByZero_IndexOutOfBounds_IoError_Tuple_Int_Int_Tuple_String_String_String{tag: Union_DivisionByZero_IndexOutOfBounds_IoError_Tuple_Int_Int_Tuple_String_String_String_IoError, v2: raised22_error.v0}
 			v2 = true
 			break caught20
 		}
-		v25 := _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Ferrors_u25_2Elm_u40_describe("4x2")
-		raised23_value, raised23_error, raised23_failed := native2(nil, v25)
-		_, _ = raised23_value, raised23_error
+		v25 := describe("4x2")
+		_, raised23_error, raised23_failed := native2(nil, v25)
 		if raised23_failed {
-			v1 = convertError8(raised23_error)
+			v1 = Union_DivisionByZero_IndexOutOfBounds_IoError_Tuple_Int_Int_Tuple_String_String_String{tag: Union_DivisionByZero_IndexOutOfBounds_IoError_Tuple_Int_Int_Tuple_String_String_String_IoError, v2: raised23_error.v0}
 			v2 = true
 			break caught20
 		}
-		raised24_value, raised24_error, raised24_failed := _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Ferrors_u25_2Elm_u40_attempt("7")
-		_, _ = raised24_value, raised24_error
+		raised24_value, raised24_error, raised24_failed := attempt("7")
 		if raised24_failed {
-			v1 = convertError9(raised24_error)
+			v1 = Union_DivisionByZero_IndexOutOfBounds_IoError_Tuple_Int_Int_Tuple_String_String_String{tag: Union_DivisionByZero_IndexOutOfBounds_IoError_Tuple_Int_Int_Tuple_String_String_String_IndexOutOfBounds, v1: raised24_error.v0}
 			v2 = true
 			break caught20
 		}
 		v34 := raised24_value
-		raised25_value, raised25_error, raised25_failed := native2(nil, v34)
-		_, _ = raised25_value, raised25_error
+		_, raised25_error, raised25_failed := native2(nil, v34)
 		if raised25_failed {
-			v1 = convertError8(raised25_error)
+			v1 = Union_DivisionByZero_IndexOutOfBounds_IoError_Tuple_Int_Int_Tuple_String_String_String{tag: Union_DivisionByZero_IndexOutOfBounds_IoError_Tuple_Int_Int_Tuple_String_String_String_IoError, v2: raised25_error.v0}
 			v2 = true
 			break caught20
 		}
-		raised26_value, raised26_error, raised26_failed := _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Ferrors_u25_2Elm_u40_attempt("seven")
-		_, _ = raised26_value, raised26_error
+		raised26_value, raised26_error, raised26_failed := attempt("seven")
 		if raised26_failed {
-			v1 = convertError9(raised26_error)
+			v1 = Union_DivisionByZero_IndexOutOfBounds_IoError_Tuple_Int_Int_Tuple_String_String_String{tag: Union_DivisionByZero_IndexOutOfBounds_IoError_Tuple_Int_Int_Tuple_String_String_String_IndexOutOfBounds, v1: raised26_error.v0}
 			v2 = true
 			break caught20
 		}
 		v43 := raised26_value
-		raised27_value, raised27_error, raised27_failed := native2(nil, v43)
-		_, _ = raised27_value, raised27_error
+		_, raised27_error, raised27_failed := native2(nil, v43)
 		if raised27_failed {
-			v1 = convertError8(raised27_error)
+			v1 = Union_DivisionByZero_IndexOutOfBounds_IoError_Tuple_Int_Int_Tuple_String_String_String{tag: Union_DivisionByZero_IndexOutOfBounds_IoError_Tuple_Int_Int_Tuple_String_String_String_IoError, v2: raised27_error.v0}
 			v2 = true
 			break caught20
 		}
-		v54 := _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Ferrors_u25_2Elm_u40_twice_function(Callable_int64_to_int64_a709efbc22{environment: nil, invoke0: closure_callable}, int64(2))
-		raised28_value, raised28_error, raised28_failed := native2(nil, strconv.FormatInt(v54, 10))
-		_, _ = raised28_value, raised28_error
+		v54 := twice_function(Callable_int64_to_int64_a709efbc22{environment: nil, invoke0: closure_callable}, int64(2))
+		_, raised28_error, raised28_failed := native2(nil, strconv.FormatInt(v54, 10))
 		if raised28_failed {
-			v1 = convertError8(raised28_error)
+			v1 = Union_DivisionByZero_IndexOutOfBounds_IoError_Tuple_Int_Int_Tuple_String_String_String{tag: Union_DivisionByZero_IndexOutOfBounds_IoError_Tuple_Int_Int_Tuple_String_String_String_IoError, v2: raised28_error.v0}
 			v2 = true
 			break caught20
 		}
@@ -605,33 +582,29 @@ func entry() Union_Completed_Failed_Unit_Union_DivisionByZero_IndexOutOfBounds_I
 		v63 := false
 		_ = v62
 		caught29: for {
-			raised30_value, raised30_error, raised30_failed := _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Ferrors_u25_2Elm_u40_twice_function_2(Callable_int64_to_int64_25d0c6e1a4{environment: nil, invoke0: _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Ferrors_u25_2Elm_u40_halve_callable}, int64(12))
-			_, _ = raised30_value, raised30_error
+			raised30_value, raised30_error, raised30_failed := twice_function_2(Callable_int64_to_int64_25d0c6e1a4{environment: nil, invoke0: halve_callable}, int64(12))
 			if raised30_failed {
-				v62 = convertError10(raised30_error)
+				v62 = convertError1(raised30_error)
 				v63 = true
 				break caught29
 			}
 			v70 := raised30_value
-			raised31_value, raised31_error, raised31_failed := native2(nil, strconv.FormatInt(v70, 10))
-			_, _ = raised31_value, raised31_error
+			_, raised31_error, raised31_failed := native2(nil, strconv.FormatInt(v70, 10))
 			if raised31_failed {
-				v1 = convertError8(raised31_error)
+				v1 = Union_DivisionByZero_IndexOutOfBounds_IoError_Tuple_Int_Int_Tuple_String_String_String{tag: Union_DivisionByZero_IndexOutOfBounds_IoError_Tuple_Int_Int_Tuple_String_String_String_IoError, v2: raised31_error.v0}
 				v2 = true
 				break caught20
 			}
-			raised32_value, raised32_error, raised32_failed := _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Ferrors_u25_2Elm_u40_twice_function_2(Callable_int64_to_int64_25d0c6e1a4{environment: nil, invoke0: _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Ferrors_u25_2Elm_u40_halve_callable}, int64(6))
-			_, _ = raised32_value, raised32_error
+			raised32_value, raised32_error, raised32_failed := twice_function_2(Callable_int64_to_int64_25d0c6e1a4{environment: nil, invoke0: halve_callable}, int64(6))
 			if raised32_failed {
-				v62 = convertError10(raised32_error)
+				v62 = convertError1(raised32_error)
 				v63 = true
 				break caught29
 			}
 			v83 := raised32_value
-			raised33_value, raised33_error, raised33_failed := native2(nil, strconv.FormatInt(v83, 10))
-			_, _ = raised33_value, raised33_error
+			_, raised33_error, raised33_failed := native2(nil, strconv.FormatInt(v83, 10))
 			if raised33_failed {
-				v1 = convertError8(raised33_error)
+				v1 = Union_DivisionByZero_IndexOutOfBounds_IoError_Tuple_Int_Int_Tuple_String_String_String{tag: Union_DivisionByZero_IndexOutOfBounds_IoError_Tuple_Int_Int_Tuple_String_String_String_IoError, v2: raised33_error.v0}
 				v2 = true
 				break caught20
 			}
@@ -641,10 +614,9 @@ func entry() Union_Completed_Failed_Unit_Union_DivisionByZero_IndexOutOfBounds_I
 			switch v62.tag {
 			case Union_DivisionByZero_IoError_Odd_Tuple_String_String_String_Int_Odd:
 				v92 := v62.v2
-				raised34_value, raised34_error, raised34_failed := native2(nil, strconv.FormatInt(v92, 10) + " is odd")
-				_, _ = raised34_value, raised34_error
+				_, raised34_error, raised34_failed := native2(nil, strconv.FormatInt(v92, 10) + " is odd")
 				if raised34_failed {
-					v1 = convertError8(raised34_error)
+					v1 = Union_DivisionByZero_IndexOutOfBounds_IoError_Tuple_Int_Int_Tuple_String_String_String{tag: Union_DivisionByZero_IndexOutOfBounds_IoError_Tuple_Int_Int_Tuple_String_String_String_IoError, v2: raised34_error.v0}
 					v2 = true
 					break caught20
 				}
@@ -662,7 +634,7 @@ func entry() Union_Completed_Failed_Unit_Union_DivisionByZero_IndexOutOfBounds_I
 				}
 				v105 := v99
 				v107 := v105
-				v1 = convertError11(v107)
+				v1 = convertError2(v107)
 				v2 = true
 				break caught20
 			}
@@ -687,8 +659,8 @@ func closure_callable(_ any, arg0 int64) int64 {
 	return closure(arg0)
 }
 
-func _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Ferrors_u25_2Elm_u40_halve_callable(_ any, arg0 int64) (int64, Union_DivisionByZero_Odd_Int, bool) {
-	return _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Ferrors_u25_2Elm_u40_halve(arg0)
+func halve_callable(_ any, arg0 int64) (int64, Union_DivisionByZero_Odd_Int, bool) {
+	return halve(arg0)
 }
 
 func laminarRem(a int64, b int64) int64 {
@@ -733,40 +705,12 @@ func native3(environment any, arg0 int64, arg1 int64) (int64, Union_DivisionByZe
 	return laminarDiv(arg0, arg1), Union_DivisionByZero{}, false
 }
 
-func convertError0(from Union_IndexOutOfBounds_Tuple_Int_Int) Union_Empty_IndexOutOfBounds_NotADigit_Tuple_Int_Int_String {
-	if from.tag == Union_IndexOutOfBounds_Tuple_Int_Int_IndexOutOfBounds {
-		return Union_Empty_IndexOutOfBounds_NotADigit_Tuple_Int_Int_String{tag: Union_Empty_IndexOutOfBounds_NotADigit_Tuple_Int_Int_String_IndexOutOfBounds, v1: from.v0}
-	}
-	panic("unmatched case")
-}
-
-func convertError1(from Union_Empty_NotADigit_String) Union_Empty_IndexOutOfBounds_NotADigit_Tuple_Int_Int_String {
+func convertError0(from Union_Empty_NotADigit_String) Union_Empty_IndexOutOfBounds_NotADigit_Tuple_Int_Int_String {
 	if from.tag == Union_Empty_NotADigit_String_Empty {
 		return Union_Empty_IndexOutOfBounds_NotADigit_Tuple_Int_Int_String{tag: Union_Empty_IndexOutOfBounds_NotADigit_Tuple_Int_Int_String_Empty, v0: from.v0}
 	}
 	if from.tag == Union_Empty_NotADigit_String_NotADigit {
 		return Union_Empty_IndexOutOfBounds_NotADigit_Tuple_Int_Int_String{tag: Union_Empty_IndexOutOfBounds_NotADigit_Tuple_Int_Int_String_NotADigit, v2: from.v1}
-	}
-	panic("unmatched case")
-}
-
-func convertError2(from Union_DivisionByZero) Union_DivisionByZero_Odd_Int {
-	if from.tag == Union_DivisionByZero_DivisionByZero {
-		return Union_DivisionByZero_Odd_Int{tag: Union_DivisionByZero_Odd_Int_DivisionByZero, v0: from.v0}
-	}
-	panic("unmatched case")
-}
-
-func convertError3(from Union_Odd_Int) Union_DivisionByZero_Odd_Int {
-	if from.tag == Union_Odd_Int_Odd {
-		return Union_DivisionByZero_Odd_Int{tag: Union_DivisionByZero_Odd_Int_Odd, v1: from.v0}
-	}
-	panic("unmatched case")
-}
-
-func convertError4(from Union_Empty) Union_Empty_NotADigit_String {
-	if from.tag == Union_Empty_Empty {
-		return Union_Empty_NotADigit_String{tag: Union_Empty_NotADigit_String_Empty, v0: from.v0}
 	}
 	panic("unmatched case")
 }
@@ -782,42 +726,7 @@ func char_list_List_Char(value string) List_Char {
 	return out
 }
 
-func convertError5(from Union_NotADigit_String) Union_Empty_NotADigit_String {
-	if from.tag == Union_NotADigit_String_NotADigit {
-		return Union_Empty_NotADigit_String{tag: Union_Empty_NotADigit_String_NotADigit, v1: from.v0}
-	}
-	panic("unmatched case")
-}
-
-func convertError6(from Union_IndexOutOfBounds_Tuple_Int_Int) Union_IndexOutOfBounds_IoError_Tuple_Int_Int_Tuple_String_String_String {
-	if from.tag == Union_IndexOutOfBounds_Tuple_Int_Int_IndexOutOfBounds {
-		return Union_IndexOutOfBounds_IoError_Tuple_Int_Int_Tuple_String_String_String{tag: Union_IndexOutOfBounds_IoError_Tuple_Int_Int_Tuple_String_String_String_IndexOutOfBounds, v0: from.v0}
-	}
-	panic("unmatched case")
-}
-
-func convertError7(from Union_IoError_Tuple_String_String_String) Union_IndexOutOfBounds_IoError_Tuple_Int_Int_Tuple_String_String_String {
-	if from.tag == Union_IoError_Tuple_String_String_String_IoError {
-		return Union_IndexOutOfBounds_IoError_Tuple_Int_Int_Tuple_String_String_String{tag: Union_IndexOutOfBounds_IoError_Tuple_Int_Int_Tuple_String_String_String_IoError, v1: from.v0}
-	}
-	panic("unmatched case")
-}
-
-func convertError8(from Union_IoError_Tuple_String_String_String) Union_DivisionByZero_IndexOutOfBounds_IoError_Tuple_Int_Int_Tuple_String_String_String {
-	if from.tag == Union_IoError_Tuple_String_String_String_IoError {
-		return Union_DivisionByZero_IndexOutOfBounds_IoError_Tuple_Int_Int_Tuple_String_String_String{tag: Union_DivisionByZero_IndexOutOfBounds_IoError_Tuple_Int_Int_Tuple_String_String_String_IoError, v2: from.v0}
-	}
-	panic("unmatched case")
-}
-
-func convertError9(from Union_IndexOutOfBounds_Tuple_Int_Int) Union_DivisionByZero_IndexOutOfBounds_IoError_Tuple_Int_Int_Tuple_String_String_String {
-	if from.tag == Union_IndexOutOfBounds_Tuple_Int_Int_IndexOutOfBounds {
-		return Union_DivisionByZero_IndexOutOfBounds_IoError_Tuple_Int_Int_Tuple_String_String_String{tag: Union_DivisionByZero_IndexOutOfBounds_IoError_Tuple_Int_Int_Tuple_String_String_String_IndexOutOfBounds, v1: from.v0}
-	}
-	panic("unmatched case")
-}
-
-func convertError10(from Union_DivisionByZero_Odd_Int) Union_DivisionByZero_IoError_Odd_Tuple_String_String_String_Int {
+func convertError1(from Union_DivisionByZero_Odd_Int) Union_DivisionByZero_IoError_Odd_Tuple_String_String_String_Int {
 	if from.tag == Union_DivisionByZero_Odd_Int_DivisionByZero {
 		return Union_DivisionByZero_IoError_Odd_Tuple_String_String_String_Int{tag: Union_DivisionByZero_IoError_Odd_Tuple_String_String_String_Int_DivisionByZero, v0: from.v0}
 	}
@@ -827,7 +736,7 @@ func convertError10(from Union_DivisionByZero_Odd_Int) Union_DivisionByZero_IoEr
 	panic("unmatched case")
 }
 
-func convertError11(from Union_DivisionByZero_IoError_Tuple_String_String_String) Union_DivisionByZero_IndexOutOfBounds_IoError_Tuple_Int_Int_Tuple_String_String_String {
+func convertError2(from Union_DivisionByZero_IoError_Tuple_String_String_String) Union_DivisionByZero_IndexOutOfBounds_IoError_Tuple_Int_Int_Tuple_String_String_String {
 	if from.tag == Union_DivisionByZero_IoError_Tuple_String_String_String_DivisionByZero {
 		return Union_DivisionByZero_IndexOutOfBounds_IoError_Tuple_Int_Int_Tuple_String_String_String{tag: Union_DivisionByZero_IndexOutOfBounds_IoError_Tuple_Int_Int_Tuple_String_String_String_DivisionByZero, v0: from.v0}
 	}

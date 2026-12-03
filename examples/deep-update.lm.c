@@ -29,13 +29,13 @@ void laminar_out_of_memory(const char *operation);
 void *allocate_context(size_t size);
 void release_context(void *context);
 _Bool unique_context(void *context);
-Fields_Option_Int _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fdeep_u2d_update_u25_2Elm_u40_find(void *environment, int64_t needle, Lens_List_Int lst);
-Unit _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fdeep_u2d_update_u25_2Elm_u40_replace(void *environment, int64_t needle, int64_t repl, Lens_List_Int lst);
+Fields_Option_Int find(void *environment, int64_t needle, Lens_List_Int lst);
+Unit replace(void *environment, int64_t needle, int64_t repl, Lens_List_Int lst);
 List_Int entry(void *environment);
 void print_int(int64_t value);
 void print_List_Int(List_Int value);
 Unit drop_List_Int(List_Int value);
-Fields_Option_Int _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fdeep_u2d_update_u25_2Elm_u40_find(void *environment, int64_t needle, Lens_List_Int lst) {
+Fields_Option_Int find(void *environment, int64_t needle, Lens_List_Int lst) {
     (void)environment;
     List_Int v4 = *lst.read;
     int v5 = 0;
@@ -54,7 +54,7 @@ Fields_Option_Int _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u2
             }
             else {
                 Lens_List_Int v18 = (Lens_List_Int){.read=&(*v7).item1};
-                v19 = _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fdeep_u2d_update_u25_2Elm_u40_find(NULL, needle, v18);
+                v19 = find(NULL, needle, v18);
             }
             v22 = v19;
             break;
@@ -67,7 +67,7 @@ Fields_Option_Int _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u2
     }
     return v22;
 }
-Unit _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fdeep_u2d_update_u25_2Elm_u40_replace(void *environment, int64_t needle, int64_t repl, Lens_List_Int lst) {
+Unit replace(void *environment, int64_t needle, int64_t repl, Lens_List_Int lst) {
     (void)environment;
     List_Int v4 = *lst.read;
     Unit v3 = {0};
@@ -83,7 +83,7 @@ Unit _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u
             }
             else {
                 Lens_List_Int v15 = (Lens_List_Int){.read=&(*v5).item1};
-                v7 = _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fdeep_u2d_update_u25_2Elm_u40_replace(NULL, needle, repl, v15);
+                v7 = replace(NULL, needle, repl, v15);
             }
             v3 = v7;
             break;
@@ -114,11 +114,11 @@ List_Int entry(void *environment) {
     Backing_List_Int back0 = {0};
     back0.read0 = x;
     Lens_List_Int v18 = (Lens_List_Int){.read=&back0.read0};
-    _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fdeep_u2d_update_u25_2Elm_u40_replace(NULL, 2, 5, v18);
+    replace(NULL, 2, 5, v18);
     Backing_List_Int *back1 = allocate_context(sizeof *back1);
     back1->read0 = back0.read0;
     Lens_List_Int v24 = (Lens_List_Int){.read=&back1->read0};
-    Fields_Option_Int v23 = _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fdeep_u2d_update_u25_2Elm_u40_find(NULL, 3, v24);
+    Fields_Option_Int v23 = find(NULL, 3, v24);
     Unit v27 = {0};
     switch (v23.tag) {
         case Option_Int_Some:

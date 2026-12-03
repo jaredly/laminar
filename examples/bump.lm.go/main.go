@@ -31,7 +31,7 @@ type Backing_List_Int_d98167e7da struct {
 	read0 List_Int
 }
 
-func _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fbump_u25_2Elm_u40_bump(xs Lens_List_Int) Unit {
+func bump(xs Lens_List_Int) Unit {
 	for {
 		v4 := *xs.read
 		switch v4.tag {
@@ -60,7 +60,7 @@ func entry() List_Int {
 	x := List_Int{tag: List_Int_cons, v1: v17}
 	var back1 Backing_List_Int_d98167e7da
 	back1.read0 = x
-	_u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fbump_u25_2Elm_u40_bump(Lens_List_Int{read: &back1.read0})
+	bump(Lens_List_Int{read: &back1.read0})
 	return back1.read0
 }
 

@@ -1,3 +1,4 @@
+import { retainedTypeAliases } from './frontend/type-aliases.ts';
 // File scopes and linking, without filesystem access. Metadata is carried separately from
 // source-visible names: a dependency's private implementation never enters an importer scope.
 import { analyzeUnit, backendError, CompileError, settleRejection } from './frontend.ts';
@@ -191,9 +192,7 @@ export function analyzeProgram(root: SourceUnit, options: ModuleGraphOptions = {
                 ]),
             );
             // Only a dotted name is a member; a plain name is a top-level definition.
-            const localMethods = new Map(
-                [...localValues].filter(([name]) => name.includes('.')),
-            );
+            const localMethods = new Map([...localValues].filter(([name]) => name.includes('.')));
             if (!rejection) {
                 localValues.forEach((v, k) =>
                     (rejectionScope.values as Map<string, string>).set(k, v),
@@ -371,7 +370,17 @@ export function analyzeProgram(root: SourceUnit, options: ModuleGraphOptions = {
                 ),
                 constants: new Set(originalNames!.constants),
             });
-            elaborations.push(...checked.elaborations);
+            elaborations.push(
+                ...checked.elaborations.map((elaboration) => ({
+                    ...elaboration,
+                    bindings: elaboration.bindings.map((binding) => {
+                        const declaration = decodeDeclarationIdentity(binding.name);
+                        return declaration
+                            ? { ...binding, displayName: declaration.path.join('.') }
+                            : binding;
+                    }),
+                })),
+            );
             for (const entry of checked.imports) {
                 const previous = imports.get(entry.definition);
                 if (previous && JSON.stringify(previous) !== JSON.stringify(entry))
@@ -548,7 +557,13 @@ export function lowerCheckedProgram(checked: ReturnType<typeof analyzeProgram>) 
         const program = lowerTypedProgram(checked.elaborations, checked.imports, [
             ...nominalTypes.values(),
         ]);
-        return { ...program, ints: checked.graph.ints };
+        return {
+            ...program,
+            ints: checked.graph.ints,
+            typeAliases: [...checked.analyses.values()].flatMap((a) =>
+                retainedTypeAliases(a.interface),
+            ),
+        };
     } catch (e) {
         throw backendError(e, checked.graph.sources);
     }

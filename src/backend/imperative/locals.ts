@@ -560,7 +560,32 @@ export class Locals {
                         !blocked.has(s.name)
                         ? [this.statement(s.value)]
                         : [s];
-                return [mapScope(s, (e) => e, discard)];
+                const scope = mapScope(s, (e) => e, discard);
+                if ('kind' in scope && scope.kind === 'if' && scope.arms.length === 2) {
+                    const [first, last] = scope.arms;
+                    const empty = (body: Statement[]): boolean =>
+                        body.every((s) => Array.isArray(s) && empty(s));
+                    if (
+                        first!.condition !== undefined &&
+                        last!.condition === undefined &&
+                        empty(first!.body)
+                    ) {
+                        // Negation evaluates the original condition exactly once, including
+                        // calls and traps. Keep the live arm in its original lexical scope.
+                        return [
+                            {
+                                kind: 'if',
+                                arms: [
+                                    {
+                                        condition: this.template`!(${first!.condition})`,
+                                        body: last!.body,
+                                    },
+                                ],
+                            },
+                        ];
+                    }
+                }
+                return [scope];
             });
         return discard(pruned);
     }

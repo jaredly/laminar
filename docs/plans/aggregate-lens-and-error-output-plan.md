@@ -552,6 +552,88 @@ throw IIFEs in statement position and no repeated large inline row for the same
 type. C/Go show fewer measured helper/routing declarations, without weakening
 typed errors or moving all program-specific logic into an unmeasured runtime.
 
+Stage 5 implementation (2026-12-03): TS focus branches, scopes, handlers and
+checked calls now build the existing target statement tree with return,
+assignment, discard and unreachable/throw completions. A throw is emitted at its
+original statement position, without an expression IIFE. Discarded scope/case/try
+results need no join storage; evaluation and ordered completion still run.
+Calls separated from their use by cleanup retain result storage. The existing
+adjacent-local traversal includes constructor throws and keeps opaque restoration
+and generator boundaries conservative. Discriminant-widening casts remain where
+TypeScript would otherwise narrow a known constructor and reject another valid
+source arm; the strict corpus witnesses require these casts.
+
+Structural TS rows are interned by semantic identity, alpha-normalizing free
+variables in occurrence order and preserving nominal identities. Large singleton
+record-payload rows are interned too. Alias declarations own their generic
+parameters and can discover further structural rows and recursive nominals;
+declaration generation reaches a fixed point. Optional presentation metadata
+retains expanded source union aliases through API and module checking, so the
+example reuses `ParseError`. Open rows keep their mapped remainder type. Aliases
+are reused in signatures, locals and `caughtValue`, and exported library aliases
+survive strict `.d.ts` generation and an external Bun/Node consumer.
+
+The Stage 0 native breakdown identified conversion routing as an independent
+remaining cost. Closed singleton error injections now transfer their payload once
+at the original sequencing point without a tag branch or conversion helper. Both
+targets still cache the three genuinely multi-case layout pairs in `errors`,
+using Stage 4's semantic mappings and retaining physical tag remaps. This reduces
+conversion helpers from twelve to three in both C and Go. Go binds unused success
+components as `_` rather than introducing and then suppressing a value local;
+the existing tail pass recognizes the resulting forwarding form. Unreachable Go
+handlers are skipped before requesting their declarations or adapters. The shared
+structured local pass negates an empty first arm with a live else, preserving
+single evaluation, effects, traps and lexical scope. C retains its result/error
+union ABI, and Go retains its result/error/failed ABI. No program-wide error union,
+nominal merging or duplicated conversion cache is introduced.
+
+Module checking now retains a source display spelling on binding metadata,
+separately from canonical declaration identity. Native function naming consumes
+that provenance, so CLI output uses `digit`, `session` and source closure names.
+Same-named imports disambiguate deterministically; specialization suffixes,
+shadowing and keyword reservations retain their existing policy. Nominal type
+identity and its target layout names are unchanged.
+
+`aggregate-stage5.json` preserves previous decomposed records and disabled-path
+measurements. The dedicated capture refreshes review modules through the CLI.
+Plain/lens/generic controls and TS `bump` remain byte-for-byte unchanged.
+Program-only API measurements:
+
+| Example / target | Stage 4 lines/bytes | Stage 5 lines/bytes |
+| ---------------- | ------------------: | ------------------: |
+| `deep-update` TS |        372 / 15,309 |        368 / 15,259 |
+| `errors` TS      |        912 / 40,922 |        575 / 22,112 |
+| `errors` Go      |        898 / 28,745 |        807 / 27,270 |
+| `errors` C       |      1,325 / 58,583 |      1,262 / 57,566 |
+
+CLI `errors` bytes additionally include module naming: Go falls from 32,711 to
+27,269, and C from 63,909 to 57,566. Structural aliases move type syntax out of
+function bodies into shared declarations; the top-level type section therefore
+grows while repeated inline type syntax and total bytes fall. Native singleton
+injections move their short payload construction to callers while removing actual
+routing tests and helper declarations; those caller bytes remain measured.
+Immutable aggregate restoration retains Stage 2's per-cons cost. Opaque incoming
+lens completion, open checked rows, generic copying and actual source handlers
+retain their conservative behavior. Final integration/ratchets remain Stage 6.
+
+Stage 5 validation: all 155 optimized-IR tests and all 141 TS tests pass,
+including the full 968-case corpus, strict generated TS, both integer modes and
+Bun/Node. The seven new structural witnesses cover alpha-equivalent/open rows,
+nominal separation, source alias retention, exported `.d.ts` consumers, module
+naming/collisions/specializations, native helper reductions and effectful empty
+branches. All 95 focused C/Go naming, staging, writeback and tail-call tests pass
+with execution enabled. The 17 checked-error and aggregate/failure witnesses pass
+executing C with sanitizers and optimization, Go and enabled/disabled TS, against
+the original oracle. All 341 selected typed/specialization/concrete/linear/module
+and local tests and 194 representation tests pass. All 29 local-pass tests also
+pass with C/Go execution enabled. The final 27 strict completion,
+view and cleanup tests pass after the last target-tree cache change. Type checking,
+source/plan/capture formatting and `git diff --check` pass; generated review files
+remain exact CLI emission. An extra execution-enabled optimized sweep had one
+five-second timeout under concurrent compilation; the affected native file passes
+all 11 tests on rerun. The previously recorded broad native/Go and Wasm baseline
+failures remain Stage 6 work and those exhaustive gates were not repeated here.
+
 ### 6. Integrate, regenerate, and ratchet
 
 Run all relevant compilation paths through the extended boundary: TS direct,

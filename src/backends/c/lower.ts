@@ -640,6 +640,17 @@ export function lowerC(
      */
     const converted = (error: Expr, from: string, to: string): Expr => {
         if (from === to) return error;
+        // Singleton injections carry no tag choice. Transfer the original payload
+        // without copying or releasing it; the expression is evaluated once.
+        if (layout(from).fields.length === 1) {
+            const mapping = errorRowMapping(
+                layout(from).fields.map((f) => f.name),
+                layout(to).fields.map((f) => f.name),
+            );
+            const at = mapping.cases[0]!.to;
+            if (at < 0) return unsupported('An error its handler does not expect');
+            return cc`(${type(to)}){.tag = ${tagValue(to, at)}, .as.v${at} = ${dot(dot(error, 'as'), 'v0')}}`;
+        }
         const key = cText`${from}>${to}`;
         let name = conversions.get(key);
         if (!name) {

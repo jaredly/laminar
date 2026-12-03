@@ -1,3 +1,4 @@
+import { retainedTypeAliases } from './frontend/type-aliases.ts';
 import { checkProgram, checkProgramTests, type ModuleGraphOptions } from './modules.ts';
 import { SourceRegistry, type SourceUnit } from './sources.ts';
 import { unitIdentity, decodeDeclarationIdentity } from './frontend/identity.ts';
@@ -301,7 +302,10 @@ export function checkSourceWithItems(
         return { program: checkProgram(programSource(source, options), options), items: [] };
     const { elaborations, imports, nominalTypes, interface: iface } = analyze(source, options);
     try {
-        const program = lowerTypedProgram(elaborations, imports, nominalTypes);
+        const program = {
+            ...lowerTypedProgram(elaborations, imports, nominalTypes),
+            typeAliases: retainedTypeAliases(iface),
+        };
         const ints = declaredInts(source);
         if (typeof ints === 'object')
             throw new CompileError('usage', 'unknown-ints', `Unknown integer mode ${ints.invalid}`);

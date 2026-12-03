@@ -76,7 +76,8 @@ export function functionNames(
     for (const u of program.semantic.generic.units) {
         const owner =
             u.definition &&
-            u.bindings.find((b) => b.kind === 'global' && b.definition === u.definition)?.name;
+            u.bindings.find((b) => b.kind === 'global' && b.definition === u.definition);
+        const ownerName = owner && (owner.displayName ?? owner.name);
         const producers = new Map<string, IRBlock['instructions'][number]>();
         const bindings: Extract<IRBlock['instructions'][number], { op: 'bind' }>[] = [];
         const scan = (b: IRBlock) => {
@@ -100,8 +101,10 @@ export function functionNames(
                       ? [...closures(i.body.result), ...closures(i.handler.result)]
                       : [];
         };
-        if (owner)
-            closures(u.entry.result).forEach((id) => source.set(id, { name: owner, priority: 0 }));
+        if (ownerName)
+            closures(u.entry.result).forEach((id) =>
+                source.set(id, { name: ownerName, priority: 0 }),
+            );
         for (const b of bindings) {
             const slot = b.pattern.kind === 'bind' && b.pattern.slot;
             const named = slot && sourceBinding(u.bindings, slot);
@@ -109,14 +112,17 @@ export function functionNames(
                 closures(b.value).forEach((id) => {
                     if (!source.has(id))
                         source.set(id, {
-                            name: owner ? `${owner}_${named.name}` : named.name,
+                            name: ownerName ? `${ownerName}_${named.name}` : named.name,
                             priority: 1,
                         });
                 });
         }
         u.functions.forEach((f) => {
             if (!source.has(f.id))
-                source.set(f.id, { name: owner ? `${owner}_closure` : 'closure', priority: 2 });
+                source.set(f.id, {
+                    name: ownerName ? `${ownerName}_closure` : 'closure',
+                    priority: 2,
+                });
         });
     }
     const layout = (id: string) => program.layouts.find((l) => l.id === id)!;

@@ -252,7 +252,13 @@ export function lowerOptimizedTs(optimized: OptimizedProgram, options: TsOptions
             ...program.units.flatMap((u) => u.signature.quantified),
             ...program.imports.flatMap((i) => i.quantified),
         ]),
-        { exportDeclarations: library, suspending, names: moduleNames, typeNames },
+        {
+            exportDeclarations: library,
+            suspending,
+            names: moduleNames,
+            typeNames,
+            typeAliases: program.typeAliases,
+        },
     );
     const reachable = [...units.values(), ...(library ? [] : roots)].flatMap((u) => [
         ...walk(u.entry),
@@ -940,21 +946,88 @@ export function lowerOptimizedTs(optimized: OptimizedProgram, options: TsOptions
             const close = `${owner}.replace(${cast(rebuild(c.written, `(${cast('rt.read(held)', type(focusViewType(c.written)), true)})`), 'never', true)});${finishLens(owner)}`;
             return `const held=rt.cell${typeArgs([vt, 'unknown'])}(${cast(view(c.pattern, 'matched'), vt, true)});const ${name(c.loan)}=rt.scoped(held,${closeFn(close)});${name(c.place)}=${name(c.loan)};`;
         };
-        const armBody = (
-            c: { pattern: IRPattern } | FocusArm,
-            owner: string,
-            ownerId: string,
-            render: () => string,
-        ) => {
-            const start = armStart(c, owner, ownerId);
-            const body = render();
-            const view = 'place' in c ? symbolicPlaces.get(c.place) : undefined;
-            const adapter = view?.kind === 'focus' ? view.adapter : undefined;
-            return start + (adapter ? `const ${adapter.name}=${adapter.source};` : '') + body;
-        };
         // `plain` orders all continuation work; lens results run `prepare` now
         // (arm setup) and defer `lens` (restoration and crossed block cleanup).
         const blockTrees = new Map<IRBlock, Statement[]>();
+        type Completion =
+            | { kind: 'return' | 'delegate' | 'discard' }
+            | { kind: 'assign'; target: string };
+        type After = { plain: string; lens: string; prepare: string; sameCompletion?: boolean };
+        const matchTree = (
+            i: Extract<Instruction, { op: 'case' | 'case-focus' }>,
+            tail: boolean,
+            after: After,
+            completion: Completion,
+        ): Statement => {
+            const matchedFlow = values.get(i.value)!;
+            const semantic = matchedFlow.tag === 'flow' ? matchedFlow.read : matchedFlow.value;
+            const matchedType = type(semantic);
+            const matched: Statement = {
+                kind: 'variable',
+                name: 'matched',
+                type: js ? undefined : matchedType,
+                value: {
+                    kind: 'opaque',
+                    source: cast(
+                        i.op === 'case-focus' ? readView(i.value) : name(i.value),
+                        matchedType,
+                    ),
+                },
+            };
+            return {
+                kind: 'block',
+                body: [
+                    matched,
+                    ...matchStatements(
+                        semantic,
+                        program.imports,
+                        i.cases.map((c) => {
+                            const start = armStart(c, name(i.value), i.value);
+                            const source = block(
+                                c.body,
+                                tail,
+                                {
+                                    plain:
+                                        actions(c.setup ?? []) +
+                                        actions(c.restored ?? []) +
+                                        after.plain,
+                                    lens: actions(c.restored ?? []) + after.lens,
+                                    prepare: actions(c.setup ?? []) + after.prepare,
+                                    sameCompletion:
+                                        !c.setup?.length && after.sameCompletion !== false,
+                                },
+                                completion,
+                            );
+                            const view = 'place' in c ? symbolicPlaces.get(c.place) : undefined;
+                            const adapter = view?.kind === 'focus' ? view.adapter : undefined;
+                            const body: Statement[] = [];
+                            if (start) body.push({ kind: 'opaque', source: start });
+                            if (adapter)
+                                body.push({
+                                    kind: 'local',
+                                    id: adapter.name,
+                                    spelling: adapter.name,
+                                    value: { kind: 'opaque', source: adapter.source },
+                                });
+                            body.push(
+                                ...(blockTrees.get(c.body) ?? [
+                                    { kind: 'opaque' as const, source },
+                                ]),
+                            );
+                            return {
+                                pattern: c.pattern,
+                                condition: {
+                                    kind: 'opaque' as const,
+                                    source: test(c.pattern, 'matched'),
+                                },
+                                body,
+                            };
+                        }),
+                        completion.kind !== 'assign' && completion.kind !== 'discard',
+                    ),
+                ],
+            };
+        };
         const block = (
             b: IRBlock,
             tail = false,
@@ -964,10 +1037,15 @@ export function lowerOptimizedTs(optimized: OptimizedProgram, options: TsOptions
                 prepare: '',
                 sameCompletion: true,
             },
-            completion: { kind: 'return' | 'delegate' } | { kind: 'assign'; target: string } = {
+            completion:
+                | { kind: 'return' | 'delegate' | 'discard' }
+                | { kind: 'assign'; target: string } = {
                 kind: tail ? 'delegate' : 'return',
             },
         ): string => {
+            // A cleanup block can be rendered again under a different completion.
+            // Never reuse a tree from an earlier rendering of that same IR block.
+            blockTrees.delete(b);
             const statements: Statement[] = [];
             const emit = (source: string) => {
                 if (source) statements.push({ kind: 'opaque', source });
@@ -1023,7 +1101,11 @@ export function lowerOptimizedTs(optimized: OptimizedProgram, options: TsOptions
                             recipes.delete(a);
                         }
                     }
-                if (completion.kind !== 'assign' && b.result === i.out.id) {
+                if (
+                    completion.kind !== 'assign' &&
+                    completion.kind !== 'discard' &&
+                    b.result === i.out.id
+                ) {
                     if (tail && i.op === 'inject' && declaration) {
                         // Keep the injected context across a loop iteration; its continuation
                         // restores/disposes only on normal return or a checked throw.
@@ -1040,9 +1122,30 @@ export function lowerOptimizedTs(optimized: OptimizedProgram, options: TsOptions
                         !after.lens &&
                         !after.prepare
                     ) {
-                        emit(
-                            `try {${block(i.body, false, after, completion)}} catch(error) {const ${name(i.caught.id)}${annotation(flow(i.caught.type))}=caughtValue${typeArgs([flow(i.caught.type)])}(error);${block(i.handler, false, after, completion)}}`,
-                        );
+                        const body = block(i.body, false, after, completion);
+                        const handler = block(i.handler, false, after, completion);
+                        statements.push({
+                            kind: 'try',
+                            body: blockTrees.get(i.body) ?? [{ kind: 'opaque', source: body }],
+                            caught: 'error',
+                            handler: [
+                                {
+                                    kind: 'local',
+                                    id: i.caught.id,
+                                    spelling: spelling(i.caught.id),
+                                    type: js ? undefined : flow(i.caught.type),
+                                    value: {
+                                        kind: 'call',
+                                        callee: { kind: 'verbatim-literal', source: 'caughtValue' },
+                                        types: js ? undefined : [flow(i.caught.type)],
+                                        args: [{ kind: 'verbatim-literal', source: 'error' }],
+                                    },
+                                },
+                                ...(blockTrees.get(i.handler) ?? [
+                                    { kind: 'opaque' as const, source: handler },
+                                ]),
+                            ],
+                        });
                         return code();
                     }
                     if (i.op === 'scope') {
@@ -1093,48 +1196,24 @@ export function lowerOptimizedTs(optimized: OptimizedProgram, options: TsOptions
                         return code();
                     }
                     if (i.op === 'case' || i.op === 'case-focus') {
-                        emit(
-                            `{const matched${annotation(i.op === 'case-focus' ? type((values.get(i.value) as SemanticFlow & { tag: 'flow' }).read) : flow(values.get(i.value)!))}=${cast(i.op === 'case-focus' ? readView(i.value) : name(i.value), i.op === 'case-focus' ? type((values.get(i.value) as SemanticFlow & { tag: 'flow' }).read) : flow(values.get(i.value)!))};`,
-                        );
-                        const matchedFlow = values.get(i.value)!;
-                        const matchedSemantic =
-                            matchedFlow.tag === 'flow' ? matchedFlow.read : matchedFlow.value;
                         statements.push(
-                            ...matchStatements(
-                                matchedSemantic,
-                                program.imports,
-                                i.cases.map((c) => ({
-                                    pattern: c.pattern,
-                                    condition: {
-                                        kind: 'opaque',
-                                        source: test(c.pattern, 'matched'),
-                                    },
-                                    body: [
-                                        {
-                                            kind: 'opaque',
-                                            source: armBody(c, name(i.value), i.value, () =>
-                                                block(c.body, tail, {
-                                                    plain:
-                                                        actions(c.setup ?? []) +
-                                                        actions(c.restored ?? []) +
-                                                        cleanup(b) +
-                                                        after.plain,
-                                                    lens:
-                                                        actions(c.restored ?? []) +
-                                                        cleanup(b) +
-                                                        after.lens,
-                                                    prepare: actions(c.setup ?? []) + after.prepare,
-                                                    sameCompletion:
-                                                        !c.setup?.length &&
-                                                        after.sameCompletion !== false,
-                                                }),
-                                            ),
-                                        },
-                                    ],
-                                })),
+                            matchTree(
+                                i,
+                                tail,
+                                {
+                                    plain: cleanup(b) + after.plain,
+                                    lens: cleanup(b) + after.lens,
+                                    prepare: after.prepare,
+                                    sameCompletion: after.sameCompletion,
+                                },
+                                completion,
                             ),
                         );
-                        return code() + '}';
+                        blockTrees.set(
+                            b,
+                            simplifyValues(statements, completion.kind === 'delegate'),
+                        );
+                        return code();
                     }
                     if (
                         tail &&
@@ -1253,10 +1332,20 @@ export function lowerOptimizedTs(optimized: OptimizedProgram, options: TsOptions
                             : `rt.inject(${q(i.name)},${name(i.value)},()=>{${block(i.body)}})`;
                         break;
                     case 'throw':
-                        e = wrap(
-                            `${unwindActions(effectiveUnwind(i))}throw new LaminarThrow(${name(i.value)});`,
+                        emit(unwindActions(effectiveUnwind(i)));
+                        statements.push({
+                            kind: 'throw',
+                            value: {
+                                kind: 'new',
+                                callee: { kind: 'verbatim-literal', source: 'LaminarThrow' },
+                                args: [reference(i.value)],
+                            },
+                        });
+                        blockTrees.set(
+                            b,
+                            simplifyValues(statements, completion.kind === 'delegate'),
                         );
-                        break;
+                        return code();
                     case 'widen':
                         e = name(i.value);
                         break;
@@ -1264,11 +1353,43 @@ export function lowerOptimizedTs(optimized: OptimizedProgram, options: TsOptions
                     case 'variant':
                         e = `{tag:${q(i.name)},items:[${i.items.map(name)}]}`;
                         break;
-                    case 'try':
-                        e = wrap(
-                            `try {${block(i.body)}} catch(error) {const ${name(i.caught.id)} = caughtValue${typeArgs([flow(i.caught.type)])}(error);${block(i.handler)}}`,
-                        );
-                        break;
+                    case 'try': {
+                        const needed = i.out.type.tag === 'flow' || usedValues.has(i.out.id);
+                        const next = needed
+                            ? { kind: 'assign' as const, target: spelling(i.out.id) }
+                            : { kind: 'discard' as const };
+                        if (needed)
+                            statements.push({
+                                kind: 'declare',
+                                spelling: spelling(i.out.id),
+                                type: js ? undefined : flow(i.out.type),
+                            });
+                        const body = block(i.body, false, undefined, next);
+                        const handler = block(i.handler, false, undefined, next);
+                        statements.push({
+                            kind: 'try',
+                            body: blockTrees.get(i.body) ?? [{ kind: 'opaque', source: body }],
+                            caught: 'error',
+                            handler: [
+                                {
+                                    kind: 'local',
+                                    id: i.caught.id,
+                                    spelling: spelling(i.caught.id),
+                                    type: js ? undefined : flow(i.caught.type),
+                                    value: {
+                                        kind: 'call',
+                                        callee: { kind: 'verbatim-literal', source: 'caughtValue' },
+                                        types: js ? undefined : [flow(i.caught.type)],
+                                        args: [{ kind: 'verbatim-literal', source: 'error' }],
+                                    },
+                                },
+                                ...(blockTrees.get(i.handler) ?? [
+                                    { kind: 'opaque' as const, source: handler },
+                                ]),
+                            ],
+                        });
+                        continue;
+                    }
                     case 'move': {
                         if (terminalMoves.has(i)) {
                             recipes.set(i.out.id, reference(i.slot.place));
@@ -1664,6 +1785,39 @@ export function lowerOptimizedTs(optimized: OptimizedProgram, options: TsOptions
                                 continue;
                             }
                         }
+                        if ((effectiveUnwind(i).length || finish) && i.out.type.tag === 'plain') {
+                            emit(initialize);
+                            statements.push({
+                                kind: 'declare',
+                                spelling: spelling(i.out.id),
+                                type: js ? undefined : flow(i.out.type),
+                            });
+                            statements.push({
+                                kind: 'try',
+                                caught: 'error',
+                                body: [
+                                    {
+                                        kind: 'expression',
+                                        value: {
+                                            kind: 'assign',
+                                            target: reference(i.out.id),
+                                            value: { kind: 'opaque', source: invoke },
+                                        },
+                                    },
+                                ],
+                                handler: [
+                                    {
+                                        kind: 'opaque',
+                                        source: `if(!(error instanceof LaminarThrow))throw error;${finish}${unwindActions(effectiveUnwind(i))}throw error;`,
+                                    },
+                                ],
+                            });
+                            emit(finish);
+                            const descriptor = reportingDescriptor(i.out.type.value, descriptors);
+                            if (descriptor)
+                                emit(`markReported(${spelling(i.out.id)},${q(descriptor)});`);
+                            continue;
+                        }
                         if (effectiveUnwind(i).length || finish) {
                             const unwind = unwindActions(effectiveUnwind(i));
                             const body = `${initialize}let result${annotation(flow(i.out.type))};try {result=${invoke};}catch(error){if(!(error instanceof LaminarThrow))throw error;${finish}${unwind}throw error;}${i.out.type.tag === 'flow' ? `return rt.scoped(result,${closeFn(finish)});` : finish + 'return result;'}`;
@@ -1680,66 +1834,52 @@ export function lowerOptimizedTs(optimized: OptimizedProgram, options: TsOptions
                         }
                         break;
                     }
-                    case 'scope':
-                        emit(`let ${spelling(i.out.id)}${annotation(flow(i.out.type))};`);
-                        emit(
-                            `{${block(i.body, false, undefined, { kind: 'assign', target: spelling(i.out.id) })}}`,
+                    case 'scope': {
+                        const needed = i.out.type.tag === 'flow' || usedValues.has(i.out.id);
+                        if (needed)
+                            statements.push({
+                                kind: 'declare',
+                                spelling: spelling(i.out.id),
+                                type: js ? undefined : flow(i.out.type),
+                            });
+                        const body = block(
+                            i.body,
+                            false,
+                            undefined,
+                            needed
+                                ? { kind: 'assign', target: spelling(i.out.id) }
+                                : { kind: 'discard' },
                         );
+                        statements.push({
+                            kind: 'block',
+                            body: blockTrees.get(i.body) ?? [{ kind: 'opaque', source: body }],
+                        });
                         continue;
+                    }
                     case 'case':
                     case 'case-focus': {
-                        const owner = name(i.value);
-                        const matchedType =
-                            values.get(i.value)?.tag === 'flow'
-                                ? type((values.get(i.value) as SemanticFlow & { tag: 'flow' }).read)
-                                : flow(values.get(i.value)!);
-                        const value = cast(
-                            i.op === 'case-focus' ? readView(i.value) : owner,
-                            matchedType,
-                        );
-                        emit(`let ${spelling(i.out.id)}${annotation(flow(i.out.type))};`);
-                        emit(`{const matched${annotation(matchedType)}=${value};`);
-                        const matchedFlow = values.get(i.value)!;
+                        const needed = i.out.type.tag === 'flow' || usedValues.has(i.out.id);
+                        if (needed)
+                            statements.push({
+                                kind: 'declare',
+                                spelling: spelling(i.out.id),
+                                type: js ? undefined : flow(i.out.type),
+                            });
                         statements.push(
-                            ...matchStatements(
-                                matchedFlow.tag === 'flow' ? matchedFlow.read : matchedFlow.value,
-                                program.imports,
-                                i.cases.map((c) => ({
-                                    pattern: c.pattern,
-                                    condition: {
-                                        kind: 'opaque',
-                                        source: test(c.pattern, 'matched'),
-                                    },
-                                    body: [
-                                        {
-                                            kind: 'opaque',
-                                            source: armBody(c, owner, i.value, () =>
-                                                block(
-                                                    c.body,
-                                                    false,
-                                                    {
-                                                        plain:
-                                                            actions(c.setup ?? []) +
-                                                            actions(c.restored ?? []),
-                                                        lens: actions(c.restored ?? []),
-                                                        prepare: actions(c.setup ?? []),
-                                                        sameCompletion: !c.setup?.length,
-                                                    },
-                                                    { kind: 'assign', target: spelling(i.out.id) },
-                                                ),
-                                            ),
-                                        },
-                                    ],
-                                })),
+                            matchTree(
+                                i,
                                 false,
+                                { plain: '', lens: '', prepare: '', sameCompletion: true },
+                                needed
+                                    ? { kind: 'assign', target: spelling(i.out.id) }
+                                    : { kind: 'discard' },
                             ),
                         );
-                        emit('}');
                         const descriptor =
                             i.out.type.tag === 'plain'
                                 ? reportingDescriptor(i.out.type.value, descriptors)
                                 : undefined;
-                        if (descriptor)
+                        if (descriptor && needed)
                             emit(`markReported(${spelling(i.out.id)},${q(descriptor)});`);
                         continue;
                     }
@@ -1819,12 +1959,20 @@ export function lowerOptimizedTs(optimized: OptimizedProgram, options: TsOptions
             const result = settling
                 ? `${suspending ? 'yield* ' : ''}settle(${name(b.result)})`
                 : name(b.result);
+            if (completion.kind === 'discard') {
+                // Evaluation has already occurred at its original instruction. Completion
+                // is still ordered even though the branch result has no consumer.
+                emit((isLens ? after.prepare : '') + close);
+                blockTrees.set(b, simplifyValues(statements, false));
+                return code();
+            }
             if (completion.kind === 'assign') {
                 emit(
                     isLens && close
                         ? `${after.prepare}${completion.target}=rt.scoped(${name(b.result)},${closeFn(close)});`
                         : `${isLens ? after.prepare : ''}${close}${completion.target}=${result};`,
                 );
+                blockTrees.set(b, simplifyValues(statements, false));
                 return code();
             }
             if (!close && !settling && !after.prepare) {

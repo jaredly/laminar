@@ -10,7 +10,7 @@ export type Expression =
     | { kind: 'array'; items: Expression[] }
     | { kind: 'object'; fields: { name: string; value: Expression }[] }
     | { kind: 'member'; object: Expression; key: string | Expression }
-    | { kind: 'call'; callee: Expression; args: Expression[]; types?: string[] }
+    | { kind: 'call' | 'new'; callee: Expression; args: Expression[]; types?: string[] }
     | {
           kind: 'binary';
           operator: '+' | '-' | '*' | '/' | '%' | '===' | '!==' | '<' | '>' | '<=' | '>=';
@@ -136,8 +136,9 @@ function expression(e: Expression, depth: number): string {
             return `{ ${e.fields.map((f) => `${JSON.stringify(f.name)}: ${printExpression(f.value, depth)}`).join(', ')} }`;
         case 'member':
             return `${printExpression(e.object, depth, 19)}[${typeof e.key === 'string' ? JSON.stringify(e.key) : printExpression(e.key, depth)}]`;
+        case 'new':
         case 'call':
-            return `${printExpression(e.callee, depth, 19)}${e.types?.length ? `<${e.types.join(', ')}>` : ''}(${e.args.map((v) => printExpression(v, depth)).join(', ')})`;
+            return `${e.kind === 'new' ? 'new ' : ''}${printExpression(e.callee, depth, 19)}${e.types?.length ? `<${e.types.join(', ')}>` : ''}(${e.args.map((v) => printExpression(v, depth)).join(', ')})`;
         case 'delegate':
             return `yield* ${printExpression(e.value, depth, 2)}`;
         case 'unary':
@@ -216,6 +217,7 @@ function expressionParts(e: Expression): Expression[] | undefined {
             return [];
         case 'array':
             return e.items;
+        case 'new':
         case 'call':
             return [e.callee, ...e.args];
         case 'binary':
@@ -238,6 +240,7 @@ function replacePart(e: Expression, parts: Expression[]): Expression {
     switch (e.kind) {
         case 'array':
             return { ...e, items: parts };
+        case 'new':
         case 'call':
             return { ...e, callee: parts[0]!, args: parts.slice(1) };
         case 'binary':
@@ -272,7 +275,7 @@ function substitute(e: Expression, id: string, value: Expression): Expression | 
     }
 }
 function statementReads(s: Statement): string[] | undefined {
-    if (s.kind === 'local' || s.kind === 'return' || s.kind === 'expression')
+    if (s.kind === 'local' || s.kind === 'return' || s.kind === 'throw' || s.kind === 'expression')
         return s.value && expressionReads(s.value);
     if (s.kind === 'if') {
         const reads = [
@@ -314,6 +317,7 @@ export function simplifyValues(body: Statement[], contextual = true): Statement[
             if (
                 s.kind !== 'local' &&
                 s.kind !== 'return' &&
+                s.kind !== 'throw' &&
                 s.kind !== 'expression' &&
                 s.kind !== 'if'
             )

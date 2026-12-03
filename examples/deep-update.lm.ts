@@ -277,7 +277,7 @@ function find<T>(needle: T, lst: Lens<List<T>, List<T>>): Lens<Option<T>, Option
 
 function program(): List<number> {
     let x: unknown;
-    let tmp_11: unknown;
+    let tmp_10: unknown;
     const tmp: List<number> = { tag: 'nil', items: [] };
     const tmp_2: List<number> = { tag: 'cons', items: [4, tmp] };
     const tmp_3: List<number> = { tag: 'cons', items: [3, tmp_2] };
@@ -305,61 +305,57 @@ function program(): List<number> {
         tmp_7.replace(tmp_7.peek() as List<number> as unknown as List<number>);
         return find<number>(3, tmp_7);
     })();
-    let tmp_9: null;
     {
-        const tmp_10 = tmp_8;
+        const tmp_9 = tmp_8;
 
-        tmp_11 = tmp_10;
+        tmp_10 = tmp_9;
 
-        const tmp_12: Lens<Option<number>, Option<number>> = rt.borrow<
+        const tmp_11: Lens<Option<number>, Option<number>> = rt.borrow<
             Option<number>,
             Option<number>
-        >(tmp_11 as Lens<unknown, unknown>, []);
-        let tmp_13: null;
+        >(tmp_10 as Lens<unknown, unknown>, []);
+        let tmp_12: null;
         {
-            const matched: Option<number> = rt.read(tmp_12) as Option<number>;
+            const matched: Option<number> = rt.read(tmp_11) as Option<number>;
             switch (matched['tag']) {
                 case 'Some': {
                     let one: number | Empty = matched.items[0] as number;
-                    const tmp_14 = () => {
-                        tmp_12.replace(
+                    const tmp_13 = () => {
+                        tmp_11.replace(
                             markReported(
                                 { tag: 'Some', items: [one as number] },
                                 undefined,
                             ) as unknown as never,
                         );
-                        tmp_12.finish();
+                        tmp_11.finish();
                     };
                     one = rt.setPath(one, [], 3) as number | Empty;
-                    let tmp_15: null;
+                    let tmp_14: null;
                     {
-                        tmp_15 = null;
+                        tmp_14 = null;
                     }
-                    tmp_14();
-                    tmp_13 = tmp_15;
-
+                    tmp_13();
+                    tmp_12 = tmp_14;
                     break;
                 }
                 case 'None': {
-                    tmp_12.replace(
+                    tmp_11.replace(
                         markReported({ tag: 'None', items: [] }, undefined) as unknown as never,
                     );
-                    tmp_12.finish();
-                    tmp_13 = null;
-
+                    tmp_11.finish();
+                    tmp_12 = null;
                     break;
                 }
             }
         }
-        tmp_10.finish();
-        tmp_9 = tmp_13;
+        tmp_9.finish();
     }
-    const tmp_17: List<number> = (() => {
+    const tmp_16: List<number> = (() => {
         const value = x as List<number>;
         x = EMPTY;
         return value;
     })();
-    return tmp_17;
+    return tmp_16;
 }
 
 export function disposalCount() {

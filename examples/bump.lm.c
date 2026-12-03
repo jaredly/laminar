@@ -23,13 +23,13 @@ void laminar_out_of_memory(const char *operation);
 void *allocate_context(size_t size);
 void release_context(void *context);
 _Bool unique_context(void *context);
-Unit _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fbump_u25_2Elm_u40_bump(void *environment, Lens_List_Int xs);
+Unit bump(void *environment, Lens_List_Int xs);
 List_Int entry(void *environment);
 int64_t int_add(int64_t a, int64_t b);
 void print_int(int64_t value);
 void print_List_Int(List_Int value);
 Unit drop_List_Int(List_Int value);
-Unit _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fbump_u25_2Elm_u40_bump(void *environment, Lens_List_Int xs) {
+Unit bump(void *environment, Lens_List_Int xs) {
     for (;;) {
         (void)environment;
         List_Int v4 = *xs.read;
@@ -69,7 +69,7 @@ List_Int entry(void *environment) {
     Backing_List_Int back0 = {0};
     back0.read0 = x;
     Lens_List_Int v13 = (Lens_List_Int){.read=&back0.read0};
-    _u40__u25_2FUsers_u25_2Fjared_u25_2Fclone_u25_2Fexploration_u25_2Flaminar_u25_2Fts_u25_2Fexamples_u25_2Fbump_u25_2Elm_u40_bump(NULL, v13);
+    bump(NULL, v13);
     return back0.read0;
 }
 void laminar_out_of_memory(const char *operation) {
