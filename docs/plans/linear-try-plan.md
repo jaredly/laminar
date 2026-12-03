@@ -1,6 +1,6 @@
 # Print a `try` form for outcome matches
 
-Status: proposed, 2026-12-02.
+Status: implemented, 2026-12-02.
 
 Related: [linear IR](../linear-ir.md), [`try` sketch](../linear-try.md),
 [printer](../../src/linear-ir/print-linear.ts),

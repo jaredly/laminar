@@ -3136,17 +3136,11 @@ entry =
     let t0 = @[::]()
     let t1 = @[:push:](t0, 1)
     let v0 = @[:push:](t1, 2)
-    let set0 = \\n0 -> match @[](0, v0) {
-        Ok(t2, !back0) -> {
-            let w0 = back0(n0)
-            drop t2
-            Ok(w0)
-        }
-        Raised(e0, w1) -> {
-            drop w1
-            drop n0
-            Raised(e0)
-        }
+    let set0 = \\n0 -> {
+        let (t2, !back0) = try{-w1, --n0} @[](0, v0)
+        let w0 = back0(n0)
+        drop t2
+        Ok(w0)
     }
     match set0(9) {
         Ok(r0) -> CorpusReturned(r0)
@@ -3201,18 +3195,10 @@ entry =
             let v1 = back0(7)
             drop t2
             let (r0, v2) = @size(v1)
-            match @[](1, v2) {
-                Ok(t3, !back1) -> {
-                    let (r1, t4) = @dup(t3)
-                    let v3 = back1(t4)
-                    Ok(CorpusReturned((r0, r1, v3)))
-                }
-                Raised(e0, v4) -> {
-                    drop r0
-                    drop v4
-                    Raised(e0)
-                }
-            }
+            let (t3, !back1) = try{-v4, --r0} @[](1, v2)
+            let (r1, t4) = @dup(t3)
+            let v3 = back1(t4)
+            Ok(CorpusReturned((r0, r1, v3)))
         }
         Raised(e1, v5) -> {
             drop v5
@@ -3335,8 +3321,9 @@ entry =
     let t0 = @[::]()
     let t1 = @[:push:](t0, 0)
     let t6 = match @array(2, t1) {
-        Ok(v0) -> match @[](1, v0) {
-            Ok(t2, !back0) -> match @[](0, t2) {
+        Ok(v0) -> {
+            let (t2, !back0) = try{-v3} @[](1, v0)
+            match @[](0, t2) {
                 Ok(t3, !back1) -> {
                     let t4 = back1(1)
                     let v1 = back0(t4)
@@ -3348,10 +3335,6 @@ entry =
                     drop v2
                     Raised(e0)
                 }
-            }
-            Raised(e1, v3) -> {
-                drop v3
-                Raised(e1)
             }
         }
         Raised(e2) -> Raised(e2)
@@ -3368,20 +3351,11 @@ exports[`natives that can fail stops at the one that fails, with the reference's
     let t1 = match @print("a") {
         Ok(r0) -> {
             drop r0
-            match @/(7, 2) {
-                Ok(quotient0) -> match @write("b") {
-                    Ok(r1) -> {
-                        drop r1
-                        let t0 = @==(quotient0, 3)
-                        @assert(t0)
-                    }
-                    Raised(e0) -> {
-                        drop quotient0
-                        Raised(e0)
-                    }
-                }
-                Raised(e1) -> Raised(e1)
-            }
+            let quotient0 = try{} @/(7, 2)
+            let r1 = try{--quotient0} @write("b")
+            drop r1
+            let t0 = @==(quotient0, 3)
+            @assert(t0)
         }
         Raised(e2) -> Raised(e2)
     }
