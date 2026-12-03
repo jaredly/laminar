@@ -1,6 +1,11 @@
 
+A type error at compile time shouldn't block compilation. It should turn into a runtime trap() so you can be working on one part of the code without it blocking you running the program, as long as you don't exercise that code.
+
+
+---
+
 - Error provenance
-- in-editor outline w/ inferred types goodness
+- [x] in-editor outline w/ inferred types goodness
     -> then we can do error provenance
 
 ---
@@ -19,13 +24,14 @@ like all of the `back` stuff could be nixed I'm pretty sure.
 hmmmm I had been thinking that we'd get free memory management with it
 buuuuut it seems like maybe reference counting is going to be necessary anyway,
 and works fine/better.
+-> ok actually resource cleanup is pretty compelling.
 
 ---
 
-- fix lexer papercuts ({x: 1 + 2}) doesn't parse
-- make linear IR a little more normal looking, the @ looks weird, we don't need suffixes for names that aren't shadowed
-- binary ops should be inline instead of prefix x == y, not @==(x, y)
-- let t0 = nil; let t1 = cons(4, t0); let t2 = cons(2, t1)... let's inline simple expressions and constants
+- [x] fix lexer papercuts ({x: 1 + 2}) doesn't parse
+- [x] make linear IR a little more normal looking, the @ looks weird, we don't need suffixes for names that aren't shadowed
+    - binary ops should be inline instead of prefix x == y, not @==(x, y)
+    - let t0 = nil; let t1 = cons(4, t0); let t2 = cons(2, t1)... let's inline simple expressions and constants
 
 - ooh what was the thing about loop/recur? I wonder if I should add that.
 
