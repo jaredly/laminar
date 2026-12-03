@@ -7,7 +7,8 @@
  */
 import { describe, expect, it } from 'bun:test';
 import { corpus } from './backend/accepted-corpus.ts';
-import { expectRun, linearRejection, type Expectation } from './backend/backends.ts';
+import { linearRejection, type Expectation } from './backend/backends.ts';
+import { runCorpusCase } from './backend/corpus-cases.ts';
 import {
     nominalRestSamples,
     nominalUnionSamples,
@@ -32,7 +33,7 @@ function ratchet(title: string, samples: ({ name: string; source: string } & Exp
         for (const c of samples)
             it(c.name, async () => {
                 const reason = linearRejection(c.source);
-                if (reason === undefined) await expectRun('linear', c.source, c);
+                if (reason === undefined) await runCorpusCase('linear', c);
                 else
                     rejected.push({
                         name: c.name,

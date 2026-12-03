@@ -1,0 +1,58 @@
+{
+    "stage": 7,
+    "date": "2026-12-03",
+    "scope": "Program bodies only, excluding external-runtime imports; includes entry adapters",
+    "metrics": [
+        {
+            "name": "1-plain-fns",
+            "raw": {
+                "lines": 20,
+                "locals": 1,
+                "iifes": 0,
+                "casts": 0,
+                "arrows": 0
+            },
+            "cli": {
+                "lines": 30,
+                "locals": 1,
+                "iifes": 0,
+                "casts": 0,
+                "arrows": 0
+            }
+        },
+        {
+            "name": "2-little-lens",
+            "raw": {
+                "lines": 21,
+                "locals": 3,
+                "iifes": 0,
+                "casts": 0,
+                "arrows": 2
+            },
+            "cli": {
+                "lines": 32,
+                "locals": 3,
+                "iifes": 0,
+                "casts": 0,
+                "arrows": 2
+            }
+        },
+        {
+            "name": "generic",
+            "raw": {
+                "lines": 12,
+                "locals": 1,
+                "iifes": 0,
+                "casts": 0,
+                "arrows": 0
+            },
+            "cli": {
+                "lines": 20,
+                "locals": 1,
+                "iifes": 0,
+                "casts": 0,
+                "arrows": 0
+            }
+        }
+    ]
+}

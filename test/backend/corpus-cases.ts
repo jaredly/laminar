@@ -46,7 +46,7 @@ function corpusBatch(batch: number): ExecutionSample[] {
     return [...batchOf(samples, batch), ...accepted];
 }
 
-async function runCase(backend: BackendName, c: ExecutionSample) {
+export async function runCorpusCase(backend: BackendName, c: ExecutionSample) {
     if (!c.fileBytes) return expectRun(backend, c.source, c);
     const directory = await mkdtemp(join(tmpdir(), 'laminar-corpus-file-'));
     try {
@@ -65,7 +65,7 @@ export function executionCases(backend: BackendName, batch: number) {
     return [
         ...corpusBatch(batch).map((c) => ({
             name: `${backend}: ${c.name}`,
-            run: () => runCase(backend, c),
+            run: () => runCorpusCase(backend, c),
         })),
         ...batchOf(vectorFailures, batch).map(([name, source, pattern]) => ({
             name: `${backend}: ${name} is catchable`,

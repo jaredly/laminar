@@ -4,22 +4,15 @@ exports[`linear corpus rejects only what the snapshot lists 1`] = `
 {
   "reasons": {
     "dual mode": 6,
-    "the native \`getInput\`": 6,
     "the native \`heapsize\`": 1,
     "the native \`random\`": 2,
     "the native \`waitKey\`": 2,
   },
   "rejected": [
     "import: heapsize: the native \`heapsize\`",
-    "import: getInput: the native \`getInput\`",
-    "import: getInput at end of input: the native \`getInput\`",
-    "import: getInput unicode: the native \`getInput\`",
-    "import: interactive loop: the native \`getInput\`",
     "import: waitKey reads one byte at a time: the native \`waitKey\`",
     "import: waitKey at end of input: the native \`waitKey\`",
     "import: random is repeatable under a seed: the native \`random\`",
-    "import: writeFile writes every byte: the native \`getInput\`",
-    "import: writeFile of an empty vector: the native \`getInput\`",
     "import: random of one: the native \`random\`",
     "shared closure: a copied closure called twice: dual mode",
     "shared closure: a string capture shared by two calls: dual mode",
@@ -28,7 +21,7 @@ exports[`linear corpus rejects only what the snapshot lists 1`] = `
     "shared closure: copies that are all dropped: dual mode",
     "shared closure: a closure that captures a closure, called twice: dual mode",
   ],
-  "running": 810,
+  "running": 816,
   "samples": 827,
 }
 `;

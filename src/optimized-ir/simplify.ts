@@ -6,6 +6,7 @@ import {
 } from '../typed-ir/typed-ir.ts';
 import { scalarCopyType } from '../typed-ir/place-semantics.ts';
 import { countUses } from './native.ts';
+import { BackendDiagnostic } from '../backend/target.ts';
 
 /** Retain literals whose admissibility depends on the selected integer realization.
  * Dead-value removal must not erase the target's range diagnostic. */
@@ -103,20 +104,31 @@ function simplifyRoot(root: IRBlock): void {
     // Reverse dependency order, re-counting after each removal wave, is bounded
     // by the number of instructions. Only observation-free scalar constants die.
     let changed = true;
+    let remainingWaves: number | undefined;
     while (changed) {
         changed = false;
         const uses = new Map<string, number>();
         countUses(root, uses);
         const definitions = new Map<string, Instruction>();
         const discards: Instruction[] = [];
+        let instructionCount = 0;
         const index = (b: IRBlock) => {
             for (const i of b.instructions) {
+                instructionCount++;
                 if ('out' in i) definitions.set(i.out.id, i);
                 if (i.op === 'bind' && i.pattern.kind === 'drop') discards.push(i);
                 nestedBlocks(i).forEach(index);
             }
         };
         index(root);
+        // Every changing wave removes at least one instruction. Include one final
+        // unchanged wave; a future non-shrinking rewrite must fail explicitly.
+        remainingWaves ??= instructionCount + 1;
+        if (remainingWaves-- <= 0)
+            throw new BackendDiagnostic(
+                'invalid-optimized-ir',
+                'Scalar dead-value simplification did not converge within its instruction bound',
+            );
         const removed = new Set<Instruction>();
         for (const discard of discards) {
             if (discard.op !== 'bind' || uses.get(discard.value) !== 1) continue;

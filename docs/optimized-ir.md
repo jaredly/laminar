@@ -1,12 +1,54 @@
-# Generic optimization contract and Stage 0 audit
+# Shared generic optimization: API, contracts and reuse audit
 
-Stages 0–6, 2026-12-03. This document fixes the contracts for the implementation in
+Stages 0–7, 2026-12-03. This document fixes the contracts for the implementation in
 [the staged plan](plans/shared-generic-optimization-plan.md). Stage 1 implements the
 verified optimization boundary; Stage 2 adds the direct native form and its first
 canonicalization pass. Stage 3 adds shared provenance and scalar-read canonicalization.
 Stage 4 adds shared simplification and lowering permissions; Stage 5 consumes them in
 TypeScript representation and shared target-local passes. Stage 6 preserves canonical
 operations through specialization and representation analysis into C/Go.
+Stage 7 records the final inspection fixtures, CLI measurements and stability gates.
+
+## Using the API
+
+```ts
+import { checkSource, compileTs } from '../src/compiler.ts';
+import { optimizeTypedProgram } from '../src/optimized-ir/optimize.ts';
+import { verifyOptimizedProgram } from '../src/optimized-ir/verify.ts';
+import { printOptimizedProgram } from '../src/optimized-ir/print.ts';
+import { lowerOptimizedTs } from '../src/backends/ts/lower.ts';
+
+const program = checkSource('fn plus(x) {!x + 1}\nplus(2)');
+const optimized = optimizeTypedProgram(program);
+verifyOptimizedProgram(optimized);
+console.log(printOptimizedProgram(optimized));
+const lowered = lowerOptimizedTs(optimized, { ints: 'exact' });
+const compiled = compileTs(program, { optimization: { optimize: false } });
+```
+
+`lowered.code` is a program body requiring runtime assembly. `compileTs` produces
+the assembled module and preserves the original `program` beside `optimized`.
+`lowerTs(program, options)` prepares the boundary automatically; use
+`lowerOptimizedTs` when reusing a verified envelope. `compileProgram`,
+`compileLibrary`, JavaScript embedding and CLI emission also prepare this boundary.
+`compileOptimizedConcreteProgram` accepts a verified envelope plus a target and
+specialization roots; `compileConcreteProgram` accepts the original typed body.
+The web inspector exposes separate `typed` and `optimized` views, plus linear,
+concrete and target views where supported.
+
+`{ optimize: false }` disables rewrites, including instance-level recognition,
+while retaining cloning, verification and conservative fact construction. It is
+passed under `optimization` in compiler/lowerer options. Debug, integer and
+suspending policies remain backend options: the envelope is reusable across them.
+Evaluate `program` with `executeTypedProgram`/`startTypedProgram` for the original
+semantics, or evaluate `optimized.body` for differential observation. Neither
+evaluation requires a backend. To migrate a consumer of the old vocabulary,
+`expandNativeProgram(optimized.body)` returns an independent deterministic body;
+run `verifyTypedProgram` before using it. Linear tooling uses this adapter.
+
+Do not modify `optimized.body`, clone its fact maps onto another graph, or cache
+facts by printed IDs. The runtime-frozen envelope and its identity-bound facts are
+one verified object. Rewrites require a fresh optimization/analysis boundary.
 
 ## Program and fact ownership
 
@@ -354,8 +396,8 @@ checked-throw edge completes borrowed arguments before its original ordered unwi
 steps. Traps explicitly bypass cleanup. Detached/unknown callees and unproven lens
 provenance retain unknown completion. Incoming source restoration is never inferred
 empty from an empty reborrow. Debug fullness, disposal and restoration observations
-remain separate from release completion. These descriptive call facts do not yet
-remove TS call wrappers; Stage 5 will consume them.
+remain separate from release completion. Stage 5 consumes these descriptive facts
+to remove only proven-empty TS call wrappers.
 
 The optimizer recomputes all facts after simplification. Verification recomputes
 storage and call facts, validates embedded instruction/block identities against the
@@ -498,3 +540,58 @@ execution compares enabled and disabled generic optimization, including sanitize
 and optimized C builds. Existing scalar-read, native, permission, lens-selector,
 module/export and corpus gates cover scoped/incoming/returned restoration,
 checked unwinding, first-class values, heap copies and snapshot timing.
+
+## Shared facts and backend decisions
+
+| Shared evidence | TypeScript decision | C/Go decision |
+| --- | --- | --- |
+| Canonical `native` instance and ordered operands | Emit the operation with the selected numeric dictionary/checks. | Preserve identity through specialization/concrete ABI analysis and emit the target operation directly. |
+| Canonical `scalar-read`, scalar type and semantic slot | Snapshot a scalar at its sequence point; a proven immutable release parameter can be read directly. | Derive fresh instance-local representation, then snapshot storage; C retains/duplicates owned String backing. |
+| Lens provenance and ordered borrowed completion | Omit only proven-empty release materialization/finish/catch wrappers. | Share native identity and reverse borrowed-argument ordering; keep physical backing, flush and ownership emission. |
+| Identity-bound typed/direct storage and terminal-move permissions | Use typed scalar roots and omit unobservable release invalidation. | Do not transplant generic fact maps: concrete storage and layout require fresh representation contracts. |
+| Separate debug, checked-throw and trap observations | Retain debug checks and checked unwind; traps bypass cleanup. | Preserve source operation/unwind semantics with target arithmetic and ownership implementation. |
+
+`printOptimizedProgram` prints semantic-order instruction ordinals, call preparation,
+normal/checked/trap completion, and storage permissions. Completion blocks and terminal
+moves refer to stable printed ordinals rather than addresses or copied objects.
+`test/optimized-ir/inspection.test.ts` keeps scalar/native, incoming-lens and checked
+handler and scoped-restoration fixtures and compares their optimized views across
+TS, C, Go and Wasm.
+
+## Stability and final review artifacts
+
+All 827 accepted corpus witnesses are optimized repeatedly, including three rounds
+from an already canonical body. Tests compare the complete bodies (including IDs,
+origins, bindings and reporting metadata), printed facts and original graph
+immutability. Compatibility expansion is independently verified and idempotent;
+collision witnesses require deterministic `#2` IDs with the original operation's
+origin. The generic rewrites retain existing IDs and introduce no fresh IDs.
+
+Generic provenance and storage analysis use finite structured traversals, treating
+recursive/unknown callees conservatively rather than iterating optimistic summaries.
+Dead scalar removal strictly shrinks the instruction graph. It now has an explicit
+initial-instruction-count-plus-one wave bound and reports `invalid-optimized-ir`
+with a nonconvergence message if exceeded. Specialization retains its `maxInstances`
+budget; representation analysis retains `maxVariants`/`maxWorkItems` and its explicit
+resource diagnostics. No partial optimistic analysis is accepted on budget failure.
+
+Run `bun test/optimized-ir/capture-stage7.ts` to refresh all three review modules
+through the actual external-runtime CLI and capture `stage7-metrics.json`.
+The capture independently compares each CLI body with formatted lowerer output,
+then excludes the two import lines from metrics. Final plain/lens/generic bodies
+have 30/32/20 lines, 1/3/1 locals, zero IIFEs and zero casts. Both checked additions,
+the real incoming lens ABI, boundary ref, entry adapters and generic signature remain.
+The CLI files were already fresh, so regeneration leaves their bytes unchanged.
+Historical Stage 0 and Stage 5 measurements are preserved.
+
+Final validation also connects the existing linear JS host's input callback and
+shared temporary file fixture setup to the linear corpus harness. The six input/file
+cases previously reported as harness failures now execute, including Unicode,
+end-of-input and byte output; the coverage ratchet removes their obsolete unsupported
+entries. Linear dual mode, random, key input and heap size remain explicit support
+boundaries, rather than extensions required by generic optimization.
+
+Complex/scoped/returned lenses, retained aliases, generic or opaque copies,
+type-changing roots, debug cleanup, target ownership and target numeric policies
+retain the conservative boundaries recorded above. No universal lens elimination,
+new inlining, broad constant folding or runtime tree-shaking is claimed.

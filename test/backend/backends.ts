@@ -193,10 +193,15 @@ async function expectRunOutput(name: BackendName, source: string, e: Expectation
         return;
     }
     if (name === 'linear') {
-        // It reads no input: a program that waits for some is rejected.
+        const lines = (e.stdin ?? '').split('\n');
+        let next = 0;
         let written = '';
         const result = runJs(compileLinear(source), {
             stdout: (text) => (written += text),
+            getInput(prompt) {
+                written += prompt;
+                return lines[next++] ?? '';
+            },
             writeFile(fname, text) {
                 writeFileSync(fname, text);
             },

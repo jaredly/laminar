@@ -1,7 +1,7 @@
 # Shared generic optimization before backend lowering
 
-Status: implementation in progress, 2026-12-03. Stages 0–6 are complete; Stage 7
-remains pending. The shared optimizer canonicalizes supported scalar natives and scalar
+Status: complete, 2026-12-03. Stages 0–7 are complete.
+The shared optimizer canonicalizes supported scalar natives and scalar
 copy reads; TypeScript lowers them without forwarding values or read lenses.
 C/Go preserve both canonical forms through specialization and concrete lowering.
 
@@ -753,6 +753,61 @@ semantic bodies should not oscillate or produce ever-changing IDs. Bound iterati
 analysis and report internal nonconvergence clearly rather than silently trusting
 partial optimistic results. Preserve deterministic fresh IDs and source provenance.
 
+Completed 2026-12-03. Optimized printing now exposes call materialization,
+normal/checked/trap completion and storage permissions with stable semantic-order
+ordinals and canonical property ordering. Four print/inspect fixtures cover
+scalar/native operations, incoming lenses, checked handlers and scoped restoration
+across TS, C, Go and Wasm inspection. The API and shared-fact-to-backend mapping,
+including the remaining representation-specific responsibilities, are documented
+in [optimized IR](../optimized-ir.md).
+
+All 827 accepted corpus witnesses pass repeated independent optimization and three
+rounds from canonical bodies, comparing complete bodies, IDs, source metadata,
+printed facts and original input immutability. Verified compatibility expansion is
+deterministic and idempotent; explicit collision witnesses preserve origins while
+selecting stable fresh IDs. Dead-value simplification now enforces an instruction-
+count wave bound and reports internal nonconvergence explicitly. Structured generic
+analyses remain finite and conservative for recursive/unknown callees; specialization
+and representation retain their existing instance/variant/work-item budgets.
+
+`bun test/optimized-ir/capture-stage7.ts` regenerates all three review modules
+through the actual CLI and independently checks formatted lowerer agreement.
+Their bytes remain unchanged. `test/optimized-ir/stage7-metrics.json` records
+program-only formatted plain/lens/generic metrics of 30/32/20 lines, 1/3/1 locals,
+zero IIFEs and zero casts, retaining both checked additions, the incoming lens ABI,
+one boundary ref and all entry adapters. Historical measurements remain available.
+
+Final validation repaired the previously documented linear-corpus harness failures:
+the existing runtime input callback now receives sample input and captures prompts;
+the linear runner reuses the shared temporary output-file fixture. All six input/
+file cases execute correctly and the ratchet removes their obsolete unsupported
+entries. The complete linear corpus passes 899 tests and two snapshots. No linear
+language or runtime feature was added.
+
+The complete TS suite passes 134 tests and 12,670 assertions, including all 968
+synchronous corpus witnesses on Bun/Node in both integer modes. The complete
+native/Go corpus passes 1,664 tests with no failures: 830 execution witnesses per
+backend plus classification/restriction checks. Native witnesses run under C
+ASan/UBSan and optimized C. The focused adoption/local-pass gate passes 111 tests
+and 432 assertions, covering enabled/disabled optimization, strict TS on Bun/Node,
+sanitized/optimized C, Go and installed Emscripten. Reproduction commands are the
+Stage 6 corpus/adoption commands above and `bun test --parallel=4 test/ts`.
+
+The final consolidated optimized-IR, typed verification/printing, specialization,
+representation, concrete, linear and web inspection gate passes 2,009 tests with
+12 intentional backend-execution skips, 110,499 assertions and no failures across
+30 files. It includes the complete linear corpus and all final stability/print
+fixtures. Repository `node node_modules/typescript/bin/tsc --noEmit`, targeted
+oxfmt checks and `git diff --check` pass, including the generated example modules.
+No remaining test failure is carried forward from the earlier stage records.
+
+The optimized contract is verified and inspectable; compile entry paths share the
+boundary; the original evaluator remains available; both examples meet their
+structural contracts; and C/Go consume canonical native/scalar reads end-to-end.
+The project completion criteria are met. Conservative aliases, generic/opaque
+copies, complex/restoring lenses, debug observations and target storage/numeric
+policies remain explicit in the API/reuse documentation.
+
 ## Validation strategy
 
 Use three independent comparisons:
@@ -801,8 +856,8 @@ The former `--no-runtime` option is not accepted. Measure `lowerTs`'s program bo
 or the optimized internal lowerer's equivalent, and verify CLI import assembly
 separately. Repair the commented-out exact-artifact execution check in the readability
 tests with a working external-runtime assembly test. Keep artifacts under the
-existing `examples/*.lm.ts` convention. This planning change claims none of the
-implementation gates above have run.
+existing `examples/*.lm.ts` convention. The completed stage records above document
+the implemented gates and their results.
 
 ## Boundaries and completion criteria
 

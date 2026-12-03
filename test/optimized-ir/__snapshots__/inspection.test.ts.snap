@@ -1,0 +1,222 @@
+// Bun Snapshot v1, https://bun.sh/docs/test/snapshots
+
+exports[`scalar-native: optimized print fixture agrees across inspection backends 1`] = `
+"optimized v1 passes=enabled
+typed-ir 1
+unit unit/definition/plus : (Int) -> Int {
+    fn lambda0 : (Int) -> Int captures () parameters ($p0: Int) {
+        %1: Int = scalar-read $p0
+        %2: Int = 1: Int
+        %3: Int = native native/+ <native/+/q0: Int> (%1, %2)
+        return %3
+        cleanup {drop $p0}
+    }
+    entry {
+        %0: (Int) -> Int = closure lambda0 {}
+        return %0
+    }
+}
+unit entry1 : Int {
+    entry {
+        %0: (Int) -> Int = global unit/definition/plus
+        %1: Int = 2: Int
+        %2: Int = call %0(%1)
+        return %2
+    }
+}
+facts {
+  0: closure effects=unknown completion=unknown
+  1: scalar-read effects=["mutable-read","debug-fullness"] completion=empty escape=none
+  2: constant effects=unknown completion=unknown
+  3: native effects=unknown completion=unknown call={"checkedThrow":{"arguments":"empty","unwind":[]},"debug":["fullness","disposal"],"materialization":["scalar-identity","scalar-identity"],"normal":"empty","returnedLens":"none","trap":"bypass-cleanup"}
+  4: global effects=unknown completion=unknown
+  5: constant effects=unknown completion=unknown
+  6: call effects=unknown completion=unknown call={"checkedThrow":{"arguments":"empty","unwind":[]},"debug":["fullness","disposal"],"materialization":["scalar-identity"],"normal":"empty","returnedLens":"none","trap":"bypass-cleanup"}
+}
+storage {
+  block 0: {"debugCells":[],"releaseCells":[],"releaseDirectPlaces":[],"releaseTerminalMoves":[],"releaseTypedPlaces":[]}
+  block 1: {"debugCells":["unit/definition/plus/p65"],"releaseCells":["unit/definition/plus/p65"],"releaseDirectPlaces":[],"releaseTerminalMoves":[],"releaseTypedPlaces":[]}
+  block 2: {"debugCells":[],"releaseCells":[],"releaseDirectPlaces":[],"releaseTerminalMoves":[],"releaseTypedPlaces":[]}
+}
+"
+`;
+
+exports[`incoming-lens: optimized print fixture agrees across inspection backends 1`] = `
+"optimized v1 passes=enabled
+typed-ir 1
+unit unit/definition/inc : (Int / Int) -> () {
+    fn lambda0 : (Int / Int) -> () captures () parameters (lens $p0 $p0: Int) {
+        %1: () / Int = acquire $p0
+        %2: Int = move $p0
+        %3: Int = 1: Int
+        %4: Int = native native/+ <native/+/q0: Int> (%2, %3)
+        %5: () = swap(%1, %4)
+        return %5
+        cleanup {restored $p0 : Int}
+    }
+    entry {
+        %0: (Int / Int) -> () = closure lambda0 {}
+        return %0
+    }
+}
+unit entry1 : Int {
+    entry {
+        %0: Int = 2: Int
+        %1: Int = scope {
+            bind $p0: Int = %0
+            %2: Int / Int = acquire $p0
+            %3: (Int / Int) -> () = global unit/definition/inc
+            %4: () = call %3(%2)
+            %5: Int = scope {
+                bind _: () = %4
+                %6: Int = move $p0
+                return %6
+            }
+            return %5
+            cleanup {drop $p0}
+        }
+        return %1
+    }
+}
+facts {
+  0: closure effects=unknown completion=unknown
+  1: acquire effects=[] completion=empty provenance={"kind":"reborrow","slot":{"path":[],"place":"unit/definition/inc/p65"}}
+  2: move effects=unknown completion=unknown
+  3: constant effects=unknown completion=unknown
+  4: native effects=unknown completion=unknown call={"checkedThrow":{"arguments":"empty","unwind":[]},"debug":["fullness","disposal"],"materialization":["scalar-identity","scalar-identity"],"normal":"empty","returnedLens":"none","trap":"bypass-cleanup"}
+  5: swap effects=unknown completion=unknown
+  6: constant effects=unknown completion=unknown
+  7: scope effects=unknown completion=unknown
+  8: bind effects=unknown completion=unknown
+  9: acquire effects=[] completion=empty provenance={"kind":"reference","slot":{"path":[],"place":"unit/expression/0/p65"}}
+  10: global effects=unknown completion=unknown
+  11: call effects=unknown completion=unknown call={"checkedThrow":{"arguments":"empty","unwind":[]},"debug":["fullness","disposal","restoration"],"materialization":["scalar-identity"],"normal":"empty","returnedLens":"none","trap":"bypass-cleanup"}
+  12: scope effects=unknown completion=unknown
+  13: bind effects=unknown completion=unknown
+  14: move effects=unknown completion=unknown
+}
+storage {
+  block 0: {"debugCells":[],"releaseCells":[],"releaseDirectPlaces":[],"releaseTerminalMoves":[],"releaseTypedPlaces":[]}
+  block 1: {"debugCells":["unit/definition/inc/p65"],"releaseCells":["unit/definition/inc/p65"],"releaseDirectPlaces":[],"releaseTerminalMoves":[],"releaseTypedPlaces":[]}
+  block 2: {"debugCells":["unit/expression/0/p65"],"releaseCells":["unit/expression/0/p65"],"releaseDirectPlaces":[],"releaseTerminalMoves":[14],"releaseTypedPlaces":[{"place":"unit/expression/0/p65","type":{"args":[],"name":"Int","tag":"con"}}]}
+}
+"
+`;
+
+exports[`checked-cleanup: optimized print fixture agrees across inspection backends 1`] = `
+"optimized v1 passes=enabled
+typed-ir 1
+unit entry0 : Int {
+    entry {
+        %0: Int = try {
+            %1: Int = 7: Int
+            %2: union {Boom: (Int)} = variant Boom(%1)
+            %3: Int = throw %2 unwind {}
+            return %3 unreachable
+        } catch %6: union {Boom: (Int)} {
+            %4: Int = case %6 {
+                Boom($p0) -> {
+                    %5: Int = move $p0
+                    return %5
+                    cleanup {drop $p0}
+                }
+            }
+            return %4
+        }
+        return %0
+    }
+}
+facts {
+  0: try effects=unknown completion=unknown
+  1: constant effects=unknown completion=unknown
+  2: variant effects=unknown completion=unknown
+  3: throw effects=unknown completion=unknown
+  4: case effects=unknown completion=unknown
+  5: move effects=unknown completion=unknown
+}
+storage {
+  block 0: {"debugCells":["unit/expression/0/p64"],"releaseCells":["unit/expression/0/p64"],"releaseDirectPlaces":[],"releaseTerminalMoves":[],"releaseTypedPlaces":[]}
+}
+"
+`;
+
+exports[`scoped-restoration: optimized print fixture agrees across inspection backends 1`] = `
+"optimized v1 passes=enabled
+typed-ir 1
+unit unit/definition/shifted : (Int / Int) -> Int / Int {
+    fn lambda0 : (Int / Int) -> Int / Int captures () parameters (lens $p0 $p0: Int) {
+        %1: Int = move $p0
+        %2: Int = 2: Int
+        %3: Int = native native/+ <native/+/q0: Int> (%1, %2)
+        %4: Int / Int = aslens %3 backing $p1 holds ($p0) deferred {
+            %5: Int = move $p1
+            bind $p2: Int = %5
+            %6: () / Int = acquire $p0
+            %7: Int = move $p2
+            %8: Int = 2: Int
+            %9: Int = native native/- <native/-/q0: Int> (%7, %8)
+            %10: () = swap(%6, %9)
+            return %10
+            cleanup {drop $p2}
+        }
+        return %4
+        cleanup {restored $p0 : Int}
+    }
+    entry {
+        %0: (Int / Int) -> Int / Int = closure lambda0 {}
+        return %0
+    }
+}
+unit entry1 : Int {
+    entry {
+        %0: Int = 1: Int
+        %1: Int = scope {
+            bind $p0: Int = %0
+            %2: Int / Int = acquire $p0
+            %3: (Int / Int) -> Int / Int = global unit/definition/shifted
+            %4: Int / Int = call %3(%2)
+            %5: Int = 5: Int
+            %6: Int = swap(%4, %5)
+            %7: Int = scope {
+                bind _: Int = %6
+                %8: Int = move $p0
+                return %8
+            }
+            return %7
+            cleanup {drop $p0}
+        }
+        return %1
+    }
+}
+facts {
+  0: closure effects=unknown completion=unknown
+  1: move effects=unknown completion=unknown
+  2: constant effects=unknown completion=unknown
+  3: native effects=unknown completion=unknown call={"checkedThrow":{"arguments":"empty","unwind":[]},"debug":["fullness","disposal"],"materialization":["scalar-identity","scalar-identity"],"normal":"empty","returnedLens":"none","trap":"bypass-cleanup"}
+  4: aslens effects=unknown completion=[{"block":2,"kind":"cleanup"}] provenance={"backing":"unit/definition/shifted/p66","kind":"scoped"}
+  5: move effects=unknown completion=unknown
+  6: bind effects=unknown completion=unknown
+  7: acquire effects=[] completion=empty provenance={"kind":"reborrow","slot":{"path":[],"place":"unit/definition/shifted/p65"}}
+  8: move effects=unknown completion=unknown
+  9: constant effects=unknown completion=unknown
+  10: native effects=unknown completion=unknown call={"checkedThrow":{"arguments":"empty","unwind":[]},"debug":["fullness","disposal"],"materialization":["scalar-identity","scalar-identity"],"normal":"empty","returnedLens":"none","trap":"bypass-cleanup"}
+  11: swap effects=unknown completion=unknown
+  12: constant effects=unknown completion=unknown
+  13: scope effects=unknown completion=unknown
+  14: bind effects=unknown completion=unknown
+  15: acquire effects=[] completion=empty provenance={"kind":"reference","slot":{"path":[],"place":"unit/expression/0/p65"}}
+  16: global effects=unknown completion=unknown
+  17: call effects=unknown completion=unknown call={"checkedThrow":{"arguments":"empty","unwind":[]},"debug":["fullness","disposal","restoration"],"materialization":["scalar-identity"],"normal":"unknown","returnedLens":"deferred","trap":"bypass-cleanup"}
+  18: constant effects=unknown completion=unknown
+  19: swap effects=unknown completion=unknown
+  20: scope effects=unknown completion=unknown
+  21: bind effects=unknown completion=unknown
+  22: move effects=unknown completion=unknown
+}
+storage {
+  block 0: {"debugCells":[],"releaseCells":[],"releaseDirectPlaces":[],"releaseTerminalMoves":[],"releaseTypedPlaces":[]}
+  block 1: {"debugCells":["unit/definition/shifted/p65","unit/definition/shifted/p67","unit/definition/shifted/p66"],"releaseCells":["unit/definition/shifted/p65","unit/definition/shifted/p66","unit/definition/shifted/p67"],"releaseDirectPlaces":[],"releaseTerminalMoves":[],"releaseTypedPlaces":[{"place":"unit/definition/shifted/p67","type":{"args":[],"name":"Int","tag":"con"}}]}
+  block 3: {"debugCells":["unit/expression/0/p65"],"releaseCells":["unit/expression/0/p65"],"releaseDirectPlaces":[],"releaseTerminalMoves":[],"releaseTypedPlaces":[]}
+}
+"
+`;
