@@ -207,6 +207,8 @@ class Scope {
         switch (expr.op) {
             case 'constant':
                 return literal(expr.value);
+            case 'trap':
+                return `$.fatal(${JSON.stringify(expr.diagnostic)})`;
             case 'use':
                 return this.ref(expr.value);
             case 'tuple':

@@ -3148,6 +3148,13 @@ export function lowerC(
                         loans.set(i.loan, lens);
                         continue;
                     }
+                    if (i.op === 'trap') {
+                        const d = i.diagnostic;
+                        body.push(
+                            cc`${use('laminar_trap')}(${JSON.stringify(d.code)}, ${JSON.stringify(d.message)}, ${d.source ? JSON.stringify(d.source.file) : 'NULL'}, ${d.source?.span.start ?? -1}, ${d.source?.span.end ?? -1});`,
+                        );
+                        continue;
+                    }
                     if (i.op === 'give') {
                         // The lens leaves with its pending restoration; nothing runs here.
                         const [holder, key] =
@@ -4156,7 +4163,7 @@ export function lowerC(
             const sharedValues = new Set<string>();
             const index = (b: ConcreteBlock) =>
                 b.instructions.forEach((i) => {
-                    if ('out' in i) {
+                    if ('out' in i && i.op !== 'trap') {
                         outputLayouts.set(i.out.id, i.out.layout);
                         outputTypes.set(i.out.id, i.out.type);
                     }
@@ -4288,6 +4295,22 @@ export function lowerC(
     functions.push(
         ...helpers,
         ...(runtime?.functions ?? []),
+        {
+            name: 'laminar_trap',
+            signature:
+                '_Noreturn void laminar_trap(const char *code, const char *message, const char *file, int64_t start, int64_t end)',
+            body: [
+                'fflush(stdout);',
+                'fprintf(stderr, "laminar trap [%s]: %s\\n", code, message);',
+                {
+                    head: 'if (file)',
+                    body: [
+                        'fprintf(stderr, "%s:%lld-%lld\\n", file, (long long)start, (long long)end);',
+                    ],
+                },
+                'exit(1);',
+            ],
+        },
         {
             // Host memory exhaustion is not a language error: say what failed and stop.
             name: 'laminar_out_of_memory',
@@ -4611,6 +4634,12 @@ export function lowerC(
         return { header, functions: out };
     }
     declarations.push(new Declaration('print_number', 'void print_number(double x);'));
+    declarations.push(
+        new Declaration(
+            'laminar_trap',
+            '_Noreturn void laminar_trap(const char *code, const char *message, const char *file, int64_t start, int64_t end);',
+        ),
+    );
     for (const f of intRuntime) {
         declarations.push(new Declaration(f.name, f.signature + ';'));
         refs.within(f.name, () => f.uses.forEach(use));

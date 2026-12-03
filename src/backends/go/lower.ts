@@ -571,6 +571,25 @@ ${joinCode(
     }
 
     const helpers: GoFunction[] = [];
+    declarePackage(
+        'laminarDiagnostic',
+        'type laminarDiagnostic struct { code string; message string; file string; start int; end int }',
+        [],
+    );
+    helpers.push({
+        signature: 'func laminarFatal(diagnostic laminarDiagnostic)',
+        body: [
+            'fmt.Fprintf(os.Stderr, "laminar trap [%s]: %s\\n", diagnostic.code, diagnostic.message)',
+            {
+                head: 'if diagnostic.file != ""',
+                body: [
+                    'fmt.Fprintf(os.Stderr, "%s:%d-%d\\n", diagnostic.file, diagnostic.start, diagnostic.end)',
+                ],
+            },
+            'panic(diagnostic)',
+        ],
+    });
+    hostImports.add('os');
     // Callable records retain their exact environment-first ABI. Ordinary
     // capture-free bodies need that convention only at first-class entry points.
     const callableEntries = new Map<string, string>();
@@ -2885,7 +2904,7 @@ ${joinCode(
         };
         const index = (b: ConcreteBlock) =>
             b.instructions.forEach((i) => {
-                if ('out' in i) {
+                if ('out' in i && i.op !== 'trap') {
                     outputLayouts.set(i.out.id, i.out.layout);
                     outputTypes.set(i.out.id, i.out.type);
                 }
@@ -3292,6 +3311,13 @@ ${joinCode(
                     const lens = lenses.get(i.lens)!;
                     if (loan!.owners) places.set(loan!.place, lens.view);
                     loans.set(i.loan, lens);
+                    continue;
+                }
+                if (i.op === 'trap') {
+                    const d = i.diagnostic;
+                    body.push(
+                        go`laminarFatal(laminarDiagnostic{code: ${JSON.stringify(d.code)}, message: ${JSON.stringify(d.message)}, file: ${JSON.stringify(d.source?.file ?? '')}, start: ${d.source?.span.start ?? -1}, end: ${d.source?.span.end ?? -1}})`,
+                    );
                     continue;
                 }
                 if (i.op === 'give') {

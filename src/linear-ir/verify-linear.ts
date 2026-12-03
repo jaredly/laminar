@@ -64,6 +64,7 @@ function verifyScope(
     const shapes = new Map<string, Shape>();
     /** The variables known to hold a global, by id. */
     const globalValues = new Map<string, string>();
+    const divergent = new WeakSet<Block>();
     let names: ReadonlyMap<string, string> | undefined;
 
     const describe = (v: Var): string => {
@@ -142,7 +143,9 @@ function verifyScope(
                 if (s.value.op === 'tuple' || isOk(s.value))
                     s.value.items.forEach((v) => returned.add(v.id));
         }
+        let terminated = false;
         for (const statement of block.statements) {
+            if (terminated) fail('code follows a fatal trap');
             if (statement.op === 'drop') {
                 consume(statement.value, live);
                 if (mustVar(statement.value))
@@ -160,6 +163,10 @@ function verifyScope(
             const globalName = value.op === 'global' ? value.name : undefined;
             bindPattern(pattern, live);
             introduced.push(...patternVars(pattern));
+            if (value.op === 'trap') {
+                divergent.add(block);
+                terminated = true;
+            }
             if (target) {
                 shapes.set(target.id, shape);
                 if (globalName !== undefined) globalValues.set(target.id, globalName);
@@ -168,7 +175,8 @@ function verifyScope(
         const shape = shapes.get(block.result.id);
         consume(block.result, live);
         for (const v of introduced)
-            if (live.has(v.id)) fail(`${describe(v)} is never used or dropped`);
+            if (!divergent.has(block) && live.has(v.id))
+                fail(`${describe(v)} is never used or dropped`);
         return shape;
     };
 
@@ -177,6 +185,7 @@ function verifyScope(
         switch (expr.op) {
             case 'constant':
             case 'global':
+            case 'trap':
                 return undefined;
             case 'use': {
                 const shape = shapes.get(expr.value.id);
@@ -240,13 +249,16 @@ function verifyScope(
                     shape = mergeShapes(shape, checkBlock(arm.body, here, own));
                     leave(own, arm.body);
                     const taken = new Set(outer.filter((id) => !here.has(id)));
-                    if (!first) first = taken;
-                    else {
-                        const odd = outer.find((id) => first!.has(id) !== taken.has(id));
-                        if (odd !== undefined)
-                            fail(
-                                `${describe(bound.get(odd)!)} is used by some arms of a match and not others`,
-                            );
+                    // A fatal arm does not rejoin the value-passing continuation.
+                    if (!divergent.has(arm.body)) {
+                        if (!first) first = taken;
+                        else {
+                            const odd = outer.find((id) => first!.has(id) !== taken.has(id));
+                            if (odd !== undefined)
+                                fail(
+                                    `${describe(bound.get(odd)!)} is used by some arms of a match and not others`,
+                                );
+                        }
                     }
                 }
                 for (const id of first ?? []) {

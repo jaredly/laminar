@@ -434,7 +434,7 @@ export function inferRepresentations(
             variant.calls = [];
             const result = block(unit, fn.body, state, variant, []);
             // A function that never returns keeps the result its type gives it.
-            if (!fn.body.diverges && !equal(variant.result!, result)) {
+            if (!fn.body.diverges && !equal(variant.result!, result!)) {
                 variant.result = result;
                 changed(variantKey);
             }
@@ -448,7 +448,7 @@ export function inferRepresentations(
         s: State,
         record: Pick<RepresentationVariant, 'values' | 'calls'>,
         chain: string[],
-    ): ValueRepresentation {
+    ): ValueRepresentation | undefined {
         for (const i of body.instructions) {
             if (i.op === 'bind') {
                 const member = s.known.get(i.value);
@@ -479,6 +479,10 @@ export function inferRepresentations(
                     s.knownPlaces.clear();
                     out = typeRep(i.out.type.value);
                     break;
+                case 'trap':
+                    // A fatal nominal output has no representation or layout demand.
+                    s.knownPlaces.clear();
+                    continue;
                 case 'try': {
                     if (i.out.type.tag !== 'plain' || i.caught.type.tag !== 'plain')
                         return fail('A `try` produced a lens');
@@ -490,8 +494,8 @@ export function inferRepresentations(
                     record.values.push({ value: i.caught.id, representation: caught });
                     const handled = block(unit, i.handler, handling, record, chain);
                     const reaching = [
-                        ...(i.body.diverges ? [] : [body]),
-                        ...(i.handler.diverges ? [] : [handled]),
+                        ...(i.body.diverges ? [] : [body!]),
+                        ...(i.handler.diverges ? [] : [handled!]),
                     ];
                     out = reaching.length ? join(reaching, true) : typeRep(i.out.type.value);
                     break;
@@ -653,10 +657,13 @@ export function inferRepresentations(
                 case 'scope': {
                     s.knownPlaces.clear();
                     const nested = clone(s);
-                    out = block(unit, i.body, nested, record, chain);
+                    out = block(unit, i.body, nested, record, chain)!;
                     // What a block that never returns ends in says nothing about its result.
-                    if (i.body.diverges && i.out.type.tag === 'plain')
-                        out = typeRep(i.out.type.value);
+                    if (i.body.diverges)
+                        out =
+                            i.out.type.tag === 'plain'
+                                ? typeRep(i.out.type.value)
+                                : { kind: 'lens', shape: resultShape(i.out.type) };
                     const member = nested.known.get(i.body.result);
                     if (member) s.known.set(i.out.id, member);
                     break;
@@ -674,7 +681,9 @@ export function inferRepresentations(
                             );
                         return block(unit, arm.body, state, record, chain);
                     });
-                    const reaching = branches.filter((_, n) => !i.cases[n]!.body.diverges);
+                    const reaching = branches.flatMap((branch, n) =>
+                        i.cases[n]!.body.diverges ? [] : [branch!],
+                    );
                     out =
                         i.out.type.tag === 'flow'
                             ? { kind: 'lens', shape: resultShape(i.out.type) }
@@ -687,7 +696,7 @@ export function inferRepresentations(
             s.values.set(i.out.id, out);
             record.values.push({ value: i.out.id, representation: out });
         }
-        return get(s, body.result);
+        return body.diverges ? undefined : get(s, body.result);
     }
     // Roots and variants are independent work items. Reading a result or member
     // set registers a reverse edge, so changes revisit only dependent bodies.
@@ -701,11 +710,13 @@ export function inferRepresentations(
                 calls: [] as RepresentationVariant['calls'],
             };
             const rootState = fresh();
-            const result = block(unit, unit.entry, rootState, entry, []);
+            const result = unit.entry.diverges
+                ? typeRep(unit.signature.type)
+                : block(unit, unit.entry, rootState, entry, [])!;
             const incoming = options.entryArguments?.find(
                 (e) => e.unit === id && (e.entry === undefined || e.entry === rootIndex),
             );
-            if (result.kind === 'callable') {
+            if (!unit.entry.diverges && result.kind === 'callable') {
                 const member = rootState.known.get(unit.entry.result);
                 if (member?.kind === 'native') fail('Native entry roots require a host contract');
                 if (member?.kind !== 'closure')

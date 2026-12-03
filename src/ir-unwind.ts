@@ -22,6 +22,7 @@ import type { SemanticFlow } from './frontend/elaborated.ts';
 export function diverges(i: Instruction): boolean {
     switch (i.op) {
         case 'throw':
+        case 'trap':
             return true;
         case 'scope':
         case 'inject':

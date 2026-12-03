@@ -457,6 +457,7 @@ export function lowerConcreteProgram(
         currentUnit: string,
         body: IRBlock,
         record: Pick<RepresentationVariant, 'values' | 'calls'>,
+        divergentResult: ValueRepresentation,
     ): ConcreteBlock => {
         const values = new Map(record.values.map((v) => [v.value, v.representation]));
         const calls = new Map(record.calls.map((c) => [c.value, c]));
@@ -477,30 +478,31 @@ export function lowerConcreteProgram(
                       },
                   }
                 : {};
-        const lower = (b: IRBlock): ConcreteBlock => ({
+        const lower = (b: IRBlock, fallback = divergentResult): ConcreteBlock => ({
             origin: b.origin,
             result: b.result,
-            layout: layout(values.get(b.result)!),
+            layout: layout(b.diverges ? fallback : values.get(b.result)!),
             cleanup: structuredClone(b.cleanup),
             ...(b.diverges ? { diverges: true as const } : {}),
             instructions: b.instructions.map((i): ConcreteInstruction => {
-                if (i.op === 'borrow' || i.op === 'bind') return structuredClone(i);
+                if (i.op === 'borrow' || i.op === 'bind' || i.op === 'trap')
+                    return structuredClone(i);
                 const out = { ...i.out, layout: layout(values.get(i.out.id)!) };
                 if (i.op === 'aslens') return { ...i, out, cleanup: lower(i.cleanup) };
                 if (i.op === 'scope')
                     return {
                         ...i,
                         out,
-                        body: lower(i.body),
+                        body: lower(i.body, values.get(i.out.id) ?? divergentResult),
                     };
                 if (i.op === 'try')
                     return {
                         op: 'try',
                         origin: i.origin,
                         out,
-                        body: lower(i.body),
+                        body: lower(i.body, values.get(i.out.id) ?? divergentResult),
                         caught: { id: i.caught.id, layout: layout(values.get(i.caught.id)!) },
-                        handler: lower(i.handler),
+                        handler: lower(i.handler, values.get(i.out.id) ?? divergentResult),
                         forwarding: forwardingErrorRoutes(
                             i.handler,
                             i.caught.id,
@@ -517,7 +519,7 @@ export function lowerConcreteProgram(
                         out,
                         cases: i.cases.map((c) => ({
                             ...c,
-                            body: lower(c.body),
+                            body: lower(c.body, values.get(i.out.id) ?? divergentResult),
                             // With every field keeping its type, the owner keeps its layout.
                             form:
                                 focusShape(c).identityShaped &&
@@ -533,7 +535,7 @@ export function lowerConcreteProgram(
                         out,
                         cases: i.cases.map((c) => ({
                             ...c,
-                            body: lower(c.body),
+                            body: lower(c.body, values.get(i.out.id) ?? divergentResult),
                         })),
                         ...selected(i),
                     };
@@ -640,7 +642,7 @@ export function lowerConcreteProgram(
                 layout: layout(v.captures[i]!),
             })),
             parameters: fn.parameters.map((p, i) => ({ ...p, layout: layout(v.arguments[i]!) })),
-            body: lowerBody(u.id, fn.body, v),
+            body: lowerBody(u.id, fn.body, v, v.result),
         };
     });
     const entries: string[] = [];
@@ -662,7 +664,7 @@ export function lowerConcreteProgram(
             environment: unitLayout,
             captures: [],
             parameters: [],
-            body: lowerBody(e.unit, units.get(e.unit)!.entry, e),
+            body: lowerBody(e.unit, units.get(e.unit)!.entry, e, analysis.roots[i]!.result),
         });
     });
     groups.forEach(callable);

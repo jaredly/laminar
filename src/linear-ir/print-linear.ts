@@ -82,7 +82,8 @@ export function printLiteral(value: Literal): string {
 const stringText = (text: string): string => displayValue(text, true).slice(1, -1);
 
 /** Expressions that only build a value, so printing one later reorders nothing. */
-const builds = (expr: Expr): boolean => expr.op !== 'call' && expr.op !== 'match';
+const builds = (expr: Expr): boolean =>
+    expr.op !== 'call' && expr.op !== 'match' && expr.op !== 'trap';
 
 type Binding = Statement & { op: 'let'; pattern: Pattern & { kind: 'bind' } };
 const isBinding = (s: Statement): s is Binding => s.op === 'let' && s.pattern.kind === 'bind';
@@ -460,6 +461,8 @@ class Printer {
         switch (expr.op) {
             case 'constant':
                 return printLiteral(expr.value);
+            case 'trap':
+                return `trap ${JSON.stringify(expr.diagnostic.code)} ${JSON.stringify(expr.diagnostic.message)}`;
             case 'use':
                 return this.value(expr.value, minPrec);
             case 'string':

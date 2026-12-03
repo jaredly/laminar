@@ -448,13 +448,13 @@ export function verifyRepresentations(
         record: Pick<RepresentationVariant, 'values' | 'calls'>,
         state: State,
         owner: string,
-    ): ValueRepresentation {
+    ): ValueRepresentation | undefined {
         const annotations = unique(record.values, (v) => v.value, 'value annotation');
         const calls = unique(record.calls, (c) => c.value, 'call annotation');
         const usedValues = new Set<string>(),
             usedCalls = new Set<string>();
         edges.set(owner, new Set());
-        function block(b: IRBlock, s: State): ValueRepresentation {
+        function block(b: IRBlock, s: State): ValueRepresentation | undefined {
             for (const i of b.instructions) {
                 if (i.op === 'bind') {
                     bind(i.pattern, get(s, i.value), s);
@@ -467,6 +467,11 @@ export function verifyRepresentations(
                 if (i.op === 'borrow') {
                     const loan = unit.loans.find((l) => l.id === i.loan)!;
                     if (loan.owners) s.lenses.set(loan.place, lens(get(s, i.lens)));
+                    continue;
+                }
+                if (i.op === 'trap') {
+                    if (annotations.has(i.out.id)) fail('A trap output has a storage annotation');
+                    s.knownPlaces.clear();
                     continue;
                 }
                 const annotation =
@@ -779,7 +784,7 @@ export function verifyRepresentations(
                 }
                 s.values.set(i.out.id, v);
             }
-            return get(s, b.result);
+            return b.diverges ? undefined : get(s, b.result);
         }
         const result = block(body, state);
         if (usedValues.size !== annotations.size || usedCalls.size !== calls.size)
@@ -847,12 +852,14 @@ export function verifyRepresentations(
         const exported = analysis.exports.filter((e) => e.entry === i);
         fit(root.result, irPlain(unit.signature.type));
         const rootState = fresh();
-        requireEqual(
-            root.result,
-            verifyBody(unit, unit.entry, entry, rootState, `entry:${i}`),
-            'Root result differs from its entry',
-        );
-        if (root.result.kind === 'callable') {
+        if (!unit.entry.diverges)
+            requireEqual(
+                root.result,
+                verifyBody(unit, unit.entry, entry, rootState, `entry:${i}`),
+                'Root result differs from its entry',
+            );
+        else verifyBody(unit, unit.entry, entry, rootState, `entry:${i}`);
+        if (!unit.entry.diverges && root.result.kind === 'callable') {
             const member = rootState.known.get(unit.entry.result);
             if (member?.kind === 'native') fail('Native entry roots require a host contract');
             if (member?.kind !== 'closure')

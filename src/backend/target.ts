@@ -16,6 +16,7 @@ export class BackendDiagnostic extends Error {
         public code: string,
         message: string,
         public node?: string,
+        public source?: { file: string; span: { start: number; end: number } },
     ) {
         super(message);
         this.name = 'BackendDiagnostic';

@@ -1431,6 +1431,13 @@ function* runTypedProgram(
                     result = inner;
                     break;
                 }
+                case 'trap':
+                    throw new BackendDiagnostic(
+                        i.diagnostic.code,
+                        i.diagnostic.message,
+                        i.origin,
+                        i.diagnostic.source,
+                    );
                 case 'throw': {
                     const thrown = owned(data(take(f, i.value)));
                     yield* enter(unwind(f, i.unwind));

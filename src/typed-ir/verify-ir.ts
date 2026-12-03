@@ -1890,6 +1890,28 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
                         result = verifyBlock(i.body, s);
                         if (!i.body.diverges) feq(result.type, i.out.type);
                         break;
+                    case 'trap': {
+                        const d = i.diagnostic;
+                        if (
+                            !d ||
+                            typeof d.code !== 'string' ||
+                            !d.code ||
+                            typeof d.message !== 'string' ||
+                            !d.message
+                        )
+                            fail('A trap needs a diagnostic identity', i.origin);
+                        if (
+                            d.source &&
+                            (!d.source.file ||
+                                !d.source.span ||
+                                !Number.isSafeInteger(d.source.span.start) ||
+                                !Number.isSafeInteger(d.source.span.end) ||
+                                d.source.span.start < 0 ||
+                                d.source.span.end < d.source.span.start)
+                        )
+                            fail('Invalid trap source location', i.origin);
+                        break;
+                    }
                     case 'throw': {
                         const row = thrownBy(plain(take(s, i.value)));
                         leave(s, i.unwind, row, i.origin);

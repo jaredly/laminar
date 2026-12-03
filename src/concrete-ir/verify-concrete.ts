@@ -621,6 +621,7 @@ export function verifyConcreteProgram(p: ConcreteProgram): void {
         original: IRBlock,
         body: ConcreteBlock,
         r: Pick<RepresentationVariant, 'values' | 'calls'>,
+        divergentResult: ValueRepresentation,
     ): void => {
         const reps = new Map(r.values.map((v) => [v.value, v.representation])),
             calls = new Map(r.calls.map((c) => [c.value, c]));
@@ -634,7 +635,7 @@ export function verifyConcreteProgram(p: ConcreteProgram): void {
             }
         };
         collect(original);
-        const walk = (src: IRBlock, dst: ConcreteBlock): void => {
+        const walk = (src: IRBlock, dst: ConcreteBlock, divergentLayout: string): void => {
             eq(
                 {
                     origin: dst.origin,
@@ -646,7 +647,7 @@ export function verifyConcreteProgram(p: ConcreteProgram): void {
                 {
                     origin: src.origin,
                     result: src.result,
-                    layout: storage(reps.get(src.result)!),
+                    layout: src.diverges ? divergentLayout : storage(reps.get(src.result)!),
                     cleanup: src.cleanup,
                     diverges: src.diverges,
                 },
@@ -656,8 +657,8 @@ export function verifyConcreteProgram(p: ConcreteProgram): void {
                 fail('Concrete instruction coverage mismatch');
             src.instructions.forEach((i, n) => {
                 const o = dst.instructions[n]!;
-                if (i.op === 'bind' || i.op === 'borrow') {
-                    eq(o, i, 'Changed logical binding or borrow');
+                if (i.op === 'bind' || i.op === 'borrow' || i.op === 'trap') {
+                    eq(o, i, 'Changed logical binding, borrow, or fatal trap');
                     return;
                 }
                 if (!('out' in o)) return fail('Missing concrete output');
@@ -684,12 +685,12 @@ export function verifyConcreteProgram(p: ConcreteProgram): void {
                         { ...i, out: undefined, cleanup: undefined },
                         'Temporary lens contract changed',
                     );
-                    walk(i.cleanup, o.cleanup);
+                    walk(i.cleanup, o.cleanup, divergentLayout);
                 } else if (i.op === 'scope') {
                     if (o.op !== 'scope') return fail('Scope operation changed');
                     eq(o.origin, i.origin, 'Scope origin changed');
                     if ('retainedStorage' in o) fail('Unexpected retained storage contract');
-                    walk(i.body, o.body);
+                    walk(i.body, o.body, storage(reps.get(i.out.id)!));
                 } else if (i.op === 'try') {
                     if (o.op !== 'try') return fail('`try` operation changed');
                     eq(
@@ -716,8 +717,8 @@ export function verifyConcreteProgram(p: ConcreteProgram): void {
                         ),
                         'Forged error forwarding permission',
                     );
-                    walk(i.body, o.body);
-                    walk(i.handler, o.handler);
+                    walk(i.body, o.body, storage(reps.get(i.out.id)!));
+                    walk(i.handler, o.handler, storage(reps.get(i.out.id)!));
                 } else if (i.op === 'case' || i.op === 'case-focus') {
                     if (o.op !== i.op) return fail('Case operation changed');
                     const arms = (o as Extract<ConcreteInstruction, { op: 'case' }>).cases;
@@ -770,10 +771,10 @@ export function verifyConcreteProgram(p: ConcreteProgram): void {
                                 (made.form !== 'in-place' || !focusShape(focus).identityShaped)
                             )
                                 fail('Invalid focus form');
-                            walk(c.body, made.body);
+                            walk(c.body, made.body, storage(reps.get(i.out.id)!));
                             return;
                         }
-                        walk(c.body, arms[j]!.body);
+                        walk(c.body, arms[j]!.body, storage(reps.get(i.out.id)!));
                     });
                 } else if (i.op === 'global' || i.op === 'closure') {
                     if (i.out.type.tag !== 'plain') return fail('Callable produced a lens');
@@ -914,7 +915,7 @@ export function verifyConcreteProgram(p: ConcreteProgram): void {
                 } else eq(o, { ...i, out: o.out }, 'Concrete operation changed');
             });
         };
-        walk(original, body);
+        walk(original, body, storage(divergentResult));
     };
     const expectedCode = new Set<string>();
     for (const v of p.analysis.variants) {
@@ -958,7 +959,7 @@ export function verifyConcreteProgram(p: ConcreteProgram): void {
             },
             'Concrete function ABI/storage contract mismatch',
         );
-        verifyBody(v.unit, fn.body, c.body, v);
+        verifyBody(v.unit, fn.body, c.body, v, v.result);
     }
     const expectedEntries: string[] = [];
     p.analysis.entries.forEach((e, i) => {
@@ -990,7 +991,7 @@ export function verifyConcreteProgram(p: ConcreteProgram): void {
             },
             'Concrete entry ABI mismatch',
         );
-        verifyBody(e.unit, units.get(e.unit)!.entry, c.body, e);
+        verifyBody(e.unit, units.get(e.unit)!.entry, c.body, e, p.analysis.roots[i]!.result);
     });
     eq(p.entries, expectedEntries, 'Entry code coverage mismatch');
     eq(
