@@ -306,3 +306,62 @@ and overflow traps, sharing, non-scalar/opaque/generic counterexamples, malforme
 reads, stale facts, ordered aggregate obligations, deterministic optimization and
 selected C/Go/TS backend execution. Historical Stage 0 snapshots stay unchanged;
 `examples/1-plain-fns.lm.ts` is refreshed from the real CLI.
+
+## Stage 4 simplification and lowering permissions
+
+`optimized-ir/simplify.ts` performs strictly shrinking rewrites. An exact-flow
+`widen` is an immutable value alias: its value operands, region results and checked
+unwind discards are retargeted without touching place, binding, loan or origin
+identities. Portable scalar constants and their explicit discard bindings can disappear
+because these values have no allocation identity or disposal observation. Calls,
+checked arithmetic, scalar reads, closures, and cleanup are retained even when a
+result is discarded. Unknown effects never qualify for deletion. Integer literals outside the common safe
+range retain their target-dependent range diagnostics, including in otherwise
+unreachable arms.
+
+A same-block literal Bool test may select a literal-only arm and replace the case
+with that arm's scope. It keeps the selected block and cleanup. Arms with setup,
+restoration, divergence, bindings or a lens result are excluded. In particular,
+lens cases retain their joined target/loan protection proof; selecting one target
+without rebuilding computed-loan ownership metadata would be invalid. Branches
+that always throw remain unchanged rather than requiring a new divergence pass.
+
+`optimized-ir/permissions.ts` indexes explicit semantic place operands and cleanup
+steps, excluding storage introductions and type metadata. Each independently bound
+root has `releaseCells`, `debugCells`, `releaseDirectPlaces`, and identity-bound
+`releaseTerminalMoves`. A backward may-liveness analysis joins alternative branches
+and propagates checked-handler observations into the protected body. Incoming
+lenses, captures, projections, address taking, permitted aliases, deferred cleanup
+and lexical release obligations block invalidation elision. Lexical releases are
+currently a whole-root barrier. No optimistic retained-alias or recursion summary
+is assumed. Debug observations retain storage and every move's invalidation.
+
+The semantic move always remains in the body and in evaluator execution. The
+release permission only allows a backend to omit its physical emptying when no
+later normal or checked path can observe that storage. A direct storage permission
+also requires every move from the place to be terminal on its own path. TS consumes
+these facts instead of its former `placeUsage`/`simpleMoves` heuristics and arbitrary
+object-property slot scans. Its tail-loop, continuation and owned-lens machinery
+can impose additional representation barriers. Representation choices and broader
+local fusion remain Stage 5 work.
+
+Instruction call facts distinguish scalar argument materialization identity from
+unknown generic/aggregate preparation. Borrowed argument completion concatenates
+known obligations in reverse argument order; aggregate obligations still have their
+original source order. Normal completion defers lens-valued results, while the
+checked-throw edge completes borrowed arguments before its original ordered unwind
+steps. Traps explicitly bypass cleanup. Detached/unknown callees and unproven lens
+provenance retain unknown completion. Incoming source restoration is never inferred
+empty from an empty reborrow. Debug fullness, disposal and restoration observations
+remain separate from release completion. These descriptive call facts do not yet
+remove TS call wrappers; Stage 5 will consume them.
+
+The optimizer recomputes all facts after simplification. Verification recomputes
+storage and call facts, validates embedded instruction/block identities against the
+final body, and rejects forged or stale permissions. The entire envelope and its
+facts remain frozen. `test/optimized-ir/permissions.test.ts` covers shrinking
+rewrites, retained effectful operations, branching terminal moves, alias/capture/
+incoming-lens barriers, debug storage, reverse call completion, checked unwind,
+trap bypass, returned-lens deferral, and selected C/Go/TS execution. The actual CLI
+plain-function artifact reflects the newly shared terminal-move permission; it
+still contains scalar-read helpers and intermediate target locals until Stage 5.

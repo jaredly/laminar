@@ -1,3 +1,4 @@
+import { analyzeStorage } from './permissions.ts';
 import { analyzeBlock } from './provenance.ts';
 import {
     nestedBlocks,
@@ -72,5 +73,12 @@ export function indexProgram(body: TypedProgram): ProgramIndex {
         block(unit.entry);
         unit.functions.forEach((fn) => block(fn.body));
     }
-    return { body, nodes: graphNodes(body), units: [...body.units], blocks, instructions };
+    return {
+        body,
+        storage: analyzeStorage(body),
+        nodes: graphNodes(body),
+        units: [...body.units],
+        blocks,
+        instructions,
+    };
 }

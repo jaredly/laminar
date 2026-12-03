@@ -1,5 +1,6 @@
 import { nestedBlocks, type IRBlock, type SlotRef } from '../typed-ir/typed-ir.ts';
 import { countUses } from './native.ts';
+import { scalarCopyType } from '../typed-ir/place-semantics.ts';
 import { directLens } from '../typed-ir/place-semantics.ts';
 import type { InstructionFacts } from './optimized-ir.ts';
 
@@ -34,6 +35,9 @@ export function analyzeBlock(
         ),
     );
     const values = new Map<string, InstructionFacts>();
+    const types = new Map(
+        block.instructions.flatMap((i) => ('out' in i ? [[i.out.id, i.out.type] as const] : [])),
+    );
     for (const instruction of block.instructions) {
         let completion: Completion = 'unknown';
         let provenance: LensProvenance = 'unknown';
@@ -74,7 +78,62 @@ export function analyzeBlock(
                 completion = obligations.length ? obligations : 'empty';
             }
         }
-        const fact: InstructionFacts = { instruction, effects, completion, provenance, escape };
+        let call: InstructionFacts['call'];
+        if (instruction.op === 'call' || instruction.op === 'native') {
+            call = {
+                materialization: instruction.args.map(() => 'unknown'),
+                normal: 'unknown',
+                checkedThrow: { arguments: 'unknown', unwind: instruction.unwind ?? [] },
+                returnedLens: instruction.out.type.tag === 'flow' ? 'deferred' : 'none',
+                debug: ['fullness', 'disposal', 'restoration'],
+                trap: 'bypass-cleanup',
+            };
+            const callee = instruction.op === 'call' ? types.get(instruction.callee) : undefined;
+            const fn =
+                instruction.op === 'native'
+                    ? instruction.instance.type
+                    : callee?.tag === 'plain'
+                      ? callee.value
+                      : undefined;
+            if (fn?.tag === 'fn' && !instruction.detached) {
+                const borrowed = fn.args.flatMap((arg, k) =>
+                    arg.tag === 'flow' && !arg.owned ? [instruction.args[k]!] : [],
+                );
+                const completions = [...borrowed]
+                    .reverse()
+                    .map((id) => values.get(id)?.completion ?? 'unknown');
+                const ordered: Completion = completions.some((c) => c === 'unknown')
+                    ? 'unknown'
+                    : completions.flatMap((c) => (Array.isArray(c) ? c : []));
+                const obligations: Completion =
+                    Array.isArray(ordered) && !ordered.length ? 'empty' : ordered;
+                const deferred = fn.result.tag === 'flow';
+                call = {
+                    materialization: fn.args.map((arg) =>
+                        arg.tag === 'plain' && scalarCopyType(arg.value)
+                            ? 'scalar-identity'
+                            : 'unknown',
+                    ),
+                    normal: deferred ? 'unknown' : obligations,
+                    checkedThrow: { arguments: obligations, unwind: instruction.unwind ?? [] },
+                    returnedLens: deferred ? 'deferred' : 'none',
+                    debug: [
+                        'fullness',
+                        'disposal',
+                        ...(borrowed.length ? ['restoration' as const] : []),
+                    ],
+                    trap: 'bypass-cleanup',
+                };
+            }
+        }
+        const fact: InstructionFacts = {
+            instruction,
+            effects,
+            completion,
+            provenance,
+            escape,
+            ...(call ? { call } : {}),
+        };
         if ('out' in instruction) values.set(instruction.out.id, fact);
         visit(fact);
         nestedBlocks(instruction).forEach((b) => analyzeBlock(b, visit, incoming, uses));

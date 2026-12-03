@@ -45,11 +45,14 @@ export function verifyOptimizedProgram(input: OptimizedProgram): void {
             )
         );
     };
+    if (!sameFact(input.facts.storage, expected.storage))
+        fail('Foreign or stale storage permissions');
     for (let i = 0; i < expected.instructions.length; i++) {
         const fact = input.facts.instructions[i];
         if (
             !fact ||
             fact.instruction !== expected.instructions[i]!.instruction ||
+            !sameFact(fact.call, expected.instructions[i]!.call) ||
             !sameFact(fact.effects, expected.instructions[i]!.effects) ||
             !sameFact(fact.completion, expected.instructions[i]!.completion) ||
             !sameFact(fact.provenance, expected.instructions[i]!.provenance) ||

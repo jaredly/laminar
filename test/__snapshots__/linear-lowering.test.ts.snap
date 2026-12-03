@@ -542,17 +542,10 @@ exports[`printed linear IR a match that updates part of a tuple 1`] = `
 ---
 entry =
     let pair0 = (1, 2)
-    let pair1 = match true {
-        true -> {
-            let (a0, b0) = pair0
-            drop a0
-            (5, b0)
-        }
-        false -> pair0
-    }
-    let (a1, b1) = pair1
-    drop b1
-    (a1, 7)
+    let (a0, b0) = pair0
+    drop a0
+    drop b0
+    (5, 7)
 "
 `;
 
@@ -574,16 +567,11 @@ exports[`printed linear IR a match that takes a tuple apart on one side 1`] = `
 entry =
     let t0 = (1, 2)
     let pair0 = (t0, 3)
-    match true {
-        true -> {
-            let (pair1, z0) = pair0
-            let (x0, z1) = @dup(z0)
-            let (x1, pair2) = pair1
-            drop x1
-            ((x0, pair2), z1)
-        }
-        false -> pair0
-    }
+    let (pair1, z0) = pair0
+    let (x0, z1) = @dup(z0)
+    let (x1, pair2) = pair1
+    drop x1
+    ((x0, pair2), z1)
 "
 `;
 

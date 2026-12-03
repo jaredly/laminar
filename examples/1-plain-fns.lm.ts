@@ -11,25 +11,18 @@ function width(): number {
     return 20;
 }
 function fib(n: number): number {
-    let n_2: unknown;
-    n_2 = n;
-    const tmp: number = rt.scalarRead<number>(n_2);
+    const tmp: number = rt.scalarRead<number>(n);
     const tmp_2: boolean = tmp < 2;
     {
         const matched: boolean = tmp_2 as boolean;
         if (matched) {
             return 1;
         } else {
-            const tmp_3: number = rt.scalarRead<number>(n_2);
+            const tmp_3: number = rt.scalarRead<number>(n);
             const tmp_4: number = checkedInt(tmp_3 - 1);
             const tmp_5 = fib(tmp_4);
-            const tmp_6: number = (() => {
-                const value = n_2 as number;
-                n_2 = EMPTY;
-                return value;
-            })();
-            const tmp_7: number = checkedInt(tmp_5 + tmp_6);
-            return tmp_7;
+            const tmp_6: number = checkedInt(tmp_5 + n);
+            return tmp_6;
         }
     }
 }

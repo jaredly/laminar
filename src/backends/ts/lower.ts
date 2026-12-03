@@ -447,23 +447,10 @@ export function lowerOptimizedTs(optimized: OptimizedProgram, options: TsOptions
             continuations: new Set(),
             cells: new Set(f.captures.map((c) => c.place)),
         };
-        // A binding that is never projected, moved, or restored needs no erased
-        // mutable cell. Slot operations retain their existing storage semantics.
-        const collectSlots = (value: unknown): void => {
-            if (!value || typeof value !== 'object') return;
-            if (
-                !options.debug &&
-                'kind' in value &&
-                (value.kind === 'drop-place' || value.kind === 'restored')
-            )
-                return;
-            if ('place' in value && 'path' in value && typeof value.place === 'string')
-                plan.cells.add(value.place);
-            for (const [key, child] of Object.entries(value))
-                if (key !== 'pattern' && key !== 'written') collectSlots(child);
-        };
-        // Pattern slots introduce bindings; all other SlotRefs require cells.
-        collectSlots(f.body);
+        const storage = optimized.facts.storage.find((s) => s.root === f.body)!;
+        (options.debug ? storage.debugCells : storage.releaseCells).forEach((p) =>
+            plan.cells.add(p),
+        );
         const active = (steps: IRBlock['cleanup']) =>
             steps.some((c) => c.kind === 'release' || c.kind === 'end' || !!options.debug);
         const instances = new Map(
@@ -517,69 +504,12 @@ export function lowerOptimizedTs(optimized: OptimizedProgram, options: TsOptions
         const reference = (id: string): Expression =>
             recipes.get(id) ?? { kind: 'reference', id, spelling: spelling(id) };
         const name = (id: string): string => printExpression(reference(id));
-        // Count actual place observations, including nested blocks and restoration.
-        // Pattern slots introduce storage, rather than observing its previous state.
-        type PlaceUsage = { reads: number; writes: number; escapes: boolean; projected: boolean };
-        const placeUsage = new Map<string, PlaceUsage>();
-        const observe = (value: unknown, operation?: string): void => {
-            if (!value || typeof value !== 'object') return;
-            if (
-                'kind' in value &&
-                !options.debug &&
-                (value.kind === 'drop-place' || value.kind === 'restored')
-            )
-                return;
-            const op =
-                'op' in value && typeof value.op === 'string'
-                    ? value.op
-                    : 'kind' in value && typeof value.kind === 'string'
-                      ? value.kind
-                      : operation;
-            if ('place' in value && 'path' in value && typeof value.place === 'string') {
-                const use = placeUsage.get(value.place) ?? {
-                    reads: 0,
-                    writes: 0,
-                    escapes: false,
-                    projected: false,
-                };
-                // Move reads the old value and invalidates the cell. Any address-taking
-                // operation can expose both reads and writes to deferred restoration.
-                if (operation !== 'drop-place') use.reads++;
-                if (operation !== 'restored') use.writes++;
-                use.escapes ||=
-                    operation !== 'move' && operation !== 'restored' && operation !== 'drop-place';
-                use.projected ||= Array.isArray(value.path) && value.path.length > 0;
-                placeUsage.set(value.place, use);
-            }
-            for (const [key, child] of Object.entries(value))
-                if (key !== 'pattern' && key !== 'written') observe(child, op);
-        };
-        observe(f.body);
-        const simpleMoves = new Set<string>();
-        const simpleBindings = new Set([
-            ...f.parameters.flatMap((p) =>
-                !p.lensPlace && p.pattern.kind === 'bind' ? [p.pattern.slot.place] : [],
-            ),
-            ...walk(f.body).flatMap((i) =>
-                i.op === 'bind' && i.pattern.kind === 'bind' ? [i.pattern.slot.place] : [],
-            ),
-        ]);
-        if (!options.debug && !plan.tail && !plan.pending && !plan.owned)
-            for (const i of walk(f.body)) {
-                if (i.op !== 'move' || !simpleBindings.has(i.slot.place)) continue;
-                const use = placeUsage.get(i.slot.place)!;
-                if (
-                    use.reads === 1 &&
-                    use.writes === 1 &&
-                    !use.escapes &&
-                    !use.projected &&
-                    !f.captures.some((c) => c.place === i.slot.place) &&
-                    !f.parameters.some((p) => p.lensPlace === i.slot.place)
-                ) {
-                    simpleMoves.add(i.slot.place);
-                    plan.cells.delete(i.slot.place);
-                }
-            }
+        const terminalMoves = new Set<Instruction>();
+        if (!options.debug && !plan.tail && !plan.pending && !plan.owned) {
+            const storage = optimized.facts.storage.find((s) => s.root === f.body)!;
+            storage.releaseTerminalMoves.forEach((i) => terminalMoves.add(i));
+            storage.releaseDirectPlaces.forEach((place) => plan.cells.delete(place));
+        }
         const directParameters = new Set<string>();
         f.parameters.forEach((p, k) => {
             if (
@@ -1045,7 +975,7 @@ export function lowerOptimizedTs(optimized: OptimizedProgram, options: TsOptions
                         );
                         break;
                     case 'move': {
-                        if (simpleMoves.has(i.slot.place)) {
+                        if (terminalMoves.has(i)) {
                             recipes.set(i.out.id, reference(i.slot.place));
                             continue;
                         }
@@ -1061,7 +991,7 @@ export function lowerOptimizedTs(optimized: OptimizedProgram, options: TsOptions
                     case 'scalar-read': {
                         const t = i.out.type;
                         if (t.tag !== 'plain') return fail('Scalar read type');
-                        locals.add(i.slot.place);
+                        if (plan.cells.has(i.slot.place)) locals.add(i.slot.place);
                         const base = lensPlaces.has(i.slot.place)
                             ? `(${cast(name(i.slot.place), 'Lens<unknown,unknown>')}).peek()`
                             : name(i.slot.place);

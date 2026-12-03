@@ -1,6 +1,6 @@
 # Shared generic optimization before backend lowering
 
-Status: implementation in progress, 2026-12-02. Stages 0–3 are complete; Stages 4–7
+Status: implementation in progress, 2026-12-02. Stages 0–4 are complete; Stages 5–7
 remain pending. The shared optimizer canonicalizes supported scalar natives and scalar
 copy reads; TypeScript lowers them without forwarding values or read lenses.
 
@@ -534,6 +534,59 @@ Exit: semantic decisions formerly encoded by TS `placeUsage`/`simpleMoves` come 
 shared analysis; negative tests prove aliases, captures, debug observations, and
 restoration prevent unsafe permissions. Both normal and checked exceptional edges
 are represented; traps cannot accidentally acquire cleanup.
+
+Completed 2026-12-02. `optimized-ir/simplify.ts` removes exact-flow immutable
+widen aliases and observation-free portable scalar constant/discard pairs. Literal
+Bool cases simplify only when arm setup/restoration, divergent control flow and
+lens-valued loan protection remain unaffected. Native calls, scalar diagnostic
+reads, allocation/disposal and cleanup remain conservative. Literals requiring a
+target-dependent range diagnostic remain present. Alias cleanup precedes native
+and scalar-read recognition, so exposed operations are canonical in the same pass.
+
+`optimized-ir/permissions.ts` now owns explicit place indexing and backward
+structured liveness across alternatives and checked handlers. Identity-bound
+release terminal-move and direct-storage permissions leave the semantic moves
+unchanged. Captures, incoming lenses, projected/permitted aliases, deferred cleanup
+and lexical releases prevent unsafe permissions; debug storage stays separate.
+TS consumes these facts, replacing its `placeUsage`/`simpleMoves` heuristics and
+arbitrary object-property slot scans. Tail, continuation and owned-lens emission
+retain their additional target barriers.
+
+Call facts describe scalar materialization identity, reverse borrowed-argument
+completion with source-ordered aggregate children, normal returned-lens deferral,
+checked completion before exact unwind steps, separate debug observations and
+trap bypass. Detached calls, unknown incoming restoration, generic materialization
+and unproven lens provenance stay unknown. Fact verification recomputes both call
+and storage facts against final body identities after every rewrite. Wrapper
+removal and broader representation/local optimization remain Stage 5 work.
+
+The plain-function CLI artifact now uses the shared permission for `fib`'s terminal
+move. Two linear inspection snapshots reflect literal-branch simplification, and
+representation-join tests use a bound Bool so they still exercise an actual generic
+join. Details and the retained boundaries are in [optimized IR](../optimized-ir.md).
+
+Validation: `bun test test/optimized-ir test/web-inspect.test.ts
+ test/ts/readability.test.ts` passed 99 tests, 812 assertions and two snapshots.
+The full `bun test test/ts` run passed 134 tests and 12,669 assertions, including
+all 968 synchronous corpus witnesses on Bun/Node in both integer modes. The typed
+verification/printing, specialization, concrete, representation and linear suites
+passed 881 tests, 100,554 assertions and 179 snapshots. The selected native C,
+Go and TS permission suite passed 12 tests and 73 assertions, including C
+ASan/UBSan and optimized builds plus strict TS execution on Bun/Node:
+
+```sh
+LAMINAR_EXEC=1 LAMINAR_BACKENDS=native,go,ts GOFLAGS=-p=1 GOMAXPROCS=2 TMPDIR=/private/tmp bun test test/optimized-ir/permissions.test.ts
+```
+
+Repository `tsc --noEmit`, targeted formatter checks and `git diff --check`
+pass, as does typechecking an isolated archive of the exact committed tree. An
+independent transient linear-IR `try` edit temporarily caused exhaustiveness
+errors during validation; it was no longer present at final verification and was
+not included in this stage. An additional full linear-corpus audit exposes seven existing
+`getInput` host/coverage-ratchet failures; identical missing-host behavior is
+reproducible with optimization explicitly disabled. That host-harness work remains
+outside this stage. The relevant 16 shared-IR suites above pass without changing
+that unrelated runtime behavior.
 
 ### Stage 5: TypeScript representation and shared target passes
 
