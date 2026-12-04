@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test';
 import { verifyIR } from '../src/verification.ts';
 
 const probe = `
-import { compileSource } from './src/compiler-core.ts';
+import { checkSource, compileSource, CompileError } from './src/compiler-core.ts';
 import { lowerC } from './src/backends/c/lower.ts';
 import { verifyConcreteProgram } from './src/concrete-ir/verify-concrete.ts';
 import { backends } from './web/backends.ts';
@@ -16,7 +16,14 @@ function rejects(action) {
         return true;
     }
 }
+let sourceRejects = false;
+try { checkSource('1 + true'); }
+catch (error) {
+    if (!(error instanceof CompileError)) throw error;
+    sourceRejects = true;
+}
 console.log(JSON.stringify({
+    sourceRejects,
     enabled: verifyIR,
     code: compiled.code,
     automaticRejects: rejects(() => lowerC(corrupted)),
@@ -49,6 +56,8 @@ test('normal compilation skips assertions; opt-in verification preserves generat
     expect(normal.enabled).toBe(false);
     expect(debug.enabled).toBe(true);
     expect(normal.code).toBe(debug.code);
+    expect(normal.sourceRejects).toBe(true);
+    expect(debug.sourceRejects).toBe(true);
     expect(normal.automaticRejects).toBe(false);
     expect(debug.automaticRejects).toBe(true);
     expect(normal.explicitRejects).toBe(true);
