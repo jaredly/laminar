@@ -1,3 +1,4 @@
+import { verifyIR } from './verification.ts';
 import {
     markReported,
     reportedMarker,
@@ -263,7 +264,7 @@ function* runTypedProgram(
     let rng = 0;
     program = freezeTree(structuredClone(program));
     // Validate the entire compilation unit before executing any effects.
-    verifyTypedProgram(program);
+    if (verifyIR) verifyTypedProgram(program);
     const descriptors = reportingDescriptors(program.nominalTypes);
     const mark = <T>(value: T, type: SemanticType): T =>
         markReported(value, reportingDescriptor(type, descriptors));

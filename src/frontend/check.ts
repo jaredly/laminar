@@ -1,3 +1,4 @@
+import { verifyIR } from '../verification.ts';
 import { definitionIdentity } from './identity.ts';
 import type { Bound } from './constraints.ts';
 import { freezeTree } from './elaborated.ts';
@@ -715,7 +716,7 @@ export class Checker {
                 this.refuseLinearConstant(bodies[i]!.ast, scheme),
             );
             lost = inference.members.map(({ elaboration }) => {
-                verifyElaboration(elaboration);
+                if (verifyIR) verifyElaboration(elaboration);
                 return this.policy.linearTypes
                     ? this.dropRequirements(elaboration)
                     : new Set<string>();
@@ -845,12 +846,13 @@ export class Checker {
         const units = stored.group.map((member) =>
             lowerTypedUnit(this.checked.get(member)!.elaboration, stored.imports),
         );
-        verifyTypedProgram({
-            schemaVersion: 1,
-            imports: stored.imports,
-            units,
-            nominalTypes: this.nominalTypes,
-        });
+        if (verifyIR)
+            verifyTypedProgram({
+                schemaVersion: 1,
+                imports: stored.imports,
+                units,
+                nominalTypes: this.nominalTypes,
+            });
         return units[stored.group.indexOf(expression)]!;
     }
     publish(expression: CheckedExpression): void {

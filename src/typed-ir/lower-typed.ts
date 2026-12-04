@@ -1,3 +1,4 @@
+import { verifyIR } from '../verification.ts';
 import { coveredConstructors } from '../pattern-coverage.ts';
 import { semanticDomain, irPattern } from './pattern-coverage.ts';
 import { isWordType } from '../scalars.ts';
@@ -305,7 +306,7 @@ function lowerRecoveredUnit(recovered: RecoveredDefinition): IRUnit {
 export function lowerTypedUnit(e: AnalysisDefinition, imports: readonly IRScheme[]): IRUnit {
     if (!isElaboration(e))
         return e.kind === 'recovery' ? lowerRecoveredUnit(e) : lowerTrappedUnit(e);
-    verifyElaboration(e);
+    if (verifyIR) verifyElaboration(e);
     let next = 0;
     const functions: IRFunction[] = [];
     const types = new Map<ValueId, SemanticFlow>();
@@ -1375,6 +1376,6 @@ export function lowerTypedProgram(
         imports: structuredClone(imports),
         units: definitions.map((e) => lowerTypedUnit(e, imports)),
     };
-    verifyTypedProgram(program);
+    if (verifyIR) verifyTypedProgram(program);
     return freezeTree(program);
 }

@@ -1,3 +1,4 @@
+import { verifyIR } from '../verification.ts';
 import { pruneDeadCode } from '../ir-unwind.ts';
 import { canonicalizeCopyReads } from '../optimized-ir/copy-read.ts';
 import { canonicalizeNativeCalls } from '../optimized-ir/native.ts';
@@ -205,14 +206,14 @@ export function specializeOptimizedProgram(
     roots: readonly SpecializationRoot[],
     options: { maxInstances?: number } = {},
 ): SpecializedProgram {
-    verifyOptimizedProgram(optimized);
+    if (verifyIR) verifyOptimizedProgram(optimized);
     const input = optimized.body;
     const detached = structuredClone(input);
     // Layouts are derived from these, so they must say what the specialized program does.
     // That includes the unions a declared one holds; its units keep theirs, which may be open.
     const unions = new UnionEraser(input.imports);
     const declared = unions.types(lowerImportNeeds(detached.imports));
-    verifyTypedProgram(input);
+    if (verifyIR) verifyTypedProgram(input);
     const nominal = comparableUnions(input.imports, new Map(), input.nominalTypes);
     const linear = linearUnions(input.imports);
     const config = targetConfig(target),
@@ -378,7 +379,7 @@ export function specializeOptimizedProgram(
         input.imports,
     );
     // Verified with its cases while they are there to be checked.
-    verifyTypedProgram(lowered);
+    if (verifyIR) verifyTypedProgram(lowered);
     // Unions first: erasing records would take the labels off a union's row.
     const program: TypedProgram = eraseRecordForms(unions.program(lowered));
     // Substitution can prove scalar copies that were unknown for generic T. Reuse
@@ -388,7 +389,7 @@ export function specializeOptimizedProgram(
         canonicalizeNativeCalls(program);
     }
     // Self recursion is visible before verification of a unit; dependencies precede consumers.
-    verifyTypedProgram(program);
+    if (verifyIR) verifyTypedProgram(program);
     const instances = eraseRecords(
         unions.types(
             [...cache.values()]

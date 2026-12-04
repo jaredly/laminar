@@ -51,3 +51,5 @@ fn alias(~x) {
 ## Development
 
 Install dependencies with `bun install` and run `bun run test` and `bunx tsc --noEmit`. Use `bun run test:full` for regression, compiled execution, and algorithm validation. See the [architecture guide](docs/architecture.md#tests) for the test tiers and their toolchain requirements.
+
+Assertion-only IR verification is disabled during normal compilation. Run with `LAMINAR_VERIFY_IR=1` to enable compiler assertions while debugging. Bun tests enable verification automatically, including compiler subprocesses.

@@ -48,6 +48,8 @@ async function tests(backends: BackendName[], selection: string[] = []) {
 }
 
 async function algorithms() {
+    // These validations launch compiler subprocesses outside the Bun test runner.
+    process.env.LAMINAR_VERIFY_IR = '1';
     const output = mkdtempSync(join(tmpdir(), 'laminar-algorithms-'));
     console.log(`Algorithm validation artifacts: ${output}`);
     await run(['bench/algorithms/run.ts', '--quick', '--out', join(output, 'differential')]);

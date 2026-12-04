@@ -1,3 +1,4 @@
+import { verifyIR } from '../../verification.ts';
 import { isLocal, mapScope } from '../../backend/imperative/statements.ts';
 import { errorRowMapping, forwardedErrorCleanup } from '../../optimized-ir/errors.ts';
 import { nativeCallOperation } from '../../backend/native-call.ts';
@@ -118,7 +119,7 @@ export function lowerGo(program: ConcreteProgram, options: { dispatch?: boolean 
             : memberText(base, '.', identifier(name));
     const star = (operand: Expr): Expr =>
         activeLocals ? activeLocals.deref(operand) : derefText(operand);
-    verifyConcreteProgram(program);
+    if (verifyIR) verifyConcreteProgram(program);
     // Every import reaching Go must be registered, implemented and available on the target.
     const imports = program.semantic.program.imports
         .map((i) => i.definition)

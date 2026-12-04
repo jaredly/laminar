@@ -1,4 +1,8 @@
 
+- [ ] experience of the web playground is bad
+    -> should respond as soon as we have inference info
+    -> then compilation info comes later
+
 -> [x]: where-clauses-plan
 -> then: effects-tracking-plan
 -> then: platforms pls

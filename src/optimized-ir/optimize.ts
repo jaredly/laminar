@@ -1,3 +1,4 @@
+import { verifyIR } from '../verification.ts';
 import { verifyTypedProgram } from '../typed-ir/verify-ir.ts';
 import type { TypedProgram } from '../typed-ir/typed-ir.ts';
 import type { OptimizedProgram, OptimizationOptions } from './optimized-ir.ts';
@@ -12,7 +13,7 @@ export function optimizeTypedProgram(
     input: TypedProgram,
     options: OptimizationOptions = {},
 ): OptimizedProgram {
-    verifyTypedProgram(input);
+    if (verifyIR) verifyTypedProgram(input);
     // Validate before cloning: structuredClone can silently erase custom prototypes.
     graphNodes(input);
     const body = structuredClone(input);
@@ -31,7 +32,7 @@ export function optimizeTypedProgram(
         facts: indexProgram(body),
     };
     for (const node of graphNodes(result).reverse()) Object.freeze(node);
-    verifyOptimizedProgram(result);
+    if (verifyIR) verifyOptimizedProgram(result);
     return result;
 }
 export const prepareProgram = optimizeTypedProgram;
