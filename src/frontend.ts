@@ -651,7 +651,7 @@ export function settleRejection(
     // The block has a graph of its own. A signature is one item with the function after it,
     // so the last logical item is the last one, whatever it is. An `impl` is one item as
     // written, however many it expands to, so any of those may be what is refused.
-    const prepared = prepareFile(block.items, outer, scope, transform);
+    const prepared = prepareFile(block.items, outer, scope, transform, checker.methodClauses);
     checker.noteNames(prepared.names);
     const last = block.items.length - 1;
     const earlier = prepared.errors.find((e) => e.source < last);
@@ -885,7 +885,13 @@ function analyze(
     }
     const checker = new Checker(undefined, options.unitId, policy);
     for (const checked of options.interfaces ?? []) checker.importInterface(checked);
-    const prepared = prepareFile(items, options.outer, options.scope, options.transform);
+    const prepared = prepareFile(
+        items,
+        options.outer,
+        options.scope,
+        options.transform,
+        checker.methodClauses,
+    );
     // A mistake in one item is no reason to say nothing about the others.
     const problems: Diagnostic[] = [],
         failed = new Failed();
@@ -1273,6 +1279,7 @@ function analyze(
                     options.outer,
                     options.rejectionScope,
                     options.rejectionTransform,
+                    checker.methodClauses,
                 ),
             );
             tests.push({

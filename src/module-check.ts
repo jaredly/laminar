@@ -454,9 +454,11 @@ export function analyzeProgram(root: SourceUnit, options: ModuleGraphOptions = {
                             hidden.add(t.name);
                         return undefined;
                     });
-                if (exp.kind === 'value')
-                    inspect(checked.interface.values.get(exp.identity)!.scheme.body);
-                else {
+                if (exp.kind === 'value') {
+                    const scheme = checked.interface.values.get(exp.identity)!.scheme;
+                    inspect(scheme.body);
+                    scheme.constraints?.forEach((constraint) => inspect(constraint.type));
+                } else {
                     const definition = checked.interface.types.get(exp.identity)!;
                     if (definition.kind === 'nominal') {
                         if (!definition.opaque) inspect(definition.backing);

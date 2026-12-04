@@ -1,11 +1,11 @@
 # Plan: explicit `where` clauses
 
-Status: phases 1–3 delivered (2026-12-03); phases 4–5 remain. Implements phase 9 of the
+Status: phases 1–4 delivered (2026-12-03); phase 5 remains. Implements phase 9 of the
 [nominal types and type modules design](../nominal-types-and-type-modules.md#generic-code-and-where).
 It follows the completed phase 8 [method calls plan](../done/method-calls-plan.md). Its execution
 and documentation gate passed before this work, and was revalidated during phase 1. Examples
 below describe the intended completed behavior; clauses now check and execute in a single file.
-Module integration and the final documentation gate remain for phases 4–5.
+Module integration is complete; the final execution and documentation gate remains for phase 5.
 
 ## Goal
 
@@ -366,6 +366,43 @@ above, opacity, and deferred type errors.
 
 Validation: import aliases, nested types and diamonds; no loader needed for single-file programs;
 a poisoned export with a clause traps where its cause is.
+
+#### Phase 4 results (2026-12-03)
+
+Published constrained schemes now contribute dependency edges to local satisfying members when
+imported functions are called or used as values. The same metadata is available inside rejection
+blocks. Public interface leak checks inspect the clause's types as well as the main function type,
+so a private nominal cannot escape only through a constraint. Mutual-group recovery compares the
+complete declared and checked contracts, including clauses.
+
+Existing scheme import/lowering and whole-graph elaboration linking already retain constraints
+and definitions reached only through evidence. New reference regressions verify this with a
+constrained function and its satisfying type declared in separate modules neither imports from
+the other, including function-value uses and recursively nested generic member evidence. No
+additional source name or loader is introduced by evidence linking.
+
+The new module suite has 29 passing tests across both policies. It covers import aliases and
+exposed functions, transparent aliases, generic forwarding through an intermediate interface,
+local-member ordering for imported calls and values, nested types and diamond imports, public
+members on opaque types, private satisfying types inside their own module, refusal of members
+not visible at the solving site, and private nominal leaks found only in clauses. Recovered
+constrained exports and poisoned invalid clauses trap at their original source cause; mutual
+constrained recovery retains valid siblings, and unsatisfied imported requirements defer at the
+use. Single-file constrained checking needs no module host.
+
+```sh
+bun test test/where-modules.test.ts test/where-clauses.test.ts test/module-interfaces.test.ts \
+  test/deferred-type-errors.test.ts test/method-calls.test.ts test/impl.test.ts \
+  test/parser-recovery.test.ts test/syntax-sugar.test.ts test/mutual-recursion.test.ts \
+  test/specialize.test.ts test/modules.test.ts test/module-backends.test.ts
+# 1196 pass, 422 optional execution checks skipped, 0 fail; 3 existing snapshots
+bunx --no-install tsc --noEmit
+git diff --check
+# both pass
+```
+
+The cross-backend module execution and documentation gate remains phase 5. The previously
+recorded checkout-sensitive CLI byte snapshot issue was not re-run or changed in this phase.
 
 ### 5. Execution and documentation gate
 

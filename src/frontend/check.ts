@@ -244,6 +244,15 @@ export class Checker {
             },
         );
     }
+    /** Method names required by already published values, for syntactic dependency edges. */
+    get methodClauses(): ReadonlyMap<string, readonly string[]> {
+        return new Map(
+            [...this.environment].map(([name, scheme]) => [
+                name,
+                (scheme.constraints ?? []).map((constraint) => constraint.member),
+            ]),
+        );
+    }
     /** Typed-IR imports: the natives this checker started with, plus every constructor. */
     get imports(): IRScheme[] {
         return [
@@ -961,8 +970,17 @@ export class Checker {
         const signatures = named.map(({ ast, declaration }) =>
             this.signatureForRecovery(ast, declaration),
         );
-        const contract = ({ body, quantified, bounds, rows, callsOnce }: Scheme) =>
-            JSON.stringify(importScheme('contract', { body, quantified, bounds, rows, callsOnce }));
+        const contract = ({ body, quantified, bounds, rows, callsOnce, constraints }: Scheme) =>
+            JSON.stringify(
+                importScheme('contract', {
+                    body,
+                    quantified,
+                    bounds,
+                    rows,
+                    callsOnce,
+                    constraints,
+                }),
+            );
         type Result =
             | { checked: CheckedExpression }
             | { recovered: RecoveredSignature; error: TypeDiagnostic };

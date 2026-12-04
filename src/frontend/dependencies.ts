@@ -160,6 +160,7 @@ export function prepareFile(
     outer?: Names,
     scope?: Scope,
     transform?: (expanded: Expansion) => Expansion,
+    importedClauses: ReadonlyMap<string, readonly string[]> = new Map(),
 ): Prepared {
     const raw = expandImpls(source, outer, scope);
     const expanded = transform ? transform(raw) : raw;
@@ -200,13 +201,14 @@ export function prepareFile(
         const short = item.name.slice(item.name.lastIndexOf('.') + 1);
         memberShort.set(short, [...(memberShort.get(short) ?? []), index]);
     }
-    const clauses = new Map(
-        items.flatMap(({ item, pending }) =>
+    const clauses = new Map<string, readonly string[]>([
+        ...importedClauses,
+        ...items.flatMap(({ item, pending }) =>
             item.type === 'fn' && item.name && pending?.constraints
                 ? [[item.name, pending.constraints.map((c) => c.member.text)] as const]
                 : [],
         ),
-    );
+    ]);
     /** The functions `body` refers to where `bound` does not hide them. */
     const references = (body: Linear, bound: Set<string>): number[] => {
         const { values, lenses, candidates } = captureUses(body, bound);
