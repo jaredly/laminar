@@ -1461,6 +1461,8 @@ class Lowering {
             type: type(),
         });
         switch (i.op) {
+            case 'trap':
+                return made({ op: 'trap', diagnostic: i.diagnostic });
             case 'constant':
                 return i.value === null
                     ? UNIT

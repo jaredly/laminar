@@ -46,10 +46,16 @@ export type Tagged<
 
 export class LaminarTrap extends Error {
     readonly code: string;
-    constructor(code: string, message: string = code) {
+    readonly source?: { file: string; span: { start: number; end: number } };
+    constructor(
+        code: string,
+        message: string = code,
+        source?: { file: string; span: { start: number; end: number } },
+    ) {
         super(message);
         this.name = 'LaminarTrap';
         this.code = code;
+        this.source = source;
     }
 }
 

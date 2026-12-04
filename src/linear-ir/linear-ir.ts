@@ -3,7 +3,7 @@
  * A-normal form, with no assignment, borrow, scope, cleanup or lens form. The contract is in
  * docs/linear-ir.md.
  */
-import type { CharValue, WordValue } from '../typed-ir/typed-ir.ts';
+import type { CharValue, WordValue, TrapDiagnostic } from '../typed-ir/typed-ir.ts';
 
 /**
  * `id` is the identity, unique within one top-level function or unit entry, lambdas
@@ -20,6 +20,8 @@ export type Statement =
 export type Arm = { pattern: Pattern; body: Block };
 export type Expr =
     | { op: 'constant'; value: Literal }
+    /** Never returns; its binding is only the enclosing block's nominal result. */
+    | { op: 'trap'; diagnostic: TrapDiagnostic }
     /** A variable as it is, which is what a pattern takes apart: `let (a, b) = p`. */
     | { op: 'use'; value: Var }
     | { op: 'string'; head: string; parts: { value: Var; tail: string }[] }
@@ -76,6 +78,7 @@ export function operands(expr: Expr): Var[] {
     switch (expr.op) {
         case 'constant':
         case 'global':
+        case 'trap':
         case 'lambda':
             return [];
         case 'string':

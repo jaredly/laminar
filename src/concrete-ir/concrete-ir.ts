@@ -78,6 +78,9 @@ type ConcreteOutput = {
 };
 export type ConcreteInstruction =
     | Extract<Instruction, { op: 'bind' | 'borrow' }>
+    | (Extract<Instruction, { op: 'trap' }> & {
+          out: Extract<Instruction, { op: 'trap' }>['out'] & { layout?: never };
+      })
     | (Exclude<
           Instruction,
           {
@@ -92,7 +95,8 @@ export type ConcreteInstruction =
                   | 'global'
                   | 'closure'
                   | 'aslens'
-                  | 'try';
+                  | 'try'
+                  | 'trap';
           }
       > &
           ConcreteOutput)

@@ -54,6 +54,7 @@ export function operands(i: Instruction): readonly ValueId[] {
         case 'closure':
             return i.captures.map((c) => c.value);
         case 'constant':
+        case 'trap':
         case 'need':
         case 'global':
         case 'copy-read':

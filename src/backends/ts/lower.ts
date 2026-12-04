@@ -782,6 +782,7 @@ export function lowerOptimizedTs(optimized: OptimizedProgram, options: TsOptions
                 case 'closure':
                     return i.captures.map((c) => c.value);
                 case 'constant':
+                case 'trap':
                 case 'need':
                 case 'global':
                 case 'copy-read':
@@ -1331,6 +1332,19 @@ export function lowerOptimizedTs(optimized: OptimizedProgram, options: TsOptions
                             ? `yield* rt.inject(${q(i.name)},${name(i.value)},function*(){${block(i.body)}})`
                             : `rt.inject(${q(i.name)},${name(i.value)},()=>{${block(i.body)}})`;
                         break;
+                    case 'trap':
+                        statements.push({
+                            kind: 'throw',
+                            value: {
+                                kind: 'opaque',
+                                source: `new LaminarTrap(${q(i.diagnostic.code)},${q(i.diagnostic.message)}${i.diagnostic.source ? `,${q(i.diagnostic.source)}` : ''})`,
+                            },
+                        });
+                        blockTrees.set(
+                            b,
+                            simplifyValues(statements, completion.kind === 'delegate'),
+                        );
+                        return code();
                     case 'throw':
                         emit(unwindActions(effectiveUnwind(i)));
                         statements.push({

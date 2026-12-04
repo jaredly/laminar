@@ -346,6 +346,19 @@ export function ltyped(program: TypedProgram): Node {
                         ),
                     );
                     break;
+                case 'trap':
+                    expression = words(
+                        'trap',
+                        quote(i.diagnostic.code),
+                        quote(i.diagnostic.message),
+                        ...(i.diagnostic.source
+                            ? [
+                                  quote(i.diagnostic.source.file),
+                                  `${i.diagnostic.source.span.start}:${i.diagnostic.source.span.end}`,
+                              ]
+                            : []),
+                    );
+                    break;
                 case 'throw':
                     expression = words('throw', value(i.value), unwind(i.unwind));
                     break;

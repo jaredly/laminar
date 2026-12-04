@@ -482,6 +482,19 @@ export function lconcrete(program: ConcreteProgram, options: ConcretePrintOption
                 case 'supply':
                 case 'widen':
                     throw new Error('Specialization passes dependencies as arguments');
+                case 'trap':
+                    expression = words(
+                        'trap',
+                        quote(i.diagnostic.code),
+                        quote(i.diagnostic.message),
+                        ...(i.diagnostic.source
+                            ? [
+                                  quote(i.diagnostic.source.file),
+                                  `${i.diagnostic.source.span.start}:${i.diagnostic.source.span.end}`,
+                              ]
+                            : []),
+                    );
+                    break;
                 case 'throw':
                     expression = words('throw', value(i.value), unwind(i.unwind));
                     break;
@@ -514,7 +527,7 @@ export function lconcrete(program: ConcreteProgram, options: ConcretePrintOption
                 }
             }
             return words(
-                typed(value(i.out.id), name(i.out.layout)),
+                typed(value(i.out.id), i.op === 'trap' ? 'nominal' : name(i.out.layout)),
                 '=',
                 expression,
                 ...(options.origins ? [words('@', quote(i.origin))] : []),

@@ -1,5 +1,10 @@
 import { retainedTypeAliases } from './frontend/type-aliases.ts';
-import { checkProgram, checkProgramTests, type ModuleGraphOptions } from './modules.ts';
+import {
+    analyzeProgram,
+    checkProgramTests,
+    lowerCheckedProgram,
+    type ModuleGraphOptions,
+} from './modules.ts';
 import { SourceRegistry, type SourceUnit } from './sources.ts';
 import { unitIdentity, decodeDeclarationIdentity } from './frontend/identity.ts';
 // The platform-neutral front end: this module and its imports must run in a browser.
@@ -37,9 +42,14 @@ import {
     type Unit,
 } from './frontend/dependencies.ts';
 import type { Names, Scope, Expansion } from './frontend/impls.ts';
-import { lowerTypedProgram } from './typed-ir/lower-typed.ts';
+import { importScheme, lowerTypedProgram } from './typed-ir/lower-typed.ts';
 import { printSemanticType } from './typed-ir/print-typed.ts';
-import type { DefinitionId, Elaboration } from './frontend/elaborated.ts';
+import type {
+    AnalysisDefinition,
+    DefinitionId,
+    Elaboration,
+    RecoveredDefinition,
+} from './frontend/elaborated.ts';
 import { buildThrowProvenance, type ThrowProvenanceGraph } from './throw-provenance.ts';
 import type { TypedProgram } from './typed-ir/typed-ir.ts';
 import { BackendDiagnostic } from './backend/target.ts';
@@ -54,6 +64,8 @@ import {
 } from './frontend/mode.ts';
 
 export type { CompileStage, Diagnostic, SourceLocation } from './diagnostics.ts';
+export type { RecoveredDefinition } from './frontend/elaborated.ts';
+export type TypeErrorMode = 'strict' | 'defer';
 
 /** Explicit source identity and loading services; omitting them preserves single-source APIs. */
 export type SourceOptions = ModuleGraphOptions & { source?: Omit<SourceUnit, 'text'> };
@@ -315,24 +327,34 @@ export function checkSource(source: string, options: SourceOptions = {}): TypedP
 export function checkSourceWithItems(
     source: string,
     options: SourceOptions = {},
-): { program: TypedProgram; items: TopLevelItem[]; throwProvenance: ThrowProvenanceGraph } {
+): {
+    program: TypedProgram;
+    items: TopLevelItem[];
+    throwProvenance: ThrowProvenanceGraph;
+    diagnostics: readonly Diagnostic[];
+} {
     const empty = { definitions: [] };
-    if (hasProgramHost(options))
+    if (hasProgramHost(options)) {
+        const checked = analyzeProgram(programSource(source, options), options);
         return {
-            program: checkProgram(programSource(source, options), options),
+            program: lowerCheckedProgram(checked),
             items: [],
             throwProvenance: empty,
+            diagnostics: checked.diagnostics,
         };
+    }
     const {
+        executable,
         elaborations,
         imports,
         nominalTypes,
         interface: iface,
         throwSightings,
+        diagnostics,
     } = analyze(source, options);
     try {
         const program = {
-            ...lowerTypedProgram(elaborations, imports, nominalTypes),
+            ...lowerTypedProgram(executable, imports, nominalTypes),
             typeAliases: retainedTypeAliases(iface),
         };
         const ints = declaredInts(source);
@@ -341,7 +363,8 @@ export function checkSourceWithItems(
         const marks = resolvePolicy(source, options.mode).linearTypes;
         return {
             program: ints ? { ...program, ints } : program,
-            items: topLevelItems(elaborations, iface, marks),
+            items: topLevelItems(executable, iface, marks),
+            diagnostics,
             throwProvenance: buildThrowProvenance({
                 source,
                 elaborations,
@@ -356,21 +379,22 @@ export function checkSourceWithItems(
 
 /** The checker's own schemes print names, rows and bounds; the entry has only a semantic type. */
 function topLevelItems(
-    elaborations: readonly Elaboration[],
+    definitions: readonly AnalysisDefinition[],
     iface: CheckedInterface,
     marks: boolean,
 ): TopLevelItem[] {
-    return elaborations.map((elaboration) => {
+    return definitions.map((elaboration) => {
         const ast = elaboration.source;
+        const inferred =
+            'kind' in elaboration && elaboration.kind === 'recovery'
+                ? importScheme(elaboration.id, elaboration.scheme)
+                : elaboration.signature;
         const loc = ast.loc;
         if (ast.type !== 'fn' || !ast.name)
             return {
                 name: 'entry',
                 kind: 'entry',
-                type: printSemanticType(
-                    elaboration.signature.type,
-                    elaboration.signature.quantified,
-                ),
+                type: printSemanticType(inferred.type, inferred.quantified),
                 loc,
             };
         const scheme = iface.values.get(ast.name)?.scheme;
@@ -378,10 +402,7 @@ function topLevelItems(
         let shown: { type: string; throws: ThrownCase[]; throwsSpan?: [number, number] };
         if (!scheme)
             shown = {
-                type: printSemanticType(
-                    elaboration.signature.type,
-                    elaboration.signature.quantified,
-                ),
+                type: printSemanticType(inferred.type, inferred.quantified),
                 throws: [],
             };
         else if (
@@ -714,6 +735,7 @@ export function analyzeUnit(
         rejectionScope?: Scope;
         rejectionTransform?: (expanded: Expansion) => Expansion;
         items?: readonly Exclude<TopItem, ImportItem>[];
+        typeErrors?: TypeErrorMode;
     },
 ) {
     options.sources.add(source);
@@ -728,17 +750,49 @@ export function analyzeUnit(
             rejectionScope: options.rejectionScope,
             rejectionTransform: options.rejectionTransform,
             items: options.items,
+            typeErrors: options.typeErrors,
         });
         const qualify = (e: Elaboration): Elaboration => ({ ...e, sourceId: source.id });
+        const qualifyRecovery = (recovered: RecoveredDefinition): RecoveredDefinition => ({
+            ...recovered,
+            sourceId: source.id,
+            sourcePath: source.path,
+            diagnostic: {
+                ...recovered.diagnostic,
+                primary: recovered.diagnostic.primary && {
+                    ...recovered.diagnostic.primary,
+                    sourceId: source.id,
+                },
+                related: recovered.diagnostic.related.map((r) => ({
+                    ...r,
+                    sourceId: r.sourceId ?? source.id,
+                })),
+            },
+        });
         return {
             ...result,
+            executable: result.executable.map((definition) =>
+                'kind' in definition && definition.kind === 'recovery'
+                    ? qualifyRecovery(definition)
+                    : qualify(definition),
+            ),
+            recoveries: result.recoveries.map(qualifyRecovery),
+            diagnostics: result.diagnostics.map((d) => ({
+                ...d,
+                ...(d.primary ? { primary: { ...d.primary, sourceId: source.id } } : {}),
+                related: d.related.map((r) => ({ ...r, sourceId: r.sourceId ?? source.id })),
+            })),
             elaborations: result.elaborations.map(qualify),
             tests: result.tests.map((test) =>
                 'rejects' in test
                     ? test
                     : {
                           ...test,
-                          elaborations: test.elaborations.map(qualify),
+                          elaborations: test.elaborations.map((definition) =>
+                              'kind' in definition && definition.kind === 'recovery'
+                                  ? qualifyRecovery(definition)
+                                  : qualify(definition),
+                          ),
                       },
             ),
         };
@@ -770,6 +824,7 @@ function analyze(
         rejectionScope?: Scope;
         rejectionTransform?: (expanded: Expansion) => Expansion;
         items?: readonly Exclude<TopItem, ImportItem>[];
+        typeErrors?: TypeErrorMode;
     },
 ) {
     const policy = options.policy ?? resolvePolicy(source, options.mode);
@@ -804,6 +859,7 @@ function analyze(
     // A mistake in one item is no reason to say nothing about the others.
     const problems: Diagnostic[] = [],
         failed = new Failed();
+    let blocking = prepared.errors.length > 0;
     checker.noteNames(prepared.names);
     for (const { error, lost } of prepared.errors) {
         problems.push(typeDiagnostic(source, error));
@@ -832,8 +888,45 @@ function analyze(
         failed.add(item);
     };
     /** By the position of the item, whatever order they are checked in. */
-    const checked = new Map<number, Elaboration>();
+    const checked = new Map<number, AnalysisDefinition>();
     const units = checkingOrder(prepared);
+    const recoverGroup = (unit: Unit & { kind: 'functions' }): boolean => {
+        if (
+            options.typeErrors !== 'defer' ||
+            !unit.functions.every((member) => member.declaration)
+        )
+            return false;
+        try {
+            const results = checker.checkRecoverableGroup(
+                unit.functions.map((member) => ({
+                    ast: member.item,
+                    declaration: member.declaration,
+                })),
+            );
+            results.forEach((result, i) => {
+                const index = unit.indices[i]!;
+                if ('checked' in result) {
+                    checked.set(index, result.checked.elaboration);
+                    return;
+                }
+                const diagnostic = typeDiagnostic(source, result.error);
+                problems.push(diagnostic);
+                checked.set(index, {
+                    kind: 'recovery',
+                    id: result.recovered.id,
+                    source: result.recovered.item,
+                    declaration: result.recovered.declaration,
+                    scheme: result.recovered.scheme,
+                    diagnostic,
+                });
+            });
+        } catch (error) {
+            blocking = true;
+            reportProblem(error, unit.functions[0]!.item.loc);
+            unit.functions.forEach((member) => abandon(member.item, member.declaration));
+        }
+        return true;
+    };
     // Types and functions first, so that everything after may use any of them.
     for (const unit of units) {
         if (unit.kind === 'use') continue;
@@ -846,10 +939,12 @@ function analyze(
             members.forEach((m) => abandon(m.item, m.signature));
             continue;
         }
+        if (unit.kind === 'functions' && recoverGroup(unit)) continue;
         try {
             for (const [index, elaboration] of checkUnit(checker, unit))
                 checked.set(index, elaboration);
         } catch (error) {
+            blocking = true;
             reportProblem(error, (members[0]!.item as { loc: number }).loc);
             members.forEach((m) => abandon(m.item, m.signature));
         }
@@ -859,7 +954,7 @@ function analyze(
     const definitions = inOrder();
     const tests: (
         | (Omit<CheckedTest, 'program'> & {
-              elaborations: Elaboration[];
+              elaborations: AnalysisDefinition[];
               imports: Checker['imports'];
               nominalTypes: Checker['nominalTypes'];
           })
@@ -939,19 +1034,27 @@ function analyze(
             const unit = units.find((u) => u.kind === 'use' && u.entry.index === index)!;
             for (const [at, elaboration] of checkUnit(checker, unit)) checked.set(at, elaboration);
         } catch (error) {
+            blocking = true;
             reportProblem(error, (item as { loc: number }).loc);
         }
     }
-    if (problems.length) {
-        // Items are not checked in the order they are written.
-        const at = (d: Diagnostic) => d.primary?.span.start ?? 0;
-        throw CompileError.of(
-            source,
-            problems.sort((a, b) => at(a) - at(b)),
-        );
-    }
+    // Items are not checked in the order they are written.
+    const at = (d: Diagnostic) => d.primary?.span.start ?? 0;
+    const diagnostics = problems.sort((a, b) => at(a) - at(b));
+    if (diagnostics.length && (options.typeErrors !== 'defer' || blocking))
+        throw CompileError.of(source, diagnostics);
+    const executable = inOrder();
     return {
-        elaborations: inOrder(),
+        executable,
+        elaborations: executable.filter(
+            (definition): definition is Elaboration =>
+                !('kind' in definition) || definition.kind !== 'recovery',
+        ),
+        recoveries: executable.filter(
+            (definition): definition is RecoveredDefinition =>
+                'kind' in definition && definition.kind === 'recovery',
+        ),
+        diagnostics,
         tests,
         imports: checker.imports,
         nominalTypes: checker.nominalTypes,

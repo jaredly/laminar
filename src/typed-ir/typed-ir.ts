@@ -16,6 +16,7 @@ import {
 } from '../frontend/elaborated.ts';
 import type { RecordOp } from '../frontend/ast.ts';
 import type { RowConstraint } from '../frontend/types.ts';
+import type { Span } from '../diagnostics.ts';
 
 export type ValueId = string;
 export type EncodedNumber = number | { number: 'NaN' | 'Infinity' | '-Infinity' | '-0' };
@@ -131,6 +132,12 @@ export type IRBlock = {
  */
 export type UnwindStep = Cleanup | { kind: 'discard'; value: ValueId };
 type Output = { origin: string; out: IRValue };
+/** A fatal compiler-recovery diagnostic, not a checked language exception. */
+export type TrapDiagnostic = {
+    code: string;
+    message: string;
+    source?: { file: string; span: Span };
+};
 export type Instruction =
     | (Output & { op: 'constant'; value: EncodedLiteral | boolean | null })
     | (Output & { op: 'string'; head: string; parts: { value: ValueId; tail: string }[] })
@@ -222,6 +229,11 @@ export type Instruction =
           detached?: true;
           unwind?: UnwindStep[];
       })
+    /**
+     * Stop fatally with a stable diagnostic. `out` is only the block's nominal result: it has
+     * no runtime value or storage representation and no checked-error unwind follows.
+     */
+    | (Output & { op: 'trap'; diagnostic: TrapDiagnostic })
     /** Throw the union `value`. The instruction's output is never produced. */
     | (Output & { op: 'throw'; value: ValueId; unwind: UnwindStep[] })
     /**

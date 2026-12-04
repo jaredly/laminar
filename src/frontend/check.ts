@@ -68,6 +68,13 @@ export type CheckedInterface = {
 export type CheckedExpression = Inference & { readonly ast: Linear };
 /** A definition or expression to check, with its signature if it has one. */
 export type CheckBody = { ast: Linear; declaration?: Decl };
+/** A valid declared interface, sufficient to construct a trapping implementation later. */
+export type RecoveredSignature = {
+    id: DefinitionId;
+    item: Linear & { type: 'fn' };
+    declaration: Decl;
+    scheme: Scheme;
+};
 
 /** Owns persistent definition schemes. A failed check never publishes a definition. */
 export class Checker {
@@ -796,9 +803,24 @@ export class Checker {
             this.definitionIds.set(name, stored.definitionId);
         }
     }
-    /** Recovery only: no elaboration or executable implementation is manufactured. */
-    recoverSignature(item: Linear & { type: 'fn' }, declaration: Decl): void {
+    /** Recovery only: validate and publish the interface, never a fabricated body. */
+    recoverSignature(item: Linear & { type: 'fn' }, declaration: Decl): RecoveredSignature {
         if (!item.name || item.name !== declaration.name.text || this.environment.has(item.name))
+            throw new TypeDiagnostic(
+                'declaration-name',
+                declaration.loc,
+                'Declaration must name its implementation',
+            );
+        const recovered = this.signatureForRecovery(item, declaration);
+        this.installSignature(recovered);
+        return recovered;
+    }
+
+    private signatureForRecovery(
+        item: Linear & { type: 'fn' },
+        declaration: Decl,
+    ): RecoveredSignature {
+        if (!item.name || item.name !== declaration.name.text)
             throw new TypeDiagnostic(
                 'declaration-name',
                 declaration.loc,
@@ -820,9 +842,70 @@ export class Checker {
             );
         // A linear constant is refused whatever its signature says.
         this.refuseLinearConstant(item, scheme);
-        this.environment.set(item.name, structuredClone(scheme));
-        this.definedAt.set(item.name, item.loc);
-        this.definitionIds.set(item.name, definitionIdentity(this.unitId, item.name));
+        return {
+            id: definitionIdentity(this.unitId, item.name),
+            item,
+            declaration,
+            scheme,
+        };
+    }
+
+    private installSignature(
+        recovered: RecoveredSignature,
+        scheme: Scheme = recovered.scheme,
+    ): void {
+        const name = recovered.item.name!;
+        this.definedAt.set(name, recovered.item.loc);
+        this.environment.set(name, structuredClone(scheme));
+        this.definitionIds.set(name, recovered.id);
+    }
+
+    /**
+     * Validate all declarations before checking any body. Each body gets its own solver and only
+     * the declared interfaces of its siblings; the finished group is then published together.
+     */
+    checkRecoverableGroup(bodies: readonly CheckBody[]): (
+        | { checked: CheckedExpression }
+        | { recovered: RecoveredSignature; error: TypeDiagnostic }
+    )[] {
+        const named = bodies.map(({ ast, declaration }) => {
+            if (ast.type !== 'fn' || !ast.name || !declaration)
+                throw new Error('Executable group recovery requires declared definitions');
+            if (this.environment.has(ast.name)) throw this.duplicate(ast.name, ast.loc);
+            return { ast, declaration };
+        });
+        const signatures = named.map(({ ast, declaration }) =>
+            this.signatureForRecovery(ast, declaration),
+        );
+        const results: (
+            | { checked: CheckedExpression }
+            | { recovered: RecoveredSignature; error: TypeDiagnostic }
+        )[] = [];
+        for (let i = 0; i < bodies.length; i++) {
+            const worker = this.fork(this.unitId);
+            signatures.forEach((signature, sibling) => {
+                if (sibling !== i) worker.installSignature(signature);
+            });
+            try {
+                const checked = worker.checkGroup([named[i]!])[0]!;
+                results.push({ checked });
+            } catch (error) {
+                if (!(error instanceof TypeDiagnostic)) throw error;
+                results.push({ recovered: signatures[i]!, error });
+            }
+        }
+        // A failed worker publishes nothing here; successful ownership and imports stay isolated too.
+        results.forEach((result, i) => {
+            if ('checked' in result) {
+                this.installSignature(signatures[i]!, result.checked.scheme);
+                if (result.checked.throwSightings)
+                    this.throwSightings.set(
+                        result.checked.elaboration.id,
+                        result.checked.throwSightings,
+                    );
+            } else this.installSignature(result.recovered);
+        });
+        return results;
     }
 
     define(

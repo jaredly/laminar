@@ -216,6 +216,14 @@ export function createRuntime(host: JsHost = {}) {
     return {
         natives,
         trap,
+        fatal: (diagnostic: import('../../typed-ir/typed-ir.ts').TrapDiagnostic): never => {
+            throw new BackendDiagnostic(
+                diagnostic.code,
+                diagnostic.message,
+                undefined,
+                diagnostic.source,
+            );
+        },
         construct: (name: string, items: unknown[], reporting?: ReportingDescriptor) =>
             markReported(construct(name, items), reporting),
         equal,

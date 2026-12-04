@@ -3,6 +3,7 @@ import type { Bound } from './constraints.ts';
 import { normalizeBorrowed } from './normalize-borrowed.ts';
 import { normalizeVectors } from './normalize-vectors.ts';
 import type { Decl, Linear } from './ast.ts';
+import type { Diagnostic } from '../diagnostics.ts';
 import { type FlowTy, type RowConstraint, type Scheme, type Solver, type Ty } from './types.ts';
 
 export type NodeId = string;
@@ -141,6 +142,7 @@ export type BindingRecord = {
     initialType: SemanticType;
 };
 export type Elaboration = {
+    kind?: 'elaboration';
     sourceId?: string;
     schemaVersion: 1;
     id: string;
@@ -245,6 +247,20 @@ export type ElaborationContext = {
     id: string;
     definitions?: ReadonlyMap<string, DefinitionId>;
 };
+
+/** A checked declared interface whose invalid body is represented only by a fatal trap. */
+export type RecoveredDefinition = {
+    kind: 'recovery';
+    id: DefinitionId;
+    source: Linear & { type: 'fn' };
+    declaration: Decl;
+    scheme: Scheme;
+    diagnostic: Diagnostic;
+    sourceId?: string;
+    sourcePath?: string;
+};
+
+export type AnalysisDefinition = Elaboration | RecoveredDefinition;
 
 export function freezeTree<T>(value: T): T {
     if (value && typeof value === 'object' && !Object.isFrozen(value)) {

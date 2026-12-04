@@ -20,7 +20,7 @@ import { preludeTypes } from './frontend/builtins.ts';
 import { builtinSourceBindings } from './frontend/builtin-modules.ts';
 import { isBuiltinTypeName, isPreludeTypeName } from './frontend/type-names.ts';
 import { lowerTypedProgram } from './typed-ir/lower-typed.ts';
-import type { Elaboration } from './frontend/elaborated.ts';
+import type { AnalysisDefinition } from './frontend/elaborated.ts';
 import { TypeDiagnostic, mapFlow, mapType, type Ty } from './frontend/types.ts';
 import { Inferencer, type TypeDefinition } from './frontend/infer.ts';
 import type { IRScheme } from './typed-ir/typed-ir.ts';
@@ -41,6 +41,7 @@ export function analyzeProgram(root: SourceUnit, options: ModuleGraphOptions = {
     const interfaces = new Map<ModuleUnit, ModuleInterface>();
     const analyses = new Map<ModuleUnit, ReturnType<typeof analyzeUnit>>();
     const diagnostics: Diagnostic[] = [];
+    let blocking = false;
     const bindings = new Map<
         ModuleUnit,
         {
@@ -49,7 +50,7 @@ export function analyzeProgram(root: SourceUnit, options: ModuleGraphOptions = {
             constants: ReadonlySet<string>;
         }
     >();
-    const elaborations: Elaboration[] = [];
+    const elaborations: AnalysisDefinition[] = [];
     const imports = new Map<string, IRScheme>();
     // Resolved metadata is needed for transitive types, but gives no source spelling to them.
     const metadata: CheckedInterface = {
@@ -150,8 +151,12 @@ export function analyzeProgram(root: SourceUnit, options: ModuleGraphOptions = {
             }
         }
         // A failed dependency publishes no interface. Continue independent graph branches.
-        if (unavailable) continue;
+        if (unavailable) {
+            blocking = true;
+            continue;
+        }
         if (errors.length) {
+            blocking = true;
             diagnostics.push(...errors);
             continue;
         }
@@ -249,6 +254,45 @@ export function analyzeProgram(root: SourceUnit, options: ModuleGraphOptions = {
                 },
             };
         };
+        const report = (found: readonly Diagnostic[]) => {
+            const display = new Map<string, string>();
+            for (const [name, target] of [...types, ...values])
+                if (!display.has(target)) display.set(target, name);
+            if (originalNames)
+                for (const name of [
+                    ...originalNames.types.keys(),
+                    ...originalNames.values.keys(),
+                    ...originalNames.members.keys(),
+                ])
+                    display.set(identity(name), name);
+            for (const name of metadata.types.keys()) {
+                if (display.has(name)) continue;
+                const declaration = decodeDeclarationIdentity(name);
+                if (!declaration) continue;
+                const source = graph.sources.get(declaration.sourceId);
+                const file = source.path.replace(`${graph.sourceRoot}/`, '').replace(/\.lm$/, '');
+                const typeName = graph.units.get(source.id)?.typeName;
+                const suffix =
+                    declaration.path[0] === typeName ? declaration.path.slice(1) : declaration.path;
+                display.set(name, [file, ...suffix].join('.'));
+            }
+            const show = (text: string) =>
+                [...display]
+                    .sort(([a], [b]) => b.length - a.length)
+                    .reduce((s, [id, name]) => s.replaceAll(id, name), text);
+            diagnostics.push(
+                ...found.map((d) => ({
+                    ...d,
+                    message: show(d.message),
+                    help: d.help.map(show),
+                    primary: d.primary && {
+                        ...d.primary,
+                        ...(d.primary.label ? { label: show(d.primary.label) } : {}),
+                    },
+                    related: d.related.map((mark) => ({ ...mark, label: show(mark.label) })),
+                })),
+            );
+        };
         try {
             const checked = analyzeUnit(unit.source, {
                 sources: graph.sources,
@@ -263,7 +307,9 @@ export function analyzeProgram(root: SourceUnit, options: ModuleGraphOptions = {
                 transform,
                 rejectionScope,
                 rejectionTransform: (expanded) => transform(expanded, true),
+                typeErrors: options.typeErrors,
             });
+            report(checked.diagnostics);
             const exports = new Map<string, Export>();
             if (unit.typeName) {
                 const add = (name: string, kind: Export['kind'], loc: number) => {
@@ -371,15 +417,19 @@ export function analyzeProgram(root: SourceUnit, options: ModuleGraphOptions = {
                 constants: new Set(originalNames!.constants),
             });
             elaborations.push(
-                ...checked.elaborations.map((elaboration) => ({
-                    ...elaboration,
-                    bindings: elaboration.bindings.map((binding) => {
-                        const declaration = decodeDeclarationIdentity(binding.name);
-                        return declaration
-                            ? { ...binding, displayName: declaration.path.join('.') }
-                            : binding;
-                    }),
-                })),
+                ...checked.executable.map((elaboration) =>
+                    'kind' in elaboration && elaboration.kind === 'recovery'
+                        ? elaboration
+                        : {
+                              ...elaboration,
+                              bindings: elaboration.bindings.map((binding) => {
+                                  const declaration = decodeDeclarationIdentity(binding.name);
+                                  return declaration
+                                      ? { ...binding, displayName: declaration.path.join('.') }
+                                      : binding;
+                              }),
+                          },
+                ),
             );
             for (const entry of checked.imports) {
                 const previous = imports.get(entry.definition);
@@ -462,74 +512,37 @@ export function analyzeProgram(root: SourceUnit, options: ModuleGraphOptions = {
             interfaces.set(unit, { source: unit.source, exports, checked: published });
         } catch (e) {
             if (!(e instanceof CompileError)) throw e;
-            const display = new Map<string, string>();
-            for (const [name, target] of [...types, ...values])
-                if (!display.has(target)) display.set(target, name);
-            if (originalNames)
-                for (const name of [
-                    ...originalNames.types.keys(),
-                    ...originalNames.values.keys(),
-                    ...originalNames.members.keys(),
-                ])
-                    display.set(identity(name), name);
-            for (const name of metadata.types.keys()) {
-                if (display.has(name)) continue;
-                const declaration = decodeDeclarationIdentity(name);
-                if (!declaration) continue;
-                const source = graph.sources.get(declaration.sourceId);
-                const file = source.path.replace(`${graph.sourceRoot}/`, '').replace(/\.lm$/, '');
-                const typeName = graph.units.get(source.id)?.typeName;
-                const suffix =
-                    declaration.path[0] === typeName ? declaration.path.slice(1) : declaration.path;
-                display.set(name, [file, ...suffix].join('.'));
-            }
-            const show = (text: string) =>
-                [...display]
-                    .sort(([a], [b]) => b.length - a.length)
-                    .reduce((s, [id, name]) => s.replaceAll(id, name), text);
-            diagnostics.push(
-                ...e.diagnostics.map((d) => ({
-                    ...d,
-                    message: show(d.message),
-                    help: d.help.map(show),
-                    primary: d.primary && {
-                        ...d.primary,
-                        ...(d.primary.label ? { label: show(d.primary.label) } : {}),
-                    },
-                    related: d.related.map((mark) => ({ ...mark, label: show(mark.label) })),
-                })),
-            );
+            blocking = true;
+            report(e.diagnostics);
         }
     }
-    if (diagnostics.length) {
-        const chains = new Map<ModuleUnit, Diagnostic['related']>([[graph.root, []]]);
-        const visit = (unit: ModuleUnit) => {
-            for (const edge of unit.imports) {
-                if (chains.has(edge.target)) continue;
-                chains.set(edge.target, [
-                    ...chains.get(unit)!,
-                    {
-                        sourceId: unit.source.id,
-                        span: { start: edge.item.loc, end: edge.item.loc + 6 },
-                        label: 'imported here',
-                    },
-                ]);
-                visit(edge.target);
-            }
-        };
-        visit(graph.root);
-        throw CompileError.inSources(
-            graph.sources,
-            diagnostics.map((d) => ({
-                ...d,
-                related: [
-                    ...d.related,
-                    ...(chains.get(graph.units.get(d.primary?.sourceId ?? '')!) ?? []),
-                ],
-            })),
-        );
-    }
+    const chains = new Map<ModuleUnit, Diagnostic['related']>([[graph.root, []]]);
+    const visit = (unit: ModuleUnit) => {
+        for (const edge of unit.imports) {
+            if (chains.has(edge.target)) continue;
+            chains.set(edge.target, [
+                ...chains.get(unit)!,
+                {
+                    sourceId: unit.source.id,
+                    span: { start: edge.item.loc, end: edge.item.loc + 6 },
+                    label: 'imported here',
+                },
+            ]);
+            visit(edge.target);
+        }
+    };
+    if (diagnostics.length) visit(graph.root);
+    const reported = diagnostics.map((d) => ({
+        ...d,
+        related: [
+            ...d.related,
+            ...(chains.get(graph.units.get(d.primary?.sourceId ?? '')!) ?? []),
+        ],
+    }));
+    if (reported.length && (options.typeErrors !== 'defer' || blocking))
+        throw CompileError.inSources(graph.sources, reported);
     return {
+        diagnostics: reported,
         graph,
         interfaces,
         analyses,
