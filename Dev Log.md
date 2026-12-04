@@ -1,8 +1,16 @@
 
-Current work:
-claude:
-    - deferred-type-errors
-    - single-build-compiled-tests
+-> [x]: where-clauses-plan
+-> then: effects-tracking-plan
+-> then: platforms pls
+-> then: we can have an actually interested web sandbox yeahhhh
+    -> a 'web canvas' platform
+    -> a 'web chat ui' platform
+-> then: perf pls
+
+AT SOME POINT
+I want a way to measure the effectiveness of various models vs each other.
+-> how many tokens do they use
+-> what percent of my weekly allotment w/ that model does that account for?
 
 
 ---

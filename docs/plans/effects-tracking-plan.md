@@ -1,20 +1,24 @@
 # Effects tracking
 
-Status: proposed. The surface syntax is decided ([Syntax](#syntax)). Open questions are under [Decisions to make](#decisions-to-make).
+Status: proposed. The surface syntax is decided ([Syntax](#syntax)). Open questions are under
+[Decisions to make](#decisions-to-make).
 
 ## Goal
 
-Every function type says which side effects a call may perform, inferred from what it calls. This
-is tracking only, like checked errors ([exceptions plan](../done/exceptions-plan.md)): there are
-no handlers, no resumption and no user-defined operations.
+Every function type says which side effects a call may perform, inferred from what it calls, and
+every lens type says which effects ending it may perform. The purpose is a contract: a published
+library states what each export can do. This is tracking only, like checked errors
+([exceptions plan](../done/exceptions-plan.md)): there are no handlers, no resumption and no user-defined operations.
 
 - An effect is a name with no arguments, such as `Stdout`.
 - Only builtins introduce effects. Everything else inherits them from what it calls.
 - Nothing removes an effect. `try`/`catch` does not, and neither does `inject`.
 - Effects do not change evaluation. A program behaves the same with or without them.
 - Constants have no effects.
+- A function marked `![]` performs nothing observable during a call, including by ending lenses.
+- A published library states every effect of every export ([Published libraries](#published-libraries)).
 - The playground shows where each effect comes from.
-- Backends may use effects to choose cheaper calling conventions.
+- Backends may later use effects to choose cheaper calling conventions.
 
 ## What exists today
 
@@ -25,8 +29,9 @@ no handlers, no resumption and no user-defined operations.
 | Builtin errors are one table, `checkedErrors` in `src/runtime-imports.ts` | Builtin effects can be a sibling table |
 | `NativeSemantics` has hand-written `suspends` and `hostIo` flags (`src/native-semantics.ts`) | They overlap with effects and must be kept consistent |
 | A `const` must be literal data (`constant-literal`, `src/frontend/impls.ts`) | Constants are already effect-free; the rule matters once that restriction is relaxed |
-| The TypeScript backend is either wholly generator-based or wholly direct (`src/backends/ts/lower.ts`) | Per-function coloring is the main performance opportunity |
-| `rt.call` accepts both generators and plain results (`src/backends/ts/runtime.ts`) | A suspending caller can already call a direct function |
+| A lens in a type is a `flow` position (`src/frontend/types.ts`) | Cleanup effects are one more property there, beside `owned` |
+| A lens cleanup cannot throw or use a dependency | Effects are the first thing a lens type has to carry about its cleanup |
+| There is no step that publishes a library | The full-specification rule needs one, or a checker option |
 
 ## Builtin effects
 
@@ -71,25 +76,34 @@ fn logged(f) { print("calling")
     f() }
 ```
 
+Rows that allow repeated labels, as `needs` rows do, would avoid the limit. They still relate rows
+by equality, so passing a pure function where an effectful one is expected needs open rows or
+widening.
+
 Errors can justify that limit because `catch` removes cases. Effects are never removed, so plain
 set union is enough, and it has no failure case during inference.
 
 Rules:
 
-- Each arrow has one effect variable. A variable holds a set of names, a set of included
-  variables, and optionally an upper bound from an annotation.
+- Each arrow and each lens type has one effect variable. A variable holds a set of names, a set
+  of included variables, and optionally an upper bound from an annotation.
 - A call adds the callee's effect variable to the enclosing body's.
+- Ending a lens adds the lens's effect variable to the enclosing body's.
 - Creating a closure performs nothing. Its body's effects go on its own arrow.
 - Unifying two arrows merges their effect variables. This over-approximates: a pure closure and a
-  printing closure put in one list both read as printing. It never rejects an unannotated program.
+  printing closure put in one list both read as printing. It never rejects an unannotated program,
+  but an annotation can then fail far from the cause: the pure closure no longer fits an `![]`
+  parameter. The diagnostic should say where the two were merged.
 - An upper bound that is exceeded is the only error (`undeclared-effect`).
 - Using a top-level definition as a value instantiates an arrow that can still grow, so a pure
   function fits where an effectful one is expected. Closed arrows in two annotated positions need
   the same treatment `widen` gives `throws`.
 - Recursion groups are solved together at the end of the group. Sets only grow and there are
   finitely many names, so a fixed point exists. None of `Later` or `settleGroupThrows` is needed.
-- Generalization keeps, for each arrow in the scheme, its names and the scheme variables it
-  includes. Intermediate variables are eliminated.
+- Generalization keeps, for each effect variable in the scheme, its names, the scheme variables it
+  includes **and its upper bound**. Intermediate variables are eliminated, and their bounds move to
+  the variables they include. Without this, an `![]` function that calls a parameter would accept a
+  printing function from another definition or module.
 
 Put this in a new `src/effects.ts` beside `src/throws.ts`.
 
@@ -97,16 +111,37 @@ Put this in a new `src/effects.ts` beside `src/throws.ts`.
 
 - **Dependencies.** An entry's function type carries effects like any arrow. A function using
   `#log` includes the effects of `log` through the dependency row, as it does for throws.
-- **Lens cleanups.** Unlike errors and dependencies, effects are allowed. They count toward the
-  function that creates the lens. A function that only receives and ends the lens does not list
-  them; see the coloring caveat below.
+- **Lenses.** See [Lens cleanups](#lens-cleanups).
 - **Tests** may perform any effect. So may the file's final entry expression.
 - **Modules.** Effects are part of exported schemes, so they must appear in interface
   serialization, type keys (`typed-ir.ts`) and build cache hashes.
 
+## Lens cleanups
+
+A lens type carries the effects of ending it. Whoever ends the lens performs them, so a function
+handed an owned lens lists what its cleanup does.
+
+- Creating a lens performs its setup. The cleanup's effects go on the lens type, not on the
+  creating function.
+- Ending a lens adds the type's effects to the body that ends it, at scope exit and when a throw
+  leaves the scope.
+- Reborrowing (`~x` passed to a borrowing parameter) ends nothing and adds nothing.
+- Passing a lens to a `mut ~` parameter moves the obligation: the callee adds the effects when it
+  ends the lens.
+- A producer that returns a lens it was given includes that lens's effects in its result's,
+  beside those of its own cleanup.
+- Where two lens values unify, such as in the arms of a branch, their effect variables merge.
+
+So these positions carry effects: `mut ~` parameters and lens results, including those inside
+function types. A borrowing `~` parameter does not, since its callee cannot end it. A closure that
+captures an owned lens and ends it counts the effects in its own body.
+
+Cleanups still cannot throw or use dependencies.
+
 ## Syntax
 
-Effects are marked with `!` inside the existing `={...}>` braces.
+On function types, effects are marked with `!` inside the existing `={...}>` braces. Lens types
+have a [suffix](#lens-types).
 
 | Written | Meaning |
 | --- | --- |
@@ -137,6 +172,28 @@ With dependencies and errors forwarded from a callback as well:
 (Id, (User) ={e, [...x], !f}> b) ={e, db: Db, [NotFound(Id), ...x], !Stdout, !f}> b
 ```
 
+### Lens types
+
+A lens type's cleanup effects are written after it, marked with `!`.
+
+The forms are the same as those after `={`.
+
+| Written | Meaning |
+| --- | --- |
+| `~File!FileWrite` | one effect |
+| `File/Int!FileWrite` | the same, on the expanded form |
+| `~File![FileWrite, FileClose]` | several effects |
+| `~File![]` | a cleanup with no effects |
+| `~File!e` or `~File![...e]` | an effect variable |
+| `~File![FileWrite, ...e]` | names and a variable |
+| `~File` | inferred |
+
+`FileClose` is only illustrative; it is not a builtin effect.
+
+The suffix covers the whole lens, so it follows the right side of a `/`. The lexer already splits
+`!` from what is around it in each spelling above. The grammar rules are not written: spaced and
+applied types lex flat, so `~File(a)!X`, `=File!X`, `/=` and dotted names need checking.
+
 ### Inferred effects
 
 An omitted effect set is a fresh variable that the body and the uses may fill. Contract checking
@@ -156,6 +213,16 @@ forwards their effects. Existing annotations keep working: this adds no breaking
 
 In a dependency entry written in a signature, omitted effects are inferred too.
 
+A signature that limits a callback differs from one that forwards its effects:
+
+| Written | Meaning |
+| --- | --- |
+| `((a) => b) ={!Stdout}> b` | the callback may do at most `Stdout` |
+| `((a) ={!e}> b) ={!Stdout, !e}> b` | any callback; the function itself adds `Stdout` |
+
+The first is easy to write when the second was meant, so `undeclared-effect` on a parameter's
+effects should suggest an effect variable.
+
 ### Type declarations
 
 A declared type has no body to infer from.
@@ -167,7 +234,7 @@ A declared type has no body to infer from.
   type, including nested ones. It breaks existing declarations that hold functions, which must be
   updated in stage 2.
 
-Dependency entries inside such declarations follow the same rule.
+Dependency entries and lens types inside such declarations follow the same rule.
 
 ### Printing and parsing
 
@@ -177,6 +244,22 @@ Dependency entries inside such declarations follow the same rule.
 - `!` means `dup` in terms. Type grammar is separate, but the lexing of `!Name`, `![...]` and
   `!e` inside braces has not been tried.
 - Builtin signatures always state their effects, including the empty set.
+
+## Published libraries
+
+Publishing requires every export to be fully specified, with nothing inferred. Otherwise a change
+to a body could silently change what the library promises.
+
+- Applies to every exported item, including `impl` members and exported types, and to every part
+  of each signature: parameter and result types, needs, errors and effects.
+- Applies at every depth: callbacks, dependency entries, `mut ~` parameters and lens results.
+- `=>` and a missing `!` term are therefore not allowed in an export. `={HttpError}>` states no
+  effects; it needs `![]` or a list.
+- A structural alias that leaves effects out counts as inferred where an export uses it.
+- Private definitions, and modules checked for ordinary builds, may still infer.
+- The error is `inferred-export`, and its help prints the inferred signature to paste in.
+
+There is no publish step today. Until there is one, this is a checker option.
 
 ## Constants and comptime
 
@@ -197,8 +280,9 @@ would need to be evaluated once and materialized per use.
 
 ## Provenance and the playground
 
-Generalize `src/throw-provenance.ts` to take a case name of either kind. Effect sites are simpler:
-only `call` (including `spawn`), with no `throw` or `rethrow`. A route ends at a builtin, an
+Generalize `src/throw-provenance.ts` to take a case name of either kind. Effects have no `throw`
+or `rethrow` sites, only `call` (including `spawn`) and the two kinds listed at the end of this
+section. A route ends at a builtin, an
 import, a cycle, a declaration, or a callback.
 
 **Callbacks need a new leaf, and errors need it too.** Today, for
@@ -223,48 +307,17 @@ In `src/frontend.ts` and `web/App.tsx`:
 - Replace `abbreviateThrows`' search for the last bracket in the braces (`lastBracket`). With a
   second bracketed list it would pick the wrong one. Have the printer return the spans.
 - Let each abbreviation expand independently, sharing one route-list component.
+- Ending a lens is a second kind of effect site, beside a call. Its route continues into the
+  cleanup of the producer, or ends at the parameter or import the lens came from.
+- An effect that arrived by merging two types has no call behind it. Record where the merge was.
 - Add the effect graph to `Inspection`, including the empty fallbacks in `useInspection.ts`.
 
 As now, items and provenance are only produced for single-file programs.
 
-## Using effects for async compilation
+## Using effects in backends
 
-A target profile lists which effects suspend. Inference never depends on this; only backends do.
-
-| TypeScript host | Suspending effects |
-| --- | --- |
-| Synchronous (Node, Bun) | `Channel`, `Sleep` |
-| Cannot block (browser) | `Channel`, `Sleep`, `Stdin` |
-
-`Network` would join these when TypeScript supports sockets. `Spawn` is not listed, because
-spawning only queues a task, but a program that spawns still needs `main` run by the scheduler.
-
-### TypeScript
-
-A function is a generator only if its arrow's effects include a suspending one.
-
-- **Color by the arrow's type, not the body.** Where inference merged a pure closure with a
-  suspending one, both are generators, so every value at a given type agrees.
-- A generator may call a direct function through `rt.call` as it does now. Static knowledge also
-  lets it call a known direct function without `rt.call` or `yield*`.
-- A direct function can only call arrows with no suspending effect, so it never receives a
-  generator. Debug mode should assert this.
-- **Generic effect variables.** TypeScript output is not monomorphized, so `map(f)` is one
-  function for every `f`. First version: if an arrow has an effect variable and the program
-  suspends anywhere, it is a generator. Later: emit direct and generator copies where measurements
-  justify it.
-- **Lens finishes.** A cleanup with a suspending effect can be run by a function that does not
-  list it. First version: such a program falls back to whole-program suspending mode.
-- **Spawners are over-colored.** A function that only spawns a blocking task includes that task's
-  effects, so it becomes a generator. This is safe. Recording task effects separately could fix it
-  later.
-- The runtime's `suspending` option currently picks one convention for natives, `inject`,
-  `supply` and lens helpers. Each needs to follow the color of the value it handles. This is the
-  bulk of the backend work.
-- A useful side effect: a library module could export non-suspending functions even if other
-  code in it uses tasks (today `ts-export` rejects the combination).
-
-Measure the gain on a task program with a hot pure loop before doing the finer refinements.
+Per-function TypeScript coloring is deferred to
+[its own note](effects-ts-coloring-plan.md). It does not affect the type design.
 
 ### C
 
@@ -306,18 +359,22 @@ Each stage leaves `bun run test` and `bunx tsc --noEmit` passing.
    (`laminar.cst`, then regenerate), annotations, printing, diagnostics and help text,
    highlighting, the `missing-effects` rule and updating existing declarations. Tests: both list spellings, omitted versus
    `![]`, printed types reading back, inference through direct calls, callbacks, recursion groups,
-   dependencies, `spawn` in both modes, builtins used as values, and annotation limits.
-3. **IR and modules.** `elaborated.ts`, `typed-ir.ts`, `verify-ir.ts` (an effects counterpart of
+   dependencies, `spawn` in both modes, builtins used as values, annotation limits, and limits on
+   parameters surviving generalization and module boundaries.
+3. **Lens effects.** Syntax, `effects` on `flow` positions, and adding them where lenses end.
+   Tests: a moved lens, a returned lens, a throw through a lens scope, merged branches, and an
+   `![]` function refusing a lens with a printing cleanup.
+4. **IR and modules.** `elaborated.ts`, `typed-ir.ts`, `verify-ir.ts` (an effects counterpart of
    `throwsWithin`), specialization, module interfaces and cache keys. Specialization must not
    create instances that differ only in effects, to stay clear of the instance limit. No change to
    generated code.
-4. **Constants.** The checker rule.
-5. **Provenance and playground.** Effect graph, `TopLevelItem`, panel.
-6. **TypeScript coloring.** Target profile and per-function color, checked by running the existing
-   task corpus under Bun and Node against the evaluator, comparing output order.
+5. **Published libraries.** The full-specification check.
+6. **Constants.** The checker rule.
+7. **Provenance and playground.** Effect graph, `TopLevelItem`, panel.
 
-Stages 4 and 5 are independent of 6. Computed constants, two-copy generics and C mode inference
-(which depends on green threads) are follow-ups.
+Stages 5 to 7 are independent of each other. Stages 2 and 3 should ship together, since `![]`
+does not mean what it says until lenses carry effects. Computed constants, TypeScript coloring and
+C mode inference (which depends on green threads) are follow-ups.
 
 ## Decisions to make
 
@@ -325,9 +382,8 @@ Stages 4 and 5 are independent of 6. Computed constants, two-copy generics and C
 | --- | --- |
 | Print `![]` on effect-free arrows? | Yes, so printed types read back with the same meaning |
 | Sets or rows? | Sets with inclusion |
-| Are the effect names the right granularity? | Start with the table above. `Network` could split into waiting and non-waiting parts later |
+| Are the effect names the right granularity? | Settle before any library is published: the names are part of its contract, and splitting one breaks signatures that list it |
 | Is `Heap` worth an effect? | Yes, so computed constants cannot observe the allocator |
-| May lens cleanups perform effects? | Yes, with the TypeScript fallback |
 
 ## Out of scope
 
