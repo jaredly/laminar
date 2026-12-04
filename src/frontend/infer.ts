@@ -2324,6 +2324,7 @@ export class Inferencer {
             m.deferred.forEach((check) => check());
             m.requireNoNeeds(m.rootNeeds, m.ast.loc);
             m.requireNoThrows(m.itemSink);
+            m.requireNoConstantEffects();
         }
         group.silentTasks.forEach((check) => check());
         if (group.mutual) Inferencer.settleGroupCallbacks(group);
@@ -2745,6 +2746,24 @@ export class Inferencer {
         }
         const tail = this.throws.tail(row);
         if (tail) this.solver.closeRow(tail, NOWHERE);
+    }
+    /**
+     * Evaluating a constant must have no effects. Its value is the body of the function that
+     * stands for it, so that function's arrow is what must have none. This does not rest on
+     * `constant-literal`, which refuses every call by its syntax.
+     */
+    private requireNoConstantEffects(): void {
+        const n = this.ast;
+        if (n.type !== 'fn' || !n.constant) return;
+        const type = this.solver.prune(this.type!);
+        if (type.tag !== 'fn') return;
+        const found = this.solver.effects.held(type.effects);
+        if (!found) return;
+        this.error(
+            'effect-in-constant',
+            found.path.filter((e) => e.loc >= 0).at(-1)?.loc ?? n.loc,
+            `The constant \`${n.name}\` can have no effects, but this performs \`${found.written}\``,
+        );
     }
     /**
      * An arrow the definition answers with throws only what its body does: a remainder that

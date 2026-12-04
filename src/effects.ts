@@ -138,6 +138,26 @@ export class EffectGraph {
         }
         return atoms;
     }
+    /** The places `atom`, which `origin` has, went through to get to where `reached` starts. */
+    private path(atom: Atom, origin: number, reached: ReturnType<EffectGraph['reaching']>): Edge[] {
+        const path: Edge[] = [];
+        if (typeof atom === 'string')
+            path.push({ loc: this.names.get(origin)!.get(atom)!, why: 'call' });
+        for (let step = reached.get(origin); step; step = reached.get(step.next))
+            path.push(step.edge);
+        return path;
+    }
+    /** One thing `variable` holds, if it holds any, and the places it went through. */
+    held(variable: number): { written: string; path: Edge[] } | undefined {
+        const reached = this.reaching(variable);
+        const found = this.value(variable, reached).entries().next().value;
+        if (!found) return undefined;
+        const [atom, origin] = found;
+        return {
+            written: typeof atom === 'string' ? atom : `!${this.rigids.get(atom)!}`,
+            path: this.path(atom, origin, reached),
+        };
+    }
     /**
      * The first bound that is exceeded. What a bound with a flexible variable does not name
      * goes into that variable, which is part of solving rather than a failure.
@@ -167,14 +187,7 @@ export class EffectGraph {
                             changed = true;
                             continue;
                         }
-                        const path: Edge[] = [];
-                        if (typeof atom === 'string')
-                            path.push({
-                                loc: this.names.get(origin)!.get(atom)!,
-                                why: 'call',
-                            });
-                        for (let step = reached.get(origin); step; step = reached.get(step.next))
-                            path.push(step.edge);
+                        const path = this.path(atom, origin, reached);
                         return {
                             atom,
                             written: typeof atom === 'string' ? atom : `!${this.rigids.get(atom)!}`,

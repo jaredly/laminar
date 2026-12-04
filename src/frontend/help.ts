@@ -10,6 +10,7 @@ const help: Record<string, string> = {
         'the effects are Stdout, Stdin, FileRead, FileWrite, Network, Spawn, Channel, Sleep, Random and Heap',
     'missing-effects': 'write `![]` for a function that has no effects, as in `() ={![]}> ()`',
     'open-effects': 'list the effects the function may perform, as in `={![Stdout]}>`',
+    'effect-in-constant': 'declare it as a function instead, with `fn`, and call that',
     'dual-only': 'start the file with `// laminar: dual`, or compile it with `--mode dual`',
     'field-target': 'bind the value with `let` first, then take the field of that name',
     'immutable-definition': 'a definition cannot change: copy it into a `let mut` binding',

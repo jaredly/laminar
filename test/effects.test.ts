@@ -118,6 +118,52 @@ describe('written effects', () => {
     });
 });
 
+describe('constants', () => {
+    // `constant-literal` refuses these by their syntax before the checker sees them, so mark
+    // a parsed function as the one that stands for a constant.
+    const constant = (source: string, mode: Mode) => {
+        const checker = new Checker(undefined, undefined, policyFor(mode));
+        const items = parseSource(source).items.map((item) => {
+            if (item.kind !== 'valid') throw new Error(`Parse failed: ${source}`);
+            return item.value;
+        });
+        const { functionGroups } = prepareFile(items);
+        try {
+            functionGroups.forEach((group, i) => {
+                const members = checker.checkGroup(
+                    group.map((f) => ({
+                        ast:
+                            i === functionGroups.length - 1
+                                ? ({ ...f.item, constant: true } as typeof f.item)
+                                : f.item,
+                        declaration: f.declaration,
+                    })),
+                );
+                checker.publishGroup(members);
+            });
+        } catch (error) {
+            if (error instanceof TypeDiagnostic) return error.code;
+            throw error;
+        }
+        return 'accepted';
+    };
+
+    describe.each(['pure', 'dual'] as const)('in %s mode', (mode) => {
+        it.each([
+            ['fn c() 1', 'accepted'],
+            // Using a function as a value, or making one, performs nothing.
+            ['fn c() sleep', 'accepted'],
+            ['fn c() { fn () sleep(1) }', 'accepted'],
+            ['fn pure() 1\nfn c() pure()', 'accepted'],
+            ['fn c() sleep(1)', 'effect-in-constant'],
+            ['fn f() sleep(1)\nfn c() f()', 'effect-in-constant'],
+            ['fn apply(g) g()\nfn c() apply(fn () sleep(1))', 'effect-in-constant'],
+            ['fn c() { spawn(fn () ())\n 1 }', 'effect-in-constant'],
+            ['c :: () => ()\nfn c() sleep(1)', 'effect-in-constant'],
+        ])('%s', (source, expected) => expect(constant(source, mode)).toBe(expected));
+    });
+});
+
 it('keeps limits and effects across module boundaries', () => {
     const lib = `type Lib := Int
 impl Lib {
