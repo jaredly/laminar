@@ -1,6 +1,8 @@
 /** Runs a file's tests as compiled programs. Needs the target's toolchain, under Node or Bun. */
 import { spawnSync } from 'node:child_process';
-import { rmSync } from 'node:fs';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { buildCompiled, compileProgram, CompileError } from './compiler.ts';
 import type { TargetConfig } from './backend/target.ts';
 import type { CheckedTest } from './frontend.ts';
@@ -11,6 +13,7 @@ import {
     type TestOptions,
     type TestReport,
 } from './test-runner.ts';
+import { mergeTestPrograms } from './typed-ir/merge-programs.ts';
 
 export type CompiledTestOptions = TestOptions & {
     target: TargetConfig;
@@ -21,21 +24,57 @@ export type CompiledTestOptions = TestOptions & {
 };
 
 /**
- * Each test is built and run as a program of its own, so a checked failure ends only that test, and
- * something the target does not support fails only the tests that use it.
+ * The tests are built into one program, which is run once for each of them, so a checked failure
+ * ends only that test. If that program cannot be built, each test is built as a program of its
+ * own, so something the target does not support fails only the tests that use it.
  */
 export function runCompiledTests(source: string, options: CompiledTestOptions): TestReport[] {
-    return selectTests(source, options.mode, options.filter, options).map((test) =>
-        isRejection(test)
-            ? { ...test, output: '' }
-            : { ...runCompiled(source, test, options), source: test.source },
-    );
+    const selected = selectTests(source, options.mode, options.filter, options);
+    const tests = selected.filter((test): test is CheckedTest => !isRejection(test));
+    const built = tests.length ? buildTogether(source, tests, options) : undefined;
+    try {
+        let index = 0;
+        return selected.map((test) => {
+            if (isRejection(test)) return { ...test, output: '' };
+            const report = built
+                ? runBuilt(built, [String(index++)], test, options)
+                : runAlone(source, test, options);
+            return { ...report, source: test.source };
+        });
+    } finally {
+        if (built) rmSync(built.directory, { recursive: true, force: true });
+    }
 }
 
-function runCompiled(source: string, test: CheckedTest, options: CompiledTestOptions): TestReport {
+type Built = ReturnType<typeof buildCompiled>;
+
+/** One program for all the tests, or nothing if the target refuses some part of it. */
+function buildTogether(
+    source: string,
+    tests: readonly CheckedTest[],
+    options: CompiledTestOptions,
+): Built | undefined {
+    const { target } = options;
+    const directory = mkdtempSync(join(tmpdir(), 'laminar-build-'));
+    try {
+        const { program, entries } = mergeTestPrograms(tests.map((test) => test.program));
+        const compiled = compileProgram(program, tests[0]!.sources ?? source, {
+            target,
+            dispatch: entries,
+        });
+        return buildCompiled(compiled, target, { ...options, directory });
+    } catch (error) {
+        // Nothing here is reported: building each test alone says what is wrong, and where.
+        rmSync(directory, { recursive: true, force: true });
+        if (!(error instanceof CompileError)) throw error;
+        return undefined;
+    }
+}
+
+function runAlone(source: string, test: CheckedTest, options: CompiledTestOptions): TestReport {
     const { name, location } = test,
-        { target, timeout = 10_000 } = options;
-    let built: ReturnType<typeof buildCompiled>;
+        { target } = options;
+    let built: Built;
     try {
         built = buildCompiled(
             compileProgram(test.program, test.sources ?? source, { target }),
@@ -59,44 +98,53 @@ function runCompiled(source: string, test: CheckedTest, options: CompiledTestOpt
         };
     }
     try {
-        const ran = spawnSync(built.command, built.args, {
-            input: '',
-            encoding: 'utf8',
-            timeout,
-            maxBuffer: 16 * 1024 * 1024,
-        });
-        const output = ran.stdout ?? '';
-        // A run that finishes prints the test's `()` last, after a record separator if the
-        // program does any host I/O.
-        if (ran.status === 0) {
-            // The runner boundary catches language errors and returns a display string.
-            // Host output precedes the final JSON string, separated by a record marker.
-            const end = output.trimEnd();
-            const start = end.lastIndexOf('\x1e') + 1;
-            const result = JSON.parse(end.slice(start)) as unknown;
-            return {
-                name,
-                location,
-                output: output.slice(0, start ? start - 1 : 0),
-                ...testResult(result),
-            };
-        }
-        if ((ran.error as NodeJS.ErrnoException | undefined)?.code === 'ETIMEDOUT')
-            return {
-                name,
-                location,
-                output,
-                failure: { code: 'timeout', message: `Still running after ${timeout} ms` },
-            };
-        const said = (ran.stderr ?? '').trim();
-        const failure = {
-            code: 'execution-failure',
-            message:
-                said ||
-                `The program stopped${ran.signal ? ` with ${ran.signal}` : ` with exit status ${ran.status}`}`,
-        };
-        return { name, location, output, failure };
+        return runBuilt(built, [], test, options);
     } finally {
         rmSync(built.directory, { recursive: true, force: true });
     }
+}
+
+function runBuilt(
+    built: Built,
+    args: readonly string[],
+    { name, location }: CheckedTest,
+    { timeout = 10_000 }: CompiledTestOptions,
+): TestReport {
+    const ran = spawnSync(built.command, [...built.args, ...args], {
+        input: '',
+        encoding: 'utf8',
+        timeout,
+        maxBuffer: 16 * 1024 * 1024,
+    });
+    const output = ran.stdout ?? '';
+    // A run that finishes prints the test's `()` last, after a record separator if the
+    // program does any host I/O.
+    if (ran.status === 0) {
+        // The runner boundary catches language errors and returns a display string.
+        // Host output precedes the final JSON string, separated by a record marker.
+        const end = output.trimEnd();
+        const start = end.lastIndexOf('\x1e') + 1;
+        const result = JSON.parse(end.slice(start)) as unknown;
+        return {
+            name,
+            location,
+            output: output.slice(0, start ? start - 1 : 0),
+            ...testResult(result),
+        };
+    }
+    if ((ran.error as NodeJS.ErrnoException | undefined)?.code === 'ETIMEDOUT')
+        return {
+            name,
+            location,
+            output,
+            failure: { code: 'timeout', message: `Still running after ${timeout} ms` },
+        };
+    const said = (ran.stderr ?? '').trim();
+    const failure = {
+        code: 'execution-failure',
+        message:
+            said ||
+            `The program stopped${ran.signal ? ` with ${ran.signal}` : ` with exit status ${ran.status}`}`,
+    };
+    return { name, location, output, failure };
 }

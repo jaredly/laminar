@@ -64,6 +64,11 @@ export type CompileOptions = SourceOptions & {
     specializeLenses?: readonly string[];
     optimization?: OptimizationOptions;
     mode?: Mode;
+    /**
+     * Root these entry units, in order, and emit a program that runs only the one whose index is
+     * its argument. Without this, the last top-level expression is the entry.
+     */
+    dispatch?: readonly string[];
     /** Inspect the verified generic boundary before target lowering. */
     onOptimized?: (optimized: OptimizedProgram) => void;
 };
@@ -117,22 +122,24 @@ export function compileProgram(
     try {
         const optimized = prepareProgram(program, options.optimization);
         options.onOptimized?.(optimized);
-        const entry = optimized.body.units.findLast((u) => !u.definition);
-        if (!entry)
+        const last = optimized.body.units.findLast((u) => !u.definition);
+        const entries = options.dispatch ?? (last ? [last.id] : []);
+        if (!entries.length)
             throw new CompileError('backend', 'missing-entry', 'No top-level expression to run');
         const concrete = compileOptimizedConcreteProgram(
             optimized,
             options.target,
-            [{ unit: entry.id, arguments: [] }],
+            entries.map((unit) => ({ unit, arguments: [] })),
             { specializeLenses: options.specializeLenses },
         );
+        const emit = { dispatch: !!options.dispatch };
         const language = options.target.abi === 'go' ? 'go' : 'c';
         return {
             program,
             optimized,
             concrete,
             language,
-            code: language === 'go' ? emitGo(concrete) : emitC(concrete),
+            code: language === 'go' ? emitGo(concrete, emit) : emitC(concrete, emit),
             diagnostics: [],
         };
     } catch (error) {
