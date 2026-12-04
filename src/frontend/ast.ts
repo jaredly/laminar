@@ -153,7 +153,10 @@ export type RejectsItem = {
     items: RejectedItems;
     loc: Loc;
 };
-export type Decl = { type: 'decl'; name: Id; ann: Type; loc: number };
+/** Source method requirement; elaboration gives its type the signature's variables. */
+export type MethodConstraint = { receiver: Type; member: Id; ann: Type; loc: Loc };
+export type WhereClause = MethodConstraint[];
+export type Decl = { type: 'decl'; name: Id; ann: Type; constraints?: WhereClause; loc: number };
 
 export type Lens =
     | Id

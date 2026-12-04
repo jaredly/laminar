@@ -9,6 +9,7 @@ import type { CheckedInterface } from './frontend/check.ts';
 import { isTypeDecl, type Linear, type FlatTopItem } from './frontend/ast.ts';
 import {
     resolveDecl,
+    resolveConstraints,
     resolveItem,
     resolveType,
     type Expansion,
@@ -301,6 +302,7 @@ export function analyzeProgram(root: SourceUnit, options: ModuleGraphOptions = {
                         ...n,
                         name: { ...n.name, text: localValues.get(n.name.text) ?? n.name.text },
                         ann: resolveType(n.ann, localScope.types),
+                        constraints: resolveConstraints(n, localScope.types),
                     };
                 if (n.type === 'rejects') return n;
                 if (n.type === 'test') return { ...n, body: resolveItem(n.body, localScope) };

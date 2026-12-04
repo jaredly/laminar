@@ -37,7 +37,35 @@ Exposures {
     ["["] -> []
 }
 
+// A contextual delimiter: ordinary uses of `where` still use the normal type rule.
+SignaturePart:Node {
+    part:any -> signaturePart(part)
+}
+function signaturePart(part: Node): Node {
+    if (part.type === "id" && part.text === "where") fault("where starts a signature clause")
+    return part
+}
+function clauseType(parts: Node[], constraints: WhereClause | undefined, loc: number): Type {
+    if (!constraints) fault("a where clause must follow the signature")
+    return signatureType(parts, loc)
+}
+function signatureType(parts: Node[], loc: number): Type {
+    const result = grammar.parse<Type>("Type", {type: "list", kind: " ", children: parts, loc: parts[0]?.loc ?? loc})
+    if (result.type === "failure") fault("invalid signature type before where")
+    return result.value
+}
+WhereClause {
+    ["[," ...items:MethodConstraint] -> items
+    ["[\n" ...items:MethodConstraint] -> items
+    ["[" one:MethodConstraint] -> [one]
+    ["["] -> []
+}
+MethodConstraint {
+    [" " [":" ["" receiver:Type "." member:id] first:any] ...tail:any] -> ({receiver, member, ann: signatureType([first, ...tail], node.loc), loc: node.loc})
+    [":" ["" receiver:Type "." member:id] ann:Type] -> ({receiver, member, ann, loc: node.loc})
+}
 FileItem {
+    [" " name:id "::" ...parts:SignaturePart "where" constraints:WhereClause] -> ({type: "decl", name, ann: clauseType(parts, constraints, node.loc), constraints, loc: node.loc})
     [" " name:id "::" ...ann:*Type] -> ({type: "decl", name, ann, loc: node.loc})
     decl:TypeDecl -> decl
     impl:ImplItem -> impl

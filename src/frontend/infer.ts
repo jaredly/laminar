@@ -1,3 +1,4 @@
+import { validateWhereClause } from './where-clauses.ts';
 import type { Diagnostic } from '../diagnostics.ts';
 import { movedBuiltinNames } from './builtin-modules.ts';
 import { constructorKey, tagOf, typeOf, decodeDeclarationIdentity } from './identity.ts';
@@ -2001,6 +2002,7 @@ export class Inferencer {
      * checked body would publish, without anything only the body could have added.
      */
     recoverySignature(ast: Linear & { type: 'fn' }, declaration: Decl): Scheme {
+        this.checkWhere(ast, declaration);
         if (ast.constant) this.constantType(ast.name!, declaration);
         const type = this.annotation(declaration.ann, new Map());
         if (type.tag !== 'plain' || type.value.tag !== 'fn')
@@ -2042,6 +2044,20 @@ export class Inferencer {
         return scheme;
     }
 
+    /** Phase 1 validates signatures but deliberately publishes no constrained interface yet. */
+    private checkWhere(ast: Linear, declaration: Decl): void {
+        if (!declaration.constraints) return;
+        validateWhereClause(ast, declaration);
+        const vars = new Map<string, Ty>();
+        this.annotation(declaration.ann, vars);
+        for (const constraint of declaration.constraints) this.annotation(constraint.ann, vars);
+        this.error(
+            'where-not-supported',
+            declaration.loc,
+            'Method constraints are not supported yet',
+        );
+    }
+
     private ast!: Linear;
     private declaration?: Decl;
     private scope!: Env;
@@ -2059,6 +2075,7 @@ export class Inferencer {
 
     /** Set up what one body is checked with. */
     private prepare(ast: Linear, declaration?: Decl): void {
+        if (declaration) this.checkWhere(ast, declaration);
         const prepared = this.builder.prepare(ast, declaration);
         this.ast = ast = prepared.ast;
         this.declaration = declaration = prepared.declaration;

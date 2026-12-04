@@ -1,10 +1,11 @@
 # Plan: explicit `where` clauses
 
-Status: proposed (2026-12-03). Implements phase 9 of the
+Status: phase 1 delivered (2026-12-03); phases 2–5 remain. Implements phase 9 of the
 [nominal types and type modules design](../nominal-types-and-type-modules.md#generic-code-and-where).
-It needs phase 8, the [method calls plan](method-calls-plan.md). Phases 1 to 3 of that plan are
-committed; its phase 4, the execution and documentation gate, should pass first. Examples below
-are proposed syntax and behavior, and none of them has been run.
+It follows the completed phase 8 [method calls plan](../done/method-calls-plan.md). Its execution
+and documentation gate passed before this work, and was revalidated during phase 1. Examples
+below describe the intended completed behavior; phase 1 parses and validates clauses but refuses
+them with `where-not-supported`.
 
 ## Goal
 
@@ -56,9 +57,9 @@ Confirmed on 2026-12-03.
   each :: (List(a)) ={e}> () where [a.visit : (a) ={e}> ()]
   ```
 
-### Proposed defaults
+### Adopted defaults
 
-Confirm these in phase 1. The first two change what programs mean.
+Adopted in phase 1 on 2026-12-03. The first two change what programs mean.
 
 1. **A member fits a constraint where `T.m` would be accepted as an argument of that function
    type.** The rules for [using one function type as another](../done/type-inference.md#using-one-function-type-as-another)
@@ -94,9 +95,12 @@ Extend the `decl` rule in [`laminar.cst`](../../src/frontend/laminar.cst) with a
 `where [name.member : Type, ...]`, then regenerate with `bun run laminar-parser`. `where` means
 something only after a signature's type, so it should not be reserved, like `const` and `impl`.
 
-Spaced types lex as one flat list, and a long clause will want its own line. Prototype this first:
-it is not known that the grammar can end a type at `where`, or continue a signature onto the next
-line. Settle the accepted layouts and the formatter's output before any checker work.
+Spaced types lex as one flat list. Phase 1 splits that list at contextual `where` and parses the
+preceding tokens with the existing `Type` rule. Keep `where [` on the signature line. The contents
+may use commas on one line or one constraint per line within the brackets; the formatter keeps
+that layout and prints `a.show: (a) => String`. A separate `where` line is not a continuation in
+the current lexer and is refused. `where` remains an ordinary value/member/type-variable name;
+parenthesize a result type variable called `where` when adding a clause.
 
 ### Checking the constrained function
 
@@ -207,6 +211,49 @@ ignored.
 
 Validation: parser snapshots for one and several constraints, line breaks and `where` as an
 ordinary name; each rejected form in defaults 3 to 7, as `rejects` blocks where possible.
+
+#### Phase 1 results (2026-12-03)
+
+Adopted all eight defaults above. Added source constraint records, contextual grammar and generated
+parser/highlighting metadata. Single and multiple constraints, multiline bracket contents and the
+formatter's output have parser snapshots. Ordinary uses of `where` still parse as before.
+
+Clauses survive `impl` expansion, constant conversion and module identity rewriting. Referenced
+concrete types contribute dependency edges even when mentioned only in a clause. The signature
+preparation and recovery paths validate receiver scope/kind, function types, the plain first
+parameter and duplicate variable/member pairs before checking the body. Invalid shapes report
+`invalid-where-clause`; invalid types use the existing annotation diagnostics. Well-formed clauses
+report `where-not-supported`, including in modules and `rejects`, so no constrained interface is
+published without its requirements. No solver or scheme evidence representation is added yet.
+
+Prerequisite gate: the completed method-call plan already records execution and documentation
+results. Revalidated its shared execution fixtures, CLI commands and browser catalog after the
+parser changes:
+
+```sh
+TMPDIR=/private/tmp EM_CACHE=/private/tmp/laminar-phase4-emcache LAMINAR_EXEC=1 bun test \
+  test/method-calls-integration.test.ts test/module-backends.test.ts
+# 286 pass, 0 fail; reference, pure linear/JS, sanitized/optimized C, Go, Wasm,
+# both integer modes and the existing Bun/Node TypeScript batches
+```
+
+Phase 1 validation:
+
+```sh
+bun test test/where-clauses.test.ts test/method-calls.test.ts test/impl.test.ts \
+  test/parser-recovery.test.ts test/syntax-sugar.test.ts test/module-interfaces.test.ts \
+  test/mutual-recursion.test.ts test/deferred-type-errors.test.ts
+# 972 pass, 216 optional execution checks skipped, 0 fail; 3 parser/formatter snapshots
+bunx --no-install tsc --noEmit
+bun run web:build
+# both pass; existing web bundle-size advisory remains
+```
+
+The new suite itself has 9 passing tests, including rejection blocks for invalid receiver,
+row-variable, whole-function and first-parameter forms, duplicate constraints and constant
+signatures. Types, parameter annotations, unnamed expressions and applied receivers are refused
+by syntax where no clause is allowed. Phase 2 will replace the temporary unsupported diagnostic
+with constraint checking; adopted member-fit and nominal-only satisfaction semantics belong there.
 
 ### 2. Checking, in one file
 

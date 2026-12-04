@@ -20,6 +20,8 @@ import {
     ImportPath,
     ImportPathToken,
     Exposures,
+    WhereClause,
+    MethodConstraint,
     FileItem,
     ImplItem,
     RejectedItems,
@@ -252,8 +254,132 @@ grammar.add('Exposures', [
     option(wrapper('[', null), ({ node }: { node: Node }): Exposures => []),
 ]);
 
+grammar.add('SignaturePart', [
+    // SignaturePart:1
+    option(b('part', 'any'), ({ part, node }: { part: Node; node: Node }): Node =>
+        signaturePart(part),
+    ),
+]);
+
+function signaturePart(part: Node): Node {
+    if (part.type === 'id' && part.text === 'where') fault('where starts a signature clause');
+    return part;
+}
+
+function clauseType(parts: Node[], constraints: WhereClause | undefined, loc: number): Type {
+    if (!constraints) fault('a where clause must follow the signature');
+    return signatureType(parts, loc);
+}
+
+function signatureType(parts: Node[], loc: number): Type {
+    const result = grammar.parse<Type>('Type', {
+        type: 'list',
+        kind: ' ',
+        children: parts,
+        loc: parts[0]?.loc ?? loc,
+    });
+    if (result.type === 'failure') fault('invalid signature type before where');
+    return result.value;
+}
+
+grammar.add('WhereClause', [
+    // WhereClause:1
+    option(
+        wrapper('[', list(',', many('items', 'MethodConstraint'))),
+        ({ items, node }: { items: MethodConstraint[]; node: Node }): WhereClause => items,
+    ),
+    // WhereClause:2
+    option(
+        wrapper('[', list('\n', many('items', 'MethodConstraint'))),
+        ({ items, node }: { items: MethodConstraint[]; node: Node }): WhereClause => items,
+    ),
+    // WhereClause:3
+    option(
+        wrapper('[', b('one', 'MethodConstraint')),
+        ({ one, node }: { one: MethodConstraint; node: Node }): WhereClause => [one],
+    ),
+    // WhereClause:4
+    option(wrapper('[', null), ({ node }: { node: Node }): WhereClause => []),
+]);
+
+grammar.add('MethodConstraint', [
+    // MethodConstraint:1
+    option(
+        list(
+            ' ',
+            list(
+                ':',
+                list('', b('receiver', 'Type'), lit('.'), b('member', 'id')),
+                b('first', 'any'),
+            ),
+            many('tail', 'any'),
+        ),
+        ({
+            receiver,
+            member,
+            first,
+            tail,
+            node,
+        }: {
+            receiver: Type;
+            member: Id;
+            first: Node;
+            tail: Node[];
+            node: Node;
+        }): MethodConstraint => ({
+            receiver,
+            member,
+            ann: signatureType([first, ...tail], node.loc),
+            loc: node.loc,
+        }),
+    ),
+    // MethodConstraint:2
+    option(
+        list(':', list('', b('receiver', 'Type'), lit('.'), b('member', 'id')), b('ann', 'Type')),
+        ({
+            receiver,
+            member,
+            ann,
+            node,
+        }: {
+            receiver: Type;
+            member: Id;
+            ann: Type;
+            node: Node;
+        }): MethodConstraint => ({ receiver, member, ann, loc: node.loc }),
+    ),
+]);
+
 grammar.add('FileItem', [
     // FileItem:1
+    option(
+        list(
+            ' ',
+            b('name', 'id'),
+            lit('::'),
+            many('parts', 'SignaturePart'),
+            lit('where'),
+            b('constraints', 'WhereClause'),
+        ),
+        ({
+            name,
+            parts,
+            constraints,
+            node,
+        }: {
+            name: Id;
+            parts: Node[];
+            constraints: WhereClause;
+            node: Node;
+        }): FileItem => ({
+            type: 'decl',
+            name,
+            ann: clauseType(parts, constraints, node.loc),
+            constraints,
+            loc: node.loc,
+        }),
+    ),
+    // FileItem:2
     option(
         list(' ', b('name', 'id'), lit('::'), rest('ann', 'Type', false)),
         ({ name, ann, node }: { name: Id; ann: Type; node: Node }): FileItem => ({
@@ -263,17 +389,17 @@ grammar.add('FileItem', [
             loc: node.loc,
         }),
     ),
-    // FileItem:2
+    // FileItem:3
     option(
         b('decl', 'TypeDecl'),
         ({ decl, node }: { decl: TypeDecl; node: Node }): FileItem => decl,
     ),
-    // FileItem:3
+    // FileItem:4
     option(
         b('impl', 'ImplItem'),
         ({ impl, node }: { impl: ImplItem; node: Node }): FileItem => impl,
     ),
-    // FileItem:4
+    // FileItem:5
     option(
         list(' ', lit('derive'), b('name', 'id')),
         ({ name, node }: { name: Id; node: Node }): FileItem => ({
@@ -282,7 +408,7 @@ grammar.add('FileItem', [
             loc: node.loc,
         }),
     ),
-    // FileItem:5
+    // FileItem:6
     option(
         list(' ', lit('const'), b('name', 'id'), lit('='), rest('value', 'Linear', false)),
         ({ name, value, node }: { name: Id; value: Linear; node: Node }): FileItem => ({
@@ -292,7 +418,7 @@ grammar.add('FileItem', [
             loc: node.loc,
         }),
     ),
-    // FileItem:6
+    // FileItem:7
     option(
         b('linear', 'Linear'),
         ({ linear, node }: { linear: Linear; node: Node }): FileItem => linear,

@@ -128,7 +128,38 @@ export const syntax: SyntaxDescription = {
             wrapper('[', b('name', 'id')),
             wrapper('[', null),
         ],
+        SignaturePart: [b('part', 'any')],
+        WhereClause: [
+            wrapper('[', list(',', many('items', 'MethodConstraint'))),
+            wrapper('[', list('\n', many('items', 'MethodConstraint'))),
+            wrapper('[', b('one', 'MethodConstraint')),
+            wrapper('[', null),
+        ],
+        MethodConstraint: [
+            list(
+                ' ',
+                list(
+                    ':',
+                    list('', b('receiver', 'Type'), lit('.'), b('member', 'id')),
+                    b('first', 'any'),
+                ),
+                many('tail', 'any'),
+            ),
+            list(
+                ':',
+                list('', b('receiver', 'Type'), lit('.'), b('member', 'id')),
+                b('ann', 'Type'),
+            ),
+        ],
         FileItem: [
+            list(
+                ' ',
+                b('name', 'id'),
+                lit('::'),
+                many('parts', 'SignaturePart'),
+                lit('where'),
+                b('constraints', 'WhereClause'),
+            ),
             list(' ', b('name', 'id'), lit('::'), rest('ann', 'Type', false)),
             b('decl', 'TypeDecl'),
             b('impl', 'ImplItem'),

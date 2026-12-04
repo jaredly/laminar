@@ -231,7 +231,10 @@ export function prepareFile(
             });
             continue;
         }
-        if (pending && item.type !== 'test') typeNames(pending.ann, found);
+        if (pending && item.type !== 'test') {
+            typeNames(pending.ann, found);
+            pending.constraints?.forEach((c) => typeNames(c.ann, found));
+        }
         if (item.type === 'test') {
             expressionTypeNames(item.body, found);
             uses.set(index, {
