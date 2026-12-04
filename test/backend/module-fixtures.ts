@@ -369,3 +369,76 @@ moduleSamples.push({
  throw Closed(closed) } catch { Closed(closed) -> n + closed } }`,
     expected: 10,
 });
+
+// Evidence must link members in a third module and disappear before each backend.
+for (const mode of ['pure', 'dual'] as const) {
+    moduleSamples.push({
+        name: `${mode}: where evidence, forwarding, function values and determined results`,
+        mode,
+        files: {
+            '/app/Access.lm': `type Access := []
+impl Access {
+ get :: (c) => item where [c.get : (c) => item]
+ fn get(c) c.get()
+ forward :: (c) => item where [c.get : (c) => item]
+ fn forward(c) get(c)
+}`,
+            '/app/Box.lm': `type opaque Box(a) := a
+impl Box { fn make(x) Box.(x)
+ fn get(Box.(x)) x }`,
+        },
+        source: `import Access as A
+import Box as B
+{ let get = A.forward
+ (get(B.make(7)) + 2, A.get(B.make(true)), A.get(B.make("linked"))) }`,
+        expected: [9, true, 'linked'],
+    });
+    moduleSamples.push({
+        name: `${mode}: where shared dependency and checked throws restore lenses`,
+        mode,
+        linearError: 'does not support dependencies yet',
+        files: {
+            '/app/Visit.lm': `type Visit := []
+impl Visit {
+ run :: (a, ~Int) ={e}> Int where [a.visit : (a, ~Int) ={e}> Int]
+ fn run(x, ~n) x.visit(~n)
+}`,
+            '/app/Counter.lm': `type Counter := Int
+impl Counter { fn visit(Counter.(n), ~x) {
+ x := !x + ${mode === 'pure' ? '!n' : 'dup(n)'}
+ if #fail then { throw Failed(n) } else !x
+} }`,
+        },
+        source: `import Visit
+import Counter
+{ let ${mode === 'dual' ? 'mut ' : ''}x = 1
+ inject fail = true
+ let result = try Visit.run(Counter.(4), ~x) catch { Failed(n) -> n }
+ (x, result) }`,
+        expected: [5, 4],
+    });
+}
+moduleSamples.push({
+    name: 'dual: where owned argument transfers a linear opaque resource',
+    mode: 'dual',
+    files: {
+        '/app/Apply.lm': `import Resource
+type Apply := []
+impl Apply {
+ run :: (a, mut Resource) => mut Int where [a.take : (a, mut Resource) => mut Int]
+ fn run(x, mut r) x.take(r)
+}`,
+        '/app/Worker.lm': `import Resource
+type Worker := Int
+impl Worker { fn take(Worker.(n), mut r) { let mut value = Resource.close(r)
+ value + n } }`,
+        '/app/Resource.lm': resourceModule,
+    },
+    source: `import Apply
+import Worker
+import Resource
+{ let mut resource = Resource.make()
+ let mut result = Apply.run(Worker.(2), resource)
+ result }`,
+    expected: 7,
+});

@@ -1,0 +1,9 @@
+extract :: (c) => item where [c.get: (c) => item]
+fn extract(c) c.get()
+
+type Box(a) := a
+impl Box { fn get(Box.(value)) value }
+
+test "determined result" { assertEqual(extract(Box.(4)) + 3, 7) }
+rejects "unsatisfied-method" { extract(1) }
+(extract(Box.(4)) + 3, extract(Box.(true)))

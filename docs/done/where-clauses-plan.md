@@ -1,11 +1,11 @@
 # Plan: explicit `where` clauses
 
-Status: phases 1–4 delivered (2026-12-03); phase 5 remains. Implements phase 9 of the
+Status: complete (2026-12-03); all five phases delivered. Implements phase 9 of the
 [nominal types and type modules design](../nominal-types-and-type-modules.md#generic-code-and-where).
 It follows the completed phase 8 [method calls plan](../done/method-calls-plan.md). Its execution
 and documentation gate passed before this work, and was revalidated during phase 1. Examples
-below describe the intended completed behavior; clauses now check and execute in a single file.
-Module integration is complete; the final execution and documentation gate remains for phase 5.
+below describe the delivered behavior. Clauses check and execute across modules and every
+backend in the method-call execution gate, with default and exact integers.
 
 ## Goal
 
@@ -421,6 +421,62 @@ LAMINAR_EXEC=1 bun test test/where-clauses.test.ts test/module-backends.test.ts
 Document the rules in [type inference](../done/type-inference.md), mark phase 9 built in the parent
 design, record results here and move this file to `docs/done/`.
 
+#### Phase 5 results (2026-12-03)
+
+Extended the shared module fixtures in both policies with imported constrained functions,
+forwarding and function-value uses. Satisfying members from a third module are linked without
+being imported by the generic module; opaque generic receivers determine Int, Bool and String
+results. Additional fixtures share a dependency/throws row, restore a borrowed Int after a checked
+throw, and transfer an owned linear opaque resource through a constrained member. Every fixture
+runs with default and exact integers. The pure linear backend's existing dependency restriction
+is asserted, and dual mode remains outside that backend's support.
+
+The execution gate found a TypeScript narrowing defect: injection emits a callback, so TypeScript
+cannot narrow a captured outer slot from `T | Empty` to `T` after lens restoration. Optimized
+terminal reads now assert their verified result type for typed slots in functions with injection.
+This preserves the existing runtime and move optimization, without introducing dictionaries or
+backend operations. The new shared fixture is a strict generated-TypeScript regression in both
+integer modes and on both Bun and Node.
+
+Added a standalone example and CLI/browser integration. CLI check/test/run/emit covers imported
+constraints, opaque satisfying members, unsatisfied requirements and representation refusal;
+reference, JS and TypeScript runs agree. The browser catalog checks and emits C, Go and Wasm
+without a loader. Documented clause syntax, satisfaction, forwarding, determined variables,
+effects, ownership, diagnostics and specialization in the inference reference; parent phase 9
+is marked built.
+
+```sh
+bun test test/where-clauses.test.ts test/method-calls.test.ts test/mutual-recursion.test.ts \
+  test/module-interfaces.test.ts test/deferred-type-errors.test.ts test/module-backends.test.ts
+# 600 pass, 460 optional execution checks skipped, 0 fail; 3 snapshots
+
+TMPDIR=/private/tmp EM_CACHE=/private/tmp/laminar-phase4-emcache LAMINAR_EXEC=1 bun test \
+  test/where-clauses.test.ts test/where-clauses-integration.test.ts test/module-backends.test.ts
+# 387 pass, 0 fail, no skips; reference, pure linear/JS, sanitized and optimized C,
+# Go, Wasm, and strict generated TypeScript on Bun/Node, with both integer modes
+
+TMPDIR=/private/tmp EM_CACHE=/private/tmp/laminar-phase4-emcache \
+  LAMINAR_BACKENDS=reference,linear,native,go,ts bun test test/where-clauses.test.ts
+# 48 pass, 0 fail; includes explicit TypeScript and both Wasm integer modes
+
+bun test test/where-modules.test.ts test/web-examples.test.ts test/web-inspect.test.ts
+# 47 pass, 0 fail
+TMPDIR=/private/tmp bun test test/ts/phase5.test.ts test/ts/phase6.test.ts test/ts/views.test.ts
+# 17 pass, 0 fail; strict effects, ownership, views and generator regression batches
+bun cli/laminar.ts check examples/where-clauses.lm
+bun cli/laminar.ts test examples/where-clauses.lm --type-errors strict
+# check passes; 2 tests pass
+bunx --no-install tsc --noEmit
+bun run web:build
+git diff --check
+# pass; web build retains its existing chunk-size advisory
+```
+
+All requested toolchains were available. No backend support was expanded. The checkout-sensitive
+external-runtime byte snapshot failure documented in phase 3 was not rerun or changed; CLI
+feature integration passes. No unfiltered repository-wide test run was used as a substitute for
+the targeted gates. This plan moved to `docs/done/` after the execution and documentation gate.
+
 ## Completion gate
 
 - A constrained function checks against its clause alone, and its callers need nothing but its
@@ -429,7 +485,7 @@ design, record results here and move this file to `docs/done/`.
   refused at the use.
 - Ownership, throws, needs and cleanup match a version that takes the same function as an explicit
   parameter.
-- No constraint or evidence survives specialization, and backends are unchanged.
+- No constraint or evidence survives specialization, and backend operation sets are unchanged.
 - Programs without `where` check and compile as before.
 
 ## Risks and out of scope

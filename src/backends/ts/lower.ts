@@ -1413,7 +1413,22 @@ export function lowerOptimizedTs(optimized: OptimizedProgram, options: TsOptions
                     }
                     case 'move': {
                         if (terminalMoves.has(i)) {
-                            recipes.set(i.out.id, reference(i.slot.place));
+                            // Injection lowers to a callback. TypeScript cannot carry an outer
+                            // local's definite-value narrowing into that callback; the verified
+                            // terminal move still guarantees that its slot is full.
+                            recipes.set(
+                                i.out.id,
+                                !js &&
+                                    typedPlaces.has(i.slot.place) &&
+                                    functionInstructions.some(
+                                        (instruction) => instruction.op === 'inject',
+                                    )
+                                    ? {
+                                          kind: 'opaque',
+                                          source: `(${cast(name(i.slot.place), flow(i.out.type))})`,
+                                      }
+                                    : reference(i.slot.place),
+                            );
                             continue;
                         }
                         const t = i.out.type;
