@@ -3,6 +3,11 @@
 Status: proposed. The surface syntax is decided ([Syntax](#syntax)). Open questions are under
 [Decisions to make](#decisions-to-make).
 
+Sequencing: this work precedes [platforms](platforms-plan.md). Tracking effects on today's builtins
+is an intermediate state. The platforms work moves every effect-introducing operation to a
+platform; after that, only platforms introduce effects and no effectful builtins remain. The
+inference and propagation rules developed here continue to apply.
+
 ## Goal
 
 Every function type says which side effects a call may perform, inferred from what it calls, and
@@ -11,7 +16,8 @@ library states what each export can do. This is tracking only, like checked erro
 ([exceptions plan](../done/exceptions-plan.md)): there are no handlers, no resumption and no user-defined operations.
 
 - An effect is a name with no arguments, such as `Stdout`.
-- Only builtins introduce effects. Everything else inherits them from what it calls.
+- In this phase, only builtins introduce effects. After the platforms work, only authorized platform
+  operations introduce effects. Everything else inherits them from what it calls.
 - Nothing removes an effect. `try`/`catch` does not, and neither does `inject`.
 - Effects do not change evaluation. A program behaves the same with or without them.
 - Constants have no effects.
