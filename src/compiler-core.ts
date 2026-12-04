@@ -376,6 +376,8 @@ function checkedInput(source: string, options: SourceOptions) {
             throw CompileError.of(source, error.diagnostics);
         throw error;
     }
+    if (checked.diagnostics.length)
+        options.onTypeErrors?.(CompileError.inSources(sources, checked.diagnostics));
     const ints = declaredInts(source);
     if (typeof ints === 'object')
         throw new CompileError('usage', 'unknown-ints', `Unknown integer mode ${ints.invalid}`);

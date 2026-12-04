@@ -1,9 +1,9 @@
 # Plan: defer type errors to runtime traps
 
-Status: delivery stages 1-4 are done (stage 4 with the limits recorded below);
-stage 5 is not started. The design
-text is based on the compiler as it was before stage 1, 2026-12-03. See
-[Implementation status](#implementation-status) before starting a stage.
+Status: delivery stages 1-5 are implemented. Deferral is the default for the executable
+commands. The completion contract below is met only with the limits recorded under stages 3-5.
+The design text is based on the compiler as it was before stage 1, 2026-12-03. See
+[Implementation status](#implementation-status) for what differs from it.
 
 ## Goal and observable behavior
 
@@ -402,8 +402,8 @@ How it works: recovery is a retry, not a rollback.
 Gates: covered by tests for the valid path through a partially broken function,
 prefix effects, invalid operands not evaluated, branches, ownership joins,
 nested closures, `try`, lens setup and restore, mutual recursion, and uses of
-poison. Not covered by a test: match arms on a nominal union, and a deferred
-error reached inside a task.
+poison. Match arms on a nominal union, and a deferred error reached inside a task,
+are covered by tests added with stage 5.
 
 Deviations and limits:
 
@@ -430,19 +430,55 @@ Deviations and limits:
 - A crash or invalid IR from a recovered result is blocking; there is no fallback
   to a whole-item stub.
 
-### For stage 5
+### Stage 5: done
 
-- Defer mode is still only reachable through the `typeErrors: 'defer'` option
-  (see stage 2). There are no CLI, build API default, test runner, playground or
-  language documentation changes.
-- `checkSource` and `checkTests` results carry no diagnostics, so a runner cannot
-  print what it deferred.
-- `checkSourceWithItems` without a module host reports traps against
-  `<source>.lm`.
-- Native and Go executables run only the last top-level expression (existing
-  behaviour of `compileProgram`, not specific to deferral); the reference and
-  linear paths run all of them. So a reached trap in an earlier expression is not
-  observed natively, and the compiled stage 4 cases check the trap rather than
-  all prefix output.
-- `checkSourceWithItems` now describes definitions that were recovered by
-  expression, possibly with variables in their types.
+Tests: `test/deferred-type-errors-defaults.test.ts`, with the task, nominal union,
+optimization level and integer mode cases in `test/deferred-type-errors.test.ts`.
+
+How it works:
+
+- `check` is strict. `run`, `build`, `emit` and `test` take `--type-errors strict|defer`
+  and default to `defer`; the CLI help states what still blocks. Deferred diagnostics go to
+  stderr and do not change the exit status of a successful command.
+- The library APIs (`checkSource`, `checkTests`, `compileSource`, `compileLinear`,
+  `compileLibrary`, `runTests`, `runCompiledTests`) stay strict unless given
+  `typeErrors: 'defer'`. `onTypeErrors` (on `ModuleGraphOptions`) hands any of them the
+  retained diagnostics as a `CompileError`, which applies the display limit.
+- `laminar run` reports a reached trap the same way for every target: `laminar trap [code]:
+  message`, then `file:start-end`.
+- Both test runners fail a test that reaches a trap with the original code, message and
+  location of the cause. The compiled runner reads these from the trap report.
+- `checkSourceWithItems` takes `trapFile`, which the CLI's TypeScript path uses so reports
+  name the real file without changing generated names.
+- The playground (both runners and the compiler views) defers and shows the diagnostics as
+  errors beside the output. `test/web-inspect.test.ts`'s no-output case now uses a syntax
+  error, since a type error now produces output.
+- Language documentation: `docs/done/compiler.md`, "Type errors". The runtime errors plan
+  records this as an exception to removing source traps.
+
+Cross-backend coverage: every behavior case runs on the reference evaluator and, when
+selected, the linear, native (sanitized `-O0` and `-O2`), Go and TypeScript (default and
+exact integers) backends. The task case does not run on C, which has no tasks, or the linear
+backend, which does not support dual mode.
+
+Integration gate: `bun run test:full` passed with stage 5 (type check; reference tier
+8923 pass, 890 skip; native and Go tier 9405 pass, 119 skip; no failures; algorithm
+validation). Afterwards only the new CLI tests' timeouts changed.
+
+### Remaining limits
+
+In addition to those recorded under stages 3 and 4 (and stage 2's rule for valid members of
+a failed recursive group, where stage 4's recovery gives up):
+
+- Native and Go executables run only the last top-level expression, so a trap in an earlier
+  one is observed only on the reference and linear paths (existing `compileProgram`
+  behaviour). The CLI help does not say so; the language documentation does.
+- A trap report gives source offsets, not line and column. A reached trap in Go also prints
+  the panic's stack and exits with status 2.
+- `compileTs` takes a checked program; its diagnostics come from checking.
+- The TypeScript CLI target still has no module host, as before.
+- `laminar test` exits 0 when every test passes, even with deferred errors. Use `check` in CI.
+- The compiled test runner recognizes deferred traps by the text of their report, so a
+  program that writes the same text to stderr and fails would be misread.
+- Wasm trap execution was tried by hand through the CLI, not by an automated test. The
+  playground changes were type checked and bundled but not exercised in a browser.

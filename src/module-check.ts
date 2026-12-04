@@ -687,6 +687,7 @@ export function analyzeProgram(root: SourceUnit, options: ModuleGraphOptions = {
     }));
     if (reported.length && (!defer || blocking))
         throw CompileError.inSources(graph.sources, reported);
+    if (reported.length) options.onTypeErrors?.(CompileError.inSources(graph.sources, reported));
     return {
         diagnostics: reported,
         graph,

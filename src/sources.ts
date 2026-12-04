@@ -14,6 +14,10 @@ export class SourceRegistry {
             throw new Error(`Source identity ${source.id} has conflicting contents`);
         if (!previous) this.units.set(source.id, Object.freeze({ ...source }));
     }
+    /** The source a report names by its display path, if this invocation read it. */
+    byPath(path: string): SourceUnit | undefined {
+        return [...this.units.values()].find((unit) => unit.path === path);
+    }
     get(id: SourceId): SourceUnit {
         const source = this.units.get(id);
         if (!source) throw new Error(`Unknown source identity ${id}`);

@@ -46,7 +46,13 @@ export function inspectSource(source: string, backend: Backend): Inspection {
         throwProvenance: { definitions: [] },
     };
     try {
-        const { program, items, throwProvenance } = checkSourceWithItems(source);
+        // Deferred errors are still errors here: they are shown beside what compiled anyway.
+        const { program, items, throwProvenance } = checkSourceWithItems(source, {
+            typeErrors: 'defer',
+            onTypeErrors: (errors) => {
+                result.error = errors.render();
+            },
+        });
         result.items = items;
         result.throwProvenance = throwProvenance;
         result.typed = printTypedProgram(program);
@@ -54,6 +60,7 @@ export function inspectSource(source: string, backend: Backend): Inspection {
             try {
                 result.linear = printLinearProgram(
                     compileLinear(source, {
+                        typeErrors: 'defer',
                         onInvalid: (linear) => {
                             result.linear = printLinearProgram(linear);
                         },
@@ -78,7 +85,8 @@ export function inspectSource(source: string, backend: Backend): Inspection {
         result.concrete = printConcreteProgram(compiled.concrete);
         result.code = compiled.code;
     } catch (error) {
-        result.error = error instanceof CompileError ? error.render() : String(error);
+        const message = error instanceof CompileError ? error.render() : String(error);
+        result.error = result.error ? `${result.error}\n\n${message}` : message;
     }
     return result;
 }

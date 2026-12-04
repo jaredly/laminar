@@ -36,6 +36,11 @@ export type ModuleGraphOptions = {
     ints?: 'default' | 'exact';
     /** Strict is the default; deferral only recovers regions with a declared executable interface. */
     typeErrors?: TypeErrorMode;
+    /**
+     * Called once, with every diagnostic, when checking succeeds only because errors were
+     * deferred. Rendering it applies the usual limit on how many are shown.
+     */
+    onTypeErrors?: (errors: CompileError) => void;
 };
 
 /** Exact spelling and canonical aliases, without Node APIs; suitable for browser projects. */

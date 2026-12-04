@@ -329,7 +329,10 @@ export function checkSource(source: string, options: SourceOptions = {}): TypedP
  */
 export function checkSourceWithItems(
     source: string,
-    options: SourceOptions = {},
+    options: SourceOptions & {
+        /** The file runtime reports name, for a caller that checks without a module host. */
+        trapFile?: string;
+    } = {},
 ): {
     program: TypedProgram;
     items: TopLevelItem[];
@@ -355,9 +358,23 @@ export function checkSourceWithItems(
         throwSightings,
         diagnostics,
     } = analyze(source, options);
+    if (diagnostics.length) options.onTypeErrors?.(CompileError.of(source, diagnostics));
+    const trapFile = options.trapFile;
+    const placed = !trapFile
+        ? executable
+        : executable.map((definition) =>
+              isElaboration(definition)
+                  ? {
+                        ...definition,
+                        ...(definition.traps
+                            ? { traps: definition.traps.map((t) => ({ ...t, trapPath: trapFile })) }
+                            : {}),
+                    }
+                  : { ...definition, trapPath: trapFile },
+          );
     try {
         const program = {
-            ...lowerTypedProgram(executable, imports, nominalTypes),
+            ...lowerTypedProgram(placed, imports, nominalTypes),
             typeAliases: retainedTypeAliases(iface),
         };
         const ints = declaredInts(source);
@@ -517,7 +534,8 @@ export function checkTests(
     options: SourceOptions & { dependencies?: boolean } = {},
 ): (CheckedTest | CheckedRejection)[] {
     if (hasProgramHost(options)) return checkProgramTests(programSource(source, options), options);
-    const { tests } = analyze(source, options);
+    const { tests, diagnostics } = analyze(source, options);
+    if (diagnostics.length) options.onTypeErrors?.(CompileError.of(source, diagnostics));
     const ints = declaredInts(source);
     if (typeof ints === 'object')
         throw new CompileError('usage', 'unknown-ints', `Unknown integer mode ${ints.invalid}`);

@@ -37,6 +37,8 @@ type Case = {
     absent?: string[];
     /** The linear backend has no dependencies. */
     linear?: false;
+    /** C has no tasks. */
+    native?: false;
 };
 
 const bad = `bad :: (Int) => Int
@@ -674,6 +676,47 @@ fn f(mut t, b) { if b { close(t) } else { missing } }
         linear: false,
     },
 };
+const color = `type Color := [Red, Green(Int), Blue]
+fn pick(c) {
+    match c {
+        Color.Red -> 1
+        Color.Green(n) -> n
+        Color.Blue -> missing
+    }
+}
+`;
+Object.assign(expressions, {
+    'match arms on a nominal union that are not taken': {
+        source: `${color}pick(Color.Red) + pick(Color.Green(2))`,
+        diagnostics: unbound,
+    },
+    'match arm on a nominal union that is reached': {
+        source: `${say}${color}{
+    say("one")
+    pick(Color.Blue)
+}`,
+        diagnostics: unbound,
+        trap: 'unbound-name',
+        output: 'one\n',
+    },
+    'error reached inside a task': {
+        source: `${dual}{
+    let ch = chanNew()
+    spawn(fn () {
+        say("task")
+        try { chanSend(ch, missing) } catch { _ -> say("caught") }
+    })
+    let x = chanRecv(ch)
+    say("got")
+    0
+}`,
+        diagnostics: unbound,
+        trap: 'unbound-name',
+        output: 'task\n',
+        linear: false,
+        native: false,
+    },
+} satisfies Record<string, Case>);
 Object.assign(cases, expressions);
 
 describe('expression recovery', () => {
@@ -807,7 +850,11 @@ describe('signed stubs', () => {
             const compiled = (target: ReturnType<typeof detectTarget>) =>
                 compileSource(expected.source, { target, typeErrors: 'defer' });
             it('emits C and Go', () => {
-                for (const target of [detectTarget('native'), goTarget('test')])
+                const targets = [
+                    ...(expected.native === false ? [] : [detectTarget('native')]),
+                    goTarget('test'),
+                ];
+                for (const target of targets)
                     expect(compiled(target).diagnostics.map((d) => d.code)).toEqual(
                         expected.diagnostics,
                     );
@@ -816,16 +863,24 @@ describe('signed stubs', () => {
                 if (!expected.trap) await work;
                 else await expect(work).rejects.toThrow(`laminar trap [${expected.trap}]`);
             };
-            it.skipIf(!executionEnabled('native'))(
-                'runs natively',
-                () => {
-                    const target = detectTarget('native');
-                    return native(
-                        buildAndRun(compiled(target).code, { compiler: 'clang', target }),
-                    );
-                },
-                90_000,
-            );
+            for (const [level, build] of [
+                ['with sanitizers', { sanitize: true }],
+                ['optimized', { optimize: true }],
+            ] as const)
+                it.skipIf(!executionEnabled('native') || expected.native === false)(
+                    `runs natively ${level}`,
+                    () => {
+                        const target = detectTarget('native');
+                        return native(
+                            buildAndRun(compiled(target).code, {
+                                compiler: 'clang',
+                                target,
+                                ...build,
+                            }),
+                        );
+                    },
+                    90_000,
+                );
             it.skipIf(!executionEnabled('go'))(
                 'runs as Go',
                 () => native(buildAndRunGo(compiled(goTarget('test')).code)),
@@ -834,13 +889,14 @@ describe('signed stubs', () => {
         });
     }
 
-    it.skipIf(!selectedBackends().includes('ts'))(
-        'runs as TypeScript',
-        () => {
+    it.skipIf(!selectedBackends().includes('ts')).each(['default', 'exact'] as const)(
+        'runs as TypeScript with %s integers',
+        (ints) => {
             const samples = Object.values(cases).map((c, i) => ({
                 name: `case${i}`,
-                source: compileTs(checkSourceWithItems(c.source, { typeErrors: 'defer' }).program)
-                    .code,
+                source: compileTs(checkSourceWithItems(c.source, { typeErrors: 'defer' }).program, {
+                    ints,
+                }).code,
             }));
             const build = buildTs(samples, ['bun']);
             try {
