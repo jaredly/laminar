@@ -299,12 +299,16 @@ export type AbstractNominalDefinition = {
     opaque: true;
     linear?: boolean;
     deriveEq?: { loc: number };
+    /** `derive schema` was authorized by the owner; stage 2 does not expose its backing. */
+    deriveSchema?: { loc: number; wire?: true };
     /** Structural facts computed in the defining module, without representation names. */
     capabilities: {
         impossible: boolean;
         required: number[];
         equalityImpossible?: boolean;
         equalityRequired?: number[];
+        /** The owner authorized a schema, so importers may compose it. */
+        schema?: boolean;
     };
 };
 /** `type Name := Backing`: a type of its own, wrapping its backing type. */
@@ -314,6 +318,8 @@ export type NominalDefinition = {
     linear?: boolean;
     opaque?: boolean;
     deriveEq?: { loc: number };
+    /** The owner authorized a schema, and the generated member is an ordinary one. */
+    deriveSchema?: { loc: number; wire?: true };
     /** What the arrows of the backing type say of their effects. */
     effects?: EffectEntry[];
     /** The variables of `backing` that stand for the parameters, in their order. */
@@ -338,6 +344,7 @@ type TypeHeader = {
     linear?: boolean;
     opaque?: boolean;
     deriveEq?: { loc: number };
+    deriveSchema?: { loc: number; wire?: true };
 };
 /** A constructor is identified by its type and its tag: `Color/Red`. */
 /** The tags that mean a case of a builtin type where nothing says what they are. */
@@ -1692,6 +1699,7 @@ export class Inferencer {
                           ...(node.linear ? { linear: true } : {}),
                           ...(node.opaque ? { opaque: true } : {}),
                           ...(node.deriveEq ? { deriveEq: node.deriveEq } : {}),
+                          ...(node.deriveSchema ? { deriveSchema: node.deriveSchema } : {}),
                       }
                     : {
                           kind: 'alias',
@@ -1945,6 +1953,7 @@ export class Inferencer {
             ...(node.linear ? { linear: true } : {}),
             ...(node.opaque ? { opaque: true } : {}),
             ...(node.deriveEq ? { deriveEq: node.deriveEq } : {}),
+            ...(node.deriveSchema ? { deriveSchema: node.deriveSchema } : {}),
             quantified: [...params.values()].map((t) => (t as Ty & { tag: 'meta' }).id),
             backing: held.effects ? held.body : this.solver.resolve(backing),
             cases: [],

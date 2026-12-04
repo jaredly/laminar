@@ -1,0 +1,5 @@
+type Settings := {callback: () ={![]}> Int}
+
+impl Settings {
+    derive schema
+}

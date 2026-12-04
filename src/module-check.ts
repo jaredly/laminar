@@ -17,6 +17,7 @@ import {
 } from './frontend/impls.ts';
 import { declarationIdentity, decodeDeclarationIdentity } from './frontend/identity.ts';
 import { preludeTypes } from './frontend/builtins.ts';
+import { schemaModuleId } from './frontend/schema-library.ts';
 import { builtinSourceBindings } from './frontend/builtin-modules.ts';
 import { isBuiltinTypeName, isPreludeTypeName } from './frontend/type-names.ts';
 import { lowerTypedProgram } from './typed-ir/lower-typed.ts';
@@ -35,6 +36,8 @@ export type ModuleInterface = {
     /** Public paths that could not be published, with why. Only deferral leaves any. */
     poisoned: ReadonlyMap<string, Diagnostic>;
     checked: CheckedInterface;
+    /** Type identities that publish a schema, with the identity of their `schema` member. */
+    schemaMembers: ReadonlyMap<string, string>;
 };
 
 /** Check each file in its own scope, publishing successful interfaces only. */
@@ -147,12 +150,16 @@ export function analyzeProgram(root: SourceUnit, options: ModuleGraphOptions = {
             string,
             { scheme: import('./frontend/types.ts').Scheme; definition: string }
         >();
+        /** Imported types whose owner published a schema, by identity, with its member. */
+        const schemaImports = new Map<string, string>();
         for (const edge of unit.imports) {
             const dependency = interfaces.get(edge.target);
             if (!dependency) {
                 unavailable = true;
                 continue;
             }
+            for (const [identity, member] of dependency.schemaMembers)
+                schemaImports.set(identity, member);
             const name = edge.item.alias?.text ?? edge.target.typeName!;
             const nameLoc = edge.item.alias?.loc ?? edge.item.loc;
             const rootExport = dependency.exports.get('');
@@ -386,6 +393,7 @@ export function analyzeProgram(root: SourceUnit, options: ModuleGraphOptions = {
                 rejectionTransform: (expanded) => transform(expanded, true),
                 typeErrors: options.typeErrors,
                 poisoned,
+                schemaImports,
             });
             diagnostics.push(...report(checked.diagnostics));
             /** The public path of an identity this file declares, if it has one. */
@@ -519,7 +527,8 @@ export function analyzeProgram(root: SourceUnit, options: ModuleGraphOptions = {
                         if (exposes(path, exp).size) leaking.set(path, cause!);
                 }
             }
-            if (options.published && unit.typeName) {
+            // The compiler-supplied Schema module is trusted; it is not a user library.
+            if (options.published && unit.typeName && unit.source.id !== schemaModuleId) {
                 const unspecified = inferredExports({
                     sourceId: unit.source.id,
                     items: ownItems,
@@ -633,11 +642,15 @@ export function analyzeProgram(root: SourceUnit, options: ModuleGraphOptions = {
                                     ...(definition.deriveEq
                                         ? { deriveEq: definition.deriveEq }
                                         : {}),
+                                    ...(definition.deriveSchema
+                                        ? { deriveSchema: definition.deriveSchema }
+                                        : {}),
                                     capabilities: {
                                         impossible: summary?.impossible ?? false,
                                         required: [...(summary?.required ?? [])],
                                         equalityImpossible: summary?.equalityImpossible ?? true,
                                         equalityRequired: [...(summary?.equalityRequired ?? [])],
+                                        schema: !!definition.deriveSchema,
                                     },
                                 },
                             ] as const,
@@ -650,6 +663,49 @@ export function analyzeProgram(root: SourceUnit, options: ModuleGraphOptions = {
                     ([key]) => sourceTypes.get(typeOf(key))?.kind === 'nominal',
                 ),
             );
+            // An exported type's usable capability, by the canonical identity of its `schema`
+            // member. Aliases carry their target's capability, never a new grant.
+            const identityByPath = new Map(
+                [...exports].flatMap(([path, exp]) =>
+                    exp.kind === 'type' ? [[path, exp.identity] as const] : [],
+                ),
+            );
+            const memberOf = (
+                definition: TypeDefinition,
+                path: string,
+                seen: Set<string>,
+            ): string | undefined => {
+                if (definition.kind === 'nominal')
+                    return definition.deriveSchema
+                        ? exports.get(path ? `${path}.schema` : 'schema')?.identity
+                        : undefined;
+                if (definition.kind === 'abstract')
+                    return definition.capabilities.schema
+                        ? exports.get(path ? `${path}.schema` : 'schema')?.identity
+                        : undefined;
+                const body = definition.body;
+                const target =
+                    body.type === 'id'
+                        ? body.text
+                        : body.type === 'constr' && !(body.args ?? []).length
+                          ? body.name.text
+                          : undefined;
+                if (target === undefined || seen.has(target)) return undefined;
+                seen.add(target);
+                const targetPath = [...identityByPath].find(([, id]) => id === target)?.[0];
+                const targetDefinition = sourceTypes.get(target);
+                return targetPath === undefined || !targetDefinition
+                    ? undefined
+                    : memberOf(targetDefinition, targetPath, seen);
+            };
+            const schemaMembers = new Map<string, string>();
+            for (const [path, exp] of exports) {
+                if (exp.kind !== 'type') continue;
+                const definition = sourceTypes.get(exp.identity);
+                if (!definition) continue;
+                const member = memberOf(definition, path, new Set());
+                if (member !== undefined) schemaMembers.set(exp.identity, member);
+            }
             const published: CheckedInterface = {
                 values: new Map(
                     [...checked.interface.values].filter(([name]) => publicValues.has(name)),
@@ -677,6 +733,7 @@ export function analyzeProgram(root: SourceUnit, options: ModuleGraphOptions = {
                 exports,
                 poisoned: unpublished,
                 checked: published,
+                schemaMembers,
             });
         } catch (e) {
             if (!(e instanceof CompileError)) throw e;

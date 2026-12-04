@@ -1,0 +1,11 @@
+type error [schema-cycle]: Cannot derive schema: the shape of `A` refers to itself: A -> B -> A
+  --> codes/schema-cycle.lm:5:5
+    |
+  5 |     derive schema
+    |     ^^^^^^^^^^^^^
+
+type error [schema-cycle]: Cannot derive schema: the shape of `B` refers to itself: B -> A -> B
+  --> codes/schema-cycle.lm:9:5
+    |
+  9 |     derive schema
+    |     ^^^^^^^^^^^^^

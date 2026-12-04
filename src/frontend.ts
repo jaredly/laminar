@@ -776,6 +776,8 @@ export function analyzeUnit(
         items?: readonly Exclude<TopItem, ImportItem>[];
         typeErrors?: TypeErrorMode;
         poisoned?: ReadonlyMap<string, Diagnostic>;
+        /** Imported type identities that publish a schema, with their `schema` member identity. */
+        schemaImports?: ReadonlyMap<string, string>;
     },
 ) {
     options.sources.add(source);
@@ -792,6 +794,7 @@ export function analyzeUnit(
             items: options.items,
             typeErrors: options.typeErrors,
             poisoned: options.poisoned,
+            schemaImports: options.schemaImports,
         });
         const qualify = (e: Elaboration): Elaboration => ({
             ...e,
@@ -879,6 +882,8 @@ function analyze(
         typeErrors?: TypeErrorMode;
         /** Imported names that could not be defined, with why. */
         poisoned?: ReadonlyMap<string, Diagnostic>;
+        /** Imported type identities that publish a schema, with their `schema` member identity. */
+        schemaImports?: ReadonlyMap<string, string>;
     },
 ) {
     const policy = options.policy ?? resolvePolicy(source, options.mode);
@@ -909,7 +914,14 @@ function analyze(
     }
     const checker = new Checker(undefined, options.unitId, policy);
     for (const checked of options.interfaces ?? []) checker.importInterface(checked);
-    const prepared = prepareFile(items, options.outer, options.scope, options.transform);
+    const prepared = prepareFile(
+        items,
+        options.outer,
+        options.scope,
+        options.transform,
+        options.schemaImports,
+        options.schemaImports !== undefined,
+    );
     // A mistake in one item is no reason to say nothing about the others.
     const problems: Diagnostic[] = [],
         failed = new Failed();

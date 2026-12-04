@@ -1,0 +1,5 @@
+type error [schema-missing-permission]: Cannot derive schema: `other` has type `Other`, whose owner has not written `derive schema`
+  --> codes/schema-missing-permission.lm:2:26
+    |
+  2 | type Settings := {other: Other}
+    |                          ^^^^^

@@ -1,6 +1,6 @@
 # Plan: `derive schema`
 
-Status: stage 1 prototype complete (2026-12-04); stages 2–5 proposed. Extracted from the
+Status: stages 1–2 complete (2026-12-04); stages 3–5 proposed. Extracted from the
 [platforms plan](platforms-plan.md#type-directed-configuration-derivation), before its phase 5.
 The owner-authorized `derive schema` capability is settled there; the API names, metadata syntax
 and encoding choices below are implementation recommendations, not existing language features.
@@ -474,6 +474,44 @@ float parsing and formatting, every backend, and both ownership modes. The JSON 
 bounded stage 1 grammar with a documented escape set; production limits, complete Unicode
 formatting and policy selection belong to the staged JSON work.
 
+### Stage 2 decisions and evidence
+
+Status: done (2026-12-04); see [`test/schema-stage2.test.ts`](../../test/schema-stage2.test.ts).
+
+- **Grammar.** `derive schema` and `derive schema { wire W }` parse as before, with the wire
+  target kept in `DeriveItem.clauses`. Metadata clauses are stage 3.
+- **The capability library.** `Schema` is an ordinary Laminar type module supplied by the
+  compiler ([`frontend/schema-library.ts`](../../src/frontend/schema-library.ts)). It is added
+  to the module graph only when a file writes `derive schema`, and every module of that program
+  imports it implicitly. Programs that never mention schemas keep their existing graph. The
+  library is trusted and is not subject to `published` export-signature checks.
+- **Generated members are source.** [`frontend/schema-derive.ts`](../../src/frontend/schema-derive.ts)
+  builds a descriptor and typed decode/encode closures as ordinary Laminar source; impl
+  expansion parses it back into the enclosing `impl`. The generated `schema` member also states
+  its signature (`() ={![]}> Schema(T)`), so published libraries need not infer it. Decode and
+  encode are closures inside `schema`, not source-visible members, and are checked and lowered
+  through the shared pipeline like any hand-written function.
+- **Nominal composition.** A nested nominal field composes the nested owner's public
+  `Schema(U)` capability. Within a file that is `U.schema()`; across a module boundary the
+  generated call is a placeholder replaced by the canonical identity of the dependency's
+  `schema` member, which the checker's environment is keyed by. Private constructors never
+  cross the boundary.
+- **Capability publication.** `ModuleInterface.schemaMembers` maps each exported type identity
+  to its `schema` member identity (following exported aliases). An imported opaque definition
+  carries `capabilities.schema`. Module aliases (`import ./Settings as Config`) preserve the
+  canonical identity, and same-file aliases are followed to their target; neither grants access
+  to an opaque target that has no schema.
+- **Diagnostics.** `schema-unsupported`, `schema-missing-permission` (distinguishing "not
+  requested" from "requested but failed"), `schema-cycle`, `schema-wire`,
+  `schema-member-collision`, and the host-only `schema-mode`. Tree records and options carry
+  root-relative paths, and nested schema errors are prefixed with the field path. Duplicate
+  `eq` and `schema` requests are reported independently.
+- **Mode.** Derivation requires dual mode; a pure program reports `schema-mode` rather than
+  reaching an ownership error in the library. Pure ownership is stage 4.
+- **Deferred to stage 3.** Exact integer and float bounds/parsing, finite-float rejection,
+  defaults/labels/ranges, sorted unknown keys, and full decimal formatting. Stage 2 rejects
+  non-canonical integer text and non-canonical enum cases but does not yet range-check values.
+
 ## Delivery stages and acceptance gates
 
 ### 1. Prove the public interface
@@ -495,6 +533,8 @@ forge a Settings value. JSON round trips cover exact integer tokens, duplicate k
 options without compiler JSON special cases or macros. This proof precedes freezing the API.
 
 ### 2. Implement derivation and module boundaries
+
+Status: done (2026-12-04); see [Stage 2 decisions and evidence](#stage-2-decisions-and-evidence).
 
 Add the supported scalar/record/enum/option subset, nominal composition, rejection paths and
 exported capability summaries. Implement structural opaque opt-in and explicit wire conversion.

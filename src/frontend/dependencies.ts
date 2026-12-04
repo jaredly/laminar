@@ -170,8 +170,10 @@ export function prepareFile(
     outer?: Names,
     scope?: Scope,
     transform?: (expanded: Expansion) => Expansion,
+    schemaImports?: ReadonlyMap<string, string>,
+    schemaModule = true,
 ): Prepared {
-    const raw = expandImpls(source, outer, scope);
+    const raw = expandImpls(source, outer, scope, schemaImports, schemaModule);
     const expanded = transform ? transform(raw) : raw;
     const { items, orphan } = attachSignatures(expanded.items);
     // A name is its first declaration. A later one is refused when it is checked.

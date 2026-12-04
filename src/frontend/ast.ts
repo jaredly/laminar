@@ -117,6 +117,8 @@ export type TypeDecl =
           opaque?: boolean;
           /** An impl request attached by name resolution; validated after backing resolution. */
           deriveEq?: { loc: Loc };
+          /** `derive schema`, with `wire` when the owner chose an explicit conversion. */
+          deriveSchema?: { loc: Loc; wire?: true };
       };
 export const isTypeDecl = <T extends { type: string }>(item: T): item is T & TypeDecl =>
     item.type === 'type-alias' || item.type === 'nominal';

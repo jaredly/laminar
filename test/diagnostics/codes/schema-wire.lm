@@ -1,0 +1,5 @@
+type opaque Token := Int
+
+impl Token {
+    derive schema { wire Int }
+}

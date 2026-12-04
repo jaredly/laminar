@@ -1,0 +1,5 @@
+type error [schema-wire]: Cannot derive schema: a `wire` clause must name a nominal type that itself derives a schema
+  --> codes/schema-wire.lm:4:5
+    |
+  4 |     derive schema { wire Int }
+    |     ^^^^^^^^^^^^^

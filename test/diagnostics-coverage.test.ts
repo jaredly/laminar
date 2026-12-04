@@ -25,6 +25,8 @@ const moduleDiagnostics = new Set([
     'integer-policy-mismatch',
     'unknown-mode',
     'unknown-ints',
+    // `derive schema` needs the injected Schema module, which only a program host provides.
+    'schema-mode',
 ]);
 const unreachable: Record<string, string> = {
     'effect-in-constant':

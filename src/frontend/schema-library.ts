@@ -119,6 +119,26 @@ impl Schema {
 
     fn child(path: List(String), key: String): List(String) { append(path, key) }
 
+    // Prefix the paths of failures reported below a field, so a nested schema's errors are
+    // rooted where the outer decoder found the value.
+    fn prependPaths(prefix: List(String), path: List(String)): List(String) {
+        match prefix {
+            [] -> path
+            [one, ...rest] -> [one, ...prependPaths(rest, path)]
+        }
+    }
+
+    fn prependError(prefix: List(String), failure: ValidationError): ValidationError {
+        error(prependPaths(prefix, failure.path), failure.code, failure.expected)
+    }
+
+    fn prepend(prefix: List(String), failures: List(ValidationError)): List(ValidationError) {
+        match failures {
+            [] -> []
+            [one, ...rest] -> [prependError(prefix, one), ...prepend(prefix, rest)]
+        }
+    }
+
     fn concat(a: List(t), b: List(t)): List(t) {
         match a {
             [] -> b
@@ -286,6 +306,10 @@ impl Schema {
         }
     }
 
+    fn admittedInteger(text: String, unsigned: Bool): Bool {
+        if unsigned then canonicalInteger(text) && notNegative(text) else canonicalInteger(text)
+    }
+
     fn integerText(
         found: Lookup(Input),
         path: List(String),
@@ -293,9 +317,9 @@ impl Schema {
     ): Result(String, List(ValidationError)) {
         match found {
             Lookup.Found(Input.IInteger(text)) -> {
-                if canonicalInteger(text) && (if unsigned then notNegative(text) else true)
-                then Result.Ok(text)
-                else Result.Err([error(path, "canonical-integer", "canonical base-10 text")])
+                if admittedInteger(text, unsigned) then { Result.Ok(text) } else {
+                    Result.Err([error(path, "canonical-integer", "canonical base-10 text")])
+                }
             }
             Lookup.Found(_) -> Result.Err([error(path, "type", "Integer")])
             Lookup.Missing -> Result.Err([error(path, "missing", "Integer")])
@@ -348,6 +372,34 @@ impl Schema {
         match integerText(found, path, true) {
             Result.Ok(text) -> Result.Ok(accumulateU64(U64.fromInteger(0), String.charList(text)))
             Result.Err(errors) -> Result.Err(errors)
+        }
+    }
+
+    // Canonical base-10 text of a value, for generated encoders.
+    fn digitChar(digit: Int): Char { Char.fromCode(48 + digit) }
+
+    fn showNonNegativeInt(n: Int): String {
+        if n < 10 then "\${digitChar(n)}" else "\${showNonNegativeInt(n / 10)}\${digitChar(n % 10)}"
+    }
+
+    fn showInt(value: Int): String {
+        try {
+            if value < 0 then "-\${showNonNegativeInt(0 - value)}" else showNonNegativeInt(value)
+        } catch {
+            _ -> "0"
+        }
+    }
+
+    fn showNonNegativeU64(n: U64): String {
+        let ten = U64.fromInteger(10)
+        if n < ten then "\${digitChar(Int.fromInteger(n))}" else "\${showNonNegativeU64(n / ten)}\${digitChar(Int.fromInteger(n % ten))}"
+    }
+
+    fn showU64(value: U64): String {
+        try {
+            showNonNegativeU64(value)
+        } catch {
+            _ -> "0"
         }
     }
 }

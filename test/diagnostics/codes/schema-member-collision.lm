@@ -1,0 +1,6 @@
+type Settings := Int
+
+impl Settings {
+    derive schema
+    fn schema(): Int { 1 }
+}

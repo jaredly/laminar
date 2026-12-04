@@ -31,6 +31,8 @@ import { similarName } from './similar-name.ts';
 import { stronglyConnected } from './strongly-connected.ts';
 import { isBuiltinTypeName, isPreludeTypeName } from './type-names.ts';
 import { TypeDiagnostic } from './types.ts';
+import { deriveSchema, schemaCycle, type SchemaDerivation } from './schema-derive.ts';
+import { parseSource } from '../parse.ts';
 
 type TopItem = Exclude<SourceTopItem, { type: 'import' }>;
 
@@ -172,6 +174,13 @@ const constantSignature = (declared: Decl): Decl =>
               ann: { type: 'fn', args: [], body: declared.ann, loc: declared.loc },
           };
 
+/** A refused derive request, with the first request for the same capability where there is one. */
+function invalidDerive(loc: number, why: string, first?: number): TypeDiagnostic {
+    const error = new TypeDiagnostic('invalid-derive', loc, why);
+    if (first !== undefined) error.related.push({ loc: first, label: 'the first derive is here' });
+    return error;
+}
+
 /**
  * Replace each `impl` with its members. `outer` is what an enclosing scope declares: for a
  * `rejects` block, the names of the file that it sees.
@@ -180,6 +189,10 @@ export function expandImpls(
     raw: readonly SourceTopItem[],
     outer: Names = noNames,
     imported: Scope = noScope,
+    /** Imported type identities that publish a schema, with their `schema` member identity. */
+    importedSchema: ReadonlyMap<string, string> = new Map(),
+    /** Whether the coordinator supplies the Schema capability module. */
+    schemaModule = true,
 ): Expansion {
     const source = raw.map((item) => {
         if (item.type === 'import')
@@ -239,7 +252,25 @@ export function expandImpls(
     /** The first `impl` of each type, by its full name. */
     const implemented = new Map<string, number>();
     // Collect by resolved name: an impl may precede its declaration, including nested ones.
-    const derives = new Map<string, { loc: number }>();
+    // Each capability has its own bookkeeping, so `eq` and `schema` coexist and report
+    // duplicate requests separately.
+    const derivesEq = new Map<string, { loc: number }>();
+    const derivesSchema = new Map<string, { loc: number; wire?: Type }>();
+    /**
+     * Accepted schema requests, generated only after every `impl` has expanded: a nested type
+     * whose own derive is refused must not leave a dangling `N.schema` reference behind.
+     */
+    const schemaRequests: {
+        type: string;
+        declared: TypeDecl & { type: 'nominal' };
+        impl: ImplItem;
+        block: Block;
+        source: number;
+        request: { loc: number; wire?: Type };
+    }[] = [];
+    /** Every type declaration seen, by full name, for following same-file aliases. */
+    const schemaDecls = new Map<string, TypeDecl>();
+    for (const [name, declaration] of types) schemaDecls.set(name, declaration);
 
     const file: Block = {
         prefix: '',
@@ -393,7 +424,10 @@ export function expandImpls(
             } else if (isTypeDecl(item)) {
                 const name = item.name.text;
                 const first = !declared.has(name);
-                if (first) declared.set(name, item);
+                if (first) {
+                    declared.set(name, item);
+                    schemaDecls.set(prefix + name, item);
+                }
                 const misnamed = typeNameRefusal(item, prefix + name);
                 const error =
                     misnamed ?? shadowing('types', name, prefix + name, item.name.loc, around);
@@ -470,21 +504,48 @@ export function expandImpls(
             } else if (item.type === 'derive') {
                 interrupt();
                 const declared = around.types.get(impl.name.text)!;
-                const first = derives.get(type);
-                const why =
-                    item.name.text !== 'eq'
-                        ? `Unknown derive \`${item.name.text}\`; the supported derive is \`eq\``
-                        : declared.type !== 'nominal' || !declared.opaque
-                          ? 'Only an opaque nominal type can request `derive eq`'
-                          : first
-                            ? 'Equality is already requested for this type'
-                            : undefined;
-                if (why) {
-                    const error = new TypeDiagnostic('invalid-derive', item.loc, why);
-                    if (first)
-                        error.related.push({ loc: first.loc, label: 'the first derive is here' });
-                    refuse(error, source);
-                } else derives.set(type, { loc: item.loc });
+                const capability = item.name.text;
+                if (capability === 'eq') {
+                    const first = derivesEq.get(type);
+                    const why =
+                        declared.type !== 'nominal' || !declared.opaque
+                            ? 'Only an opaque nominal type can request `derive eq`'
+                            : first
+                              ? 'Equality is already requested for this type'
+                              : undefined;
+                    if (why) refuse(invalidDerive(item.loc, why, first?.loc), source);
+                    else derivesEq.set(type, { loc: item.loc });
+                } else if (capability === 'schema') {
+                    const wire = item.clauses.find((clause) => clause.type === 'wire');
+                    const first = derivesSchema.get(type);
+                    const why =
+                        declared.type !== 'nominal'
+                            ? 'Only a nominal type can request `derive schema`'
+                            : declared.linear
+                              ? 'Cannot derive schema for a linear type'
+                              : declared.args?.length
+                                ? 'Cannot derive schema for a parameterized type yet'
+                                : item.clauses.length > 1 || (item.clauses.length && !wire)
+                                  ? `Unknown schema clause; the supported clause is \`wire\``
+                                  : wire && !declared.opaque
+                                    ? 'A `wire` conversion belongs on an opaque type'
+                                    : first
+                                      ? 'A schema is already requested for this type'
+                                      : undefined;
+                    if (why) refuse(invalidDerive(item.loc, why, first?.loc), source);
+                    else
+                        derivesSchema.set(type, {
+                            loc: item.loc,
+                            ...(wire ? { wire: wire.target } : {}),
+                        });
+                } else
+                    refuse(
+                        invalidDerive(
+                            item.loc,
+                            `Unknown derive \`${capability}\`; the supported derives are \`eq\` and \`schema\``,
+                        ),
+                        source,
+                    );
             } else if (item.type === 'impl') {
                 interrupt();
                 expand(item, block, source);
@@ -559,6 +620,18 @@ export function expandImpls(
                 } as Entry);
             }
         }
+        // Generation waits until every `impl` has expanded: see `schemaRequests`.
+        const schemaRequest = derivesSchema.get(type);
+        const schemaDecl = around.types.get(impl.name.text);
+        if (schemaRequest && schemaDecl?.type === 'nominal')
+            schemaRequests.push({
+                type,
+                declared: schemaDecl,
+                impl,
+                block,
+                source,
+                request: schemaRequest,
+            });
         interrupt();
     };
     /** The `impl`s of refused types, which have no errors of their own. */
@@ -626,6 +699,120 @@ export function expandImpls(
         } as Entry);
     });
 
+    // Generate accepted schemas once every impl is known. A user member named `schema` is a
+    // declaration error. Cycles are reported for every participant from the declared set; a
+    // dependent of a type whose derivation fails then fails as a missing permission rather
+    // than leaving a dangling `N.schema` reference.
+    const declaredSchemaTypes = new Set(derivesSchema.keys());
+    const usableSchemaTypes = new Set(declaredSchemaTypes);
+    const failedSchemaTypes = new Set<string>();
+    const contextOf = (pending: (typeof schemaRequests)[number]) => ({
+        resolve: (name: string) => resolveName(name, pending.block.scope.types),
+        localTypes: schemaDecls,
+        localSchemaTypes: usableSchemaTypes,
+        declaredSchemaTypes,
+        imported: importedSchema,
+    });
+    for (const pending of schemaRequests) {
+        if (!usableSchemaTypes.has(pending.type)) continue;
+        const cycle = schemaCycle(pending.type, {
+            resolve: (name: string) => resolveName(name, pending.block.scope.types),
+            localTypes: schemaDecls,
+            localSchemaTypes: declaredSchemaTypes,
+            imported: importedSchema,
+        });
+        if (!cycle) continue;
+        refuse(
+            new TypeDiagnostic(
+                'schema-cycle',
+                pending.request.loc,
+                `Cannot derive schema: the shape of \`${pending.type}\` refers to itself: ${cycle.join(' -> ')}`,
+            ),
+            pending.source,
+            { values: [`${pending.type}.schema`] },
+        );
+        failedSchemaTypes.add(pending.type);
+        usableSchemaTypes.delete(pending.type);
+        derivesSchema.delete(pending.type);
+    }
+    for (const pending of schemaRequests) {
+        const named = pending.impl.items.find((item) => definedName(item) === 'schema');
+        if (!named || !usableSchemaTypes.has(pending.type)) continue;
+        const error = new TypeDiagnostic(
+            'schema-member-collision',
+            (named as { loc: number }).loc,
+            `\`${pending.type}.schema\` is generated by \`derive schema\`, so the member \`schema\` cannot be defined too`,
+        );
+        error.help.push('rename this member, or remove `derive schema`');
+        refuse(error, pending.source, { values: [`${pending.type}.schema`] });
+        failedSchemaTypes.add(pending.type);
+        usableSchemaTypes.delete(pending.type);
+        derivesSchema.delete(pending.type);
+    }
+    let derivations = new Map<string, SchemaDerivation>();
+    for (let changed = true; changed;) {
+        changed = false;
+        derivations = new Map();
+        for (const pending of schemaRequests) {
+            if (failedSchemaTypes.has(pending.type) || !usableSchemaTypes.has(pending.type))
+                continue;
+            const derivation = deriveSchema(
+                {
+                    typeName: pending.type,
+                    label: pending.type.slice(pending.type.lastIndexOf('.') + 1),
+                    backing: pending.declared.backing,
+                    ...(pending.request.wire ? { wire: pending.request.wire } : {}),
+                    opaque: !!pending.declared.opaque,
+                    loc: pending.request.loc,
+                },
+                contextOf(pending),
+            );
+            derivations.set(pending.type, derivation);
+            if ('error' in derivation) {
+                refuse(derivation.error, pending.source, { values: [`${pending.type}.schema`] });
+                failedSchemaTypes.add(pending.type);
+                usableSchemaTypes.delete(pending.type);
+                derivesSchema.delete(pending.type);
+                changed = true;
+            }
+        }
+    }
+    for (const pending of schemaRequests) {
+        const derivation = derivations.get(pending.type);
+        if (!derivation || 'error' in derivation || failedSchemaTypes.has(pending.type)) continue;
+        if (!schemaModule) {
+            refuse(
+                invalidDerive(
+                    pending.request.loc,
+                    '`derive schema` needs a module host, which supplies the Schema capability module',
+                ),
+                pending.source,
+                { values: [`${pending.type}.schema`] },
+            );
+            derivesSchema.delete(pending.type);
+            continue;
+        }
+        const name = `${pending.type}.schema`;
+        members.set(name, pending.request.loc);
+        // A published library states every export's signature, so the generated member says
+        // its own rather than leaving even the empty parameter list to inference.
+        output.push({
+            item: {
+                type: 'decl',
+                name: { type: 'id', text: name, loc: pending.request.loc },
+                ann: schemaSignature(pending.type),
+                loc: pending.request.loc,
+            },
+            source: pending.source,
+        });
+        output.push({
+            item: generatedFunction(derivation),
+            scope: pending.block.scope,
+            name,
+            source: pending.source,
+        });
+    }
+
     // What the `impl` of a refused type would define goes with the error about the type.
     for (const { type, lost } of refusedImpls) {
         const found = errors.find((e) => e.lost.types.includes(type))!.lost;
@@ -647,11 +834,24 @@ export function expandImpls(
         lost.types = lost.types.filter((name) => !types.has(name) && !nested.has(name));
     }
     return {
-        items: items.map((item) =>
-            item.type === 'nominal' && derives.has(item.name.text)
-                ? { ...item, deriveEq: derives.get(item.name.text)! }
-                : item,
-        ),
+        items: items.map((item) => {
+            if (item.type !== 'nominal') return item;
+            const eq = derivesEq.get(item.name.text);
+            const schema = derivesSchema.get(item.name.text);
+            if (!eq && !schema) return item;
+            return {
+                ...item,
+                ...(eq ? { deriveEq: eq } : {}),
+                ...(schema
+                    ? {
+                          deriveSchema: {
+                              loc: schema.loc,
+                              ...(schema.wire ? { wire: true as const } : {}),
+                          },
+                      }
+                    : {}),
+            };
+        }),
         sources,
         errors: errors.sort((a, b) => a.source - b.source || a.error.loc - b.error.loc),
         names: {
@@ -1048,6 +1248,53 @@ export function resolveType(type: Type, types: Scope['types']): Type {
                 body: inner(type.body),
             };
     }
+}
+
+/** The written type of a generated `schema` member: `() ={![]}> Schema(T)`. */
+function schemaSignature(typeName: string): Type {
+    return {
+        type: 'fn',
+        args: [],
+        needs: [{ effects: [], loc: 0 }],
+        body: {
+            type: 'constr',
+            name: { type: 'id', text: 'Schema', loc: 0 },
+            args: [{ type: 'id', text: typeName, loc: 0 }],
+            loc: 0,
+        },
+        loc: 0,
+    };
+}
+
+/**
+ * Parse a generated `schema` member and replace the placeholder calls for imported schemas
+ * with their canonical member identities. A source file cannot spell those identities, but the
+ * checker's environment is keyed by them.
+ */
+function generatedFunction(derivation: {
+    source: string;
+    placeholders: ReadonlyMap<string, string>;
+}): Linear & { type: 'fn' } {
+    const parsed = parseSource(derivation.source);
+    const first = parsed.items[0];
+    if (!first || first.kind !== 'valid' || first.value.type !== 'fn')
+        throw new Error(
+            `The compiler failed to parse a generated schema member:\n${derivation.source}\n${parsed.diagnostics
+                .map((one) => one.message)
+                .join('\n')}`,
+        );
+    return replaceIds(first.value, derivation.placeholders) as Linear & { type: 'fn' };
+}
+
+function replaceIds<T>(value: T, placeholders: ReadonlyMap<string, string>): T {
+    if (Array.isArray(value)) return value.map((one) => replaceIds(one, placeholders)) as T;
+    if (!value || typeof value !== 'object') return value;
+    const node = value as Record<string, unknown>;
+    if (node.type === 'id' && typeof node.text === 'string' && placeholders.has(node.text))
+        return { ...node, text: placeholders.get(node.text) } as T;
+    const copy: Record<string, unknown> = {};
+    for (const [key, child] of Object.entries(node)) copy[key] = replaceIds(child, placeholders);
+    return copy as T;
 }
 
 /**

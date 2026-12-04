@@ -6,6 +6,11 @@ import type { Diagnostic } from './diagnostics.ts';
 import type { ImportItem, TopItem } from './frontend/ast.ts';
 import { declaredInts, declaredMode, type Mode } from './frontend/mode.ts';
 import {
+    schemaLibrarySource,
+    schemaModuleId,
+    schemaModulePath,
+} from './frontend/schema-library.ts';
+import {
     importFilename,
     ModuleHostError,
     moduleDirectory,
@@ -47,6 +52,24 @@ export type ModuleGraphOptions = {
      */
     onTypeErrors?: (errors: CompileError) => void;
 };
+
+/** Where the first `derive schema` is written, if the file has one anywhere. */
+function findSchemaDerive(items: readonly unknown[]): { loc: number } | undefined {
+    for (const item of items as {
+        type: string;
+        loc?: number;
+        name?: { text: string };
+        items?: readonly unknown[];
+    }[]) {
+        if (item.type === 'derive' && item.name?.text === 'schema') return { loc: item.loc ?? 0 };
+        // A `rejects` block only states what must be refused, so it does not need the library.
+        if (item.type === 'impl' && item.items) {
+            const found = findSchemaDerive(item.items);
+            if (found) return found;
+        }
+    }
+    return undefined;
+}
 
 /** Exact spelling and canonical aliases, without Node APIs; suitable for browser projects. */
 export class MemoryModuleHost implements ModuleHost {
@@ -153,6 +176,8 @@ export function loadModuleGraph(rootSource: SourceUnit, options: ModuleGraphOpti
     const stack: { source: SourceUnit; item: ImportItem }[] = [];
     // Resolution is memoized by normalized requested filename, including diamond imports.
     const resolved = new Map<string, SourceUnit>();
+    /** The first `derive schema`, whose module graph needs the Schema library. */
+    let schemaDerive: { source: SourceUnit; loc: number } | undefined;
     const visit = (
         source: SourceUnit,
         incoming?: { source: SourceUnit; item: ImportItem },
@@ -197,6 +222,10 @@ export function loadModuleGraph(rootSource: SourceUnit, options: ModuleGraphOpti
             })),
         );
         const items = parsed.items.flatMap((p) => (p.kind === 'valid' ? [p.value] : []));
+        if (!schemaDerive) {
+            const found = findSchemaDerive(items);
+            if (found !== undefined) schemaDerive = { source, loc: found.loc };
+        }
         if (typeName) {
             if (!items.some((i) => i.type === 'nominal' && i.name.text === typeName))
                 fail(
@@ -315,6 +344,28 @@ export function loadModuleGraph(rootSource: SourceUnit, options: ModuleGraphOpti
         return unit;
     };
     const root = visit(rootSource);
+    if (schemaDerive) {
+        if (policy.mode === 'pure') {
+            fail(
+                'schema-mode',
+                '`derive schema` needs dual mode: a generated codec owns the values it decodes',
+                schemaDerive.source,
+                schemaDerive.loc,
+            );
+        }
+        // The capability library is an ordinary type module, injected only for programs that
+        // use the feature and imported by every module of such a program.
+        const schemaUnit = visit({
+            id: schemaModuleId,
+            path: schemaModulePath,
+            text: schemaLibrarySource,
+        });
+        order.splice(order.indexOf(schemaUnit), 1);
+        order.unshift(schemaUnit);
+        const item: ImportItem = { type: 'import', path: 'Schema', loc: 0 };
+        for (const unit of units.values())
+            if (unit !== schemaUnit) unit.imports.push({ item, target: schemaUnit });
+    }
     if (diagnostics.length) throw CompileError.inSources(sources, diagnostics);
     return { root, order, units, sources, policy, ints, sourceRoot };
 }
