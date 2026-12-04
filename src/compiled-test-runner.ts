@@ -10,6 +10,7 @@ import {
     isRejection,
     selectTests,
     testResult,
+    trapFailure,
     type TestOptions,
     type TestReport,
 } from './test-runner.ts';
@@ -37,7 +38,7 @@ export function runCompiledTests(source: string, options: CompiledTestOptions): 
         return selected.map((test) => {
             if (isRejection(test)) return { ...test, output: '' };
             const report = built
-                ? runBuilt(built, [String(index++)], test, options)
+                ? runBuilt(built, [String(index++)], source, test, options)
                 : runAlone(source, test, options);
             return { ...report, source: test.source };
         });
@@ -98,7 +99,7 @@ function runAlone(source: string, test: CheckedTest, options: CompiledTestOption
         };
     }
     try {
-        return runBuilt(built, [], test, options);
+        return runBuilt(built, [], source, test, options);
     } finally {
         rmSync(built.directory, { recursive: true, force: true });
     }
@@ -107,9 +108,11 @@ function runAlone(source: string, test: CheckedTest, options: CompiledTestOption
 function runBuilt(
     built: Built,
     args: readonly string[],
-    { name, location }: CheckedTest,
+    source: string,
+    test: CheckedTest,
     { timeout = 10_000 }: CompiledTestOptions,
 ): TestReport {
+    const { name, location } = test;
     const ran = spawnSync(built.command, [...built.args, ...args], {
         input: '',
         encoding: 'utf8',
@@ -140,6 +143,16 @@ function runBuilt(
             failure: { code: 'timeout', message: `Still running after ${timeout} ms` },
         };
     const said = (ran.stderr ?? '').trim();
+    // A trap with a source location is a deferred type error; report it as the reference does.
+    const trapped = /^laminar trap \[([^\]]+)\]: ([\s\S]*?)\n(.+):(\d+)-(\d+)$/m.exec(said);
+    if (trapped) {
+        const [, code, message, file, start, end] = trapped as unknown as string[];
+        const failure = trapFailure(source, test, code!, message!, {
+            file: file!,
+            span: { start: Number(start), end: Number(end) },
+        });
+        if (failure) return { name, location, output, failure };
+    }
     const failure = {
         code: 'execution-failure',
         message:

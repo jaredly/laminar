@@ -1,6 +1,7 @@
 import React from 'react';
 
 import { checkSource, CompileError } from '../src/frontend.ts';
+import { runtimeError } from './runtime-error.ts';
 import { compileTsJavaScript } from '../src/backends/ts/javascript.ts';
 import { resultProtocol, type HostRequest, type HostReply } from '../src/backends/ts/runtime.ts';
 
@@ -26,6 +27,8 @@ type Run = {
 export function useCompiledProgram() {
     const [output, setOutput] = React.useState('');
     const [result, setResult] = React.useState('');
+    /** What was deferred to traps in the program being run. */
+    const [typeErrors, setTypeErrors] = React.useState('');
     const [status, setStatus] = React.useState<CompiledStatus>('idle');
     const current = React.useRef<Run | null>(null);
 
@@ -54,7 +57,7 @@ export function useCompiledProgram() {
             step = run.execution.next(answer);
         } catch (error) {
             setOutput(run.screen);
-            finish((error as Error).message);
+            finish(runtimeError(error));
             return;
         }
         setOutput(run.screen);
@@ -88,8 +91,15 @@ export function useCompiledProgram() {
         drop();
         setOutput('');
         setResult('');
+        setTypeErrors('');
+        const options = {
+            typeErrors: 'defer' as const,
+            onTypeErrors: (errors: CompileError) => setTypeErrors(errors.render()),
+        };
         try {
-            const compiled = compileTsJavaScript(checkSource(source), { suspending: true });
+            const compiled = compileTsJavaScript(checkSource(source, options), {
+                suspending: true,
+            });
             const run: Run = {
                 screen: '',
                 steps: 0,
@@ -111,6 +121,7 @@ export function useCompiledProgram() {
         drop();
         setOutput('');
         setResult('');
+        setTypeErrors('');
         setStatus('idle');
     };
 
@@ -129,5 +140,5 @@ export function useCompiledProgram() {
         else run.keys.push(key);
     };
 
-    return { output, result, status, start, stop, reset, sendLine, sendKey };
+    return { output, result, typeErrors, status, start, stop, reset, sendLine, sendKey };
 }

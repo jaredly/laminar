@@ -1,7 +1,12 @@
 import { itemValues, names, type Linear, type Lens, type Pat, type Term } from './ast.ts';
 
 /** Preserve value/lens positions through nested calls; a lens callee is still a value use. */
-export function captureUses(body: Term, bound: Set<string>) {
+export function captureUses(
+    body: Term,
+    bound: Set<string>,
+    /** Expressions that are never evaluated, so they use nothing. */
+    skipped: (node: Linear) => boolean = () => false,
+) {
     const values = new Set<string>(),
         lenses = new Set<string>(),
         /**
@@ -28,6 +33,7 @@ export function captureUses(body: Term, bound: Set<string>) {
         else linear(n, scope);
     };
     const linear = (n: Linear, scope: Set<string>): void => {
+        if (skipped(n)) return;
         switch (n.type) {
             case 'id':
             case 'op':

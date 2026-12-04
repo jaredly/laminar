@@ -1,3 +1,4 @@
+import { pruneDeadCode } from '../ir-unwind.ts';
 import { canonicalizeCopyReads } from '../optimized-ir/copy-read.ts';
 import { canonicalizeNativeCalls } from '../optimized-ir/native.ts';
 import { prepareProgram } from '../optimized-ir/optimize.ts';
@@ -143,6 +144,7 @@ function settleThrows(unit: IRUnit): void {
         });
     const thrown = (b: IRBlock): boolean =>
         b.instructions.some((i) => i.op === 'throw' || nestedBlocks(i).some(thrown));
+    let ends = false;
     const visit = (b: IRBlock): void => {
         b.instructions = b.instructions.map((i) => {
             if (i.op === 'call' && i.unwind) {
@@ -154,14 +156,16 @@ function settleThrows(unit: IRUnit): void {
             if (i.op !== 'try' || i.caught.type.tag !== 'plain') return i;
             const union = i.caught.type.value;
             const row = union.tag === 'union' ? union.row : undefined;
-            return row?.tag === 'record' && !row.fields.length && !row.rest && !thrown(i.body)
-                ? { op: 'scope', origin: i.origin, out: i.out, body: i.body }
-                : i;
+            if (row?.tag !== 'record' || row.fields.length || row.rest || thrown(i.body)) return i;
+            // Without its handler, a body that traps leaves nothing to follow it.
+            ends ||= !!i.body.diverges;
+            return { op: 'scope', origin: i.origin, out: i.out, body: i.body };
         });
     };
     const blocks = [unit.entry, ...unit.functions.map((f) => f.body)];
     blocks.forEach(index);
     blocks.forEach(visit);
+    if (ends) blocks.forEach(pruneDeadCode);
 }
 
 /**

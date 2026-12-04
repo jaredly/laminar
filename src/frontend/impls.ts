@@ -57,6 +57,8 @@ export type ImplError = {
     source: number;
     /** What is not defined because of it, whose uses say nothing more. */
     lost: { values: string[]; types: string[] };
+    /** A top-level expression or test that was left out, and so would never run. */
+    dropped?: FlatTopItem;
 };
 
 export type Expansion = {
@@ -215,8 +217,18 @@ export function expandImpls(
             .map((name) => [name, name]),
     );
     const errors: ImplError[] = [];
-    const refuse = (error: TypeDiagnostic, source: number, lost: Partial<Lost> = {}) =>
-        errors.push({ error, source, lost: { values: [], types: [], ...lost } });
+    const refuse = (
+        error: TypeDiagnostic,
+        source: number,
+        lost: Partial<Lost> = {},
+        dropped?: FlatTopItem,
+    ) =>
+        errors.push({
+            error,
+            source,
+            lost: { values: [], types: [], ...lost },
+            ...(dropped ? { dropped } : {}),
+        });
 
     /** Each item of the result, with where it came from. */
     let output: Entry[] = [];
@@ -669,7 +681,12 @@ function finish(
         functionNames: ReadonlySet<string>;
         /** What is refused already, whose uses say nothing more. */
         lost: ReadonlySet<string>;
-        refuse: (error: TypeDiagnostic, source: number, lost?: Partial<Lost>) => void;
+        refuse: (
+            error: TypeDiagnostic,
+            source: number,
+            lost?: Partial<Lost>,
+            dropped?: FlatTopItem,
+        ) => void;
     },
 ): { items: FlatTopItem[]; sources: number[]; constants: Set<string> } {
     /** The first definition of each name, which is what the name means. */
@@ -745,7 +762,8 @@ function finish(
                 : resolveItem(item, scope, context);
         const name = 'name' in entry ? entry.name : undefined;
         if (refused.length) {
-            refuse(refused[0]!, source, name === undefined ? {} : { values: [name] });
+            if (name === undefined) refuse(refused[0]!, source, {}, resolved);
+            else refuse(refused[0]!, source, { values: [name] });
             drop(entry);
         } else
             finished.set(entry, name === undefined ? resolved : ({ ...resolved, name } as Linear));

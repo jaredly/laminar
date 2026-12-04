@@ -215,6 +215,8 @@ export type Elaboration = {
             transitions: [number, number];
             /** The arm always throws, so what follows the branch does not come from it. */
             diverges?: true;
+            /** The arm ends in a recovery trap, so it has no state to agree with the others. */
+            trapped?: true;
         }[];
         output: PlaceState[];
     }[];
@@ -230,6 +232,11 @@ export type Elaboration = {
         entry: PlaceState[];
         exit: PlaceState[];
     }[];
+    /**
+     * Expressions that were not checked, each of which is a fatal trap. `node` has no
+     * metadata but its type, and nothing inside it has any.
+     */
+    traps?: ElaboratedTrap[];
     signature: {
         quantified: TypeVariableId[];
         bounds?: Bound[];
@@ -240,6 +247,13 @@ export type Elaboration = {
         bodyVariables: { variable: TypeVariableId; type: SemanticType }[];
         unresolved: TypeVariableId[];
     };
+};
+
+export type ElaboratedTrap = {
+    node: NodeId;
+    diagnostic: Diagnostic;
+    /** The file the trap reports. */
+    trapPath?: string;
 };
 
 export type ElaborationContext = {
@@ -258,9 +272,28 @@ export type RecoveredDefinition = {
     diagnostic: Diagnostic;
     sourceId?: string;
     sourcePath?: string;
+    /** The file the trap reports, when its cause is in another one. */
+    trapPath?: string;
 };
 
-export type AnalysisDefinition = Elaboration | RecoveredDefinition;
+/**
+ * A top-level expression or test that cannot be checked, so the whole of it is the recovery
+ * region. It has no type, and only ever traps.
+ */
+export type TrappedExpression = {
+    kind: 'trapped';
+    id: DefinitionId;
+    /** A placeholder that holds the item's position; the item itself is never lowered. */
+    source: Linear & { type: 'tuple' };
+    diagnostic: Diagnostic;
+    sourceId?: string;
+    sourcePath?: string;
+    trapPath?: string;
+};
+
+export type AnalysisDefinition = Elaboration | RecoveredDefinition | TrappedExpression;
+export const isElaboration = (definition: AnalysisDefinition): definition is Elaboration =>
+    !('kind' in definition);
 
 export function freezeTree<T>(value: T): T {
     if (value && typeof value === 'object' && !Object.isFrozen(value)) {
@@ -302,6 +335,7 @@ export class ElaborationBuilder {
     readonly captures: { node: NodeId; from: BindingId; to: BindingId; type: Ty }[] = [];
     readonly lensMoves: { node: NodeId; binding: BindingId; write?: Ty }[] = [];
     readonly discards: NodeId[] = [];
+    readonly traps: ElaboratedTrap[] = [];
     readonly transitions: {
         node: NodeId;
         kind: Elaboration['transitions'][number]['kind'];
@@ -322,6 +356,7 @@ export class ElaborationBuilder {
             output: RawState[];
             transitions: [number, number];
             diverges?: true;
+            trapped?: true;
         }[];
         output: RawState[];
     }[] = [];
@@ -524,6 +559,7 @@ export class ElaborationBuilder {
             })),
             captures: this.captures.map((c) => ({ ...c, type: type(c.type) })),
             discards: this.discards,
+            ...(this.traps.length ? { traps: structuredClone(this.traps) } : {}),
             lensMoves: this.lensMoves.map((m) => ({
                 node: m.node,
                 binding: m.binding,

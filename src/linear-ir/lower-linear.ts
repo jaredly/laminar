@@ -325,13 +325,40 @@ class Lowering {
         const made = this.block(this.unit.entry) ?? broken('an entry that always throws');
         this.at.block.result = this.var(made);
         if (this.frame.raised.length) broken('an entry that throws');
+        this.endAtTraps(root);
         return { entry: root };
     }
 
     /** A definition, which captures nothing. */
     function(name: string, fn: IRFunction): LinearFunction {
         const { params, body } = this.functionBody(fn);
+        this.endAtTraps(body);
         return { name, params, body };
+    }
+
+    /**
+     * Lowering writes what follows a fatal trap as if it returned, such as the joining of a
+     * branch or the putting back of a lens. Ends each block at its trap, or at a `match`
+     * that no arm returns from, and says whether it has one.
+     */
+    private endAtTraps(block: Block): boolean {
+        for (const [at, statement] of block.statements.entries()) {
+            if (statement.op !== 'let') continue;
+            const { value } = statement;
+            if (value.op === 'lambda') this.endAtTraps(value.body);
+            let ends = value.op === 'trap';
+            if (value.op === 'match') {
+                const arms = value.arms.map((arm) => this.endAtTraps(arm.body));
+                ends = arms.length > 0 && arms.every(Boolean);
+            }
+            if (!ends) continue;
+            if (statement.pattern.kind !== 'bind')
+                statement.pattern = { kind: 'bind', var: this.fresh('t') };
+            block.statements.length = at + 1;
+            block.result = (statement.pattern as Pattern & { kind: 'bind' }).var;
+            return true;
+        }
+        return false;
     }
 
     /**
@@ -400,6 +427,14 @@ class Lowering {
             lenses.map((place) =>
                 this.var(restored.get(place) ?? broken('a lens parameter is not restored')),
             );
+        // A body that ends in a fatal trap returns nothing: there is no result to wrap, and no
+        // lens parameter is given back. The trap's variable stands for the block's result.
+        if (fn.body.diverges && endsInTrap(fn.body)) {
+            if (!this.run(fn.body.instructions)) broken('code before a trap throws');
+            this.at.block.result = this.var(this.owned(fn.body.result));
+            this.frame = surrounding;
+            return { params, body: root };
+        }
         let returned: Var | undefined;
         if (fn.type.result.tag === 'flow') returned = this.lensTail(fn.body, finals, []);
         else {
@@ -2861,6 +2896,16 @@ type Variant = { unit: IRUnit; empty: string[]; key: string; made?: LinearFuncti
  * Lowers a verified typed program. What it does not support raises `unsupported-linear`,
  * naming the construct. The caller verifies the result.
  */
+/** Whether the only way a block ends is a fatal trap. */
+function endsInTrap(block: IRBlock): boolean {
+    const last = block.instructions.at(-1);
+    if (last?.op === 'trap') return true;
+    if (last?.op === 'scope') return endsInTrap(last.body);
+    if (last?.op === 'case' || last?.op === 'case-focus')
+        return last.cases.every((c) => endsInTrap(c.body));
+    return false;
+}
+
 export function lowerLinearProgram(program: TypedProgram): LinearProgram {
     const descriptors = reportingDescriptors(program.nominalTypes);
     const rows = throwsParameters(program);

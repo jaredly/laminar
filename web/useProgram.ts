@@ -1,6 +1,7 @@
 import React from 'react';
 
 import { checkSource, CompileError } from '../src/frontend.ts';
+import { runtimeError } from './runtime-error.ts';
 import { startTypedProgram, type Execution } from '../src/eval-typed.ts';
 
 /** The page is frozen while the program computes, so this bounds each stretch between pauses. */
@@ -24,6 +25,8 @@ type Run = {
 export function useProgram() {
     const [output, setOutput] = React.useState('');
     const [result, setResult] = React.useState('');
+    /** What was deferred to traps in the program being run. */
+    const [typeErrors, setTypeErrors] = React.useState('');
     const [status, setStatus] = React.useState<Status>('idle');
     const current = React.useRef<Run | null>(null);
 
@@ -54,7 +57,7 @@ export function useProgram() {
             step = run.execution.next(answer);
         } catch (error) {
             setOutput(run.screen);
-            finish((error as Error).message);
+            finish(runtimeError(error));
             return;
         }
         setOutput(run.screen);
@@ -90,12 +93,17 @@ export function useProgram() {
         drop();
         setOutput('');
         setResult('');
+        setTypeErrors('');
+        const options = {
+            typeErrors: 'defer' as const,
+            onTypeErrors: (errors: CompileError) => setTypeErrors(errors.render()),
+        };
         try {
             const run: Run = {
                 screen: '',
                 steps: 0,
                 keys: [],
-                execution: startTypedProgram(checkSource(source), {
+                execution: startTypedProgram(checkSource(source, options), {
                     stdout: (text) => write(run, text),
                     maxSteps: Infinity,
                     onStep: () => {
@@ -118,6 +126,7 @@ export function useProgram() {
         drop();
         setOutput('');
         setResult('');
+        setTypeErrors('');
         setStatus('idle');
     };
 
@@ -137,5 +146,5 @@ export function useProgram() {
         else run.keys.push(key);
     };
 
-    return { output, result, status, start, stop, reset, sendLine, sendKey };
+    return { output, result, typeErrors, status, start, stop, reset, sendLine, sendKey };
 }
