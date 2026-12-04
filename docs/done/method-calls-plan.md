@@ -1,11 +1,12 @@
 # Plan: receiver method calls
 
-Status: proposed (2026-12-02). Implements phase 8 of the
+Status: complete (2026-12-03). Implements phase 8 of the
 [nominal types and type modules design](../nominal-types-and-type-modules.md#method-calls),
 after the delivered [`impl` blocks plan](../done/impl-blocks-plan.md),
 [type modules plan](../done/type-modules-plan.md), [opaque types plan](../done/opaque-types-plan.md)
 and [builtin type modules plan](../done/builtins-as-type-modules-plan.md). Examples below are
-proposed behavior, not executable documentation tests until the corresponding phase is delivered.
+design examples; executable coverage lives in `test/method-calls.test.ts`, the shared module
+backend fixtures and the CLI/browser integration suite.
 
 ## Goal
 
@@ -56,9 +57,9 @@ borrowing, runtime method tables, inferred `where` clauses or operator overloadi
   named `m` when the mutual-recursion graph is built. This is necessary because types are not
   known when that graph is constructed.
 
-### Proposed implementation defaults
+### Implementation defaults
 
-Phase 1 makes these rules concrete in parsing and diagnostic tests before the execution work.
+Phase 1 made these rules concrete in parsing and diagnostic tests before the execution work.
 
 1. **The receiver is the first argument only.** There is no receiver-first rearrangement of the
    remaining arguments and no special receiver ownership mode. Constants, non-function members,
@@ -240,6 +241,33 @@ Validation: single-file and browser-safe APIs need no loader; imported opaque re
 remain enforced; module interfaces expose no additional method metadata by default; existing
 qualified calls still work; all `rejects` paths see the same visibility and diagnostics.
 
+#### Phase 3 results
+
+Delivered in commit `2ee3586` (`Deliver receiver method call phase 3`), already included in
+`deferred-type-errors`. Imported opaque types use their abstract nominal identity for receiver
+selection, with members resolved through the existing visible bindings. No additional method
+metadata is exported by module interfaces.
+
+The method-call suite covers aliases, exposures, nested and generic types, canonical identity
+through transitive and diamond dependencies, public opaque methods, linear opaque transfer,
+private helper visibility, `rejects`, and builtin String/Char/Float calls. Native definitions,
+checked conversion errors and backend claims are preserved; lens-first natives stay qualified.
+A transitive type's members require a direct import to be visible to the caller.
+
+Revalidated on 2026-12-03 from `deferred-type-errors`:
+
+```sh
+bun test test/method-calls.test.ts
+# 56 pass, 0 fail
+bun test test/impl.test.ts test/opaque-interfaces.test.ts \
+  test/opaque-representation.test.ts test/builtin-member-resolution.test.ts \
+  test/module-scopes.test.ts test/module-interfaces.test.ts
+# 611 pass, 0 fail
+```
+
+The cross-backend execution, CLI/browser and reference-documentation gates were left for phase 4,
+whose results follow below.
+
 ### 4. Execution and documentation gate
 
 Extend shared module fixtures with direct and chained methods, independent generic instantiations,
@@ -271,6 +299,60 @@ ownership and diagnostics. Mark parent phase 8 built, record implementation choi
 validation here, and move this plan to `docs/done/` only after the execution and documentation
 gates pass. Do not require a repository-wide unfiltered test run as a substitute for these targeted
 feature and execution gates.
+
+## Phase 4 results (2026-12-03)
+
+Extended the shared module fixtures with method chains, imported opaque generic members with
+independent instantiations, callback arguments, receiver evaluation counted through a lens,
+same-name Tree/Forest recursion, dependency needs, checked-error lens restoration, lens results,
+linear opaque transfers and builtin String/Float receivers. Both pure and dual policies run;
+lens-first operations stay qualified. Method and qualified variants compare selected typed-IR
+instances (including type arguments and function types) and unit IDs before executing through the
+same harness. No forwarding definition or dispatch representation was introduced.
+
+The shared module gate now runs default and exact integer modes on reference, pure linear/JS,
+sanitized C, optimized C, Go and Wasm, as well as the existing TypeScript batch on Bun and Node.
+The pure linear backend retains its existing dependency-injection restriction, asserted by the
+fixture; dual mode remains outside that backend's support.
+
+Added `examples/method-calls.lm` and CLI/browser integration coverage. CLI check/test/run/emit
+exercises aliases, exposures, public opaque methods, rejection visibility and builtin receivers.
+This found and fixed the TypeScript CLI path dropping the filesystem module host: it now shares
+`programOptions` with the other targets and passes the integer policy into checking. Reference,
+JS and TypeScript CLI execution agree; all available target emitters pass. The browser catalog
+checks and emits the example without a loader. Updated the inference/compiler references and
+marked parent phase 8 built.
+
+Validation from this worktree:
+
+```sh
+bun test test/method-calls.test.ts test/impl.test.ts test/opaque-interfaces.test.ts \
+  test/opaque-representation.test.ts test/builtin-member-resolution.test.ts \
+  test/builtin-modules.test.ts test/module-scopes.test.ts test/module-interfaces.test.ts \
+  test/parser-recovery.test.ts test/syntax-sugar.test.ts test/testing.test.ts \
+  test/checked-resources.test.ts test/web-examples.test.ts test/web-inspect.test.ts \
+  test/method-calls-integration.test.ts
+# 777 pass, 2 compiled resource checks skipped here (run below), 0 fail
+
+TMPDIR=/private/tmp EM_CACHE=/private/tmp/laminar-phase4-emcache LAMINAR_EXEC=1 bun test \
+  test/method-calls.test.ts test/method-calls-integration.test.ts \
+  test/module-backends.test.ts test/checked-vectors.test.ts test/checked-resources.test.ts
+# 382 pass, 0 fail, no skips; includes strict generated TS checking and both TS runtimes
+
+bun test test/deferred-type-errors-defaults.test.ts
+# 13 pass, 4 optional compiled checks skipped, 0 fail
+bun cli/laminar.ts test examples/method-calls.lm --type-errors strict
+# 3 pass, 0 fail
+bun cli/laminar.ts check examples/method-calls.lm
+bunx --no-install tsc --noEmit
+bun run web:build
+# all pass; web build retains its existing chunk-size advisory
+```
+
+The initial Emscripten run failed while building system libraries through macOS symlinked temp
+paths. A standalone probe warmed the writable cache from `/private/tmp`; the canonical `TMPDIR`
+above then passed the complete gate, including every Wasm fixture. No requested toolchain was
+unavailable and no backend support was expanded. No unfiltered repository-wide suite was run.
 
 ## Completion gate
 

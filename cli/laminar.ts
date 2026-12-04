@@ -364,9 +364,8 @@ async function main(argv: string[]): Promise<number> {
         // The typed-IR TypeScript backend has no target configuration or concrete IR.
         if (args.target === 'ts') {
             const program = checkSourceWithItems(source, {
-                mode: args.mode,
-                typeErrors,
-                onTypeErrors,
+                ...programOptions,
+                ints: args.ints,
                 trapFile: resolve(file),
             }).program;
             if (args.runtime && args.command === 'emit') {

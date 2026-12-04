@@ -486,7 +486,8 @@ conventions continue to apply; opacity does not protect process memory from a ho
 
 `impl Name { ... }` gives a nominal type its **members**: named functions, [constants](#constants)
 and nested types. Outside the block a member is `Name.member`. Inside it, its plain name works
-too. Every member is public, and there are no method calls: `p.add(q)` reads a field.
+too. Every member is public. A known nominal receiver can also use a [method call](#receiver-method-calls),
+as in `p.add(q)`.
 
 ```laminar
 type Counter := {count: Int}
@@ -623,6 +624,49 @@ writes each dot as `_`, as in `laminar_Point_add`, and so do the names of a nest
 This can give two things one symbol, such as `A.b_c` and `A_b.c`, which is refused
 (`Duplicate host symbol`). An export can be given a `symbol` of its own through `compileLibrary`.
 A handle's name cannot be chosen, so there one of the types has to be renamed.
+
+## Receiver method calls
+
+`receiver.member(args)` selects `T.member(receiver, args)` when the receiver already has a
+known nominal type `T`. Local, nested, imported, opaque and builtin types use the same rule:
+the canonical type identity selects a source-visible binding, and ordinary scheme instantiation
+checks its type arguments. Aliases in imports do not change the owner. A transitive type does
+not make its members visible without a direct import. No new interface metadata is required.
+
+```text
+type Counter := Int
+impl Counter {
+    fn add(Counter.(n), amount) { Counter.(n + amount) }
+    fn value(Counter.(n)) { n }
+}
+Counter.(4).add(3).value() // 7, as Counter.value(Counter.add(Counter.(4), 3))
+```
+
+A variable or field-path receiver is inspected without consuming it to select the member. A
+temporary or chained nominal receiver is evaluated once, in first-argument position. The
+selected call uses the ordinary checking path for ownership, callbacks, dependency needs,
+checked throws and lens results. Plain receivers consume in pure mode; dual mode follows the
+member's shared/owned parameter. There is no automatic borrowing: lens-first members require
+qualification, such as `Vector.size(~v)`. Leading `~r.m()` applies to the result lens.
+
+Structural and unresolved place receivers retain function-field inference. A nominal record
+without that member can call a function field; `(r.m)(args)` explicitly selects the field.
+A function member colliding with a backing record field is rejected at declaration, including
+for opaque types (`member-field-collision`, with both locations). `let f = r.m` remains field
+access; `let f = T.m` is a first-class member value.
+
+Missing members report `unknown-member` with visible-name suggestions. Constants, non-functions,
+zero-argument functions and lens-first members report `method-not-callable` with qualified
+spelling guidance. A temporary without a known nominal type reports `method-receiver`; unknown
+place receivers retain the existing record diagnostics. Errors retain the written receiver and
+argument source positions. Opaque constructor/pattern/field restrictions still apply.
+
+Before inference, direct dot calls retain candidate metadata. The same-file dependency graph
+adds edges to every local member with that name, including for structural field calls and in
+`rejects`; candidates never become captured values or exports. Inference selects the existing
+definition or native ID, and typed IR contains ordinary calls. There is no bound method,
+forwarding definition, runtime method table, new backend opcode or inferred method constraint.
+See the [delivery and execution gates](method-calls-plan.md).
 
 ## Constants
 

@@ -1,7 +1,7 @@
 # Design exploration: nominal types, associated items and type modules
 
-Status: nominal types, mutual recursion, `impl` blocks, constants and type modules built; opaque
-types and method calls remain a design exploration (updated 2026-12-01). The
+Status: phases 1–8 built, including opaque types, builtin type modules and receiver method calls
+(updated 2026-12-03). Explicit `where` clauses remain proposed. The
 [union plan](plans/one-kind-of-union-plan.md) was completed on 2026-11-29, with nominal record
 field access added afterwards. [Mutual recursion](done/type-inference.md#mutual-recursion) was built
 after it, and then [`impl` blocks](done/type-inference.md#impl-blocks) with
@@ -28,13 +28,14 @@ Implemented:
   another scope. Members see each other by plain name, and an `impl` may declare types with their
   own `impl` blocks. Constants may be members or sit at the top of a file.
 
-Decided for the remaining design, but not implemented:
+Also implemented:
 
 - Mutual recursion is allowed within a module. Import cycles are not.
 - An opaque type is spelled `type opaque Name := ...`.
 
-The [remaining decisions](#decisions-to-make) are still open. Examples using `opaque`, imports or
-method calls are **proposed syntax**, not implemented examples. Blocks marked `laminar` in the
+The [remaining decisions](#decisions-to-make) retain the original design discussion. Opaque types,
+imports and receiver method calls are implemented; explicit `where` clauses remain proposed.
+Blocks marked `laminar` in the
 [`impl` section](#impl-blocks-and-associated-items) are run by `test/impl.test.ts`. Statements
 marked **ran** record checks from the original 2026-11-28 exploration (commit `3797e47` plus
 uncommitted changes); they are historical evidence, not fresh checks. Where a later change has
@@ -337,7 +338,7 @@ and is not covered here.
 **Built**, as of 2026-12-01: see [`impl` blocks](done/type-inference.md#impl-blocks) and
 [constants](done/type-inference.md#constants) for the exact rules, and the
 [plan](done/impl-blocks-plan.md#results) for what was done and what differs from it. The
-discussion below gives the reasons. Method calls are not built. Opaque types are built. [Type modules](done/type-inference.md#type-modules-and-imports) are built.
+discussion below gives the reasons. Method calls are built. Opaque types are built. [Type modules](done/type-inference.md#type-modules-and-imports) are built.
 
 ### The shape
 
@@ -452,7 +453,9 @@ later.
 ## Method calls
 
 The implementation sequence and validation gates are in the
-[method calls plan](plans/method-calls-plan.md).
+[completed method calls plan](done/method-calls-plan.md). Current rules are in
+[receiver inference](done/type-inference.md#receiver-method-calls); the discussion below records
+the original alternatives.
 
 `x.m(a)` means `T.m(x, a)`, where `T` is the nominal type of `x`. It is shorthand: every method can
 also be called by its qualified name. So the rest of this design can ship first, and method calls
@@ -469,8 +472,8 @@ can be judged by how much `Type.member(x)` hurts in real code.
 | a nominal type | call the method `T.m` |
 | a nominal record with a function field `m` | the method. Call the field as `(x.m)(a)`. |
 
-The last form needs the parser to keep the parentheses, which I have not checked. Declaring a
-method with the same name as a field should be an error, so that one name never has two meanings.
+The parser preserves the parenthesized field form. Declaring a function member with the same
+name as a backing record field is an error, with both source locations.
 
 ### When the receiver's type is unknown
 
@@ -846,7 +849,7 @@ last item must fail, and the others check. See [type inference](done/type-infere
 
 ## Phases
 
-Phases 1 to 7 are complete. The rest remain an outline; sizes are relative guesses.
+Phases 1 to 8 are complete. The rest remain an outline; sizes are relative guesses.
 
 | # | Phase | Status | Size | Needs |
 | --- | --- | --- | --- | --- |
@@ -857,7 +860,7 @@ Phases 1 to 7 are complete. The rest remain an outline; sizes are relative guess
 | 5 | **Type modules**: loading, scopes, unique identity, file names in diagnostics. | built | medium to large | 4 |
 | 6 | **Opaque types.** | built | medium | 5 |
 | 7 | **Builtins as type modules.** | built | medium, plus migration | 5 |
-| 8 | **Method calls** on receivers of known type, not through lenses. | proposed | medium | 4 |
+| 8 | **Method calls** on receivers of known type, not through lenses. | built | medium | 4 |
 | 9 | **Explicit `where` clauses.** | proposed | large | 8 |
 
 Phase 3 was delivered by the [mutual recursion plan](plans/mutual-recursion-plan.md), and phase 4
@@ -868,6 +871,8 @@ Phase 6 was delivered by the [opaque types plan](done/opaque-types-plan.md), inc
 opt-in, representation access restrictions and recursive automatic-output redaction.
 Phase 7 was delivered by the [builtin type modules plan](done/builtins-as-type-modules-plan.md),
 using phase 5's scopes without depending on opacity.
+Phase 8 was delivered by the [receiver method calls plan](done/method-calls-plan.md), with
+ordinary direct-call lowering and shared module execution gates.
 
 Phases 1 and 2 were delivered by the [union plan](plans/one-kind-of-union-plan.md#phases),
 including its seven steps and the nominal record field support added afterwards. The union plan's
@@ -891,7 +896,7 @@ a complete module system without any method syntax.
 | 5 | Where is the opaque boundary? | **Built:** the defining module file. |
 | 6 | Associated constants? | **Built:** literal data, copied at each use, also at top level. |
 | 7 | A member shadowing a module definition? | **Built:** an error. Shadowing a builtin is allowed. |
-| 8 | Method calls at all, at first? | No. Ship qualified calls and judge. |
+| 8 | Method calls at all, at first? | **Built:** known nominal receivers select visible members. |
 | 9 | When they come: unknown receiver? | A field, as now. |
 | 10 | When they come: lens receivers? | Qualified call only. |
 | 11 | Which definitions does `.name(` depend on? | Every member of that name in the module. |

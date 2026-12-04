@@ -1,5 +1,5 @@
 /**
- * Phases 1-3 of docs/plans/method-calls-plan.md: a direct `receiver.member(args)` keeps a
+ * Phases 1-3 of docs/done/method-calls-plan.md: a direct `receiver.member(args)` keeps a
  * method candidate through parsing, `impl` expansion, module rewriting and dependency analysis;
  * a visible member of a known nominal owner is selected and lowered to the ordinary direct
  * call; and imports, opacity and builtin receivers follow the same visibility rules.
