@@ -258,9 +258,28 @@ export type RecoveredDefinition = {
     diagnostic: Diagnostic;
     sourceId?: string;
     sourcePath?: string;
+    /** The file the trap reports, when its cause is in another one. */
+    trapPath?: string;
 };
 
-export type AnalysisDefinition = Elaboration | RecoveredDefinition;
+/**
+ * A top-level expression or test that cannot be checked, so the whole of it is the recovery
+ * region. It has no type, and only ever traps.
+ */
+export type TrappedExpression = {
+    kind: 'trapped';
+    id: DefinitionId;
+    /** A placeholder that holds the item's position; the item itself is never lowered. */
+    source: Linear & { type: 'tuple' };
+    diagnostic: Diagnostic;
+    sourceId?: string;
+    sourcePath?: string;
+    trapPath?: string;
+};
+
+export type AnalysisDefinition = Elaboration | RecoveredDefinition | TrappedExpression;
+export const isElaboration = (definition: AnalysisDefinition): definition is Elaboration =>
+    !('kind' in definition);
 
 export function freezeTree<T>(value: T): T {
     if (value && typeof value === 'object' && !Object.isFrozen(value)) {

@@ -1,6 +1,6 @@
 # Plan: defer type errors to runtime traps
 
-Status: delivery stages 1 and 2 are done; stages 3-5 are not started. The design
+Status: delivery stages 1-3 are done; stages 4 and 5 are not started. The design
 text is based on the compiler as it was before stage 1, 2026-12-03. See
 [Implementation status](#implementation-status) before starting a stage.
 
@@ -298,18 +298,81 @@ Deviations and limits (all conservative):
 - `compileTs` takes an already checked program, so its caller gets diagnostics
   from `checkSourceWithItems`.
 
-For stage 3, these still block emission in `defer` mode:
+Stage 3 closed the cases that stage 2 still blocked.
 
-- a failed function without a signature, including a recursive group in which
-  any member lacks one;
-- an error in the entry expression, another top-level expression, or a `test`
-  body (so one broken test blocks the whole file);
-- failed type declarations, `impl` expansion errors, and invalid signatures
-  (unknown type, arity mismatch, duplicate name, linear constant);
-- module import binding errors and `private-type-leak`.
+### Stage 3: done
 
-`Failed.usedBy` and `abandon` in `frontend.ts` are unchanged apart from sharing
-signature validation. They only matter once something is already blocking, so
-stage 3 replaces them with poison propagation. When it does, every `blocking =
-true` in `analyze` and `module-check.ts` needs review. Parser, import loading and
-non-`TypeDiagnostic` (`internal`) failures must stay blocking.
+Tests: `test/deferred-type-errors.test.ts` (run with
+`LAMINAR_BACKENDS=reference,linear,native,go,ts` for compiled execution).
+
+How it works:
+
+- The recovery region is a whole item. Nothing smaller is recovered yet.
+- `Failed` (`frontend/recovery.ts`) maps each poisoned value or type name to the
+  diagnostic it started with. Poisoned names are published nowhere, so no
+  interface is invented and nothing in the typed IR can refer to them.
+- An item that uses a poisoned name is not checked, exactly as before, so defer
+  mode adds no cascading diagnostics. What changed is what happens to it:
+  - a function with a valid signature becomes a stub (`kind: 'recovery'`)
+    carrying the originating diagnostic;
+  - a function without one is poisoned and omitted, and its users follow;
+  - a top-level expression or `test` becomes a `TrappedExpression`
+    (`kind: 'trapped'`), a unit-typed block holding one trap, in its place.
+- The same applies to items that fail on their own. A type error never sets
+  `blocking`; only a non-`TypeDiagnostic` failure does (`reportProblem`).
+- `impl` and constant expansion errors poison what they lose. A top-level
+  expression or test that expansion drops is reported on `ImplError.dropped` and
+  trapped. Built-in name collisions in a module, which strict mode throws from the
+  scope transform, are collected the same way in defer mode.
+- A function name defined twice poisons the name. Later definitions are reported
+  and never checked; the first is checked only for its diagnostics. Types that
+  hold a poisoned type are poisoned too (defer mode only).
+- Modules: `ModuleInterface.poisoned` maps public paths to causes. Importers bind
+  those names to the poisoned identity and pass the causes to `analyzeUnit`, so
+  poison crosses any number of files. A trap reports the file its cause is in
+  (`trapPath`).
+- `private-type-leak` withdraws the leaking export, and then any export that
+  would expose a withdrawn type. The definitions still run in their own file.
+- A refused import (`import-conflict`, `unknown-exposure`) poisons the names in
+  doubt. A built-in name keeps its meaning.
+- `compileLibrary` fails with `unknown-export` for a name with no valid
+  signature.
+
+Deviations and limits:
+
+- Design section 3 asks to recover the enclosing expression where its context
+  gives a result flow. All regions are the whole item until stage 4. So an
+  unsigned function with one bad branch is poisoned, prefix effects inside a
+  failing item do not run, and merely taking a poisoned function as a value traps
+  that whole item.
+- Items that depend on poison are not checked, so their own errors are not
+  reported until the cause is fixed (strict mode does the same).
+- A mutual group that is skipped for poison, or has any member without a
+  signature, keeps no checked member: signed ones are stubs, the rest poisoned.
+- A dot call (`value.method()`) is not a use that propagates poison, since the
+  receiver is not known before checking. A call of a poisoned method is checked,
+  gets its own diagnostic, and recovers with that as the cause.
+- A member refused for ambiguity (`member-shadows`, `member-field-collision`)
+  leaves the other meaning of the plain or dotted name in place, so code that
+  type checks against that meaning runs it. A `duplicate-impl` keeps the first
+  `impl`'s members.
+- `rejects` blocks do not know which names the file has poisoned. In a file with
+  type errors, a block that refers to one can report an unexpected code.
+- `checkSourceWithItems` describes no item for a poisoned definition or a trapped
+  expression.
+
+### For stage 4
+
+- Expression recovery should shrink the three item-sized regions: `abandon` and
+  `trap` in `frontend.ts` `analyze` are the only places that make them. A use of a
+  poisoned name is currently found syntactically (`Failed.usedBy`) before
+  checking; to recover inside an item, the checker has to resolve poisoned names
+  itself and turn each use into a recovery node carrying `Poison.cause`.
+- A function that recovery can give a sound interface should no longer be
+  poisoned. Stage 2's limit about valid members of failed groups also remains.
+- Parser, import loading and internal failures must stay blocking.
+
+For stage 5: there are still no CLI, build API default, test runner or playground
+changes. `checkTests` results carry no diagnostics (so a runner cannot print what
+it deferred), and `checkSourceWithItems` without a module host still reports traps
+against `<source>.lm`.

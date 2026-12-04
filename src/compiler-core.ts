@@ -264,14 +264,19 @@ export function compileLibrary(
     if (!options.exports.length)
         throw new CompileError('backend', 'missing-export', 'No definitions to export');
     const roots = options.exports.map((e) => {
-        const unit = program.units.find(
-            (u) => u.definition === checked.rootBindings.values.get(e.name),
-        );
+        const definition = checked.rootBindings.values.get(e.name);
+        // A definition whose errors left it no signature has no ABI to export.
+        const unit =
+            definition === undefined
+                ? undefined
+                : program.units.find((u) => u.definition === definition);
         if (!unit)
             throw new CompileError(
                 'backend',
                 'unknown-export',
-                `No top-level definition ${e.name}`,
+                checked.diagnostics.length
+                    ? `No top-level definition ${e.name} with a valid signature`
+                    : `No top-level definition ${e.name}`,
             );
         const type = unit.signature.type;
         if (type.tag !== 'fn')

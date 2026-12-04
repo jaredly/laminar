@@ -1,5 +1,5 @@
-// Stage 2 of docs/plans/deferred-type-errors-plan.md: signed definitions that fail to check
-// are published as trapping stubs. Compiled backends run when selected, as in the corpus
+// Stages 2 and 3 of docs/plans/deferred-type-errors-plan.md: signed definitions that fail to
+// check are published as trapping stubs, and what has no interface poisons its users. Compiled backends run when selected, as in the corpus
 // (`LAMINAR_BACKENDS=reference,linear,native,go,ts`); the reference always runs.
 import { describe, expect, it, spyOn } from 'bun:test';
 import { executionEnabled, selectedBackends } from './backend/backends.ts';
@@ -15,6 +15,7 @@ import {
     compileLibrary,
     compileLinear,
     compileLinearWithDiagnostics,
+    compileProgram,
     compileSource,
     compileTs,
 } from '../src/compiler.ts';
@@ -31,6 +32,8 @@ type Case = {
     trap?: string;
     /** What it prints before it ends. */
     output?: string;
+    /** Definitions that have no interface, so the program holds nothing under their names. */
+    absent?: string[];
     /** The linear backend has no dependencies. */
     linear?: false;
 };
@@ -221,6 +224,152 @@ function inProcess(run: (stdout: (text: string) => void) => void, expected: Case
     expect(output).toBe(expected.output ?? '');
 }
 
+// Stage 3: what has no interface is poisoned, and whatever uses it recovers.
+const inferred = `fn bad() { 1 + true }
+`;
+const badType = `type Bad := Missing
+`;
+const missing: Record<string, Case> = {
+    'unused inferred definition': {
+        source: `${inferred}1`,
+        diagnostics: mismatch,
+        absent: ['bad'],
+    },
+    'called inferred definition': {
+        source: `${inferred}bad()`,
+        diagnostics: mismatch,
+        trap: 'type-mismatch',
+        absent: ['bad'],
+    },
+    'poison reaches the users of the users': {
+        source: `${inferred}fn user() { bad() }
+fn other() { user() }
+fn fine() { 2 }
+fine()`,
+        diagnostics: mismatch,
+        absent: ['bad', 'user', 'other'],
+    },
+    'signed user of a poisoned definition is a stub': {
+        source: `${inferred}user :: () => Int
+fn user() { bad() }
+fn go() {
+    match false {
+        true -> user()
+        false -> 3
+    }
+}
+go()`,
+        diagnostics: mismatch,
+        absent: ['bad'],
+    },
+    'calling that stub reports the original cause': {
+        source: `${inferred}user :: () => Int
+fn user() { bad() }
+user()`,
+        diagnostics: mismatch,
+        trap: 'type-mismatch',
+    },
+    'recursive group without signatures': {
+        source: `fn ping(n) {
+    match !n {
+        0 -> 1 + true
+        _ -> pong(n - 1)
+    }
+}
+fn pong(n) { ping(n) }
+2`,
+        diagnostics: mismatch,
+        absent: ['ping', 'pong'],
+    },
+    'recursive group with one signature': {
+        source: `ping :: (Int) => Int
+fn ping(n) {
+    match !n {
+        0 -> 1 + true
+        _ -> pong(n - 1)
+    }
+}
+fn pong(n) { ping(n) }
+ping(1)`,
+        diagnostics: mismatch,
+        trap: 'type-mismatch',
+        absent: ['pong'],
+    },
+    'unused failed type': { source: `${badType}1`, diagnostics: ['unknown-type'] },
+    'definitions that mention a failed type': {
+        source: `${badType}type Holds := Bad
+fn make(x) { Bad.(x) }
+take :: (Holds) => Int
+fn take(x) { 1 }
+body :: () => Int
+fn body() {
+    let x = Bad.(1)
+    2
+}
+fn fine() { 4 }
+fine()`,
+        diagnostics: ['unknown-type'],
+        absent: ['make', 'take'],
+    },
+    'entry that uses a failed type': {
+        source: `${badType}Bad.(1)`,
+        diagnostics: ['unknown-type'],
+        trap: 'unknown-type',
+    },
+    'unknown type in a signature': {
+        source: `bad :: (Nope) => Int\nfn bad(x) { 1 }\nbad(1)`,
+        diagnostics: ['unknown-type'],
+        trap: 'unknown-type',
+        absent: ['bad'],
+    },
+    'signature of the wrong arity': {
+        source: `bad :: (Int) => Int\nfn bad(x, y) { 1 }\n1`,
+        diagnostics: ['arity-mismatch'],
+        absent: ['bad'],
+    },
+    'duplicate definition, unused': {
+        source: `fn a() { 1 }\nfn a() { 2 }\n3`,
+        diagnostics: ['duplicate-definition'],
+        absent: ['a'],
+    },
+    'duplicate definition, used before the second': {
+        source: `a :: () => Int\nfn a() { 1 }\nfn use() { a() }\na :: () => Int\nfn a() { 2 }\nuse()`,
+        diagnostics: ['duplicate-definition'],
+        trap: 'duplicate-definition',
+        absent: ['a', 'use'],
+    },
+    'a definition named as a builtin': {
+        source: `fn print(x) { x }\n1`,
+        diagnostics: ['duplicate-definition'],
+    },
+    'failing entry expression': {
+        source: `1 + true`,
+        diagnostics: mismatch,
+        trap: 'type-mismatch',
+    },
+    'unknown name in the entry': {
+        source: `nothing(1)`,
+        diagnostics: ['unbound-name'],
+        trap: 'unbound-name',
+    },
+    'member of an impl that is refused': {
+        source: `type T := Int
+impl T {
+    const Big = 1
+    fn two() { 2 }
+}
+T.two()`,
+        diagnostics: ['constant-name'],
+    },
+    'refused constant that is used': {
+        source: `fn f() { 1 }\nconst c = f()\nc`,
+        diagnostics: ['constant-literal'],
+        trap: 'constant-literal',
+        absent: ['c'],
+    },
+};
+Object.assign(cases, missing);
+
 describe('signed stubs', () => {
     for (const [name, expected] of Object.entries(cases)) {
         describe(name, () => {
@@ -230,6 +379,8 @@ describe('signed stubs', () => {
             it('runs in the reference evaluator', () => {
                 const checked = checkSourceWithItems(expected.source, { typeErrors: 'defer' });
                 expect(checked.diagnostics.map((d) => d.code)).toEqual(expected.diagnostics);
+                for (const name of expected.absent ?? [])
+                    expect(JSON.stringify(checked.program)).not.toContain(`/definition/${name}"`);
                 inProcess((stdout) => executeTypedProgram(checked.program, { stdout }), expected);
             });
             it.skipIf(expected.linear === false)('runs in the linear backend', () => {
@@ -406,6 +557,251 @@ impl Lib {
     });
 });
 
+describe('missing interfaces', () => {
+    const defer = (source: string) => checkSourceWithItems(source, { typeErrors: 'defer' });
+    const run = (program: Parameters<typeof executeTypedProgram>[0]) =>
+        stdoutOf(() => executeTypedProgram(program)) as unknown as Trapped | undefined;
+
+    it('traps every recovery beyond the limit of what is reported', () => {
+        const broken = Array.from({ length: 30 }, (_, i) => `fn bad${i}() { ${i} + true }\n`);
+        const source = `${broken.join('')}bad29()`;
+        const checked = defer(source);
+        expect(checked.diagnostics).toHaveLength(30);
+        const error = run(checked.program)!;
+        expect(error.source.span.start).toBe(checked.diagnostics[29]!.primary!.span.start);
+        try {
+            checkSourceWithItems(source);
+        } catch (strict) {
+            expect((strict as CompileError).diagnostics).toHaveLength(20);
+            expect((strict as CompileError).omitted).toBe(10);
+        }
+    });
+
+    it('reports what strict checking reports, with no cascade', () => {
+        const source = `${inferred}fn user() { bad() }\n${badType}fn make() { Bad.(1) }\nuser()`;
+        let strict: readonly string[] = [];
+        try {
+            checkSourceWithItems(source);
+        } catch (error) {
+            strict = (error as CompileError).diagnostics.map((d) => d.code);
+        }
+        expect(strict).toEqual(['type-mismatch', 'unknown-type']);
+        expect(defer(source).diagnostics.map((d) => d.code)).toEqual([...strict]);
+    });
+
+    it('keeps the effects of the expressions before a trapped one', () => {
+        const checked = defer(`fn hi() {
+    try { print("hi") } catch { _ -> () }
+}
+hi()
+1 + true`);
+        let output = '';
+        expect(() =>
+            executeTypedProgram(checked.program, { stdout: (text) => (output += text) }),
+        ).toThrow('must be');
+        expect(output).toBe('hi\n');
+    });
+
+    it('describes only what has a type', () => {
+        const checked = defer(`${inferred}fn fine() { 1 }\nbad()`);
+        expect(checked.items.map((i) => i.name)).toEqual(['fine']);
+    });
+
+    it('runs independent tests beside broken ones', () => {
+        const results = checkTests(
+            `${inferred}test "good" { () }
+test "broken" { 1 + true }
+test "uses poison" { bad() }
+test "good" { () }
+test "also good" { () }`,
+            { typeErrors: 'defer' },
+        );
+        expect(
+            results.map((result) => {
+                if (!('program' in result)) throw new Error('Expected a test');
+                return [result.name, !run(result.program)?.source];
+            }),
+        ).toEqual([
+            ['good', true],
+            ['broken', false],
+            ['uses poison', false],
+            ['good', false],
+            ['also good', true],
+        ]);
+    });
+
+    it('compiles a trapped test for every target', () => {
+        const source = `test "broken" { 1 + true }`;
+        const [test] = checkTests(source, { typeErrors: 'defer' });
+        if (!test || !('program' in test)) throw new Error('Expected a test');
+        for (const target of [detectTarget('native'), goTarget('test')])
+            compileProgram(test.program, source, { target });
+        compileTs(test.program);
+    });
+
+    it('traps a test that was left out before checking', () => {
+        const [first, second] = checkTests(
+            `const c = 1\ntest "assigns" { c := 2 }\ntest "fine" { () }`,
+            { typeErrors: 'defer' },
+        );
+        expect([first!.name, second!.name]).toEqual(['assigns', 'fine']);
+        if ('program' in first!) expect(run(first.program)).toBeDefined();
+        if ('program' in second!) expect(run(second.program)?.source).toBeUndefined();
+    });
+});
+
+describe('missing interfaces between modules', () => {
+    const files = {
+        '/app/Lib.lm': `type Lib := Int
+impl Lib {
+    fn broken() { 1 + true }
+    fn fine() { 2 }
+    take :: (Nope) => Int
+    fn take(x) { 1 }
+}`,
+        '/app/Mid.lm': `import Lib
+type Mid := Int
+impl Mid {
+    fn through() { Lib.broken() }
+    fn fine() { Lib.fine() }
+}`,
+        '/app/Leak.lm': `type Secret := Int
+type Leak := Int
+impl Leak {
+    fn leak() { Secret.(1) }
+    fn fine() { 5 }
+}`,
+        '/app/Hollow.lm': `type Hollow := Missing
+impl Hollow {
+    fn one() { 1 }
+    self :: (Hollow) => Int
+    fn self(x) { 1 }
+}`,
+    };
+    const options = () => ({
+        host: new MemoryModuleHost(files),
+        source: { id: '/app/main.lm', path: '/app/main.lm' },
+        typeErrors: 'defer' as const,
+    });
+    const check = (source: string, codes: string[]) => {
+        const checked = checkSourceWithItems(source, options());
+        expect(checked.diagnostics.map((d) => d.code)).toEqual(codes);
+        return checked.program;
+    };
+    const value = (source: string, codes: string[]) => {
+        expect(String(executeTypedProgram(check(source, codes)))).toBeDefined();
+        expect(() => checkSourceWithItems(source, { ...options(), typeErrors: 'strict' })).toThrow(
+            CompileError,
+        );
+        compileSource(source, { ...options(), target: detectTarget('native') });
+        return String(executeTypedProgram(check(source, codes)));
+    };
+    const trap = (source: string, codes: string[], file: string, code = codes[0]) => {
+        const program = check(source, codes);
+        const error = stdoutOf(() => executeTypedProgram(program)) as unknown as Trapped;
+        expect(error.source.file).toBe(file);
+        expect(error.message).not.toContain('@');
+        compileSource(source, { ...options(), target: detectTarget('native') });
+        inProcess((stdout) => runJs(compileLinear(source, options()), { stdout }), {
+            source,
+            diagnostics: [],
+            trap: code,
+        });
+    };
+    const lib = ['type-mismatch', 'unknown-type'];
+
+    it('keeps the valid exports of a file with failed ones', () => {
+        expect(value('import Lib\nLib.fine()', lib)).toBe('2');
+    });
+
+    it('traps a use of a poisoned export where its cause is', () => {
+        trap('import Lib\nLib.broken()', lib, '/app/Lib.lm');
+        trap('import Lib exposing [broken]\nbroken()', lib, '/app/Lib.lm');
+    });
+
+    it('carries poison through a second module', () => {
+        expect(value('import Mid\nMid.fine()', lib)).toBe('2');
+        trap('import Mid\nMid.through()', lib, '/app/Lib.lm');
+    });
+
+    it('withdraws an export that leaks a private type', () => {
+        expect(value('import Leak\nLeak.fine()', ['private-type-leak'])).toBe('5');
+        trap('import Leak\nLeak.leak()', ['private-type-leak'], '/app/Leak.lm');
+    });
+
+    it('keeps what does not need a failed type', () => {
+        expect(value('import Hollow\nHollow.one()', ['unknown-type'])).toBe('1');
+        const signed = `import Hollow
+f :: (Hollow) => Int
+fn f(x) { 1 }
+3`;
+        expect(value(signed, ['unknown-type'])).toBe('3');
+    });
+
+    it('recovers refused imports', () => {
+        expect(
+            value('import Lib exposing [nothing]\nLib.fine()', [...lib, 'unknown-exposure']),
+        ).toBe('2');
+        trap(
+            'import Lib exposing [nothing]\nnothing()',
+            [...lib, 'unknown-exposure'],
+            '/app/main.lm',
+            'unknown-exposure',
+        );
+        trap(
+            'import Lib\nimport Mid as Lib\nLib.fine()',
+            [...lib, 'import-conflict'],
+            '/app/main.lm',
+            'import-conflict',
+        );
+        const local = `import Lib exposing [fine]
+fn fine() { 9 }
+fn other() { 3 }
+other()`;
+        expect(value(local, [...lib, 'import-conflict'])).toBe('3');
+    });
+
+    it('recovers a declaration named as a built-in', () => {
+        const source = 'type Int := Bool\n1';
+        expect(
+            String(executeTypedProgram(check('fn print(x) { x }\n2', ['duplicate-definition']))),
+        ).toBe('2');
+        expect(checkSourceWithItems(source, options()).diagnostics.map((d) => d.code)).toContain(
+            'duplicate-type',
+        );
+    });
+
+    it('traps a broken test of an imported file, and no other', () => {
+        const results = checkTests('import Lib\ntest "mine" { () }', {
+            ...options(),
+            host: new MemoryModuleHost({
+                '/app/Lib.lm': 'type Lib := Int\ntest "theirs" { 1 + true }\n',
+            }),
+            dependencies: true,
+        });
+        expect(
+            results.map((result) => {
+                if (!('program' in result)) throw new Error('Expected a test');
+                const trapped = stdoutOf(() => executeTypedProgram(result.program));
+                return [result.name, !!(trapped as unknown as Trapped | undefined)?.source];
+            }),
+        ).toEqual([
+            ['theirs', true],
+            ['mine', false],
+        ]);
+    });
+
+    it('exports no host function for a poisoned member', () => {
+        expect(() =>
+            compileLibrary(`type main := Int\n1`, {
+                ...options(),
+                target: wasm32Emscripten('test'),
+                exports: [{ name: 'nothing' }],
+            }),
+        ).toThrow(CompileError);
+    });
+});
+
 describe('what still blocks emission', () => {
     const defer = (source: string) => () => checkSourceWithItems(source, { typeErrors: 'defer' });
     const code = (work: () => unknown) => {
@@ -432,28 +828,35 @@ describe('what still blocks emission', () => {
         ).not.toEqual([]);
     });
 
-    it('a signature that is not a valid interface', () => {
-        expect(code(defer(`bad :: (Nope) => Int\nfn bad(x) { 1 }\n1`))).toEqual(['unknown-type']);
-        expect(code(defer(`bad :: (Int) => Int\nfn bad(x, y) { 1 }\n1`))).not.toEqual([]);
-        expect(
-            code(defer(`a :: () => Int\nfn a() { 1 }\na :: () => Int\nfn a() { 2 }\n1`)),
-        ).toEqual(['duplicate-definition']);
-    });
-
-    // Stages 3 and 4 give these a recovery; until then they must not emit.
-    it('failures with no signature to stand in', () => {
-        expect(code(defer('fn bad() { 1 + true }\n1'))).toEqual(mismatch);
-        expect(code(defer(`${bad}1 + true`))).toEqual(['type-mismatch', 'type-mismatch']);
+    it('a host export of a definition with no valid signature', () => {
+        for (const source of [
+            'fn bad() { 1 + true }\n1',
+            `bad :: (Nope) => Int\nfn bad(x) { 1 }\n1`,
+        ])
+            expect(
+                code(() =>
+                    compileLibrary(source, {
+                        target: wasm32Emscripten('test'),
+                        exports: [{ name: 'bad' }],
+                        typeErrors: 'defer',
+                    }),
+                ),
+            ).toEqual(['unknown-export']);
     });
 
     it('compiler invariant failures, even beside a type error', () => {
-        const spy = spyOn(Checker.prototype, 'checkGroup').mockImplementation(() => {
-            throw new Error('invariant');
-        });
-        try {
-            expect(code(defer(`${bad}1`))).toContain('internal');
-        } finally {
-            spy.mockRestore();
+        for (const method of ['checkGroup', 'addTypes', 'checkTest'] as const) {
+            const spy = spyOn(Checker.prototype, method).mockImplementation(() => {
+                throw new Error('invariant');
+            });
+            try {
+                const source = { checkGroup: bad, addTypes: 'type T := Int\n', checkTest: '' };
+                expect(code(defer(`${source[method]}test "t" { () }\n1 + true`))).toContain(
+                    'internal',
+                );
+            } finally {
+                spy.mockRestore();
+            }
         }
     });
 

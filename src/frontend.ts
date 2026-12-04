@@ -44,11 +44,13 @@ import {
 import type { Names, Scope, Expansion } from './frontend/impls.ts';
 import { importScheme, lowerTypedProgram } from './typed-ir/lower-typed.ts';
 import { printSemanticType } from './typed-ir/print-typed.ts';
-import type {
-    AnalysisDefinition,
-    DefinitionId,
-    Elaboration,
-    RecoveredDefinition,
+import {
+    isElaboration,
+    type AnalysisDefinition,
+    type DefinitionId,
+    type Elaboration,
+    type RecoveredDefinition,
+    type TrappedExpression,
 } from './frontend/elaborated.ts';
 import { buildThrowProvenance, type ThrowProvenanceGraph } from './throw-provenance.ts';
 import type { TypedProgram } from './typed-ir/typed-ir.ts';
@@ -383,7 +385,12 @@ function topLevelItems(
     iface: CheckedInterface,
     marks: boolean,
 ): TopLevelItem[] {
-    return definitions.map((elaboration) => {
+    // A trapped expression has no type to describe.
+    const typed = definitions.filter(
+        (definition): definition is Elaboration | RecoveredDefinition =>
+            isElaboration(definition) || definition.kind === 'recovery',
+    );
+    return typed.map((elaboration) => {
         const ast = elaboration.source;
         const inferred =
             'kind' in elaboration && elaboration.kind === 'recovery'
@@ -736,6 +743,7 @@ export function analyzeUnit(
         rejectionTransform?: (expanded: Expansion) => Expansion;
         items?: readonly Exclude<TopItem, ImportItem>[];
         typeErrors?: TypeErrorMode;
+        poisoned?: ReadonlyMap<string, Diagnostic>;
     },
 ) {
     options.sources.add(source);
@@ -751,49 +759,38 @@ export function analyzeUnit(
             rejectionTransform: options.rejectionTransform,
             items: options.items,
             typeErrors: options.typeErrors,
+            poisoned: options.poisoned,
         });
         const qualify = (e: Elaboration): Elaboration => ({ ...e, sourceId: source.id });
-        const qualifyRecovery = (recovered: RecoveredDefinition): RecoveredDefinition => ({
+        // A cause that came with an import already says which file it is in.
+        const place = (d: Diagnostic): Diagnostic => ({
+            ...d,
+            ...(d.primary
+                ? { primary: { ...d.primary, sourceId: d.primary.sourceId ?? source.id } }
+                : {}),
+            related: d.related.map((r) => ({ ...r, sourceId: r.sourceId ?? source.id })),
+        });
+        const qualifyRecovery = <R extends RecoveredDefinition | TrappedExpression>(
+            recovered: R,
+        ): R => ({
             ...recovered,
             sourceId: source.id,
             sourcePath: source.path,
-            diagnostic: {
-                ...recovered.diagnostic,
-                primary: recovered.diagnostic.primary && {
-                    ...recovered.diagnostic.primary,
-                    sourceId: source.id,
-                },
-                related: recovered.diagnostic.related.map((r) => ({
-                    ...r,
-                    sourceId: r.sourceId ?? source.id,
-                })),
-            },
+            diagnostic: place(recovered.diagnostic),
         });
+        const qualifyDefinition = (definition: AnalysisDefinition) =>
+            isElaboration(definition) ? qualify(definition) : qualifyRecovery(definition);
         return {
             ...result,
-            executable: result.executable.map((definition) =>
-                'kind' in definition && definition.kind === 'recovery'
-                    ? qualifyRecovery(definition)
-                    : qualify(definition),
-            ),
+            executable: result.executable.map(qualifyDefinition),
             recoveries: result.recoveries.map(qualifyRecovery),
-            diagnostics: result.diagnostics.map((d) => ({
-                ...d,
-                ...(d.primary ? { primary: { ...d.primary, sourceId: source.id } } : {}),
-                related: d.related.map((r) => ({ ...r, sourceId: r.sourceId ?? source.id })),
-            })),
+            diagnostics: result.diagnostics.map(place),
+            poisoned: new Map([...result.poisoned].map(([name, d]) => [name, place(d)])),
             elaborations: result.elaborations.map(qualify),
             tests: result.tests.map((test) =>
                 'rejects' in test
                     ? test
-                    : {
-                          ...test,
-                          elaborations: test.elaborations.map((definition) =>
-                              'kind' in definition && definition.kind === 'recovery'
-                                  ? qualifyRecovery(definition)
-                                  : qualify(definition),
-                          ),
-                      },
+                    : { ...test, elaborations: test.elaborations.map(qualifyDefinition) },
             ),
         };
     } catch (error) {
@@ -825,6 +822,8 @@ function analyze(
         rejectionTransform?: (expanded: Expansion) => Expansion;
         items?: readonly Exclude<TopItem, ImportItem>[];
         typeErrors?: TypeErrorMode;
+        /** Imported names that could not be defined, with why. */
+        poisoned?: ReadonlyMap<string, Diagnostic>;
     },
 ) {
     const policy = options.policy ?? resolvePolicy(source, options.mode);
@@ -859,20 +858,44 @@ function analyze(
     // A mistake in one item is no reason to say nothing about the others.
     const problems: Diagnostic[] = [],
         failed = new Failed();
-    let blocking = prepared.errors.length > 0;
+    const defer = options.typeErrors === 'defer';
+    const unitId = options.unitId ?? 'unit';
+    /** Set by a failure that has no executable recovery. */
+    let blocking = false;
     checker.noteNames(prepared.names);
-    for (const { error, lost } of prepared.errors) {
-        problems.push(typeDiagnostic(source, error));
-        failed.lose(lost);
-    }
-    const reportProblem = (error: unknown, loc: number) =>
-        problems.push(
+    for (const [name, cause] of options.poisoned ?? [])
+        failed.lose({ values: [name], types: [name] }, cause);
+    /** Report `error`; the result is what recoveries carry, unless this was no type error. */
+    const reportProblem = (error: unknown, loc: number): Diagnostic => {
+        if (!(error instanceof TypeDiagnostic)) blocking = true;
+        const diagnostic =
             error instanceof TypeDiagnostic
                 ? typeDiagnostic(source, error)
-                : internalDiagnostic(source, loc, error),
-        );
-    /** Go on without what `item` defines, though not without its signature if that holds. */
-    const abandon = (item: FlatTopItem, signature: Decl | undefined) => {
+                : internalDiagnostic(source, loc, error);
+        problems.push(diagnostic);
+        return diagnostic;
+    };
+    /** Expressions that were left out before checking, each with where it belongs. */
+    const dropped: { order: number; item: FlatTopItem; cause: Diagnostic }[] = [];
+    for (const { error, lost, source: written, dropped: item } of prepared.errors) {
+        const cause = reportProblem(error, error.loc);
+        failed.lose(lost, cause);
+        if (!item) continue;
+        const next = prepared.sources.findIndex((at) => at > written);
+        dropped.push({ order: (next < 0 ? prepared.sources.length : next) - 0.5, item, cause });
+    }
+    /** By the position of the item, whatever order they are checked in. */
+    const checked = new Map<number, AnalysisDefinition>();
+    /**
+     * Go on without what `item` defines, though not without its signature if that holds: a
+     * signed definition becomes one that traps with `cause`, and any other is poisoned.
+     */
+    const abandon = (
+        index: number,
+        item: FlatTopItem,
+        signature: Decl | undefined,
+        cause: Diagnostic,
+    ) => {
         if (
             item.type === 'fn' &&
             item.name !== undefined &&
@@ -880,47 +903,82 @@ function analyze(
             !failed.usedBy({ ...item, body: unitBody(item.loc) }, signature)
         )
             try {
-                checker.recoverSignature(item, signature);
+                const recovered = checker.recoverSignature(item, signature);
+                checked.set(index, {
+                    kind: 'recovery',
+                    id: recovered.id,
+                    source: recovered.item,
+                    declaration: recovered.declaration,
+                    scheme: recovered.scheme,
+                    diagnostic: cause,
+                });
                 return;
             } catch (error) {
                 if (!(error instanceof TypeDiagnostic)) throw error;
             }
-        failed.add(item);
+        failed.add(item, cause);
     };
-    /** By the position of the item, whatever order they are checked in. */
-    const checked = new Map<number, AnalysisDefinition>();
     const units = checkingOrder(prepared);
     /**
-     * Replace a group that failed to check with signed implementations. False means it has
-     * no executable recovery, and the failure blocks emission.
+     * A name defined twice means neither definition. The later ones are reported here and
+     * never checked; the first is checked for its errors alone.
      */
-    const recoverUnit = (unit: Unit & { kind: 'functions' }, cause: TypeDiagnostic): boolean => {
-        if (options.typeErrors !== 'defer' || !unit.functions.every((member) => member.declaration))
-            return false;
-        let results: ReturnType<Checker['recoverGroup']>;
-        try {
-            results = checker.recoverGroup(
-                unit.functions.map((member) => ({
-                    ast: member.item,
-                    declaration: member.declaration,
-                })),
-                cause,
+    const ambiguous = new Map<number, Diagnostic>(),
+        repeated = new Set<number>();
+    if (defer) {
+        const first = new Map<string, { index: number; loc: number }>();
+        for (const node of [...prepared.functions.values()].sort((a, b) => a.index - b.index)) {
+            const loc = (node.item as { loc: number }).loc;
+            const earlier = first.get(node.name);
+            if (!earlier) {
+                first.set(node.name, { index: node.index, loc });
+                continue;
+            }
+            const error = new TypeDiagnostic(
+                'duplicate-definition',
+                loc,
+                `Definition ${node.name} already exists`,
             );
-        } catch (error) {
-            // An invalid interface: the ordinary path reports the original cause.
-            if (error instanceof TypeDiagnostic) return false;
-            reportProblem(error, unit.functions[0]!.item.loc);
-            return false;
+            error.related.push({ loc: earlier.loc, label: 'it is first defined here' });
+            ambiguous.set(earlier.index, reportProblem(error, loc));
+            repeated.add(node.index);
+        }
+    }
+    /** Replace a group that failed to check with signed implementations, where it has them. */
+    const recoverUnit = (unit: Unit & { kind: 'functions' }, error: TypeDiagnostic) => {
+        let results: ReturnType<Checker['recoverGroup']> | undefined;
+        if (unit.functions.every((member) => member.declaration))
+            try {
+                results = checker.recoverGroup(
+                    unit.functions.map((member) => ({
+                        ast: member.item,
+                        declaration: member.declaration,
+                    })),
+                    error,
+                );
+            } catch (invalid) {
+                // An invalid interface leaves its member to be poisoned below.
+                if (!(invalid instanceof TypeDiagnostic)) {
+                    reportProblem(invalid, unit.functions[0]!.item.loc);
+                    return;
+                }
+            }
+        if (!results) {
+            const cause = reportProblem(error, unit.functions[0]!.item.loc);
+            unit.functions.forEach((member, i) =>
+                abandon(unit.indices[i]!, member.item, member.declaration, cause),
+            );
+            return;
         }
         // One report for each distinct mistake, the one that stopped the group among them.
         const reported = new Map<string, Diagnostic>();
-        const report = (error: TypeDiagnostic) => {
-            const diagnostic = typeDiagnostic(source, error);
+        const report = (found: TypeDiagnostic) => {
+            const diagnostic = typeDiagnostic(source, found);
             const key = JSON.stringify([diagnostic.code, diagnostic.primary?.span]);
             if (!reported.has(key)) reported.set(key, diagnostic);
             return reported.get(key)!;
         };
-        report(cause);
+        report(error);
         results.forEach((result, i) => {
             const index = unit.indices[i]!;
             if ('checked' in result) checked.set(index, result.checked.elaboration);
@@ -935,18 +993,60 @@ function analyze(
                 });
         });
         problems.push(...reported.values());
-        return true;
     };
+    /**
+     * A type that holds a poisoned one is poisoned too, even if it checked: an ambiguous
+     * name can fail after the types that mention it have been published.
+     */
+    const poisonHolders = () => {
+        for (let size = -1; size !== failed.types.size;) {
+            size = failed.types.size;
+            for (const unit of units) {
+                if (unit.kind !== 'types') continue;
+                const found = unit.types
+                    .map((t) => failed.usedBy(t.item))
+                    .find((poison) => poison !== undefined);
+                if (found) unit.types.forEach((t) => failed.add(t.item, found.cause));
+            }
+        }
+    };
+    let typesDone = false;
     // Types and functions first, so that everything after may use any of them.
     for (const unit of units) {
         if (unit.kind === 'use') continue;
+        if (unit.kind === 'functions' && !typesDone) {
+            typesDone = true;
+            if (defer) poisonHolders();
+        }
+        if (unit.indices.some((index) => repeated.has(index))) continue;
         const members: { item: FlatTopItem; signature?: Decl }[] =
             unit.kind === 'types'
                 ? unit.types.map((t) => ({ item: t.item }))
                 : unit.functions.map((f) => ({ item: f.item, signature: f.declaration }));
+        const abandonAll = (cause: Diagnostic) =>
+            members.forEach((m, i) => abandon(unit.indices[i]!, m.item, m.signature, cause));
         // A group that fails defines none of its members.
-        if (members.some((m) => failed.usedBy(m.item, m.signature))) {
-            members.forEach((m) => abandon(m.item, m.signature));
+        const poisoned = members
+            .map((m) => failed.usedBy(m.item, m.signature))
+            .find((found) => found !== undefined);
+        const twice = unit.indices.map((index) => ambiguous.get(index)).find((d) => d);
+        if (twice && !poisoned && unit.kind === 'functions')
+            try {
+                checker
+                    .fork(unitId)
+                    .checkGroup(
+                        unit.functions.map((f) => ({ ast: f.item, declaration: f.declaration })),
+                    );
+            } catch (error) {
+                reportProblem(error, (members[0]!.item as { loc: number }).loc);
+            }
+        if (twice)
+            unit.indices.forEach((index, i) => {
+                if (ambiguous.has(index)) failed.add(members[i]!.item, ambiguous.get(index));
+            });
+        // Only strict checking of a `rejects` block records no cause.
+        if (poisoned || twice) {
+            abandonAll(poisoned?.cause ?? twice!);
             continue;
         }
         try {
@@ -954,17 +1054,12 @@ function analyze(
                 checked.set(index, elaboration);
         } catch (error) {
             // Only a failed group is recovered, so a valid one checks exactly as in strict mode.
-            if (
-                unit.kind === 'functions' &&
-                error instanceof TypeDiagnostic &&
-                recoverUnit(unit, error)
-            )
-                continue;
-            blocking = true;
-            reportProblem(error, (members[0]!.item as { loc: number }).loc);
-            members.forEach((m) => abandon(m.item, m.signature));
+            if (defer && unit.kind === 'functions' && error instanceof TypeDiagnostic)
+                recoverUnit(unit, error);
+            else abandonAll(reportProblem(error, (members[0]!.item as { loc: number }).loc));
         }
     }
+    if (!typesDone && defer) poisonHolders();
     const inOrder = () =>
         [...checked].sort(([a], [b]) => a - b).map(([, elaboration]) => elaboration);
     const definitions = inOrder();
@@ -983,6 +1078,26 @@ function analyze(
           }
     )[] = [];
     const names = new Map<string, number>();
+    /** The whole of an expression or test is the recovery region of what is wrong in it. */
+    const trap = (order: number, item: FlatTopItem, cause: Diagnostic) => {
+        const loc = (item as { loc: number }).loc;
+        const trapped: TrappedExpression = {
+            kind: 'trapped',
+            id: `${unitId}/trapped/${loc}`,
+            source: { type: 'tuple', items: [], loc },
+            diagnostic: cause,
+        };
+        if (item.type === 'test')
+            tests.push({
+                name: item.name,
+                location: locate(source, loc),
+                elaborations: [...definitions, trapped],
+                imports: checker.imports,
+                nominalTypes: checker.nominalTypes,
+            });
+        else checked.set(order, trapped);
+    };
+    if (defer) for (const { order, item, cause } of dropped) trap(order, item, cause);
     for (const { item, pending, index } of prepared.items) {
         if (item.type === 'rejects') {
             const hidden = hiddenFrom(
@@ -1022,7 +1137,11 @@ function analyze(
             continue;
         }
         if (!prepared.uses.has(index)) continue;
-        if (failed.usedBy(item, pending)) continue;
+        const poisoned = failed.usedBy(item, pending);
+        if (poisoned) {
+            if (defer) trap(index, item, poisoned.cause!);
+            continue;
+        }
         try {
             if (item.type === 'test') {
                 if (pending) throw orphaned(pending);
@@ -1050,25 +1169,32 @@ function analyze(
             const unit = units.find((u) => u.kind === 'use' && u.entry.index === index)!;
             for (const [at, elaboration] of checkUnit(checker, unit)) checked.set(at, elaboration);
         } catch (error) {
-            blocking = true;
-            reportProblem(error, (item as { loc: number }).loc);
+            const cause = reportProblem(error, (item as { loc: number }).loc);
+            if (defer && error instanceof TypeDiagnostic) trap(index, item, cause);
         }
     }
     // Items are not checked in the order they are written.
     const at = (d: Diagnostic) => d.primary?.span.start ?? 0;
     const diagnostics = problems.sort((a, b) => at(a) - at(b));
-    if (diagnostics.length && (options.typeErrors !== 'defer' || blocking))
-        throw CompileError.of(source, diagnostics);
+    if (diagnostics.length && (!defer || blocking)) throw CompileError.of(source, diagnostics);
+    // A test that was left out before checking was trapped first, out of order.
+    if (dropped.length) {
+        const line = (test: (typeof tests)[number]) =>
+            'rejects' in test ? locate(source, test.rejects.loc).line : test.location.line;
+        tests.sort((a, b) => line(a) - line(b));
+    }
     const executable = inOrder();
     return {
         executable,
-        elaborations: executable.filter(
-            (definition): definition is Elaboration =>
-                !('kind' in definition) || definition.kind !== 'recovery',
-        ),
+        elaborations: executable.filter(isElaboration),
         recoveries: executable.filter(
-            (definition): definition is RecoveredDefinition =>
-                'kind' in definition && definition.kind === 'recovery',
+            (definition): definition is RecoveredDefinition | TrappedExpression =>
+                !isElaboration(definition),
+        ),
+        poisoned: new Map(
+            [...failed.types, ...failed.values].flatMap(([name, { cause }]) =>
+                cause ? [[name, cause] as const] : [],
+            ),
         ),
         diagnostics,
         tests,

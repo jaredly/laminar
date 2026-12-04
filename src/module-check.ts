@@ -20,7 +20,7 @@ import { preludeTypes } from './frontend/builtins.ts';
 import { builtinSourceBindings } from './frontend/builtin-modules.ts';
 import { isBuiltinTypeName, isPreludeTypeName } from './frontend/type-names.ts';
 import { lowerTypedProgram } from './typed-ir/lower-typed.ts';
-import type { AnalysisDefinition } from './frontend/elaborated.ts';
+import { isElaboration, type AnalysisDefinition } from './frontend/elaborated.ts';
 import { TypeDiagnostic, mapFlow, mapType, type Ty } from './frontend/types.ts';
 import { Inferencer, type TypeDefinition } from './frontend/infer.ts';
 import type { IRScheme } from './typed-ir/typed-ir.ts';
@@ -31,6 +31,8 @@ type Export = { identity: string; kind: 'type' | 'value'; constant: boolean; loc
 export type ModuleInterface = {
     source: SourceUnit;
     exports: ReadonlyMap<string, Export>;
+    /** Public paths that could not be published, with why. Only deferral leaves any. */
+    poisoned: ReadonlyMap<string, Diagnostic>;
     checked: CheckedInterface;
 };
 
@@ -42,6 +44,7 @@ export function analyzeProgram(root: SourceUnit, options: ModuleGraphOptions = {
     const analyses = new Map<ModuleUnit, ReturnType<typeof analyzeUnit>>();
     const diagnostics: Diagnostic[] = [];
     let blocking = false;
+    const defer = options.typeErrors === 'defer';
     const bindings = new Map<
         ModuleUnit,
         {
@@ -77,8 +80,13 @@ export function analyzeProgram(root: SourceUnit, options: ModuleGraphOptions = {
                 declarations.set(item.name.text, item.name.loc);
             else if (item.type === 'fn' && item.name) declarations.set(item.name, item.loc);
         }
-        const fail = (code: string, message: string, loc: number, previous?: number) =>
-            errors.push({
+        const fail = (
+            code: string,
+            message: string,
+            loc: number,
+            previous?: number,
+        ): Diagnostic => {
+            const diagnostic: Diagnostic = {
                 stage: 'type',
                 code,
                 message,
@@ -94,7 +102,21 @@ export function analyzeProgram(root: SourceUnit, options: ModuleGraphOptions = {
                               },
                           ],
                 help: [],
-            });
+            };
+            errors.push(diagnostic);
+            return diagnostic;
+        };
+        /** Names this file imports that mean nothing, by their identities. */
+        const poisoned = new Map<string, Diagnostic>();
+        /** Names whose import was refused, so that neither meaning is taken. */
+        const refused: { name: string; plain: boolean; cause: Diagnostic }[] = [];
+        const poison = (name: string, identity: string, cause: Diagnostic, loc: number) => {
+            values.set(name, identity);
+            types.set(name, identity);
+            outer.values.set(name, loc);
+            outer.types.set(name, loc);
+            poisoned.set(identity, cause);
+        };
         const bind = (name: string, exp: Export, loc: number) => {
             const previous = bound.get(name) ?? declarations.get(name);
             if (
@@ -103,12 +125,15 @@ export function analyzeProgram(root: SourceUnit, options: ModuleGraphOptions = {
                 isPreludeTypeName(name) ||
                 builtinNames.has(name)
             ) {
-                fail(
+                const cause = fail(
                     'import-conflict',
                     `Imported name \`${name}\` conflicts with another file binding`,
                     loc,
                     previous,
                 );
+                // A built-in keeps its meaning; only the qualified imports are in doubt.
+                const plain = !isBuiltinTypeName(name) && !isPreludeTypeName(name);
+                refused.push({ name, plain: plain && !builtinNames.has(name), cause });
                 return;
             }
             bound.set(name, loc);
@@ -128,22 +153,34 @@ export function analyzeProgram(root: SourceUnit, options: ModuleGraphOptions = {
                 continue;
             }
             const name = edge.item.alias?.text ?? edge.target.typeName!;
-            const rootExport = dependency.exports.get('')!;
-            bind(name, rootExport, edge.item.alias?.loc ?? edge.item.loc);
+            const nameLoc = edge.item.alias?.loc ?? edge.item.loc;
+            const rootExport = dependency.exports.get('');
+            if (rootExport) bind(name, rootExport, nameLoc);
             for (const [path, exp] of dependency.exports) {
                 if (path === '') continue;
                 (exp.kind === 'type' ? types : values).set(`${name}.${path}`, exp.identity);
                 if (exp.constant) outer.constants.add(exp.identity);
             }
+            const target = (path: string) =>
+                declarationIdentity(edge.target.source.id, [
+                    edge.target.typeName!,
+                    ...(path ? path.split('.') : []),
+                ]);
+            for (const [path, cause] of dependency.poisoned)
+                poison(path ? `${name}.${path}` : name, target(path), cause, nameLoc);
             for (const exposed of edge.item.exposing ?? []) {
                 const exp = dependency.exports.get(exposed.text);
-                if (!exp || exposed.text.includes('.'))
-                    fail(
+                const cause = dependency.poisoned.get(exposed.text);
+                if (cause && !exposed.text.includes('.'))
+                    poison(exposed.text, target(exposed.text), cause, exposed.loc);
+                else if (!exp || exposed.text.includes('.')) {
+                    const unknown = fail(
                         'unknown-exposure',
                         `No direct public member \`${exposed.text}\``,
                         exposed.loc,
                     );
-                else bind(exposed.text, exp, exposed.loc);
+                    refused.push({ name: exposed.text, plain: true, cause: unknown });
+                } else bind(exposed.text, exp, exposed.loc);
             }
             for (const [key, value] of dependency.checked.values) {
                 importedValues.set(key, value);
@@ -156,9 +193,29 @@ export function analyzeProgram(root: SourceUnit, options: ModuleGraphOptions = {
             continue;
         }
         if (errors.length) {
-            blocking = true;
             diagnostics.push(...errors);
-            continue;
+            if (!defer) {
+                blocking = true;
+                continue;
+            }
+            for (const { name, plain, cause } of refused) {
+                const doubted = [...values.keys(), ...types.keys()].filter((key) =>
+                    key.startsWith(`${name}.`),
+                );
+                for (const key of new Set([...(plain ? [name] : []), ...doubted])) {
+                    const local = declarations.get(key);
+                    // A local declaration of the name resolves to its own identity.
+                    if (local !== undefined)
+                        poisoned.set(declarationIdentity(unit.source.id, key.split('.')), cause);
+                    else
+                        poison(
+                            key,
+                            declarationIdentity(unit.source.id, ['$refused', ...key.split('.')]),
+                            cause,
+                            cause.primary!.span.start,
+                        );
+                }
+            }
         }
         const scope: Scope = { values, types };
         let originalNames: Names | undefined;
@@ -170,16 +227,34 @@ export function analyzeProgram(root: SourceUnit, options: ModuleGraphOptions = {
         };
         const transform = (expanded: Expansion, rejection = false): Expansion => {
             if (!rejection) originalNames = expanded.names;
+            const collisions: Expansion['errors'] = [];
+            const collide = (
+                error: TypeDiagnostic,
+                lost: Partial<Expansion['errors'][0]['lost']>,
+            ) => {
+                if (!defer) throw error;
+                collisions.push({
+                    error,
+                    source: expanded.sources.length,
+                    lost: { values: [], types: [], ...lost },
+                });
+            };
             for (const [name, loc] of expanded.names.types) {
                 if (!rejection && (isBuiltinTypeName(name) || isPreludeTypeName(name)))
-                    throw new TypeDiagnostic('duplicate-type', loc, `Type ${name} already exists`);
+                    collide(
+                        new TypeDiagnostic('duplicate-type', loc, `Type ${name} already exists`),
+                        { types: [name] },
+                    );
             }
             for (const [name, loc] of expanded.names.values) {
                 if (!rejection && builtinNames.has(name))
-                    throw new TypeDiagnostic(
-                        'duplicate-definition',
-                        loc,
-                        `Definition ${name} already exists`,
+                    collide(
+                        new TypeDiagnostic(
+                            'duplicate-definition',
+                            loc,
+                            `Definition ${name} already exists`,
+                        ),
+                        { values: [name] },
                     );
             }
             const localIdentity = (name: string) =>
@@ -239,7 +314,7 @@ export function analyzeProgram(root: SourceUnit, options: ModuleGraphOptions = {
             return {
                 ...expanded,
                 items: expanded.items.map(item),
-                errors: expanded.errors.map((error) => ({
+                errors: [...expanded.errors, ...collisions].map((error) => ({
                     ...error,
                     lost: {
                         values: error.lost.values.map(identity),
@@ -306,8 +381,22 @@ export function analyzeProgram(root: SourceUnit, options: ModuleGraphOptions = {
                 rejectionScope,
                 rejectionTransform: (expanded) => transform(expanded, true),
                 typeErrors: options.typeErrors,
+                poisoned,
             });
             diagnostics.push(...report(checked.diagnostics));
+            /** The public path of an identity this file declares, if it has one. */
+            const publicPath = (name: string): string | undefined => {
+                const declaration = decodeDeclarationIdentity(name);
+                if (declaration?.sourceId !== unit.source.id) return undefined;
+                return declaration.path[0] === unit.typeName
+                    ? declaration.path.slice(1).join('.')
+                    : undefined;
+            };
+            const unpublished = new Map<string, Diagnostic>();
+            for (const [name, cause] of checked.poisoned) {
+                const path = publicPath(name);
+                if (path !== undefined) unpublished.set(path, report([cause])[0]!);
+            }
             const exports = new Map<string, Export>();
             if (unit.typeName) {
                 const add = (name: string, kind: Export['kind'], loc: number) => {
@@ -324,6 +413,7 @@ export function analyzeProgram(root: SourceUnit, options: ModuleGraphOptions = {
                 originalNames!.types.forEach((loc, name) => add(name, 'type', loc));
                 originalNames!.members.forEach((loc, name) => add(name, 'value', loc));
             }
+            unpublished.forEach((_, path) => exports.delete(path));
             const publicValues = new Set(
                 [...exports.values()].filter((e) => e.kind === 'value').map((e) => e.identity),
             );
@@ -349,7 +439,8 @@ export function analyzeProgram(root: SourceUnit, options: ModuleGraphOptions = {
                 aliasDefinitions: metadata.implementation!.types,
             });
             const leaks: Diagnostic[] = [];
-            for (const [path, exp] of exports) {
+            /** The private types each public path exposes. */
+            const exposes = (path: string, exp: Export) => {
                 const hidden = new Set<string>();
                 const inspect = (type: Ty) =>
                     mapType(type, (t) => {
@@ -370,11 +461,15 @@ export function analyzeProgram(root: SourceUnit, options: ModuleGraphOptions = {
                     } else if (definition.kind === 'alias')
                         mapFlow(aliases.aliasBody(exp.identity), inspect);
                 }
-                for (const name of hidden) {
+                return hidden;
+            };
+            const leaking = new Map<string, Diagnostic>();
+            for (const [path, exp] of exports) {
+                for (const name of exposes(path, exp)) {
                     const declaration = decodeDeclarationIdentity(name)!;
                     const privateName = declaration.path.join('.');
                     const loc = originalNames!.types.get(privateName);
-                    leaks.push({
+                    const leak: Diagnostic = {
                         stage: 'type',
                         code: 'private-type-leak',
                         message: `Public \`${unit.typeName}${path ? '.' + path : ''}\` exposes private nominal type \`${privateName}\``,
@@ -398,15 +493,38 @@ export function analyzeProgram(root: SourceUnit, options: ModuleGraphOptions = {
                         help: [
                             'Expose the nominal declaration through its declaring module’s impl, or use a public type in this interface',
                         ],
-                    });
+                    };
+                    leaks.push(leak);
+                    if (!leaking.has(path)) leaking.set(path, leak);
                 }
             }
-            if (leaks.length) throw CompileError.inSources(graph.sources, leaks);
-            analyses.set(unit, checked);
+            if (leaks.length && !defer) throw CompileError.inSources(graph.sources, leaks);
+            if (leaks.length) {
+                diagnostics.push(...report(leaks));
+                // Withdrawing a type can leave others exposing it, which are withdrawn too.
+                while (leaking.size) {
+                    for (const [path, leak] of leaking) {
+                        const exp = exports.get(path)!;
+                        if (exp.kind === 'type') reachable.delete(exp.identity);
+                        exports.delete(path);
+                        unpublished.set(path, report([leak])[0]!);
+                    }
+                    const [cause] = leaking.values();
+                    leaking.clear();
+                    for (const [path, exp] of exports)
+                        if (exposes(path, exp).size) leaking.set(path, cause!);
+                }
+            }
             bindings.set(unit, {
+                // A poisoned name has no definition to export to a host.
                 values: new Map(
-                    [...originalNames!.values.keys(), ...originalNames!.members.keys()].map(
-                        (name) => [name, checked.interface.values.get(identity(name))!.definition],
+                    [...originalNames!.values.keys(), ...originalNames!.members.keys()].flatMap(
+                        (name) => {
+                            const value = checked.interface.values.get(identity(name));
+                            return value && !checked.poisoned.has(identity(name))
+                                ? [[name, value.definition] as const]
+                                : [];
+                        },
                     ),
                 ),
                 types: new Map(
@@ -414,22 +532,35 @@ export function analyzeProgram(root: SourceUnit, options: ModuleGraphOptions = {
                 ),
                 constants: new Set(originalNames!.constants),
             });
-            elaborations.push(
-                ...checked.executable.map((elaboration) =>
-                    'kind' in elaboration && elaboration.kind === 'recovery'
-                        ? // The runtime report of a trap uses the names diagnostics do.
-                          { ...elaboration, diagnostic: report([elaboration.diagnostic])[0]! }
-                        : {
-                              ...elaboration,
-                              bindings: elaboration.bindings.map((binding) => {
-                                  const declaration = decodeDeclarationIdentity(binding.name);
-                                  return declaration
-                                      ? { ...binding, displayName: declaration.path.join('.') }
-                                      : binding;
-                              }),
-                          },
+            const named = (definition: AnalysisDefinition): AnalysisDefinition => {
+                if (isElaboration(definition))
+                    return {
+                        ...definition,
+                        bindings: definition.bindings.map((binding) => {
+                            const declaration = decodeDeclarationIdentity(binding.name);
+                            return declaration
+                                ? { ...binding, displayName: declaration.path.join('.') }
+                                : binding;
+                        }),
+                    };
+                // The runtime report of a trap uses the names diagnostics do, in the file
+                // its cause is in.
+                const sourceId = definition.diagnostic.primary?.sourceId;
+                return {
+                    ...definition,
+                    diagnostic: report([definition.diagnostic])[0]!,
+                    ...(sourceId ? { trapPath: graph.sources.get(sourceId).path } : {}),
+                };
+            };
+            elaborations.push(...checked.executable.map(named));
+            analyses.set(unit, {
+                ...checked,
+                tests: checked.tests.map((test) =>
+                    'rejects' in test
+                        ? test
+                        : { ...test, elaborations: test.elaborations.map(named) },
                 ),
-            );
+            });
             for (const entry of checked.imports) {
                 const previous = imports.get(entry.definition);
                 if (previous && JSON.stringify(previous) !== JSON.stringify(entry))
@@ -508,7 +639,12 @@ export function analyzeProgram(root: SourceUnit, options: ModuleGraphOptions = {
                     key,
                     value,
                 );
-            interfaces.set(unit, { source: unit.source, exports, checked: published });
+            interfaces.set(unit, {
+                source: unit.source,
+                exports,
+                poisoned: unpublished,
+                checked: published,
+            });
         } catch (e) {
             if (!(e instanceof CompileError)) throw e;
             blocking = true;
@@ -533,12 +669,9 @@ export function analyzeProgram(root: SourceUnit, options: ModuleGraphOptions = {
     if (diagnostics.length) visit(graph.root);
     const reported = diagnostics.map((d) => ({
         ...d,
-        related: [
-            ...d.related,
-            ...(chains.get(graph.units.get(d.primary?.sourceId ?? '')!) ?? []),
-        ],
+        related: [...d.related, ...(chains.get(graph.units.get(d.primary?.sourceId ?? '')!) ?? [])],
     }));
-    if (reported.length && (options.typeErrors !== 'defer' || blocking))
+    if (reported.length && (!defer || blocking))
         throw CompileError.inSources(graph.sources, reported);
     return {
         diagnostics: reported,

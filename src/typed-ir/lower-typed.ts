@@ -9,7 +9,9 @@ import type {
     BindingRecord,
     AnalysisDefinition,
     RecoveredDefinition,
+    TrappedExpression,
 } from '../frontend/elaborated.ts';
+import { isElaboration } from '../frontend/elaborated.ts';
 import { decodeDeclarationIdentity } from '../frontend/identity.ts';
 import {
     freezeTree,
@@ -164,31 +166,33 @@ const unbound = (p: IRPattern): IRPattern => {
     }
 };
 
-/** A signed recovery is a real function value whose callable body never inspects its arguments. */
-function lowerRecoveredUnit(recovered: RecoveredDefinition): IRUnit {
-    const { id, source } = recovered;
-    const signature = importScheme(id, recovered.scheme);
-    // The checker only recovers functions, so anything else is a fault in the compiler.
-    if (signature.type.tag !== 'fn') throw new Error(`Recovered ${id} is not a function`);
-    const type = signature.type;
-    const displayName = decodeDeclarationIdentity(source.name!)?.path.join('.');
-    const origin = `${id}/recovery`;
-    const trap = `${id}/trap`;
-    const body: IRBlock = {
+/** A block that only traps, with the diagnostic that made it necessary. */
+function trapBlock(
+    recovered: RecoveredDefinition | TrappedExpression,
+    origin: string,
+    result: SemanticFlow,
+): IRBlock {
+    const { diagnostic } = recovered;
+    const trap = `${recovered.id}/trap`;
+    return {
         origin,
         instructions: [
             {
                 op: 'trap',
                 origin,
-                out: { id: trap, type: type.result },
+                out: { id: trap, type: result },
                 diagnostic: {
-                    code: recovered.diagnostic.code,
-                    message: recovered.diagnostic.message,
-                    ...(recovered.diagnostic.primary
+                    code: diagnostic.code,
+                    message: diagnostic.message,
+                    ...(diagnostic.primary
                         ? {
                               source: {
-                                  file: recovered.sourcePath ?? recovered.sourceId ?? '<source>.lm',
-                                  span: recovered.diagnostic.primary.span,
+                                  file:
+                                      recovered.trapPath ??
+                                      recovered.sourcePath ??
+                                      recovered.sourceId ??
+                                      '<source>.lm',
+                                  span: diagnostic.primary.span,
                               },
                           }
                         : {}),
@@ -199,6 +203,41 @@ function lowerRecoveredUnit(recovered: RecoveredDefinition): IRUnit {
         cleanup: [],
         diverges: true,
     };
+}
+
+/** A trapped expression's type is never materialized; unit needs no layout. */
+function lowerTrappedUnit(trapped: TrappedExpression): IRUnit {
+    const { id } = trapped;
+    const origin = `${id}/recovery`;
+    const unit: SemanticType = { tag: 'tuple', items: [] };
+    return freezeTree({
+        id,
+        definition: undefined,
+        signature: { quantified: [], type: unit },
+        origins: [
+            {
+                id: origin,
+                loc: trapped.source.loc,
+                ...(trapped.sourceId ? { sourceId: trapped.sourceId } : {}),
+            },
+        ],
+        bindings: [],
+        loans: [],
+        functions: [],
+        entry: trapBlock(trapped, origin, irPlain(unit)),
+    });
+}
+
+/** A signed recovery is a real function value whose callable body never inspects its arguments. */
+function lowerRecoveredUnit(recovered: RecoveredDefinition): IRUnit {
+    const { id, source } = recovered;
+    const signature = importScheme(id, recovered.scheme);
+    // The checker only recovers functions, so anything else is a fault in the compiler.
+    if (signature.type.tag !== 'fn') throw new Error(`Recovered ${id} is not a function`);
+    const type = signature.type;
+    const displayName = decodeDeclarationIdentity(source.name!)?.path.join('.');
+    const origin = `${id}/recovery`;
+    const body = trapBlock(recovered, origin, type.result);
     const fn = `${origin}/function`;
     const entry: IRBlock = {
         origin,
@@ -263,7 +302,8 @@ function lowerRecoveredUnit(recovered: RecoveredDefinition): IRUnit {
 
 /** Source typing has finished. This pass only consumes retained, verified elaboration. */
 export function lowerTypedUnit(e: AnalysisDefinition, imports: readonly IRScheme[]): IRUnit {
-    if ('kind' in e && e.kind === 'recovery') return lowerRecoveredUnit(e);
+    if (!isElaboration(e))
+        return e.kind === 'recovery' ? lowerRecoveredUnit(e) : lowerTrappedUnit(e);
     verifyElaboration(e);
     let next = 0;
     const functions: IRFunction[] = [];
@@ -376,12 +416,10 @@ export function lowerTypedUnit(e: AnalysisDefinition, imports: readonly IRScheme
             ((used.value.needs && !global.type.needs) ||
                 rowKey(used.value.throws) !== rowKey(global.type.throws))
         ) {
-            const value = emitAt(
-                b,
-                nodeId,
-                { op: 'global', instance: global },
-                { ...used, value: global.type } as SemanticFlow,
-            );
+            const value = emitAt(b, nodeId, { op: 'global', instance: global }, {
+                ...used,
+                value: global.type,
+            } as SemanticFlow);
             return emitAt(b, nodeId, { op: 'widen', value: value.id }, typeById(nodeId));
         }
         return emitAt(b, nodeId, { op: 'global', instance: global }, typeById(nodeId));
@@ -493,8 +531,7 @@ export function lowerTypedUnit(e: AnalysisDefinition, imports: readonly IRScheme
             lenses.set(a, move ? give(b, a.lens, move.binding, type(a.lens)) : lens(a.lens, b));
         }
         const callee = selected ? globalValue(selected.callee, b) : linear(n.fn, b);
-        const receiver =
-            selected && n.fn.type === 'field' ? linear(n.fn.target, b).id : undefined;
+        const receiver = selected && n.fn.type === 'field' ? linear(n.fn.target, b).id : undefined;
         const args = n.args.map((a) => (a.type === 'lens' ? lenses.get(a)!.id : linear(a, b).id));
         if (receiver !== undefined) args.unshift(receiver);
         return emit(b, n, {
