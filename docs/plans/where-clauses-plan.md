@@ -1,11 +1,11 @@
 # Plan: explicit `where` clauses
 
-Status: phases 1–2 delivered (2026-12-03); phases 3–5 remain. Implements phase 9 of the
+Status: phases 1–3 delivered (2026-12-03); phases 4–5 remain. Implements phase 9 of the
 [nominal types and type modules design](../nominal-types-and-type-modules.md#generic-code-and-where).
 It follows the completed phase 8 [method calls plan](../done/method-calls-plan.md). Its execution
 and documentation gate passed before this work, and was revalidated during phase 1. Examples
-below describe the intended completed behavior; phase 2 checks clauses in a single file. Typed IR
-evidence and executable specialization remain for phase 3.
+below describe the intended completed behavior; clauses now check and execute in a single file.
+Module integration and the final documentation gate remain for phases 4–5.
 
 ## Goal
 
@@ -312,6 +312,52 @@ other backends.
 Validation: the typed IR of `join` at two types holds two instances with direct member calls and
 no leftover constraint; the verifier rejects wrong, missing and extra evidence; changing types in
 recursion is still reported.
+
+#### Phase 3 results (2026-12-03)
+
+The checker now retains selected member instances, their type arguments and nested evidence, or
+an index forwarding a clause of the enclosing definition. Synthetic checker occurrences lower to
+explicit indexed constraint callees rather than unresolved global definitions. Signature clauses
+survive elaboration, import-scheme conversion and typed lowering; the typed printer shows clauses,
+indexed callees and their evidence.
+
+The typed verifier checks clause shape and scope, duplicate clauses, evidence counts and types,
+member bounds and nested evidence, and forwarded indices. Member-fit verification uses the same
+ownership and effect-widening rules as ordinary function use. Specialization substitutes forwarded
+evidence, resolves callees directly from recorded instances, includes evidence in its cache identity,
+and removes constraints and evidence. A member with fewer effects receives the existing `widen`
+adapter. No method-name lookup or runtime dictionary is introduced.
+
+Reference evaluation, linear compilation and TypeScript's semantic entry boundary resolve evidence
+through a form-preserving specialization mode; this keeps their records, unions and dependency rows.
+C, Go and Wasm use the existing concrete-specialization boundary. The linear IR and backend operation
+sets are unchanged. Programs without clauses keep their existing generic path and specialization keys.
+
+New regressions cover recursive `join` specialized at two nominal types, direct member callees with
+no surviving evidence, malformed/missing/extra evidence, invalid forwarding, evidence-sensitive cache
+identity without a second lookup, forwarding and mutual recursion, function values, nested generic
+members, determined results, effect widening and shared throws/needs rows in both policies. The
+existing changing-specialization recursion test still passes. Module linking and recovery remain
+phase 4 work.
+
+```sh
+bun test test/where-clauses.test.ts test/method-calls.test.ts test/impl.test.ts \
+  test/parser-recovery.test.ts test/syntax-sugar.test.ts test/module-interfaces.test.ts \
+  test/mutual-recursion.test.ts test/deferred-type-errors.test.ts test/specialize.test.ts
+# 1069 pass, 218 optional execution checks skipped, 0 fail; 3 snapshots
+TMPDIR=/private/tmp EM_CACHE=/private/tmp/laminar-phase4-emcache \
+  LAMINAR_BACKENDS=reference,linear,native,go,ts bun test test/where-clauses.test.ts
+# 48 pass, 0 fail; reference, linear/JS, sanitized and optimized native C, Go,
+# Bun/Node TypeScript, and Wasm in default and exact integer modes
+bunx --no-install tsc --noEmit
+# pass
+```
+
+Additional typed IR, throws, printer and optimization boundary/native checks produced 214 passing
+tests and one existing failure: `external-runtime CLI artifacts remain byte-identical for both
+baseline examples` compares generated checkout-qualified function names with older unqualified
+example artifacts. The same failure was reproduced on unchanged phase 2 commit `22bbd12` in a
+separate temporary checkout. Both printer snapshots passed; no example artifacts were rewritten.
 
 ### 4. Modules and recovery
 

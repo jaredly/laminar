@@ -99,6 +99,9 @@ export const subpatterns = (p: IRPattern & { kind: 'record' }): IRPattern[] => [
     ...(p.rest ? [p.rest] : []),
 ];
 export type Instance = {
+    /** A clause callee, resolved by specialization using the enclosing evidence. */
+    constraint?: number;
+    evidence?: Instance[];
     definition: DefinitionId;
     arguments: { parameter: string; type: SemanticType }[];
     type: SemanticType;
@@ -361,7 +364,10 @@ export type IRFunction = {
 export type IRUnit = {
     id: string;
     definition?: string;
-    signature: Pick<IRScheme, 'quantified' | 'bounds' | 'rows' | 'callsOnce' | 'type'>;
+    signature: Pick<
+        IRScheme,
+        'quantified' | 'bounds' | 'rows' | 'callsOnce' | 'constraints' | 'type'
+    >;
     origins: { id: string; loc?: number; sourceId?: string }[];
     bindings: BindingRecord[];
     loans: { id: string; place: string; path: Step[]; parent?: string; owners?: SlotRef[] }[];
@@ -369,6 +375,7 @@ export type IRUnit = {
     entry: IRBlock;
 };
 export type IRScheme = {
+    constraints?: { receiver: SemanticType; member: string; type: SemanticType }[];
     definition: string;
     linearResult?: true;
     /** Requires the nominal registry even when no source representation is visible. */

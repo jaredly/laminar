@@ -356,3 +356,196 @@ fn apply(x) {
         ),
     ).toEqual(['shared-closure']);
 });
+
+// Phase 3: the checker records selection; execution never performs method lookup.
+import { checkSource } from '../src/frontend.ts';
+import { executeTypedProgram } from '../src/eval-typed.ts';
+import { specializeProgram } from '../src/specialize/specialize.ts';
+import { wasm32Emscripten } from '../src/backend/target.ts';
+import { verifyTypedProgram } from '../src/typed-ir/verify-ir.ts';
+import { nestedBlocks, type IRBlock, type Instance } from '../src/typed-ir/typed-ir.ts';
+import { expectRun, selectedBackends } from './backend/backends.ts';
+
+const executableWhere = `join :: (List(a)) => String where [a.show : (a) => String]
+fn join(items) { match items { [] -> ""
+ [item, ...rest] -> "\${item.show()}\${join(rest)}" } }
+type Name := String
+impl Name { fn show(Name.(s)) s }
+type Label := String
+impl Label { fn show(Label.(s)) s }
+(join([Name.("one")]), join([Label.("two")]))`;
+const globals = (b: IRBlock): Instance[] =>
+    b.instructions.flatMap((i) => [
+        ...(i.op === 'global' ? [i.instance] : []),
+        ...nestedBlocks(i).flatMap(globals),
+    ]);
+
+describe('where clause evidence and specialization (phase 3)', () => {
+    it('retains two concrete selections and replaces clause callees with direct members', () => {
+        const p = checkSource(executableWhere);
+        const generic = p.units.find((u) => u.definition?.endsWith('/join'))!;
+        expect(generic.signature.constraints).toHaveLength(1);
+        expect(
+            generic.functions.flatMap((f) => globals(f.body)).some((i) => i.constraint === 0),
+        ).toBe(true);
+        const r = specializeProgram(p, wasm32Emscripten('test'), [
+            { unit: p.units.at(-1)!.id, arguments: [] },
+        ]);
+        expect(r.instances.filter((i) => i.source.endsWith('/join'))).toHaveLength(2);
+        for (const u of r.program.units) {
+            expect(u.signature.constraints).toBeUndefined();
+            for (const i of [...globals(u.entry), ...u.functions.flatMap((f) => globals(f.body))]) {
+                expect(i.constraint).toBeUndefined();
+                expect(i.evidence).toBeUndefined();
+            }
+        }
+        expect(executeTypedProgram(p)).toEqual(['one', 'two']);
+        expect(executeTypedProgram(r.program)).toEqual(['one', 'two']);
+    });
+    it('rejects absent, surplus, wrong-type and invalid forwarded evidence', () => {
+        for (const change of [
+            (i: Instance) => {
+                delete i.evidence;
+            },
+            (i: Instance) => {
+                i.evidence!.push(i.evidence![0]!);
+            },
+            (i: Instance) => {
+                i.evidence![0]!.type = { tag: 'con', name: 'Int', args: [] };
+            },
+            (i: Instance) => {
+                i.evidence![0] = {
+                    definition: '$constraint',
+                    constraint: 99,
+                    arguments: [],
+                    type: i.evidence![0]!.type,
+                };
+            },
+        ]) {
+            const p = structuredClone(checkSource(executableWhere));
+            const selected = globals(p.units.at(-1)!.entry).find((i) => i.evidence?.length)!;
+            change(selected);
+            expect(() => verifyTypedProgram(p)).toThrow();
+        }
+    });
+    it('executes forwarding, recursive forwarding, nested requirements and a determined result', () => {
+        const source = `render :: (a) => String where [a.show : (a) => String]
+fn render(x) x.show()
+forward :: (b, Bool) => String where [b.show : (b) => String]
+fn forward(x, again) { if again then forward(x, false) else render(x) }
+type Name := String
+impl Name { fn show(Name.(s)) s }
+type Box(a) := a
+impl Box {
+show :: (Box(a)) => String where [a.show : (a) => String]
+fn show(Box.(x)) x.show()
+}
+fetch :: (c) => String where [c.get : (c) => item, item.show : (item) => String]
+fn fetch(c) c.get().show()
+type Container := Name
+impl Container { fn get(Container.(x)) x }
+(forward(Box.(Name.("ok")), true), fetch(Container.(Name.("yes"))))`;
+        for (const policy of [pureMode, dualMode])
+            expect(
+                executeTypedProgram(
+                    checkSource(source, { mode: policy.linearTypes ? 'dual' : 'pure' }),
+                ),
+            ).toEqual(['ok', 'yes']);
+    });
+    for (const backend of [...new Set(['reference', 'linear', ...selectedBackends()] as const)])
+        it(`executes concrete evidence on ${backend}`, async () => {
+            await expectRun(backend, executableWhere, { expected: ['one', 'two'] });
+        }, 120_000);
+});
+
+it('executes evidence effect widening, shared effects rows, mutual recursion and value uses', () => {
+    const programs = [
+        [
+            `run :: (a) ={[Bad]}> () where [a.visit : (a) ={[Bad]}> ()]
+fn run(x) x.visit()
+type N := Int
+impl N { fn visit(n) () }
+try run(N.(1)) catch { Bad -> () }`,
+            null,
+        ],
+        [
+            `run :: (a) ={e}> Int where [a.visit : (a) ={e}> Int]
+fn run(x) x.visit()
+forward :: (a) ={e}> Int where [a.visit : (a) ={e}> Int]
+fn forward(x) run(x)
+type N := Int
+impl N { fn visit(n) { let x = #number
+ if x == 0 then { throw Bad } else 3 } }
+{ inject number = 3
+ try forward(N.(1)) catch { Bad -> 0 } }`,
+            3,
+        ],
+        [
+            `first :: (a, Bool) => String where [a.show : (a) => String]
+fn first(x, again) { if again then second(x, false) else x.show() }
+second :: (b, Bool) => String where [b.show : (b) => String]
+fn second(x, again) { if again then first(x, false) else x.show() }
+type Name := String
+impl Name { fn show(Name.(s)) s }
+{let f = first
+ f(Name.("ok"), true)}`,
+            'ok',
+        ],
+    ] as const;
+    for (const [source, expected] of programs)
+        for (const mode of ['pure', 'dual'] as const) {
+            const p = checkSource(source, { mode });
+            expect(executeTypedProgram(p)).toEqual(expected);
+            const r = specializeProgram(p, wasm32Emscripten('test'), [
+                { unit: p.units.at(-1)!.id, arguments: [] },
+            ]);
+            expect(executeTypedProgram(r.program)).toEqual(expected);
+        }
+});
+
+it('includes explicit member evidence in specialization identity without looking names up again', () => {
+    const source = `join :: (a) => String where [a.show : (a) => String]
+fn join(x) x.show()
+type Name := String
+impl Name { fn show(Name.(s)) s
+ fn alternate(n: Name) "alternate" }
+(join(Name.("one")), join(Name.("two")))`;
+    const p = structuredClone(checkSource(source));
+    const calls = globals(p.units.at(-1)!.entry).filter((i) => i.evidence?.length);
+    const alternate = p.units.find((u) => u.definition?.endsWith('/Name.alternate'))!;
+    calls[1]!.evidence![0]!.definition = alternate.definition!;
+    verifyTypedProgram(p);
+    const r = specializeProgram(p, wasm32Emscripten('test'), [
+        { unit: p.units.at(-1)!.id, arguments: [] },
+    ]);
+    expect(r.instances.filter((i) => i.source.endsWith('/join'))).toHaveLength(2);
+    expect(executeTypedProgram(r.program)).toEqual(['one', 'alternate']);
+});
+
+import { compileSource } from '../src/compiler-core.ts';
+import { detectTarget } from '../src/backend/host.ts';
+import { buildCompiled } from '../src/build.ts';
+import { executionEnabled } from './backend/backends.ts';
+import { spawnSync } from 'node:child_process';
+import { rmSync } from 'node:fs';
+for (const ints of ['default', 'exact'] as const)
+    (executionEnabled('wasm32') ? it : it.skip)(
+        `executes constrained join on Wasm (${ints})`,
+        () => {
+            const target = detectTarget('wasm32');
+            const compiled = compileSource(executableWhere, { target, ints });
+            const built = buildCompiled(compiled, target);
+            try {
+                const result = spawnSync(built.command, built.args, {
+                    encoding: 'utf8',
+                    timeout: 30_000,
+                });
+                expect(result.stderr).toBe('');
+                expect(result.status).toBe(0);
+                expect(JSON.parse(result.stdout.trim())).toEqual(['one', 'two']);
+            } finally {
+                rmSync(built.directory, { recursive: true, force: true });
+            }
+        },
+        60_000,
+    );

@@ -11,6 +11,7 @@ import { freezeTree, type SemanticType } from '../frontend/elaborated.ts';
 import {
     BackendDiagnostic,
     targetConfig,
+    tsTarget,
     targetKey,
     type TargetConfig,
 } from '../backend/target.ts';
@@ -28,6 +29,19 @@ import { verifyTypedProgram } from '../typed-ir/verify-ir.ts';
 import { eraseRecordForms } from '../frontend/erase-records.ts';
 import { UnionEraser } from '../frontend/erase-unions.ts';
 import { lowerImportNeeds, lowerNeeds } from './lower-needs.ts';
+
+/** Resolve method evidence before consumers that execute semantic IR directly. */
+export function resolveMethodEvidence(program: TypedProgram): TypedProgram {
+    if (!program.units.some((u) => u.signature.constraints?.length)) return program;
+    const entries = program.units.filter((u) => !u.definition);
+    if (!entries.length) return program;
+    return specializeProgram(
+        program,
+        tsTarget('semantic'),
+        entries.map((u) => ({ unit: u.id, arguments: [] })),
+        { preserveForms: true },
+    ).program;
+}
 
 export type SpecializationRoot = { unit: string; arguments: SemanticType[] };
 export type SemanticSpecialization = {
@@ -189,7 +203,11 @@ export function specializeProgram(
     input: TypedProgram,
     target: TargetConfig,
     roots: readonly SpecializationRoot[],
-    options: { maxInstances?: number; optimization?: OptimizationOptions } = {},
+    options: {
+        maxInstances?: number;
+        optimization?: OptimizationOptions;
+        preserveForms?: boolean;
+    } = {},
 ): SpecializedProgram {
     return specializeOptimizedProgram(
         prepareProgram(input, options.optimization),
@@ -203,7 +221,7 @@ export function specializeOptimizedProgram(
     optimized: OptimizedProgram,
     target: TargetConfig,
     roots: readonly SpecializationRoot[],
-    options: { maxInstances?: number } = {},
+    options: { maxInstances?: number; preserveForms?: boolean } = {},
 ): SpecializedProgram {
     verifyOptimizedProgram(optimized);
     const input = optimized.body;
@@ -242,6 +260,7 @@ export function specializeOptimizedProgram(
         args: SemanticType[],
         chain: string[],
         root = false,
+        evidence: Instance[] = [],
     ): SemanticSpecialization => {
         const unit = root ? units.get(source) : definitions.get(source);
         const imported = root ? undefined : imports.get(source);
@@ -262,6 +281,11 @@ export function specializeOptimizedProgram(
             throw new BackendDiagnostic(
                 'invalid-specialization-arguments',
                 `Wrong type argument count for ${source}`,
+            );
+        if (evidence.length !== (scheme.constraints?.length ?? 0))
+            throw new BackendDiagnostic(
+                'invalid-specialization-arguments',
+                `Wrong method evidence count for ${source}`,
             );
         args = args.map(concrete);
         for (const b of scheme.bounds ?? []) {
@@ -289,6 +313,7 @@ export function specializeOptimizedProgram(
             targetIdentity,
             identity,
             args.map(typeKey),
+            ...(evidence.length ? [evidence] : []),
         ]);
         const existing = cache.get(key);
         if (existing) return existing;
@@ -328,9 +353,29 @@ export function specializeOptimizedProgram(
         copy.signature.quantified = [];
         delete copy.signature.bounds;
         delete copy.signature.rows;
+        delete copy.signature.constraints;
         // Global binding schemes are provenance only, and remain in `generic`.
         copy.bindings = copy.bindings.filter((b) => b.kind !== 'global');
-        const specialized = rewrite(copy, substitute, (i) => {
+        const resolveEvidence = (i: Instance): Instance => {
+            if (i.constraint !== undefined) {
+                const selected = evidence[i.constraint];
+                if (!selected)
+                    throw new BackendDiagnostic(
+                        'invalid-specialization',
+                        'Missing method evidence',
+                    );
+                // The call may widen ownership or effects from the selected member.
+                return { ...selected };
+            }
+            return {
+                ...i,
+                type: substitute(i.type),
+                arguments: i.arguments.map((a) => ({ ...a, type: substitute(a.type) })),
+                ...(i.evidence ? { evidence: i.evidence.map(resolveEvidence) } : {}),
+            };
+        };
+        const specialized = rewrite(copy, substitute, (original) => {
+            const i = resolveEvidence(original);
             const applied: Instance = {
                 ...i,
                 type: substitute(i.type),
@@ -347,18 +392,64 @@ export function specializeOptimizedProgram(
                 i.definition,
                 schema.quantified.map((p) => byParameter.get(p)!),
                 [...chain, identity],
+                false,
+                i.evidence ?? [],
             );
             record.dependencies.push(dependency.id);
             return dependency.imported
                 ? applied
                 : { definition: dependency.id, arguments: [], type: applied.type };
         });
+        const adapt = (block: IRBlock): void => {
+            block.instructions = block.instructions.flatMap((i) => {
+                nestedBlocks(i).forEach(adapt);
+                if (
+                    i.op !== 'global' ||
+                    i.out.type.tag !== 'plain' ||
+                    i.out.type.value.tag !== 'fn' ||
+                    i.instance.type.tag !== 'fn'
+                )
+                    return [i];
+                const actual = i.instance.type,
+                    required = i.out.type.value;
+                if (
+                    typeKey(actual.needs ?? unitType) === typeKey(required.needs ?? unitType) &&
+                    typeKey(actual.throws ?? unitType) === typeKey(required.throws ?? unitType)
+                )
+                    return [i];
+                const out = {
+                    ...i.out,
+                    id: `${i.out.id}/member`,
+                    type: { ...i.out.type, value: actual },
+                };
+                return [
+                    { ...i, out },
+                    { op: 'widen' as const, origin: i.origin, out: i.out, value: out.id },
+                ];
+            });
+        };
+        adapt(specialized.entry);
+        specialized.functions.forEach((f) => adapt(f.body));
         settleThrows(specialized);
         record.dependencies = [...new Set(record.dependencies)].sort();
         emitted.push(specialized);
         return record;
     };
     const rootIds = roots.map((r) => request(r.unit, r.arguments, [], true).id);
+    // The reference evaluator consumes semantic forms, including named records and needs.
+    // Resolve compile-time evidence here too, before any evaluation takes place.
+    if (options.preserveForms) {
+        const program = { ...structuredClone(input), units: emitted };
+        verifyTypedProgram(program);
+        return freezeTree({
+            schemaVersion: 1,
+            target: config,
+            generic: input,
+            program,
+            roots: rootIds,
+            instances: [...cache.values()],
+        });
+    }
     const unwrapped = [...unwrappedTypes(emitted)].map((name) => `constructor/${name}/`);
     // Opaque capability checks still need the complete nominal graph after specialization.
     // Keep its compiler-only constructors, including unused cases and hidden dependencies.

@@ -131,6 +131,15 @@ export function importScheme(definition: string, scheme: Scheme): IRScheme {
               };
     return {
         definition,
+        ...(scheme.constraints
+            ? {
+                  constraints: scheme.constraints.map((c) => ({
+                      ...c,
+                      receiver: type(c.receiver),
+                      type: type(c.type),
+                  })),
+              }
+            : {}),
         ...(scheme.bounds && { bounds: structuredClone(scheme.bounds) }),
         ...(scheme.rows && { rows: structuredClone(scheme.rows) }),
         ...(scheme.callsOnce && { callsOnce: scheme.callsOnce }),
@@ -334,9 +343,9 @@ export function lowerTypedUnit(e: AnalysisDefinition, imports: readonly IRScheme
         e.bindings.find((b) => b.declaration === id(p)) ?? fail('Missing pattern declaration', p);
     const instance = (node: object): Instance => {
         const i = e.instantiations.find((i) => i.node === id(node));
-        return i
-            ? { definition: i.definition, arguments: i.arguments, type: i.type }
-            : fail('Missing generic instantiation', node);
+        if (!i) return fail('Missing generic instantiation', node);
+        const { node: _node, ...selected } = i;
+        return selected;
     };
     /** Whether a constructor is a declared one; the others make structural unions. */
     const declared = (node: object): boolean => e.instantiations.some((i) => i.node === id(node));
@@ -380,9 +389,9 @@ export function lowerTypedUnit(e: AnalysisDefinition, imports: readonly IRScheme
     };
     const instanceById = (nodeId: string): Instance => {
         const found = e.instantiations.find((i) => i.node === nodeId);
-        return found
-            ? { definition: found.definition, arguments: found.arguments, type: found.type }
-            : fail('Missing generic instantiation', { nodeId } as object);
+        if (!found) return fail('Missing generic instantiation', { nodeId } as object);
+        const { node: _node, ...selected } = found;
+        return selected;
     };
     const emitAt = (
         block: IRBlock,
@@ -1346,6 +1355,7 @@ export function lowerTypedUnit(e: AnalysisDefinition, imports: readonly IRScheme
         id: e.id,
         definition: e.source.type === 'fn' && e.source.name ? e.id : undefined,
         signature: {
+            ...(e.signature.constraints ? { constraints: e.signature.constraints } : {}),
             ...(e.signature.bounds && { bounds: e.signature.bounds }),
             ...(e.signature.rows && { rows: e.signature.rows }),
             ...(e.signature.callsOnce && { callsOnce: e.signature.callsOnce }),

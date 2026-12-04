@@ -35,6 +35,7 @@ import type {
     UnwindStep,
 } from './typed-ir/typed-ir.ts';
 import { verifyTypedProgram } from './typed-ir/verify-ir.ts';
+import { resolveMethodEvidence } from './specialize/specialize.ts';
 import {
     channel,
     enter,
@@ -264,6 +265,7 @@ function* runTypedProgram(
     program = freezeTree(structuredClone(program));
     // Validate the entire compilation unit before executing any effects.
     verifyTypedProgram(program);
+    program = resolveMethodEvidence(program);
     const descriptors = reportingDescriptors(program.nominalTypes);
     const mark = <T>(value: T, type: SemanticType): T =>
         markReported(value, reportingDescriptor(type, descriptors));

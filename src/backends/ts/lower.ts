@@ -7,6 +7,7 @@ import { tsTypes } from './types.ts';
 import { TsNames, genericName, localNames } from './names.ts';
 import { scalarLowering } from './scalars.ts';
 import { focusBacking, type SymbolicView } from './views.ts';
+import { resolveMethodEvidence } from '../../specialize/specialize.ts';
 import { prepareProgram } from '../../optimized-ir/optimize.ts';
 import { verifyOptimizedProgram } from '../../optimized-ir/verify.ts';
 import type { OptimizedProgram, OptimizationOptions } from '../../optimized-ir/optimized-ir.ts';
@@ -124,7 +125,7 @@ const fail = (message: string): never => {
 const arithmetic = new Set(nativeNamesInCategory('arithmetic'));
 const needsNumeric = (n: string) =>
     arithmetic.has(n) || n.startsWith('bit') || ['toU8', 'toU32', 'toU64', 'toInt'].includes(n);
-/** Compile verified generic IR, without specialization or evaluation. */
+/** Compile verified semantic IR, resolving compile-time method evidence first. */
 export function lowerTs(program: TypedProgram, options: TsOptions = {}): TsLowered {
     return lowerOptimizedTs(prepareProgram(program, options.optimization), options);
 }
@@ -132,6 +133,12 @@ export function lowerTs(program: TypedProgram, options: TsOptions = {}): TsLower
 /** Internal lowering consumes the explicit verified generic optimization stage. */
 export function lowerOptimizedTs(optimized: OptimizedProgram, options: TsOptions = {}): TsLowered {
     verifyOptimizedProgram(optimized);
+    const resolved = resolveMethodEvidence(optimized.body);
+    if (resolved !== optimized.body)
+        return lowerOptimizedTs(
+            prepareProgram(resolved, { optimize: optimized.passesEnabled }),
+            options,
+        );
     const program = optimized.body;
     const instructionFacts = new Map(optimized.facts.instructions.map((f) => [f.instruction, f]));
     const checkedEdges = new Map(optimized.facts.checked.edges.map((e) => [e.instruction, e]));

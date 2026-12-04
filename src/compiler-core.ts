@@ -22,7 +22,7 @@ import type { LinearProgram } from './linear-ir/linear-ir.ts';
 import type { TypedProgram } from './typed-ir/typed-ir.ts';
 import type { ConcreteProgram } from './concrete-ir/concrete-ir.ts';
 import { compileOptimizedConcreteProgram } from './concrete-ir/lower-concrete.ts';
-import { withEmptyNeeds } from './specialize/specialize.ts';
+import { withEmptyNeeds, resolveMethodEvidence } from './specialize/specialize.ts';
 import type { TargetConfig } from './backend/target.ts';
 import { emitC } from './backends/c/emit.ts';
 import { lowerC } from './backends/c/lower.ts';
@@ -174,7 +174,9 @@ export function compileLinearWithDiagnostics(
     try {
         const optimized = prepareProgram(program, options.optimization);
         // Linear lowering still speaks the original vocabulary.
-        const linear = lowerLinearProgram(expandNativeProgram(optimized.body));
+        const linear = lowerLinearProgram(
+            expandNativeProgram(resolveMethodEvidence(optimized.body)),
+        );
         try {
             verifyLinearProgram(linear);
         } catch (error) {

@@ -6,6 +6,15 @@ import type { Decl, Linear } from './ast.ts';
 import type { Diagnostic } from '../diagnostics.ts';
 import { type FlowTy, type RowConstraint, type Scheme, type Solver, type Ty } from './types.ts';
 
+/** Compile-time member selection, or a forwarded clause of the enclosing definition. */
+export type MethodEvidence<T> = {
+    definition: string;
+    arguments: { parameter: string; type: T }[];
+    type: T;
+    constraint?: number;
+    evidence?: MethodEvidence<T>[];
+    recursive?: true;
+};
 export type NodeId = string;
 export type BindingId = string;
 export type DefinitionId = string;
@@ -180,6 +189,8 @@ export type Elaboration = {
         definition: DefinitionId;
         type: SemanticType;
         arguments: { parameter: TypeVariableId; type: SemanticType }[];
+        constraint?: number;
+        evidence?: MethodEvidence<SemanticType>[];
     }[];
     captures: { node: NodeId; from: BindingId; to: BindingId; type: SemanticType }[];
     /**
@@ -239,6 +250,7 @@ export type Elaboration = {
     traps?: ElaboratedTrap[];
     signature: {
         quantified: TypeVariableId[];
+        constraints?: { receiver: SemanticType; member: string; type: SemanticType }[];
         bounds?: Bound[];
         callsOnce?: readonly number[];
         rows?: RowConstraint[];
@@ -329,6 +341,8 @@ export class ElaborationBuilder {
         definition: DefinitionId;
         type: Ty;
         arguments: { parameter: TypeVariableId; type: Ty }[];
+        constraint?: number;
+        evidence?: MethodEvidence<Ty>[];
         /** A use within the recursion group, whose arguments `finish` is given. */
         recursive?: true;
     }[] = [];
@@ -533,6 +547,16 @@ export class ElaborationBuilder {
             f.tag === 'plain' ? scan(f.value) : (scan(f.read), scan(f.write));
         scan(body);
         for (const node of this.nodes) if (node.type) scanFlow(flow(node.type));
+        const evidence = (i: MethodEvidence<Ty>): MethodEvidence<SemanticType> => ({
+            definition: i.definition,
+            type: type(i.type),
+            ...(i.constraint !== undefined ? { constraint: i.constraint } : {}),
+            arguments: (i.recursive ? recursive.get(i.definition)! : i.arguments).map((a) => ({
+                ...a,
+                type: i.recursive ? convert(a.type) : type(a.type),
+            })),
+            ...(i.evidence ? { evidence: i.evidence.map(evidence) } : {}),
+        });
         const result: Elaboration = {
             schemaVersion: 1,
             id: this.context.id,
@@ -552,6 +576,7 @@ export class ElaborationBuilder {
             instantiations: this.instantiations.map(({ recursive: within, ...i }) => ({
                 ...i,
                 type: type(i.type),
+                evidence: i.evidence?.map(evidence),
                 // These are already in this definition's own terms.
                 arguments: within
                     ? recursive.get(i.definition)!.map((a) => ({ ...a, type: convert(a.type) }))
@@ -590,6 +615,15 @@ export class ElaborationBuilder {
             })),
             signature: {
                 quantified,
+                ...(scheme.constraints
+                    ? {
+                          constraints: scheme.constraints.map((c) => ({
+                              ...c,
+                              receiver: type(c.receiver),
+                              type: type(c.type),
+                          })),
+                      }
+                    : {}),
                 ...(scheme.bounds && { bounds: scheme.bounds }),
                 ...(scheme.rows && { rows: scheme.rows }),
                 ...(scheme.callsOnce && { callsOnce: scheme.callsOnce }),

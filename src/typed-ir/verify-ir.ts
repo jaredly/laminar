@@ -466,6 +466,27 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
                 r.parameter >= scheme.quantified.length
             )
                 fail('Invalid row constraint');
+        const methodKeys = new Set<string>();
+        for (const c of scheme.constraints ?? []) {
+            const key = `${typeKey(c.receiver)}.${c.member}`;
+            if (!c.member || methodKeys.has(key)) fail('Invalid or duplicate method constraint');
+            methodKeys.add(key);
+            validType(c.receiver);
+            validType(c.type);
+            if (
+                c.receiver.tag !== 'variable' ||
+                !allowed.has(c.receiver.id) ||
+                c.type.tag !== 'fn' ||
+                c.type.args[0]?.tag !== 'plain'
+            )
+                fail('Invalid method constraint');
+            if (c.type.tag === 'fn' && c.type.args[0]?.tag === 'plain')
+                eq(c.receiver, c.type.args[0].value);
+            mapSemantic(c.type, (id) => {
+                if (!allowed.has(id)) fail('Unbound variable in method constraint');
+                return undefined;
+            });
+        }
         mapSemantic(scheme.type, (id) => {
             if (!allowed.has(id)) fail('Unbound variable in exported signature');
             return undefined;
@@ -1105,6 +1126,14 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
                 fail(`Unsatisfied ${predicate} constraint`);
         };
         const instantiate = (i: Instance): SemanticType => {
+            if (i.constraint !== undefined) {
+                const c =
+                    Number.isSafeInteger(i.constraint) && u.signature.constraints?.[i.constraint];
+                if (!c || i.constraint < 0 || i.arguments.length || i.evidence?.length)
+                    return fail('Invalid forwarded method constraint');
+                eq(c.type, i.type);
+                return c.type;
+            }
             const scheme =
                 definitions.get(i.definition) ?? fail(`Unknown definition ${i.definition}`);
             const args = new Map(i.arguments.map((a) => [a.parameter, a.type]));
@@ -1116,6 +1145,24 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
                 fail(
                     `Wrong specialization type arguments for ${i.definition}: expected ${scheme.quantified.join(', ')}, got ${[...args.keys()].join(', ')}`,
                 );
+            if ((i.evidence?.length ?? 0) !== (scheme.constraints?.length ?? 0))
+                fail('Wrong method evidence count');
+            for (const [index, c] of (scheme.constraints ?? []).entries()) {
+                const actual = instantiate(i.evidence![index]!);
+                const required = mapSemantic(c.type, (id) => args.get(id));
+                if (actual.tag !== 'fn' || required.tag !== 'fn')
+                    return fail('Method evidence must be a function');
+                if (
+                    actual.needs &&
+                    (!required.needs || typeKey(actual.needs) !== typeKey(required.needs))
+                )
+                    fail('Method evidence needs more dependencies');
+                if (!throwsWithin(actual.throws, required.throws))
+                    fail('Method evidence throws more errors');
+                const { needs: _n, throws: _t, ...from } = actual;
+                const { needs: _rn, throws: _rt, ...into } = required;
+                fits(irPlain(from), irPlain(into));
+            }
             for (const b of scheme.bounds ?? [])
                 requireBound(b.predicate, args.get(scheme.quantified[b.parameter]!)!);
             for (const r of scheme.rows ?? []) {

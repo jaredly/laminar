@@ -948,8 +948,17 @@ export class Inferencer {
         const requirements = target
             ? target.bodyConstraints
             : this.substitutedMethods(scheme, result.arguments);
+        const evidence = requirements.map(
+            (requirement) =>
+                ({
+                    definition: '',
+                    arguments: [],
+                    type: requirement.type,
+                }) as import('./elaborated.ts').MethodEvidence<Ty>,
+        );
         this.pendingMethods.push(
-            ...requirements.map((requirement) => ({
+            ...requirements.map((requirement, index) => ({
+                evidence: evidence[index]!,
                 requirement,
                 loc: (node as { loc: number }).loc,
                 chain: [],
@@ -965,13 +974,17 @@ export class Inferencer {
             : (this.globalParameters.get((constructor ? 'constructor:' : 'value:') + name) ?? []);
         this.builder.instantiations.push({
             node: this.builder.node(node),
-            definition: constructor
-                ? `constructor/${name}`
-                : target
-                  ? target.builder.context.id
-                  : (this.builder.context.definitions?.get(name) ?? `native/${name}`),
+            definition: name.startsWith('$constraint/')
+                ? '$constraint'
+                : constructor
+                  ? `constructor/${name}`
+                  : target
+                    ? target.builder.context.id
+                    : (this.builder.context.definitions?.get(name) ?? `native/${name}`),
             ...(target ? { recursive: true } : {}),
             type: result.type,
+            ...(name.startsWith('$constraint/') ? { constraint: Number(name.slice(12)) } : {}),
+            ...(evidence.length ? { evidence } : {}),
             arguments: parameters.map((p) => ({
                 parameter: p.parameter,
                 type: result.arguments.get(p.local)!,
@@ -2079,7 +2092,12 @@ export class Inferencer {
         if (declaration.constraints) validateWhereClause(ast, declaration);
     }
     private bodyConstraints: MethodRequirement[] = [];
-    private pendingMethods: { requirement: MethodRequirement; loc: number; chain: string[] }[] = [];
+    private pendingMethods: {
+        requirement: MethodRequirement;
+        loc: number;
+        chain: string[];
+        evidence: import('./elaborated.ts').MethodEvidence<Ty>;
+    }[] = [];
     private constraintsOf(declaration: Decl, vars: Map<string, Ty>): MethodRequirement[] {
         const before = this.inferOmitted;
         this.inferOmitted = false;
@@ -2139,6 +2157,11 @@ export class Inferencer {
                 );
                 if (own) {
                     this.fitMethod(own.type, c.type, loc, `forwarded ${c.member}`);
+                    Object.assign(pending.evidence, {
+                        definition: '$constraint',
+                        constraint: this.bodyConstraints.indexOf(own),
+                        type: own.type,
+                    });
                 } else {
                     const owner = this.nominalOwner(receiver);
                     if (owner === undefined) {
@@ -2196,8 +2219,31 @@ export class Inferencer {
                     const nested = target
                         ? target.bodyConstraints
                         : this.substitutedMethods(member!, selected.arguments);
+                    const definition = target
+                        ? target.builder.context.id
+                        : (this.builder.context.definitions?.get(name) ?? `native/${name}`);
+                    const parameters = this.globalParameters.get('value:' + name) ?? [];
+                    const evidence = nested.map(
+                        (requirement) =>
+                            ({
+                                definition: '',
+                                arguments: [],
+                                type: requirement.type,
+                            }) as import('./elaborated.ts').MethodEvidence<Ty>,
+                    );
+                    Object.assign(pending.evidence, {
+                        definition,
+                        type: selected.type,
+                        arguments: parameters.map((p) => ({
+                            parameter: p.parameter,
+                            type: selected.arguments.get(p.local)!,
+                        })),
+                        ...(target ? { recursive: true } : {}),
+                        ...(evidence.length ? { evidence } : {}),
+                    });
                     this.pendingMethods.push(
-                        ...nested.map((requirement) => ({
+                        ...nested.map((requirement, index) => ({
+                            evidence: evidence[index]!,
                             requirement,
                             loc,
                             chain: [...chain, label],
@@ -2247,7 +2293,7 @@ export class Inferencer {
             );
         }
     }
-    /** A temporary checker binding. Phase 3 replaces this marker with a constraint callee. */
+    /** Synthetic occurrence checked through the ordinary ownership/effects call path. */
     private constrainedCallee(
         receiver: Ty,
         member: string,

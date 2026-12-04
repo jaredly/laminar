@@ -156,7 +156,7 @@ export function ltyped(program: TypedProgram): Node {
         };
         const instance = (i: Instance): Node =>
             words(
-                i.definition,
+                i.constraint !== undefined ? `constraint[${i.constraint}]` : i.definition,
                 ...(i.arguments.length
                     ? [
                           l.l(
@@ -167,6 +167,7 @@ export function ltyped(program: TypedProgram): Node {
                           ),
                       ]
                     : []),
+                ...(i.evidence?.length ? [words('evidence', tuple(i.evidence.map(instance)))] : []),
             );
         const cleanup = (c: Cleanup): Node =>
             c.kind === 'release'
@@ -409,6 +410,21 @@ export function ltyped(program: TypedProgram): Node {
                           tuple(
                               sig.bounds.map((b) =>
                                   call(b.predicate, [parameter(sig.quantified[b.parameter])]),
+                              ),
+                          ),
+                      ),
+                  ]
+                : []),
+            ...(sig.constraints?.length
+                ? [
+                      words(
+                          'where',
+                          tuple(
+                              sig.constraints.map((c) =>
+                                  typed(
+                                      words(semantic(c.receiver), '.', c.member),
+                                      semantic(c.type),
+                                  ),
                               ),
                           ),
                       ),
