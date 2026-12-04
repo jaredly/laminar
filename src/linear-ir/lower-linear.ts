@@ -400,6 +400,15 @@ class Lowering {
             lenses.map((place) =>
                 this.var(restored.get(place) ?? broken('a lens parameter is not restored')),
             );
+        // A body that ends in a fatal trap returns nothing: there is no result to wrap, and no
+        // lens parameter is given back. The trap's variable stands for the block's result.
+        const last = fn.body.instructions.at(-1);
+        if (fn.body.diverges && last?.op === 'trap') {
+            if (!this.run(fn.body.instructions.slice(0, -1))) broken('code before a trap throws');
+            this.at.block.result = this.let('t', { op: 'trap', diagnostic: last.diagnostic });
+            this.frame = surrounding;
+            return { params, body: root };
+        }
         let returned: Var | undefined;
         if (fn.type.result.tag === 'flow') returned = this.lensTail(fn.body, finals, []);
         else {
