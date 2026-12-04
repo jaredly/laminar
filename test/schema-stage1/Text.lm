@@ -1,0 +1,100 @@
+// Small string helpers the stage 1 consumers need. The language has String.charList but no
+// slicing or concatenation operator, so these are userland library code like the rest of the
+// prototype. Nothing here is specific to schemas.
+
+type Text := []
+
+impl Text {
+    fn chars(text: String): List(Char) { String.charList(text) }
+
+    fn text(chars: List(Char)): String {
+        match chars {
+            [] -> ""
+            [char, ...rest] -> "${char}${text(rest)}"
+        }
+    }
+
+    fn drop(count: Int, chars: List(Char)): List(Char) {
+        if count <= 0 then { chars } else {
+            match chars {
+                [] -> []
+                [_, ...rest] -> drop(count - 1, rest)
+            }
+        }
+    }
+
+    fn dropPrefix(text: String, count: Int): String { Text.text(Text.drop(count, Text.chars(text))) }
+
+    fn length(text: String): Int { lengthChars(Text.chars(text)) }
+
+    fn lengthChars(chars: List(Char)): Int {
+        match chars {
+            [] -> 0
+            [_, ...rest] -> 1 + lengthChars(rest)
+        }
+    }
+
+    fn startsWith(chars: List(Char), prefix: List(Char)): Bool {
+        match prefix {
+            [] -> true
+            [wanted, ...more] -> match chars {
+                [] -> false
+                [char, ...rest] -> if char == wanted then startsWith(rest, more) else false
+            }
+        }
+    }
+
+    fn join(separator: String, parts: List(String)): String {
+        match parts {
+            [] -> ""
+            [one, ...rest] -> match rest {
+                [] -> one
+                _ -> "${one}${separator}${join(separator, rest)}"
+            }
+        }
+    }
+
+    fn isDigit(char: Char): Bool {
+        let code = Char.code(char)
+        code >= Char.code('0') && code <= Char.code('9')
+    }
+
+    fn isHexDigit(char: Char): Bool {
+        let code = Char.code(char)
+        (code >= Char.code('0') && code <= Char.code('9')) || (code >= Char.code('a') && code <= Char.code('f')) || (code >= Char.code('A') && code <= Char.code('F'))
+    }
+
+    fn hexValue(char: Char): Int {
+        let code = Char.code(char)
+        if code >= Char.code('0') && code <= Char.code('9') then { code - Char.code('0') } else if code >= Char.code('a') && code <= Char.code('f') then { 10 + code - Char.code('a') } else { 10 + code - Char.code('A') }
+    }
+
+    // Canonical base-10 text: optional `-`, no leading `+`, no leading zeros except `0`, and
+    // no negative zero. Bounds for a particular scalar are the descriptor's concern.
+    fn canonicalInteger(text: String): Bool {
+        match Text.chars(text) {
+            [] -> false
+            ['-', ...rest] -> match rest {
+                ['0'] -> false
+                _ -> canonicalDigits(rest)
+            }
+            digits -> canonicalDigits(digits)
+        }
+    }
+
+    fn canonicalDigits(chars: List(Char)): Bool {
+        match chars {
+            [] -> false
+            ['0'] -> true
+            ['0', ..._] -> false
+            [first, ...rest] -> if first >= '1' && first <= '9' then allDigits(rest) else false
+        }
+    }
+
+    fn allDigits(chars: List(Char)): Bool {
+        match chars {
+            [] -> true
+            [char, ...rest] -> if isDigit(char) then allDigits(rest) else false
+        }
+    }
+}

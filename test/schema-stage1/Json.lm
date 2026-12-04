@@ -1,0 +1,656 @@
+// A userland JSON codec prototype. Its syntax tree is deliberately separate from Schema.Input:
+// parsing preserves number tokens, object order and duplicate keys, and a descriptor-directed
+// mapping step is the only bridge into Input. Configuration policy stays in the typed decoder.
+
+import Schema
+import Text
+
+type Json := []
+
+impl Json {
+    type Value := [
+        JNull,
+        JBool(Bool),
+        JNumber(String),
+        JString(String),
+        JArray(List(Value)),
+        JObject(List((String, Value))),
+    ]
+
+    type Reply := [Done(Value, List(Char)), Failed(String)]
+    type StringReply := [StringDone(List(Char), List(Char)), StringFailed(String)]
+    type EscapeReply := [EscapeDone(Char, List(Char)), EscapeFailed(String)]
+
+    // ------------------------------------------------------------------------------------
+    // Parsing
+    // ------------------------------------------------------------------------------------
+
+    fn parse(text: String): Schema.Result(Value, String) {
+        try {
+            parseRoot(Text.chars(text))
+        } catch {
+            InvalidCharCode(_) -> Schema.Result.Err("invalid Unicode escape")
+        }
+    }
+
+    fn parseRoot(chars: List(Char)): Schema.Result(Value, String) {
+        match parseValue(skip(chars)) {
+            Reply.Failed(message) -> Schema.Result.Err(message)
+            Reply.Done(value, rest) -> match skip(rest) {
+                [] -> Schema.Result.Ok(value)
+                _ -> Schema.Result.Err("trailing input")
+            }
+        }
+    }
+
+    fn isSpace(char: Char): Bool {
+        let code = Char.code(char)
+        code == 32 || code == 9 || code == 10 || code == 13
+    }
+
+    fn skip(chars: List(Char)): List(Char) {
+        match chars {
+            [] -> []
+            [char, ...rest] -> {
+                if isSpace(char) then skip(rest) else chars
+            }
+        }
+    }
+
+    fn parseValue(chars: List(Char)): Reply {
+        match chars {
+            [] -> Reply.Failed("expected a value")
+            ['{', ...rest] -> parseObject(rest)
+            ['[', ...rest] -> parseArray(rest)
+            ['"', ...rest] -> parseStringValue(rest)
+            ['t', ...rest] -> literal("rue", rest, Value.JBool(true))
+            ['f', ...rest] -> literal("alse", rest, Value.JBool(false))
+            ['n', ...rest] -> literal("ull", rest, Value.JNull)
+            _ -> parseNumber(chars)
+        }
+    }
+
+    fn literal(word: String, chars: List(Char), value: Value): Reply {
+        if Text.startsWith(chars, Text.chars(word)) then {
+            Reply.Done(value, Text.drop(Text.length(word), chars))
+        } else {
+            Reply.Failed("expected ${word}")
+        }
+    }
+
+    fn parseStringValue(chars: List(Char)): Reply {
+        match parseString(chars, []) {
+            StringReply.StringFailed(message) -> Reply.Failed(message)
+            StringReply.StringDone(value, rest) -> Reply.Done(Value.JString(Text.text(value)), rest)
+        }
+    }
+
+    fn parseString(chars: List(Char), acc: List(Char)): StringReply {
+        match chars {
+            [] -> StringReply.StringFailed("unterminated string")
+            ['"', ...rest] -> StringReply.StringDone(acc, rest)
+            ['\\', ...rest] -> match parseEscape(rest) {
+                EscapeReply.EscapeFailed(message) -> StringReply.StringFailed(message)
+                EscapeReply.EscapeDone(char, more) -> parseString(more, Schema.append(acc, char))
+            }
+            [char, ...rest] -> parseString(rest, Schema.append(acc, char))
+        }
+    }
+
+    fn parseEscape(chars: List(Char)): EscapeReply {
+        match chars {
+            ['"', ...rest] -> EscapeReply.EscapeDone('"', rest)
+            ['\\', ...rest] -> EscapeReply.EscapeDone('\\', rest)
+            ['/', ...rest] -> EscapeReply.EscapeDone('/', rest)
+            ['b', ...rest] -> EscapeReply.EscapeDone(Char.fromCode(8), rest)
+            ['f', ...rest] -> EscapeReply.EscapeDone(Char.fromCode(12), rest)
+            ['n', ...rest] -> EscapeReply.EscapeDone(Char.fromCode(10), rest)
+            ['r', ...rest] -> EscapeReply.EscapeDone(Char.fromCode(13), rest)
+            ['t', ...rest] -> EscapeReply.EscapeDone(Char.fromCode(9), rest)
+            ['u', ...rest] -> parseUnicodeEscape(rest)
+            _ -> EscapeReply.EscapeFailed("invalid escape")
+        }
+    }
+
+    fn parseUnicodeEscape(chars: List(Char)): EscapeReply {
+        match fourHex(chars) {
+            Option.None -> EscapeReply.EscapeFailed("expected four hex digits")
+            Option.Some((code, rest)) -> {
+                if code >= 0xd800 && code <= 0xdbff then {
+                    parseLowSurrogate(code, rest)
+                } else if code >= 0xdc00 && code <= 0xdfff then {
+                    EscapeReply.EscapeFailed("unpaired low surrogate")
+                } else {
+                    EscapeReply.EscapeDone(Char.fromCode(code), rest)
+                }
+            }
+        }
+    }
+
+    fn parseLowSurrogate(high: Int, chars: List(Char)): EscapeReply {
+        match chars {
+            ['\\', 'u', ...rest] -> match fourHex(rest) {
+                Option.None -> EscapeReply.EscapeFailed("expected a low surrogate")
+                Option.Some((low, more)) -> {
+                    if low >= 0xdc00 && low <= 0xdfff then {
+                        EscapeReply.EscapeDone(
+                            Char.fromCode(0x10000 + (high - 0xd800) * 0x400 + (low - 0xdc00)),
+                            more,
+                        )
+                    } else {
+                        EscapeReply.EscapeFailed("expected a low surrogate")
+                    }
+                }
+            }
+            _ -> EscapeReply.EscapeFailed("unpaired high surrogate")
+        }
+    }
+
+    fn fourHex(chars: List(Char)): Option((Int, List(Char))) { hexDigits(4, chars, 0) }
+
+    fn hexDigits(count: Int, chars: List(Char), acc: Int): Option((Int, List(Char))) {
+        if count == 0 then { Option.Some((acc, chars)) } else {
+            match chars {
+                [] -> Option.None
+                [char, ...rest] -> {
+                    if Text.isHexDigit(char) then {
+                        hexDigits(count - 1, rest, acc * 16 + Text.hexValue(char))
+                    } else {
+                        Option.None
+                    }
+                }
+            }
+        }
+    }
+
+    fn isNumberChar(char: Char): Bool {
+        let code = Char.code(char)
+        (code >= 48 && code <= 57) || code == 43 || code == 45 || code == 46 || code == 69 || code == 101
+    }
+
+    fn takeNumberChars(
+        chars: List(Char),
+        acc: List(Char),
+    ): (List(Char), List(Char)) {
+        match chars {
+            [] -> (acc, [])
+            [char, ...rest] -> {
+                if isNumberChar(char) then { takeNumberChars(rest, Schema.append(acc, char)) } else { (acc, chars) }
+            }
+        }
+    }
+
+    fn parseNumber(chars: List(Char)): Reply {
+        let (token, rest) = takeNumberChars(chars, [])
+        if validJsonNumber(token) then {
+            Reply.Done(Value.JNumber(Text.text(token)), rest)
+        } else {
+            Reply.Failed("invalid number")
+        }
+    }
+
+    // The JSON number grammar, checked on the preserved token rather than on a binary float.
+    fn validJsonNumber(chars: List(Char)): Bool {
+        match chars {
+            [] -> false
+            ['-', ...rest] -> intPart(rest)
+            _ -> intPart(chars)
+        }
+    }
+
+    fn intPart(chars: List(Char)): Bool {
+        match chars {
+            [] -> false
+            ['0', ...rest] -> afterInt(rest)
+            [first, ...rest] -> {
+                if first >= '1' && first <= '9' then afterIntDigits(rest) else false
+            }
+        }
+    }
+
+    fn afterIntDigits(chars: List(Char)): Bool {
+        match chars {
+            [] -> true
+            [char, ...rest] -> {
+                if Text.isDigit(char) then afterIntDigits(rest) else afterInt(chars)
+            }
+        }
+    }
+
+    fn afterInt(chars: List(Char)): Bool {
+        match chars {
+            [] -> true
+            ['.', ...rest] -> match rest {
+                [] -> false
+                [first, ...more] -> {
+                    if Text.isDigit(first) then afterFraction(more) else false
+                }
+            }
+            ['e', ...rest] -> exponent(rest)
+            ['E', ...rest] -> exponent(rest)
+            _ -> false
+        }
+    }
+
+    fn afterFraction(chars: List(Char)): Bool {
+        match chars {
+            [] -> true
+            ['e', ...rest] -> exponent(rest)
+            ['E', ...rest] -> exponent(rest)
+            [char, ...rest] -> {
+                if Text.isDigit(char) then afterFraction(rest) else false
+            }
+        }
+    }
+
+    fn exponent(chars: List(Char)): Bool {
+        match chars {
+            [] -> false
+            ['+', ...rest] -> exponentDigits(rest)
+            ['-', ...rest] -> exponentDigits(rest)
+            _ -> exponentDigits(chars)
+        }
+    }
+
+    fn exponentDigits(chars: List(Char)): Bool {
+        match chars {
+            [] -> false
+            [first, ...rest] -> {
+                if Text.isDigit(first) then exponentRest(rest) else false
+            }
+        }
+    }
+
+    fn exponentRest(chars: List(Char)): Bool {
+        match chars {
+            [] -> true
+            [char, ...rest] -> {
+                if Text.isDigit(char) then exponentRest(rest) else false
+            }
+        }
+    }
+
+    fn parseArray(chars: List(Char)): Reply {
+        match skip(chars) {
+            [']', ...rest] -> Reply.Done(Value.JArray([]), rest)
+            rest -> parseArrayItems(rest, [])
+        }
+    }
+
+    fn parseArrayItems(chars: List(Char), acc: List(Value)): Reply {
+        match parseValue(chars) {
+            Reply.Failed(message) -> Reply.Failed(message)
+            Reply.Done(value, rest) -> {
+                let tail = skip(rest)
+                match tail {
+                    [',', ...more] -> parseArrayItems(skip(more), Schema.append(acc, value))
+                    [']', ...more] -> Reply.Done(Value.JArray(Schema.append(acc, value)), more)
+                    _ -> Reply.Failed("expected , or ] in array")
+                }
+            }
+        }
+    }
+
+    fn parseObject(chars: List(Char)): Reply {
+        match skip(chars) {
+            ['}', ...rest] -> Reply.Done(Value.JObject([]), rest)
+            rest -> parseObjectEntries(rest, [])
+        }
+    }
+
+    fn parseObjectEntries(
+        chars: List(Char),
+        acc: List((String, Value)),
+    ): Reply {
+        match skip(chars) {
+            ['"', ...rest] -> match parseString(rest, []) {
+                StringReply.StringFailed(message) -> Reply.Failed(message)
+                StringReply.StringDone(key, afterKey) -> {
+                    match skip(afterKey) {
+                        [':', ...valueStart] -> match parseValue(skip(valueStart)) {
+                            Reply.Failed(message) -> Reply.Failed(message)
+                            Reply.Done(value, afterValue) -> {
+                                let tail = skip(afterValue)
+                                let entry = (Text.text(key), value)
+                                match tail {
+                                    [',', ...more] -> parseObjectEntries(
+                                        skip(more),
+                                        Schema.append(acc, entry),
+                                    )
+                                    ['}', ...more] -> Reply.Done(
+                                        Value.JObject(Schema.append(acc, entry)),
+                                        more,
+                                    )
+                                    _ -> Reply.Failed("expected , or } in object")
+                                }
+                            }
+                        }
+                        _ -> Reply.Failed("expected : after key")
+                    }
+                }
+            }
+            _ -> Reply.Failed("expected a string key")
+        }
+    }
+
+    // ------------------------------------------------------------------------------------
+    // Writing
+    // ------------------------------------------------------------------------------------
+
+    fn show(value: Value): String {
+        match value {
+            Value.JNull -> "null"
+            Value.JBool(true) -> "true"
+            Value.JBool(false) -> "false"
+            Value.JNumber(token) -> token
+            Value.JString(text) -> "\"${escape(text)}\""
+            Value.JArray(items) -> "[${showArray(items)}]"
+            Value.JObject(entries) -> "{${showObject(entries)}}"
+        }
+    }
+
+    fn showArray(items: List(Value)): String {
+        match items {
+            [] -> ""
+            [one, ...rest] -> match rest {
+                [] -> show(one)
+                _ -> "${show(one)},${showArray(rest)}"
+            }
+        }
+    }
+
+    fn showObject(entries: List((String, Value))): String {
+        match entries {
+            [] -> ""
+            [(key, value), ...rest] -> match rest {
+                [] -> "\"${escape(key)}\":${show(value)}"
+                _ -> "\"${escape(key)}\":${show(value)},${showObject(rest)}"
+            }
+        }
+    }
+
+    fn escape(text: String): String { escapeChars(Text.chars(text)) }
+
+    fn escapeChars(chars: List(Char)): String {
+        match chars {
+            [] -> ""
+            [char, ...rest] -> "${escapeChar(char)}${escapeChars(rest)}"
+        }
+    }
+
+    fn escapeChar(char: Char): String {
+        let code = Char.code(char)
+        if code == 34 then { "\\\"" } else if code == 92 then { "\\\\" } else if code == 10 then { "\\n" } else if code == 13 then { "\\r" } else if code == 9 then { "\\t" } else if code == 8 then { "\\b" } else if code == 12 then { "\\f" } else { "${char}" }
+    }
+
+    // ------------------------------------------------------------------------------------
+    // Descriptor-directed mapping between Json and Schema.Input
+    // ------------------------------------------------------------------------------------
+
+    fn toInput(
+        descriptor: Schema.Descriptor,
+        path: List(String),
+        value: Value,
+    ): Schema.Result(Schema.Input, List(Schema.ValidationError)) {
+        match descriptor {
+            Schema.Descriptor.BoolKind(_) -> match value {
+                Value.JBool(flag) -> Schema.Result.Ok(Schema.Input.IBool(flag))
+                _ -> Schema.Result.Err([Schema.error(path, "type", "Bool")])
+            }
+            Schema.Descriptor.StringKind(_) -> match value {
+                Value.JString(text) -> Schema.Result.Ok(Schema.Input.IString(text))
+                _ -> Schema.Result.Err([Schema.error(path, "type", "String")])
+            }
+            Schema.Descriptor.IntegerKind(_, _, _) -> match value {
+                Value.JNumber(token) -> {
+                    if Text.canonicalInteger(token) then {
+                        Schema.Result.Ok(Schema.Input.IInteger(token))
+                    } else {
+                        Schema.Result.Err([
+                            Schema.error(path, "canonical-integer", "canonical base-10 text"),
+                        ])
+                    }
+                }
+                _ -> Schema.Result.Err([Schema.error(path, "type", "Integer")])
+            }
+            Schema.Descriptor.FloatKind(_) -> Schema.Result.Err([
+                Schema.error(path, "unsupported", "Float mapping is deferred in stage 1"),
+            ])
+            Schema.Descriptor.RecordKind(fields) -> match value {
+                Value.JObject(entries) -> toInputRecord(fields, path, entries)
+                _ -> Schema.Result.Err([Schema.error(path, "type", "Record")])
+            }
+            Schema.Descriptor.EnumKind(cases) -> match value {
+                Value.JString(name) -> {
+                    if caseKnown(cases, name) then {
+                        Schema.Result.Ok(Schema.Input.IEnum(name))
+                    } else {
+                        Schema.Result.Err([Schema.error(path, "enum-case", "a declared case")])
+                    }
+                }
+                _ -> Schema.Result.Err([Schema.error(path, "type", "Enum")])
+            }
+            Schema.Descriptor.OptionKind(inner) -> toInputOption(inner, path, value)
+            Schema.Descriptor.NominalKind(_, inner) -> toInput(inner, path, value)
+        }
+    }
+
+    fn toInputRecord(
+        fields: List(Schema.Field),
+        path: List(String),
+        entries: List((String, Value)),
+    ): Schema.Result(Schema.Input, List(Schema.ValidationError)) {
+        let (mapped, mappingErrors) = mapFields(fields, path, entries)
+        let errors = Schema.concat(
+            Schema.unknownErrors(fields, path, entries),
+            mappingErrors,
+        )
+        if Schema.isEmpty(errors) then {
+            Schema.Result.Ok(Schema.Input.IRecord(mapped))
+        } else {
+            Schema.Result.Err(errors)
+        }
+    }
+
+    fn mapFields(
+        fields: List(Schema.Field),
+        path: List(String),
+        entries: List((String, Value)),
+    ): (List((String, Schema.Input)), List(Schema.ValidationError)) {
+        match fields {
+            [] -> ([], [])
+            [field, ...rest] -> {
+                let (tailEntries, tailErrors) = mapFields(rest, path, entries)
+                match Schema.lookup(field.key, entries) {
+                    Schema.Lookup.Missing -> (tailEntries, tailErrors)
+                    Schema.Lookup.Duplicated -> (
+                        tailEntries,
+                        [
+                            Schema.error(
+                                Schema.child(path, field.key),
+                                "duplicate",
+                                "one value",
+                            ),
+                            ...tailErrors,
+                        ],
+                    )
+                    Schema.Lookup.Found(value) -> {
+                        let mapped = toInput(field.schema, Schema.child(path, field.key), value)
+                        match mapped {
+                            Schema.Result.Ok(input) -> (
+                                [(field.key, input), ...tailEntries],
+                                tailErrors,
+                            )
+                            Schema.Result.Err(errors) -> (
+                                tailEntries,
+                                Schema.concat(errors, tailErrors),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    fn toInputOption(
+        inner: Schema.Descriptor,
+        path: List(String),
+        value: Value,
+    ): Schema.Result(Schema.Input, List(Schema.ValidationError)) {
+        match value {
+            Value.JObject([("tag", Value.JString("None"))]) -> {
+                Schema.Result.Ok(Schema.Input.INone)
+            }
+            Value.JObject([
+                ("tag", Value.JString("Some")),
+                ("value", innerValue),
+            ]) -> match toInput(inner, path, innerValue) {
+                Schema.Result.Ok(input) -> Schema.Result.Ok(Schema.Input.ISome(input))
+                Schema.Result.Err(errors) -> Schema.Result.Err(errors)
+            }
+            _ -> Schema.Result.Err([
+                Schema.error(
+                    path,
+                    "option-tag",
+                    "{tag: \"None\"} or {tag: \"Some\", value: ...}",
+                ),
+            ])
+        }
+    }
+
+    fn toJson(
+        descriptor: Schema.Descriptor,
+        path: List(String),
+        input: Schema.Input,
+    ): Schema.Result(Value, List(Schema.ValidationError)) {
+        match descriptor {
+            Schema.Descriptor.BoolKind(_) -> match input {
+                Schema.Input.IBool(flag) -> Schema.Result.Ok(Value.JBool(flag))
+                _ -> Schema.Result.Err([Schema.error(path, "type", "Bool input")])
+            }
+            Schema.Descriptor.StringKind(_) -> match input {
+                Schema.Input.IString(text) -> Schema.Result.Ok(Value.JString(text))
+                _ -> Schema.Result.Err([Schema.error(path, "type", "String input")])
+            }
+            Schema.Descriptor.IntegerKind(_, _, _) -> match input {
+                Schema.Input.IInteger(token) -> {
+                    if Text.canonicalInteger(token) then {
+                        Schema.Result.Ok(Value.JNumber(token))
+                    } else {
+                        Schema.Result.Err([
+                            Schema.error(path, "canonical-integer", "canonical base-10 text"),
+                        ])
+                    }
+                }
+                _ -> Schema.Result.Err([Schema.error(path, "type", "Integer input")])
+            }
+            Schema.Descriptor.FloatKind(_) -> Schema.Result.Err([
+                Schema.error(path, "unsupported", "Float mapping is deferred in stage 1"),
+            ])
+            Schema.Descriptor.RecordKind(fields) -> match input {
+                Schema.Input.IRecord(entries) -> toJsonRecord(fields, path, entries)
+                _ -> Schema.Result.Err([Schema.error(path, "type", "Record input")])
+            }
+            Schema.Descriptor.EnumKind(cases) -> match input {
+                Schema.Input.IEnum(name) -> {
+                    if caseKnown(cases, name) then {
+                        Schema.Result.Ok(Value.JString(name))
+                    } else {
+                        Schema.Result.Err([Schema.error(path, "enum-case", "a declared case")])
+                    }
+                }
+                _ -> Schema.Result.Err([Schema.error(path, "type", "Enum input")])
+            }
+            Schema.Descriptor.OptionKind(inner) -> match input {
+                Schema.Input.INone -> Schema.Result.Ok(
+                    Value.JObject([("tag", Value.JString("None"))]),
+                )
+                Schema.Input.ISome(value) -> match toJson(
+                    inner,
+                    path,
+                    value,
+                ) {
+                    Schema.Result.Ok(json) -> Schema.Result.Ok(
+                        Value.JObject([
+                            ("tag", Value.JString("Some")),
+                            ("value", json),
+                        ]),
+                    )
+                    Schema.Result.Err(errors) -> Schema.Result.Err(errors)
+                }
+                _ -> Schema.Result.Err([Schema.error(path, "type", "Option input")])
+            }
+            Schema.Descriptor.NominalKind(_, inner) -> toJson(inner, path, input)
+        }
+    }
+
+    fn toJsonRecord(
+        fields: List(Schema.Field),
+        path: List(String),
+        entries: List((String, Schema.Input)),
+    ): Schema.Result(Value, List(Schema.ValidationError)) {
+        let (mapped, mappingErrors) = jsonFields(fields, path, entries)
+        let errors = Schema.concat(
+            Schema.unknownErrors(fields, path, entries),
+            mappingErrors,
+        )
+        if Schema.isEmpty(errors) then {
+            Schema.Result.Ok(Value.JObject(mapped))
+        } else {
+            Schema.Result.Err(errors)
+        }
+    }
+
+    fn jsonFields(
+        fields: List(Schema.Field),
+        path: List(String),
+        entries: List((String, Schema.Input)),
+    ): (List((String, Value)), List(Schema.ValidationError)) {
+        match fields {
+            [] -> ([], [])
+            [field, ...rest] -> {
+                let (tailEntries, tailErrors) = jsonFields(rest, path, entries)
+                match Schema.lookup(field.key, entries) {
+                    Schema.Lookup.Missing -> (
+                        tailEntries,
+                        [
+                            Schema.error(Schema.child(path, field.key), "missing", "a value"),
+                            ...tailErrors,
+                        ],
+                    )
+                    Schema.Lookup.Duplicated -> (
+                        tailEntries,
+                        [
+                            Schema.error(
+                                Schema.child(path, field.key),
+                                "duplicate",
+                                "one value",
+                            ),
+                            ...tailErrors,
+                        ],
+                    )
+                    Schema.Lookup.Found(input) -> {
+                        let mapped = toJson(field.schema, Schema.child(path, field.key), input)
+                        match mapped {
+                            Schema.Result.Ok(json) -> (
+                                [(field.key, json), ...tailEntries],
+                                tailErrors,
+                            )
+                            Schema.Result.Err(errors) -> (
+                                tailEntries,
+                                Schema.concat(errors, tailErrors),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    fn caseKnown(cases: List(Schema.Case), name: String): Bool {
+        match cases {
+            [] -> false
+            [one, ...rest] -> if one.key == name then true else caseKnown(rest, name)
+        }
+    }
+}

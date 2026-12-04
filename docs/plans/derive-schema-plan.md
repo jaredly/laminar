@@ -1,6 +1,6 @@
 # Plan: `derive schema`
 
-Status: proposed (2026-12-04). Extracted from the
+Status: stage 1 prototype complete (2026-12-04); stages 2–5 proposed. Extracted from the
 [platforms plan](platforms-plan.md#type-directed-configuration-derivation), before its phase 5.
 The owner-authorized `derive schema` capability is settled there; the API names, metadata syntax
 and encoding choices below are implementation recommendations, not existing language features.
@@ -366,9 +366,120 @@ existing rules, but a platform requiring an unavailable schema cannot fabricate 
 host interface. Strict checking rejects these errors directly; optimization/publication must not
 silently select a stricter global policy.
 
+## Stage 1 decisions and evidence
+
+Stage 1 is a userland prototype in [`test/schema-stage1/`](../../test/schema-stage1/), exercised by
+[`test/schema-stage1.test.ts`](../../test/schema-stage1.test.ts). It is ordinary Laminar source:
+the compiler has no schema-specific behaviour. `Settings.lm` is an opaque type with a hand-written
+`schema()` member standing in for the generated one; `Schema.lm` supplies the capability and
+algebras; `Cli.lm` and `Form.lm` consume the descriptor without naming application fields; and
+`Json.lm` is the separate JSON codec prototype. The tests run in dual mode because stage 1 proves
+the interface, not every ownership mode.
+
+### Settled public spellings
+
+- The owner member is `T.schema()`, returning `Schema(T)`. The type name stays a namespace, never
+  a value.
+- Operations are qualified members: `Schema.describe(schema)`, `Schema.decode(schema, input)` and
+  `Schema.encode(schema, value)`. The capability's storage members are compiler-private in the
+  final implementation; the prototype keeps them inside the `Schema` type module and exposes
+  `describe`, `decode` and the descriptor helpers, plus a `make` constructor that an owner module
+  uses in place of compiler-generated construction.
+- `Schema(T)` is nominal. Passing a `Descriptor`, a `Schema(U)` for another nominal `U`, or a user
+  record is a type error. Only the owner can supply the `T`-producing and `T`-consuming closures.
+- Results are `Schema.Result(T, E)` with `Ok` and `Err`. A failure is
+  `Schema.ValidationError {path: List(String), code: String, expected: String}`; independent
+  failures are collected in declaration order. `expected` is a shape description for presentation
+  layers, never a rendered user message.
+- Stable core codes are `shape`, `type`, `missing`, `duplicate`, `unknown`, `canonical-integer`,
+  `enum-case`, `option-tag` and `unsupported`. Consumer tokenization may add codes before Input is
+  built (`bool-token` and `missing-value` in the CLI prototype); those are not schema-core codes.
+- Descriptor nodes are `BoolKind`, `StringKind`, `IntegerKind`, `FloatKind`, `RecordKind`,
+  `EnumKind`, `OptionKind` and `NominalKind`. A record's fields and an enum's cases carry a source
+  `key` and a display `label`; integer bounds are `Option(String)` canonical text. Field and case
+  order is declaration order. Labels never rename keys.
+- Input nodes are `IBool`, `IString`, `IInteger`, `IFloat`, `IRecord`, `IEnum`, `INone` and
+  `ISome`. `IRecord` is an ordered key/value list; the other spellings are semantic and may move
+  into the prelude when derivation is implemented.
+
+### Settled customization grammar
+
+A `derive schema` item may carry one bounded block. Each clause is one annotation of one path;
+repeating a path with the same annotation is an error, and field clauses never change declaration
+order:
+
+```laminar
+impl Settings {
+    derive schema {
+        label "Settings"
+        help "Configure the image."
+        field "title" label "Title"
+        field "title" help "The window title."
+        field "title" default "Untitled"
+        field "width" min 1
+        field "width" max 3840
+        case "mode.compact" label "Compact"
+    }
+}
+```
+
+Paths are quoted source field/case keys with dots for nesting. `min`/`max` are canonical numeric
+literals checked against the scalar and `min <= max`. A default is a finite literal in the
+field's Input shape (booleans, strings, numbers, enum case names, `none` and `some(<literal>)`),
+checked with the same bounds at declaration time and stored canonically. Metadata only validates:
+labels and help never affect acceptance, and no clause is an arbitrary predicate. The compiler
+rejects missing paths, duplicate paths, incompatible annotations and defaults under an owner
+conversion.
+
+### Settled opaque conversion clause
+
+Structural exposure remains plain `derive schema` on an opaque type. The alternative is one
+`wire` clause naming a schema-capable public type:
+
+```laminar
+impl Token {
+    derive schema { wire PublicWire }
+    fn decodeWire(wire: PublicWire): Schema.Result(Token, List(Schema.ValidationError)) { ... }
+    fn encodeWire(token: Token): Schema.Result(PublicWire, List(Schema.ValidationError)) { ... }
+}
+```
+
+`wire` and structural clauses are mutually exclusive. Both functions must exist with these
+signatures, be effect-free, and be checked in the owner's module; `PublicWire` must be a nominal
+type that itself derives a schema. The published descriptor describes `PublicWire`, never the
+opaque backing. Conversion bodies run at runtime, not at build time, so defaults below a
+conversion are rejected. Changes to either function body invalidate generated artifacts even when
+the wire descriptor is unchanged.
+
+### Generated names and collisions
+
+`derive schema` reserves the member name `schema` on the target type. The compiler reports a
+duplicate `schema` request separately from a duplicate `eq` request, permits both in one `impl`,
+and reports a user member named `schema` at the declaration instead of replacing it. The
+compiler-generated decode/encode helpers are not source-visible members; they lower as ordinary
+checked functions through the shared IR.
+
+### What the prototype proves, and what it defers
+
+The tests cover: a descriptor-driven CLI and form model that never name `Settings` fields; typed
+construction of the opaque nominal type only through `Schema(Settings)`; rejection of a
+descriptor or another nominal schema in that position; missing/unknown/duplicate/mistyped input;
+exact 64-bit integer tokens preserved as text; duplicate JSON keys preserved by the syntax tree;
+nested options with an explicit `tag` encoding; and JSON mapping that does not synthesize defaults
+or bypass decoding.
+
+Still deferred to later stages: compiler derivation and module publication, Int/U64/Float
+checking and bounds, defaults/ranges implementation, sorted unknown-key errors, full decimal
+float parsing and formatting, every backend, and both ownership modes. The JSON parser is a
+bounded stage 1 grammar with a documented escape set; production limits, complete Unicode
+formatting and policy selection belong to the staged JSON work.
+
 ## Delivery stages and acceptance gates
 
 ### 1. Prove the public interface
+
+Status: done (2026-12-04); see [Stage 1 decisions and evidence](#stage-1-decisions-and-evidence).
+The prototype and its tests are the evidence for the gate below.
 
 Specify the descriptor/Input algebra, generated member names, result/error types, customization
 grammar and opaque conversion clauses. Build a small record/boolean/string prototype with a
