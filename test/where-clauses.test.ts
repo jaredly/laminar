@@ -1,10 +1,13 @@
 import { describe, expect, it } from 'bun:test';
 import { parseSource } from '../src/parse.ts';
-import { checkSource, CompileError } from '../src/frontend.ts';
-import { prepareFile } from '../src/frontend/dependencies.ts';
+import { analyzeUnit, CompileError } from '../src/frontend.ts';
+import { checkingOrder, prepareFile } from '../src/frontend/dependencies.ts';
 import { analyzeProgram, MemoryModuleHost } from '../src/modules.ts';
 import { runTests } from '../src/test-runner.ts';
 import { formatSource } from '../web/format-source.ts';
+import { SourceRegistry } from '../src/sources.ts';
+import { pureMode, dualMode, type Policy } from '../src/frontend/mode.ts';
+import { printScheme } from '../src/frontend/types.ts';
 import type { TopItem } from '../src/frontend/ast.ts';
 
 const parsed = (source: string): TopItem[] => {
@@ -15,9 +18,14 @@ const parsed = (source: string): TopItem[] => {
         return item.value;
     });
 };
-const code = (source: string) => {
+const analyze = (source: string, policy: Policy = pureMode) =>
+    analyzeUnit(
+        { id: '/where.lm', path: '/where.lm', text: source },
+        { sources: new SourceRegistry(), policy, typeErrors: 'strict' },
+    );
+const code = (source: string, policy: Policy = pureMode) => {
     try {
-        checkSource(source, { typeErrors: 'strict' });
+        analyze(source, policy);
     } catch (e) {
         if (e instanceof CompileError) return e.diagnostics.map((d) => d.code);
         throw e;
@@ -74,15 +82,15 @@ impl N {
         expect(decl.constraints![0]!.ann).toMatchObject({ type: 'fn', body: { text: 'N.Result' } });
         expect(decl.constraints![0]!.receiver).toMatchObject({ text: 'a' });
     });
-    it('refuses valid clauses before checking bodies or publishing recovery signatures', () => {
+    it('checks valid clauses against their stated types', () => {
         for (const source of [
             'f :: (a) => String where [a.show : (a) => String]\nfn f(a) a.show()',
             'f :: (c) => item where [c.get : (c, Int) => item, item.show : (item) => String]\nfn f(c) c.get(0)',
             'f :: (a) ={e}> () where [a.visit : (a) ={e}> ()]\nfn f(a) a.visit()',
         ])
-            expect(code(source)).toEqual(['where-not-supported']);
+            expect(code(source)).toEqual([]);
         expect(code('f :: (a) => a where [a.show : (a) => String]\nfn f(a) missing(a)')).toEqual([
-            'where-not-supported',
+            'unbound-name',
         ]);
     });
     it('validates rejected signature shapes through rejects blocks', () => {
@@ -110,7 +118,7 @@ impl N {
     it('orders concrete types used only in clauses before their signatures', () => {
         expect(
             code('f :: (a) => a where [a.show : (a) => Result]\nfn f(a) a\ntype Result := String'),
-        ).toEqual(['where-not-supported']);
+        ).toEqual([]);
     });
     it('rejects unsupported placements and applied receivers in syntax', () => {
         for (const source of [
@@ -127,19 +135,224 @@ impl N {
                 'import Text\nf :: (a) => Text.Name where [a.show : (a) => Text.Name]\nfn f(a) a.show()',
             '/Text.lm': 'type Text := String\nimpl Text { type Name := String }',
         });
-        try {
-            analyzeProgram(
-                {
-                    id: '/main.lm',
-                    path: '/main.lm',
-                    text: 'import Text\nf :: (a) => Text.Name where [a.show : (a) => Text.Name]\nfn f(a) a.show()',
-                },
-                { host, typeErrors: 'strict' },
+        analyzeProgram(
+            {
+                id: '/main.lm',
+                path: '/main.lm',
+                text: 'import Text\nf :: (a) => Text.Name where [a.show : (a) => Text.Name]\nfn f(a) a.show()',
+            },
+            { host, typeErrors: 'strict' },
+        );
+    });
+});
+
+const show = `render :: (a) => String where [a.show : (a) => String]
+fn render(x) x.show()`;
+const name = `type Name := String
+impl Name { fn show(Name.(s)) s }`;
+
+for (const policy of [pureMode, dualMode])
+    describe(`where clause checking (${policy.mode})`, () => {
+        const succeeds = (source: string) => expect(code(source, policy)).toEqual([]);
+        const fails = (source: string, expected: string) =>
+            expect(code(source, policy)).toEqual([expected]);
+        it('checks a body once against the clause and satisfies a concrete use', () => {
+            succeeds(`${show}\n${name}\nrender(Name.("ok"))`);
+            fails(`${show}\nrender(1)`, 'unsatisfied-method');
+            fails(`${show}\nrender({show: fn (x) "x"})`, 'unsatisfied-method');
+            succeeds('fn f(x: a) x.show()');
+            fails('f :: (a) => String\nfn f(x) x.show()', 'missing-constraint');
+        });
+        it('requires forwarding to be written on the generic caller', () => {
+            succeeds(`${show}
+forward :: (b) => String where [b.show : (b) => String]
+fn forward(x) render(x)
+${name}
+forward(Name.("ok"))`);
+            fails(
+                `${show}\nforward :: (b) => String\nfn forward(x) render(x)`,
+                'ambiguous-constraint',
             );
-            throw new Error('Expected a phase 1 diagnostic');
-        } catch (error) {
-            if (!(error instanceof CompileError)) throw error;
-            expect(error.diagnostics.map((d) => d.code)).toEqual(['where-not-supported']);
+            // A clause cannot silently refine a supposedly generic signature to a concrete type.
+            fails(
+                'fn concrete(x: Int) x\nf :: (a) => String where [a.show : (a) => String]\nfn f(x) { let y = concrete(x)\n "x" }',
+                'type-mismatch',
+            );
+        });
+        it('forwards through recursion and mutual recursion', () => {
+            succeeds(`${show}
+recur :: (a, Bool) => String where [a.show : (a) => String]
+fn recur(x, again) { if again then recur(x, false) else render(x) }
+${name}
+recur(Name.("ok"), true)`);
+            succeeds(`first :: (a, Bool) => String where [a.show : (a) => String]
+fn first(x, again) { if again then second(x, false) else x.show() }
+second :: (b, Bool) => String where [b.show : (b) => String]
+fn second(x, again) { if again then first(x, false) else x.show() }
+${name}
+first(Name.("ok"), true)`);
+        });
+        it('determines a result and selects a method on it without rechecking the body', () => {
+            succeeds(`fetch :: (c) => item where [c.get : (c, Int) => item]
+fn fetch(c) c.get(0)
+type Container := Name
+impl Container { fn get(Container.(x), index: Int) x }
+${name}
+fetch(Container.(Name.("ok"))).show()`);
+            succeeds(`fetch :: (c) => String where [c.get : (c) => item, item.show : (item) => String]
+fn fetch(c) c.get().show()
+type Container := Name
+impl Container { fn get(Container.(x)) x }
+${name}
+fetch(Container.(Name.("ok")))`);
+        });
+        it('solves a generic member and its smaller nested requirement', () => {
+            const box = `type Box(a) := a
+impl Box {
+show :: (Box(a)) => String where [a.show : (a) => String]
+fn show(Box.(x)) x.show()
+}`;
+            succeeds(`${show}\n${box}\n${name}\nrender(Box.(Name.("ok")))`);
+            fails(`${show}\n${box}\nrender(Box.(1))`, 'unsatisfied-method');
+        });
+        it('bounds recursive requirement solving and reports the chain', () => {
+            const source = `${show}
+type Box(a) := a
+impl Box {
+show :: (Box(a)) => String where [a.get : (a) => item, item.show : (item) => String]
+fn show(Box.(x)) x.get().show()
+}
+type N := Int
+impl N { fn get(n: N) Box.(n) }
+render(Box.(N.(1)))`;
+            fails(source, 'changing-specialization-recursion');
+            try {
+                analyze(source, policy);
+                throw new Error('expected failure');
+            } catch (error) {
+                expect((error as Error).message).toContain('Box(N).show -> Box(N).show');
+            }
+        });
+        it('supports use as a function value and refuses undetermined value uses', () => {
+            succeeds(
+                `${show}\n${name}\ninvoke :: ((Name) => String, Name) => ()\nfn invoke(f, x) { let s = f(x)\n () }\ninvoke(render, Name.("ok"))`,
+            );
+            fails(`${show}\n{ let f = render\n () }`, 'ambiguous-constraint');
+        });
+        it('shows both the member and required types when a member does not fit', () => {
+            const source = `${show}\ntype N := Int\nimpl N { fn show(N.(n)) n }\nrender(N.(1))`;
+            fails(source, 'unsatisfied-method');
+            try {
+                analyze(source, policy);
+                throw new Error('expected failure');
+            } catch (error) {
+                expect(error).toBeInstanceOf(CompileError);
+                expect((error as Error).message).toContain('Int');
+                expect((error as Error).message).toContain('String');
+            }
+        });
+        it('keeps a bare constraint arrow pure, and accepts a member throwing less', () => {
+            succeeds(`run :: (a) ={[Bad]}> () where [a.visit : (a) ={[Bad]}> ()]
+fn run(x) x.visit()
+type N := Int
+impl N { fn visit(n) () }
+try run(N.(1)) catch { Bad -> () }`);
+            fails(
+                `run :: (a) => () where [a.visit : (a) => ()]
+fn run(x) x.visit()
+type N := Int
+impl N { fn visit(n) { throw Bad } }
+run(N.(1))`,
+                'unsatisfied-method',
+            );
+        });
+        it('shares needs and throws rows with the clause and forwards them', () => {
+            succeeds(`run :: (a) ={e}> () where [a.visit : (a) ={e}> ()]
+fn run(x) x.visit()
+forward :: (a) ={e}> () where [a.visit : (a) ={e}> ()]
+fn forward(x) run(x)
+type N := Int
+impl N { fn visit(n) { let x = #number
+ if x == 0 then { throw Bad } else () } }
+{ inject number = 1
+ try forward(N.(1)) catch { Bad -> () } }`);
+        });
+        it('prints constraints alongside a built-in bound', () => {
+            const source = policy.linearTypes
+                ? `f :: (a, mut b) => String where [a.show : (a) => String]\nfn f(x, mut unused) x.show()`
+                : `f :: (a, b) => String where [a.show : (a) => String]\nfn f(x, unused) x.show()`;
+            const result = analyze(source, policy);
+            const scheme = result.interface.values.get('f')!.scheme;
+            expect(printScheme(scheme, policy.linearTypes)).toContain('[a.show : (a) => String]');
+            if (policy.linearTypes) expect(printScheme(scheme, true)).toContain('Droppable(b)');
+        });
+        it('propagates a selected member built-in bound into a generic caller', () => {
+            succeeds(`type Box(a) := a
+impl Box { fn show(Box.(x)) "${'${x}'}" }
+use :: (Box(a)) => String
+fn use(x) render(x)
+${show}`);
+            const result = analyze(
+                `type Box(a) := a
+impl Box { fn show(Box.(x)) "${'${x}'}" }
+use :: (Box(a)) => String
+fn use(x) render(x)
+${show}`,
+                policy,
+            );
+            expect(printScheme(result.interface.values.get('use')!.scheme)).toContain('Display(a)');
+        });
+    });
+
+describe('where clause dependency ordering', () => {
+    it('adds hidden member edges even when the constrained function never uses the clause', () => {
+        const file = prepareFile(
+            parsed(`keep :: (a) => String where [a.show : (a) => String]
+fn keep(x) "ignored"
+fn user() keep(N.(1))
+type N := Int
+impl N { fn show(N.(x)) "ok" }`),
+        );
+        const byName = new Map([...file.functions.values()].map((f) => [f.name, f]));
+        expect(byName.get('user')!.functions).toContain(byName.get('N.show')!.index);
+        const order = checkingOrder(file)
+            .filter((u) => u.kind === 'functions')
+            .flatMap((u) => u.indices);
+        expect(order.indexOf(byName.get('N.show')!.index)).toBeLessThan(
+            order.indexOf(byName.get('user')!.index),
+        );
+    });
+    it('does not infer polymorphic recursion when conservative edges merge a group', () => {
+        const source = `render :: (a) => String where [a.show : (a) => String]
+fn render(x) x.show()
+type N := Int
+impl N { fn show(N.(x)) render(Other.(x)) }
+type Other := Int
+impl Other { fn show(Other.(x)) "ok" }
+render(N.(1))`;
+        for (const policy of [pureMode, dualMode]) {
+            expect(code(source, policy).length).toBeGreaterThan(0);
         }
     });
+});
+
+it('checks owned callback parameters of a constraint without assuming callsOnce', () => {
+    const clause = `apply :: (a, mut ((Int) => Int)) => Int where [a.apply : (a, mut ((Int) => Int)) => Int]
+fn apply(x, mut f) x.apply(f)`;
+    expect(code(clause, dualMode)).toEqual([]);
+    expect(
+        analyze(clause, dualMode).interface.values.get('apply')!.scheme.callsOnce?.includes(1),
+    ).not.toBe(true);
+    expect(
+        code(
+            `apply :: (a) => String where [a.apply : (a, mut ((Int) => Int)) => String]
+fn apply(x) {
+ let mut v = [:1:]
+ x.apply(fn (n) { let mut held = v
+ let value = Vector.size(~held)
+ n })
+}`,
+            dualMode,
+        ),
+    ).toEqual(['shared-closure']);
 });

@@ -200,10 +200,20 @@ export function prepareFile(
         const short = item.name.slice(item.name.lastIndexOf('.') + 1);
         memberShort.set(short, [...(memberShort.get(short) ?? []), index]);
     }
+    const clauses = new Map(
+        items.flatMap(({ item, pending }) =>
+            item.type === 'fn' && item.name && pending?.constraints
+                ? [[item.name, pending.constraints.map((c) => c.member.text)] as const]
+                : [],
+        ),
+    );
     /** The functions `body` refers to where `bound` does not hide them. */
     const references = (body: Linear, bound: Set<string>): number[] => {
         const { values, lenses, candidates } = captureUses(body, bound);
         const found = new Set(resolve([...values, ...lenses], functionIndex));
+        for (const value of [...values, ...lenses])
+            for (const name of clauses.get(value) ?? [])
+                for (const index of memberShort.get(name) ?? []) found.add(index);
         for (const candidate of candidates) {
             const short = candidate.slice(candidate.lastIndexOf('.') + 1);
             for (const index of memberShort.get(short) ?? []) found.add(index);

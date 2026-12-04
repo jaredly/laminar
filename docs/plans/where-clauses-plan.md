@@ -1,11 +1,11 @@
 # Plan: explicit `where` clauses
 
-Status: phase 1 delivered (2026-12-03); phases 2–5 remain. Implements phase 9 of the
+Status: phases 1–2 delivered (2026-12-03); phases 3–5 remain. Implements phase 9 of the
 [nominal types and type modules design](../nominal-types-and-type-modules.md#generic-code-and-where).
 It follows the completed phase 8 [method calls plan](../done/method-calls-plan.md). Its execution
 and documentation gate passed before this work, and was revalidated during phase 1. Examples
-below describe the intended completed behavior; phase 1 parses and validates clauses but refuses
-them with `where-not-supported`.
+below describe the intended completed behavior; phase 2 checks clauses in a single file. Typed IR
+evidence and executable specialization remain for phase 3.
 
 ## Goal
 
@@ -264,6 +264,45 @@ Validation in both policies: a satisfied and an unsatisfied use; forwarding thro
 caller; recursion and mutual recursion; a determined `item`; `Box(a).show` requiring `a.show`;
 throws and needs rows; `mut` parameters and a `Droppable` bound alongside a constraint; a
 constrained function used as a value; a member that does not fit, with both types in the message.
+
+#### Phase 2 results (2026-12-03)
+
+Constrained bodies now check against their stated method types. Scheme constraints share variables
+with the signature, survive generalization and rehoming, and are compared rigidly with the body
+contract, including variables reached only through constraints. Bare constraint arrows need and
+throw nothing. Scheme printing includes source-form clauses alongside built-in bounds, and counts
+shared effects rows across the signature and clauses.
+
+Each call or value instantiation creates pending requirements. Solving selects visible nominal or
+builtin members, forwards a caller's written clause, and recursively checks the selected member's
+own requirements and built-in bounds. It runs before receiver selection, after calls determine
+types, and before group publication. Missing clauses, structural receivers, unresolved receivers
+and non-fitting members are refused; member-fit errors show both types. Recursive requirements
+have a bounded search and report their chain. The selected function uses the ordinary widening,
+kind and ownership conversion rules rather than a separate subtype relation.
+
+References to local constrained functions add conservative edges to same-named local members,
+including value uses and unused clauses. An early regression confirms that a cycle merging a
+generic function with a member at another type is refused, preserving the existing monomorphic
+group rule. Imported-clause edges are still part of phase 4's module integration.
+
+The where-clause suite now has 36 tests. The phase 2 cases run through `analyzeUnit` in both
+policies, without requiring execution. They cover satisfaction and refusal, forwarding, recursion
+and mutual recursion, determined results (including chained dot calls), nested generic members,
+throws and needs rows, function values, owned callback parameters, `Droppable` beside a clause,
+selected-member bounds, member-fit diagnostics and recursive requirement termination. Existing
+parser/formatter snapshots are unchanged. Constraints currently use temporary checker callee
+bindings; phase 3 replaces them with typed IR callees and records solver evidence. This stage
+intentionally does not provide executable constrained programs.
+
+```sh
+bun test test/where-clauses.test.ts test/method-calls.test.ts test/impl.test.ts \
+  test/parser-recovery.test.ts test/syntax-sugar.test.ts test/module-interfaces.test.ts \
+  test/mutual-recursion.test.ts test/deferred-type-errors.test.ts
+# 999 pass, 216 optional execution checks skipped, 0 fail; 3 existing snapshots
+bunx --no-install tsc --noEmit
+# pass
+```
 
 ### 3. Typed IR and specialization
 

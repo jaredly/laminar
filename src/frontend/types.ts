@@ -86,7 +86,9 @@ export type Need = { name: string; type: Ty; from?: number };
 export type FlowTy =
     | { tag: 'plain'; value: Ty; mode: Ty }
     | { tag: 'flow'; read: Ty; write: Ty; replaceable: Ty; owned: Ty };
+export type MethodRequirement = { receiver: Ty; member: string; type: Ty };
 export type Scheme = {
+    constraints?: MethodRequirement[];
     quantified: number[];
     bounds?: Bound[];
     /** The parameters bounded because a value of one is held where a throw could drop it. */
@@ -1470,10 +1472,11 @@ export function printType(
             .filter((r) => r.kind === 'union')
             .map((r) => scheme!.quantified[r.parameter]!),
     );
+    const mentioned = tuple(t, ...(scheme?.constraints ?? []).flatMap((c) => [c.receiver, c.type]));
     const shown = new Map<number, Set<string>>();
     /** A needs row that appears nowhere else says nothing, so it is not printed. */
     const occurrences = new Map<number, number>();
-    mapType(t, function count(v): Ty | undefined {
+    mapType(mentioned, function count(v): Ty | undefined {
         if (v.tag === 'meta' || v.tag === 'rigid')
             occurrences.set(v.id, (occurrences.get(v.id) ?? 0) + 1);
         return undefined;
@@ -1501,7 +1504,7 @@ export function printType(
     const linked = new Map<number, number>();
     {
         const arrows: (Ty & { tag: 'fn' })[] = [];
-        mapType(t, function find(v): Ty | undefined {
+        mapType(mentioned, function find(v): Ty | undefined {
             if (v.tag === 'fn') arrows.push(v);
             return undefined;
         });
@@ -1618,8 +1621,15 @@ export function printType(
     };
     const body = show(t);
     const parameter = (id: number) => show({ tag: 'meta', id }, true);
-    const where = (scheme?.bounds ?? []).map(
-        (b) => `${b.predicate}(${parameter(scheme!.quantified[b.parameter]!)})`,
+    const where: string[] = [];
+    if (scheme?.constraints?.length)
+        where.push(
+            `[${scheme.constraints.map((c) => `${show(c.receiver)}.${c.member} : ${show(c.type)}`).join(', ')}]`,
+        );
+    where.push(
+        ...(scheme?.bounds ?? []).map(
+            (b) => `${b.predicate}(${parameter(scheme!.quantified[b.parameter]!)})`,
+        ),
     );
     for (const [id, lacks] of rows) {
         const hidden = [...lacks].filter((label) => !shown.get(id)?.has(label));
