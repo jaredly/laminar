@@ -27,6 +27,8 @@ const moduleDiagnostics = new Set([
     'unknown-ints',
 ]);
 const unreachable: Record<string, string> = {
+    'effect-in-constant':
+        '`constant-literal` refuses every call in a constant first; `effects.test.ts` has it',
     'alias-shape': 'guards an invariant of aliases that other checks keep first',
     'invalid-ir': 'the typed IR verifier, which only a fault in the compiler fails',
     'open-import': 'lowering, which only a fault in the checker fails',

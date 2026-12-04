@@ -1,3 +1,4 @@
+import { verifyIR } from '../../verification.ts';
 import { errorRowMapping, forwardedErrorCleanup } from '../../optimized-ir/errors.ts';
 import { nativeCallOperation } from '../../backend/native-call.ts';
 import { borrowedCompletionOrder } from '../../typed-ir/place-semantics.ts';
@@ -102,7 +103,7 @@ export function lowerC(
     program: ConcreteProgram,
     options: { exports?: readonly CExport[]; optimize?: boolean; dispatch?: boolean } = {},
 ): TranslationUnit {
-    verifyConcreteProgram(program);
+    if (verifyIR) verifyConcreteProgram(program);
     // Every import reaching C must be registered, implemented and available on the target.
     const imports = program.semantic.program.imports
         .map((i) => i.definition)

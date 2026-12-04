@@ -1,3 +1,4 @@
+import { verifyIR } from '../verification.ts';
 import {
     deriveNominalLayoutDefinitions,
     type NominalLayoutDefinition,
@@ -118,7 +119,7 @@ export function inferRepresentations(
 ): RepresentationAnalysis {
     // Operate on a detached verified snapshot, including when the caller deserialized it.
     const source = freezeTree(structuredClone(input));
-    verifyTypedProgram(source.program);
+    if (verifyIR) verifyTypedProgram(source.program);
     const thrown = errorTypes(source.program);
     const selected = options.specializeLenses ?? [];
     const validSelectors = lensSpecializationSelectors(source);
@@ -818,6 +819,6 @@ export function inferRepresentations(
         shapes: reps.snapshot(),
         backings: reps.backingSnapshot(),
     };
-    verifyRepresentations(source, analysis);
+    if (verifyIR) verifyRepresentations(source, analysis);
     return freezeTree(analysis);
 }

@@ -10,6 +10,13 @@ import {
     type Predicate,
 } from './constraints.ts';
 import { similarName } from './similar-name.ts';
+import {
+    EffectGraph,
+    effectPrinter,
+    freshEffect,
+    writeEffects,
+    type EffectEntry,
+} from '../effects.ts';
 /** Solver types are deliberately separate from parsed annotation syntax. */
 export type Ty =
     | { tag: 'meta'; id: number }
@@ -42,6 +49,11 @@ export type Ty =
           capture?: Capture;
           needs?: Ty;
           throws?: Ty;
+          /**
+           * The effect variable of a call (docs/plans/effects-tracking-plan.md): what it
+           * holds is in the solver's `effects` graph, or in the scheme that has this type.
+           */
+          effects: number;
           /** Worked out from a call, so nothing yet says what kind of function it is. */
           unstated?: true;
           /** Carried by a channel with no stated kind: the whole item decides: see `OpenKind`. */
@@ -85,7 +97,18 @@ export type Need = { name: string; type: Ty; from?: number };
  */
 export type FlowTy =
     | { tag: 'plain'; value: Ty; mode: Ty }
-    | { tag: 'flow'; read: Ty; write: Ty; replaceable: Ty; owned: Ty };
+    | {
+          tag: 'flow';
+          read: Ty;
+          write: Ty;
+          replaceable: Ty;
+          owned: Ty;
+          /**
+           * The effect variable of ending the lens. It only means something on an owned
+           * parameter and a result: whoever is handed a borrowed lens cannot end it.
+           */
+          effects: number;
+      };
 export type Scheme = {
     quantified: number[];
     bounds?: Bound[];
@@ -100,14 +123,24 @@ export type Scheme = {
     silenced?: string[];
     /** Callback parameters this callable invokes or forwards exactly once on every path. */
     callsOnce?: readonly number[];
+    /** What the arrows and lenses of the body say of their effects; absent without any. */
+    effects?: EffectEntry[];
     /** Quantified parameters that are row variables, with the labels each must lack. */
     rows?: RowConstraint[];
     body: Ty;
 };
 export type RowKind = 'record' | 'union';
 /** `kind` absent means the row is a record's remainder. */
-export type RowConstraint = { parameter: number; lacks: string[]; kind?: 'union' };
-export const con = (name: string, ...args: Ty[]): Ty => ({ tag: 'con', name, args });
+export type RowConstraint = {
+    parameter: number;
+    lacks: string[];
+    kind?: 'union';
+};
+export const con = (name: string, ...args: Ty[]): Ty => ({
+    tag: 'con',
+    name,
+    args,
+});
 export const tuple = (...items: Ty[]): Ty => ({ tag: 'tuple', items });
 const byName = (a: { name: string }, b: { name: string }) =>
     a.name < b.name ? -1 : a.name > b.name ? 1 : 0;
@@ -115,7 +148,11 @@ const byName = (a: { name: string }, b: { name: string }) =>
 export const record = (fields: { name: string; type: Ty }[], rest?: Ty): Ty => {
     if (rest?.tag === 'record') return record([...fields, ...rest.fields], rest.rest);
     if (rest && !fields.length) return rest;
-    return { tag: 'record', fields: [...fields].sort(byName), ...(rest ? { rest } : {}) };
+    return {
+        tag: 'record',
+        fields: [...fields].sort(byName),
+        ...(rest ? { rest } : {}),
+    };
 };
 export type RecordTy = Ty & { tag: 'record' };
 export const union = (row: Ty): Ty => ({ tag: 'union', row });
@@ -127,7 +164,11 @@ export const unionOf = (cases: { name: string; args: Ty[] }[], rest?: Ty): Ty =>
             rest,
         ),
     );
-export const plain = (value: Ty, mode: Ty = OWNED): FlowTy => ({ tag: 'plain', value, mode });
+export const plain = (value: Ty, mode: Ty = OWNED): FlowTy => ({
+    tag: 'plain',
+    value,
+    mode,
+});
 /** A parameter that only reads its argument, so it accepts shared and owned values alike. */
 export const reads = (value: Ty): FlowTy => plain(value, SHARED);
 /** The builtin channel type, `Chan(a)`. */
@@ -150,19 +191,25 @@ export const flow = (
     write: Ty,
     replaceable: Ty = REPLACEABLE,
     owned: Ty = BORROWED_LENS,
+    effects: number = freshEffect(),
 ): FlowTy => ({
     tag: 'flow',
     read,
     write,
     replaceable,
     owned,
+    effects,
 });
 /** Build a row of dependencies, absorbing a remainder that is already known. */
 export const needs = (entries: Need[], rest?: Ty): Ty => {
     if (rest?.tag === 'needs') return needs([...entries, ...rest.entries], rest.rest);
     if (rest && !entries.length) return rest;
     // A stable sort: entries of one name keep their order.
-    return { tag: 'needs', entries: [...entries].sort(byName), ...(rest ? { rest } : {}) };
+    return {
+        tag: 'needs',
+        entries: [...entries].sort(byName),
+        ...(rest ? { rest } : {}),
+    };
 };
 export const NO_NEEDS: Ty = needs([]);
 export const isNothing = (t: Ty | undefined): boolean =>
@@ -177,10 +224,12 @@ export const fn = (
     capture?: Capture,
     needed?: Ty,
     thrown?: Ty,
+    effects: number = freshEffect(),
 ): Ty => ({
     tag: 'fn',
     args,
     result,
+    effects,
     ...(capture ? { capture } : {}),
     ...(isNothing(needed) ? {} : { needs: needed }),
     ...(throwsNothing(thrown) ? {} : { throws: thrown }),
@@ -291,6 +340,7 @@ export function mapType(t: Ty, replace: (t: Ty) => Ty | undefined): Ty {
                 t.capture,
                 t.needs && mapType(t.needs, replace),
                 t.throws && mapType(t.throws, replace),
+                t.effects,
             );
         case 'needs':
             return needs(
@@ -302,11 +352,184 @@ export function mapType(t: Ty, replace: (t: Ty) => Ty | undefined): Ty {
 export function mapFlow(t: FlowTy, f: (t: Ty) => Ty): FlowTy {
     return t.tag === 'plain'
         ? plain(f(t.value), f(t.mode))
-        : flow(f(t.read), f(t.write), f(t.replaceable), f(t.owned));
+        : flow(f(t.read), f(t.write), f(t.replaceable), f(t.owned), t.effects);
+}
+
+/**
+ * Which effect variables of `t` are only handed out (`open`), and which a caller supplies:
+ * in a parameter or a dependency. One in a lens or a declared type's argument is neither,
+ * since whoever holds it may put something there but nothing says it is theirs to choose.
+ */
+export function effectPositions(t: Ty): {
+    open: Set<number>;
+    given: Set<number>;
+} {
+    const handed = new Set<number>(),
+        given = new Set<number>(),
+        held = new Set<number>();
+    const walk = (t: Ty, out: boolean, fixed: boolean): void => {
+        switch (t.tag) {
+            case 'meta':
+            case 'rigid':
+                return;
+            case 'con':
+                return t.args.forEach((a) => walk(a, out, true));
+            case 'tuple':
+                return t.items.forEach((a) => walk(a, out, fixed));
+            case 'record':
+                t.fields.forEach((f) => walk(f.type, out, fixed));
+                return t.rest && walk(t.rest, out, fixed);
+            case 'union':
+                return walk(t.row, out, fixed);
+            case 'needs':
+                t.entries.forEach((e) => walk(e.type, out, fixed));
+                return t.rest && walk(t.rest, out, fixed);
+            case 'fn': {
+                (!out ? given : fixed ? held : handed).add(t.effects);
+                for (const a of t.args) flow(a, !out, fixed);
+                flow(t.result, out, fixed);
+                if (t.needs) walk(t.needs, !out, fixed);
+                if (t.throws) walk(t.throws, out, fixed);
+            }
+        }
+    };
+    const flow = (f: FlowTy, out: boolean, fixed: boolean) => {
+        if (f.tag === 'plain') return walk(f.value, out, fixed);
+        (!out ? given : fixed ? held : handed).add(f.effects);
+        walk(f.read, out, true);
+        walk(f.write, !out, true);
+    };
+    walk(t, true, false);
+    return {
+        open: new Set([...handed].filter((id) => !given.has(id) && !held.has(id))),
+        given,
+    };
+}
+
+/** A copy of `t` with the effect variable of each arrow and lens replaced. */
+export function mapEffects(t: Ty, replace: (id: number) => number): Ty {
+    const position = (p: FlowTy): FlowTy => {
+        const mapped = mapFlow(p, (x) => mapEffects(x, replace));
+        return mapped.tag === 'flow' ? { ...mapped, effects: replace(mapped.effects) } : mapped;
+    };
+    return mapType(t, (v) =>
+        v.tag === 'fn'
+            ? {
+                  ...v,
+                  effects: replace(v.effects),
+                  args: v.args.map(position),
+                  result: position(v.result),
+                  ...(v.needs ? { needs: mapEffects(v.needs, replace) } : {}),
+                  ...(v.throws ? { throws: mapEffects(v.throws, replace) } : {}),
+              }
+            : undefined,
+    );
 }
 
 export class Solver {
     private next = 0;
+    /** What each effect variable holds. */
+    readonly effects = new EffectGraph();
+    /** Fail if some effect variable holds more than it may. */
+    checkEffects(): void {
+        const found = this.effects.check();
+        if (!found) return;
+        const { written, limit, path } = found;
+        const places = path.filter((e) => e.loc >= 0 && e.loc !== limit.loc);
+        const primary = places.at(-1)?.loc ?? limit.loc;
+        const allowed = writeEffects([
+            ...limit.names,
+            ...limit.vars.flatMap((v) => {
+                const name = this.effects.writtenAs(v);
+                return name === undefined ? [] : [`...${name}`];
+            }),
+        ]);
+        const error = new TypeDiagnostic(
+            'undeclared-effect',
+            primary,
+            `This can perform \`${written}\`, which is not among the effects allowed here${
+                limit.vars.some((v) => this.effects.writtenAs(v) === undefined)
+                    ? ''
+                    : `: \`${allowed}\``
+            }`,
+        );
+        const seen = new Set([primary, limit.loc]);
+        for (const [i, { loc, why }] of places.entries()) {
+            if (seen.has(loc)) continue;
+            seen.add(loc);
+            error.related.push({
+                loc,
+                label:
+                    i === 0
+                        ? `\`${written}\` comes from here`
+                        : why === 'merge'
+                          ? 'the two types are made one here'
+                          : why === 'end'
+                            ? 'the lens ends here'
+                            : 'it is called here',
+            });
+            if (error.related.length === 2) break;
+        }
+        if (limit.loc >= 0)
+            error.related.push({
+                loc: limit.loc,
+                label: 'the limit is written here',
+            });
+        error.help.push(
+            limit.parameter
+                ? `this limits what the function may be given. To accept any callback, write an effect variable, as in \`() ={!e}> ()\`, and add \`!e\` to the effects of the function that calls it`
+                : `add \`${
+                      written.startsWith('!') ? written : `!${written}`
+                  }\` to the \`={...}>\` that limits it`,
+        );
+        throw error;
+    }
+    /** Make the effects of two types of one shape the same, leaving the types alone. */
+    linkEffects(a: Ty, b: Ty, seen = new Set<Ty>()): void {
+        a = this.prune(a);
+        b = this.prune(b);
+        if (seen.has(a)) return;
+        seen.add(a);
+        const flows = (x: FlowTy, y: FlowTy) => {
+            if (x.tag === 'plain' && y.tag === 'plain') this.linkEffects(x.value, y.value, seen);
+            else if (x.tag === 'flow' && y.tag === 'flow') {
+                this.effects.merge(x.effects, y.effects, NOWHERE);
+                this.linkEffects(x.read, y.read, seen);
+                this.linkEffects(x.write, y.write, seen);
+            }
+        };
+        const named = (x: { name: string; type: Ty }[], y: { name: string; type: Ty }[]) => {
+            for (const f of x) {
+                const other = y.find((g) => g.name === f.name);
+                if (other) this.linkEffects(f.type, other.type, seen);
+            }
+        };
+        const each = (x: Ty[], y: Ty[]) =>
+            x.forEach((t, i) => y[i] && this.linkEffects(t, y[i]!, seen));
+        if (a.tag === 'fn' && b.tag === 'fn') {
+            this.effects.merge(a.effects, b.effects, NOWHERE);
+            a.args.forEach((x, i) => b.args[i] && flows(x, b.args[i]!));
+            flows(a.result, b.result);
+            if (a.needs && b.needs) this.linkEffects(a.needs, b.needs, seen);
+            if (a.throws && b.throws) this.linkEffects(a.throws, b.throws, seen);
+        } else if (a.tag === 'tuple' && b.tag === 'tuple') each(a.items, b.items);
+        else if (a.tag === 'con' && b.tag === 'con') each(a.args, b.args);
+        else if (a.tag === 'union' && b.tag === 'union') this.linkEffects(a.row, b.row, seen);
+        else if (a.tag === 'record' && b.tag === 'record') named(a.fields, b.fields);
+        else if (a.tag === 'needs' && b.tag === 'needs') named(a.entries, b.entries);
+    }
+    /**
+     * A value of a function type is about to go somewhere. Where its effects are limited,
+     * it goes as a copy that may be taken to perform more: a function that does less fits
+     * wherever one that does more is expected.
+     */
+    relaxEffects(t: Ty, loc: number): Ty {
+        const found = this.prune(t);
+        if (found.tag !== 'fn' || !this.effects.bounded(found.effects)) return t;
+        const copy: Ty = { ...found, effects: freshEffect() };
+        this.effects.include(found.effects, copy.effects, loc);
+        return this.alike(copy, found);
+    }
     /** What is being checked now, which is where a variable bound now gets its type from. */
     at?: { loc: number; end?: number };
     private origins = new Map<number, { loc: number; end?: number }>();
@@ -349,7 +572,9 @@ export class Solver {
             loc,
             message ??
                 // A note may start by closing the sentence it is added to.
-                `type mismatch between \`${left}\` and \`${right}\`${note ? `: ${note((t) => this.printed(t)).replace(/^\. /, '')}` : ''}`,
+                `type mismatch between \`${left}\` and \`${right}\`${
+                    note ? `: ${note((t) => this.printed(t)).replace(/^\. /, '')}` : ''
+                }`,
         );
         error.mismatch = {
             whole: this.unifying ?? [a, b],
@@ -608,7 +833,9 @@ export class Solver {
             throw new TypeDiagnostic(
                 'needy-dependency',
                 loc,
-                `A function stored in a dependency cannot need dependencies itself, but this one needs ${t.entries.map((e) => e.name).join(', ')}`,
+                `A function stored in a dependency cannot need dependencies itself, but this one needs ${t.entries
+                    .map((e) => e.name)
+                    .join(', ')}`,
             );
         this.unify(t, NO_NEEDS, loc);
     }
@@ -637,7 +864,9 @@ export class Solver {
             throw new TypeDiagnostic(
                 'needs-mismatch',
                 loc,
-                `These functions need different dependencies: ${printNeeds(this.resolve(a))} and ${printNeeds(this.resolve(b))}`,
+                `These functions need different dependencies: ${printNeeds(
+                    this.resolve(a),
+                )} and ${printNeeds(this.resolve(b))}`,
             );
         };
         const left = this.prune(a),
@@ -832,7 +1061,9 @@ export class Solver {
         throw new TypeDiagnostic(
             'type-mismatch',
             loc,
-            `expected ${kind === 'union' ? 'a union' : 'a record'}, but found \`${this.printed(found)}\``,
+            `expected ${
+                kind === 'union' ? 'a union' : 'a record'
+            }, but found \`${this.printed(found)}\``,
         );
     }
     /** Require that `row` is a row, or a row variable, without the label `label`. */
@@ -915,9 +1146,12 @@ export class Solver {
                     throw new TypeDiagnostic(
                         'constructor-arity',
                         loc,
-                        `Constructor ${f.name} is given ${one.items.length} argument${one.items.length === 1 ? '' : 's'} in one place and ${other.items.length} in another: ${this.printTogether(
-                            [a, b],
-                        )
+                        `Constructor ${f.name} is given ${one.items.length} argument${
+                            one.items.length === 1 ? '' : 's'
+                        } in one place and ${other.items.length} in another: ${this.printTogether([
+                            a,
+                            b,
+                        ])
                             .map((t) => `\`${t}\``)
                             .join(' and ')}`,
                     );
@@ -1047,7 +1281,12 @@ export class Solver {
         if (row.tag !== 'record') return '';
         const names = row.fields.map((f) => f.name);
         if (!names.length) return '';
-        return `. ${names.join(', ')} ${names.length === 1 ? 'is' : 'are'} not declared, so ${names.length === 1 ? 'it makes' : 'they make'} a structural union, which is never ${named.name}${this.misspelled(names, this.declaredConstructors)}`;
+        return `. ${names.join(', ')} ${names.length === 1 ? 'is' : 'are'} not declared, so ${
+            names.length === 1 ? 'it makes' : 'they make'
+        } a structural union, which is never ${named.name}${this.misspelled(
+            names,
+            this.declaredConstructors,
+        )}`;
     }
     /** Whether a union is anywhere within `t`. */
     private holdsUnion(t: Ty): boolean {
@@ -1088,9 +1327,18 @@ export class Solver {
                 rigid && !flexible?.has(id) ? this.rigid() : this.fresh(),
             ]),
         );
-        const type = mapType(this.resolve(s.body), (t) =>
+        let type = mapType(this.resolve(s.body), (t) =>
             t.tag === 'meta' ? vars.get(t.id) : undefined,
         );
+        if (s.effects) {
+            const fresh = this.effects.instantiate(
+                s.effects,
+                rigid ? new Set() : effectPositions(this.resolve(s.body)).open,
+                this.at?.loc ?? NOWHERE,
+                !rigid,
+            );
+            type = mapEffects(type, (id) => fresh.get(id) ?? id);
+        }
         this.channels(type);
         for (const r of s.rows ?? []) {
             const value = vars.get(s.quantified[r.parameter]!);
@@ -1138,7 +1386,17 @@ export class Solver {
                 this.substitutions.set(id, this.modeDefaults.get(id) ?? OWNED);
         const quantified = [...this.free(t)].filter((id) => !excluded.has(id));
         const rows = this.rowConstraints(quantified);
-        return { body: this.resolve(t), quantified, ...(rows.length ? { rows } : {}) };
+        let body = this.resolve(t);
+        const arrows: number[] = [];
+        mapEffects(body, (id) => (arrows.push(id), id));
+        const { renamed, entries } = this.effects.generalize(arrows);
+        if (entries.length) body = mapEffects(body, (id) => renamed.get(id) ?? id);
+        return {
+            body,
+            quantified,
+            ...(rows.length ? { rows } : {}),
+            ...(entries.length ? { effects: entries } : {}),
+        };
     }
     rowConstraints(ids: readonly number[]): RowConstraint[] {
         return ids.flatMap((id, parameter) => {
@@ -1214,7 +1472,9 @@ export class Solver {
                 const located = new TypeDiagnostic(
                     'mode-mismatch',
                     loc,
-                    `${this.printed(a)} and ${this.printed(b)} differ in who owns ${what}: it is \`mut\` in one and shared in the other, and neither fits where the other is expected`,
+                    `${this.printed(a)} and ${this.printed(
+                        b,
+                    )} differ in who owns ${what}: it is \`mut\` in one and shared in the other, and neither fits where the other is expected`,
                 );
                 located.positioned = true;
                 throw located;
@@ -1313,6 +1573,7 @@ export class Solver {
             this.unify(a.write, b.write, loc);
             this.unifyReplaceable(a.replaceable, b.replaceable, loc);
             if (modes) this.unifyLensOwnership(a.owned, b.owned, loc);
+            this.effects.merge(a.effects, b.effects, loc);
             return;
         }
         throw new TypeDiagnostic('mode-mismatch', loc, 'Expected matching value/lens modes');
@@ -1434,6 +1695,7 @@ export class Solver {
             );
             this.unify(a.needs ?? NO_NEEDS, b.needs ?? NO_NEEDS, loc);
             this.unifyThrows(a.throws ?? NO_THROWS, b.throws ?? NO_THROWS, loc);
+            this.effects.merge(a.effects, b.effects, loc);
             return;
         }
         const hint = this.unwrapped(a, b) ?? this.undeclared(a, b);
@@ -1454,12 +1716,43 @@ export function printScheme(scheme: Scheme, marks = false): string {
     return printType(scheme.body, scheme, marks);
 }
 
+/** Where in a printed function type its own arrow lists errors and effects. */
+export type PrintedSpans = {
+    type: string;
+    throws?: [number, number];
+    effects?: { span: [number, number]; terms: string[] };
+};
+
+export function printSchemeSpans(scheme: Scheme, marks = false): PrintedSpans {
+    let terms: string[] | undefined;
+    // The printer marks what it writes, and the marks are then taken out.
+    const marked = printType(scheme.body, scheme, marks, undefined, (found) => (terms = found));
+    let type = '';
+    const at: number[] = [];
+    for (const c of marked) {
+        const mark = spanMarks.indexOf(c);
+        if (mark < 0) type += c;
+        else at[mark] = type.length;
+    }
+    return {
+        type,
+        ...(at[0] === undefined ? {} : { throws: [at[0], at[1]!] as [number, number] }),
+        ...(at[2] === undefined || !terms
+            ? {}
+            : { effects: { span: [at[2], at[3]!] as [number, number], terms } }),
+    };
+}
+/** The starts and ends of the errors and of the effects; no type is written with these. */
+const spanMarks = '\u0001\u0002\u0003\u0004';
+
 export function printType(
     t: Ty,
     scheme?: Scheme,
     marks = false,
     /** The names given to variables so far, which types printed together share. */
     names = new Map<number, string>(),
+    /** Mark where `t`'s own arrow lists errors and effects, and report the effect terms. */
+    spanned?: (effects: string[]) => void,
 ): string {
     /** Row parameters print as the records they stand for; labels a record shows are implied. */
     const rows = new Map(
@@ -1471,6 +1764,8 @@ export function printType(
             .map((r) => scheme!.quantified[r.parameter]!),
     );
     const shown = new Map<number, Set<string>>();
+    /** Only a scheme says what its arrows do; a type still being inferred prints without. */
+    const effects = scheme?.effects && effectPrinter(scheme.effects, effectPositions(t).given);
     /** A needs row that appears nowhere else says nothing, so it is not printed. */
     const occurrences = new Map<number, number>();
     mapType(t, function count(v): Ty | undefined {
@@ -1525,14 +1820,25 @@ export function printType(
         const id = rowId(thrown);
         const together = n !== undefined && id !== undefined && linked.get(n) === id;
         if (!together) {
-            if (thrown)
+            if (thrown) {
+                const written =
+                    thrown.tag === 'record' ? show(union(thrown)) : `[...${show(thrown, true)}]`;
                 parts.push(
-                    thrown.tag === 'record' ? show(union(thrown)) : `[...${show(thrown, true)}]`,
+                    spanned && f === t ? `${spanMarks[0]}${written}${spanMarks[1]}` : written,
                 );
+            }
             // On the type's own arrow, a lone variable that nothing links brings no errors.
             else if (n !== undefined && (linked.has(n) || f !== t)) parts.push('[]');
         }
-        return row || thrown ? `={${parts.join(', ')}}>` : '=>';
+        if (effects) {
+            const terms = effects(f.effects);
+            const written = writeEffects(terms);
+            if (spanned && f === t) {
+                spanned(terms);
+                parts.push(`${spanMarks[2]}${written}${spanMarks[3]}`);
+            } else parts.push(written);
+        }
+        return row || thrown || effects ? `={${parts.join(', ')}}>` : '=>';
     };
     const needsParts = (row: Ty): string[] => {
         if (row.tag !== 'needs') return [show(row, true)];
@@ -1561,7 +1867,7 @@ export function printType(
                         String.fromCharCode(97 + (n % 26)) + (n >= 26 ? Math.floor(n / 26) : ''),
                     );
                 }
-                const name = (t.tag === 'rigid' ? '!' : '') + names.get(t.id);
+                const name = (t.tag === 'rigid' ? "'" : '') + names.get(t.id);
                 if (asRest || !rows.has(t.id)) return name;
                 return unionRows.has(t.id) ? `[...${name}]` : `{...${name}}`;
             }
@@ -1590,16 +1896,16 @@ export function printType(
             }
             case 'fn': {
                 // Named in the order they are read.
-                const args = `(${t.args.map(sf).join(', ')})`;
+                const args = `(${t.args.map((a) => sf(a)).join(', ')})`;
                 const sign = arrow(t);
                 const kind = t.capture === 'state' ? 'once ' : t.capture ? 'linear ' : '';
-                return `${kind}${args} ${sign} ${sf(t.result)}`;
+                return `${kind}${args} ${sign} ${sf(t.result, true)}`;
             }
             case 'needs':
                 return showNeeds(t);
         }
     };
-    const sf = (t: FlowTy): string => {
+    const sf = (t: FlowTy, result = false): string => {
         if (t.tag === 'plain') {
             // A kind that cannot be shared says the position is owned by itself.
             const kinded = t.value.tag === 'fn' && !!t.value.capture;
@@ -1614,7 +1920,9 @@ export function printType(
             write = side(t.write);
         const lens =
             read === write ? `${fixed ? '=' : '~'}${read}` : `${read}${fixed ? '/=' : '/'}${write}`;
-        return (owned ? 'mut ' : '') + lens;
+        // A borrowed parameter's lens is never ended by who has it, so says nothing.
+        const ends = effects && (owned || result) ? writeEffects(effects(t.effects)) : '';
+        return (owned ? 'mut ' : '') + lens + ends;
     };
     const body = show(t);
     const parameter = (id: number) => show({ tag: 'meta', id }, true);

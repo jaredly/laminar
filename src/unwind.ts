@@ -38,6 +38,8 @@ export type Pending<S extends Storage> = {
     final?: Ty;
     /** Known once the lens has ended normally. */
     restores?: Restored<S>[];
+    /** The effect variable of ending it. */
+    effects?: number;
 };
 
 export type State = {

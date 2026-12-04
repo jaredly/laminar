@@ -1,6 +1,22 @@
-import { Solver, con, fn, plain, reads, unionOf, type Scheme, type Ty } from './types.ts';
+import {
+    Solver,
+    NOWHERE,
+    con,
+    fn,
+    plain,
+    reads,
+    unionOf,
+    mapEffects,
+    type Scheme,
+    type Ty,
+} from './types.ts';
 import { constructorKey, type NominalDefinition } from './infer.ts';
-import { checkConventions, checkReads, runtimeImports } from '../runtime-imports.ts';
+import {
+    builtinEffects,
+    checkConventions,
+    checkReads,
+    runtimeImports,
+} from '../runtime-imports.ts';
 
 /** Native contracts keyed by runtime name, independent of public source spellings. */
 export function builtinTypes(linearTypes = false): Map<string, Scheme> {
@@ -8,9 +24,13 @@ export function builtinTypes(linearTypes = false): Map<string, Scheme> {
         result = new Map<string, Scheme>();
     for (const entry of runtimeImports) {
         const type = entry.signature(s);
+        if (type.tag === 'fn')
+            for (const name of builtinEffects[entry.name] ?? [])
+                s.effects.add(type.effects, name, NOWHERE);
         checkConventions(entry, type);
         checkReads(entry, type);
         const scheme = s.generalize(type, []);
+        numberEffects(scheme);
         if (entry.bound) scheme.bounds = [{ predicate: entry.bound, parameter: 0 }];
         const compares = ['==', '!=', 'assertEqual'].includes(entry.name);
         if (compares) scheme.bounds = [{ predicate: 'Comparable', parameter: 0 }];
@@ -20,6 +40,23 @@ export function builtinTypes(linearTypes = false): Map<string, Scheme> {
         result.set(entry.name, scheme);
     }
     return result;
+}
+
+/**
+ * Number a scheme's effect variables from -1, so that two builds of the builtins are equal.
+ * A use renames them all, and no fresh variable is negative.
+ */
+function numberEffects(scheme: Scheme): void {
+    if (!scheme.effects) return;
+    const numbers = new Map(scheme.effects.map((e, i) => [e.id, -1 - i]));
+    const at = (id: number) => numbers.get(id) ?? id;
+    scheme.body = mapEffects(scheme.body, at);
+    scheme.effects = scheme.effects.map((e) => ({
+        ...e,
+        id: at(e.id),
+        includes: e.includes.map(at),
+        limits: e.limits.map((limit) => ({ ...limit, vars: limit.vars.map(at) })),
+    }));
 }
 
 /**

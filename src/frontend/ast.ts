@@ -8,7 +8,7 @@ export type Id = {
     invented?: true;
 };
 
-export type Pat = (
+export type Pat =
     | Id
     | { type: 'bool'; value: boolean; loc: Loc }
     /** A `Char` literal; `value` is its one code point. */
@@ -45,8 +45,7 @@ export type Pat = (
      * `...rest`, a whole match arm: any value no earlier arm takes, bound at a structural
      * union without the cases those arms handle.
      */
-    | { type: 'others'; inner: Pat; loc: Loc }
-);
+    | { type: 'others'; inner: Pat; loc: Loc };
 
 export type Loc = number;
 
@@ -62,6 +61,8 @@ export type Type =
           right?: Type;
           replaceable?: boolean;
           owned?: boolean;
+          /** The `!` suffix: what ending it may perform. Absent means inferred. */
+          effects?: EffectTerm[];
           loc?: Loc;
       }
     | { type: 'constr'; name: Id; args?: Type[]; loc: Loc }
@@ -86,7 +87,13 @@ export type Type =
       };
 export type FunctionKind = 'once' | 'linear';
 /** One part of `={...}>`: a field, `...row`, or a record alias or row variable by name. */
-export type NeedsItem = TypeField | { include: Type; loc: Loc };
+/** A part of `!X` or `![...]`: an effect, an alias for some, or a variable. */
+export type EffectTerm = { name: Id; loc: Loc };
+/** `effects` is one `!` term; empty is `![]`. */
+export type NeedsItem =
+    | TypeField
+    | { include: Type; loc: Loc }
+    | { effects: EffectTerm[]; loc: Loc };
 export type Needs = NeedsItem[];
 
 export type TypeDecl =
@@ -585,6 +592,8 @@ export type TypePart = { loc: Loc; end?: Loc } & (
     | { kind: 'borrow'; fixed: boolean }
     | { kind: 'args'; args: Type[] }
     | { kind: 'type'; type: Type }
+    /** `!X` or `![...]`; `bare` is the first, which a dotted name may continue. */
+    | { kind: 'effects'; effects: EffectTerm[]; bare?: true }
 );
 /** A token of a dotted pattern such as `G.R.A(x)`, after its first two names. */
 export type PatPart = { loc: Loc; end?: Loc } & (

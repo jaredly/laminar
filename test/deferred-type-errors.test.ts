@@ -941,8 +941,8 @@ go()`;
         const checked = checkSourceWithItems(source, { typeErrors: 'defer' });
         expect(checked.diagnostics).toHaveLength(2);
         expect(checked.items.map((i) => [i.name, i.type])).toEqual([
-            ['even', '(Int) => Bool'],
-            ['odd', '(Int) => Bool'],
+            ['even', '(Int) ={![]}> Bool'],
+            ['odd', '(Int) ={![]}> Bool'],
             ['entry', 'Int'],
         ]);
     });

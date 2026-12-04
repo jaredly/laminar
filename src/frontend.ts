@@ -53,10 +53,14 @@ import {
     type RecoveredDefinition,
     type TrappedExpression,
 } from './frontend/elaborated.ts';
-import { buildThrowProvenance, type ThrowProvenanceGraph } from './throw-provenance.ts';
+import {
+    buildEffectProvenance,
+    buildThrowProvenance,
+    type ThrowProvenanceGraph,
+} from './throw-provenance.ts';
 import type { TypedProgram } from './typed-ir/typed-ir.ts';
 import { BackendDiagnostic } from './backend/target.ts';
-import { printScheme, printType, TypeDiagnostic, type Scheme } from './frontend/types.ts';
+import { printSchemeSpans, printType, TypeDiagnostic, type Scheme } from './frontend/types.ts';
 import {
     declaredInts,
     declaredMode,
@@ -71,7 +75,9 @@ export type { RecoveredDefinition } from './frontend/elaborated.ts';
 export type TypeErrorMode = 'strict' | 'defer';
 
 /** Explicit source identity and loading services; omitting them preserves single-source APIs. */
-export type SourceOptions = ModuleGraphOptions & { source?: Omit<SourceUnit, 'text'> };
+export type SourceOptions = ModuleGraphOptions & {
+    source?: Omit<SourceUnit, 'text'>;
+};
 export const programSource = (text: string, options: SourceOptions): SourceUnit => ({
     id: options.source?.id ?? '<source>.lm',
     path: options.source?.path ?? '<source>.lm',
@@ -313,6 +319,10 @@ export type TopLevelItem = {
     throws?: ThrownCase[];
     /** The `[N Exceptions]` abbreviation's range in `type`, for a view to make clickable. */
     throwsSpan?: [number, number];
+    /** The names of the effects a call may perform. */
+    effects?: string[];
+    /** The `[N Effects]` abbreviation's range in `type`. */
+    effectsSpan?: [number, number];
 };
 
 /**
@@ -337,6 +347,8 @@ export function checkSourceWithItems(
     program: TypedProgram;
     items: TopLevelItem[];
     throwProvenance: ThrowProvenanceGraph;
+    /** The same kind of graph, with effect names as its cases. */
+    effectProvenance: ThrowProvenanceGraph;
     diagnostics: readonly Diagnostic[];
 } {
     const empty = { definitions: [] };
@@ -346,6 +358,7 @@ export function checkSourceWithItems(
             program: lowerCheckedProgram(checked),
             items: [],
             throwProvenance: empty,
+            effectProvenance: empty,
             diagnostics: checked.diagnostics,
         };
     }
@@ -356,6 +369,7 @@ export function checkSourceWithItems(
         nominalTypes,
         interface: iface,
         throwSightings,
+        effectSightings,
         diagnostics,
     } = analyze(source, options);
     if (diagnostics.length) options.onTypeErrors?.(CompileError.of(source, diagnostics));
@@ -367,7 +381,12 @@ export function checkSourceWithItems(
                   ? {
                         ...definition,
                         ...(definition.traps
-                            ? { traps: definition.traps.map((t) => ({ ...t, trapPath: trapFile })) }
+                            ? {
+                                  traps: definition.traps.map((t) => ({
+                                      ...t,
+                                      trapPath: trapFile,
+                                  })),
+                              }
                             : {}),
                     }
                   : { ...definition, trapPath: trapFile },
@@ -390,6 +409,12 @@ export function checkSourceWithItems(
                 elaborations,
                 values: iface.values,
                 sightings: throwSightings,
+            }),
+            effectProvenance: buildEffectProvenance({
+                source,
+                elaborations,
+                values: iface.values,
+                sightings: effectSightings,
             }),
         };
     } catch (error) {
@@ -424,7 +449,7 @@ function topLevelItems(
             };
         const scheme = iface.values.get(ast.name)?.scheme;
         const constant = ast.constant === true;
-        let shown: { type: string; throws: ThrownCase[]; throwsSpan?: [number, number] };
+        let shown: Abbreviated;
         if (!scheme)
             shown = {
                 type: printSemanticType(inferred.type, inferred.quantified),
@@ -438,8 +463,11 @@ function topLevelItems(
             scheme.body.result.tag === 'plain'
         )
             // A constant is checked as a function of no arguments; its value is what it names.
-            shown = { type: printType(scheme.body.result.value, scheme, marks), throws: [] };
-        else shown = abbreviateThrows(scheme, marks);
+            shown = {
+                type: printType(scheme.body.result.value, scheme, marks),
+                throws: [],
+            };
+        else shown = abbreviate(scheme, marks);
         return {
             name: ast.name,
             kind: constant ? 'constant' : 'function',
@@ -448,81 +476,66 @@ function topLevelItems(
             id: elaboration.id,
             ...(shown.throws.length ? { throws: shown.throws } : {}),
             ...(shown.throwsSpan ? { throwsSpan: shown.throwsSpan } : {}),
+            ...(shown.effects ? { effects: shown.effects } : {}),
+            ...(shown.effectsSpan ? { effectsSpan: shown.effectsSpan } : {}),
         };
     });
 }
 
+type Abbreviated = {
+    type: string;
+    throws: ThrownCase[];
+    throwsSpan?: [number, number];
+    effects?: string[];
+    effectsSpan?: [number, number];
+};
+
+const counted = (count: number, what: string) => `[${count} ${what}${count === 1 ? '' : 's'}]`;
+
 /**
- * A printed type with its closed row of thrown errors abbreviated. The cases are also
- * returned, so a view can list them when the abbreviation is opened.
+ * A printed type with its own arrow's closed row of thrown errors and its effect names
+ * abbreviated. Both are also returned, so a view can list them when one is opened.
  */
-function abbreviateThrows(
-    scheme: Scheme,
-    marks: boolean,
-): { type: string; throws: ThrownCase[]; throwsSpan?: [number, number] } {
-    const type = printScheme(scheme, marks);
+function abbreviate(scheme: Scheme, marks: boolean): Abbreviated {
+    const printed = printSchemeSpans(scheme, marks);
     const body = scheme.body;
-    if (body.tag !== 'fn' || body.throws?.tag !== 'record' || body.throws.rest) {
-        return { type, throws: [] };
-    }
-    const fields = body.throws.fields;
-    const arrow = topLevelArrow(type);
-    const list = arrow && lastBracket(type, arrow.start, arrow.end);
-    if (!fields.length || !list) return { type, throws: [] };
-    // Print each case on its own: the scheme's bounds belong to the whole type, not one case.
-    const thrown = fields.map((field) => ({
-        name: field.name,
-        type: printType(
-            { tag: 'union', row: { tag: 'record', fields: [field] } },
-            undefined,
-            marks,
-        ).slice(1, -1),
-    }));
-    const label = `[${thrown.length} Exception${thrown.length === 1 ? '' : 's'}]`;
-    return {
-        type: type.slice(0, list.start) + label + type.slice(list.end),
-        throws: thrown,
-        throwsSpan: [list.start, list.start + label.length],
+    const result: Abbreviated = { type: printed.type, throws: [] };
+    /** How far what is already replaced has moved what follows it. */
+    let moved = 0;
+    const replace = ([start, end]: [number, number], label: string, rest = '') => {
+        const at = start + moved;
+        result.type = result.type.slice(0, at) + label + rest + result.type.slice(end + moved);
+        moved += label.length + rest.length - (end - start);
+        return [at, at + label.length] as [number, number];
     };
-}
-
-/** The range of the top-level `={`…`}>` token of a printed function type. */
-function topLevelArrow(type: string): { start: number; end: number } | undefined {
-    let at = 0;
-    for (const prefix of ['once ', 'linear ']) if (type.startsWith(prefix)) at = prefix.length;
-    if (type[at] !== '(') return undefined;
-    at = closing(type, at, '(', ')') + 1;
-    if (at <= 0) return undefined;
-    while (type[at] === ' ') at++;
-    if (type[at] !== '=' || type[at + 1] !== '{') return undefined;
-    const close = closing(type, at + 1, '{', '}');
-    return close < 0 || type[close + 1] !== '>' ? undefined : { start: at, end: close + 2 };
-}
-
-/** The index of the bracket that closes the one at `start`, or -1. */
-function closing(text: string, start: number, open: string, close: string): number {
-    let depth = 0;
-    for (let at = start; at < text.length; at++) {
-        if (text[at] === open) depth++;
-        else if (text[at] === close && --depth === 0) return at;
+    // The errors are written before the effects.
+    if (printed.throws && body.tag === 'fn' && body.throws?.tag === 'record' && !body.throws.rest) {
+        // Print each case on its own: the scheme's bounds belong to the whole type, not one case.
+        result.throws = body.throws.fields.map((field) => ({
+            name: field.name,
+            type: printType(
+                { tag: 'union', row: { tag: 'record', fields: [field] } },
+                undefined,
+                marks,
+            ).slice(1, -1),
+        }));
+        result.throwsSpan = replace(printed.throws, counted(result.throws.length, 'Exception'));
     }
-    return -1;
-}
-
-/** The last top-level `[...]` in the arrow at `start`–`end`: the printed row of errors. */
-function lastBracket(
-    text: string,
-    start: number,
-    end: number,
-): { start: number; end: number } | undefined {
-    // `end - 2` is the arrow's `}`, so the row, when there is one, ends just before it.
-    if (text[end - 3] !== ']') return undefined;
-    let depth = 0;
-    for (let at = end - 3; at > start + 1; at--) {
-        if (text[at] === ']') depth++;
-        else if (text[at] === '[' && --depth === 0) return { start: at, end: end - 2 };
+    if (printed.effects) {
+        const { span, terms } = printed.effects;
+        const names = terms.filter((term) => !term.startsWith('...'));
+        if (names.length) {
+            result.effects = names;
+            // Effect variables are not abbreviated.
+            const variables = terms.filter((term) => term.startsWith('...'));
+            result.effectsSpan = replace(
+                span,
+                counted(names.length, 'Effect'),
+                variables.map((v) => `, !${v.slice(3)}`).join(''),
+            );
+        }
     }
-    return undefined;
+    return result;
 }
 
 /**
@@ -797,9 +810,17 @@ export function analyzeUnit(
         const place = (d: Diagnostic): Diagnostic => ({
             ...d,
             ...(d.primary
-                ? { primary: { ...d.primary, sourceId: d.primary.sourceId ?? source.id } }
+                ? {
+                      primary: {
+                          ...d.primary,
+                          sourceId: d.primary.sourceId ?? source.id,
+                      },
+                  }
                 : {}),
-            related: d.related.map((r) => ({ ...r, sourceId: r.sourceId ?? source.id })),
+            related: d.related.map((r) => ({
+                ...r,
+                sourceId: r.sourceId ?? source.id,
+            })),
         });
         const qualifyRecovery = <R extends RecoveredDefinition | TrappedExpression>(
             recovered: R,
@@ -833,7 +854,10 @@ export function analyzeUnit(
             error.diagnostics.map((d) => ({
                 ...d,
                 ...(d.primary ? { primary: { ...d.primary, sourceId: source.id } } : {}),
-                related: d.related.map((r) => ({ ...r, sourceId: r.sourceId ?? source.id })),
+                related: d.related.map((r) => ({
+                    ...r,
+                    sourceId: r.sourceId ?? source.id,
+                })),
             })),
         );
     }
@@ -913,7 +937,11 @@ function analyze(
         failed.lose(lost, cause);
         if (!item) continue;
         const next = prepared.sources.findIndex((at) => at > written);
-        dropped.push({ order: (next < 0 ? prepared.sources.length : next) - 0.5, item, cause });
+        dropped.push({
+            order: (next < 0 ? prepared.sources.length : next) - 0.5,
+            item,
+            cause,
+        });
     }
     /** By the position of the item, whatever order they are checked in. */
     const checked = new Map<number, AnalysisDefinition>();
@@ -1069,7 +1097,10 @@ function analyze(
                 loc,
                 `Definition ${node.name} already exists`,
             );
-            error.related.push({ loc: earlier.loc, label: 'it is first defined here' });
+            error.related.push({
+                loc: earlier.loc,
+                label: 'it is first defined here',
+            });
             ambiguous.set(earlier.index, reportProblem(error, loc));
             repeated.add(node.index);
         }
@@ -1152,7 +1183,10 @@ function analyze(
         const members: { item: FlatTopItem; signature?: Decl }[] =
             unit.kind === 'types'
                 ? unit.types.map((t) => ({ item: t.item }))
-                : unit.functions.map((f) => ({ item: f.item, signature: f.declaration }));
+                : unit.functions.map((f) => ({
+                      item: f.item,
+                      signature: f.declaration,
+                  }));
         const abandonAll = (cause: Diagnostic) =>
             members.forEach((m, i) => abandon(unit.indices[i]!, m.item, m.signature, cause));
         // A group that fails defines none of its members.
@@ -1162,11 +1196,12 @@ function analyze(
         const twice = unit.indices.map((index) => ambiguous.get(index)).find((d) => d);
         if (twice && !poisoned && unit.kind === 'functions')
             try {
-                checker
-                    .fork(unitId)
-                    .checkGroup(
-                        unit.functions.map((f) => ({ ast: f.item, declaration: f.declaration })),
-                    );
+                checker.fork(unitId).checkGroup(
+                    unit.functions.map((f) => ({
+                        ast: f.item,
+                        declaration: f.declaration,
+                    })),
+                );
             } catch (error) {
                 reportProblem(error, (members[0]!.item as { loc: number }).loc);
             }
@@ -1387,6 +1422,7 @@ function analyze(
         nominalTypes: checker.nominalTypes,
         interface: checker.checkedInterface,
         throwSightings: checker.throwSightingsSnapshot,
+        effectSightings: checker.effectSightingsSnapshot,
         names: prepared.names,
     };
 }
@@ -1419,7 +1455,12 @@ export function backendError(
             code: error.code,
             message: error.message,
             ...(span
-                ? { primary: { span, ...(origin?.sourceId ? { sourceId: origin.sourceId } : {}) } }
+                ? {
+                      primary: {
+                          span,
+                          ...(origin?.sourceId ? { sourceId: origin.sourceId } : {}),
+                      },
+                  }
                 : {}),
             related: [],
             help: [],

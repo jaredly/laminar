@@ -1,0 +1,228 @@
+// Stage 1 prototype of the `derive schema` public interface.
+//
+// This is ordinary userland Laminar: the compiler knows none of these declarations. A type
+// owner (Settings.lm) hand-writes the member that the eventual `derive schema` will generate,
+// and consumers reach it only through `Schema(T)`. See docs/plans/derive-schema-plan.md.
+//
+// The prototype runs in dual mode, which keeps the ownership rules out of the interface proof.
+// It is still pure in the effects sense: every operation is synchronous and effect-free.
+
+type Schema(a) := {
+    descriptor: Schema.Descriptor,
+    runDecode: (Schema.Input) ={![]}> Schema.Result(a, List(Schema.ValidationError)),
+    runEncode: (a) ={![]}> Schema.Result(Schema.Input, List(Schema.ValidationError)),
+}
+
+impl Schema {
+    // A result the schema operations return. `Err` carries every independent error.
+    type Result(a, e) := [Ok(a), Err(e)]
+
+    // One validation failure. `path` is the field/case path from the root, `code` is a stable
+    // identifier, and `expected` describes the admitted shape for presentation layers.
+    type ValidationError := {path: List(String), code: String, expected: String}
+
+    // Portable data. Nominal wrappers add no node: their backing shape is described directly
+    // and the Schema(T) value supplies the nominal identity. `IRecord` is an ordered list so
+    // duplicate keys survive for rejection; `INone`/`ISome` keep nested options distinct.
+    type Input := [
+        IBool(Bool),
+        IString(String),
+        IInteger(String),
+        IFloat(Float),
+        IRecord(List((String, Input))),
+        IEnum(String),
+        INone,
+        ISome(Input),
+    ]
+
+    // The read-only descriptor algebra. Keys are source field/case names, never backend tags.
+    type Descriptor := [
+        BoolKind(String),
+        StringKind(String),
+        IntegerKind(String, Option(String), Option(String)),
+        FloatKind(String),
+        RecordKind(List(Field)),
+        EnumKind(List(Case)),
+        OptionKind(Descriptor),
+        NominalKind(String, Descriptor),
+    ]
+    type Field = {key: String, label: String, schema: Descriptor}
+    type Case = {key: String, label: String}
+
+    // How many entries carry a key: 0, 1, or more. More than one is a duplicate.
+    type Lookup(t) := [Found(t), Missing, Duplicated]
+
+    // Build a capability. Only an owner that can produce `T` values can supply `encode`, and
+    // only an owner that can construct `T` can supply `decode`.
+    fn make(
+        descriptor: Descriptor,
+        decode: (Input) ={![]}> Result(a, List(ValidationError)),
+        encode: (a) ={![]}> Result(Input, List(ValidationError)),
+    ): Schema(a) {
+        Schema.{descriptor: descriptor, runDecode: decode, runEncode: encode}
+    }
+
+    fn describe(schema: Schema(a)): Descriptor {
+        let Schema.{descriptor} = schema
+        descriptor
+    }
+
+    fn decode(schema: Schema(a), input: Input): Result(a, List(ValidationError)) {
+        let Schema.{runDecode} = schema
+        runDecode(input)
+    }
+
+    fn encode(schema: Schema(a), value: a): Result(Input, List(ValidationError)) {
+        let Schema.{runEncode} = schema
+        runEncode(value)
+    }
+
+    // Descriptor constructors, so an owner never spells the descriptor union inline.
+    fn boolKind(label: String): Descriptor { Descriptor.BoolKind(label) }
+    fn stringKind(label: String): Descriptor { Descriptor.StringKind(label) }
+    fn integerKind(label: String, minimum: Option(String), maximum: Option(String)): Descriptor {
+        Descriptor.IntegerKind(label, minimum, maximum)
+    }
+    fn floatKind(label: String): Descriptor { Descriptor.FloatKind(label) }
+    fn recordKind(fields: List(Field)): Descriptor { Descriptor.RecordKind(fields) }
+    fn enumKind(cases: List(Case)): Descriptor { Descriptor.EnumKind(cases) }
+    fn optionKind(inner: Descriptor): Descriptor { Descriptor.OptionKind(inner) }
+    fn nominalKind(label: String, inner: Descriptor): Descriptor {
+        Descriptor.NominalKind(label, inner)
+    }
+    fn field(key: String, label: String, schema: Descriptor): Field {
+        {key: key, label: label, schema: schema}
+    }
+    fn enumCase(key: String, label: String): Case {
+        {key: key, label: label}
+    }
+
+    // Validation helpers shared by generated codecs and descriptor-directed consumers.
+    fn error(path: List(String), code: String, expected: String): ValidationError {
+        ValidationError.{path: path, code: code, expected: expected}
+    }
+
+    fn append(items: List(t), item: t): List(t) {
+        match items {
+            [] -> [item]
+            [first, ...rest] -> [first, ...append(rest, item)]
+        }
+    }
+
+    fn child(path: List(String), key: String): List(String) { append(path, key) }
+
+    fn concat(a: List(t), b: List(t)): List(t) {
+        match a {
+            [] -> b
+            [x, ...rest] -> [x, ...concat(rest, b)]
+        }
+    }
+
+    fn isEmpty(items: List(t)): Bool {
+        match items {
+            [] -> true
+            [_, ..._] -> false
+        }
+    }
+
+    // The one entry for `key`, or why there is not exactly one.
+    fn lookup(key: String, entries: List((String, t))): Lookup(t) {
+        match entries {
+            [] -> Lookup.Missing
+            [(k, value), ...rest] -> {
+                if k == key then {
+                    match lookup(key, rest) {
+                        Lookup.Missing -> Lookup.Found(value)
+                        Lookup.Found(_) -> Lookup.Duplicated
+                        Lookup.Duplicated -> Lookup.Duplicated
+                    }
+                } else lookup(key, rest)
+            }
+        }
+    }
+
+    fn knownKey(key: String, fields: List(Field)): Bool {
+        match fields {
+            [] -> false
+            [field, ...rest] -> if field.key == key then true else knownKey(key, rest)
+        }
+    }
+
+    fn findField(key: String, fields: List(Field)): Option(Field) {
+        match fields {
+            [] -> Option.None
+            [field, ...rest] -> {
+                if field.key == key then Option.Some(field) else findField(key, rest)
+            }
+        }
+    }
+
+    // Unknown keys in their input order; a later stage sorts these by key.
+    fn unknownErrors(
+        fields: List(Field),
+        path: List(String),
+        entries: List((String, t)),
+    ): List(ValidationError) {
+        match entries {
+            [] -> []
+            [(key, _), ...rest] -> {
+                if knownKey(key, fields) then { unknownErrors(fields, path, rest) } else {
+                    [
+                        error(child(path, key), "unknown", "no such field"),
+                        ...unknownErrors(fields, path, rest),
+                    ]
+                }
+            }
+        }
+    }
+
+    // Presentation is a library concern; this is the prototype's plain debug rendering.
+    fn pathText(path: List(String)): String {
+        match path {
+            [] -> ""
+            [one, ...rest] -> match rest {
+                [] -> one
+                _ -> "${one}.${pathText(rest)}"
+            }
+        }
+    }
+
+    fn errorText(failure: ValidationError): String {
+        "${failure.code}:${pathText(failure.path)}"
+    }
+
+    fn errorsText(failures: List(ValidationError)): String {
+        match failures {
+            [] -> ""
+            [one, ...rest] -> match rest {
+                [] -> errorText(one)
+                _ -> "${errorText(one)}|${errorsText(rest)}"
+            }
+        }
+    }
+
+    fn errorsOf(result: Result(a, List(ValidationError))): List(ValidationError) {
+        match result {
+            Result.Ok(_) -> []
+            Result.Err(errors) -> errors
+        }
+    }
+
+    fn decodeString(found: Lookup(Input), path: List(String)): Result(String, List(ValidationError)) {
+        match found {
+            Lookup.Found(Input.IString(text)) -> Result.Ok(text)
+            Lookup.Found(_) -> Result.Err([error(path, "type", "String")])
+            Lookup.Missing -> Result.Err([error(path, "missing", "String")])
+            Lookup.Duplicated -> Result.Err([error(path, "duplicate", "String")])
+        }
+    }
+
+    fn decodeBool(found: Lookup(Input), path: List(String)): Result(Bool, List(ValidationError)) {
+        match found {
+            Lookup.Found(Input.IBool(value)) -> Result.Ok(value)
+            Lookup.Found(_) -> Result.Err([error(path, "type", "Bool")])
+            Lookup.Missing -> Result.Err([error(path, "missing", "Bool")])
+            Lookup.Duplicated -> Result.Err([error(path, "duplicate", "Bool")])
+        }
+    }
+}

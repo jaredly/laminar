@@ -1,3 +1,4 @@
+import { verifyIR } from '../verification.ts';
 import { printTypedProgram } from '../typed-ir/print-typed.ts';
 import type { OptimizedProgram } from './optimized-ir.ts';
 import { verifyOptimizedProgram } from './verify.ts';
@@ -16,7 +17,7 @@ const json = (value: unknown): string =>
 
 /** Stable ordinals refer to semantic instruction order, never allocation addresses. */
 export function printOptimizedProgram(input: OptimizedProgram): string {
-    verifyOptimizedProgram(input);
+    if (verifyIR) verifyOptimizedProgram(input);
     const completion = (value: OptimizedProgram['facts']['instructions'][number]['completion']) =>
         typeof value === 'string'
             ? value

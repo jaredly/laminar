@@ -16,6 +16,7 @@ const sources = (root: string) =>
 const examples = sources('../examples/');
 const benchmarks = sources('../bench/algorithms/laminar/');
 const catalog = createExampleCatalog(examples, benchmarks);
+const benchmarkSamples = Object.values(catalog).filter((sample) => sample.group === 'Benchmarks');
 
 it('includes every repository .lm example verbatim and excludes generated files', () => {
     const entries = Object.values(catalog).filter((sample) => sample.group === 'Examples');
@@ -40,17 +41,19 @@ it('discovers new nested examples and keeps duplicate basenames distinct in sort
 });
 
 it('includes each benchmark with shared I/O and a checked entry, excluding the helper itself', () => {
-    expect(Object.values(catalog).filter((sample) => sample.group === 'Benchmarks')).toHaveLength(
-        Object.keys(benchmarks).length - 1,
-    );
+    expect(benchmarkSamples).toHaveLength(Object.keys(benchmarks).length - 1);
     expect(catalog['benchmarks/io.lm']).toBeUndefined();
-    for (const sample of Object.values(catalog).filter((sample) => sample.group === 'Benchmarks')) {
+    for (const sample of benchmarkSamples) {
         expect(sample.source).toContain('fn readInt()');
         expect(sample.source).toContain('CorpusReturned');
-        expect(inspectSource(sample.source, 'c').error).toBeUndefined();
-        expect(inspectSource(sample.source, 'go').error).toBeUndefined();
     }
-}, 60_000);
+});
+
+for (const sample of benchmarkSamples)
+    for (const backend of ['c', 'go'] as const)
+        it(`inspects benchmark ${sample.filename} with ${backend}`, () => {
+            expect(inspectSource(sample.source, backend).error).toBeUndefined();
+        }, 60_000);
 
 it('runs the mergesort benchmark with line-based console input', () => {
     const lines = ['3', '1', '3', '1', '2'];

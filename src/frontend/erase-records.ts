@@ -41,6 +41,7 @@ const drops = (places: string[]): Cleanup[] =>
 
 /** `program` must be specialized: no type variables, though records and field names remain. */
 export function eraseRecordForms(program: TypedProgram): TypedProgram {
+    // This traversal is required even when assertion-only IR verification is disabled.
     // Which position a name has depends on the record a place holds at that point, which the
     // verifier tracks. One path object is one use; the key serves the declarations of a use.
     const byUse = new Map<Step[], string>();

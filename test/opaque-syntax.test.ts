@@ -133,7 +133,7 @@ type opaque Peer := [Next(Outer)]`;
     });
     it('validates backing comparability at the derive item', () => {
         expect(
-            diagnostics('type opaque Callback := () => Int\nimpl Callback { derive eq }').map(
+            diagnostics('type opaque Callback := () ={![]}> Int\nimpl Callback { derive eq }').map(
                 (d) => d.code,
             ),
         ).toEqual(['impossible-derive']);

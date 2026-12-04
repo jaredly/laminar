@@ -1,20 +1,45 @@
 
--> [x]: where-clauses-plan
--> then: effects-tracking-plan
--> then: platforms pls
-    -> gotta write up a plan for this
-    -> how does roc do it?
-    -> presumably a type contract or sth
-    -> do I need a `Box` type? for generic platform functions...
+- [ ] experience of the web playground is bad
+    -> should respond as soon as we have inference info
+    -> then compilation info comes later
+
+- [x] where-clauses-plan
+- [/] then: effects-tracking-plan
+- [ ] then: platforms pls
 -> then: we can have an actually interested web sandbox yeahhhh
     -> a 'web canvas' platform
     -> a 'web chat ui' platform
 -> then: perf pls
+-> also: auto json serialization?
+-> also: having a setup where the backend is compiled to go and the frontend is js/ts? would be so cool
 
 AT SOME POINT
 I want a way to measure the effectiveness of various models vs each other.
 -> how many tokens do they use
 -> what percent of my weekly allotment w/ that model does that account for?
+
+OK lets think about a 'canvas' platfom
+- could it work for (ts/htmlcanvas, wasm/htmlcanvas, glsl???, native/goidk)
+
+There's like an 'interactive canvas' story.
+I'm imagining a library that draws Mandelbrots.
+And you can have an entrypoint that draws a mandelbrot to an image, using an 'image draw platform'
+-> platform expects you to have a main that takes (config?, canvas) and returns ()
+-> the platform does some magic on turning the config into cli args, or like an html form
+
+
+A thing that I think would be cool for this platform story to unlock:
+An "imageDraw" platform, that supports c/go/typescript/wasm backends
+it expects the laminar app to expose a `Config` type, and a main function that looks like `(Config, ~Canvas) -> ()`
+and it provides the effectful function `putPixel: (~Canvas, Int, Int, Rgb) ={BoundsError}> ()` or something.
+
+If you build for c/go, it gives you a cli binary that accepts `Config` as cli args.
+(this means that the platform ... would need some way to introspect and do logic on the concrete Config type from the laminar app, so it can construct the cli parsing logic)
+If you build for wasm, it gives you a wasm binary that exports a single draw function that expects an HTMLCanvas and the javascript-ified (JS POJO) version of that `Config` type.
+If you build for typescript, it gives you a js file that renders an html form version of the Config type, and an HTML Canvas.
+
+
+
 
 
 ---
@@ -29,11 +54,11 @@ I want a way to measure the effectiveness of various models vs each other.
     - [x] deep-update
     - [x] errors
 - [x] no traps thx
-- [/] modules and impl
+- [x] modules and impl
     - [x] mutual recursion
     - [x] impl
     - [x] opaque types
-    - [ ] method calls
+    - [x] method calls
 - [x] is zig worth keeping around?
 - [ ] ... a stdlib, string, list, vector, map, set
 - [x] doing the value-passing IR for inspection / understanding
@@ -44,7 +69,7 @@ I want a way to measure the effectiveness of various models vs each other.
     - [x] let's get a rendering for our typed IR
 - [/] UI declarative explorations
     - [ ] wait until typescript target to go farther
-- [/] benchmark tuning; the tail recursion thing needs work
+- [x] benchmark tuning; the tail recursion thing needs work
 - [ ] LSP baybeee
 - [ ] c green threads
 - [ ] wasm target

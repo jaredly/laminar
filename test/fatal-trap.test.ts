@@ -180,6 +180,7 @@ const printingTrap = (): TypedProgram => {
         args: [{ ...irPlain(irCon('String')), mode: 'shared' as const }],
         result: irPlain(irUnit()),
         throws,
+        effects: { id: 'print', names: ['Stdout'], includes: [] },
     };
     const program = unit(
         [

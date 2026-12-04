@@ -1,7 +1,16 @@
 # Effects tracking
 
-Status: proposed. The surface syntax is decided ([Syntax](#syntax)). Open questions are under
+Status: stages 1–7 ([Stages](#stages)) are implemented. Not done: what is under
+[Using effects in backends](#using-effects-in-backends), including the native metadata, and
+computed constants. Effect names should be settled before a library is published; see
 [Decisions to make](#decisions-to-make).
+
+[What exists today](#what-exists-today) describes the compiler before this work.
+
+Sequencing: this work precedes [platforms](platforms-plan.md). Tracking effects on today's builtins
+is an intermediate state. The platforms work moves every effect-introducing operation to a
+platform; after that, only platforms introduce effects and no effectful builtins remain. The
+inference and propagation rules developed here continue to apply.
 
 ## Goal
 
@@ -11,7 +20,8 @@ library states what each export can do. This is tracking only, like checked erro
 ([exceptions plan](../done/exceptions-plan.md)): there are no handlers, no resumption and no user-defined operations.
 
 - An effect is a name with no arguments, such as `Stdout`.
-- Only builtins introduce effects. Everything else inherits them from what it calls.
+- In this phase, only builtins introduce effects. After the platforms work, only authorized platform
+  operations introduce effects. Everything else inherits them from what it calls.
 - Nothing removes an effect. `try`/`catch` does not, and neither does `inject`.
 - Effects do not change evaluation. A program behaves the same with or without them.
 - Constants have no effects.
@@ -113,8 +123,9 @@ Put this in a new `src/effects.ts` beside `src/throws.ts`.
   `#log` includes the effects of `log` through the dependency row, as it does for throws.
 - **Lenses.** See [Lens cleanups](#lens-cleanups).
 - **Tests** may perform any effect. So may the file's final entry expression.
-- **Modules.** Effects are part of exported schemes, so they must appear in interface
-  serialization, type keys (`typed-ir.ts`) and build cache hashes.
+- **Modules.** Effects are part of exported schemes, so they appear in interfaces. Type keys
+  (`typed-ir.ts`) leave them out, since types that differ only in effects are one type to
+  specialization and code generation, and the build cache needed no change.
 
 ## Lens cleanups
 
@@ -229,8 +240,9 @@ A declared type has no body to infer from.
 
 - A structural alias is expanded where it is used, so each use in a signature infers its own.
 - A nominal type or union case holding a function has nowhere to put an inferred set, so **a `!`
-  term is required there** (`![]`, an effect variable, or concrete effects). Omitting it is an
-  error (`missing-effects`) whose help names `![]`. This applies to every arrow in the declared
+  term is required there** (`![]` or concrete effects). Omitting it is an error
+  (`missing-effects`) whose help names `![]`. A `:=` type has no effect parameters, so an effect
+  variable there is refused (`open-effects`). This applies to every arrow in the declared
   type, including nested ones. It breaks existing declarations that hold functions, which must be
   updated in stage 2.
 
@@ -259,7 +271,10 @@ to a body could silently change what the library promises.
 - Private definitions, and modules checked for ordinary builds, may still infer.
 - The error is `inferred-export`, and its help prints the inferred signature to paste in.
 
-There is no publish step today. Until there is one, this is a checker option.
+There is no publish step today. Until there is one, this is a checker option:
+`laminar check <file> --published`, which checks every type module the file reaches. `where`
+constraints cannot be written yet, so they are still inferred, and the offered signature leaves
+them out.
 
 ## Constants and comptime
 
@@ -283,9 +298,10 @@ would need to be evaluated once and materialized per use.
 Generalize `src/throw-provenance.ts` to take a case name of either kind. Effects have no `throw`
 or `rethrow` sites, only `call` (including `spawn`) and the two kinds listed at the end of this
 section. A route ends at a builtin, an
-import, a cycle, a declaration, or a callback.
+import, a cycle, a declaration, a callback, a lens parameter, a merge, or a value that is not
+followed.
 
-**Callbacks need a new leaf, and errors need it too.** Today, for
+**Callbacks.** For
 
 ```
 fn apply(f) { f() }
@@ -293,19 +309,20 @@ fn boom() { throw Boom }
 fn h() { apply(boom) }
 ```
 
-the route for `Boom` in `h` goes to `apply` and ends as `declared`, which the panel words as
-"declares it in its signature but never throws it". That is wrong, and for effects (printing
-callbacks, `spawn`) it would be common. When a case reaches a call through the callee's variable,
-record which argument or dependency supplied it, so the route can say "`h` passes `boom` to
-`apply`" and continue into `boom`. For an inline closure, continue to the sites in its body.
-Fix this first, on errors alone.
+the route says "`h` passes `boom` to `apply`" and continues into `boom`. For an inline closure, it
+continues to the sites in its body. A case that reaches a definition only through how its
+callbacks are combined ends at `callback`, and one that a signature lists with nothing behind it
+at `declared`.
+
+Effects are only known once a group is solved, so bodies record what they did over effect
+variables (`src/effect-sightings.ts`), and the graph is worked out for the inspector alone.
 
 In `src/frontend.ts` and `web/App.tsx`:
 
 - Add `effects` and `effectsSpan` to `TopLevelItem`, and abbreviate to `[N Effects]`, clickable
   like `[N Exceptions]`.
-- Replace `abbreviateThrows`' search for the last bracket in the braces (`lastBracket`). With a
-  second bracketed list it would pick the wrong one. Have the printer return the spans.
+- The printer returns the spans of the two lists (`printSchemeSpans`). Effect variables are not
+  abbreviated.
 - Let each abbreviation expand independently, sharing one route-list component.
 - Ending a lens is a second kind of effect site, beside a call. Its route continues into the
   cleanup of the producer, or ends at the parameter or import the lens came from.

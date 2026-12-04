@@ -1,3 +1,4 @@
+import { verifyIR } from '../verification.ts';
 import type { TypedProgram } from './typed-ir.ts';
 import { verifyTypedProgram } from './verify-ir.ts';
 
@@ -33,6 +34,6 @@ export function mergeTestPrograms(programs: readonly TypedProgram[]): {
         imports: [...imports.values()],
         units: [...units.values()],
     };
-    verifyTypedProgram(program);
+    if (verifyIR) verifyTypedProgram(program);
     return { program, entries };
 }

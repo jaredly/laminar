@@ -1,4 +1,4 @@
-/** What the panel says about the sites and ends of a thrown case's routes. */
+/** What the panel says about the sites and ends of a thrown case's or an effect's routes. */
 import type { ProvenanceLeaf, ThrowSite } from '../src/compiler-core.ts';
 
 /** Whether a builtin is spelled as an operator, rather than as a named function. */
@@ -14,6 +14,9 @@ export function siteLabel(
     if (site.kind === 'throw') return `\`${at}\` throws here`;
     if (site.kind === 'rethrow') return `\`${at}\` rethrows here`;
     if (site.kind === 'pass') return passLabel(at, site, names);
+    if (site.kind === 'spawn') return `\`${at}\` spawns a task here`;
+    if (site.kind === 'merge') return `\`${at}\` makes two function types one here`;
+    if (site.kind === 'end') return endLabel(at, site, names);
     const callee = site.callee;
     switch (callee.kind) {
         case 'builtin':
@@ -25,8 +28,27 @@ export function siteLabel(
         case 'definition':
             return `\`${at}\` calls \`${names.get(callee.id) ?? callee.name}\``;
         case 'unknown':
-            return callee.name ? `\`${at}\` calls \`${callee.name}\`` : `\`${at}\` calls a function`;
+            return callee.name
+                ? `\`${at}\` calls \`${callee.name}\``
+                : `\`${at}\` calls a function`;
     }
+}
+
+function endLabel(
+    at: string,
+    { from, moved }: ThrowSite & { kind: 'end' },
+    names: ReadonlyMap<string, string>,
+): string {
+    const ends = moved ? 'hands a call' : 'ends';
+    if (from.kind === 'parameter') return `\`${at}\` ${ends} the lens parameter \`${from.name}\``;
+    if (from.kind === 'inline') return `\`${at}\` ${ends} a lens, running its cleanup`;
+    if (from.kind === 'unknown') return `\`${at}\` ${ends} a lens`;
+    const { callee } = from;
+    const producer =
+        callee.kind === 'definition' ? (names.get(callee.id) ?? callee.name) : callee.name;
+    return producer
+        ? `\`${at}\` ${ends} the lens from \`${producer}\``
+        : `\`${at}\` ${ends} a lens`;
 }
 
 function passLabel(
@@ -43,7 +65,10 @@ function passLabel(
               : value.name
                 ? `\`${value.name}\``
                 : 'a function';
-    if (!receiver) return `\`${at}\` calls dependency \`${dependency}\`, injected as ${given}`;
+    if (!receiver)
+        return dependency === undefined
+            ? `\`${at}\` calls ${given}`
+            : `\`${at}\` calls dependency \`${dependency}\`, injected as ${given}`;
     const to =
         receiver.kind === 'definition'
             ? `\`${names.get(receiver.id) ?? receiver.name}\``
@@ -55,13 +80,31 @@ function passLabel(
         : `\`${at}\` calls ${to} with ${given} injected as \`${dependency}\``;
 }
 
-/** A leaf that ends without a final site: a declared-only case or a recursion cycle. */
-export function leafLabel(leaf: ProvenanceLeaf, names: ReadonlyMap<string, string>): string {
+/** What a case does where it arises. */
+export type CaseKind = 'error' | 'effect';
+
+/** What is said of a case that a definition only lists. */
+export const declaredOnlyLabel = (kind: CaseKind) =>
+    `declared in the signature; never ${kind === 'error' ? 'thrown' : 'performed'} here`;
+
+/** A leaf that ends without a final site: declared-only, a callback or a recursion cycle. */
+export function leafLabel(
+    leaf: ProvenanceLeaf,
+    names: ReadonlyMap<string, string>,
+    kind: CaseKind = 'error',
+): string {
     const owner = leaf.owner ? (names.get(leaf.owner) ?? leaf.owner) : undefined;
     if (leaf.end.kind === 'declared')
         return owner
-            ? `\`${owner}\` declares it in its signature but never throws it`
-            : 'declared in the signature; never thrown here';
-    if (leaf.end.kind === 'cycle') return `recursive call back into \`${owner ?? leaf.end.definition}\``;
+            ? `\`${owner}\` declares it in its signature but never ${
+                  kind === 'error' ? 'throws' : 'performs'
+              } it`
+            : declaredOnlyLabel(kind);
+    if (leaf.end.kind === 'callback')
+        return `it reaches \`${owner}\` through a callback, which is not followed further`;
+    if (leaf.end.kind === 'parameter')
+        return `it is performed by ending \`${leaf.end.name}\`, a lens \`${owner}\` is given`;
+    if (leaf.end.kind === 'cycle')
+        return `recursive call back into \`${owner ?? leaf.end.definition}\``;
     return 'no further site';
 }

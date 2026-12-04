@@ -1,3 +1,4 @@
+import { verifyIR } from '../../verification.ts';
 import { cleanupPermissions } from '../../optimized-ir/permissions.ts';
 import { borrowedCompletionOrder } from '../../typed-ir/place-semantics.ts';
 import { reportingDescriptors, reportingDescriptor } from '../../reporting.ts';
@@ -131,7 +132,7 @@ export function lowerTs(program: TypedProgram, options: TsOptions = {}): TsLower
 
 /** Internal lowering consumes the explicit verified generic optimization stage. */
 export function lowerOptimizedTs(optimized: OptimizedProgram, options: TsOptions = {}): TsLowered {
-    verifyOptimizedProgram(optimized);
+    if (verifyIR) verifyOptimizedProgram(optimized);
     const program = optimized.body;
     const instructionFacts = new Map(optimized.facts.instructions.map((f) => [f.instruction, f]));
     const checkedEdges = new Map(optimized.facts.checked.edges.map((e) => [e.instruction, e]));
@@ -238,7 +239,8 @@ export function lowerOptimizedTs(optimized: OptimizedProgram, options: TsOptions
             const binding = u.bindings.find(
                 (b) => b.kind === 'global' && b.definition === u.definition,
             );
-            moduleNames.get(u.definition, binding?.name ?? 'function');
+            // Module identities distinguish declarations; display names keep output source-shaped.
+            moduleNames.get(u.definition, binding?.displayName ?? binding?.name ?? 'function');
         }
         u.signature.quantified.forEach((p, k) =>
             typeNames.set(p, u.definition ? genericName(k) : moduleNames.get(p, 'T')),

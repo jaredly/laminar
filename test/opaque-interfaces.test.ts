@@ -257,7 +257,7 @@ impl Token {
     it('exports structural capability facts without the hidden function representation', () => {
         const files = {
             '/app/Callback.lm':
-                'type Hidden := () => Int\ntype opaque Callback := Hidden\nimpl Callback { fn make() { Callback.(Hidden.(fn () { 1 })) } }',
+                'type Hidden := () ={![]}> Int\ntype opaque Callback := Hidden\nimpl Callback { fn make() { Callback.(Hidden.(fn () { 1 })) } }',
         };
         const checked = analyzeProgram(root('import Callback'), options(files));
         const iface = [...checked.interfaces.values()].find(
@@ -300,7 +300,7 @@ impl Box {
         );
         const callbacks = {
             '/app/Callback.lm':
-                'type opaque Callback := () => Int\nimpl Callback { fn make() { Callback.(fn () { 1 }) } }',
+                'type opaque Callback := () ={![]}> Int\nimpl Callback { fn make() { Callback.(fn () { 1 }) } }',
         };
         rejects(
             'import Callback\ntype Holder := Callback\n{ let h = Holder.(Callback.make())\n!h }',

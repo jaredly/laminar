@@ -56,29 +56,29 @@ const replaceName = 'fn replaceName(m) { {...m, -name = "Yes"} }';
 
 describe('row records: inferred schemes', () => {
     it.each([
-        [withName, '({...a}) => {name: String, ...a}'],
-        [setName, '({name: String, ...a}) => {name: String, ...a}'],
-        [withoutName, '({name: a, ...b}) => {...b}'],
-        [replaceName, '({name: a, ...b}) => {name: String, ...b}'],
-        ['fn get(m) { m.name }', '({name: a, ...b}) => a'],
-        ['fn both(m) { (m.x, m.y) }', '({x: a, y: b, ...c}) => (a, b)'],
-        ['fn id(m) { {...m} }', '({...a}) => {...a}'],
-        ['fn rename(m) { {...m, -old, new: m.old} }', '({old: a, ...b}) => {new: a, ...b}'],
+        [withName, '({...a}) ={![]}> {name: String, ...a}'],
+        [setName, '({name: String, ...a}) ={![]}> {name: String, ...a}'],
+        [withoutName, '({name: a, ...b}) ={![]}> {...b}'],
+        [replaceName, '({name: a, ...b}) ={![]}> {name: String, ...b}'],
+        ['fn get(m) { m.name }', '({name: a, ...b}) ={![]}> a'],
+        ['fn both(m) { (m.x, m.y) }', '({x: a, y: b, ...c}) ={![]}> (a, b)'],
+        ['fn id(m) { {...m} }', '({...a}) ={![]}> {...a}'],
+        ['fn rename(m) { {...m, -old, new: m.old} }', '({old: a, ...b}) ={![]}> {new: a, ...b}'],
         [
             'fn mapName(f, m) { {...m, -name = f(m.name)} }',
             // The callback's needs are the caller's, so both show them.
-            '((a) ={b}> c, {name: a, ...d}) ={b}> {name: c, ...d} where Droppable(d)',
+            '((a) ={b, !e}> c, {name: a, ...d}) ={b, !e}> {name: c, ...d} where Droppable(d)',
         ],
         [
             'fn addX(r) { {...r, x: 1} }\nfn addY(r) { {...r, y: true} }\nfn addBoth(r) { addX(addY(r)) }',
-            '({...a}) => {x: Int, y: Bool, ...a}',
+            '({...a}) ={![]}> {x: Int, y: Bool, ...a}',
         ],
         // A constraint nothing in the type shows is still part of the scheme.
-        ['fn tmp(m) { {...{...m, t: 1}, -t} }', '({...a}) => {...a} where a lacks t'],
-        ['fn split({name, ...rest}) { (name, rest) }', '({name: a, ...b}) => (a, {...b})'],
+        ['fn tmp(m) { {...{...m, t: 1}, -t} }', '({...a}) ={![]}> {...a} where a lacks t'],
+        ['fn split({name, ...rest}) { (name, rest) }', '({name: a, ...b}) ={![]}> (a, {...b})'],
         [
             'fn merge(m) { {...{a: 1}, ...m, ...{z: true}} }',
-            '({...a}) => {a: Int, z: Bool, ...a}',
+            '({...a}) ={![]}> {a: Int, z: Bool, ...a}',
         ],
     ])('%s', (source, expected) => {
         expect(scheme(source)).toBe(expected);
@@ -128,14 +128,14 @@ describe('row records: rejections', () => {
 describe('row records: signatures', () => {
     it('writes open records and splices alias parameters', () => {
         expect(scheme('f :: ({name: a, ...r}) => a\nfn f(m) { m.name }')).toBe(
-            '({name: a, ...b}) => a',
+            '({name: a, ...b}) ={![]}> a',
         );
         expect(scheme('f :: ({x: Int, ..._}) => Int\nfn f({x}) { x }')).toBe(
-            '({x: Int, ...a}) => Int',
+            '({x: Int, ...a}) ={![]}> Int',
         );
         const named = 'type Named(r) = {name: String, ...r}\n';
         expect(scheme(`${named}f :: (Named({age: Int})) => Int\nfn f(m) { m.age }`)).toBe(
-            '({age: Int, name: String}) => Int',
+            '({age: Int, name: String}) ={![]}> Int',
         );
         expect(code(`${named}f :: (Named({name: Int})) => Int\nfn f(m) { 1 }`)).toBe(
             'row-lacks',
@@ -144,7 +144,7 @@ describe('row records: signatures', () => {
     });
     it('adds the lacks constraints the body needs to a declared contract', () => {
         const source = 'f :: ({...r}) => {...r}\nfn f(m) { {...{...m, tmp: 1}, -tmp} }';
-        expect(scheme(source)).toBe('({...a}) => {...a} where a lacks tmp');
+        expect(scheme(source)).toBe('({...a}) ={![]}> {...a} where a lacks tmp');
         expect(code(`${source}\nf({tmp: 2})`)).toBe('row-lacks');
     });
     it('does not let a body give a declared remainder new fields', () => {

@@ -251,12 +251,12 @@ const cases: [name: string, expected: string, body: string][] = [
     [
         'channel of jobs named in a data type',
         'ok',
-        'type Pool := Chan(() => ())\n{let mut p = Pool.(chanNew())\n match p {Pool.(jobs) -> {spawn(fn () { chanSend(jobs, fn () { () }) })\n let mut job = chanRecv(jobs)\n job()}}}',
+        'type Pool := Chan(() ={![]}> ())\n{let mut p = Pool.(chanNew())\n match p {Pool.(jobs) -> {spawn(fn () { chanSend(jobs, fn () { () }) })\n let mut job = chanRecv(jobs)\n job()}}}',
     ],
     [
         '...and a job from it dropped',
         'linear-unconsumed',
-        'type Pool := Chan(linear () => ())\nfn lose(mut p) {match p {Pool.(jobs) -> {let mut job = chanRecv(jobs)\n ()}}}\n0',
+        'type Pool := Chan(linear () ={![]}> ())\nfn lose(mut p) {match p {Pool.(jobs) -> {let mut job = chanRecv(jobs)\n ()}}}\n0',
     ],
     [
         'channel of jobs in a signature',

@@ -56,14 +56,14 @@ describe('unions: construction', () => {
     it('needs no declaration', () => {
         expect(typeOf('Foo')).toBe('[Foo, ...a]');
         expect(typeOf('Foo(1, true)')).toBe('[Foo(Int, Bool), ...a]');
-        expect(typeOf('fn circle(r) {\n    Circle(r)\n}')).toBe('(a) => [Circle(a), ...b]');
+        expect(typeOf('fn circle(r) {\n    Circle(r)\n}')).toBe('(a) ={![]}> [Circle(a), ...b]');
     });
     it('joins branches that build different constructors', () => {
         expect(
             typeOf(
                 'fn pick(c) {\n    match c {\n        true -> A(1)\n        false -> B\n    }\n}',
             ),
-        ).toBe('(Bool) => [A(Int), B, ...a]');
+        ).toBe('(Bool) ={![]}> [A(Int), B, ...a]');
     });
     it('lets unrelated unions share a label', () => {
         expect(typeOf('(Box(1), Box(true))')).toBe('([Box(Int), ...a], [Box(Bool), ...b])');
@@ -89,7 +89,7 @@ describe('unions: construction', () => {
 
 describe('unions: matching', () => {
     it('closes a match without a catch-all', () => {
-        expect(typeOf(area)).toBe('([Circle(Int), Square(Int)]) => Int');
+        expect(typeOf(area)).toBe('([Circle(Int), Square(Int)]) ={![]}> Int');
     });
     it('rejects a caller with a case the match does not handle', () => {
         expect(code(`${area}\narea(Triangle(1))`)).toBe('type-mismatch');
@@ -115,7 +115,7 @@ describe('unions: matching', () => {
         _ -> false
     }
 }`;
-        expect(typeOf(source)).toBe('([Empty, ...a]) => Bool');
+        expect(typeOf(source)).toBe('([Empty, ...a]) ={![]}> Bool');
         expect(typeOf(`${source}\nisEmpty(Full(1))`)).toBe('Bool');
     });
     it('checks whole nested patterns', () => {
@@ -127,7 +127,7 @@ describe('unions: matching', () => {
         Pair(_, _) -> 3
     }
 }`),
-        ).toBe('([Pair([A, ...a], [B, ...b])]) => Int');
+        ).toBe('([Pair([A, ...a], [B, ...b])]) ={![]}> Int');
         expect(
             code(`fn f(p) {
     match p {
@@ -143,7 +143,7 @@ describe('unions: matching', () => {
         _ -> 2
     }
 }`),
-        ).toBe('([Wrap([A, ...a]), ...b]) => Int');
+        ).toBe('([Wrap([A, ...a]), ...b]) ={![]}> Int');
     });
     it('treats a field a record pattern leaves out as a catch-all', () => {
         expect(
@@ -154,7 +154,7 @@ describe('unions: matching', () => {
         {x: B} -> 3
     }
 }`),
-        ).toBe('({x: [A, B], y: [C, ...a], ...b}) => Int');
+        ).toBe('({x: [A, B], y: [C, ...a], ...b}) ={![]}> Int');
     });
     it('rejects a constructor with only a literal payload', () => {
         expect(code('fn f(x) {\n    match x {\n        A(1) -> 1\n    }\n}')).toBe(
@@ -162,8 +162,8 @@ describe('unions: matching', () => {
         );
     });
     it('closes a destructuring binding and parameter', () => {
-        expect(typeOf('fn f(v) {\n    let A(x) = v\n    x\n}')).toBe('([A(a)]) => a');
-        expect(typeOf('fn f(A(x)) {\n    x\n}')).toBe('([A(a)]) => a');
+        expect(typeOf('fn f(v) {\n    let A(x) = v\n    x\n}')).toBe('([A(a)]) ={![]}> a');
+        expect(typeOf('fn f(A(x)) {\n    x\n}')).toBe('([A(a)]) ={![]}> a');
     });
     it('does not close what a signature leaves open', () => {
         expect(code('fn f(x) {\n    match x {\n        A -> 1\n    }\n}\nf(B)')).toBe(
@@ -178,7 +178,7 @@ describe('unions: matching', () => {
         other -> other
     }
 }`),
-        ).toBe('([A, B, ...a]) => [A, B, ...a]');
+        ).toBe('([A, B, ...a]) ={![]}> [A, B, ...a]');
     });
 });
 
@@ -261,23 +261,25 @@ describe('unions: signatures', () => {
     });
     it('accepts what it prints', () => {
         for (const written of [
-            '([A, B(Int)]) => Int',
-            '([]) => Int',
-            '([A(a), ...b]) => Int',
-            '([...a]) => Int',
-            '({x: [A, ...a]}) => Int',
+            '([A, B(Int)]) ={![]}> Int',
+            '([]) ={![]}> Int',
+            '([A(a), ...b]) ={![]}> Int',
+            '([...a]) ={![]}> Int',
+            '({x: [A, ...a]}) ={![]}> Int',
         ])
             expect(signature(written, constant)).toBe(written);
-        expect(signature('([A((Int, Bool))]) => Int', constant)).toBe('([A((Int, Bool))]) => Int');
+        expect(signature('([A((Int, Bool))]) ={![]}> Int', constant)).toBe(
+            '([A((Int, Bool))]) ={![]}> Int',
+        );
     });
     it('keeps what a declared row must lack', () => {
-        expect(signature('([...a]) => [...a]', identity)).toBe('([...a]) => [...a]');
+        expect(signature('([...a]) ={![]}> [...a]', identity)).toBe('([...a]) ={![]}> [...a]');
         expect(
             signature(
-                '([...a]) => [...a]',
+                '([...a]) ={![]}> [...a]',
                 'fn f(x) {\n    match x {\n        other -> other\n    }\n}',
             ),
-        ).toBe('([...a]) => [...a]');
+        ).toBe('([...a]) ={![]}> [...a]');
     });
     it('holds the body to a rigid remainder', () => {
         // The match closes the row before the signature is applied, which then disagrees.
@@ -285,13 +287,13 @@ describe('unions: signatures', () => {
             `f :: ([A, ...r]) => Int\nfn f(x) {\n    match x {\n        A -> 1\n    }\n}`,
         );
         expect(error.code).toBe('type-mismatch');
-        expect(error.message).toContain('must be `[A, ...!a]`, but it is `[A]`');
+        expect(error.message).toContain("must be `[A, ...'a]`, but it is `[A]`");
         expect(
             signature(
                 '([A, ...r]) => Int',
                 'fn f(x) {\n    match x {\n        A -> 1\n        _ -> 2\n    }\n}',
             ),
-        ).toBe('([A, ...a]) => Int');
+        ).toBe('([A, ...a]) ={![]}> Int');
         expect(
             code(
                 `f :: ([A, ...r]) => Int\nfn f(x) {\n    match x {\n        B -> 1\n        _ -> 2\n    }\n}`,
@@ -323,7 +325,9 @@ ${arms}
         }`;
         it('joins two kinds of function in one structural case, in either order', () => {
             for (const arms of [`${plainArm}\n${onceArm}`, `${onceArm}\n${plainArm}`])
-                expect(dualTypeOf(kinds(arms))).toBe(`(Bool) => mut [${run1}, Skip]`);
+                expect(dualTypeOf(kinds(arms))).toBe(
+                    '(Bool) ={![]}> mut [Run(once () ={![]}> Int), Skip]',
+                );
         });
         it('still refuses to join them without one', () => {
             expect(
@@ -340,10 +344,10 @@ ${arms}
     it('splices an alias parameter', () => {
         const shapes = 'type Shape(r) = [Circle(Int), ...r]\n';
         expect(typeOf(`${shapes}f :: (Shape([Square])) => Int\n${constant}`)).toBe(
-            '([Circle(Int), Square]) => Int',
+            '([Circle(Int), Square]) ={![]}> Int',
         );
         expect(typeOf(`${shapes}f :: (Shape([])) => Int\n${constant}`)).toBe(
-            '([Circle(Int)]) => Int',
+            '([Circle(Int)]) ={![]}> Int',
         );
         expect(code(`${shapes}f :: (Shape(Int)) => Int\n${constant}`)).toBe('type-mismatch');
         expect(code(`${shapes}f :: (Shape([Circle])) => Int\n${constant}`)).toBe('row-lacks');
@@ -382,7 +386,7 @@ describe('unions: borrowed matches', () => {
     }
 }`;
     it('keeps the type of what it borrows, the unknown cases included', () => {
-        expect(typeOf(bump)).toBe('(~[Count(Int), ...a]) => ()');
+        expect(typeOf(bump)).toBe('(~[Count(Int), ...a]) ={![]}> ()');
         expect(
             typeOf(`${bump}
 {
@@ -409,7 +413,7 @@ describe('unions: borrowed matches', () => {
         B -> ()
     }
 }`),
-        ).toBe('(~[A(Int), B]) => ()');
+        ).toBe('(~[A(Int), B]) ={![]}> ()');
     });
     it('does not change what a case holds', () => {
         const error = failure(`fn f(~s) {
@@ -456,12 +460,12 @@ describe('unions: constructor lenses', () => {
 }`;
     it('shares the other cases between what is read and what is written', () => {
         expect(typeOf('fn pick(~a) ~{\n    Picked(a)\n}')).toBe(
-            '(a/b) => [Picked(a), ...c]/=[Picked(b), ...c]',
+            '(a/b) ={![]}> [Picked(a), ...c]/=[Picked(b), ...c]![]',
         );
     });
     it('joins the cases of its branches', () => {
         expect(typeOf(find)).toBe(
-            '(a, ~List(a)) => =[Found(a), Missing, ...b] where Comparable(a), Copyable(a)',
+            '(a, ~List(a)) ={![]}> =[Found(a), Missing, ...b]![] where Comparable(a), Copyable(a)',
         );
     });
     it('is not replaceable, even with one case', () => {
@@ -506,10 +510,10 @@ describe('unions: narrowing', () => {
     }
 }`;
     it('binds the cases the earlier arms leave', () => {
-        expect(typeOf(areaOr)).toBe('([Circle(Int), ...a], ([...a]) ={b}> Int) ={b}> Int');
+        expect(typeOf(areaOr)).toBe('([Circle(Int), ...a], ([...a]) ={b, !e}> Int) ={b, !e}> Int');
     });
     it('lets a rewrite say which case is gone', () => {
-        expect(typeOf(upgrade)).toBe('([New(a), Old(a), ...b]) => [New(a), ...b]');
+        expect(typeOf(upgrade)).toBe('([New(a), Old(a), ...b]) ={![]}> [New(a), ...b]');
     });
     it('leaves a plain name at the full type, so a case can be updated', () => {
         expect(
@@ -519,7 +523,7 @@ describe('unions: narrowing', () => {
         other -> other
     }
 }`),
-        ).toBe('([Count(Int), ...a]) => [Count(Int), ...a]');
+        ).toBe('([Count(Int), ...a]) ={![]}> [Count(Int), ...a]');
         expect(
             code(`fn tick(c) {
     match c {
@@ -539,7 +543,7 @@ describe('unions: narrowing', () => {
         ...r -> r
     }
 }`),
-        ).toBe('([A(Int), B, ...a]) => [A(Int), ...a]');
+        ).toBe('([A(Int), B, ...a]) ={![]}> [A(Int), ...a]');
     });
     it('hands the rest to a match that need not handle what is gone', () => {
         const source = `fn one(x) {
@@ -549,7 +553,7 @@ describe('unions: narrowing', () => {
     }
 }`;
         const two = 'fn two(x) {\n    match x {\n        B -> 2\n        C -> 3\n    }\n}\n';
-        expect(typeOf(two + source)).toBe('([A, B, C]) => Int');
+        expect(typeOf(two + source)).toBe('([A, B, C]) ={![]}> Int');
     });
     it('can leave nothing over', () => {
         expect(

@@ -12,17 +12,45 @@ import { NO_THROWS, TypeDiagnostic, record, type Solver, type Ty } from './front
  */
 export type PassedValue =
     /** A top-level function, a builtin or an import. */
-    | { kind: 'named'; name: string; definition: string; cases: readonly string[] }
+    | {
+          kind: 'named';
+          name: string;
+          definition: string;
+          cases: readonly string[];
+      }
     /** A closure written in place, with what its own body saw. */
-    | { kind: 'inline'; loc: number; sightings: ReadonlyMap<string, readonly ThrowSighting[]> }
+    | {
+          kind: 'inline';
+          loc: number;
+          sightings: ReadonlyMap<string, readonly ThrowSighting[]>;
+      }
     | { kind: 'other'; name?: string; cases: readonly string[] };
 
 /** How a call was given a function: as an argument, or by an `inject` around it. */
 export type Passed = { value: PassedValue; dependency?: string };
 
-/** How a case entered a throws row. */
+/** Where a lens whose end performs an effect came from. */
+export type LensOrigin =
+    | { kind: 'producer'; name: string; definition?: string }
+    | { kind: 'parameter'; name: string }
+    /** Its end is written here. */
+    | { kind: 'inline'; sightings: readonly ThrowSighting[] }
+    | { kind: 'unknown' };
+
+/**
+ * How a case entered a throws row, or an effect an effect set. Only effects are seen at a
+ * `spawn`, at the end of a lens, or where two types were made one.
+ */
 export type ThrowOrigin =
     | { kind: 'throw' }
+    | { kind: 'spawn' }
+    | { kind: 'merge' }
+    | {
+          kind: 'end';
+          from: LensOrigin;
+          /** What is called here ends it. */
+          moved?: true;
+      }
     | { kind: 'rethrow' }
     | {
           kind: 'call';
@@ -178,7 +206,11 @@ export class Throws {
         throw new TypeDiagnostic(
             'throws-lacks',
             loc,
-            `${name ?? 'An error'} cannot be thrown here: these errors include whatever else another function throws, which then may not include ${name ?? 'it'}`,
+            `${
+                name ?? 'An error'
+            } cannot be thrown here: these errors include whatever else another function throws, which then may not include ${
+                name ?? 'it'
+            }`,
         );
     }
     /**
@@ -211,7 +243,15 @@ export class Throws {
         const waiting = sink.pending.flatMap(({ from, loc, origin, inherited }) => {
             const t = this.solver.prune(from);
             return (t.tag === 'meta' || t.tag === 'rigid') && this.tail(sink.row)?.id !== t.id
-                ? [{ from: t as Variable, loc, unfinished: later.unfinished(t), origin, inherited }]
+                ? [
+                      {
+                          from: t as Variable,
+                          loc,
+                          unfinished: later.unfinished(t),
+                          origin,
+                          inherited,
+                      },
+                  ]
                 : [];
         });
         if (!waiting.some((w) => w.unfinished)) return false;

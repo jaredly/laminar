@@ -100,7 +100,7 @@ fn make(x) { Token.(x) }
             'type opaque Chain := [End, Next(Chain)]\nimpl Chain { derive eq }\nChain.Next(Chain.End) == Chain.Next(Chain.End)';
         expect(executeTypedProgram(verified(valid))).toBe(true);
         const invalid =
-            'type opaque A := [Next(B)]\ntype opaque B := [Next(A), Callback(() => Int)]\nimpl A { derive eq }\nimpl B { derive eq }';
+            'type opaque A := [Next(B)]\ntype opaque B := [Next(A), Callback(() ={![]}> Int)]\nimpl A { derive eq }\nimpl B { derive eq }';
         expect(codes(() => checkSource(invalid))).toContain('impossible-derive');
         try {
             checkSource(invalid);
@@ -121,7 +121,7 @@ fn make(x) { Token.(x) }
         expect(codes(() => checkSource(source))).toContain('impossible-derive');
         expect(
             codes(() =>
-                checkSource('type opaque Callback := () => Int\nimpl Callback { derive eq }'),
+                checkSource('type opaque Callback := () ={![]}> Int\nimpl Callback { derive eq }'),
             ),
         ).toContain('impossible-derive');
     });
@@ -137,7 +137,7 @@ fn make(x) { Token.(x) }
         }
         expect(
             codes(() =>
-                imported('{ let x = T.make(fn () { 1 })\n!x }', false, 'pure', '() => Int'),
+                imported('{ let x = T.make(fn () { 1 })\n!x }', false, 'pure', '() ={![]}> Int'),
             ),
         ).toContain('function-copy');
     });
@@ -183,7 +183,7 @@ fn make(x) { Token.(x) }
         );
         empty.nominalTypes = empty.nominalTypes!.filter((t) => t.name !== 'Empty');
         expect(() => verifyTypedProgram(empty)).toThrow();
-        const callback = structuredClone(checkSource('type opaque Callback := () => Int'));
+        const callback = structuredClone(checkSource('type opaque Callback := () ={![]}> Int'));
         callback.nominalTypes!.find((t) => t.name === 'Callback')!.deriveEq = { loc: 0 };
         expect(() => verifyTypedProgram(callback)).toThrow('Invalid derived equality metadata');
     });

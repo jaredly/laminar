@@ -611,7 +611,7 @@ fn run(n) {
     },
     {
         name: 'a union that holds a throwing function',
-        source: dual(`type Job := [Job(() ={[Big(String)]}> Int)]
+        source: dual(`type Job := [Job(() ={[Big(String)], ![]}> Int)]
 fn make(n) {
     Job(fn () { if n > 5 then throw Big("too big: \${n}") else n * 1 })
 }
@@ -645,7 +645,7 @@ fn caught() {
     },
     {
         name: 'a union that takes what its function throws as a parameter',
-        source: dual(`type Job(x) := [Job(() ={[...x]}> Int), Done(Int)]
+        source: dual(`type Job(x) := [Job(() ={[...x], ![]}> Int), Done(Int)]
 type Named(y) := [Named(Job(y), String)]
 fn run(job) {
     match job {

@@ -1,3 +1,4 @@
+import { verifyIR } from './verification.ts';
 import { prepareProgram } from './optimized-ir/optimize.ts';
 import { expandNativeProgram } from './optimized-ir/expand.ts';
 import type { OptimizedProgram, OptimizationOptions } from './optimized-ir/optimized-ir.ts';
@@ -53,6 +54,7 @@ export type {
     ThrowProvenanceGraph,
     ThrowSite,
     PassedRef,
+    LensRef,
 } from './throw-provenance.ts';
 export { optimizeTypedProgram, prepareProgram } from './optimized-ir/optimize.ts';
 export { verifyOptimizedProgram } from './optimized-ir/verify.ts';
@@ -184,7 +186,7 @@ export function compileLinearWithDiagnostics(
         // Linear lowering still speaks the original vocabulary.
         const linear = lowerLinearProgram(expandNativeProgram(optimized.body));
         try {
-            verifyLinearProgram(linear);
+            if (verifyIR) verifyLinearProgram(linear);
         } catch (error) {
             options.onInvalid?.(linear);
             throw error;

@@ -46,7 +46,7 @@ it('exports Comparable and inspects the payloads of nominal types', () => {
     const eq = 'fn eq(x, y) {x == y}\nfn id(x) x\n';
     expect(() => checkSource(eq + 'eq(id, id)')).toThrow('cannot be compared');
     expect(() =>
-        checkSource('type F := [F((Float) => Float)]\n' + eq + 'eq(F(id), F(id))'),
+        checkSource('type F := [F((Float) ={![]}> Float)]\n' + eq + 'eq(F(id), F(id))'),
     ).toThrow('cannot be compared');
     expect(
         checkSource(

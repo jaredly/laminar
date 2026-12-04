@@ -1,0 +1,6 @@
+type error [open-effects]: A `:=` type has no effect parameters, so `!e` cannot be used in what it holds
+  --> codes/open-effects.lm:1:24
+    |
+  1 | type Task := [Run(() ={!e}> ())]
+    |                        ^
+  = help: list the effects the function may perform, as in `={![Stdout]}>`

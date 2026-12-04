@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test';
-import { checkSource, compileTs } from '../../src/compiler.ts';
+import { checkSource, compileTs, checkProgram, MemoryModuleHost } from '../../src/compiler.ts';
+import { compileTsJavaScript } from '../../src/backends/ts/javascript.ts';
 import { lowerTs } from '../../src/backends/ts/lower.ts';
 import { TsNames } from '../../src/backends/ts/names.ts';
 import { buildTsPackage } from '../../src/backends/ts/build.ts';
@@ -25,6 +26,33 @@ test('source names, generic order, module reservations and anonymous closures ar
     expect(code).toContain('function pair<T,U>(x: T,y: U)');
     expect(code).not.toContain('unit_u2f_');
     expect(code).toContain('rt.closure(');
+});
+
+test('module functions use readable names while preserving identity across collisions and relocation', () => {
+    const compile = (root: string) => {
+        const program = checkProgram(
+            {
+                id: `${root}/main.lm`,
+                path: `${root}/main.lm`,
+                text: 'import Left\nimport Right\n(Left.make(1), Right.make(2))',
+            },
+            {
+                host: new MemoryModuleHost({
+                    [`${root}/Left.lm`]:
+                        'type Left := Int\nfn offset(x) {x + 10}\nimpl Left {fn make(x) {offset(x)}}',
+                    [`${root}/Right.lm`]:
+                        'type Right := Int\nfn offset(x) {x + 20}\nimpl Right {fn make(x) {offset(x)}}',
+                }),
+            },
+        );
+        expect(compileTsJavaScript(program).program.main()).toEqual([11, 22]);
+        return lowerTs(program).code;
+    };
+    const code = compile('/first');
+    expect(code).toContain('function offset(');
+    expect(code).toContain('function offset_2(');
+    expect(code).not.toContain('_u40_');
+    expect(compile('/relocated')).toBe(code);
 });
 
 test('shadowing, duplicate bindings, keywords and runtime/helper collisions preserve identity', () => {

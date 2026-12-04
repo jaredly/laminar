@@ -1,0 +1,341 @@
+import { describe, expect, it } from 'bun:test';
+import { Checker } from '../src/frontend/check.ts';
+import { policyFor, type Mode } from '../src/frontend/mode.ts';
+import { prepareFile } from '../src/frontend/dependencies.ts';
+import { TypeDiagnostic, printScheme } from '../src/frontend/types.ts';
+import { highlightSource } from '../src/highlight.ts';
+import { parseSource } from '../src/parse.ts';
+import { checkProgram, MemoryModuleHost } from '../src/modules.ts';
+
+/** The printed scheme of every function, checked group by group. */
+const schemes = (source: string, mode: Mode = 'pure') => {
+    const checker = new Checker(undefined, undefined, policyFor(mode));
+    const prepared = prepareFile(
+        parseSource(source).items.map((item) => {
+            if (item.kind !== 'valid') throw new Error(`Parse failed: ${source}`);
+            return item.value;
+        }),
+    );
+    for (const group of prepared.typeGroups) checker.addTypes(group.map((t) => t.item));
+    const found: Record<string, string> = {};
+    for (const group of prepared.functionGroups) {
+        const members = checker.checkGroup(
+            group.map((f) => ({ ast: f.item, declaration: f.declaration })),
+        );
+        checker.publishGroup(members);
+        members.forEach((m, i) => (found[group[i]!.name] = printScheme(m.scheme, mode === 'dual')));
+    }
+    return found;
+};
+const scheme = (source: string, mode?: Mode) => Object.values(schemes(source, mode)).at(-1)!;
+const code = (source: string, mode?: Mode) => {
+    try {
+        schemes(source, mode);
+    } catch (error) {
+        if (error instanceof TypeDiagnostic) return error.code;
+        throw error;
+    }
+    return 'accepted';
+};
+
+describe('inferred effects', () => {
+    it.each([
+        ['fn f() 1', '() ={![]}> Int'],
+        ['fn f() sleep(1)', '() ={!Sleep}> ()'],
+        ['fn f() sleep(1)\nfn g() f()', '() ={!Sleep}> ()'],
+        ['fn apply(g) g()', '(() ={a, !e}> b) ={a, !e}> b'],
+        ['fn apply(g) g()\nfn h() apply(fn () sleep(1))', '() ={!Sleep}> ()'],
+        ['fn apply(g) g()\nfn h() apply(fn () 1)', '() ={![]}> Int'],
+        // A variable a caller fills is still printed beside a callee limited to none.
+        [
+            'u :: (() ={![]}> (() ={!e}> ())) ={!e}> ()\nfn u(p) { p()() }',
+            '(() ={![]}> () ={!e}> ()) ={!e}> ()',
+        ],
+        // A builtin used as a value keeps what it does.
+        ['fn h() sleep', '() ={![]}> (Int) ={!Sleep}> ()'],
+    ])('%s', (source, expected) => expect(scheme(source).split(' where ')[0]).toBe(expected));
+
+    it('shares what a recursion group does', () => {
+        const found = schemes(
+            'fn a(n) { if !n == 0 then sleep(1) else b(n - 1) }\nfn b(n) { a(n) }',
+        );
+        expect(found.a).toBe('(Int) ={!Sleep}> ()');
+        expect(found.b).toBe('(Int) ={!Sleep}> ()');
+    });
+    it('follows a dependency to what is injected for it', () => {
+        expect(
+            scheme('fn go() #log(1)\nfn run() {\n inject log = fn (n) sleep(n)\n go()\n }', 'dual'),
+        ).toBe('() ={!Sleep}> mut ()');
+    });
+    it.each(['dual', 'pure'] as const)('counts `spawn` in %s mode', (mode) => {
+        const found = scheme('fn f() { spawn(fn () sleep(1)) }', mode);
+        expect(found).toContain('Sleep');
+        expect(found).toContain('Spawn');
+        expect(scheme('fn f() spawn', mode)).toContain('Spawn');
+    });
+});
+
+describe('written effects', () => {
+    it.each([
+        ['f :: () ={!Sleep}> ()\nfn f() sleep(1)', 'accepted'],
+        ['f :: () ={![Sleep]}> ()\nfn f() sleep(1)', 'accepted'],
+        // Omitted is inferred; `![]` is none.
+        ['f :: () => ()\nfn f() sleep(1)', 'accepted'],
+        ['f :: () ={![]}> ()\nfn f() sleep(1)', 'undeclared-effect'],
+        ['f :: () ={!Random}> ()\nfn f() sleep(1)', 'undeclared-effect'],
+        ['f :: () ={!Sleep, !Random}> ()\nfn f() sleep(1)', 'accepted'],
+        ['f :: () ={!Nope}> ()\nfn f() 1', 'unknown-effect'],
+        ['type Io = [Sleep, Random]\nf :: () ={!Io}> ()\nfn f() sleep(1)', 'accepted'],
+        // A limit on what a parameter may be given survives generalization.
+        [
+            'quiet :: (() ={![]}> ()) => ()\nfn quiet(g) g()\nfn h() quiet(fn () sleep(1))',
+            'undeclared-effect',
+        ],
+        [
+            'quiet :: (() ={![]}> ()) => ()\nfn quiet(g) g()\nfn h(g) quiet(g)\nfn i() h(fn () sleep(1))',
+            'undeclared-effect',
+        ],
+        ['type T := [A(() => ())]\n1', 'missing-effects'],
+        ['type T := [A(() ={!e}> ())]\n1', 'open-effects'],
+        ['type T := [A(() ={![]}> ())]\nfn z() T.A(fn () sleep(1))', 'undeclared-effect'],
+        [
+            'type T := [A(() ={!Sleep}> ())]\nfn y(t) { match t { T.A(f) -> f() } }\nz :: (T) ={![]}> ()\nfn z(t) y(t)',
+            'undeclared-effect',
+        ],
+    ])('%s', (source, expected) => expect(code(source)).toBe(expected));
+
+    it.each([
+        'fn f() 1',
+        'fn f() sleep(1)',
+        'fn f(g) g()',
+        'fn f(g, h) { g()\n h() }',
+        'fn f(g) { sleep(1)\n g() }',
+        'fn f() sleep',
+    ])('reads back the printed type of %s', (definition) => {
+        const printed = scheme(definition);
+        const signature = printed.split(' where ')[0];
+        expect(scheme(`f :: ${signature}\n${definition}`)).toBe(printed);
+    });
+});
+
+describe('constants', () => {
+    // `constant-literal` refuses these by their syntax before the checker sees them, so mark
+    // a parsed function as the one that stands for a constant.
+    const constant = (source: string, mode: Mode) => {
+        const checker = new Checker(undefined, undefined, policyFor(mode));
+        const items = parseSource(source).items.map((item) => {
+            if (item.kind !== 'valid') throw new Error(`Parse failed: ${source}`);
+            return item.value;
+        });
+        const { functionGroups } = prepareFile(items);
+        try {
+            functionGroups.forEach((group, i) => {
+                const members = checker.checkGroup(
+                    group.map((f) => ({
+                        ast:
+                            i === functionGroups.length - 1
+                                ? ({ ...f.item, constant: true } as typeof f.item)
+                                : f.item,
+                        declaration: f.declaration,
+                    })),
+                );
+                checker.publishGroup(members);
+            });
+        } catch (error) {
+            if (error instanceof TypeDiagnostic) return error.code;
+            throw error;
+        }
+        return 'accepted';
+    };
+
+    describe.each(['pure', 'dual'] as const)('in %s mode', (mode) => {
+        it.each([
+            ['fn c() 1', 'accepted'],
+            // Using a function as a value, or making one, performs nothing.
+            ['fn c() sleep', 'accepted'],
+            ['fn c() { fn () sleep(1) }', 'accepted'],
+            ['fn pure() 1\nfn c() pure()', 'accepted'],
+            ['fn c() sleep(1)', 'effect-in-constant'],
+            ['fn f() sleep(1)\nfn c() f()', 'effect-in-constant'],
+            ['fn apply(g) g()\nfn c() apply(fn () sleep(1))', 'effect-in-constant'],
+            ['fn c() { spawn(fn () ())\n 1 }', 'effect-in-constant'],
+            ['c :: () => ()\nfn c() sleep(1)', 'effect-in-constant'],
+        ])('%s', (source, expected) => expect(constant(source, mode)).toBe(expected));
+    });
+});
+
+it('keeps limits and effects across module boundaries', () => {
+    const lib = `type Lib := Int
+impl Lib {
+ quiet :: (() ={![]}> ()) => ()
+ fn quiet(g) g()
+ fn noisy() sleep(1)
+}`;
+    const check = (main: string) => () =>
+        checkProgram(
+            { id: '/app/main.lm', path: '/app/main.lm', text: main },
+            { host: new MemoryModuleHost({ '/app/Lib.lm': lib }) },
+        );
+    expect(check('import Lib\nLib.quiet(fn () ())')).not.toThrow();
+    expect(check('import Lib\nLib.quiet(fn () sleep(1))')).toThrow('Sleep');
+    expect(check('import Lib\nLib.quiet(Lib.noisy)')).toThrow('Sleep');
+});
+
+it('highlights effect names as types', () => {
+    const source = 'f :: (() ={!e}> a) ={![Sleep, ...e]}> a';
+    const spans = highlightSource(source).spans.map((s) => [source.slice(s.start, s.end), s.role]);
+    expect(spans).toContainEqual(['Sleep', 'type']);
+    expect(spans).toContainEqual(['e', 'type']);
+});
+
+describe('lens effects', () => {
+    /** `noisy`'s cleanup sleeps and `quiet`'s does nothing. */
+    const lenses = `fn noisy() ~{
+    lens v <- 1
+    sleep(1)
+}
+fn quiet() ~{
+    lens v <- 1
+    ()
+}
+fn peek(~c) { let _ = dup(~c)
+    () }
+fn end(mut ~c) { peek(~c) }
+fn boom() { throw Boom }
+fn defer(mut ~c) { fn () end(~c) }
+`;
+    const last = (source: string) => scheme(lenses + source, 'dual').split(' where ')[0];
+
+    it.each([
+        // Creating a lens performs its setup, and not its cleanup.
+        ['fn f() ~noisy()', '() ={![]}> mut Int/a!Sleep'],
+        ['fn f() ~{ lens v <- { sleep(1)\n 1 }\n () }', '() ={!Sleep}> mut Int/a![]'],
+        // Whoever ends it does.
+        ['fn f() { let c = ~noisy()\n peek(~c) }', '() ={!Sleep}> mut ()'],
+        ['fn f() peek(~noisy())', '() ={!Sleep}> mut ()'],
+        ['fn f() { noisy() := 2\n () }', '() ={!Sleep}> mut ()'],
+        ['fn f() { let c = ~(noisy(), quiet())\n () }', '() ={!Sleep}> mut ()'],
+        // A moved lens is its new holder's.
+        ['fn f(mut ~c) end(~c)', '(mut ~a!e) ={!e}> mut ()'],
+        ['fn f() { let c = ~noisy()\n end(~c) }', '() ={!Sleep}> mut ()'],
+        ['fn f() defer(~noisy())', '() ={![]}> linear () ={!Sleep}> mut ()'],
+        ['fn f(mut ~c) defer(~c)', '(mut ~a!e) ={![]}> linear () ={!e}> mut ()'],
+        // A returned lens carries what it was given and what its cleanup adds.
+        ['fn f(mut ~c) ~c', '(mut a/b!e) ={![]}> mut a/b!e'],
+        [
+            'fn f(mut ~c) ~{ lens v <- dup(~c)\n c := v\n sleep(1) }',
+            '(mut a/b!e) ={![]}> mut a/b![Sleep, ...e]',
+        ],
+        ['fn f(~c) ~{ lens v <- dup(~c)\n c := v\n sleep(1) }', '(a/b) ={![]}> a/b!Sleep'],
+        ['fn f() ~{\n let c = ~noisy()\n c\n }', '() ={![]}> mut Int/a!Sleep'],
+        // What the body still holds ends with the lens it returns.
+        ['fn f(mut ~a, mut ~b) ~a', '(mut a/b!e, mut ~c!f) ={![]}> mut a/b![...e, ...f]'],
+        // A throw through a lens's scope ends it, even one that would have moved.
+        [
+            'fn f() { let c = ~noisy()\n boom()\n defer(~c) }',
+            '() ={[Boom], !Sleep}> linear () ={!Sleep}> mut ()',
+        ],
+        [
+            'fn k(mut ~c, x) defer(~c)\nfn f() k(~noisy(), boom())',
+            '() ={[Boom], !Sleep}> linear () ={!Sleep}> mut ()',
+        ],
+        [
+            'fn f() { let c = ~noisy()\n try { boom()\n let mut g = defer(~c)\n g() } catch {_ -> ()} }',
+            '() ={!Sleep}> mut ()',
+        ],
+        // The branches that keep a lens another moved end it.
+        [
+            'fn f(b) { let c = ~noisy()\n if b then { let mut g = defer(~c)\n spawn(g) } else () }',
+            '(Bool) ={![Sleep, Spawn]}> mut ()',
+        ],
+        // Lenses that meet are one.
+        [
+            'fn f(b) ~{ match b { true -> quiet()\n false -> noisy() } }',
+            '(Bool) ={![]}> mut Int/a!Sleep',
+        ],
+    ])('%s', (source, expected) => expect(last(source)).toBe(expected));
+
+    it.each([
+        ['f :: () ={![]}> ()\nfn f() { let c = ~noisy()\n () }', 'undeclared-effect'],
+        ['f :: () ={![]}> ()\nfn f() peek(~noisy())', 'undeclared-effect'],
+        ['f :: () ={![]}> ()\nfn f() { let c = ~quiet()\n end(~c) }', 'accepted'],
+        // Borrowing a lens ends nothing.
+        ['f :: (~Int) ={![]}> ()\nfn f(~c) peek(~c)', 'accepted'],
+        ['f :: (mut ~Int!Sleep) ={![]}> ()\nfn f(mut ~c) ()', 'undeclared-effect'],
+        ['f :: (mut ~Int!Sleep) ={!Sleep}> ()\nfn f(mut ~c) ()', 'accepted'],
+        // A limit on a lens survives generalization and reaches through what passes it on.
+        ['f :: (mut ~Int![]) => ()\nfn f(mut ~c) ()\nfn u() f(~noisy())', 'undeclared-effect'],
+        [
+            'f :: (mut ~Int) ={![]}> ()\nfn f(mut ~c) ()\nfn h(mut ~c) f(~c)\nfn u() h(~noisy())',
+            'undeclared-effect',
+        ],
+        ['f :: () => mut ~Int![]\nfn f() ~noisy()', 'undeclared-effect'],
+        ['f :: (mut ~Int!e) ={![]}> ()\nfn f(mut ~c) ()', 'undeclared-effect'],
+        ['f :: (~Int![]) => ()\nfn f(~c) ()', 'invalid-effects'],
+        ['type T := [A((mut ~Int) ={![]}> ())]\n1', 'missing-effects'],
+        ['type T := [A(() ={![]}> mut ~Int)]\n1', 'missing-effects'],
+        ['type T := [A((mut ~Int!e) ={![]}> ())]\n1', 'open-effects'],
+        ['type T := [A(() ={![]}> mut ~Int![])]\nfn z() T.A(fn () ~noisy())', 'undeclared-effect'],
+        [
+            'type T := [A((mut ~Int!Sleep) ={![]}> ())]\nfn z() T.A(fn (mut ~c) ())',
+            'undeclared-effect',
+        ],
+        ['type Io = [Sleep]\nf :: (mut ~Int!Io) ={!Io}> ()\nfn f(mut ~c) ()', 'accepted'],
+    ])('%s', (source, expected) => expect(code(lenses + source, 'dual')).toBe(expected));
+
+    it.each([
+        'fn f(mut ~c) end(~c)',
+        'fn f(mut ~c) ~c',
+        'fn f() ~noisy()',
+        'fn f(mut ~c) defer(~c)',
+        'fn f(mut ~c) ~{ lens v <- dup(~c)\n c := v\n sleep(1) }',
+        'fn f(mut ~a, mut ~b) ~(a, b)',
+    ])('reads back the printed type of %s', (definition) => {
+        const printed = scheme(lenses + definition, 'dual');
+        const signature = printed.split(' where ')[0];
+        expect(scheme(`${lenses}f :: ${signature}\n${definition}`, 'dual')).toBe(printed);
+    });
+
+    it.each([
+        '~File!X',
+        '~File!x',
+        '~File![X, Y]',
+        '~File![]',
+        '=File!X',
+        '~File(a)!X',
+        '=File(a)![...e]',
+        'File/Int!X',
+        'File/=Int!X',
+        'File(a)/=Int(b)!X',
+        '~G.R!X',
+        '~G.R!G.E',
+        '=G.R(a)!X',
+        'G.R(a)/=G.S!X',
+        '~(a, b)!X',
+        '~{a: Int}!X',
+        'mut ~File![X, ...e]',
+    ])('parses %s', (type) => {
+        const report = parseSource(`f :: () => ${type}`);
+        expect(report.items[0]?.kind).toBe('valid');
+        expect(JSON.stringify(report.items)).toContain('"effects"');
+    });
+});
+
+it('keeps lens effects across module boundaries', () => {
+    const lib = `type Lib := Int
+impl Lib {
+ fn noisy() ~{
+  lens v <- 1
+  sleep(1)
+ }
+ quiet :: (mut ~Int![]) => ()
+ fn quiet(mut ~c) ()
+}`;
+    const check = (main: string) => () =>
+        checkProgram(
+            { id: '/app/main.lm', path: '/app/main.lm', text: main },
+            { host: new MemoryModuleHost({ '/app/Lib.lm': lib }), mode: 'dual' },
+        );
+    expect(check('import Lib\n{ let c = ~Lib.noisy()\n () }')).not.toThrow();
+    expect(check('import Lib\nLib.quiet(~Lib.noisy())')).toThrow('Sleep');
+});

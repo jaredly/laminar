@@ -1,4 +1,5 @@
 import {
+    withoutEffects,
     nestedBlocks,
     type Instruction,
     type IRBlock,
@@ -60,7 +61,7 @@ function simplifyRoot(root: IRBlock): void {
                 if (
                     source &&
                     'out' in source &&
-                    JSON.stringify(source.out.type) === JSON.stringify(i.out.type)
+                    withoutEffects(source.out.type) === withoutEffects(i.out.type)
                 ) {
                     replaceValue(root, i.out.id, i.value);
                     b.instructions = b.instructions.filter((v) => v !== i);

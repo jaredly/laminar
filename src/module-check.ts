@@ -26,6 +26,7 @@ import { Inferencer, type TypeDefinition } from './frontend/infer.ts';
 import type { IRScheme } from './typed-ir/typed-ir.ts';
 import { comparableUnions } from './frontend/constraints.ts';
 import { typeOf } from './frontend/identity.ts';
+import { inferredExports } from './published.ts';
 
 type Export = { identity: string; kind: 'type' | 'value'; constant: boolean; loc: number };
 export type ModuleInterface = {
@@ -219,6 +220,7 @@ export function analyzeProgram(root: SourceUnit, options: ModuleGraphOptions = {
         }
         const scope: Scope = { values, types };
         let originalNames: Names | undefined;
+        let ownItems: readonly FlatTopItem[] = [];
         const identity = (name: string) => declarationIdentity(unit.source.id, name.split('.'));
         const rejectionScope: Scope = {
             values: new Map(values),
@@ -311,9 +313,11 @@ export function analyzeProgram(root: SourceUnit, options: ModuleGraphOptions = {
             };
             const remap = (table: ReadonlyMap<string, number>, map: ReadonlyMap<string, string>) =>
                 new Map([...table].map(([name, loc]) => [map.get(name) ?? name, loc]));
+            const items = expanded.items.map(item);
+            if (!rejection) ownItems = items;
             return {
                 ...expanded,
-                items: expanded.items.map(item),
+                items,
                 errors: [...expanded.errors, ...collisions].map((error) => ({
                     ...error,
                     lost: {
@@ -514,6 +518,21 @@ export function analyzeProgram(root: SourceUnit, options: ModuleGraphOptions = {
                     for (const [path, exp] of exports)
                         if (exposes(path, exp).size) leaking.set(path, cause!);
                 }
+            }
+            if (options.published && unit.typeName) {
+                const unspecified = inferredExports({
+                    sourceId: unit.source.id,
+                    items: ownItems,
+                    exports,
+                    publicName: (path) => (path ? `${unit.typeName}.${path}` : unit.typeName!),
+                    values: checked.interface.values,
+                    types: new Map([...metadata.implementation!.types, ...allTypes]),
+                    marks: graph.policy.linearTypes,
+                    named: new Set(types.values()),
+                });
+                if (unspecified.length && !defer)
+                    throw CompileError.inSources(graph.sources, report(unspecified));
+                diagnostics.push(...report(unspecified));
             }
             bindings.set(unit, {
                 // A poisoned name has no definition to export to a host.

@@ -1,3 +1,4 @@
+import { verifyIR } from '../verification.ts';
 import { forwardingErrorRoutes } from '../optimized-ir/errors.ts';
 import { erasedCases } from '../frontend/erase-unions.ts';
 import { focusShape } from '../optimized-ir/focus.ts';
@@ -67,7 +68,7 @@ export function lowerConcreteProgram(
 ): ConcreteProgram {
     const semantic = freezeTree(structuredClone(input));
     const analysis = freezeTree(structuredClone(provided ?? inferRepresentations(semantic)));
-    verifyRepresentations(semantic, analysis);
+    if (verifyIR) verifyRepresentations(semantic, analysis);
     const table = new ConcreteLayoutTable(semantic.target, analysis.layoutDefinitions, 512, (t) =>
             typeLayout(typeGroup(typeKey(t))),
         ),
@@ -687,7 +688,7 @@ export function lowerConcreteProgram(
             code: code.map((c) => c.id).sort(),
         },
     };
-    verifyConcreteProgram(output);
+    if (verifyIR) verifyConcreteProgram(output);
     return freezeTree(output);
 }
 
@@ -722,7 +723,7 @@ export function compileOptimizedConcreteProgram(
     roots: readonly (SpecializationRoot & { parameters?: EntryRepresentationArgument[] })[],
     options: ConcreteCompileOptions = {},
 ): ConcreteProgram {
-    verifyOptimizedProgram(optimized);
+    if (verifyIR) verifyOptimizedProgram(optimized);
     const semantic = specializeOptimizedProgram(optimized, target, roots, {
         maxInstances: options.maxInstances,
     });

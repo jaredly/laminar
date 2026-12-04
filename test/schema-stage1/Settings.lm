@@ -1,0 +1,72 @@
+// The owner side of the stage 1 proof. `Settings` is opaque, so only this file can construct
+// it. `schema()` is the hand-written stand-in for the member that `derive schema` will generate;
+// it returns a `Schema(Settings)` whose decoder is the only public route to a Settings value.
+
+import Schema
+
+type opaque Settings := {title: String, preview: Bool}
+
+impl Settings {
+    fn schema(): Schema(Settings) {
+        let fields = [
+            Schema.field("title", "Title", Schema.stringKind("Title")),
+            Schema.field("preview", "Preview", Schema.boolKind("Preview")),
+        ]
+        let decode = fn (
+            input: Schema.Input,
+        ): Schema.Result(Settings, List(Schema.ValidationError)) {
+            match input {
+                Schema.Input.IRecord(entries) -> {
+                    let title = Schema.decodeString(
+                        Schema.lookup("title", entries),
+                        ["title"],
+                    )
+                    let preview = Schema.decodeBool(
+                        Schema.lookup("preview", entries),
+                        ["preview"],
+                    )
+                    let unknown = Schema.unknownErrors(fields, [], entries)
+                    let errors = Schema.concat(
+                        Schema.errorsOf(title),
+                        Schema.concat(Schema.errorsOf(preview), unknown),
+                    )
+                    match (title, preview) {
+                        (Schema.Result.Ok(title), Schema.Result.Ok(preview)) -> {
+                            if Schema.isEmpty(errors) then {
+                                Schema.Result.Ok(Settings.{title: title, preview: preview})
+                            } else {
+                                Schema.Result.Err(errors)
+                            }
+                        }
+                        _ -> Schema.Result.Err(errors)
+                    }
+                }
+                _ -> Schema.Result.Err([Schema.error([], "shape", "record")])
+            }
+        }
+        let encode = fn (
+            value: Settings,
+        ): Schema.Result(Schema.Input, List(Schema.ValidationError)) {
+            let Settings.{title, preview} = value
+            Schema.Result.Ok(
+                Schema.Input.IRecord([
+                    ("title", Schema.Input.IString(title)),
+                    ("preview", Schema.Input.IBool(preview)),
+                ]),
+            )
+        }
+        Schema.make(Schema.recordKind(fields), decode, encode)
+    }
+
+    // The owner's public reveal operations, used by tests to observe a decoded value. They are
+    // not part of the schema interface and consumers do not need them.
+    fn titleOf(value: Settings): String {
+        let Settings.{title} = value
+        title
+    }
+
+    fn previewOf(value: Settings): Bool {
+        let Settings.{preview} = value
+        preview
+    }
+}

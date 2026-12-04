@@ -335,7 +335,7 @@ export const linearWrapperSamples = [
         // The C backend has no channels.
         backends: ['reference', 'go'],
         source: `// laminar: dual
-type Job := () => mut Int
+type Job := () ={![]}> mut Int
 fn work(jobs, out) {
     match chanRecv(jobs) {
         mut Job.(run) -> chanSend(out, run())
@@ -443,7 +443,7 @@ fn none(x) {
     },
     {
         name: 'a parameterized type with a function, narrowed',
-        source: `type Step(a) := [Done(a), More(Int), Run(() => Int)]
+        source: `type Step(a) := [Done(a), More(Int), Run(() ={![]}> Int)]
 fn finish(s) {
     match s {
         Step.Run(f) -> f()
@@ -843,7 +843,7 @@ fn turnV(~b) {
     },
     {
         name: 'a field holding a function is moved out and refilled',
-        source: `type H := {act: (Int) => Int, name: String}
+        source: `type H := {act: (Int) ={![]}> Int, name: String}
 add :: (Int) => Int
 fn add(x) { x + 5 }
 times :: (Int) => Int

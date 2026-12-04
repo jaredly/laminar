@@ -308,6 +308,7 @@ impl Counter {
                 tag: 'fn',
                 args: [plain(con('@lib@Token')), plain(con('Int'))],
                 result: plain(con('Int')),
+                effects: 0,
             },
         };
         checker.importInterface({
@@ -433,7 +434,7 @@ Point.{x: 3, y: 4}.sum()`),
             expect(run('fn f(r) { r.f(1) }\nf({f: (fn (x) { x + 1 })})', mode)).toBe(2);
             expect(
                 run(
-                    `type R := {f: (Int) => Int}
+                    `type R := {f: (Int) ={![]}> Int}
 fn call(r: R) { r.f(1) }
 call(R.{ f: (fn (x) { x + 1 }) })`,
                     mode,
@@ -441,7 +442,7 @@ call(R.{ f: (fn (x) { x + 1 }) })`,
             ).toBe(2);
             expect(
                 run(
-                    `type R := {f: (Int) => Int}
+                    `type R := {f: (Int) ={![]}> Int}
 fn call(r: R) { (r.f)(1) }
 call(R.{ f: (fn (x) { x + 1 }) })`,
                     mode,

@@ -32,6 +32,7 @@ import {
     LensPart,
     TypeField,
     Needs,
+    EffectTerm,
     NeedsItem,
     UnionPart,
     PatField,
@@ -1077,47 +1078,82 @@ grammar.add('PathPart', [
 grammar.add('TypePart', [
     // TypePart:1
     option(
+        list('', lit('!'), b('name', 'id')),
+        ({ name, node }: { name: Id; node: Node }): TypePart =>
+            ({
+                kind: 'effects',
+                effects: [{ name, loc: name.loc }],
+                bare: true,
+                loc: node.loc,
+            }) as TypePart,
+    ),
+    // TypePart:2
+    option(
+        list('', lit('!'), wrapper('[', null)),
+        ({ node }: { node: Node }): TypePart =>
+            ({ kind: 'effects', effects: [], loc: node.loc }) as TypePart,
+    ),
+    // TypePart:3
+    option(
+        list('', lit('!'), wrapper('[', list(',', many('effects', 'EffectTerm')))),
+        ({ effects, node }: { effects: EffectTerm[]; node: Node }): TypePart =>
+            ({ kind: 'effects', effects, loc: node.loc }) as TypePart,
+    ),
+    // TypePart:4
+    option(
+        list('', lit('!'), wrapper('[', list('\n', many('effects', 'EffectTerm')))),
+        ({ effects, node }: { effects: EffectTerm[]; node: Node }): TypePart =>
+            ({ kind: 'effects', effects, loc: node.loc }) as TypePart,
+    ),
+    // TypePart:5
+    option(
+        list('', lit('!'), wrapper('[', b('one', 'EffectTerm'))),
+        ({ one, node }: { one: EffectTerm; node: Node }): TypePart =>
+            ({ kind: 'effects', effects: [one], loc: node.loc }) as TypePart,
+    ),
+    // TypePart:6
+    option(
         list('', lit('.'), b('name', /^[A-Z]/)),
         ({ name, node }: { name: Id; node: Node }): TypePart =>
             ({ kind: 'segment', name, loc: node.loc }) as TypePart,
     ),
-    // TypePart:2
+    // TypePart:7
     option(
         list('', lit('/')),
         ({ node }: { node: Node }): TypePart =>
             ({ kind: 'over', fixed: false, loc: node.loc }) as TypePart,
     ),
-    // TypePart:3
+    // TypePart:8
     option(
         list('', lit('/=')),
         ({ node }: { node: Node }): TypePart =>
             ({ kind: 'over', fixed: true, loc: node.loc }) as TypePart,
     ),
-    // TypePart:4
+    // TypePart:9
     option(
         list('', lit('~')),
         ({ node }: { node: Node }): TypePart =>
             ({ kind: 'borrow', fixed: false, loc: node.loc }) as TypePart,
     ),
-    // TypePart:5
+    // TypePart:10
     option(
         list('', lit('=')),
         ({ node }: { node: Node }): TypePart =>
             ({ kind: 'borrow', fixed: true, loc: node.loc }) as TypePart,
     ),
-    // TypePart:6
+    // TypePart:11
     option(
         list('', wrapper('(', list(',', many('args', 'Type')))),
         ({ args, node }: { args: Type[]; node: Node }): TypePart =>
             ({ kind: 'args', args, loc: node.loc }) as TypePart,
     ),
-    // TypePart:7
+    // TypePart:12
     option(
         list('', b('name', 'id')),
         ({ name, node }: { name: Id; node: Node }): TypePart =>
             ({ kind: 'word', name, loc: node.loc }) as TypePart,
     ),
-    // TypePart:8
+    // TypePart:13
     option(
         list('', b('type', 'Type')),
         ({ type, node }: { type: Type; node: Node }): TypePart =>
@@ -1227,13 +1263,117 @@ grammar.add('Needs', [
     ),
 ]);
 
+grammar.add('EffectTerm', [
+    // EffectTerm:1
+    option(b('name', 'id'), ({ name, node }: { name: Id; node: Node }): EffectTerm => ({
+        name,
+        loc: node.loc,
+    })),
+    // EffectTerm:2
+    option(
+        list('', lit('...'), b('name', 'id')),
+        ({ name, node }: { name: Id; node: Node }): EffectTerm => ({ name, loc: node.loc }),
+    ),
+    // EffectTerm:3
+    option(
+        list(
+            '',
+            b('first', /^[A-Z]/),
+            lit('.'),
+            b('second', /^[A-Z]/),
+            rest('more', 'PathPart', true),
+        ),
+        ({
+            first,
+            second,
+            more,
+            node,
+        }: {
+            first: Id;
+            second: Id;
+            more: PathPart[];
+            node: Node;
+        }): EffectTerm => ({
+            name: dottedName([first, second, ...more]),
+            loc: node.loc,
+        }),
+    ),
+]);
+
 grammar.add('NeedsItem', [
     // NeedsItem:1
+    option(
+        list('', lit('!'), b('name', 'id')),
+        ({ name, node }: { name: Id; node: Node }): NeedsItem => ({
+            effects: [{ name, loc: node.loc }],
+            loc: node.loc,
+        }),
+    ),
+    // NeedsItem:2
+    option(
+        list(
+            '',
+            lit('!'),
+            b('first', /^[A-Z]/),
+            lit('.'),
+            b('second', /^[A-Z]/),
+            rest('more', 'PathPart', true),
+        ),
+        ({
+            first,
+            second,
+            more,
+            node,
+        }: {
+            first: Id;
+            second: Id;
+            more: PathPart[];
+            node: Node;
+        }): NeedsItem => ({
+            effects: [
+                {
+                    name: dottedName([first, second, ...more]),
+                    loc: node.loc,
+                },
+            ],
+            loc: node.loc,
+        }),
+    ),
+    // NeedsItem:3
+    option(list('', lit('!'), wrapper('[', null)), ({ node }: { node: Node }): NeedsItem => ({
+        effects: [],
+        loc: node.loc,
+    })),
+    // NeedsItem:4
+    option(
+        list('', lit('!'), wrapper('[', list(',', many('effects', 'EffectTerm')))),
+        ({ effects, node }: { effects: EffectTerm[]; node: Node }): NeedsItem => ({
+            effects,
+            loc: node.loc,
+        }),
+    ),
+    // NeedsItem:5
+    option(
+        list('', lit('!'), wrapper('[', list('\n', many('effects', 'EffectTerm')))),
+        ({ effects, node }: { effects: EffectTerm[]; node: Node }): NeedsItem => ({
+            effects,
+            loc: node.loc,
+        }),
+    ),
+    // NeedsItem:6
+    option(
+        list('', lit('!'), wrapper('[', b('one', 'EffectTerm'))),
+        ({ one, node }: { one: EffectTerm; node: Node }): NeedsItem => ({
+            effects: [one],
+            loc: node.loc,
+        }),
+    ),
+    // NeedsItem:7
     option(
         b('field', 'TypeField'),
         ({ field, node }: { field: TypeField; node: Node }): NeedsItem => field,
     ),
-    // NeedsItem:2
+    // NeedsItem:8
     option(b('type', 'Type'), ({ type, node }: { type: Type; node: Node }): NeedsItem => ({
         include: type,
         loc: node.loc,
@@ -1700,59 +1840,64 @@ grammar.add('Type', [
     option(list('', b('one', 'Type')), ({ one, node }: { one: Type; node: Node }): Type => one),
     // Type:17
     option(
+        list('', rest('parts', 'TypePart', true)),
+        ({ parts, node }: { parts: TypePart[]; node: Node }): Type => effected(parts, node.loc),
+    ),
+    // Type:18
+    option(
         wrapper('(', list(',', many('items', 'Type'))),
         ({ items, node }: { items: Type[]; node: Node }): Type =>
             items.length === 1 ? items[0] : ({ type: 'tuple', items, loc: node.loc } as Type),
     ),
-    // Type:18
-    option(wrapper('[', null), ({ node }: { node: Node }): Type => tunion([], node.loc)),
     // Type:19
+    option(wrapper('[', null), ({ node }: { node: Node }): Type => tunion([], node.loc)),
+    // Type:20
     option(
         wrapper('[', list(',', many('items', 'UnionPart'))),
         ({ items, node }: { items: UnionPart[]; node: Node }): Type => tunion(items, node.loc),
     ),
-    // Type:20
+    // Type:21
     option(
         wrapper('[', list('\n', many('items', 'UnionPart'))),
         ({ items, node }: { items: UnionPart[]; node: Node }): Type => tunion(items, node.loc),
     ),
-    // Type:21
+    // Type:22
     option(
         wrapper('[', b('one', 'UnionPart')),
         ({ one, node }: { one: UnionPart; node: Node }): Type => tunion([one], node.loc),
     ),
-    // Type:22
+    // Type:23
     option(
         wrapper('{', list(',', many('fields', 'TypeField'))),
         ({ fields, node }: { fields: TypeField[]; node: Node }): Type => trecord(fields, node.loc),
     ),
-    // Type:23
+    // Type:24
     option(
         wrapper('{', b('one', 'TypeField')),
         ({ one, node }: { one: TypeField; node: Node }): Type => trecord([one], node.loc),
     ),
-    // Type:24
+    // Type:25
     option(wrapper('(', null), ({ node }: { node: Node }): Type => ({
         type: 'tuple',
         items: [],
         loc: node.loc,
     })),
-    // Type:25
+    // Type:26
     option(
         list(' ', lit('mut'), rest('value', 'Type', false)),
         ({ value, node }: { value: Type; node: Node }): Type => mutType(value, node.loc),
     ),
-    // Type:26
+    // Type:27
     option(
         list(' ', lit('once'), rest('value', 'Type', false)),
         ({ value, node }: { value: Type; node: Node }): Type => kinded(value, 'once'),
     ),
-    // Type:27
+    // Type:28
     option(
         list(' ', lit('linear'), rest('value', 'Type', false)),
         ({ value, node }: { value: Type; node: Node }): Type => kinded(value, 'linear'),
     ),
-    // Type:28
+    // Type:29
     option(
         list(
             ' ',
@@ -1767,7 +1912,7 @@ grammar.add('Type', [
             loc: node.loc,
         }),
     ),
-    // Type:29
+    // Type:30
     option(
         list(
             ' ',
@@ -1787,7 +1932,7 @@ grammar.add('Type', [
             node: Node;
         }): Type => ({ type: 'fn', args, needs, body, loc: node.loc }),
     ),
-    // Type:30
+    // Type:31
     option(list(' ', b('one', 'Type')), ({ one, node }: { one: Type; node: Node }): Type => one),
 ]);
 
@@ -2234,11 +2379,45 @@ function dottedType(
     parts: TypePart[],
     loc: number,
 ): Type {
+    const all: TypePart[] = [
+        { kind: 'word', name: first, loc: first.loc },
+        { kind: 'segment', name: second, loc: second.loc },
+        ...parts,
+    ];
+    if (borrowed !== undefined) all.unshift({ kind: 'borrow', fixed: borrowed, loc });
+    return partsType(all, loc);
+}
+
+function effected(parts: TypePart[], loc: number): Type {
+    const at = parts.findIndex((p) => p.kind === 'effects');
+    if (at < 0) fault('this cannot follow a type', parts[1] ?? parts[0]);
+    const suffix = parts[at] as TypePart & { kind: 'effects' };
+    let effects = suffix.effects;
+    const more = parts.slice(at + 1);
+    if (more.length) {
+        if (!suffix.bare || more.some((p) => p.kind !== 'segment'))
+            fault('this cannot follow the effects of a lens', more[0]);
+        const name = dottedName([
+            effects[0].name,
+            ...more.map((p) => (p as TypePart & { kind: 'segment' }).name),
+        ]);
+        effects = [{ name, loc: effects[0].loc }];
+    }
+    const type = partsType(parts.slice(0, at), loc);
+    if (type.type !== 'lens')
+        fault(
+            'only a lens type takes `!` after it; a function lists its effects in `={...}>`',
+            suffix,
+        );
+    return { ...type, effects };
+}
+
+function partsType(parts: TypePart[], loc: number): Type {
     let at = 0;
     const named = (names: Id[]): Type => {
         while (parts[at]?.kind === 'segment')
             names.push((parts[at++] as TypePart & { kind: 'segment' }).name);
-        const name = dottedName(names);
+        const name = names.length > 1 ? dottedName(names) : names[0];
         const next = parts[at];
         if (next?.kind !== 'args') return name;
         at++;
@@ -2251,6 +2430,13 @@ function dottedType(
         ...(fixed ? { replaceable: false } : {}),
         loc,
     });
+    const operand = (next: TypePart): Type => {
+        if (next.kind === 'word') return named([next.name]);
+        if (next.kind === 'type') return next.type;
+        if (next.kind === 'args')
+            return next.args.length === 1 ? next.args[0] : { type: 'tuple', items: next.args };
+        return fault('this cannot follow `/`', next);
+    };
     const rest = (left: Type): Type => {
         const next = parts[at++];
         if (!next) return left;
@@ -2261,18 +2447,16 @@ function dottedType(
         const next = parts[at++];
         if (!next) fault('a type is missing after `/`', parts[at - 2]);
         if (next.kind === 'borrow') return lens(right(), next.fixed);
-        if (next.kind === 'word') return rest(named([next.name]));
-        if (next.kind === 'type') return rest(next.type);
-        if (next.kind === 'args')
-            return rest(
-                next.args.length === 1 ? next.args[0] : { type: 'tuple', items: next.args },
-            );
-        return fault('this cannot follow `/`', next);
+        return rest(operand(next));
     };
-    const left = named([first, second]);
-    if (borrowed === undefined) return rest(left);
+    const first = parts[at++];
+    if (!first) fault('a type is missing here');
+    if (first.kind !== 'borrow') return rest(operand(first));
+    const next = parts[at++];
+    if (!next) fault('a type is missing here', first);
+    const left = operand(next);
     if (at < parts.length) fault('this cannot follow a type', parts[at]);
-    return lens(left, borrowed);
+    return lens(left, first.fixed);
 }
 
 function dottedPat(first: Id, second: Id, parts: PatPart[], loc: number): Pat {
