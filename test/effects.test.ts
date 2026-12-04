@@ -173,11 +173,12 @@ fn defer(mut ~c) { fn () end(~c) }
         ['fn f(mut ~c) ~c', '(mut a/b!e) ={![]}> mut a/b!e'],
         [
             'fn f(mut ~c) ~{ lens v <- dup(~c)\n c := v\n sleep(1) }',
-            '(mut a/b!e) ={!e}> mut a/b![Sleep, ...e]',
+            '(mut a/b!e) ={![]}> mut a/b![Sleep, ...e]',
         ],
         ['fn f(~c) ~{ lens v <- dup(~c)\n c := v\n sleep(1) }', '(a/b) ={![]}> a/b!Sleep'],
         ['fn f() ~{\n let c = ~noisy()\n c\n }', '() ={![]}> mut Int/a!Sleep'],
-        ['fn f(mut ~a, mut ~b) ~a', '(mut a/b!e, mut ~c!f) ={!f}> mut a/b!e'],
+        // What the body still holds ends with the lens it returns.
+        ['fn f(mut ~a, mut ~b) ~a', '(mut a/b!e, mut ~c!f) ={![]}> mut a/b![...e, ...f]'],
         // A throw through a lens's scope ends it, even one that would have moved.
         [
             'fn f() { let c = ~noisy()\n boom()\n defer(~c) }',

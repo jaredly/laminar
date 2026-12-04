@@ -10,6 +10,7 @@ import {
     type DefinitionId,
     type SemanticFlow,
     type SemanticType,
+    type SemanticEffects,
     type Step,
     OPENED,
     UNWRAP,
@@ -354,7 +355,11 @@ export type IRFunction = {
     origin: string;
     type: SemanticType & { tag: 'fn' };
     /** `lens`: the capture is an owned lens focusing `type`, which must end holding `write`. */
-    captures: { place: string; type: SemanticType; lens?: { write: SemanticType } }[];
+    captures: {
+        place: string;
+        type: SemanticType;
+        lens?: { write: SemanticType; effects?: SemanticEffects };
+    }[];
     parameters: { pattern: IRPattern; lensPlace?: string }[];
     body: IRBlock;
 };
@@ -453,6 +458,8 @@ export type TypedProgram = {
     typeAliases?: { name: string; type: SemanticType }[];
     schemaVersion: 1;
     ints?: 'default' | 'exact';
+    /** `eraseEffects` has run, so the types no longer say what anything performs. */
+    effectsErased?: true;
     nominalTypes?: IRNominalType[];
     imports: IRScheme[];
     units: IRUnit[];
@@ -492,6 +499,7 @@ export function mapSemantic(
                 ...(type.capture ? { capture: type.capture } : {}),
                 ...needsProperty(type.needs && mapSemantic(type.needs, variable)),
                 ...throwsProperty(type.throws && mapSemantic(type.throws, variable)),
+                ...(type.effects ? { effects: type.effects } : {}),
             };
         case 'needs':
             return semanticNeeds(
@@ -522,9 +530,31 @@ export function mapSemanticFlow(
                   ? { replaceability: permission }
                   : {}),
               ...(type.owned ? { owned: true as const } : {}),
+              ...(type.effects ? { effects: type.effects } : {}),
           };
 }
-/** Types are structural; property insertion order and solver-local identities do not participate. */
+/**
+ * Remove every effect set, in place, saying whether there was one. Effects change nothing
+ * about a compiled program, so nothing from preparation onwards may tell types apart by them.
+ */
+export function eraseEffects(value: unknown): boolean {
+    if (!value || typeof value !== 'object') return false;
+    const node = value as Record<string, unknown>;
+    let erased = false;
+    if (node.effects && Array.isArray((node.effects as { includes?: unknown }).includes)) {
+        delete node.effects;
+        erased = true;
+    }
+    for (const child of Object.values(node)) erased = eraseEffects(child) || erased;
+    return erased;
+}
+/** A type as text, with everything it says except effects. */
+export const withoutEffects = (type: unknown): string | undefined =>
+    JSON.stringify(type, (key, value) => (key === 'effects' ? undefined : value));
+/**
+ * Types are structural; property insertion order, solver-local identities and effects do not
+ * participate. So no specialization or layout depends on what a function performs.
+ */
 export function typeKey(type: SemanticType): string {
     switch (type.tag) {
         case 'variable':

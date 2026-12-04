@@ -21,6 +21,7 @@ import {
     eraseRecords,
     mapSemantic,
     typeKey,
+    eraseEffects,
     type Instance,
     type IRUnit,
     type TypedProgram,
@@ -207,13 +208,15 @@ export function specializeOptimizedProgram(
     options: { maxInstances?: number } = {},
 ): SpecializedProgram {
     if (verifyIR) verifyOptimizedProgram(optimized);
-    const input = optimized.body;
+    if (verifyIR) verifyTypedProgram(optimized.body);
+    // Effects change nothing about a compiled program, so instances never differ by them.
+    const input = structuredClone(optimized.body);
+    if (eraseEffects(input)) input.effectsErased = true;
     const detached = structuredClone(input);
     // Layouts are derived from these, so they must say what the specialized program does.
     // That includes the unions a declared one holds; its units keep theirs, which may be open.
     const unions = new UnionEraser(input.imports);
     const declared = unions.types(lowerImportNeeds(detached.imports));
-    if (verifyIR) verifyTypedProgram(input);
     const nominal = comparableUnions(input.imports, new Map(), input.nominalTypes);
     const linear = linearUnions(input.imports);
     const config = targetConfig(target),
@@ -265,6 +268,9 @@ export function specializeOptimizedProgram(
                 `Wrong type argument count for ${source}`,
             );
         args = args.map(concrete);
+        // A root's arguments come from the caller, whose program may still say them.
+        args = structuredClone(args);
+        eraseEffects(args);
         for (const b of scheme.bounds ?? []) {
             if (!requirements(b.predicate, args[b.parameter]!, nominal, (name) => linear.has(name)))
                 throw new BackendDiagnostic(

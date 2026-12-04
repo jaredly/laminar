@@ -28,6 +28,7 @@ import { builtinTypes, preludeConstructors } from '../frontend/builtins.ts';
 import { BackendDiagnostic } from '../backend/target.ts';
 import { verifyElaboration } from '../backend/verify-elaboration.ts';
 import { verifyTypedProgram } from './verify-ir.ts';
+import { effectSealer, schemeEffects } from '../frontend/elaborated.ts';
 import {
     encodeInt,
     encodeNumber,
@@ -69,6 +70,7 @@ const rowKey = (row: SemanticType | undefined): string => (row ? typeKey(row) : 
 
 export function importScheme(definition: string, scheme: Scheme): IRScheme {
     const vars = new Map(scheme.quantified.map((id, i) => [id, `${definition}/q${i}`]));
+    const effects = effectSealer();
     const type = (t: Ty): SemanticType => {
         switch (t.tag) {
             case 'meta': {
@@ -93,15 +95,18 @@ export function importScheme(definition: string, scheme: Scheme): IRScheme {
                 );
             case 'union':
                 return semanticUnion(type(t.row));
-            case 'fn':
-                return {
+            case 'fn': {
+                const made: SemanticType & { tag: 'fn' } = {
                     tag: 'fn',
-                    args: t.args.map(flow),
-                    result: flow(t.result),
+                    args: t.args.map((a) => position(a, false)),
+                    result: position(t.result, true),
                     ...(t.capture ? { capture: t.capture } : {}),
                     ...needsProperty(t.needs && type(t.needs)),
                     ...throwsProperty(t.throws && type(t.throws)),
                 };
+                effects.mark(made, t.effects);
+                return made;
+            }
             case 'needs':
                 return semanticNeeds(
                     t.entries.map((e) => ({ name: e.name, type: type(e.type) })),
@@ -130,7 +135,14 @@ export function importScheme(definition: string, scheme: Scheme): IRScheme {
                       ? { owned: true as const }
                       : {}),
               };
-    return {
+    const position = (f: import('../frontend/types.ts').FlowTy, result: boolean): SemanticFlow => {
+        const made = flow(f);
+        // The variable of a borrowed parameter means nothing.
+        if (f.tag === 'flow' && made.tag === 'flow' && (result || made.owned))
+            effects.mark(made, f.effects);
+        return made;
+    };
+    const imported: IRScheme = {
         definition,
         ...(scheme.bounds && { bounds: structuredClone(scheme.bounds) }),
         ...(scheme.rows && { rows: structuredClone(scheme.rows) }),
@@ -138,6 +150,8 @@ export function importScheme(definition: string, scheme: Scheme): IRScheme {
         quantified: [...vars.values()],
         type: type(scheme.body),
     };
+    effects.seal(definition, schemeEffects(scheme.effects));
+    return imported;
 }
 export function defaultIRImports(): IRScheme[] {
     return [
@@ -854,7 +868,8 @@ export function lowerTypedUnit(e: AnalysisDefinition, imports: readonly IRScheme
                         }
                         const write = move.write ?? fail('Missing captured lens contract', n);
                         const value = give(b, n, c.from, { tag: 'flow', read: c.type, write });
-                        return { place: to.place, value: value.id, type: c.type, lens: { write } };
+                        const lens = { write, ...(move.effects ? { effects: move.effects } : {}) };
+                        return { place: to.place, value: value.id, type: c.type, lens };
                     });
                 // The body is its own path: it holds what it captured and was passed.
                 const outer = given,

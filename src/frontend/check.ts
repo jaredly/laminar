@@ -40,6 +40,7 @@ import {
     type Step,
 } from './elaborated.ts';
 import type { ThrowSighting } from '../throws.ts';
+import type { EffectEntry } from '../effects.ts';
 import { importScheme, lowerTypedProgram, lowerTypedUnit } from '../typed-ir/lower-typed.ts';
 import {
     nominalCase,
@@ -81,6 +82,16 @@ export type RecoveredSignature = {
     scheme: Scheme;
 };
 
+/**
+ * A copy of what another file declared, where its effect bounds were written no longer
+ * meaning anything: offsets belong to their own file.
+ */
+function elsewhere<T extends object>(declared: T): T {
+    const copy = structuredClone(declared);
+    const { effects } = copy as { effects?: EffectEntry[] };
+    for (const entry of effects ?? []) for (const limit of entry.limits) limit.loc = NOWHERE;
+    return copy;
+}
 /** Owns persistent definition schemes. A failed check never publishes a definition. */
 export class Checker {
     private environment: Map<string, Scheme>;
@@ -168,20 +179,17 @@ export class Checker {
         for (const name of checked.values.keys())
             if (this.environment.has(name)) throw this.duplicate(name, NOWHERE);
         for (const [name, value] of checked.values) {
-            const scheme = structuredClone(value.scheme);
-            // Where a bound was written is in another file, whose offsets mean nothing here.
-            for (const entry of scheme.effects ?? [])
-                for (const limit of entry.limits) limit.loc = NOWHERE;
+            const scheme = elsewhere(value.scheme);
             this.environment.set(name, scheme);
             this.definitionIds.set(name, value.definition);
         }
         for (const [name, type] of checked.implementation?.types ?? [])
-            this.implementationTypes.set(name, structuredClone(type));
+            this.implementationTypes.set(name, elsewhere(type));
         for (const [name, scheme] of checked.implementation?.constructors ?? [])
-            this.implementationConstructors.set(name, structuredClone(scheme));
-        for (const [name, type] of checked.types) this.types.set(name, structuredClone(type));
+            this.implementationConstructors.set(name, elsewhere(scheme));
+        for (const [name, type] of checked.types) this.types.set(name, elsewhere(type));
         for (const [name, scheme] of checked.constructors)
-            this.constructors.set(name, structuredClone(scheme));
+            this.constructors.set(name, elsewhere(scheme));
     }
     /** A snapshot of where each checked body saw its thrown cases, by elaboration id. */
     get throwSightingsSnapshot(): ReadonlyMap<

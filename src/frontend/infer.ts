@@ -5368,6 +5368,7 @@ export class Inferencer {
                 node: this.builder.node(n),
                 binding: b.id!,
                 write: final,
+                effects: captured.root.ownedLens.effects,
             });
             sub.set(name, captured);
             captureRoots.push(captured.root);
@@ -5525,6 +5526,10 @@ export class Inferencer {
         let result: FlowTy;
         /** The owned parameters the returned lens still rests on, which its end ends. */
         const passedOn = new Set<Root>();
+        /** The effects of ending the returned lens, if the function returns one. */
+        let ofResult: number | undefined;
+        /** Whether an arm of the returned lens may itself end what another keeps. */
+        let mayEndHere = true;
         const handler = this.newHandler(outerPlaces);
         if (n.body.type === 'lens') {
             const view = this.lens(n.body.lens, sub),
@@ -5539,7 +5544,8 @@ export class Inferencer {
                 this.error('escaping-lens', n.loc, 'Returned lens must refer to a lens parameter');
             const read = view.read;
             // What ending the returned lens does is the caller's, not this body's.
-            const returned = freshEffect();
+            const returned = (ofResult = freshEffect());
+            mayEndHere = hasBranch(n.body.lens);
             this.under(returned, () => view.put(write));
             const rests = new Set(
                 (view.provenance ?? view.targets).flatMap(owners).map((t) => t.root),
@@ -5578,10 +5584,15 @@ export class Inferencer {
             else if (this.solver.prune(v.write).tag === 'meta')
                 this.solver.unify(v.write, v.read, n.loc);
         });
-        // An owned lens this body still holds ends as it returns.
-        for (const { root } of [...exits, ...lensEnds.map((v) => ({ root: v.captured }))])
-            if (root.root.ownedLens && !root.root.moved && !passedOn.has(root.root))
-                this.performsEnd(root.root.ownedLens.effects);
+        // An owned lens this body still holds ends as it returns. Where what it returns is
+        // a lens, that waits for the end of the result.
+        for (const { root } of [...exits, ...lensEnds.map((v) => ({ root: v.captured }))]) {
+            const lens = root.root.ownedLens;
+            if (!lens || root.root.moved || passedOn.has(root.root)) continue;
+            if (ofResult !== undefined)
+                this.solver.effects.include(lens.effects, ofResult, n.loc, 'end');
+            if (mayEndHere) this.performsEnd(lens.effects);
+        }
         lensEnds.forEach((v) => {
             if (!trapped) this.solver.unify(v.final, this.ending(v.captured, n.loc), n.loc);
             else if (this.solver.prune(v.final).tag === 'meta')

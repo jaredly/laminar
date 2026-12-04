@@ -3,6 +3,7 @@ import { scalarCopyType } from '../typed-ir/place-semantics.ts';
 import { countUses } from './native.ts';
 import type { InstructionFacts } from './optimized-ir.ts';
 import {
+    withoutEffects,
     nestedBlocks,
     type Cleanup,
     type Instruction,
@@ -104,8 +105,8 @@ function analyzeRoot(
                 if (
                     !safeAcquires.has(i) ||
                     f.tag !== 'flow' ||
-                    JSON.stringify(f.read) !== JSON.stringify(t) ||
-                    JSON.stringify(f.write) !== JSON.stringify(t)
+                    withoutEffects(f.read) !== withoutEffects(t) ||
+                    withoutEffects(f.write) !== withoutEffects(t)
                 )
                     reject.add(slot.place);
             }

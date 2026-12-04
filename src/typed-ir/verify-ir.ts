@@ -1,3 +1,5 @@
+import { isEffectName } from '../effects.ts';
+import type { SemanticEffects } from '../frontend/elaborated.ts';
 import { placeComponent, scalarCopyType } from './place-semantics.ts';
 import { stronglyConnected } from '../frontend/dependencies.ts';
 import { coversPatterns, coveredConstructors } from '../pattern-coverage.ts';
@@ -50,7 +52,7 @@ import {
 } from './typed-ir.ts';
 import { diverges } from '../ir-unwind.ts';
 import { erasedCases } from '../frontend/erase-unions.ts';
-import { runtimeImportErrors } from '../runtime-imports.ts';
+import { runtimeImportErrors, builtinEffects } from '../runtime-imports.ts';
 import { runtimeErrors } from '../runtime-errors.ts';
 
 type Revisions = Map<string, number>;
@@ -76,6 +78,8 @@ type Cap =
           read: SemanticType;
           write: SemanticType;
           effects: { cap: Cap; type: SemanticType }[];
+          /** What ending this lens performs, beside what ending those it rests on does. */
+          ends?: SemanticEffects;
           guards: { place: string; path: Step[]; version: number }[];
       }
     | { kind: 'scope'; inner: Cap; cleanup: Cleanup[]; retire: string[] }
@@ -94,7 +98,13 @@ type Cap =
      * An owned lens taken out of its holder. It borrows nothing, and ending it means leaving
      * `write` behind; `inner` is the producer's own capability when the holder was a scope.
      */
-    | { kind: 'given'; read: SemanticType; write: SemanticType; inner?: Cap }
+    | {
+          kind: 'given';
+          read: SemanticType;
+          write: SemanticType;
+          inner?: Cap;
+          ends?: SemanticEffects;
+      }
     | {
           kind: 'choice';
           read: SemanticType;
@@ -110,8 +120,11 @@ type State = {
     slots: Map<string, Slot>;
     values: Map<string, Value>;
     loans: Map<string, { cap: Cap; type: SemanticFlow & { tag: 'flow' } }>;
-    /** Places holding an owned lens that is still theirs to end, with what it must hold. */
-    held: Map<string, SemanticType>;
+    /**
+     * Places holding an owned lens that is still theirs to end, with what it must hold and
+     * what ending it performs.
+     */
+    held: Map<string, { write: SemanticType; effects?: SemanticEffects }>;
 };
 
 /**
@@ -200,6 +213,117 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
             ) &&
             (!rest || (!!outer.rest && typeKey(rest) === typeKey(outer.rest)))
         );
+    };
+    /** Whether everything `inner` may perform is something `outer` lists. */
+    const effectsWithin = (
+        inner: SemanticEffects | undefined,
+        outer: SemanticEffects | undefined,
+    ): boolean => {
+        if (!inner || inner.id === outer?.id) return true;
+        // Limited to nothing, as `![]` says, and holding nothing.
+        if (
+            !inner.names.length &&
+            !inner.includes.length &&
+            inner.limits?.some((l) => !l.names.length && !l.vars.length)
+        )
+            return true;
+        return (
+            !!outer &&
+            outer.includes.includes(inner.id) &&
+            inner.names.every((n) => outer.names.includes(n))
+        );
+    };
+    /**
+     * Visit each pair of effect sets at one position of two function types of one shape.
+     * `out` is false where a caller supplies the value. A type variable of `a` ends the walk.
+     */
+    const effectPairs = (
+        a: SemanticType,
+        b: SemanticType,
+        visit: (a?: SemanticEffects, b?: SemanticEffects, out?: boolean) => void,
+        out = true,
+    ): void => {
+        const each = (x: SemanticType, y: SemanticType | undefined, o = out) => {
+            if (y) effectPairs(x, y, visit, o);
+        };
+        const position = (x: SemanticFlow, y: SemanticFlow, o: boolean) => {
+            if (x.tag === 'plain') {
+                if (y.tag === 'plain') each(x.value, y.value, o);
+            } else if (y.tag === 'flow') {
+                visit(x.effects, y.effects, o);
+                each(x.read, y.read, o);
+                each(x.write, y.write, !o);
+            }
+        };
+        if (a.tag === 'fn' && b.tag === 'fn') {
+            visit(a.effects, b.effects, out);
+            a.args.forEach((x, n) => position(x, b.args[n]!, !out));
+            position(a.result, b.result, out);
+        } else if (a.tag === 'tuple' && b.tag === 'tuple')
+            a.items.forEach((x, n) => each(x, b.items[n]));
+        else if (a.tag === 'con' && b.tag === 'con') a.args.forEach((x, n) => each(x, b.args[n]));
+        else if (a.tag === 'union' && b.tag === 'union') each(a.row, b.row);
+        else if (a.tag === 'record' && b.tag === 'record')
+            for (const f of a.fields) each(f.type, b.fields.find((g) => g.name === f.name)?.type);
+    };
+    /**
+     * The effects counterpart of `throwsWithin`, over whole types of one definition: a value
+     * of type `from` may go where `into` is expected only if it performs no more.
+     */
+    const effectsFit = (from: SemanticType, into: SemanticType, origin?: string): void => {
+        if (!checksEffects) return;
+        effectPairs(from, into, (a, b, out) => {
+            if (!(out ? effectsWithin(a, b) : effectsWithin(b, a)))
+                fail('A function performs effects where they are not expected', origin);
+        });
+    };
+    /**
+     * The same where the two name their sets differently: `use` must list what `general`, a
+     * signature or the body behind one, says it performs, and keep within its limits.
+     */
+    const effectsCover = (general: SemanticType, use: SemanticType, origin?: string): void => {
+        if (!checksEffects) return;
+        const uses = new Map<string, (SemanticEffects | undefined)[]>();
+        effectPairs(general, use, (a, b) => {
+            if (!a) return;
+            const found = uses.get(a.id);
+            if (found) found.push(b);
+            else uses.set(a.id, [b]);
+        });
+        effectPairs(general, use, (a, b, out) => {
+            if (!a) return;
+            if (out) {
+                if (
+                    !a.names.every((n) => b?.names.includes(n)) ||
+                    !a.includes.every(
+                        (id) => uses.get(id)?.some((u) => effectsWithin(u, b)) ?? true,
+                    )
+                )
+                    fail('A type loses effects that its definition performs', origin);
+            } else
+                for (const limit of a.limits ?? []) {
+                    const allowed = [
+                        ...limit.names,
+                        ...limit.vars.flatMap((id) =>
+                            (uses.get(id) ?? []).flatMap((u) => u?.names ?? []),
+                        ),
+                    ];
+                    if (!b?.names.every((n) => allowed.includes(n)) && b)
+                        fail('An effect limit is exceeded', origin);
+                }
+        });
+    };
+    const validEffects = (e: SemanticEffects): void => {
+        const sets = [e, ...(e.limits ?? []).map((l) => ({ names: l.names, includes: l.vars }))];
+        if (
+            typeof e.id !== 'string' ||
+            sets.some(
+                (s) =>
+                    !s.names.every(isEffectName) ||
+                    !s.includes.every((id) => typeof id === 'string'),
+            )
+        )
+            fail('Invalid effect set');
     };
     const valueType = (t: SemanticFlow): SemanticType =>
         t.tag === 'plain' ? t.value : fail('Expected an owned value type');
@@ -335,6 +459,7 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
                 validType(t.row);
                 return;
             case 'fn':
+                if (t.effects) validEffects(t.effects);
                 t.args.forEach(validFlow);
                 validFlow(t.result);
                 if (t.needs) validType(t.needs);
@@ -354,6 +479,7 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
     const validFlow = (t: SemanticFlow): void => {
         if (t.tag === 'plain') validType(t.value);
         else if (t.tag === 'flow') {
+            if (t.effects) validEffects(t.effects);
             validType(t.read);
             validType(t.write);
         } else fail('Invalid semantic mode');
@@ -362,6 +488,8 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
     // not depend on it. Safety does, so it is checked on what the checker produced. A
     // specialized program may share one instance between types that differ only in this.
     const checksOwnership = !program.units.some((u) => u.id.startsWith('spec_'));
+    // Specialization works on a program whose effects are gone.
+    const checksEffects = checksOwnership && !program.effectsErased;
     const eq = (a: SemanticType, b: SemanticType, origin?: string) => {
         validType(a);
         validType(b);
@@ -544,6 +672,24 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
                     fail(
                         `Native import ${imported.definition} changes checked error ${label}'s payload`,
                     );
+            }
+        }
+        if (checksEffects && imported.definition.startsWith('native/')) {
+            const performs = builtinEffects[imported.definition.slice('native/'.length)] ?? [];
+            const type = imported.type;
+            const listed = type.tag === 'fn' ? type.effects?.names : undefined;
+            if (!performs.every((name) => listed?.includes(name)))
+                fail(`Native import ${imported.definition} omits an effect`);
+            if (imported.definition === 'native/spawn') {
+                const task = type.tag === 'fn' ? type.args[0] : undefined;
+                if (
+                    type.tag !== 'fn' ||
+                    task?.tag !== 'plain' ||
+                    task.value.tag !== 'fn' ||
+                    !task.value.effects ||
+                    !effectsWithin(task.value.effects, type.effects)
+                )
+                    fail('Native spawn must perform what its task does');
             }
         }
         definitions.set(imported.definition, imported);
@@ -834,10 +980,30 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
             while (permit && !outer.loans.has(permit)) permit = loans.get(permit)?.parent;
             return [{ ...c.slot, permit }];
         };
+        /**
+         * What the code being verified may perform: its function's set, or that of the lens
+         * whose end is being followed. A test or the entry expression may perform anything.
+         */
+        let current: SemanticEffects | 'any' | undefined = 'any';
+        const performs = (effects: SemanticEffects | undefined, origin?: string): void => {
+            if (checksEffects && current !== 'any' && !effectsWithin(effects, current))
+                fail('Performs effects that are not listed here', origin);
+        };
+        /** Follow what someone else will perform: whoever has `effects`. */
+        const performedBy = <T>(effects: SemanticEffects | undefined, run: () => T): T => {
+            const surrounding = current;
+            current = effects;
+            try {
+                return run();
+            } finally {
+                current = surrounding;
+            }
+        };
         const apply = (s: State, c: Cap, type: SemanticType): void => {
             switch (c.kind) {
                 case 'given':
                     eq(type, c.write);
+                    performs(c.ends);
                     if (c.inner) apply(s, c.inner, type);
                     return;
                 case 'aslens':
@@ -928,6 +1094,7 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
                     return;
                 case 'call':
                     eq(type, c.write);
+                    performs(c.ends);
                     if (
                         c.guards.some(
                             (g) => revision(s.slots.get(g.place)?.version, g.path) !== g.version,
@@ -971,7 +1138,8 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
                     const contract = s.held.get(action.slot.place) ?? fail('No owned lens to end');
                     if (action.slot.path.length || !full(s, action.slot))
                         fail('Unrestored owned lens');
-                    eq(focus(s, action.slot), contract);
+                    eq(focus(s, action.slot), contract.write);
+                    performs(contract.effects);
                     s.held.delete(action.slot.place);
                     write(s, action.slot, irUnit(), true);
                 } else if (action.kind === 'restored') {
@@ -1132,6 +1300,7 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
                     : undefined;
             const type = mapSemantic(body ?? scheme.type, (id) => args.get(id));
             eq(type, i.type);
+            effectsCover(body ?? scheme.type, i.type);
             return type;
         };
         const pattern = (
@@ -1308,11 +1477,17 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
         ): Cap | undefined => {
             if (f.args.length !== args.length) fail('Call arity mismatch');
             supplies(ambient, f.needs, origin);
+            performs(f.effects, origin);
+            if (detached && checksEffects && current !== 'any' && !current?.names.includes('Spawn'))
+                fail('Spawning is an effect that is not listed here', origin);
             const effects: { cap: Cap; type: SemanticType }[] = [];
             const lent: SlotRef[] = [];
             args.forEach((id, index) => {
                 const v = take(s, id);
                 feq(v.type, f.args[index]);
+                const expected = f.args[index]!;
+                if (v.type.tag === 'plain' && expected.tag === 'plain')
+                    effectsFit(v.type.value, expected.value, origin);
                 if (v.type.tag === 'flow') {
                     const c = cap(v);
                     eq(read(s, c), v.type.read);
@@ -1328,7 +1503,8 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
                     if (parameter.tag === 'flow' && parameter.owned) {
                         if (targets(c).length) fail('Moved lens borrows caller storage', origin);
                         // The callee now ends it, so this path is done with it.
-                        apply(s, c, v.type.write);
+                        const write = v.type.write;
+                        performedBy(parameter.effects, () => apply(s, c, write));
                     } else effects.push({ cap: c, type: v.type.write });
                 }
             });
@@ -1354,6 +1530,7 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
                     read: f.result.read,
                     write: f.result.write,
                     effects,
+                    ends: f.result.effects,
                     guards: effects
                         .flatMap((e) => targets(e.cap))
                         .map((r) => ({
@@ -1531,7 +1708,12 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
                             fail('Constructor tag/signature mismatch');
                         const f = functionType(instantiate(i.instance));
                         if (f.args.length !== i.items.length) fail('Constructor arity mismatch');
-                        i.items.forEach((v, n) => eq(plain(take(s, v)), valueType(f.args[n])));
+                        const used = functionType(i.instance.type);
+                        i.items.forEach((v, n) => {
+                            const item = plain(take(s, v));
+                            eq(item, valueType(f.args[n]));
+                            effectsFit(item, valueType(used.args[n]!), i.origin);
+                        });
                         feq(i.out.type, irPlain(valueType(f.result)));
                         break;
                     }
@@ -1539,6 +1721,7 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
                         if (i.instance.definition.startsWith('constructor/'))
                             fail('Constructor signature used as a global value');
                         fits(irPlain(instantiate(i.instance)), i.out.type);
+                        effectsFit(i.instance.type, valueType(i.out.type), i.origin);
                         break;
                     case 'move': {
                         if (!backingTransfers.has(i)) lexicalPlace(i.slot.place);
@@ -1702,10 +1885,15 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
                                 s.held.get(slot.place) ?? fail('Place holds no owned lens');
                             if (!full(s, slot)) fail('Moved an unrestored lens', i.origin);
                             eq(focus(s, slot), t.read);
-                            eq(t.write, contract);
+                            eq(t.write, contract.write);
                             write(s, slot, irUnit(), true);
                             s.held.delete(slot.place);
-                            result.cap = { kind: 'given', read: t.read, write: t.write };
+                            result.cap = {
+                                kind: 'given',
+                                read: t.read,
+                                write: t.write,
+                                ends: contract.effects,
+                            };
                         }
                         break;
                     }
@@ -1745,7 +1933,9 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
                             fail('A direct native call is neither shared nor detached', i.origin);
                         if (!nativeSemantics(i.instance.definition)?.directCall)
                             fail('Unsupported direct native operation', i.origin);
-                        const f = functionType(instantiate(i.instance));
+                        instantiate(i.instance);
+                        // The instance, which says what this use performs.
+                        const f = functionType(i.instance.type);
                         const computed = verifyCall(
                             s,
                             f,
@@ -1761,6 +1951,7 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
                     case 'closure': {
                         const f = fs.get(i.function) ?? fail('Unknown closure function');
                         fits(irPlain(f.type), i.out.type);
+                        effectsFit(f.type, valueType(i.out.type), i.origin);
                         if (f.captures.length !== i.captures.length)
                             fail('Closure environment mismatch');
                         i.captures.forEach((c, n) => {
@@ -1776,7 +1967,8 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
                             if (targets(moved).length) fail('Captured lens borrows outer storage');
                             eq(v.type.read, expected.type);
                             eq(v.type.write, expected.lens.write);
-                            apply(s, moved, v.type.write);
+                            const write = v.type.write;
+                            performedBy(expected.lens.effects, () => apply(s, moved, write));
                         });
                         break;
                     }
@@ -1981,6 +2173,7 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
                             fail('Only a function that needs nothing can be given needs');
                         if (!throwsWithin(value.throws, out.throws))
                             fail('Widening cannot lose an error a function throws');
+                        effectsFit(value, out, i.origin);
                         const { needs: _, throws: __, ...was } = value;
                         const { needs: ___, throws: ____, ...is } = out;
                         fits(irPlain(was), irPlain(is));
@@ -2206,7 +2399,7 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
             const state = fresh();
             f.captures.forEach((c) => {
                 allocate(state, c.place, c.type);
-                if (c.lens) state.held.set(c.place, c.lens.write);
+                if (c.lens) state.held.set(c.place, c.lens);
             });
             if (f.parameters.length !== f.type.args.length)
                 fail('Function parameter arity mismatch');
@@ -2224,7 +2417,11 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
                     if (!p.lensPlace) fail('Missing lens parameter place');
                     allocate(state, p.lensPlace!, argument.read);
                     lensPlaces.add(p.lensPlace!);
-                    if (argument.owned) state.held.set(p.lensPlace!, argument.write);
+                    if (argument.owned)
+                        state.held.set(p.lensPlace!, {
+                            write: argument.write,
+                            effects: argument.effects,
+                        });
                     pattern(state, p.pattern, argument.read, p.lensPlace);
                 } else {
                     if (p.lensPlace) fail('Plain parameter has a lens place');
@@ -2232,6 +2429,7 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
                 }
             });
             ambient = f.type.needs ?? irUnit();
+            current = f.type.effects;
             handler = {
                 kind: 'function',
                 row: f.type.throws,
@@ -2250,6 +2448,8 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
             handler = nowhere();
             if (f.body.diverges) continue;
             feq(result.type, f.type.result);
+            if (result.type.tag === 'plain' && f.type.result.tag === 'plain')
+                effectsFit(result.type.value, f.type.result.value, f.origin);
             if (result.type.tag === 'flow') {
                 const c = cap(result);
                 const escapes = (state: State, c: Cap): boolean => {
@@ -2268,7 +2468,12 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
                 };
                 if (escapes(state, c)) fail('Lens return escapes owned local storage', f.origin);
                 eq(read(state, c), result.type.read);
-                apply(state, c, result.type.write);
+                // Ending what is returned is its holder's doing, not this function's.
+                const write = result.type.write,
+                    declared = f.type.result;
+                performedBy(declared.tag === 'flow' ? declared.effects : undefined, () =>
+                    apply(state, c, write),
+                );
             }
             if (state.held.size) fail('An owned lens was neither ended nor moved', f.origin);
             f.parameters.forEach((p, n) => {
@@ -2298,8 +2503,11 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
         )
             fail('A reusable definition must create one closed function');
         ambient = irUnit();
+        current = 'any';
         const state = fresh(),
             entry = verifyBlock(u.entry, state);
+        if (u.definition && !u.entry.diverges && entry.type.tag === 'plain')
+            effectsCover(entry.type.value, u.signature.type);
         // A signature may publish an owned result as shared.
         if (!u.entry.diverges) fits(entry.type, irPlain(u.signature.type));
         if (!u.entry.diverges && (state.loans.size || state.values.size || state.slots.size))
