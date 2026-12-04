@@ -20,6 +20,8 @@ export const moduleSamples: {
     files: Record<string, string>;
     source: string;
     expected: unknown;
+    /** Equivalent qualification, checked for identical direct targets and execution. */
+    qualifiedSource?: string;
     linearError?: string;
     compiledExpected?: unknown;
 }[] = [
@@ -281,3 +283,89 @@ moduleSamples.push(
         expected: { kind: 'variant', name: 'Holder', items: [['<Token>']] },
     },
 );
+
+// Receiver spelling must reach the same direct definitions and backend contracts as qualification.
+for (const mode of ['pure', 'dual'] as const) {
+    const mutable = mode === 'dual' ? 'mut ' : '';
+    const prefix = `import Box as B
+fn counted(~count, n) { count := !count + 1
+ B.make(n) }
+`;
+    moduleSamples.push(
+        {
+            name: `${mode}: method chains, opaque generics, native receivers and single evaluation`,
+            mode,
+            files: {
+                '/app/Box.lm': `type opaque Box(a) := a
+impl Box {
+ fn make(value) { Box.(value) }
+ fn map(Box.(value), f) { Box.(f(value)) }
+ fn get(Box.(value)) { value }
+}`,
+            },
+            source: `${prefix}{ let ${mutable}count = 0
+ let n = counted(~count, 3).map(fn (n) { n * 2 }).get()
+ let text = B.make("word").get()
+ let rounded = try { let x = 2.6
+ x.round() } catch { IntConversion(_) -> 0 }
+ (n, text, count, "abc".charList(), rounded) }`,
+            qualifiedSource: `${prefix}{ let ${mutable}count = 0
+ let n = B.get(B.map(counted(~count, 3), fn (n) { n * 2 }))
+ let text = B.get(B.make("word"))
+ let rounded = try { let x = 2.6
+ Float.round(x) } catch { IntConversion(_) -> 0 }
+ (n, text, count, String.charList("abc"), rounded) }`,
+            expected: [6, 'word', 1, ['a', 'b', 'c'], 3],
+        },
+        {
+            name: `${mode}: recursive same-name receiver methods`,
+            mode,
+            files: {},
+            source: `type Tree := [Leaf, Node(Forest)]
+type Forest := [Empty, Cons(Tree, Forest)]
+impl Tree {
+ fn size(t) { match t { Tree.Leaf -> 1; Tree.Node(f) -> f.size() } }
+}
+impl Forest {
+ fn size(f) { match f { Forest.Empty -> 0; Forest.Cons(t, rest) -> t.size() + rest.size() } }
+}
+Tree.Node(Forest.Cons(Tree.Leaf, Forest.Cons(Tree.Node(Forest.Cons(Tree.Leaf, Forest.Empty)), Forest.Empty))).size()`,
+            expected: 2,
+        },
+        {
+            name: `${mode}: methods preserve needs, checked-error restoration and lens results`,
+            mode,
+            files: {},
+            linearError: 'does not support dependencies yet',
+            source: `type Flag := Bool
+impl Flag {
+ fn pick(Flag.(f), ~a, ~b) ~{ match f { true -> a; false -> b } }
+}
+type Counter := Int
+impl Counter {
+ fn read(Counter.(n)) { #setting + n }
+ fn fail(Counter.(n), ~x) { x := !x + n
+ throw Oops }
+}
+{ let ${mutable}x = 1
+ let ${mutable}y = 2
+ let flag = Flag.(true)
+ flag.pick(~x, ~y) := 9
+ try { Counter.(3).fail(~y) } catch { Oops -> () }
+ inject setting = 4
+ (x, y, Counter.(1).read()) }`,
+            expected: [9, 5, 5],
+        },
+    );
+}
+moduleSamples.push({
+    name: 'dual: methods transfer linear opaque ownership before a checked throw',
+    mode: 'dual',
+    files: { '/app/Resource.lm': resourceModule },
+    source: `import Resource as R
+{ let mut r = R.make()
+ let n = R.peek(~r)
+ try { let mut closed = r.transfer().close()
+ throw Closed(closed) } catch { Closed(closed) -> n + closed } }`,
+    expected: 10,
+});

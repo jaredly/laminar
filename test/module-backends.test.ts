@@ -12,51 +12,85 @@ import { executionEnabled } from './backend/backends.ts';
 import { compileTs } from '../src/compiler.ts';
 import { buildTs } from '../src/backends/ts/build.ts';
 import { runJs } from '../src/backends/js/emit.ts';
-for (const sample of moduleSamples) {
-    const options = { ...moduleOptions(sample.files), mode: sample.mode };
-    it(`reference: ${sample.name}`, () => {
-        const program = checkSource(sample.source, options);
-        verifyTypedProgram(program);
-        const result = executeTypedProgram(program);
-        expect<unknown>(result).toEqual(sample.expected);
-        expect(JSON.stringify(result)).not.toContain(opaqueSentinel);
+// Check targets before evaluation, including nested blocks and imported implementations.
+const directTargets = (tree: unknown): string[] => {
+    const found: string[] = [];
+    const visit = (node: unknown): void => {
+        if (!node || typeof node !== 'object') return;
+        if (Array.isArray(node)) return node.forEach(visit);
+        const instruction = node as { op?: string; instance?: unknown };
+        if (instruction.op === 'global') found.push(JSON.stringify(instruction.instance));
+        Object.values(node).forEach(visit);
+    };
+    visit(tree);
+    return found.sort();
+};
+for (const sample of moduleSamples.filter((sample) => sample.qualifiedSource)) {
+    it(`typed IR: method and qualified targets/instantiations: ${sample.name}`, () => {
+        const options = { ...moduleOptions(sample.files), mode: sample.mode };
+        const method = checkSource(sample.source, options);
+        const qualified = checkSource(sample.qualifiedSource!, options);
+        verifyTypedProgram(method);
+        verifyTypedProgram(qualified);
+        expect(directTargets(method.units)).toEqual(directTargets(qualified.units));
+        // No forwarding definitions or synthetic exports are introduced for dot calls.
+        expect(method.units.map((unit) => unit.id)).toEqual(qualified.units.map((unit) => unit.id));
     });
-    if (sample.mode === 'pure')
-        it(`linear/JS: ${sample.name}`, () => {
-            if (sample.linearError)
-                expect(() => compileLinear(sample.source, options)).toThrow(sample.linearError);
-            else expect(runJs(compileLinear(sample.source, options))).toEqual(sample.expected);
+}
+const executionSamples = moduleSamples.flatMap((sample) => [
+    sample,
+    ...(sample.qualifiedSource
+        ? [{ ...sample, name: `${sample.name} (qualified)`, source: sample.qualifiedSource }]
+        : []),
+]);
+for (const sample of executionSamples) {
+    for (const ints of ['default', 'exact'] as const) {
+        const options = { ...moduleOptions(sample.files), mode: sample.mode, ints };
+        const label = `${sample.name} (${ints})`;
+        it(`reference: ${label}`, () => {
+            const program = checkSource(sample.source, options);
+            verifyTypedProgram(program);
+            const result = executeTypedProgram(program);
+            expect<unknown>(result).toEqual(sample.expected);
+            expect(JSON.stringify(result)).not.toContain(opaqueSentinel);
         });
-    for (const [name, flags] of [
-        ['native', { sanitize: true }],
-        ['native', { optimize: true }],
-        ['go', {}],
-        ['wasm32', {}],
-    ] as const)
-        (process.env.LAMINAR_EXEC && executionEnabled(name) ? it : it.skip)(
-            `${name} ${JSON.stringify(flags)}: ${sample.name}`,
-            () => {
-                const target = detectTarget(name);
-                const compiled = compileSource(sample.source, { ...options, target });
-                verifyTypedProgram(compiled.program);
-                const built = buildCompiled(compiled, target, flags);
-                try {
-                    const result = spawnSync(built.command, built.args, {
-                        encoding: 'utf8',
-                        timeout: 30_000,
-                    });
-                    expect(result.stderr).toBe('');
-                    expect(result.status).toBe(0);
-                    expect(JSON.parse(result.stdout.trim())).toEqual(
-                        sample.compiledExpected ?? sample.expected,
-                    );
-                    expect(result.stdout).not.toContain(opaqueSentinel);
-                } finally {
-                    rmSync(built.directory, { recursive: true, force: true });
-                }
-            },
-            60_000,
-        );
+        if (sample.mode === 'pure')
+            it(`linear/JS: ${label}`, () => {
+                if (sample.linearError)
+                    expect(() => compileLinear(sample.source, options)).toThrow(sample.linearError);
+                else expect(runJs(compileLinear(sample.source, options))).toEqual(sample.expected);
+            });
+        for (const [name, flags] of [
+            ['native', { sanitize: true }],
+            ['native', { optimize: true }],
+            ['go', {}],
+            ['wasm32', {}],
+        ] as const)
+            (process.env.LAMINAR_EXEC && executionEnabled(name) ? it : it.skip)(
+                `${name} ${JSON.stringify(flags)}: ${label}`,
+                () => {
+                    const target = detectTarget(name);
+                    const compiled = compileSource(sample.source, { ...options, target });
+                    verifyTypedProgram(compiled.program);
+                    const built = buildCompiled(compiled, target, flags);
+                    try {
+                        const result = spawnSync(built.command, built.args, {
+                            encoding: 'utf8',
+                            timeout: 30_000,
+                        });
+                        expect(result.stderr).toBe('');
+                        expect(result.status).toBe(0);
+                        expect(JSON.parse(result.stdout.trim())).toEqual(
+                            sample.compiledExpected ?? sample.expected,
+                        );
+                        expect(result.stdout).not.toContain(opaqueSentinel);
+                    } finally {
+                        rmSync(built.directory, { recursive: true, force: true });
+                    }
+                },
+                60_000,
+            );
+    }
 }
 import { runCompiledTests } from '../src/compiled-test-runner.ts';
 for (const name of ['native', 'go'] as const)
@@ -64,7 +98,7 @@ for (const name of ['native', 'go'] as const)
         `compiled module tests and rejects: ${name}`,
         () => {
             const reports = runCompiledTests(
-                'import Stack as S\ntest "same" { assertEqual(S.of([1]), S.push(S.empty, 1)) }',
+                'import Stack as S\ntest "same" { assertEqual(S.of([1]), S.empty.push(1)) }',
                 {
                     ...moduleOptions(),
                     dependencies: true,
@@ -163,7 +197,7 @@ const tsResult = (value: unknown): unknown => {
 (process.env.LAMINAR_EXEC ? it : it.skip)(
     'TypeScript: shared module fixtures on Bun and Node with default and exact integers',
     () => {
-        const entries = moduleSamples.flatMap((sample, index) => {
+        const entries = executionSamples.flatMap((sample, index) => {
             return (['default', 'exact'] as const).map((ints) => ({
                 name: `module_${index}_${ints}`,
                 source: compileTs(

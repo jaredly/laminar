@@ -142,6 +142,26 @@ First-class members and direct calls resolve to the existing native IDs (`native
 so specialization, checked errors, ownership and capability checks retain their native contracts.
 The old global source names are removed; runtime import names remain stable.
 
+## Receiver method calls
+
+A known nominal receiver may call a visible member as `r.m(a)`, equivalent to `T.m(r, a)`.
+Temporary values and chains work, evaluating each receiver once. Imported opaque types and
+builtin receivers use the same direct-call lowering: `"abc".charList()` selects `native/charList`,
+and a Float's `.round()` preserves `Float.round`'s checked `IntConversion` error. Use the
+conversion's actual owner; an Int does not acquire `Float.fromInt` as a method.
+
+The receiver follows the existing parameter ownership policy; lens-first members remain
+qualified (`Vector.size(~v)`). Methods may return lenses. Structural or unresolved place
+receivers keep function-field behavior, and `(r.m)(a)` explicitly calls a field. Bare `r.m`
+does not capture a receiver. Missing and ineligible members report `unknown-member` and
+`method-not-callable`; non-nominal temporaries report `method-receiver`. A record field/function
+member collision reports `member-field-collision` at declaration.
+
+CLI commands and browser-safe APIs share these rules. Methods introduce no runtime dispatch,
+wrappers, capabilities or backend restrictions beyond the equivalent qualified call. See
+[receiver inference](type-inference.md#receiver-method-calls) and the
+[executable example](../../examples/method-calls.lm).
+
 ## Supported language
 
 Everything the checker accepts compiles and matches the reference, except the
