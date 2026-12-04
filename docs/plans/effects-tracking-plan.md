@@ -259,7 +259,10 @@ to a body could silently change what the library promises.
 - Private definitions, and modules checked for ordinary builds, may still infer.
 - The error is `inferred-export`, and its help prints the inferred signature to paste in.
 
-There is no publish step today. Until there is one, this is a checker option.
+There is no publish step today. Until there is one, this is a checker option:
+`laminar check <file> --published`, which checks every type module the file reaches. `where`
+constraints cannot be written yet, so they are still inferred, and the offered signature leaves
+them out.
 
 ## Constants and comptime
 

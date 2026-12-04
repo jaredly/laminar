@@ -322,7 +322,22 @@ export function effectPrinter(
         }
         return `...${found}`;
     };
-    const source = (e: EffectEntry) => !e.includes.length && given.has(e.id);
+    /** Whether `id` can never hold anything but what `of` does: a call of it adds nothing. */
+    const within = (id: number, of: number, seen: Set<number>): boolean => {
+        if (id === of || seen.has(id)) return true;
+        seen.add(id);
+        const entry = table.get(id);
+        if (!entry || entry.names.length) return false;
+        const all = (vars: readonly number[]) => vars.every((v) => within(v, of, seen));
+        return (
+            entry.limits.some((l) => !l.names.length && all(l.vars)) ||
+            (!given.has(id) && all(entry.includes))
+        );
+    };
+    // A signature's own variable may include those that can bring it nothing, such as a
+    // callee limited to `![]`, and is still the one a caller fills.
+    const source = (e: EffectEntry) =>
+        given.has(e.id) && e.includes.every((v) => within(v, e.id, new Set()));
     return (id) => {
         const entry = table.get(id);
         if (!entry) return [];

@@ -37,6 +37,11 @@ export type ModuleGraphOptions = {
     /** Strict is the default; deferral only recovers regions with a declared executable interface. */
     typeErrors?: TypeErrorMode;
     /**
+     * Check each type module as a published library: every export must state every part of
+     * its type (`inferred-export`).
+     */
+    published?: boolean;
+    /**
      * Called once, with every diagnostic, when checking succeeds only because errors were
      * deferred. Rendering it applies the usual limit on how many are shown.
      */

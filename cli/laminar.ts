@@ -4,7 +4,7 @@ import { createFilesystemModuleHost } from '../src/module-filesystem.ts';
 /**
  * Laminar compiler command.
  *
- *   laminar check <file>
+ *   laminar check <file> [--published]
  *   laminar emit  <file> [--target native|wasm32|go|ts] [-o <path>]
  *                        [--export <name,...> --header <path>] [--concrete]
  *                        [--specialize-lenses <name,...|*>]
@@ -27,6 +27,8 @@ import { createFilesystemModuleHost } from '../src/module-filesystem.ts';
  * on the reference evaluator unless a compiled `--target` is given.
  * `--target ts` emits the generic TypeScript module (inlining the runtime) or runs it;
  * `--ints exact` selects 64-bit bigint integers there.
+ * `check --published` checks each type module as a published library, whose exports must
+ * state every part of their types.
  * `--type-errors defer`, the default of `run`, `build`, `emit` and `test`, reports type errors
  * on stderr and compiles anyway; reaching invalid code is then a fatal trap. `strict` refuses
  * such a program, as `check` always does.
@@ -73,7 +75,7 @@ import {
 } from '../src/backends/ts/runtimeExportNames.ts';
 import { format as formatTypeScript } from 'oxfmt';
 
-const usage = `usage: laminar check <file>
+const usage = `usage: laminar check <file> [--published]
        laminar emit <file> [--target native|wasm32|go|ts] [-o <path>] [--export <name,...> --header <path>] [--concrete]
        laminar emit <file> --target linear|js|ts [-o <path>] [--ints default|exact]
        laminar run <file> [--target native|wasm32|go|reference|js|ts] [--optimize] [--sanitize] [--time]
@@ -110,6 +112,7 @@ function parseArgs(argv: string[]) {
         ints: undefined as 'default' | 'exact' | undefined,
         runtime: undefined as string | undefined,
         time: undefined as true | undefined,
+        published: false,
         typeErrors: undefined as TypeErrorMode | undefined,
     };
     for (let i = 0; i < rest.length; i++) {
@@ -159,6 +162,8 @@ function parseArgs(argv: string[]) {
         } else if (arg === '--runtime') {
             const path = rest[++i] ?? '';
             flags.runtime = path;
+        } else if (arg === '--published') {
+            flags.published = true;
         } else if (arg === '--time') {
             flags.time = true;
         } else if (arg === '--ints') {
@@ -187,6 +192,8 @@ function parseArgs(argv: string[]) {
         throw new CompileError('usage', 'usage', usage);
     if (flags.typeErrors && command === 'check')
         throw new CompileError('usage', 'usage', `check is always strict\n${usage}`);
+    if (flags.published && command !== 'check')
+        throw new CompileError('usage', 'usage', `--published needs check\n${usage}`);
     if (flags.dependencies && command !== 'test')
         throw new CompileError('usage', 'usage', '--dependencies needs test');
     if (flags.filter !== undefined && command !== 'test')
@@ -328,7 +335,7 @@ async function main(argv: string[]): Promise<number> {
             sourceRoot: args.sourceRoot,
         };
         if (args.command === 'check') {
-            checkSource(source, programOptions);
+            checkSource(source, { ...programOptions, published: args.published });
             console.log(`${file}: ok`);
             return 0;
         }

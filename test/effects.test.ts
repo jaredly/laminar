@@ -46,6 +46,11 @@ describe('inferred effects', () => {
         ['fn apply(g) g()', '(() ={a, !e}> b) ={a, !e}> b'],
         ['fn apply(g) g()\nfn h() apply(fn () sleep(1))', '() ={!Sleep}> ()'],
         ['fn apply(g) g()\nfn h() apply(fn () 1)', '() ={![]}> Int'],
+        // A variable a caller fills is still printed beside a callee limited to none.
+        [
+            'u :: (() ={![]}> (() ={!e}> ())) ={!e}> ()\nfn u(p) { p()() }',
+            '(() ={![]}> () ={!e}> ()) ={!e}> ()',
+        ],
         // A builtin used as a value keeps what it does.
         ['fn h() sleep', '() ={![]}> (Int) ={!Sleep}> ()'],
     ])('%s', (source, expected) => expect(scheme(source).split(' where ')[0]).toBe(expected));
