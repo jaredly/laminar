@@ -5,9 +5,41 @@ Status: exploratory proposal (2026-12-04). Two requirements are settled: this wo
 is complete. No effectful builtins remain. The architecture must also support the `imageDraw`
 use case below, including application-supplied types, type-directed derivation and generated host
 bindings; these need not ship in the initial CLI slice. Exact syntax and implementation choices
-remain proposals.
+remain proposals. Platform-required names are matched directly in the application root scope,
+including imported aliases; there is no application `provides` renaming map. Deferred type errors
+remain available for every backend and for both ordinary and optimized builds, with an explicit
+strict flag to fail the build.
 Examples of manifests, commands and hosted declarations describe proposed interfaces, not features
 available today.
+
+## Plan breakdown before implementation
+
+Keep this document as the architecture, sequencing and acceptance criteria. Before implementing
+the corresponding phases, extract the following focused implementation plans. The schema plan is
+linked below; the other breakouts are still planned.
+
+| Plan to extract | Scope | When needed |
+| --- | --- | --- |
+| [Schema derivation](derive-schema-plan.md) | `derive schema`, supported types, schema traversal, typed construction, opacity, metadata/defaults and JS conversion. This capability is useful beyond platforms. | Before the schema and `imageDraw` work in phase 5. |
+| Host bindings and artifacts | Hosted implementations, host-callable wrappers, per-backend ABI generation, ownership/errors, resource borrowing, profile manifests and artifact assembly. Keep both directions of the host boundary together. | The basic bindings are needed for phase 1; extend the plan for assembly, async drivers and resources in later phases. |
+| Platform effects and runtime migration | Move every effectful builtin behind platforms; cover task/channel integration, effect identities, the compatibility platform and deferred-error behavior. The completion gate is no builtin introducing effects. | Before the migration in phase 3, after effects tracking. |
+
+Keep the core language feature in this plan: application/platform headers, package imports and
+visibility, required-name matching (including `import ./Settings as Config`), application-supplied
+type requirements and capability checking, and platform/adapter selection. Those pieces form one
+coherent contract rather than independent projects.
+
+Create two more plans when their work approaches:
+
+- **`imageDraw` implementation:** an integration project exercising schema derivation, resource
+  borrowing, native CLI products and browser artifacts against one shared application contract.
+- **Package distribution:** remote fetching, content hashes, lockfiles and dependency resolution.
+  Local package identities and boundaries remain part of the core platforms work; distribution
+  follows independently.
+
+Do not split out each backend, effect declaration or manifest field as a separate plan. Keep work
+together where it needs one shared design and acceptance test, and preserve the cross-backend gates
+in this parent document when implementation details move into child plans.
 
 ## Goal and recommendation
 
@@ -88,23 +120,20 @@ The compiler's pure numeric/collection builtins remain available independently o
 For illustration, an application might eventually look like this:
 
 ```text
-// Proposed application configuration, alongside main.lm:
-platform = "./platforms/portable-cli/platform.json"
-entry = "main.lm"
-provides = { main = "main" }
+// main.lm; application headers and package imports are proposed syntax.
+app { pf: platform "./platforms/portable-cli" }
 
-// main.lm; pf is a proposed package import prefix, not current import syntax.
-import pf/Console
+import pf.Console
 
 fn main() {
     Console.line("hello")
 }
 ```
 
-The configuration format and package prefix are open choices. A sidecar manifest is the suggested
-first implementation because it avoids committing to new application headers. Preserve lowercase
-program files and capitalized type modules. Reserve a package namespace explicitly; do not silently
-reinterpret existing bare imports or let a local directory impersonate the selected platform.
+Use Laminar headers for the semantic contract and a separate manifest for host assembly. Package
+imports such as `pf.Console` resolve a declared package alias; slash paths retain their existing
+local module meaning. Preserve lowercase program files and capitalized type modules. A local
+directory must not impersonate a declared package. Exact header grammar remains to be finalized.
 
 ### Application requirements and startup
 
@@ -112,6 +141,12 @@ The platform describes the named types and values/functions it requires from the
 including their types, ownership, checked errors and effects. The simplest CLI contract requires
 one `main` function. A later server platform could require a request handler; a UI platform could
 require initialization, update and render functions over an application-chosen model type.
+
+Match those names directly against the application's root scope. A platform requiring `main`
+requires that name, rather than a mapping from an arbitrarily named entry. A required type can be
+supplied with `import ./Settings as Config`; that alone establishes the required binding, preserves
+the original nominal identity and requires no additional export or `provides` declaration. Missing
+names receive a contract diagnostic. This is separate from foreign symbol mappings described below.
 
 Separate these requirements from the functions exposed to foreign host code. A Laminar wrapper
 can supply dependencies, catch language errors, translate data and invoke the application. The
@@ -140,16 +175,23 @@ concurrent callbacks need separate documented contracts before enabling server/U
 
 ### Hosted operations
 
-Introduce a compiler-checked declaration for an operation implemented by the selected host. Keep
-the spelling undecided; conceptually it records:
+Use associated `effect` declarations and bodyless `hosted` signatures in platform type modules.
+For example, a fragment inside the platform's `Canvas.lm`:
 
 ```text
-operation: console.write
-signature: (String) -> () with the declared write error
-arguments: owned
-observable effect: Stdout
-completion: may wait for host completion
+impl Canvas {
+    effect Draw
+
+    hosted putPixel:
+        (~Canvas, Int, Int, Rgb) ={BoundsError, !Canvas.Draw}> ()
+}
 ```
+
+`Canvas.Draw` names an effect associated with the platform's checked type-module identity.
+`hosted` replaces a function body; an adapter supplies the implementation. Retain a single typing
+authority in this signature, including ownership and checked errors. Completion/suspension and
+foreign symbol bindings are adapter metadata validated against the shared contract. Ordinary
+wrappers remain normal `fn` declarations.
 
 The declaration is the typing authority. An adapter maps a stable operation ID to its foreign
 implementation; source users call the ordinary `Console` member that wraps it. Hosted functions
@@ -168,10 +210,16 @@ package boundaries even before remote package management exists.
 
 ### An explicit support matrix
 
-Give each adapter an explicit backend, environment selector, compiler host-ABI version, build
-inputs and output kind. Match against `TargetConfig` rather than adding another competing triple
-or pointer-layout system. Suggested normalized backend IDs are `c`, `go`, `ts`, and `reference`.
-Environment selectors refine existing runtime profiles and, where needed, OS/architecture constraints.
+Declare adapters under compiler-defined target profiles such as `c-native`, `go-native`,
+`ts-browser`, `ts-node` and `wasm-browser`. A profile fixes a valid backend/runtime/toolchain family;
+the manifest does not independently combine `backend = c` with `runtime = go`. Profiles constrain
+and resolve to `TargetConfig`, rather than introducing a competing physical layout system. Keep
+OS/architecture restrictions and exact toolchain versions explicit where needed. Distinct profiles
+still matter within one backend, such as TypeScript in Node versus a browser.
+
+Each adapter supplies build inputs, host-ABI version and output packaging appropriate to that
+profile. Host source is an implementation input, not a third independently selected execution axis.
+Exact profile names and manifest fields below are proposed, not current CLI options.
 
 Illustrative inventory; these are possible adapters, not support claims about current code:
 
@@ -265,6 +313,32 @@ The application supplies `Config` explicitly, potentially from its own type modu
 is a type binding, not a demand that every application use a particular filename. Both the entry
 signature and generated configuration operations refer to the same bound nominal type.
 
+Suggested concrete contract and application header syntax:
+
+```laminar
+// platform.lm
+platform "imageDraw"
+requires {
+    type Config derives schema
+    main: (Config, ~Canvas) ={!Canvas.Draw}> ()
+}
+exposes [Canvas, Rgb]
+
+// Application main.lm
+app { pf: platform "./platforms/imageDraw" }
+import ./Settings as Config
+import pf.Canvas
+import pf.Rgb
+
+fn main(config, canvas) {
+    // Application drawing code; handle BoundsError here.
+}
+```
+
+Platform implementation code refers to requirements through a checker-supplied `app.Config` /
+`app.main` namespace, without a source import cycle. The application defines/imports the expected
+names directly; it does not repeat them in an application export list.
+
 `main` above must handle `BoundsError` itself; a different contract could permit it to escape and
 have the platform entry wrapper report it. Choose the error policy explicitly. `CanvasDraw` records
 an observable platform operation even though access to the canvas also follows lens ownership rules.
@@ -304,6 +378,11 @@ hardcode a drawing UI.
 Provide a compiler-supported way for a platform to request a schema and checked construction/
 conversion operations for an application-supplied type. Prefer this bounded, type-directed
 derivation over unrestricted runtime reflection or arbitrary compile-time platform scripts.
+
+Extend the existing `derive` item syntax with `derive schema` in the defining type's `impl`.
+The platform requests that capability with `type Config derives schema`; the requirement checks
+the owner's authorization rather than performing an implicit derive through module privacy.
+Schema derivation is effect-free and does not authorize new hosted operations.
 
 The compiler supplies the type structure and safe constructors/conversions. The platform uses
 those through ordinary Laminar code or generated host bindings to implement CLI parsing, help,
@@ -430,6 +509,68 @@ Use declarative backend build recipes, not arbitrary shell commands, for the fir
 C hosts may use source or ABI-tagged objects; Go hosts need pinned module metadata; JS hosts need
 explicit module dependencies. The adapters may require different foreign languages/toolchains.
 
+### Profile-specific host inputs and startup
+
+Replace independently configurable backend/runtime/host triples with profile-specific sections.
+Illustrative manifest skeleton:
+
+```toml
+[platform]
+contract = "platform.lm"
+
+[targets.c-native]
+sources = ["host/c/main.c", "host/c/canvas.c"]
+bindings = "host/c/bindings.json"
+output = "executable"
+
+[targets.go-native]
+module = "host/go"
+bindings = "host/go/bindings.json"
+output = "executable"
+
+[targets.wasm-browser]
+sources = ["host/wasm/canvas.c"]
+module = "host/wasm/index.js"
+bindings = "host/wasm/bindings.json"
+
+[targets.ts-browser]
+module = "host/browser/index.ts"
+bindings = "host/browser/bindings.json"
+```
+
+Fields are validated by profile: `sources` are C inputs for these C-based profiles, `module` is a
+Go module root or JS/TS entry module as appropriate. Source builds are the first case; prebuilt
+objects/libraries need explicit ABI/target compatibility metadata later. This skeleton leaves the
+exact binding-file schema open rather than implying that a directory alone specifies an ABI.
+
+Profile names are compiler-defined; a platform implements a supported profile rather than inventing
+one. An execution environment such as Wasmtime/WASI requires a separate profile from browser Wasm.
+`output` selects an artifact kind within a profile, never its execution environment. For example,
+`c-native` may allow executable, static-library and shared-library outputs; a WASI profile could
+support command and reactor outputs. Each profile declares its permitted kinds. Omit `output` when
+only one kind is permitted; do not repeat the profile with values such as `browser-wasm`. The browser
+entries above assume one module/bundle kind. Additional output kinds need explicit profile support.
+
+There is no ambiguous `entry = Driver.run` field. Distinguish three boundaries:
+
+1. The application supplies the platform-required `main` in Laminar.
+2. Platform Laminar wrappers invoke `app.main`, construct/borrow resources and translate errors.
+   The compiler generates foreign-callable bindings for explicitly selected wrappers.
+3. The foreign host owns its conventional startup: C `main`, Go `main`, or the JS/TS entry module.
+   It calls generated wrapper bindings and implements hosted operations.
+
+For a native C executable, the platform's `main.c` supplies the actual C `main`. It includes a
+generated header and calls the exported platform wrapper through its generated C symbol. A linked
+host object/static library could provide that startup in a later prebuilt-input design; it is not
+a Laminar function magically named `Driver`. Go uses generated Go bindings and its own `main`.
+The browser module exposes `draw` or mounts the form and calls generated Wasm/JS wrapper bindings;
+it does not need a native process entrypoint.
+
+Binding declarations must separately describe Laminar-wrapper-to-host exports and hosted-operation
+implementations. Validate names, signatures and duplicate symbols, and root all selected wrappers
+before optimization. Explicit foreign symbol mapping is useful here; it does not require renaming
+application requirements. Exact export/binding syntax remains an implementation design question.
+
 Resolution must distinguish application, platform and ordinary package roots. Enforce exposed
 modules and package-private boundaries, canonicalize aliases/symlinks, and reject imports that
 escape those boundaries. Today's source root is a lookup base, not this security/privacy boundary.
@@ -454,6 +595,21 @@ when a cached host template is otherwise unchanged.
 
 The platform host is trusted foreign code. Restricting available Laminar I/O is useful authority
 control, but does not sandbox its host. Avoid claims of runtime isolation from module privacy alone.
+
+### Deferred type errors and build policy
+
+Allow deferred type errors on every backend, in both ordinary and optimized builds, including
+production and published artifacts. Preserve the existing CLI policy: build/emit/run/test default
+to deferral, and `--type-errors strict` makes type errors fail the build. Optimization, platform
+selection or publication must not implicitly enable strict checking. `check` remains the explicit
+strict validation command. Keep the low-level API's explicit `typeErrors` policy available.
+
+Follow the existing deferred-error recovery rules: report diagnostics and trap if invalid code is
+reached, without turning the trap into a catchable checked error. Preserve enough valid interface
+information to generate the required host ABI. Syntax/import errors, invalid target declarations
+and requirements without a recoverable executable interface still fail; this is a recovery limit,
+not a production-only restriction. In particular, missing required names or an unavailable Config
+schema cannot be repaired by inventing a type or ABI.
 
 ## Alternatives and tradeoffs
 
@@ -496,6 +652,8 @@ diagnostics. Contract checking works in memory without foreign toolchains. Switc
 preserves checked interfaces and nominal identities.
 Keep type requirements distinct from value requirements in the contract representation, even if
 application-supplied types and derivations are implemented in a later phase.
+Verify that `import ./Settings as Config` satisfies a required `Config` without a second declaration
+or export map, and that required value names are matched directly.
 
 ### Phase 3: assemble artifacts and migrate ambient I/O
 
@@ -519,6 +677,8 @@ each effect now originates in a platform declaration. No builtin independently i
 including through first-class values, spawn syntax, cleanup or compatibility entrypoints. Retained
 builtins can propagate callback/cleanup effects without introducing effects of their own. This is a
 completion gate for the platforms work, not an optional later cleanup.
+Exercise recoverable deferred errors in ordinary and optimized platform builds on every supported
+backend; the same cases must fail with `--type-errors strict`. Do not add a stricter publication mode.
 
 ### Phase 4: async drivers and wider backend coverage
 
@@ -560,19 +720,36 @@ Gate: a platform author can add a host operation through declarations and adapte
 without adding a compiler builtin. New data shapes still require compiler-supported marshalling;
 new instruction semantics remain compiler work. Document both boundaries for platform authors.
 
-## Decisions to settle before implementation
+## Settled direction and remaining design work
 
-- Sidecar manifest versus application/platform headers; exact package import syntax and defaults.
-- The first CLI entry type, exit/error behavior and handling of existing final-expression programs.
-- Hosted declaration syntax, initial transferable types and host-ABI version policy.
-- Binding application-supplied types into required signatures and derivation requests without source cycles.
-- The supported configuration subset, metadata/default mechanism and owner-authorized opaque conversions.
-- JS configuration encoding, generated runtime decoding and bounded canvas/resource borrowing.
-- How platform task operations use compiler intrinsics while preserving the platform-only effect boundary.
-- Standard effect identity representation and migration from the completed builtin effect table.
-- Whether explicit platform selection initially requires strict type checking even when the
-  playground's compatibility adapter permits deferred errors; publication should require strict checks.
-- How platform-specific libraries pin the selected identity before a general package manager exists.
+The direction is settled: effects tracking precedes platforms; only platforms introduce effects;
+application requirements use fixed names with imported type aliases accepted; associated effects,
+hosted signatures and `derive schema` provide the declaration model. Semantic headers and dotted
+package imports are the proposed surface, with a separate assembly manifest. Compiler-defined
+profiles select valid backend/environment families, and output kinds vary only within a profile.
+Foreign hosts own startup and invoke generated platform wrappers. Deferred errors remain available
+in all build configurations, with `--type-errors strict` opting into build failure.
+
+The remaining questions are concrete contracts, not reasons to reopen that direction:
+
+- **Foreign binding interface (before the first prototype):** exact declarations in both directions,
+  supported transferable types, generated ownership/error conversions and host-ABI versioning.
+- **CLI lifecycle and compatibility (before migration):** initial entry type, exit/error conventions,
+  implicit bundled-platform selection and the existing final-expression behavior. Exact profile
+  names, manifest fields and artifact assembly rules also need an implementation specification.
+- **Tasks and effect identities (before removing effectful builtins):** how retained task syntax
+  resolves platform operations, how compiler runtime services implement them, and how standard
+  effect identities migrate and compare across platform packages.
+- **Schema programming interface (before `imageDraw`):** how platform code traverses a schema and
+  constructs a typed Config, initial supported shapes, defaults/help/ranges, owner-authorized opaque
+  conversion, JS encodings and bounded resource borrowing. Prove a parser and form against the same
+  interface before fixing all derivation details.
+- **Platform-specific dependencies (before package distribution):** how libraries declare and pin
+  the selected platform identity and how local package boundaries evolve into locked remote bundles.
+
+Detailed grammar, requirement substitution and code-generation mechanics can be specified during
+their implementation phases within these constraints; no new application renaming mechanism or
+independently selectable backend/runtime pair is needed.
 
 The first implementation should settle the small CLI slice, rather than all of these domains at
 once. Its decisive demonstration is one application and one public contract running through two
