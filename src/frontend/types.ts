@@ -131,8 +131,16 @@ export type Scheme = {
 };
 export type RowKind = 'record' | 'union';
 /** `kind` absent means the row is a record's remainder. */
-export type RowConstraint = { parameter: number; lacks: string[]; kind?: 'union' };
-export const con = (name: string, ...args: Ty[]): Ty => ({ tag: 'con', name, args });
+export type RowConstraint = {
+    parameter: number;
+    lacks: string[];
+    kind?: 'union';
+};
+export const con = (name: string, ...args: Ty[]): Ty => ({
+    tag: 'con',
+    name,
+    args,
+});
 export const tuple = (...items: Ty[]): Ty => ({ tag: 'tuple', items });
 const byName = (a: { name: string }, b: { name: string }) =>
     a.name < b.name ? -1 : a.name > b.name ? 1 : 0;
@@ -140,7 +148,11 @@ const byName = (a: { name: string }, b: { name: string }) =>
 export const record = (fields: { name: string; type: Ty }[], rest?: Ty): Ty => {
     if (rest?.tag === 'record') return record([...fields, ...rest.fields], rest.rest);
     if (rest && !fields.length) return rest;
-    return { tag: 'record', fields: [...fields].sort(byName), ...(rest ? { rest } : {}) };
+    return {
+        tag: 'record',
+        fields: [...fields].sort(byName),
+        ...(rest ? { rest } : {}),
+    };
 };
 export type RecordTy = Ty & { tag: 'record' };
 export const union = (row: Ty): Ty => ({ tag: 'union', row });
@@ -152,7 +164,11 @@ export const unionOf = (cases: { name: string; args: Ty[] }[], rest?: Ty): Ty =>
             rest,
         ),
     );
-export const plain = (value: Ty, mode: Ty = OWNED): FlowTy => ({ tag: 'plain', value, mode });
+export const plain = (value: Ty, mode: Ty = OWNED): FlowTy => ({
+    tag: 'plain',
+    value,
+    mode,
+});
 /** A parameter that only reads its argument, so it accepts shared and owned values alike. */
 export const reads = (value: Ty): FlowTy => plain(value, SHARED);
 /** The builtin channel type, `Chan(a)`. */
@@ -189,7 +205,11 @@ export const needs = (entries: Need[], rest?: Ty): Ty => {
     if (rest?.tag === 'needs') return needs([...entries, ...rest.entries], rest.rest);
     if (rest && !entries.length) return rest;
     // A stable sort: entries of one name keep their order.
-    return { tag: 'needs', entries: [...entries].sort(byName), ...(rest ? { rest } : {}) };
+    return {
+        tag: 'needs',
+        entries: [...entries].sort(byName),
+        ...(rest ? { rest } : {}),
+    };
 };
 export const NO_NEEDS: Ty = needs([]);
 export const isNothing = (t: Ty | undefined): boolean =>
@@ -340,7 +360,10 @@ export function mapFlow(t: FlowTy, f: (t: Ty) => Ty): FlowTy {
  * in a parameter or a dependency. One in a lens or a declared type's argument is neither,
  * since whoever holds it may put something there but nothing says it is theirs to choose.
  */
-export function effectPositions(t: Ty): { open: Set<number>; given: Set<number> } {
+export function effectPositions(t: Ty): {
+    open: Set<number>;
+    given: Set<number>;
+} {
     const handed = new Set<number>(),
         given = new Set<number>(),
         held = new Set<number>();
@@ -377,7 +400,10 @@ export function effectPositions(t: Ty): { open: Set<number>; given: Set<number> 
         walk(f.write, !out, true);
     };
     walk(t, true, false);
-    return { open: new Set([...handed].filter((id) => !given.has(id) && !held.has(id))), given };
+    return {
+        open: new Set([...handed].filter((id) => !given.has(id) && !held.has(id))),
+        given,
+    };
 }
 
 /** A copy of `t` with the effect variable of each arrow and lens replaced. */
@@ -445,11 +471,16 @@ export class Solver {
             if (error.related.length === 2) break;
         }
         if (limit.loc >= 0)
-            error.related.push({ loc: limit.loc, label: 'the limit is written here' });
+            error.related.push({
+                loc: limit.loc,
+                label: 'the limit is written here',
+            });
         error.help.push(
             limit.parameter
                 ? `this limits what the function may be given. To accept any callback, write an effect variable, as in \`() ={!e}> ()\`, and add \`!e\` to the effects of the function that calls it`
-                : `add \`${written.startsWith('!') ? written : `!${written}`}\` to the \`={...}>\` that limits it`,
+                : `add \`${
+                      written.startsWith('!') ? written : `!${written}`
+                  }\` to the \`={...}>\` that limits it`,
         );
         throw error;
     }
@@ -541,7 +572,9 @@ export class Solver {
             loc,
             message ??
                 // A note may start by closing the sentence it is added to.
-                `type mismatch between \`${left}\` and \`${right}\`${note ? `: ${note((t) => this.printed(t)).replace(/^\. /, '')}` : ''}`,
+                `type mismatch between \`${left}\` and \`${right}\`${
+                    note ? `: ${note((t) => this.printed(t)).replace(/^\. /, '')}` : ''
+                }`,
         );
         error.mismatch = {
             whole: this.unifying ?? [a, b],
@@ -800,7 +833,9 @@ export class Solver {
             throw new TypeDiagnostic(
                 'needy-dependency',
                 loc,
-                `A function stored in a dependency cannot need dependencies itself, but this one needs ${t.entries.map((e) => e.name).join(', ')}`,
+                `A function stored in a dependency cannot need dependencies itself, but this one needs ${t.entries
+                    .map((e) => e.name)
+                    .join(', ')}`,
             );
         this.unify(t, NO_NEEDS, loc);
     }
@@ -829,7 +864,9 @@ export class Solver {
             throw new TypeDiagnostic(
                 'needs-mismatch',
                 loc,
-                `These functions need different dependencies: ${printNeeds(this.resolve(a))} and ${printNeeds(this.resolve(b))}`,
+                `These functions need different dependencies: ${printNeeds(
+                    this.resolve(a),
+                )} and ${printNeeds(this.resolve(b))}`,
             );
         };
         const left = this.prune(a),
@@ -1024,7 +1061,9 @@ export class Solver {
         throw new TypeDiagnostic(
             'type-mismatch',
             loc,
-            `expected ${kind === 'union' ? 'a union' : 'a record'}, but found \`${this.printed(found)}\``,
+            `expected ${
+                kind === 'union' ? 'a union' : 'a record'
+            }, but found \`${this.printed(found)}\``,
         );
     }
     /** Require that `row` is a row, or a row variable, without the label `label`. */
@@ -1107,9 +1146,12 @@ export class Solver {
                     throw new TypeDiagnostic(
                         'constructor-arity',
                         loc,
-                        `Constructor ${f.name} is given ${one.items.length} argument${one.items.length === 1 ? '' : 's'} in one place and ${other.items.length} in another: ${this.printTogether(
-                            [a, b],
-                        )
+                        `Constructor ${f.name} is given ${one.items.length} argument${
+                            one.items.length === 1 ? '' : 's'
+                        } in one place and ${other.items.length} in another: ${this.printTogether([
+                            a,
+                            b,
+                        ])
                             .map((t) => `\`${t}\``)
                             .join(' and ')}`,
                     );
@@ -1239,7 +1281,12 @@ export class Solver {
         if (row.tag !== 'record') return '';
         const names = row.fields.map((f) => f.name);
         if (!names.length) return '';
-        return `. ${names.join(', ')} ${names.length === 1 ? 'is' : 'are'} not declared, so ${names.length === 1 ? 'it makes' : 'they make'} a structural union, which is never ${named.name}${this.misspelled(names, this.declaredConstructors)}`;
+        return `. ${names.join(', ')} ${names.length === 1 ? 'is' : 'are'} not declared, so ${
+            names.length === 1 ? 'it makes' : 'they make'
+        } a structural union, which is never ${named.name}${this.misspelled(
+            names,
+            this.declaredConstructors,
+        )}`;
     }
     /** Whether a union is anywhere within `t`. */
     private holdsUnion(t: Ty): boolean {
@@ -1425,7 +1472,9 @@ export class Solver {
                 const located = new TypeDiagnostic(
                     'mode-mismatch',
                     loc,
-                    `${this.printed(a)} and ${this.printed(b)} differ in who owns ${what}: it is \`mut\` in one and shared in the other, and neither fits where the other is expected`,
+                    `${this.printed(a)} and ${this.printed(
+                        b,
+                    )} differ in who owns ${what}: it is \`mut\` in one and shared in the other, and neither fits where the other is expected`,
                 );
                 located.positioned = true;
                 throw located;
@@ -1667,12 +1716,43 @@ export function printScheme(scheme: Scheme, marks = false): string {
     return printType(scheme.body, scheme, marks);
 }
 
+/** Where in a printed function type its own arrow lists errors and effects. */
+export type PrintedSpans = {
+    type: string;
+    throws?: [number, number];
+    effects?: { span: [number, number]; terms: string[] };
+};
+
+export function printSchemeSpans(scheme: Scheme, marks = false): PrintedSpans {
+    let terms: string[] | undefined;
+    // The printer marks what it writes, and the marks are then taken out.
+    const marked = printType(scheme.body, scheme, marks, undefined, (found) => (terms = found));
+    let type = '';
+    const at: number[] = [];
+    for (const c of marked) {
+        const mark = spanMarks.indexOf(c);
+        if (mark < 0) type += c;
+        else at[mark] = type.length;
+    }
+    return {
+        type,
+        ...(at[0] === undefined ? {} : { throws: [at[0], at[1]!] as [number, number] }),
+        ...(at[2] === undefined || !terms
+            ? {}
+            : { effects: { span: [at[2], at[3]!] as [number, number], terms } }),
+    };
+}
+/** The starts and ends of the errors and of the effects; no type is written with these. */
+const spanMarks = '\u0001\u0002\u0003\u0004';
+
 export function printType(
     t: Ty,
     scheme?: Scheme,
     marks = false,
     /** The names given to variables so far, which types printed together share. */
     names = new Map<number, string>(),
+    /** Mark where `t`'s own arrow lists errors and effects, and report the effect terms. */
+    spanned?: (effects: string[]) => void,
 ): string {
     /** Row parameters print as the records they stand for; labels a record shows are implied. */
     const rows = new Map(
@@ -1740,14 +1820,24 @@ export function printType(
         const id = rowId(thrown);
         const together = n !== undefined && id !== undefined && linked.get(n) === id;
         if (!together) {
-            if (thrown)
+            if (thrown) {
+                const written =
+                    thrown.tag === 'record' ? show(union(thrown)) : `[...${show(thrown, true)}]`;
                 parts.push(
-                    thrown.tag === 'record' ? show(union(thrown)) : `[...${show(thrown, true)}]`,
+                    spanned && f === t ? `${spanMarks[0]}${written}${spanMarks[1]}` : written,
                 );
+            }
             // On the type's own arrow, a lone variable that nothing links brings no errors.
             else if (n !== undefined && (linked.has(n) || f !== t)) parts.push('[]');
         }
-        if (effects) parts.push(writeEffects(effects(f.effects)));
+        if (effects) {
+            const terms = effects(f.effects);
+            const written = writeEffects(terms);
+            if (spanned && f === t) {
+                spanned(terms);
+                parts.push(`${spanMarks[2]}${written}${spanMarks[3]}`);
+            } else parts.push(written);
+        }
         return row || thrown || effects ? `={${parts.join(', ')}}>` : '=>';
     };
     const needsParts = (row: Ty): string[] => {

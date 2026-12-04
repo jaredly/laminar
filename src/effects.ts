@@ -128,6 +128,22 @@ export class EffectGraph {
                 if (!found.has(from)) found.set(from, { next: v, edge });
         return found;
     }
+    /** `variable` and every variable it includes. */
+    reach(variable: number): ReadonlySet<number> {
+        return new Set(this.reaching(variable).keys());
+    }
+    /**
+     * Where two types were made one on the way of `name` to `variable`, nearest its source
+     * and other than at `except`.
+     */
+    mergedAt(name: string, variable: number, except?: number): number | undefined {
+        const reached = this.reaching(variable);
+        const origin = this.value(variable, reached).get(name);
+        if (origin === undefined) return undefined;
+        return this.path(name, origin, reached).find(
+            (e) => e.why === 'merge' && e.loc >= 0 && e.loc !== except,
+        )?.loc;
+    }
     /** What `variable` holds: each name and rigid variable, with a variable that has it. */
     value(variable: number, reached = this.reaching(variable)): Map<Atom, number> {
         const atoms = new Map<Atom, number>();
@@ -239,7 +255,12 @@ export class EffectGraph {
                 );
                 return [
                     fresh,
-                    { id: fresh, names: names.sort(), includes: [...includes], limits: [] },
+                    {
+                        id: fresh,
+                        names: names.sort(),
+                        includes: [...includes],
+                        limits: [],
+                    },
                 ];
             }),
         );

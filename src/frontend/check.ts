@@ -40,6 +40,7 @@ import {
     type Step,
 } from './elaborated.ts';
 import type { ThrowSighting } from '../throws.ts';
+import type { EffectSightings } from '../effect-sightings.ts';
 import type { EffectEntry } from '../effects.ts';
 import { importScheme, lowerTypedProgram, lowerTypedUnit } from '../typed-ir/lower-typed.ts';
 import {
@@ -190,6 +191,11 @@ export class Checker {
         for (const [name, type] of checked.types) this.types.set(name, elsewhere(type));
         for (const [name, scheme] of checked.constructors)
             this.constructors.set(name, elsewhere(scheme));
+    }
+    private effectSightings = new Map<DefinitionId, () => EffectSightings>();
+    /** A snapshot of where each checked body performs effects, by elaboration id. */
+    get effectSightingsSnapshot(): ReadonlyMap<DefinitionId, () => EffectSightings> {
+        return new Map(this.effectSightings);
     }
     /** A snapshot of where each checked body saw its thrown cases, by elaboration id. */
     get throwSightingsSnapshot(): ReadonlyMap<
@@ -774,9 +780,12 @@ export class Checker {
             });
         });
         // A failed definition publishes nothing, which matches the scheme behavior above.
-        for (const member of checked)
+        for (const member of checked) {
             if (member.throwSightings)
                 this.throwSightings.set(member.elaboration.id, member.throwSightings);
+            if (member.effectSightings)
+                this.effectSightings.set(member.elaboration.id, member.effectSightings);
+        }
         return checked;
     }
     /**
@@ -1003,6 +1012,11 @@ export class Checker {
             : results;
         published.forEach((result, i) => {
             this.installSignature(signatures[i]!);
+            if ('checked' in result && result.checked.effectSightings)
+                this.effectSightings.set(
+                    result.checked.elaboration.id,
+                    result.checked.effectSightings,
+                );
             if ('checked' in result && result.checked.throwSightings)
                 this.throwSightings.set(
                     result.checked.elaboration.id,

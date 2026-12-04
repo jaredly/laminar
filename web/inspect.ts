@@ -30,6 +30,8 @@ export type Inspection = {
     items: TopLevelItem[];
     /** Calls and `throw`s that explain each definition's thrown cases. */
     throwProvenance: ThrowProvenanceGraph;
+    /** The same for each definition's effects. */
+    effectProvenance: ThrowProvenanceGraph;
 };
 export type InspectRequest = { id: number; source: string; backend: Backend };
 export type InspectResponse = Inspection & { id: number };
@@ -44,17 +46,20 @@ export function inspectSource(source: string, backend: Backend): Inspection {
         code: '',
         items: [],
         throwProvenance: { definitions: [] },
+        effectProvenance: { definitions: [] },
     };
     try {
         // Deferred errors are still errors here: they are shown beside what compiled anyway.
-        const { program, items, throwProvenance } = checkSourceWithItems(source, {
+        const checked = checkSourceWithItems(source, {
             typeErrors: 'defer',
             onTypeErrors: (errors) => {
                 result.error = errors.render();
             },
         });
-        result.items = items;
-        result.throwProvenance = throwProvenance;
+        const { program } = checked;
+        result.items = checked.items;
+        result.throwProvenance = checked.throwProvenance;
+        result.effectProvenance = checked.effectProvenance;
         result.typed = printTypedProgram(program);
         if (resolvePolicy(source).mode === 'pure') {
             try {

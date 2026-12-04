@@ -34,13 +34,18 @@ select { font-size: 11px; max-width: 190px; padding: 5px 25px 5px 9px; }
 .type-kind.fn { color: #8eb8ff; } .type-kind.constant { color: #e4c79b; } .type-kind.entry { color: #a5e5c8; }
 .type-name { color: #dce5ef; font-weight: 600; overflow-wrap: anywhere; }
 .type-signature { color: #7bd5c9; overflow-wrap: anywhere; }
-button.type-throws { padding: 0 5px; border: 1px solid #5b3a44; border-radius: 4px; background: #2a2029; color: #ffbdc1; font: inherit; line-height: 1.4; }
-button.type-throws:hover:not(:disabled) { background: #3a2a33; }
-.type-exceptions { margin: 0 9px 6px 61px; padding: 4px 0 4px 12px; list-style: none; border-left: 2px solid #72434a; color: #ffbdc1; font: 12px/1.7 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
-.type-exceptions li { white-space: pre-wrap; overflow-wrap: anywhere; }
-button.type-exception { display: flex; justify-content: space-between; gap: 10px; width: 100%; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
-button.type-exception:hover:not(:disabled) { color: #ffd7da; }
-button.type-exception:disabled { cursor: default; }
+button.type-abbreviation { padding: 0 5px; border: 1px solid #5b3a44; border-radius: 4px; background: #2a2029; color: #ffbdc1; font: inherit; line-height: 1.4; }
+button.type-abbreviation:hover:not(:disabled) { background: #3a2a33; }
+button.type-abbreviation.effect { border-color: #35566b; background: #1d2a35; color: #a9d8ff; }
+button.type-abbreviation.effect:hover:not(:disabled) { background: #263849; }
+.type-cases { margin: 0 9px 6px 61px; padding: 4px 0 4px 12px; list-style: none; border-left: 2px solid #72434a; color: #ffbdc1; font: 12px/1.7 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+.type-cases li { white-space: pre-wrap; overflow-wrap: anywhere; }
+button.type-case { display: flex; justify-content: space-between; gap: 10px; width: 100%; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+button.type-case:hover:not(:disabled) { color: #ffd7da; }
+button.type-case:disabled { cursor: default; }
+.type-cases.effect { border-left-color: #3f6480; color: #a9d8ff; }
+.type-cases.effect button.type-case:hover:not(:disabled) { color: #d3ecff; }
+.type-cases.effect .type-throw-sites { border-left-color: #3f6480; }
 .type-site-count { flex-shrink: 0; color: #b98d93; font-size: 11px; }
 .type-throw-sites { margin: 2px 0 5px; padding: 0 0 0 14px; list-style: none; border-left: 1px solid #72434a; white-space: normal; }
 .type-throw-sites li { white-space: normal; }

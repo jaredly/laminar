@@ -54,6 +54,7 @@ export type {
     ThrowProvenanceGraph,
     ThrowSite,
     PassedRef,
+    LensRef,
 } from './throw-provenance.ts';
 export { optimizeTypedProgram, prepareProgram } from './optimized-ir/optimize.ts';
 export { verifyOptimizedProgram } from './optimized-ir/verify.ts';

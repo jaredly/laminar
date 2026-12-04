@@ -2,9 +2,18 @@ import React from 'react';
 import type { Backend } from './backends.ts';
 import type { Inspection, InspectResponse } from './inspect.ts';
 
-type State = { source: string; backend: Backend; result?: Inspection; pending: boolean };
+type State = {
+    source: string;
+    backend: Backend;
+    result?: Inspection;
+    pending: boolean;
+};
 export function useInspection(source: string, backend: Backend): Pick<State, 'pending' | 'result'> {
-    const [state, setState] = React.useState<State>({ source, backend, pending: true });
+    const [state, setState] = React.useState<State>({
+        source,
+        backend,
+        pending: true,
+    });
     React.useEffect(() => {
         let active = true;
         const publish = (result?: Inspection) => {
@@ -38,6 +47,7 @@ export function useInspection(source: string, backend: Backend): Pick<State, 'pe
                         code: '',
                         items: [],
                         throwProvenance: { definitions: [] },
+                        effectProvenance: { definitions: [] },
                         error: `Compiler worker failed: ${detail}${location}`,
                     });
                     worker?.terminate();
@@ -52,6 +62,7 @@ export function useInspection(source: string, backend: Backend): Pick<State, 'pe
                     code: '',
                     items: [],
                     throwProvenance: { definitions: [] },
+                    effectProvenance: { definitions: [] },
                     error: String(error),
                 });
             }
