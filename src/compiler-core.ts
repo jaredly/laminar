@@ -73,6 +73,8 @@ export type Compiled = {
     concrete: ConcreteProgram;
     language: 'c' | 'go' | 'ts';
     code: string;
+    /** Empty in strict mode; all deferred source diagnostics are retained, including omitted display errors. */
+    diagnostics: readonly import('./diagnostics.ts').Diagnostic[];
 };
 
 /**
@@ -82,10 +84,13 @@ export type Compiled = {
  */
 export function compileSource(source: string, options: CompileOptions): Compiled {
     const checked = checkedInput(source, options);
-    return compileProgram(checked.program, checked.sources, {
-        ...options,
-        specializeLenses: sourceLensSelectors(checked, options.specializeLenses),
-    });
+    return {
+        ...compileProgram(checked.program, checked.sources, {
+            ...options,
+            specializeLenses: sourceLensSelectors(checked, options.specializeLenses),
+        }),
+        diagnostics: checked.diagnostics,
+    };
 }
 
 /** Root source spellings resolve before canonical module identities reach specialization. */
@@ -128,6 +133,7 @@ export function compileProgram(
             concrete,
             language,
             code: language === 'go' ? emitGo(concrete) : emitC(concrete),
+            diagnostics: [],
         };
     } catch (error) {
         throw backendError(error, source, program);
@@ -145,6 +151,17 @@ export function compileLinear(
         onInvalid?: (program: LinearProgram) => void;
     } = {},
 ): LinearProgram {
+    return compileLinearWithDiagnostics(source, options).program;
+}
+
+/** The deferred counterpart to `compileLinear`; strict compilation returns an empty diagnostic list. */
+export function compileLinearWithDiagnostics(
+    source: string,
+    options: SourceOptions & {
+        optimization?: OptimizationOptions;
+        onInvalid?: (program: LinearProgram) => void;
+    } = {},
+): { program: LinearProgram; diagnostics: readonly import('./diagnostics.ts').Diagnostic[] } {
     // Shared values would break the single-use rule.
     if (resolvePolicy(source, options.mode).mode === 'dual')
         throw new CompileError(
@@ -164,7 +181,7 @@ export function compileLinear(
             options.onInvalid?.(linear);
             throw error;
         }
-        return linear;
+        return { program: linear, diagnostics: checked.diagnostics };
     } catch (error) {
         throw backendError(error, checked.sources, program);
     }
@@ -182,6 +199,7 @@ export type CompiledLibrary = {
     code: string;
     /** C declarations for the host: exports, handle types and disposal functions. */
     header: string;
+    diagnostics: readonly import('./diagnostics.ts').Diagnostic[];
 };
 
 /**
@@ -314,7 +332,14 @@ export function compileLibrary(
             '#endif',
             '',
         ].join('\n');
-        return { program, optimized, concrete, code: printC(unit), header };
+        return {
+            program,
+            optimized,
+            concrete,
+            code: printC(unit),
+            header,
+            diagnostics: checked.diagnostics,
+        };
     } catch (error) {
         throw backendError(error, checked.sources, program);
     }
@@ -328,6 +353,7 @@ function checkedInput(source: string, options: SourceOptions) {
             program: lowerCheckedProgram(checked),
             sources: checked.graph.sources,
             rootBindings: checked.rootBindings,
+            diagnostics: checked.diagnostics,
         };
     }
     const root = programSource(source, options);
@@ -349,7 +375,7 @@ function checkedInput(source: string, options: SourceOptions) {
         throw new CompileError('usage', 'unknown-ints', `Unknown integer mode ${ints.invalid}`);
     try {
         const program = lowerTypedProgram(
-            checked.elaborations,
+            checked.executable,
             checked.imports,
             checked.nominalTypes,
         );
@@ -361,6 +387,7 @@ function checkedInput(source: string, options: SourceOptions) {
                     [...checked.interface.values].map(([name, value]) => [name, value.definition]),
                 ),
             },
+            diagnostics: checked.diagnostics,
         };
     } catch (e) {
         throw backendError(e, source);

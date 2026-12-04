@@ -7,6 +7,8 @@ import type {
     SemanticFlow,
     SemanticType,
     BindingRecord,
+    AnalysisDefinition,
+    RecoveredDefinition,
 } from '../frontend/elaborated.ts';
 import {
     freezeTree,
@@ -161,8 +163,93 @@ const unbound = (p: IRPattern): IRPattern => {
     }
 };
 
+/** A signed recovery is a real function value whose callable body never inspects its arguments. */
+function lowerRecoveredUnit(recovered: RecoveredDefinition): IRUnit {
+    const { id, source } = recovered;
+    const signature = importScheme(id, recovered.scheme);
+    if (signature.type.tag !== 'fn')
+        throw new BackendDiagnostic('invalid-recovery', `Recovered ${id} is not a function`, id);
+    const type = signature.type;
+    const origin = `${id}/recovery`;
+    const trap = `${id}/trap`;
+    const body: IRBlock = {
+        origin,
+        instructions: [
+            {
+                op: 'trap',
+                origin,
+                out: { id: trap, type: type.result },
+                diagnostic: {
+                    code: recovered.diagnostic.code,
+                    message: recovered.diagnostic.message,
+                    ...(recovered.diagnostic.primary
+                        ? {
+                              source: {
+                                  file: recovered.sourcePath ?? recovered.sourceId ?? '<source>.lm',
+                                  span: recovered.diagnostic.primary.span,
+                              },
+                          }
+                        : {}),
+                },
+            },
+        ],
+        result: trap,
+        cleanup: [],
+        diverges: true,
+    };
+    const fn = `${origin}/function`;
+    const entry: IRBlock = {
+        origin,
+        instructions: [
+            {
+                op: 'closure',
+                origin,
+                out: { id: `${id}/function-value`, type: irPlain(type) },
+                function: fn,
+                captures: [],
+            },
+        ],
+        result: `${id}/function-value`,
+        cleanup: [],
+    };
+    return freezeTree({
+        id,
+        definition: id,
+        signature,
+        origins: [
+            {
+                id: origin,
+                loc: source.loc,
+                ...(recovered.sourceId ? { sourceId: recovered.sourceId } : {}),
+            },
+        ],
+        bindings: [],
+        loans: [],
+        functions: [
+            {
+                id: fn,
+                origin,
+                type,
+                captures: [],
+                parameters: type.args.map((argument, i) => ({
+                    pattern: {
+                        kind: 'drop' as const,
+                        type: argument.tag === 'plain' ? argument.value : argument.read,
+                    },
+                    ...(argument.tag === 'flow'
+                        ? { lensPlace: `${id}/recovered-parameter-${i}` }
+                        : {}),
+                })),
+                body,
+            },
+        ],
+        entry,
+    });
+}
+
 /** Source typing has finished. This pass only consumes retained, verified elaboration. */
-export function lowerTypedUnit(e: Elaboration, imports: readonly IRScheme[]): IRUnit {
+export function lowerTypedUnit(e: AnalysisDefinition, imports: readonly IRScheme[]): IRUnit {
+    if ('kind' in e && e.kind === 'recovery') return lowerRecoveredUnit(e);
     verifyElaboration(e);
     let next = 0;
     const functions: IRFunction[] = [];
@@ -1214,7 +1301,7 @@ export function lowerTypedUnit(e: Elaboration, imports: readonly IRScheme[]): IR
 }
 
 export function lowerTypedProgram(
-    elaborations: readonly Elaboration[],
+    definitions: readonly AnalysisDefinition[],
     imports = defaultIRImports(),
     nominalTypes?: IRNominalType[],
 ): TypedProgram {
@@ -1222,7 +1309,7 @@ export function lowerTypedProgram(
         schemaVersion: 1,
         ...(nominalTypes ? { nominalTypes: structuredClone(nominalTypes) } : {}),
         imports: structuredClone(imports),
-        units: elaborations.map((e) => lowerTypedUnit(e, imports)),
+        units: definitions.map((e) => lowerTypedUnit(e, imports)),
     };
     verifyTypedProgram(program);
     return freezeTree(program);

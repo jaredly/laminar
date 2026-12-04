@@ -1,5 +1,5 @@
 // Platform-neutral synchronous source graph. Hosts supply canonical identities and exact spelling.
-import { CompileError, resolvePolicy } from './frontend.ts';
+import { CompileError, resolvePolicy, type TypeErrorMode } from './frontend.ts';
 import { parseSource } from './parse.ts';
 import { SourceRegistry, type SourceUnit } from './sources.ts';
 import type { Diagnostic } from './diagnostics.ts';
@@ -34,6 +34,8 @@ export type ModuleGraphOptions = {
     sourceRoot?: string;
     mode?: Mode;
     ints?: 'default' | 'exact';
+    /** Strict is the default; deferral only recovers regions with a declared executable interface. */
+    typeErrors?: TypeErrorMode;
 };
 
 /** Exact spelling and canonical aliases, without Node APIs; suitable for browser projects. */
@@ -311,5 +313,6 @@ export {
     analyzeProgram,
     checkProgram,
     checkProgramTests,
+    lowerCheckedProgram,
     type ModuleInterface,
 } from './module-check.ts';
