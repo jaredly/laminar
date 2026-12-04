@@ -710,9 +710,9 @@ export function inferRepresentations(
                 calls: [] as RepresentationVariant['calls'],
             };
             const rootState = fresh();
-            const result = unit.entry.diverges
-                ? typeRep(unit.signature.type)
-                : block(unit, unit.entry, rootState, entry, [])!;
+            // What runs before a fatal trap still needs its storage.
+            const walked = block(unit, unit.entry, rootState, entry, []);
+            const result = unit.entry.diverges ? typeRep(unit.signature.type) : walked!;
             const incoming = options.entryArguments?.find(
                 (e) => e.unit === id && (e.entry === undefined || e.entry === rootIndex),
             );

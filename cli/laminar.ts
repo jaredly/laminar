@@ -27,6 +27,9 @@ import { createFilesystemModuleHost } from '../src/module-filesystem.ts';
  * on the reference evaluator unless a compiled `--target` is given.
  * `--target ts` emits the generic TypeScript module (inlining the runtime) or runs it;
  * `--ints exact` selects 64-bit bigint integers there.
+ * `--type-errors defer`, the default of `run`, `build`, `emit` and `test`, reports type errors
+ * on stderr and compiles anyway; reaching invalid code is then a fatal trap. `strict` refuses
+ * such a program, as `check` always does.
  * `--runtime` skips prepending the runtime to the output source, instead importing from the provided path. Should be a directory containing a runtime.ts and a numeric.ts
  */
 import {
@@ -45,11 +48,13 @@ import {
     CompileError,
     buildCompiled,
     checkSource,
+    checkSourceWithItems,
     compileLibrary,
     compileLinear,
     compileSource,
     compileTs,
 } from '../src/compiler.ts';
+import type { TypeErrorMode } from '../src/frontend.ts';
 import { detectTarget, targetNames, type TargetName } from '../src/backend/host.ts';
 import { BackendDiagnostic } from '../src/backend/target.ts';
 import { modes, type Mode } from '../src/frontend/mode.ts';
@@ -79,7 +84,13 @@ const usage = `usage: laminar check <file>
        test: [--dependencies] (include reached modules once, dependency first)
        all: [--source-root <directory>] (default: entry directory)
             [--error-format full|short] (default: full)
-            [--mode pure|dual] (default: pure, or the file's \`// laminar: <mode>\` pragma)`;
+            [--mode pure|dual] (default: pure, or the file's \`// laminar: <mode>\` pragma)
+       emit/build/run/test: [--type-errors strict|defer] (default: defer)
+           defer: report type errors and compile anyway; invalid code traps if reached, and
+             no \`try\` catches that. Success then does not mean that the program type checks.
+             Syntax and import errors, usage errors, compiler bugs, unsupported backend
+             features and exports without a valid signature still fail.
+           strict: fail on any type error. \`check\` and \`rejects\` blocks are always strict.`;
 
 function parseArgs(argv: string[]) {
     const [command, file, ...rest] = argv;
@@ -99,6 +110,7 @@ function parseArgs(argv: string[]) {
         ints: undefined as 'default' | 'exact' | undefined,
         runtime: undefined as string | undefined,
         time: undefined as true | undefined,
+        typeErrors: undefined as TypeErrorMode | undefined,
     };
     for (let i = 0; i < rest.length; i++) {
         const arg = rest[i]!;
@@ -135,6 +147,15 @@ function parseArgs(argv: string[]) {
                     'usage',
                     `Unknown error format ${format}; expected full or short`,
                 );
+        } else if (arg === '--type-errors') {
+            const typeErrors = rest[++i] ?? '';
+            if (typeErrors !== 'strict' && typeErrors !== 'defer')
+                throw new CompileError(
+                    'usage',
+                    'usage',
+                    `Unknown type error mode ${typeErrors}; expected strict or defer`,
+                );
+            flags.typeErrors = typeErrors;
         } else if (arg === '--runtime') {
             const path = rest[++i] ?? '';
             flags.runtime = path;
@@ -164,6 +185,8 @@ function parseArgs(argv: string[]) {
     }
     if (!command || !file || !['check', 'emit', 'build', 'run', 'test'].includes(command))
         throw new CompileError('usage', 'usage', usage);
+    if (flags.typeErrors && command === 'check')
+        throw new CompileError('usage', 'usage', `check is always strict\n${usage}`);
     if (flags.dependencies && command !== 'test')
         throw new CompileError('usage', 'usage', '--dependencies needs test');
     if (flags.filter !== undefined && command !== 'test')
@@ -245,7 +268,13 @@ try {
     process.stdout.write(JSON.stringify(canonical(resultProtocol(result))) + '\\n');
 } catch (error) {
     if (!(error instanceof LaminarTrap)) throw error;
-    process.stderr.write('trap ' + error.code + '\\n');
+    const at = error.source;
+    process.stderr.write(
+        at
+            ? 'laminar trap [' + error.code + ']: ' + error.message + '\\n' +
+                  at.file + ':' + at.span.start + '-' + at.span.end + '\\n'
+            : 'trap ' + error.code + '\\n',
+    );
     process.exitCode = 1;
 }
 `;
@@ -286,7 +315,13 @@ async function main(argv: string[]): Promise<number> {
         file = args.file;
         const source = readFileSync(file, 'utf8');
         const canonical = realpathSync(file);
+        // `check` is strict; the commands that execute or emit defer unless told otherwise.
+        const typeErrors = args.command === 'check' ? 'strict' : (args.typeErrors ?? 'defer');
+        /** Deferred errors stay errors to whoever reads them, though the command goes on. */
+        const onTypeErrors = (errors: CompileError) => console.error(report(errors, file, argv));
         const programOptions = {
+            typeErrors,
+            onTypeErrors,
             mode: args.mode,
             source: { id: canonical, path: resolve(file) },
             host: createFilesystemModuleHost(),
@@ -328,7 +363,12 @@ async function main(argv: string[]): Promise<number> {
         }
         // The typed-IR TypeScript backend has no target configuration or concrete IR.
         if (args.target === 'ts') {
-            const program = checkSource(source, { mode: args.mode });
+            const program = checkSourceWithItems(source, {
+                mode: args.mode,
+                typeErrors,
+                onTypeErrors,
+                trapFile: resolve(file),
+            }).program;
             if (args.runtime && args.command === 'emit') {
                 const names = mainRuntimeExportNames();
                 const nums = numericRuntimeExportNames();
@@ -444,6 +484,11 @@ async function main(argv: string[]): Promise<number> {
         if (error instanceof CompileError && error.stage === 'usage' && !error.sources)
             console.error(error.message);
         else if (error instanceof CompileError) console.error(report(error, file, argv));
+        else if (error instanceof BackendDiagnostic && error.source)
+            // A reached trap in process reads as it does from a compiled program.
+            console.error(
+                `laminar trap [${error.code}]: ${error.message}\n${error.source.file}:${error.source.span.start}-${error.source.span.end}`,
+            );
         else if (error instanceof BackendDiagnostic)
             console.error(`${file}: error [${error.code}]: ${error.message}`);
         else console.error(`${file}: ${(error as Error).message}`);

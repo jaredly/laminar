@@ -8,6 +8,7 @@ import {
     isRejection,
     selectTests,
     testResult,
+    trapFailure,
     type TestOptions,
     type TestReport,
 } from './test-runner.ts';
@@ -89,6 +90,16 @@ function runCompiled(source: string, test: CheckedTest, options: CompiledTestOpt
                 failure: { code: 'timeout', message: `Still running after ${timeout} ms` },
             };
         const said = (ran.stderr ?? '').trim();
+        // A trap with a source location is a deferred type error; report it as the reference does.
+        const trapped = /^laminar trap \[([^\]]+)\]: ([\s\S]*?)\n(.+):(\d+)-(\d+)$/m.exec(said);
+        if (trapped) {
+            const [, code, message, file, start, end] = trapped as unknown as string[];
+            const failure = trapFailure(source, test, code!, message!, {
+                file: file!,
+                span: { start: Number(start), end: Number(end) },
+            });
+            if (failure) return { name, location, output, failure };
+        }
         const failure = {
             code: 'execution-failure',
             message:

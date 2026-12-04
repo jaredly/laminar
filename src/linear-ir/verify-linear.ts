@@ -163,7 +163,12 @@ function verifyScope(
             const globalName = value.op === 'global' ? value.name : undefined;
             bindPattern(pattern, live);
             introduced.push(...patternVars(pattern));
-            if (value.op === 'trap') {
+            if (
+                value.op === 'trap' ||
+                (value.op === 'match' &&
+                    value.arms.length > 0 &&
+                    value.arms.every((arm) => divergent.has(arm.body)))
+            ) {
                 divergent.add(block);
                 terminated = true;
             }

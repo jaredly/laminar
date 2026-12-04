@@ -9,7 +9,11 @@ import type {
     BindingRecord,
     AnalysisDefinition,
     RecoveredDefinition,
+    TrappedExpression,
 } from '../frontend/elaborated.ts';
+import { isElaboration } from '../frontend/elaborated.ts';
+import type { Diagnostic } from '../diagnostics.ts';
+import { decodeDeclarationIdentity } from '../frontend/identity.ts';
 import {
     freezeTree,
     semanticRecord,
@@ -31,6 +35,7 @@ import {
     subpatterns,
     type RecordPart,
     type TypedProgram,
+    type TrapDiagnostic,
     type IRUnit,
     type IRBlock,
     type IRPattern,
@@ -163,40 +168,77 @@ const unbound = (p: IRPattern): IRPattern => {
     }
 };
 
-/** A signed recovery is a real function value whose callable body never inspects its arguments. */
-function lowerRecoveredUnit(recovered: RecoveredDefinition): IRUnit {
-    const { id, source } = recovered;
-    const signature = importScheme(id, recovered.scheme);
-    if (signature.type.tag !== 'fn')
-        throw new BackendDiagnostic('invalid-recovery', `Recovered ${id} is not a function`, id);
-    const type = signature.type;
-    const origin = `${id}/recovery`;
-    const trap = `${id}/trap`;
-    const body: IRBlock = {
+function trapDiagnostic(diagnostic: Diagnostic, file: string): TrapDiagnostic {
+    return {
+        code: diagnostic.code,
+        message: diagnostic.message,
+        ...(diagnostic.primary ? { source: { file, span: diagnostic.primary.span } } : {}),
+    };
+}
+
+/** A block that only traps, with the diagnostic that made it necessary. */
+function trapBlock(
+    recovered: RecoveredDefinition | TrappedExpression,
+    origin: string,
+    result: SemanticFlow,
+): IRBlock {
+    const { diagnostic } = recovered;
+    const trap = `${recovered.id}/trap`;
+    return {
         origin,
         instructions: [
             {
                 op: 'trap',
                 origin,
-                out: { id: trap, type: type.result },
-                diagnostic: {
-                    code: recovered.diagnostic.code,
-                    message: recovered.diagnostic.message,
-                    ...(recovered.diagnostic.primary
-                        ? {
-                              source: {
-                                  file: recovered.sourcePath ?? recovered.sourceId ?? '<source>.lm',
-                                  span: recovered.diagnostic.primary.span,
-                              },
-                          }
-                        : {}),
-                },
+                out: { id: trap, type: result },
+                diagnostic: trapDiagnostic(
+                    diagnostic,
+                    recovered.trapPath ??
+                        recovered.sourcePath ??
+                        recovered.sourceId ??
+                        '<source>.lm',
+                ),
             },
         ],
         result: trap,
         cleanup: [],
         diverges: true,
     };
+}
+
+/** A trapped expression's type is never materialized; unit needs no layout. */
+function lowerTrappedUnit(trapped: TrappedExpression): IRUnit {
+    const { id } = trapped;
+    const origin = `${id}/recovery`;
+    const unit: SemanticType = { tag: 'tuple', items: [] };
+    return freezeTree({
+        id,
+        definition: undefined,
+        signature: { quantified: [], type: unit },
+        origins: [
+            {
+                id: origin,
+                loc: trapped.source.loc,
+                ...(trapped.sourceId ? { sourceId: trapped.sourceId } : {}),
+            },
+        ],
+        bindings: [],
+        loans: [],
+        functions: [],
+        entry: trapBlock(trapped, origin, irPlain(unit)),
+    });
+}
+
+/** A signed recovery is a real function value whose callable body never inspects its arguments. */
+function lowerRecoveredUnit(recovered: RecoveredDefinition): IRUnit {
+    const { id, source } = recovered;
+    const signature = importScheme(id, recovered.scheme);
+    // The checker only recovers functions, so anything else is a fault in the compiler.
+    if (signature.type.tag !== 'fn') throw new Error(`Recovered ${id} is not a function`);
+    const type = signature.type;
+    const displayName = decodeDeclarationIdentity(source.name!)?.path.join('.');
+    const origin = `${id}/recovery`;
+    const body = trapBlock(recovered, origin, type.result);
     const fn = `${origin}/function`;
     const entry: IRBlock = {
         origin,
@@ -223,7 +265,19 @@ function lowerRecoveredUnit(recovered: RecoveredDefinition): IRUnit {
                 ...(recovered.sourceId ? { sourceId: recovered.sourceId } : {}),
             },
         ],
-        bindings: [],
+        // Backends and host exports find a definition's source name by its own binding.
+        bindings: [
+            {
+                id: `${id}/b0`,
+                name: source.name!,
+                ...(displayName ? { displayName } : {}),
+                definition: id,
+                place: `${id}/p0`,
+                path: [],
+                kind: 'global',
+                initialType: type,
+            },
+        ],
         loans: [],
         functions: [
             {
@@ -249,7 +303,8 @@ function lowerRecoveredUnit(recovered: RecoveredDefinition): IRUnit {
 
 /** Source typing has finished. This pass only consumes retained, verified elaboration. */
 export function lowerTypedUnit(e: AnalysisDefinition, imports: readonly IRScheme[]): IRUnit {
-    if ('kind' in e && e.kind === 'recovery') return lowerRecoveredUnit(e);
+    if (!isElaboration(e))
+        return e.kind === 'recovery' ? lowerRecoveredUnit(e) : lowerTrappedUnit(e);
     verifyElaboration(e);
     let next = 0;
     const functions: IRFunction[] = [];
@@ -362,12 +417,10 @@ export function lowerTypedUnit(e: AnalysisDefinition, imports: readonly IRScheme
             ((used.value.needs && !global.type.needs) ||
                 rowKey(used.value.throws) !== rowKey(global.type.throws))
         ) {
-            const value = emitAt(
-                b,
-                nodeId,
-                { op: 'global', instance: global },
-                { ...used, value: global.type } as SemanticFlow,
-            );
+            const value = emitAt(b, nodeId, { op: 'global', instance: global }, {
+                ...used,
+                value: global.type,
+            } as SemanticFlow);
             return emitAt(b, nodeId, { op: 'widen', value: value.id }, typeById(nodeId));
         }
         return emitAt(b, nodeId, { op: 'global', instance: global }, typeById(nodeId));
@@ -479,8 +532,7 @@ export function lowerTypedUnit(e: AnalysisDefinition, imports: readonly IRScheme
             lenses.set(a, move ? give(b, a.lens, move.binding, type(a.lens)) : lens(a.lens, b));
         }
         const callee = selected ? globalValue(selected.callee, b) : linear(n.fn, b);
-        const receiver =
-            selected && n.fn.type === 'field' ? linear(n.fn.target, b).id : undefined;
+        const receiver = selected && n.fn.type === 'field' ? linear(n.fn.target, b).id : undefined;
         const args = n.args.map((a) => (a.type === 'lens' ? lenses.get(a)!.id : linear(a, b).id));
         if (receiver !== undefined) args.unshift(receiver);
         return emit(b, n, {
@@ -583,7 +635,18 @@ export function lowerTypedUnit(e: AnalysisDefinition, imports: readonly IRScheme
         );
         return emit(b, n, { op: 'swap', lens: target.id, value: value.id }, nothing);
     };
+    /** The recovery trap that stands for `n`, which was never checked. */
+    const trapOf = (n: object) => e.traps?.find((t) => t.node === id(n));
     const linear = (n: Linear, b: IRBlock): IRValue => {
+        const trap = trapOf(n);
+        if (trap)
+            return emit(b, n, {
+                op: 'trap',
+                diagnostic: trapDiagnostic(
+                    trap.diagnostic,
+                    trap.trapPath ?? e.sourceId ?? '<source>.lm',
+                ),
+            });
         switch (n.type) {
             case 'number':
                 return emit(b, n, { op: 'constant', value: numberValue(n, plainType(n)) });
@@ -637,7 +700,8 @@ export function lowerTypedUnit(e: AnalysisDefinition, imports: readonly IRScheme
             }
             case 'update': {
                 const place = (v: Linear) =>
-                    v.type === 'field' || (v.type === 'id' && !binding(v).definition);
+                    !trapOf(v) &&
+                    (v.type === 'field' || (v.type === 'id' && !binding(v).definition));
                 /** A spread of a \`:=\` value that is in no place yet, which needs one. */
                 const unwraps = (item: (typeof n.items)[number]) =>
                     item.kind === 'spread' &&
