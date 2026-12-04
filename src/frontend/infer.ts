@@ -29,6 +29,7 @@ import {
     type Term,
     type Type,
     type Decl,
+    type EffectTerm,
     type Id,
     type Focus,
     type TypeDecl,
@@ -82,12 +83,7 @@ import {
     type ThrowSighting,
     type Variable,
 } from '../throws.ts';
-import {
-    effectNames,
-    freshEffect,
-    isEffectName,
-    type EffectEntry,
-} from '../effects.ts';
+import { effectNames, freshEffect, isEffectName, type EffectEntry } from '../effects.ts';
 import { similarName } from './similar-name.ts';
 import { methodTargetFromScheme, requireMethodEligibility, type MethodTarget } from './methods.ts';
 import { builtinTypeArity, isBuiltinTypeName } from './type-names.ts';
@@ -121,8 +117,9 @@ const irrefutable = (p: Pat): boolean =>
 const effectTerms = (type: unknown, found = new Set<object>()): Set<object> => {
     if (!type || typeof type !== 'object') return found;
     const { effects } = type as { effects?: object[] };
-    if (effects) effects.forEach((term) => found.add(term));
-    else Object.values(type).forEach((part) => effectTerms(part, found));
+    effects?.forEach((term) => found.add(term));
+    // A lens type has a suffix and also parts that may hold more.
+    for (const [key, part] of Object.entries(type)) if (key !== 'effects') effectTerms(part, found);
     return found;
 };
 const statesNeeds = (type: unknown): boolean =>
@@ -161,7 +158,7 @@ type Root = {
      * Set when this place is an owned lens. `permit` is the one its own binding holds: a
      * reborrow has a different one, so only the whole, original binding can move.
      */
-    ownedLens?: { permit?: Borrow };
+    ownedLens?: { permit?: Borrow; effects: number };
     /** The owned lens left for another holder, which also ends it. */
     moved?: boolean;
     /** Where each emptied path was last moved from, and the lens as a whole. */
@@ -223,6 +220,8 @@ type LensArgument = {
     replacement: Ty;
     /** Unknown until the callee is: its signature says whether this call borrows or moves. */
     owned: Ty;
+    /** The effect variable of ending it, here or wherever it moves. */
+    effects: number;
     end: Pending<Root>;
 };
 export type InferOptions = {
@@ -1058,6 +1057,8 @@ export class Inferencer {
     private signatureEffects = new Map<string, number>();
     /** Whether the annotation being read is of what a function is given. */
     private parameterEffects = false;
+    /** The lens types read that were written with a `!` suffix. */
+    private statedLensEffects = new WeakSet<FlowTy>();
     /** Where what is thrown by the code being checked goes. */
     private sink!: Sink;
     /** What the item itself throws: what a call of itself does. */
@@ -1385,6 +1386,44 @@ export class Inferencer {
             this.temporaries.push({ type, loc: (node as { loc: number }).loc });
         return type;
     }
+    /** Run `run`, collecting what it performs in `effects` and not in the body around it. */
+    private under<T>(effects: number, run: () => T): T {
+        const surrounding = this.performs;
+        this.performs = effects;
+        try {
+            return run();
+        } finally {
+            this.performs = surrounding;
+        }
+    }
+    /** The body being checked ends a lens, or may: it performs what that does. */
+    private performsEnd(effects: number): void {
+        this.solver.effects.include(effects, this.performs, this.solver.at?.loc ?? NOWHERE, 'end');
+    }
+    /** End a lens here: `run` is its end, and `effects` collects what that performs. */
+    private endLens(effects: number, run: () => void): void {
+        this.under(effects, run);
+        this.performsEnd(effects);
+    }
+    /**
+     * The parts of a composite lens, each set up while those before it are pending: a throw
+     * on the way ends them. Returns what ends each.
+     */
+    private lensParts(parts: readonly Lens[], env: Env): (View & { end: (t: Ty) => void })[] {
+        const pending: Pending<Root>[] = [];
+        const views = parts.map((part) => {
+            const view = this.lens(part, env),
+                effects = freshEffect();
+            const end: Pending<Root> = { what: 'a lens', effects };
+            pending.push(end);
+            this.pending.push(end);
+            return Object.assign(view, {
+                end: (t: Ty) => this.endLens(effects, () => view.put(t)),
+            });
+        });
+        pending.forEach((end) => this.endPending(end));
+        return views;
+    }
     private endPending(end: Pending<Root>): void {
         this.pending.splice(this.pending.lastIndexOf(end), 1);
     }
@@ -1409,6 +1448,13 @@ export class Inferencer {
     }
     private throwPoint(row: Ty, loc: number, what: string): void {
         if (this.neverThrows(row)) return;
+        // Leaving by throwing ends the lenses this body still holds on the way to the handler.
+        const { pending, outer } = this.handlers[this.handlers.length - 1]!;
+        for (const end of this.pending.slice(pending))
+            if (end.effects !== undefined && !end.holds?.root.moved) this.performsEnd(end.effects);
+        for (const [root] of this.places)
+            if (root.ownedLens && !root.moved && !outer.has(root))
+                this.performsEnd(root.ownedLens.effects);
         this.handlers[this.handlers.length - 1]!.points.push({
             row,
             loc,
@@ -2845,12 +2891,15 @@ export class Inferencer {
             }
             case 'lens': {
                 const a = this.valueAnnotation(t.left, vars, closed);
-                return flow(
+                const lens = flow(
                     a,
                     t.right ? this.valueAnnotation(t.right, vars, closed) : a,
                     t.replaceable === false ? FIXED : REPLACEABLE,
                     t.owned ? OWNED_LENS : BORROWED_LENS,
+                    t.effects ? this.effectSet(t.effects, t.loc ?? NOWHERE, vars) : freshEffect(),
                 );
+                if (t.effects) this.statedLensEffects.add(lens);
+                return lens;
             }
             case 'constr': {
                 return this.constr(t.name, t.args ?? [], vars, closed);
@@ -2882,7 +2931,7 @@ export class Inferencer {
                 const args = t.args.map((v) => this.parameterType(v, vars, closed));
                 let needed: Ty | undefined, thrown: Ty | undefined;
                 this.parameterEffects = parameter;
-                const effects = this.effectSet(t, vars);
+                const effects = this.arrowEffects(t, vars);
                 const items = t.needs?.filter((item) => !('effects' in item));
                 if (items) ({ needed, thrown } = this.effectsAnnotation(items, vars, closed));
                 else if (this.inferOmitted) {
@@ -2957,13 +3006,12 @@ export class Inferencer {
      * The effect variable of a written arrow, from its `!` terms. With none it is inferred;
      * with any, they are all it may perform.
      */
-    private effectSet(t: Type & { type: 'fn' }, vars: Map<string, Ty>): number {
-        const terms = t.needs?.flatMap((item) => ('effects' in item ? [item] : [])) ?? [];
+    private arrowEffects(t: Type & { type: 'fn' }, vars: Map<string, Ty>): number {
+        const items = t.needs?.flatMap((item) => ('effects' in item ? [item] : [])) ?? [];
         const loc = t.loc ?? NOWHERE;
-        // A declared type has no body to infer from.
-        const declared = !this.inferOmitted;
-        if (!terms.length) {
-            if (declared)
+        if (!items.length) {
+            // A declared type has no body to infer from.
+            if (!this.inferOmitted)
                 this.error(
                     'missing-effects',
                     loc,
@@ -2971,17 +3019,27 @@ export class Inferencer {
                 );
             return freshEffect();
         }
-        if (terms.length > 1 && terms.some((item) => !item.effects.length))
+        if (items.length > 1 && items.some((item) => !item.effects.length))
             this.error(
                 'invalid-effects',
-                terms.find((item) => !item.effects.length)!.loc,
+                items.find((item) => !item.effects.length)!.loc,
                 '`![]` says there are no effects, so no other `!` term can be beside it',
             );
+        return this.effectSet(
+            items.flatMap((item) => item.effects),
+            loc,
+            vars,
+        );
+    }
+    /** A variable limited to what the terms of one arrow or lens list. */
+    private effectSet(terms: readonly EffectTerm[], loc: number, vars: Map<string, Ty>): number {
+        // A declared type has no body to infer from.
+        const declared = !this.inferOmitted;
         const names = new Set<string>(),
             variables = new Set<number>();
         let scope = this.effectVariables.get(vars);
         if (!scope) this.effectVariables.set(vars, (scope = new Map()));
-        for (const term of terms.flatMap((item) => item.effects)) {
+        for (const term of terms) {
             const { name, loc } = term;
             const own = this.signatureTerms.has(term);
             const held = own ? this.signatureEffects : scope;
@@ -3003,8 +3061,7 @@ export class Inferencer {
         if (!names.size && variables.size === 1) return [...variables][0]!;
         const effects = freshEffect();
         for (const name of names) this.solver.effects.add(effects, name, NOWHERE);
-        for (const variable of variables)
-            this.solver.effects.include(variable, effects, NOWHERE);
+        for (const variable of variables) this.solver.effects.include(variable, effects, NOWHERE);
         this.solver.effects.limit(effects, {
             names: [...names].sort(),
             vars: [...variables],
@@ -3017,8 +3074,7 @@ export class Inferencer {
     private namedEffects(name: Id, loc: number, seen: Set<string>): string[] {
         if (isEffectName(name.text)) return [name.text];
         const definition =
-            this.typeDefinitions.get(name.text) ??
-            this.options.aliasDefinitions?.get(name.text);
+            this.typeDefinitions.get(name.text) ?? this.options.aliasDefinitions?.get(name.text);
         if (definition?.kind === 'alias' && !definition.params.length && !seen.has(name.text)) {
             seen.add(name.text);
             const body = definition.body;
@@ -3038,6 +3094,15 @@ export class Inferencer {
             `Unknown effect ${name.text}${this.meant(name.text, effectNames)}`,
         );
     }
+    /** A declared type has no body to infer a lens's effects from either. */
+    private requireLensEffects(lens: FlowTy, loc: number): void {
+        if (!this.inferOmitted && !this.statedLensEffects.has(lens))
+            this.error(
+                'missing-effects',
+                loc,
+                'A lens in a function that a `:=` type holds must say what ending it may perform, as in `~A![]`',
+            );
+    }
     /**
      * A parameter of a written function type. In dual mode, as in a definition, an unmarked one
      * only reads its argument and a `mut` one takes ownership of it. A lens says so itself.
@@ -3049,6 +3114,16 @@ export class Inferencer {
             return plain(this.valueAnnotation(t.value, vars, closed), OWNED);
         }
         const a = this.parameterAnnotation(t, vars, closed);
+        if (a.tag === 'flow') {
+            const owned = this.solver.lensOwnership(a.owned) === 'owned';
+            if (!owned && this.statedLensEffects.has(a))
+                this.error(
+                    'invalid-effects',
+                    t.loc ?? NOWHERE,
+                    'A borrowed lens parameter is never ended by the function that takes it, so it has no effects; remove the `!` suffix, or write `mut ~A` if the function takes the lens',
+                );
+            if (owned) this.requireLensEffects(a, t.loc ?? NOWHERE);
+        }
         if (!dual || a.tag !== 'plain') return a;
         return plain(a.value, isKinded(a.value) ? OWNED : SHARED);
     }
@@ -3066,6 +3141,7 @@ export class Inferencer {
         }
         const result = this.annotation(t, vars, closed);
         if (result.tag === 'flow') {
+            this.requireLensEffects(result, loc);
             const borrows = args.some(
                 (a) => a.tag === 'flow' && this.solver.lensOwnership(a.owned) !== 'owned',
             );
@@ -4540,6 +4616,8 @@ export class Inferencer {
         // An owned lens that one throw leaves behind and another has moved ends on the way.
         for (const { point, states } of reaching)
             joined.forEach((after, i) => {
+                const lens = roots[i]!.ownedLens;
+                if (lens && after.moved && !states[i]!.moved) this.performsEnd(lens.effects);
                 if (after.moved && !states[i]!.moved && states[i]!.empty.length)
                     this.hazards.push({
                         kind: 'hole',
@@ -5278,7 +5356,7 @@ export class Inferencer {
             this.put(b, final, n.loc);
             b.root.moved = true;
             b.root.movedAt = this.solver.at;
-            captured.root.ownedLens = {};
+            captured.root.ownedLens = { effects: b.root.ownedLens!.effects };
             this.declare(captured, name, n, 'capture');
             this.builder.captures.push({
                 node: this.builder.node(n),
@@ -5373,7 +5451,8 @@ export class Inferencer {
                     write = this.solver.fresh(),
                     permission = this.solver.fresh();
                 root.replaceable = permission;
-                if (a.ownedLens) root.root.ownedLens = {};
+                const effects = freshEffect();
+                if (a.ownedLens) root.root.ownedLens = { effects };
                 // The caller's storage, which a throw has rules of its own for.
                 this.places.set(root.root, {
                     name: names(a.pat)[0] ? `\`${names(a.pat)[0]}\`` : 'a lens parameter',
@@ -5382,7 +5461,13 @@ export class Inferencer {
                 this.pattern(a.pat.inner, read, sub, root, seen);
                 this.closeMatch([a.pat], n.loc);
                 exits.push({ root, read, write });
-                type = flow(read, write, permission, a.ownedLens ? OWNED_LENS : BORROWED_LENS);
+                type = flow(
+                    read,
+                    write,
+                    permission,
+                    a.ownedLens ? OWNED_LENS : BORROWED_LENS,
+                    effects,
+                );
             } else {
                 // A plain parameter's value is not the function's to drop.
                 this.sharedPattern = !!a.shared;
@@ -5438,6 +5523,8 @@ export class Inferencer {
         const bodyStart = this.builder.transitions.length,
             branchStart = this.builder.branches.length;
         let result: FlowTy;
+        /** The owned parameters the returned lens still rests on, which its end ends. */
+        const passedOn = new Set<Root>();
         const handler = this.newHandler(outerPlaces);
         if (n.body.type === 'lens') {
             const view = this.lens(n.body.lens, sub),
@@ -5451,8 +5538,21 @@ export class Inferencer {
             )
                 this.error('escaping-lens', n.loc, 'Returned lens must refer to a lens parameter');
             const read = view.read;
-            view.put(write);
-            result = flow(read, write, view.replaceable, this.resultOwnership(n));
+            // What ending the returned lens does is the caller's, not this body's.
+            const returned = freshEffect();
+            this.under(returned, () => view.put(write));
+            const rests = new Set(
+                (view.provenance ?? view.targets).flatMap(owners).map((t) => t.root),
+            );
+            const used = new Set(view.targets.flatMap(owners).map((t) => t.root));
+            for (const { root } of exits) {
+                const lens = root.root.ownedLens;
+                if (!lens || !(rests.has(root.root) || used.has(root.root))) continue;
+                this.solver.effects.include(lens.effects, returned, n.loc, 'end');
+                // Where an arm may leave it behind, this body may end it too.
+                if (rests.has(root.root) && !hasBranch(n.body.lens)) passedOn.add(root.root);
+            }
+            result = flow(read, write, view.replaceable, this.resultOwnership(n), returned);
         } else {
             const wanted = either(
                 this.solver,
@@ -5478,6 +5578,10 @@ export class Inferencer {
             else if (this.solver.prune(v.write).tag === 'meta')
                 this.solver.unify(v.write, v.read, n.loc);
         });
+        // An owned lens this body still holds ends as it returns.
+        for (const { root } of [...exits, ...lensEnds.map((v) => ({ root: v.captured }))])
+            if (root.root.ownedLens && !root.root.moved && !passedOn.has(root.root))
+                this.performsEnd(root.root.ownedLens.effects);
         lensEnds.forEach((v) => {
             if (!trapped) this.solver.unify(v.final, this.ending(v.captured, n.loc), n.loc);
             else if (this.solver.prune(v.final).tag === 'meta')
@@ -5957,8 +6061,10 @@ export class Inferencer {
         focus.root.protectedOwners = view.targets;
         focus.root.empty = view.empty?.map((p) => [...p]) ?? [];
         const loan: Borrow = { path: [], id: this.builder.borrow() };
+        /** What ending this lens performs, whoever ends it. */
+        const effects = freshEffect();
         if (view.owned && this.solver.lensOwnership(view.owned) === 'owned' && !n.borrowedOwner)
-            focus.root.ownedLens = { permit: loan };
+            focus.root.ownedLens = { permit: loan, effects };
         const protections = view.targets.map((target) => {
             this.accessible(target, n.loc);
             const borrow: Borrow = {
@@ -5991,6 +6097,7 @@ export class Inferencer {
         const end: Pending<Root> = {
             what: 'a lens',
             holds: { root: focus.root, path: [], name },
+            effects,
         };
         this.pending.push(end);
         const close = () => {
@@ -5999,7 +6106,9 @@ export class Inferencer {
             if (!focus.root.moved) end.final = final;
             protections.forEach(({ target, borrow }) => target.root.borrows.delete(borrow));
             // The producer's cleanup is checked here wherever the lens ends.
-            this.watch(end, () => view.put(final));
+            this.watch(end, () => this.under(effects, () => view.put(final)));
+            // One that moved is its new holder's to end.
+            if (!focus.root.moved) this.performsEnd(effects);
             this.forget(scope);
             this.builder.scopes.push({
                 node: this.builder.node(n),
@@ -6264,7 +6373,7 @@ export class Inferencer {
                 };
             }
             case 'tuple': {
-                const views = n.items.map((v) => this.lens(v, env));
+                const views = this.lensParts(n.items, env);
                 views.forEach((v, i) =>
                     this.requireReplaceable(v, n.items[i].loc, 'use it as a tuple item'),
                 );
@@ -6280,7 +6389,7 @@ export class Inferencer {
                     targets,
                     provenance: views.flatMap((v) => v.provenance ?? v.targets),
                     put: (t) =>
-                        this.components(t, views.length, n.loc).forEach((v, i) => views[i].put(v)),
+                        this.components(t, views.length, n.loc).forEach((v, i) => views[i].end(v)),
                 };
             }
             case 'apply':
@@ -6293,7 +6402,7 @@ export class Inferencer {
                 return this.lensCase(n, env);
             case 'constructor': {
                 this.constructorFor(n, n.name);
-                const views = n.args.map((v) => this.lens(v, env));
+                const views = this.lensParts(n.args, env);
                 views.forEach((v, i) =>
                     this.requireReplaceable(v, n.args[i].loc, 'nest it in a constructor'),
                 );
@@ -6318,7 +6427,7 @@ export class Inferencer {
                     replaceable: this.constructorCount(key) === 1 ? REPLACEABLE : FIXED,
                     put: (t) => {
                         this.solver.unify(t, write, n.loc);
-                        views.forEach((v, i) => v.put(writeFields[i]!));
+                        views.forEach((v, i) => v.end(writeFields[i]!));
                     },
                 };
             }
@@ -6413,8 +6522,7 @@ export class Inferencer {
     private thrownWithin(type: Ty): string[] {
         const found = new Set<string>();
         mapType(this.solver.resolve(type), (t) => {
-            if (t.tag === 'fn')
-                for (const name of this.listedCases(t.throws)) found.add(name);
+            if (t.tag === 'fn') for (const name of this.listedCases(t.throws)) found.add(name);
             return undefined;
         });
         return [...found];
@@ -6472,8 +6580,7 @@ export class Inferencer {
                 this.calleeDefinitions.get(n) ??
                 this.options.definitions?.get(name);
             // A member of this group may not have said what it throws yet.
-            if (definition !== undefined)
-                return [{ kind: 'named', name, definition, cases }];
+            if (definition !== undefined) return [{ kind: 'named', name, definition, cases }];
         }
         return cases.length ? [{ kind: 'other', ...(name ? { name } : {}), cases }] : [];
     }
@@ -6514,9 +6621,11 @@ export class Inferencer {
             const view = this.lens(a.lens, env);
             for (const earlier of lenses.values())
                 this.disjoint(view.targets, n.loc, earlier.view.targets);
-            const end: Pending<Root> = { what: 'a lens argument' };
+            const effects = freshEffect();
+            const end: Pending<Root> = { what: 'a lens argument', effects };
             this.pending.push(end);
             lenses.set(i, {
+                effects,
                 source: a.lens,
                 view,
                 revisions: view.targets.map((b) => this.revision(b)),
@@ -6596,9 +6705,12 @@ export class Inferencer {
         };
         const args = argsNodes.map((a, i) => {
             if (a.type === 'lens') {
-                const { view, replacement, owned } = lenses.get(i)!;
+                const { view, replacement, owned, effects } = lenses.get(i)!;
                 passedTypes[i] = view.read;
-                return flow(view.read, replacement, view.replaceable, owned);
+                // A lens that does less fits where one that may do more is expected.
+                const passed = freshEffect();
+                this.solver.effects.include(effects, passed, a.lens.loc);
+                return flow(view.read, replacement, view.replaceable, owned, passed);
             }
             // A temporary receiver was inferred once already, where a first argument goes.
             const value = i === 0 && receiverValue ? receiverValue : this.linear(a, env, wanted(i));
@@ -6654,10 +6766,13 @@ export class Inferencer {
             : known.tag === 'fn'
               ? (known.throws ?? NO_THROWS)
               : this.throws.freshRow(n.loc);
-        const performed = freshEffect();
+        const performed = freshEffect(),
+            resultEffects = freshEffect();
         const used = fn(
             args,
-            lensResult ? flow(read, write, replaceable, resultOwned) : plain(read, resultMode),
+            lensResult
+                ? flow(read, write, replaceable, resultOwned, resultEffects)
+                : plain(read, resultMode),
             known.tag === 'fn' ? known.capture : undefined,
             needed,
             recursive && known.tag === 'fn' ? known.throws : thrown,
@@ -6732,15 +6847,17 @@ export class Inferencer {
         const borrowed: LensArgument[] = [];
         for (const argument of lenses.values())
             if (this.solver.lensOwnership(argument.owned) === 'owned')
-                this.watch(argument.end, () =>
-                    this.moveLens(n, argument.source, argument.view, argument.replacement),
-                );
+                this.watch(argument.end, () => this.moveLens(n, argument));
             else borrowed.push(argument);
         // Lenses end like nested scopes: the last one set up is restored first.
         const restore = () =>
             [...borrowed]
                 .reverse()
-                .forEach((l) => this.watch(l.end, () => l.view.put(l.replacement)));
+                .forEach((l) =>
+                    this.watch(l.end, () =>
+                        this.endLens(l.effects, () => l.view.put(l.replacement)),
+                    ),
+                );
         // What a member's signature publishes as shared, its callers in the group get so too.
         const published =
             other?.signature?.result.tag === 'plain' &&
@@ -6785,6 +6902,8 @@ export class Inferencer {
             owned: resultOwned,
             put: (t) => {
                 this.solver.unify(write, t, n.loc);
+                // The callee's cleanup runs here.
+                this.performsEnd(resultEffects);
                 restore();
             },
         };
@@ -6838,7 +6957,7 @@ export class Inferencer {
                 `A spawned task cannot throw${named.length ? `, and this one can throw ${named.join(', ')}` : ''}; catch the errors inside it`,
             );
     }
-    private moveLens(n: Linear | Lens, source: Lens, view: View, replacement: Ty): void {
+    private moveLens(n: Linear | Lens, { source, view, replacement, effects }: LensArgument): void {
         const loc = (n as { loc: number }).loc;
         if (!view.owned || this.solver.lensOwnership(view.owned) !== 'owned')
             this.error(
@@ -6847,8 +6966,10 @@ export class Inferencer {
                 'This lens is borrowed, so it cannot move into a `mut ~` parameter. A lens is owned when it comes from a function that borrows no lens, or is itself a `mut ~` parameter',
             );
         if (view.holder) this.movable(view.holder, loc);
-        view.put(replacement);
+        // Its new holder ends it, so nothing here performs what that does.
+        this.under(effects, () => view.put(replacement));
         if (view.holder) {
+            this.solver.effects.include(view.holder.root.ownedLens!.effects, effects, loc);
             view.holder.root.moved = true;
             view.holder.root.movedAt = this.solver.at;
             this.builder.lensMoves.push({
@@ -7492,6 +7613,14 @@ export class Inferencer {
                     'An owned lens that one branch moves must hold a value in the others',
                 );
             r.moved = moved[i] || initial[i]!.moved;
+            // The paths that kept a lens another moved end it at the branch edge.
+            if (
+                r.ownedLens &&
+                moved[i] &&
+                !initial[i]!.moved &&
+                finished.some((states) => !states[i]!.moved)
+            )
+                this.performsEnd(r.ownedLens.effects);
         });
         branchRecord.output = this.states(env);
         this.builder.branches.push(branchRecord);
@@ -7562,6 +7691,13 @@ export class Inferencer {
 }
 
 /** `#log` or `#r.log`: what a dependency is, or holds. */
+/** Whether a lens expression chooses between lenses anywhere. */
+function hasBranch(tree: unknown): boolean {
+    if (!tree || typeof tree !== 'object') return false;
+    if ((tree as { type?: unknown }).type === 'case') return true;
+    return Object.values(tree).some(hasBranch);
+}
+
 function dependencyRoot(n: Linear): { name: string; written: string } | undefined {
     if (n.type === 'need') return { name: n.name, written: `#${n.name}` };
     // Pure mode reads a field of a dependency out of a temporary copy of it.

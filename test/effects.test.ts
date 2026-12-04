@@ -136,3 +136,154 @@ it('highlights effect names as types', () => {
     expect(spans).toContainEqual(['Sleep', 'type']);
     expect(spans).toContainEqual(['e', 'type']);
 });
+
+describe('lens effects', () => {
+    /** `noisy`'s cleanup sleeps and `quiet`'s does nothing. */
+    const lenses = `fn noisy() ~{
+    lens v <- 1
+    sleep(1)
+}
+fn quiet() ~{
+    lens v <- 1
+    ()
+}
+fn peek(~c) { let _ = dup(~c)
+    () }
+fn end(mut ~c) { peek(~c) }
+fn boom() { throw Boom }
+fn defer(mut ~c) { fn () end(~c) }
+`;
+    const last = (source: string) => scheme(lenses + source, 'dual').split(' where ')[0];
+
+    it.each([
+        // Creating a lens performs its setup, and not its cleanup.
+        ['fn f() ~noisy()', '() ={![]}> mut Int/a!Sleep'],
+        ['fn f() ~{ lens v <- { sleep(1)\n 1 }\n () }', '() ={!Sleep}> mut Int/a![]'],
+        // Whoever ends it does.
+        ['fn f() { let c = ~noisy()\n peek(~c) }', '() ={!Sleep}> mut ()'],
+        ['fn f() peek(~noisy())', '() ={!Sleep}> mut ()'],
+        ['fn f() { noisy() := 2\n () }', '() ={!Sleep}> mut ()'],
+        ['fn f() { let c = ~(noisy(), quiet())\n () }', '() ={!Sleep}> mut ()'],
+        // A moved lens is its new holder's.
+        ['fn f(mut ~c) end(~c)', '(mut ~a!e) ={!e}> mut ()'],
+        ['fn f() { let c = ~noisy()\n end(~c) }', '() ={!Sleep}> mut ()'],
+        ['fn f() defer(~noisy())', '() ={![]}> linear () ={!Sleep}> mut ()'],
+        ['fn f(mut ~c) defer(~c)', '(mut ~a!e) ={![]}> linear () ={!e}> mut ()'],
+        // A returned lens carries what it was given and what its cleanup adds.
+        ['fn f(mut ~c) ~c', '(mut a/b!e) ={![]}> mut a/b!e'],
+        [
+            'fn f(mut ~c) ~{ lens v <- dup(~c)\n c := v\n sleep(1) }',
+            '(mut a/b!e) ={!e}> mut a/b![Sleep, ...e]',
+        ],
+        ['fn f(~c) ~{ lens v <- dup(~c)\n c := v\n sleep(1) }', '(a/b) ={![]}> a/b!Sleep'],
+        ['fn f() ~{\n let c = ~noisy()\n c\n }', '() ={![]}> mut Int/a!Sleep'],
+        ['fn f(mut ~a, mut ~b) ~a', '(mut a/b!e, mut ~c!f) ={!f}> mut a/b!e'],
+        // A throw through a lens's scope ends it, even one that would have moved.
+        [
+            'fn f() { let c = ~noisy()\n boom()\n defer(~c) }',
+            '() ={[Boom], !Sleep}> linear () ={!Sleep}> mut ()',
+        ],
+        [
+            'fn k(mut ~c, x) defer(~c)\nfn f() k(~noisy(), boom())',
+            '() ={[Boom], !Sleep}> linear () ={!Sleep}> mut ()',
+        ],
+        [
+            'fn f() { let c = ~noisy()\n try { boom()\n let mut g = defer(~c)\n g() } catch {_ -> ()} }',
+            '() ={!Sleep}> mut ()',
+        ],
+        // The branches that keep a lens another moved end it.
+        [
+            'fn f(b) { let c = ~noisy()\n if b then { let mut g = defer(~c)\n spawn(g) } else () }',
+            '(Bool) ={![Sleep, Spawn]}> mut ()',
+        ],
+        // Lenses that meet are one.
+        [
+            'fn f(b) ~{ match b { true -> quiet()\n false -> noisy() } }',
+            '(Bool) ={![]}> mut Int/a!Sleep',
+        ],
+    ])('%s', (source, expected) => expect(last(source)).toBe(expected));
+
+    it.each([
+        ['f :: () ={![]}> ()\nfn f() { let c = ~noisy()\n () }', 'undeclared-effect'],
+        ['f :: () ={![]}> ()\nfn f() peek(~noisy())', 'undeclared-effect'],
+        ['f :: () ={![]}> ()\nfn f() { let c = ~quiet()\n end(~c) }', 'accepted'],
+        // Borrowing a lens ends nothing.
+        ['f :: (~Int) ={![]}> ()\nfn f(~c) peek(~c)', 'accepted'],
+        ['f :: (mut ~Int!Sleep) ={![]}> ()\nfn f(mut ~c) ()', 'undeclared-effect'],
+        ['f :: (mut ~Int!Sleep) ={!Sleep}> ()\nfn f(mut ~c) ()', 'accepted'],
+        // A limit on a lens survives generalization and reaches through what passes it on.
+        ['f :: (mut ~Int![]) => ()\nfn f(mut ~c) ()\nfn u() f(~noisy())', 'undeclared-effect'],
+        [
+            'f :: (mut ~Int) ={![]}> ()\nfn f(mut ~c) ()\nfn h(mut ~c) f(~c)\nfn u() h(~noisy())',
+            'undeclared-effect',
+        ],
+        ['f :: () => mut ~Int![]\nfn f() ~noisy()', 'undeclared-effect'],
+        ['f :: (mut ~Int!e) ={![]}> ()\nfn f(mut ~c) ()', 'undeclared-effect'],
+        ['f :: (~Int![]) => ()\nfn f(~c) ()', 'invalid-effects'],
+        ['type T := [A((mut ~Int) ={![]}> ())]\n1', 'missing-effects'],
+        ['type T := [A(() ={![]}> mut ~Int)]\n1', 'missing-effects'],
+        ['type T := [A((mut ~Int!e) ={![]}> ())]\n1', 'open-effects'],
+        ['type T := [A(() ={![]}> mut ~Int![])]\nfn z() T.A(fn () ~noisy())', 'undeclared-effect'],
+        [
+            'type T := [A((mut ~Int!Sleep) ={![]}> ())]\nfn z() T.A(fn (mut ~c) ())',
+            'undeclared-effect',
+        ],
+        ['type Io = [Sleep]\nf :: (mut ~Int!Io) ={!Io}> ()\nfn f(mut ~c) ()', 'accepted'],
+    ])('%s', (source, expected) => expect(code(lenses + source, 'dual')).toBe(expected));
+
+    it.each([
+        'fn f(mut ~c) end(~c)',
+        'fn f(mut ~c) ~c',
+        'fn f() ~noisy()',
+        'fn f(mut ~c) defer(~c)',
+        'fn f(mut ~c) ~{ lens v <- dup(~c)\n c := v\n sleep(1) }',
+        'fn f(mut ~a, mut ~b) ~(a, b)',
+    ])('reads back the printed type of %s', (definition) => {
+        const printed = scheme(lenses + definition, 'dual');
+        const signature = printed.split(' where ')[0];
+        expect(scheme(`${lenses}f :: ${signature}\n${definition}`, 'dual')).toBe(printed);
+    });
+
+    it.each([
+        '~File!X',
+        '~File!x',
+        '~File![X, Y]',
+        '~File![]',
+        '=File!X',
+        '~File(a)!X',
+        '=File(a)![...e]',
+        'File/Int!X',
+        'File/=Int!X',
+        'File(a)/=Int(b)!X',
+        '~G.R!X',
+        '~G.R!G.E',
+        '=G.R(a)!X',
+        'G.R(a)/=G.S!X',
+        '~(a, b)!X',
+        '~{a: Int}!X',
+        'mut ~File![X, ...e]',
+    ])('parses %s', (type) => {
+        const report = parseSource(`f :: () => ${type}`);
+        expect(report.items[0]?.kind).toBe('valid');
+        expect(JSON.stringify(report.items)).toContain('"effects"');
+    });
+});
+
+it('keeps lens effects across module boundaries', () => {
+    const lib = `type Lib := Int
+impl Lib {
+ fn noisy() ~{
+  lens v <- 1
+  sleep(1)
+ }
+ quiet :: (mut ~Int![]) => ()
+ fn quiet(mut ~c) ()
+}`;
+    const check = (main: string) => () =>
+        checkProgram(
+            { id: '/app/main.lm', path: '/app/main.lm', text: main },
+            { host: new MemoryModuleHost({ '/app/Lib.lm': lib }), mode: 'dual' },
+        );
+    expect(check('import Lib\n{ let c = ~Lib.noisy()\n () }')).not.toThrow();
+    expect(check('import Lib\nLib.quiet(~Lib.noisy())')).toThrow('Sleep');
+});

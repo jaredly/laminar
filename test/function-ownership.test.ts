@@ -67,9 +67,9 @@ describe('printed types', () => {
         ['dual', 'fn f(g) { g("a") }', '((mut String) ={a, !e}> mut b) ={a, !e}> mut b'],
         ['dual', 'fn f() { [:"a":] }', '() ={![]}> mut Vector(String)'],
         ['dual', 'fn f(~x) {x := x + 1}', '(~Int) ={![]}> mut ()'],
-        ['dual', 'fn f(mut ~x) ~x', '(mut a/b) ={![]}> mut a/b'],
-        ['dual', 'fn f(~x) ~x', '(a/b) ={![]}> a/b'],
-        ['dual', 'fn f(~(x, y)) ~x', '((a, b)/(c, b)) ={![]}> a/c'],
+        ['dual', 'fn f(mut ~x) ~x', '(mut a/b!e) ={![]}> mut a/b!e'],
+        ['dual', 'fn f(~x) ~x', '(a/b) ={![]}> a/b![]'],
+        ['dual', 'fn f(~(x, y)) ~x', '((a, b)/(c, b)) ={![]}> a/c![]'],
         ['pure', 'fn f(~x) {x := x + 1}', '(~Int) ={![]}> ()'],
         ['pure', 'fn f(g, x) { g(x) }', '((a) ={b, !e}> c, a) ={b, !e}> c'],
     ])('%s: %s', (mode, definition, expected) => {

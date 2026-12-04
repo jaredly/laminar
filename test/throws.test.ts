@@ -360,7 +360,7 @@ fn f(~box) {
     it('rules out the throw before it narrows a lens that may change type', () => {
         const apply = 'fn apply(f, ~p) ~f(~p)';
         // The callback must throw nothing, and may still hand back a lens of another type.
-        expect(scheme(apply)).toBe('((a/b) ={c, [], !e}> d/e, a/b) ={c, !e}> d/e');
+        expect(scheme(apply)).toBe('((a/b) ={c, [], !e}> d/e!f, a/b) ={c, !e}> d/e!f');
     });
     it('ends a captured lens at the type its holder expects', () => {
         const source = (rest: string) => `fn f(mut ~c, n) {

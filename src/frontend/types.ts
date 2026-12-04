@@ -97,7 +97,18 @@ export type Need = { name: string; type: Ty; from?: number };
  */
 export type FlowTy =
     | { tag: 'plain'; value: Ty; mode: Ty }
-    | { tag: 'flow'; read: Ty; write: Ty; replaceable: Ty; owned: Ty };
+    | {
+          tag: 'flow';
+          read: Ty;
+          write: Ty;
+          replaceable: Ty;
+          owned: Ty;
+          /**
+           * The effect variable of ending the lens. It only means something on an owned
+           * parameter and a result: whoever is handed a borrowed lens cannot end it.
+           */
+          effects: number;
+      };
 export type Scheme = {
     quantified: number[];
     bounds?: Bound[];
@@ -112,7 +123,7 @@ export type Scheme = {
     silenced?: string[];
     /** Callback parameters this callable invokes or forwards exactly once on every path. */
     callsOnce?: readonly number[];
-    /** What the arrows of the body say of their effects; absent where there are none. */
+    /** What the arrows and lenses of the body say of their effects; absent without any. */
     effects?: EffectEntry[];
     /** Quantified parameters that are row variables, with the labels each must lack. */
     rows?: RowConstraint[];
@@ -164,12 +175,14 @@ export const flow = (
     write: Ty,
     replaceable: Ty = REPLACEABLE,
     owned: Ty = BORROWED_LENS,
+    effects: number = freshEffect(),
 ): FlowTy => ({
     tag: 'flow',
     read,
     write,
     replaceable,
     owned,
+    effects,
 });
 /** Build a row of dependencies, absorbing a remainder that is already known. */
 export const needs = (entries: Need[], rest?: Ty): Ty => {
@@ -319,7 +332,7 @@ export function mapType(t: Ty, replace: (t: Ty) => Ty | undefined): Ty {
 export function mapFlow(t: FlowTy, f: (t: Ty) => Ty): FlowTy {
     return t.tag === 'plain'
         ? plain(f(t.value), f(t.mode))
-        : flow(f(t.read), f(t.write), f(t.replaceable), f(t.owned));
+        : flow(f(t.read), f(t.write), f(t.replaceable), f(t.owned), t.effects);
 }
 
 /**
@@ -359,6 +372,7 @@ export function effectPositions(t: Ty): { open: Set<number>; given: Set<number> 
     };
     const flow = (f: FlowTy, out: boolean, fixed: boolean) => {
         if (f.tag === 'plain') return walk(f.value, out, fixed);
+        (!out ? given : fixed ? held : handed).add(f.effects);
         walk(f.read, out, true);
         walk(f.write, !out, true);
     };
@@ -366,15 +380,19 @@ export function effectPositions(t: Ty): { open: Set<number>; given: Set<number> 
     return { open: new Set([...handed].filter((id) => !given.has(id) && !held.has(id))), given };
 }
 
-/** A copy of `t` with each arrow's effect variable replaced. */
+/** A copy of `t` with the effect variable of each arrow and lens replaced. */
 export function mapEffects(t: Ty, replace: (id: number) => number): Ty {
+    const position = (p: FlowTy): FlowTy => {
+        const mapped = mapFlow(p, (x) => mapEffects(x, replace));
+        return mapped.tag === 'flow' ? { ...mapped, effects: replace(mapped.effects) } : mapped;
+    };
     return mapType(t, (v) =>
         v.tag === 'fn'
             ? {
                   ...v,
                   effects: replace(v.effects),
-                  args: v.args.map((a) => mapFlow(a, (x) => mapEffects(x, replace))),
-                  result: mapFlow(v.result, (x) => mapEffects(x, replace)),
+                  args: v.args.map(position),
+                  result: position(v.result),
                   ...(v.needs ? { needs: mapEffects(v.needs, replace) } : {}),
                   ...(v.throws ? { throws: mapEffects(v.throws, replace) } : {}),
               }
@@ -420,7 +438,9 @@ export class Solver {
                         ? `\`${written}\` comes from here`
                         : why === 'merge'
                           ? 'the two types are made one here'
-                          : 'it is called here',
+                          : why === 'end'
+                            ? 'the lens ends here'
+                            : 'it is called here',
             });
             if (error.related.length === 2) break;
         }
@@ -442,6 +462,7 @@ export class Solver {
         const flows = (x: FlowTy, y: FlowTy) => {
             if (x.tag === 'plain' && y.tag === 'plain') this.linkEffects(x.value, y.value, seen);
             else if (x.tag === 'flow' && y.tag === 'flow') {
+                this.effects.merge(x.effects, y.effects, NOWHERE);
                 this.linkEffects(x.read, y.read, seen);
                 this.linkEffects(x.write, y.write, seen);
             }
@@ -1503,6 +1524,7 @@ export class Solver {
             this.unify(a.write, b.write, loc);
             this.unifyReplaceable(a.replaceable, b.replaceable, loc);
             if (modes) this.unifyLensOwnership(a.owned, b.owned, loc);
+            this.effects.merge(a.effects, b.effects, loc);
             return;
         }
         throw new TypeDiagnostic('mode-mismatch', loc, 'Expected matching value/lens modes');
@@ -1784,16 +1806,16 @@ export function printType(
             }
             case 'fn': {
                 // Named in the order they are read.
-                const args = `(${t.args.map(sf).join(', ')})`;
+                const args = `(${t.args.map((a) => sf(a)).join(', ')})`;
                 const sign = arrow(t);
                 const kind = t.capture === 'state' ? 'once ' : t.capture ? 'linear ' : '';
-                return `${kind}${args} ${sign} ${sf(t.result)}`;
+                return `${kind}${args} ${sign} ${sf(t.result, true)}`;
             }
             case 'needs':
                 return showNeeds(t);
         }
     };
-    const sf = (t: FlowTy): string => {
+    const sf = (t: FlowTy, result = false): string => {
         if (t.tag === 'plain') {
             // A kind that cannot be shared says the position is owned by itself.
             const kinded = t.value.tag === 'fn' && !!t.value.capture;
@@ -1808,7 +1830,9 @@ export function printType(
             write = side(t.write);
         const lens =
             read === write ? `${fixed ? '=' : '~'}${read}` : `${read}${fixed ? '/=' : '/'}${write}`;
-        return (owned ? 'mut ' : '') + lens;
+        // A borrowed parameter's lens is never ended by who has it, so says nothing.
+        const ends = effects && (owned || result) ? writeEffects(effects(t.effects)) : '';
+        return (owned ? 'mut ' : '') + lens + ends;
     };
     const body = show(t);
     const parameter = (id: number) => show({ tag: 'meta', id }, true);

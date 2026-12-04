@@ -154,6 +154,11 @@ PathPart {
 // What may follow the first two names of a dotted type. The right of a `/` is read from the
 // same parts, since the name and what follows it lex flat.
 TypePart {
+    ["" "!" name:id] -> ({kind: "effects", effects: [{name, loc: name.loc}], bare: true, loc: node.loc} as TypePart)
+    ["" "!" ["["]] -> ({kind: "effects", effects: [], loc: node.loc} as TypePart)
+    ["" "!" ["[," ...effects:EffectTerm]] -> ({kind: "effects", effects, loc: node.loc} as TypePart)
+    ["" "!" ["[\n" ...effects:EffectTerm]] -> ({kind: "effects", effects, loc: node.loc} as TypePart)
+    ["" "!" ["[" one:EffectTerm]] -> ({kind: "effects", effects: [one], loc: node.loc} as TypePart)
     ["" "." name:re"^[A-Z]"] -> ({kind: "segment", name, loc: node.loc} as TypePart)
     ["" "/"] -> ({kind: "over", fixed: false, loc: node.loc} as TypePart)
     ["" "/="] -> ({kind: "over", fixed: true, loc: node.loc} as TypePart)
@@ -307,6 +312,8 @@ Type {
     ["" "~" first:re"^[A-Z]" "." second:re"^[A-Z]" ...parts:**TypePart] -> dottedType(false, first, second, parts, node.loc)
     ["" "=" first:re"^[A-Z]" "." second:re"^[A-Z]" ...parts:**TypePart] -> dottedType(true, first, second, parts, node.loc)
     ["" one:Type] -> one
+    // A lens type and its `!` suffix lex flat, whatever the lens is made of.
+    ["" ...parts:**TypePart] -> effected(parts, node.loc)
     // Parentheses around one type only group it.
     ["(," ...items:Type] -> items.length === 1 ? items[0] : ({type: "tuple", items, loc: node.loc} as Type)
     ["["] -> tunion([], node.loc)
@@ -429,10 +436,35 @@ function dottedName(names: Id[]): Id {
 
 // `borrowed` is set for a leading `~` or `=`, and says which of them cannot be replaced.
 function dottedType(borrowed: boolean | undefined, first: Id, second: Id, parts: TypePart[], loc: number): Type {
+    const all: TypePart[] = [{kind: "word", name: first, loc: first.loc}, {kind: "segment", name: second, loc: second.loc}, ...parts]
+    if (borrowed !== undefined) all.unshift({kind: "borrow", fixed: borrowed, loc})
+    return partsType(all, loc)
+}
+
+// A lens type followed by `!` and what ending it may perform.
+function effected(parts: TypePart[], loc: number): Type {
+    const at = parts.findIndex((p) => p.kind === "effects")
+    if (at < 0) fault("this cannot follow a type", parts[1] ?? parts[0])
+    const suffix = parts[at] as TypePart & {kind: "effects"}
+    let effects = suffix.effects
+    // `!G.E`, a dotted name.
+    const more = parts.slice(at + 1)
+    if (more.length) {
+        if (!suffix.bare || more.some((p) => p.kind !== "segment")) fault("this cannot follow the effects of a lens", more[0])
+        const name = dottedName([effects[0].name, ...more.map((p) => (p as TypePart & {kind: "segment"}).name)])
+        effects = [{name, loc: effects[0].loc}]
+    }
+    const type = partsType(parts.slice(0, at), loc)
+    if (type.type !== "lens") fault("only a lens type takes `!` after it; a function lists its effects in `={...}>`", suffix)
+    return {...type, effects}
+}
+
+// The parts of a type that lexes flat.
+function partsType(parts: TypePart[], loc: number): Type {
     let at = 0
     const named = (names: Id[]): Type => {
         while (parts[at]?.kind === "segment") names.push((parts[at++] as TypePart & {kind: "segment"}).name)
-        const name = dottedName(names)
+        const name = names.length > 1 ? dottedName(names) : names[0]
         const next = parts[at]
         if (next?.kind !== "args") return name
         at++
@@ -440,6 +472,13 @@ function dottedType(borrowed: boolean | undefined, first: Id, second: Id, parts:
     }
     const lens = (left: Type, fixed: boolean, right?: Type): Type =>
         ({type: "lens", left, ...(right ? {right} : {}), ...(fixed ? {replaceable: false} : {}), loc})
+    const operand = (next: TypePart): Type => {
+        if (next.kind === "word") return named([next.name])
+        if (next.kind === "type") return next.type
+        if (next.kind === "args")
+            return next.args.length === 1 ? next.args[0] : {type: "tuple", items: next.args}
+        return fault("this cannot follow `/`", next)
+    }
     // What follows the left side: nothing, or a `/` and the type that takes all the rest.
     const rest = (left: Type): Type => {
         const next = parts[at++]
@@ -451,16 +490,16 @@ function dottedType(borrowed: boolean | undefined, first: Id, second: Id, parts:
         const next = parts[at++]
         if (!next) fault("a type is missing after `/`", parts[at - 2])
         if (next.kind === "borrow") return lens(right(), next.fixed)
-        if (next.kind === "word") return rest(named([next.name]))
-        if (next.kind === "type") return rest(next.type)
-        if (next.kind === "args")
-            return rest(next.args.length === 1 ? next.args[0] : {type: "tuple", items: next.args})
-        return fault("this cannot follow `/`", next)
+        return rest(operand(next))
     }
-    const left = named([first, second])
-    if (borrowed === undefined) return rest(left)
+    const first = parts[at++]
+    if (!first) fault("a type is missing here")
+    if (first.kind !== "borrow") return rest(operand(first))
+    const next = parts[at++]
+    if (!next) fault("a type is missing here", first)
+    const left = operand(next)
     if (at < parts.length) fault("this cannot follow a type", parts[at])
-    return lens(left, borrowed)
+    return lens(left, first.fixed)
 }
 
 // A dotted pattern: its last name is the case, unless it ends in what wraps the type.

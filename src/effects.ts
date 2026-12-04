@@ -46,8 +46,11 @@ export type EffectEntry = {
     includes: number[];
     limits: EffectLimit[];
 };
-/** Why one variable includes another: the two were made one type, or a call was made. */
-type Why = 'merge' | 'call';
+/**
+ * Why one variable includes another: the two were made one type, a call was made, or a lens
+ * ends.
+ */
+type Why = 'merge' | 'call' | 'end';
 type Edge = { loc: number; why: Why };
 
 /** An effect name, or a variable fixed by a signature, which stands for itself. */
@@ -301,7 +304,7 @@ export class EffectGraph {
 }
 
 /**
- * What each arrow of a scheme prints after `!`: names, and the variables a caller has a say
+ * What each arrow and lens of a scheme prints after `!`: names, and the variables a caller has a say
  * in. `given` are the arrows that are not only handed out, which a caller may supply.
  */
 export function effectPrinter(

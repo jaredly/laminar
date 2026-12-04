@@ -8,6 +8,7 @@ import { isEffectName } from '../effects.ts';
 import {
     isTypeDecl,
     names,
+    type EffectTerm,
     type ConstItem,
     type Decl,
     type FlatTopItem,
@@ -982,6 +983,14 @@ const resolveId = (id: Id, types: Scope['types']): Id => ({
 });
 
 /** A copy of `type` in which each nested type says its full name. */
+/** The aliases among some `!` terms, as the scope names them. */
+const resolveEffects = (terms: EffectTerm[], types: Scope['types']): EffectTerm[] =>
+    terms.map((term) =>
+        /^[A-Z]/.test(term.name.text) && !isEffectName(term.name.text)
+            ? { ...term, name: resolveId(term.name, types) }
+            : term,
+    );
+
 export function resolveType(type: Type, types: Scope['types']): Type {
     const inner = (t: Type) => resolveType(t, types);
     switch (type.type) {
@@ -998,6 +1007,7 @@ export function resolveType(type: Type, types: Scope['types']): Type {
                 ...type,
                 left: inner(type.left),
                 ...(type.right ? { right: inner(type.right) } : {}),
+                ...(type.effects ? { effects: resolveEffects(type.effects, types) } : {}),
             };
         case 'mut':
             return { ...type, value: inner(type.value) };
@@ -1025,12 +1035,7 @@ export function resolveType(type: Type, types: Scope['types']): Type {
                               'effects' in need
                                   ? {
                                         ...need,
-                                        effects: need.effects.map((term) =>
-                                            /^[A-Z]/.test(term.name.text) &&
-                                            !isEffectName(term.name.text)
-                                                ? { ...term, name: resolveId(term.name, types) }
-                                                : term,
-                                        ),
+                                        effects: resolveEffects(need.effects, types),
                                     }
                                   : 'rest' in need
                                     ? { ...need, rest: resolveId(need.rest, types) }
