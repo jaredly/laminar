@@ -239,7 +239,8 @@ export function lowerOptimizedTs(optimized: OptimizedProgram, options: TsOptions
             const binding = u.bindings.find(
                 (b) => b.kind === 'global' && b.definition === u.definition,
             );
-            moduleNames.get(u.definition, binding?.name ?? 'function');
+            // Module identities distinguish declarations; display names keep output source-shaped.
+            moduleNames.get(u.definition, binding?.displayName ?? binding?.name ?? 'function');
         }
         u.signature.quantified.forEach((p, k) =>
             typeNames.set(p, u.definition ? genericName(k) : moduleNames.get(p, 'T')),
