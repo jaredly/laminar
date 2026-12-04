@@ -516,6 +516,7 @@ function InferredTypes({
                                         (path) =>
                                             path.steps.length > 1 ||
                                             path.end.kind === 'declared' ||
+                                            path.end.kind === 'callback' ||
                                             path.end.kind === 'cycle',
                                     );
                                     return (

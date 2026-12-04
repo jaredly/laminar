@@ -55,13 +55,15 @@ function passLabel(
         : `\`${at}\` calls ${to} with ${given} injected as \`${dependency}\``;
 }
 
-/** A leaf that ends without a final site: a declared-only case or a recursion cycle. */
+/** A leaf that ends without a final site: declared-only, a callback or a recursion cycle. */
 export function leafLabel(leaf: ProvenanceLeaf, names: ReadonlyMap<string, string>): string {
     const owner = leaf.owner ? (names.get(leaf.owner) ?? leaf.owner) : undefined;
     if (leaf.end.kind === 'declared')
         return owner
             ? `\`${owner}\` declares it in its signature but never throws it`
             : 'declared in the signature; never thrown here';
+    if (leaf.end.kind === 'callback')
+        return `it reaches \`${owner}\` through a callback, which is not followed further`;
     if (leaf.end.kind === 'cycle') return `recursive call back into \`${owner ?? leaf.end.definition}\``;
     return 'no further site';
 }

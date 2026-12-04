@@ -119,6 +119,15 @@ describe('throwProvenancePaths', () => {
         ]);
     });
 
+    it('ends at a callback when the callee does not list the case', () => {
+        const calls = graph(node('f', [callSite(2, ref('g'))]), node('g', [], 'Other'));
+        const end = { kind: 'callback', definition: id('g') } as const;
+        expect(throwProvenancePaths(calls, id('f'), 'E').map((path) => path.end)).toEqual([end]);
+        expect(throwProvenanceLeaves(calls, id('f'), 'E')).toEqual([
+            { end, owner: id('g'), count: 1 },
+        ]);
+    });
+
     it('terminates recursion at a cycle leaf', () => {
         const paths = throwProvenancePaths(
             graph(

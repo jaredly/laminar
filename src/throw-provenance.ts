@@ -70,6 +70,8 @@ export type ProvenanceEnd =
     | { kind: 'builtin'; id: DefinitionId; name: string }
     | { kind: 'imported'; id: DefinitionId; name: string }
     | { kind: 'declared'; definition: DefinitionId }
+    /** The definition's type does not list the case: it comes from how its callbacks meet. */
+    | { kind: 'callback'; definition: DefinitionId }
     | { kind: 'cycle'; definition: DefinitionId }
     | { kind: 'unknown'; name?: string };
 
@@ -92,7 +94,7 @@ export type ProvenanceLeaf = {
     end: ProvenanceEnd;
     /** The final site, when the leaf is reached through a call or throw. */
     site?: ThrowSite;
-    /** The definition whose body holds `site`, or the declared/cycle definition. */
+    /** The definition whose body holds `site`, or the one the end is about. */
     owner?: DefinitionId;
     /** How many routes reach this same leaf. */
     count: number;
@@ -127,11 +129,14 @@ export function throwProvenanceLeaves(
     for (const path of throwProvenancePaths(graph, definition, caseName)) {
         const end = path.end;
         const last = path.steps.at(-1);
-        // Declared and cycle ends are about a definition, not a line; every route to one is
-        // the same leaf. Other ends name the exact final call or throw.
+        // Declared, callback and cycle ends are about a definition, not a line; every route
+        // to one is the same leaf. Other ends name the exact final call or throw.
         const identity =
             'id' in end ? end.id : 'definition' in end ? end.definition : (end.name ?? '');
-        const site = end.kind === 'declared' || end.kind === 'cycle' ? undefined : last?.site;
+        const site =
+            end.kind === 'declared' || end.kind === 'callback' || end.kind === 'cycle'
+                ? undefined
+                : last?.site;
         const key = `${end.kind}\0${identity}\0${site?.loc ?? ''}`;
         const found = leaves.get(key);
         if (found) {
@@ -277,8 +282,9 @@ function classify(
 /**
  * Every route from `definition` to where `caseName` arises. Depth-first, with a visited set
  * so recursion terminates at a `cycle` leaf. A `pass` leads to the function given, not to
- * what is given it. A definition that lists the case but never
- * throws it ends at `declared`; a named callee with no stable identity ends at `unknown`.
+ * what is given it. A definition that lists the case but never throws it ends at
+ * `declared`, and one that is called but does not list it at `callback`; a named callee
+ * with no stable identity ends at `unknown`.
  */
 export function throwProvenancePaths(
     graph: ThrowProvenanceGraph,
@@ -294,9 +300,11 @@ export function throwProvenancePaths(
     ): void => {
         if (paths.length >= provenancePathLimit) return;
         const node = byId.get(id);
-        const sites = node?.cases.find((entry) => entry.name === caseName)?.sites ?? [];
+        const entry = node?.cases.find((candidate) => candidate.name === caseName);
+        const sites = entry?.sites ?? [];
         if (!sites.length) {
-            paths.push({ case: caseName, steps, end: { kind: 'declared', definition: id } });
+            const kind = node && !entry ? 'callback' : 'declared';
+            paths.push({ case: caseName, steps, end: { kind, definition: id } });
             return;
         }
         follow(id, sites, steps, visited);

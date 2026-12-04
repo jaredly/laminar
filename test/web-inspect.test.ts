@@ -238,6 +238,11 @@ describe('thrown errors that arrive through a function a call is given', () => {
             [['`h` calls `keep`', '`keep` calls `boom`', ...thrown]],
         ],
         [
+            'a callee that gives the callback to a function it is given',
+            `${boom}${apply}fn go(k) { k(boom) }\nfn h() { go(apply) }`,
+            [['`h` calls `go`', 'callback']],
+        ],
+        [
             'a local function, which is not followed',
             `${boom}${apply}fn h() { let g = boom\n apply(g) }`,
             [['`h` passes `g` to `apply`', 'unknown']],
