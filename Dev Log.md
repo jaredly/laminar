@@ -2,6 +2,10 @@
 -> [x]: where-clauses-plan
 -> then: effects-tracking-plan
 -> then: platforms pls
+    -> gotta write up a plan for this
+    -> how does roc do it?
+    -> presumably a type contract or sth
+    -> do I need a `Box` type? for generic platform functions...
 -> then: we can have an actually interested web sandbox yeahhhh
     -> a 'web canvas' platform
     -> a 'web chat ui' platform
