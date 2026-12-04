@@ -33,7 +33,8 @@ import {
     type TopItem,
     type ImportItem,
 } from './frontend/ast.ts';
-import { Checker, type CheckedInterface } from './frontend/check.ts';
+import { Checker, type CheckedExpression, type CheckedInterface } from './frontend/check.ts';
+import { PoisonedUse } from './frontend/infer.ts';
 import {
     checkingOrder,
     hiddenFrom,
@@ -761,7 +762,19 @@ export function analyzeUnit(
             typeErrors: options.typeErrors,
             poisoned: options.poisoned,
         });
-        const qualify = (e: Elaboration): Elaboration => ({ ...e, sourceId: source.id });
+        const qualify = (e: Elaboration): Elaboration => ({
+            ...e,
+            sourceId: source.id,
+            ...(e.traps
+                ? {
+                      traps: e.traps.map((t) => ({
+                          ...t,
+                          trapPath: source.path,
+                          diagnostic: place(t.diagnostic),
+                      })),
+                  }
+                : {}),
+        });
         // A cause that came with an import already says which file it is in.
         const place = (d: Diagnostic): Diagnostic => ({
             ...d,
@@ -918,6 +931,105 @@ function analyze(
             }
         failed.add(item, cause);
     };
+    const poisonedNames = () =>
+        new Map(
+            [...failed.values].flatMap(([name, { cause }]) =>
+                cause ? [[name, cause] as const] : [],
+            ),
+        );
+    /** What stops `attempt` first, unless that is a use of a poisoned value. */
+    const ownMistake = (attempt: () => unknown) => {
+        try {
+            checker.recovering({ regions: new Map(), poisoned: poisonedNames() }, attempt);
+        } catch (error) {
+            if (error instanceof TypeDiagnostic && !(error instanceof PoisonedUse)) return error;
+        }
+        return undefined;
+    };
+    /**
+     * Check again with the expression that failed replaced by a trap, and so on for what
+     * fails next, until `attempt` succeeds. Nothing a failed attempt did survives it. A new
+     * failure around an expression already replaced widens it, keeping the first cause; one
+     * elsewhere is a mistake of its own. Undefined, with nothing reported, if no expression
+     * can be replaced to give a result that `accept` takes.
+     */
+    const salvage = <T>(
+        first: TypeDiagnostic,
+        attempt: () => T,
+        accept: (result: T) => boolean = () => true,
+    ): T | undefined => {
+        const regions = new Map<string, Diagnostic>(),
+            /** What each region is inside of, to tell a wider one from a separate one. */
+            enclosing = new Map<string, readonly string[]>(),
+            found: Diagnostic[] = [];
+        const poisoned = poisonedNames();
+        const run = () => checker.recovering({ regions, poisoned }, attempt);
+        let error = first;
+        // A retry holds results to their signature as it goes, which can find the mistake at
+        // the arm that has it instead of at one that disagrees with it.
+        try {
+            run();
+            return undefined;
+        } catch (again) {
+            if (!(again instanceof TypeDiagnostic)) throw again;
+            if (again.site) error = again;
+        }
+        /** A mistake found away from any expression says more as it was first reported. */
+        let original: TypeDiagnostic | undefined = first.site ? undefined : first;
+        for (;;) {
+            const chain = error.regions ?? [];
+            const at = chain.findIndex((id) => !regions.has(id));
+            if (at < 0) return undefined;
+            const target = chain[at]!;
+            const inside = [...enclosing].filter(([, around]) => around.includes(target));
+            let cause: Diagnostic;
+            if (error instanceof PoisonedUse) cause = error.origin;
+            else if (inside.length) cause = regions.get(inside[0]![0])!;
+            else if (error.dead && regions.size) cause = [...regions.values()][0]!;
+            else {
+                cause = typeDiagnostic(source, original ?? error);
+                found.push(cause);
+            }
+            original = undefined;
+            for (const [id] of inside) {
+                regions.delete(id);
+                enclosing.delete(id);
+            }
+            regions.set(target, cause);
+            enclosing.set(target, chain.slice(at + 1));
+            try {
+                const result = run();
+                if (!accept(result)) return undefined;
+                problems.push(...found);
+                return result;
+            } catch (next) {
+                if (!(next instanceof TypeDiagnostic)) throw next;
+                error = next;
+            }
+        }
+    };
+    /**
+     * Whether a definition without a signature has an interface that its valid code gave
+     * it. One with traps must not return what nothing says the type of: a caller could
+     * take that for anything.
+     */
+    const sound = ({ elaboration }: CheckedExpression, signed: boolean): boolean => {
+        if (signed || !elaboration.traps) return true;
+        const type = elaboration.signature.type;
+        if (type.tag !== 'fn') return false;
+        /** The variables of types in `value`; without `rows`, none that stands for a row. */
+        const variables = (value: unknown, rows: boolean, into = new Set<string>()) => {
+            if (!value || typeof value !== 'object') return into;
+            const node = value as { tag?: string; id?: string };
+            if (node.tag === 'variable') into.add(node.id!);
+            for (const [key, child] of Object.entries(value))
+                if (rows || !['row', 'rest', 'needs', 'throws', 'replaceability'].includes(key))
+                    variables(child, rows, into);
+            return into;
+        };
+        const given = variables(type.args, true);
+        return [...variables(type.result, false)].every((v) => given.has(v));
+    };
     const units = checkingOrder(prepared);
     /**
      * A name defined twice means neither definition. The later ones are reported here and
@@ -1044,8 +1156,15 @@ function analyze(
             unit.indices.forEach((index, i) => {
                 if (ambiguous.has(index)) failed.add(members[i]!.item, ambiguous.get(index));
             });
+        // Deferring, a use of a poisoned value is found inside the body, and only it traps.
+        // A type has no values to replace, so what mentions one is left out whole.
+        const unusable =
+            poisoned &&
+            (!defer ||
+                unit.kind !== 'functions' ||
+                members.some((m) => failed.typeUsedBy(m.item, m.signature)));
         // Only strict checking of a `rejects` block records no cause.
-        if (poisoned || twice) {
+        if (unusable || twice) {
             abandonAll(poisoned?.cause ?? twice!);
             continue;
         }
@@ -1054,9 +1173,37 @@ function analyze(
                 checked.set(index, elaboration);
         } catch (error) {
             // Only a failed group is recovered, so a valid one checks exactly as in strict mode.
-            if (defer && unit.kind === 'functions' && error instanceof TypeDiagnostic)
-                recoverUnit(unit, error);
-            else abandonAll(reportProblem(error, (members[0]!.item as { loc: number }).loc));
+            if (defer && unit.kind === 'functions' && error instanceof TypeDiagnostic) {
+                let salvaged: CheckedExpression[] | undefined;
+                try {
+                    salvaged = salvage(
+                        error,
+                        () =>
+                            checker.checkGroup(
+                                unit.functions.map((f) => ({
+                                    ast: f.item,
+                                    declaration: f.declaration,
+                                })),
+                            ),
+                        (group) => group.every((m, i) => sound(m, !!members[i]!.signature)),
+                    );
+                } catch (internal) {
+                    reportProblem(internal, (members[0]!.item as { loc: number }).loc);
+                    continue;
+                }
+                if (salvaged) {
+                    checker.publishGroup(salvaged);
+                    salvaged.forEach((m, i) => checked.set(unit.indices[i]!, m.elaboration));
+                } else if (poisoned) {
+                    // Valid members cannot be checked against a name that has no value.
+                    const own = ownMistake(() => checkUnit(checker, unit));
+                    abandonAll(
+                        own
+                            ? reportProblem(own, (members[0]!.item as { loc: number }).loc)
+                            : poisoned.cause!,
+                    );
+                } else recoverUnit(unit, error);
+            } else abandonAll(reportProblem(error, (members[0]!.item as { loc: number }).loc));
         }
     }
     if (!typesDone && defer) poisonHolders();
@@ -1138,7 +1285,7 @@ function analyze(
         }
         if (!prepared.uses.has(index)) continue;
         const poisoned = failed.usedBy(item, pending);
-        if (poisoned) {
+        if (poisoned && (!defer || failed.typeUsedBy(item, pending))) {
             if (defer) trap(index, item, poisoned.cause!);
             continue;
         }
@@ -1156,7 +1303,15 @@ function analyze(
                     throw error;
                 }
                 names.set(item.name, item.loc);
-                const { checked: test, imports } = checker.checkTest(item);
+                let result: ReturnType<Checker['checkTest']> | undefined;
+                try {
+                    result = checker.checkTest(item);
+                } catch (error) {
+                    if (!defer || !(error instanceof TypeDiagnostic)) throw error;
+                    result = salvage(error, () => checker.checkTest(item));
+                    if (!result) throw error;
+                }
+                const { checked: test, imports } = result;
                 tests.push({
                     name: item.name,
                     location: locate(source, item.loc),
@@ -1167,8 +1322,20 @@ function analyze(
                 continue;
             }
             const unit = units.find((u) => u.kind === 'use' && u.entry.index === index)!;
-            for (const [at, elaboration] of checkUnit(checker, unit)) checked.set(at, elaboration);
+            let results: [number, Elaboration][] | undefined;
+            try {
+                results = checkUnit(checker, unit);
+            } catch (error) {
+                if (!defer || !(error instanceof TypeDiagnostic)) throw error;
+                results = salvage(error, () => checkUnit(checker, unit));
+                if (!results) throw error;
+            }
+            for (const [at, elaboration] of results) checked.set(at, elaboration);
         } catch (error) {
+            if (error instanceof PoisonedUse) {
+                trap(index, item, error.origin);
+                continue;
+            }
             const cause = reportProblem(error, (item as { loc: number }).loc);
             if (defer && error instanceof TypeDiagnostic) trap(index, item, cause);
         }

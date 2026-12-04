@@ -860,7 +860,8 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
                         ambient = surrounding;
                         handler = outer;
                     }
-                    if (full(s, c.backing)) fail('Temporary backing was not consumed');
+                    if (!c.cleanup.diverges && full(s, c.backing))
+                        fail('Temporary backing was not consumed');
                     s.slots.delete(c.backing.place);
                     return;
                 case 'choice': {
@@ -2180,6 +2181,8 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
                 if (!last || !diverges(last) || b.cleanup.length)
                     fail('A block that never returns must end in what throws', b.origin);
                 // Nothing runs after it, so what it still holds went out with the throw.
+                for (const id of localValues) s.values.delete(id);
+                for (const id of s.slots.keys()) if (!oldPlaces.has(id)) s.slots.delete(id);
                 return result;
             }
             if (localValues.some((id) => s.values.has(id)))
@@ -2298,8 +2301,8 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
         const state = fresh(),
             entry = verifyBlock(u.entry, state);
         // A signature may publish an owned result as shared.
-        fits(entry.type, irPlain(u.signature.type));
-        if (state.loans.size || state.values.size || state.slots.size)
+        if (!u.entry.diverges) fits(entry.type, irPlain(u.signature.type));
+        if (!u.entry.diverges && (state.loans.size || state.values.size || state.slots.size))
             fail('Entry leaks owned slots, loans, or temporaries');
     }
 }

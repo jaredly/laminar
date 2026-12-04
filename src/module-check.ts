@@ -536,6 +536,20 @@ export function analyzeProgram(root: SourceUnit, options: ModuleGraphOptions = {
                 if (isElaboration(definition))
                     return {
                         ...definition,
+                        ...(definition.traps
+                            ? {
+                                  traps: definition.traps.map((trap) => {
+                                      const sourceId = trap.diagnostic.primary?.sourceId;
+                                      return {
+                                          ...trap,
+                                          diagnostic: report([trap.diagnostic])[0]!,
+                                          ...(sourceId
+                                              ? { trapPath: graph.sources.get(sourceId).path }
+                                              : {}),
+                                      };
+                                  }),
+                              }
+                            : {}),
                         bindings: definition.bindings.map((binding) => {
                             const declaration = decodeDeclarationIdentity(binding.name);
                             return declaration

@@ -17,6 +17,7 @@ import {
     constructorKey,
     tagOf,
     typeOf,
+    type ExpressionRecovery,
     type Inference,
     type TypeDefinition,
     type TypeDefinitions,
@@ -62,7 +63,10 @@ export type CheckedInterface = {
     types: TypeDefinitions;
     constructors: ReadonlyMap<string, Scheme>;
     /** Compiler-only definitions; never installed in the source resolver. */
-    implementation?: { types: TypeDefinitions; constructors: ReadonlyMap<string, Scheme> };
+    implementation?: {
+        types: TypeDefinitions;
+        constructors: ReadonlyMap<string, Scheme>;
+    };
 };
 
 export type CheckedExpression = Inference & { readonly ast: Linear };
@@ -89,13 +93,14 @@ export class Checker {
     private implementationConstructors = new Map<string, Scheme>();
     private definitionIds = new Map<string, string>();
     /** Every place each checked body saw a thrown case, keyed by elaboration id. */
-    private throwSightings = new Map<
-        DefinitionId,
-        ReadonlyMap<string, readonly ThrowSighting[]>
-    >();
+    private throwSightings = new Map<DefinitionId, ReadonlyMap<string, readonly ThrowSighting[]>>();
     /** The types and members of the source, whether or not they have been checked. */
-    private declaredNames = { types: new Set<string>(), members: new Set<string>() };
+    private declaredNames = {
+        types: new Set<string>(),
+        members: new Set<string>(),
+    };
     private nextExpression = 0;
+    private recovery?: ExpressionRecovery;
     private localTypes = new Set<string>();
     private localConstructors = new Set<string>();
     private checked = new WeakMap<
@@ -265,6 +270,9 @@ export class Checker {
     /** Variables whose values can be discarded along an exit path. */
     private dropRequirements(elaboration: Elaboration): Set<string> {
         const loc = (node: string) => elaboration.nodes.find((n) => n.id === node)?.loc ?? NOWHERE;
+        /** Refuse what happens at `node`, which recovery then knows to replace. */
+        const refused = (node: string, error: TypeDiagnostic) =>
+            Object.assign(error, { siteId: node });
         const lost = new Set<string>();
         const imports = this.constructorImports();
         for (const scope of elaboration.scopes) {
@@ -279,10 +287,13 @@ export class Checker {
             for (const state of scope.exit) {
                 if (!owned.has(state.place) || state.empty.some((path) => !path.length)) continue;
                 if (isLinear(state.type, this.declaredLinear))
-                    throw new TypeDiagnostic(
-                        'linear-unconsumed',
-                        loc(scope.node),
-                        'A linear value must be consumed before its scope ends',
+                    throw refused(
+                        scope.node,
+                        new TypeDiagnostic(
+                            'linear-unconsumed',
+                            loc(scope.node),
+                            'A linear value must be consumed before its scope ends',
+                        ),
                     );
                 // Left behind here, so it cannot turn out to be linear where this is used.
                 variables(state.type).forEach((id) => lost.add(id));
@@ -292,10 +303,13 @@ export class Checker {
         for (const node of elaboration.nodes) {
             if (node.kind !== 'drop' || node.type?.tag !== 'plain') continue;
             if (isLinear(node.type.value, this.declaredLinear))
-                throw new TypeDiagnostic(
-                    'linear-unconsumed',
-                    node.loc ?? NOWHERE,
-                    '`_` drops a linear value; bind it and consume it',
+                throw refused(
+                    node.id,
+                    new TypeDiagnostic(
+                        'linear-unconsumed',
+                        node.loc ?? NOWHERE,
+                        '`_` drops a linear value; bind it and consume it',
+                    ),
                 );
             variables(node.type.value).forEach((id) => lost.add(id));
         }
@@ -303,13 +317,17 @@ export class Checker {
         // A lens branch is compared twice. Its cleanups start from the joined setup, where an
         // arm that kept a value already looks as if it had consumed it.
         const joins = elaboration.branches.flatMap((branch) => [
-            { node: branch.node, joined: branch.output, arms: branch.arms.map((a) => a.output) },
+            {
+                node: branch.node,
+                joined: branch.output,
+                arms: branch.arms.filter((a) => !a.trapped).map((a) => a.output),
+            },
             ...(branch.restored
                 ? [
                       {
                           node: branch.node,
                           joined: branch.restored,
-                          arms: branch.arms.map((a) => a.restored!),
+                          arms: branch.arms.filter((a) => !a.trapped).map((a) => a.restored!),
                       },
                   ]
                 : []),
@@ -324,10 +342,13 @@ export class Checker {
                         if (!type) continue;
                         variables(type).forEach((id) => lost.add(id));
                         if (isLinear(type, this.declaredLinear))
-                            throw new TypeDiagnostic(
-                                'linear-unconsumed',
-                                loc(node),
-                                'A linear value consumed by one branch must be consumed by all of them',
+                            throw refused(
+                                node,
+                                new TypeDiagnostic(
+                                    'linear-unconsumed',
+                                    loc(node),
+                                    'A linear value consumed by one branch must be consumed by all of them',
+                                ),
                             );
                     }
                 }
@@ -342,10 +363,13 @@ export class Checker {
             )
                 continue;
             if (isLinear(capture.type, this.declaredLinear))
-                throw new TypeDiagnostic(
-                    'linear-unconsumed',
-                    loc(capture.node),
-                    'This closure holds a linear value that was only known to be linear after the closure was checked; annotate its type',
+                throw refused(
+                    capture.node,
+                    new TypeDiagnostic(
+                        'linear-unconsumed',
+                        loc(capture.node),
+                        'This closure holds a linear value that was only known to be linear after the closure was checked; annotate its type',
+                    ),
                 );
             variables(capture.type).forEach((id) => lost.add(id));
         }
@@ -358,10 +382,13 @@ export class Checker {
                 if (!owned.has(state.place) || state.empty.some((path) => path.length === 0))
                     continue;
                 if (isLinear(state.type, this.declaredLinear))
-                    throw new TypeDiagnostic(
-                        'linear-unconsumed',
-                        loc(f.node),
-                        'A linear parameter must be consumed before the function ends',
+                    throw refused(
+                        f.node,
+                        new TypeDiagnostic(
+                            'linear-unconsumed',
+                            loc(f.node),
+                            'A linear parameter must be consumed before the function ends',
+                        ),
                     );
                 variables(state.type).forEach((id) => lost.add(id));
             }
@@ -545,14 +572,23 @@ export class Checker {
      * returns TestPassed on success, or TestFailed(error) on failure.
      * Check on a copy so definitions do not depend on whether tests are enabled.
      */
-    checkTest(test: TestItem): { checked: CheckedExpression; imports: IRScheme[] } {
+    checkTest(test: TestItem): {
+        checked: CheckedExpression;
+        imports: IRScheme[];
+    } {
         const checker = this.fork(`${this.unitId}/test/${test.loc}`),
             unit: Linear = { type: 'tuple', items: [], loc: test.loc };
+        checker.recovery = this.recovery;
         const body: Linear = {
             type: 'let',
             pat: { type: 'tuple', items: [], loc: test.loc },
             value: test.body,
-            body: { type: 'constructor', name: 'TestPassed', args: [], loc: test.loc },
+            body: {
+                type: 'constructor',
+                name: 'TestPassed',
+                args: [],
+                loc: test.loc,
+            },
             loc: test.loc,
         };
         const checked = checker.check({
@@ -572,6 +608,23 @@ export class Checker {
             ],
         });
         return { checked, imports: checker.imports };
+    }
+
+    /**
+     * Do `work` with some expressions replaced by traps. A failed check publishes nothing,
+     * so each attempt starts from the same state, with the same identities.
+     */
+    recovering<T>(recovery: ExpressionRecovery, work: () => T): T {
+        const expression = this.nextExpression;
+        this.recovery = recovery;
+        try {
+            return work();
+        } catch (error) {
+            this.nextExpression = expression;
+            throw error;
+        } finally {
+            this.recovery = undefined;
+        }
     }
 
     check(ast: Linear, declaration?: Decl): CheckedExpression {
@@ -648,22 +701,31 @@ export class Checker {
                     plainBinders,
                     declaredNames: this.declaredNames,
                     definitions: this.definitionIds,
-                    methodMember: (owner, member, loc) =>
-                        this.methodMember(owner, member, loc),
+                    recovery: this.recovery,
+                    methodMember: (owner, member, loc) => this.methodMember(owner, member, loc),
                 },
                 group,
             );
             return { inferencer, ast, declaration };
         });
         const inference = Inferencer.inferGroup(group, prepared);
-        inference.members.forEach(({ scheme }, i) =>
-            this.refuseLinearConstant(bodies[i]!.ast, scheme),
-        );
-        const lost = inference.members.map(({ elaboration }) => {
-            verifyElaboration(elaboration);
-            return this.policy.linearTypes ? this.dropRequirements(elaboration) : new Set<string>();
-        });
-        const droppable = this.policy.linearTypes ? inference.droppable(lost) : undefined;
+        let lost: Set<string>[], droppable: number[][] | undefined;
+        try {
+            inference.members.forEach(({ scheme }, i) =>
+                this.refuseLinearConstant(bodies[i]!.ast, scheme),
+            );
+            lost = inference.members.map(({ elaboration }) => {
+                verifyElaboration(elaboration);
+                return this.policy.linearTypes
+                    ? this.dropRequirements(elaboration)
+                    : new Set<string>();
+            });
+            droppable = this.policy.linearTypes ? inference.droppable(lost) : undefined;
+        } catch (error) {
+            if (error instanceof TypeDiagnostic)
+                error.regions = Inferencer.regionsFor(group, error);
+            throw error;
+        }
         const imports = [...this.valueImports(), ...this.constructorImports()];
         const checked: CheckedExpression[] = [];
         inference.members.forEach((member, i) => {
@@ -681,7 +743,12 @@ export class Checker {
                       },
                   })
                 : member.elaboration;
-            const result = { ...member, scheme, elaboration, ast: elaboration.source };
+            const result = {
+                ...member,
+                scheme,
+                elaboration,
+                ast: elaboration.source,
+            };
             checked.push(result);
             this.checked.set(result, {
                 ast: member.elaboration.source,
@@ -711,7 +778,10 @@ export class Checker {
         if (ann.body.type === 'fn' && ann.body.kind) return declaration;
         return {
             ...declaration,
-            ann: { ...ann, body: { type: 'mut', value: ann.body, loc: declaration.loc } },
+            ann: {
+                ...ann,
+                body: { type: 'mut', value: ann.body, loc: declaration.loc },
+            },
         };
     }
     /**
@@ -726,7 +796,11 @@ export class Checker {
         const error = new TypeDiagnostic(
             'linear-constant',
             ast.loc,
-            `The constant \`${ast.name}\` has the linear type \`${printType(value, undefined, true)}\`. Each use of a constant makes its value again, so it cannot be linear`,
+            `The constant \`${ast.name}\` has the linear type \`${printType(
+                value,
+                undefined,
+                true,
+            )}\`. Each use of a constant makes its value again, so it cannot be linear`,
         );
         error.help.push('declare it as a function instead, with `fn`, and call that');
         throw error;
@@ -986,7 +1060,11 @@ function checkItems(
     file: File,
     environment: TypeEnvironment | undefined,
     unitId: string,
-): { checker: Checker; expressions: CheckedExpression[]; refersAhead: boolean } {
+): {
+    checker: Checker;
+    expressions: CheckedExpression[];
+    refersAhead: boolean;
+} {
     const checker = new Checker(environment, unitId);
     const orphaned = (declaration: Decl) =>
         new TypeDiagnostic(

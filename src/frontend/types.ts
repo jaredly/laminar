@@ -213,6 +213,14 @@ export class TypeDiagnostic extends Error {
     }[] = [];
     /** What to do about it. */
     help: string[] = [];
+    /** Recovery only: the node of the checked tree that was being checked. */
+    site?: object;
+    /** The same, where only the node's identity is at hand. */
+    siteId?: string;
+    /** Recovery only: the nodes that could be replaced by a trap, innermost first. */
+    regions?: readonly string[];
+    /** Recovery only: it was found on a path that already traps. */
+    dead?: boolean;
     constructor(
         public code: string,
         public loc: number,

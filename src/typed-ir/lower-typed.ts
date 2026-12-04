@@ -12,6 +12,7 @@ import type {
     TrappedExpression,
 } from '../frontend/elaborated.ts';
 import { isElaboration } from '../frontend/elaborated.ts';
+import type { Diagnostic } from '../diagnostics.ts';
 import { decodeDeclarationIdentity } from '../frontend/identity.ts';
 import {
     freezeTree,
@@ -34,6 +35,7 @@ import {
     subpatterns,
     type RecordPart,
     type TypedProgram,
+    type TrapDiagnostic,
     type IRUnit,
     type IRBlock,
     type IRPattern,
@@ -166,6 +168,14 @@ const unbound = (p: IRPattern): IRPattern => {
     }
 };
 
+function trapDiagnostic(diagnostic: Diagnostic, file: string): TrapDiagnostic {
+    return {
+        code: diagnostic.code,
+        message: diagnostic.message,
+        ...(diagnostic.primary ? { source: { file, span: diagnostic.primary.span } } : {}),
+    };
+}
+
 /** A block that only traps, with the diagnostic that made it necessary. */
 function trapBlock(
     recovered: RecoveredDefinition | TrappedExpression,
@@ -181,22 +191,13 @@ function trapBlock(
                 op: 'trap',
                 origin,
                 out: { id: trap, type: result },
-                diagnostic: {
-                    code: diagnostic.code,
-                    message: diagnostic.message,
-                    ...(diagnostic.primary
-                        ? {
-                              source: {
-                                  file:
-                                      recovered.trapPath ??
-                                      recovered.sourcePath ??
-                                      recovered.sourceId ??
-                                      '<source>.lm',
-                                  span: diagnostic.primary.span,
-                              },
-                          }
-                        : {}),
-                },
+                diagnostic: trapDiagnostic(
+                    diagnostic,
+                    recovered.trapPath ??
+                        recovered.sourcePath ??
+                        recovered.sourceId ??
+                        '<source>.lm',
+                ),
             },
         ],
         result: trap,
@@ -634,7 +635,18 @@ export function lowerTypedUnit(e: AnalysisDefinition, imports: readonly IRScheme
         );
         return emit(b, n, { op: 'swap', lens: target.id, value: value.id }, nothing);
     };
+    /** The recovery trap that stands for `n`, which was never checked. */
+    const trapOf = (n: object) => e.traps?.find((t) => t.node === id(n));
     const linear = (n: Linear, b: IRBlock): IRValue => {
+        const trap = trapOf(n);
+        if (trap)
+            return emit(b, n, {
+                op: 'trap',
+                diagnostic: trapDiagnostic(
+                    trap.diagnostic,
+                    trap.trapPath ?? e.sourceId ?? '<source>.lm',
+                ),
+            });
         switch (n.type) {
             case 'number':
                 return emit(b, n, { op: 'constant', value: numberValue(n, plainType(n)) });
@@ -688,7 +700,8 @@ export function lowerTypedUnit(e: AnalysisDefinition, imports: readonly IRScheme
             }
             case 'update': {
                 const place = (v: Linear) =>
-                    v.type === 'field' || (v.type === 'id' && !binding(v).definition);
+                    !trapOf(v) &&
+                    (v.type === 'field' || (v.type === 'id' && !binding(v).definition));
                 /** A spread of a \`:=\` value that is in no place yet, which needs one. */
                 const unwraps = (item: (typeof n.items)[number]) =>
                     item.kind === 'spread' &&

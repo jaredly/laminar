@@ -21,6 +21,11 @@ export class Failed {
     /** Types and their constructors. */
     readonly types = new Map<string, Poison>();
 
+    /** The type `item`, with its signature, mentions that could not be defined. */
+    typeUsedBy(item: FlatTopItem, declaration?: Decl): Poison | undefined {
+        return this.types.size ? (this.mentions(item) ?? this.mentions(declaration)) : undefined;
+    }
+
     /** What `item`, with its signature, uses that could not be defined, if anything. */
     usedBy(item: FlatTopItem, declaration?: Decl): Poison | undefined {
         if (this.types.size) {

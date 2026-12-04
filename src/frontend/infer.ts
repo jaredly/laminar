@@ -1,3 +1,4 @@
+import type { Diagnostic } from '../diagnostics.ts';
 import { movedBuiltinNames } from './builtin-modules.ts';
 import { constructorKey, tagOf, typeOf, decodeDeclarationIdentity } from './identity.ts';
 export { constructorKey, tagOf, typeOf } from './identity.ts';
@@ -231,7 +232,26 @@ export type InferOptions = {
      * records. Inference itself never needs it; only a caller inspecting `throwSightings` does.
      */
     definitions?: ReadonlyMap<string, string>;
+    recovery?: ExpressionRecovery;
 };
+/** What expression recovery needs; absent, a body checks exactly as in strict mode. */
+export type ExpressionRecovery = {
+    /** Nodes to replace by a trap, with the diagnostic each reports. */
+    regions: ReadonlyMap<string, Diagnostic>;
+    /** Names that could not be defined, with why. */
+    poisoned: ReadonlyMap<string, Diagnostic>;
+};
+/** A use of a name that could not be defined, which is no new mistake. */
+export class PoisonedUse extends TypeDiagnostic {
+    constructor(
+        name: string,
+        loc: number,
+        readonly origin: Diagnostic,
+    ) {
+        super('poisoned-name', loc, `${name} could not be defined`);
+    }
+}
+const nodeId = (node: object): string | undefined => (node as { nodeId?: string }).nodeId;
 export type DeclaredNames = { types: ReadonlySet<string>; members: ReadonlySet<string> };
 /** The full name of a member, such as `Point.add`. */
 const memberName = (name: string) => {
@@ -1004,6 +1024,10 @@ export class Inferencer {
     private widenedThrows: Ty[] = [];
     /** The path being checked has thrown, so what follows on it never runs. */
     private diverged = false;
+    /** The path being checked has met a recovery trap, so nothing on it need be left in order. */
+    private trapped = false;
+    private visited = new Set<object>();
+    private tails = new Map<object, Ty>();
     /** The places in scope, with what a throw may not lose. */
     private places = new Map<Root, { name: string; kept?: boolean }>();
     /** Lenses whose ends are pending, oldest first. */
@@ -1050,6 +1074,7 @@ export class Inferencer {
         try {
             this.lookup(env, name, use.loc, own);
         } catch (e) {
+            this.locate(e, use);
             throw endingAt(e, use);
         }
     }
@@ -1108,6 +1133,8 @@ export class Inferencer {
         return env.get(name) ?? this.unbound(env, name, loc, near);
     }
     private unbound(env: Env, name: string, loc: number, near: readonly string[]): never {
+        const cause = this.options.recovery?.poisoned.get(name);
+        if (cause) throw new PoisonedUse(name, loc, cause);
         const members = new Set(
             [...(this.options.declaredNames?.members ?? []), ...env.keys()].filter((v) =>
                 memberName(v),
@@ -1875,8 +1902,10 @@ export class Inferencer {
             current = undefined;
             return Inferencer.finishGroup(group);
         } catch (e) {
-            if (e instanceof TypeDiagnostic)
+            if (e instanceof TypeDiagnostic) {
                 Inferencer.hintRecursion(group, e, current?.declaration);
+                e.regions = Inferencer.regionsFor(group, e);
+            }
             throw e;
         }
     }
@@ -3855,7 +3884,10 @@ export class Inferencer {
         this.current = n;
         // What is called is used as it is; any other use may be as another type of function.
         const called = n === this.callee;
+        const cause = this.options.recovery?.regions.get(nodeId(n)!);
         try {
+            if (cause) return this.recoveryNode(n, cause);
+            this.visited.add(n);
             const found = this.linearInner(n, env, expected);
             // The definition being checked is published as it is, not used.
             const t =
@@ -3869,13 +3901,124 @@ export class Inferencer {
             this.modes.set(n, mode);
             this.valueTypes.set(n, t);
             this.record(n, plain(t, mode));
+            const wanted = this.tails.get(n);
+            if (wanted && !this.trapped)
+                this.expect(wanted, t, n.loc, () => ({
+                    subject: 'the result of this function',
+                    expected: 0,
+                }));
             return t;
         } catch (e) {
+            this.locate(e, n);
             throw endingAt(e, n);
         } finally {
             this.solver.at = around;
             this.current = previous;
         }
+    }
+    /** Where recovery may start looking for what to replace: the innermost node wins. */
+    private locate(error: unknown, node: object): void {
+        if (!(error instanceof TypeDiagnostic) || error.site) return;
+        error.site = node;
+        if (this.trapped) error.dead = true;
+    }
+    /** Do `work`, whose mistakes are in `node` rather than in what is around it. */
+    private within<T>(node: object, work: () => T): T {
+        try {
+            return work();
+        } catch (e) {
+            this.locate(e, node);
+            throw e;
+        }
+    }
+    /** An expression that is not checked: it traps, so nothing follows it. */
+    private recoveryNode(n: Linear, diagnostic: Diagnostic): Ty {
+        const t = this.solver.fresh(),
+            mode = this.solver.freshMode();
+        this.diverged = true;
+        this.trapped = true;
+        this.divergent.add(n);
+        this.modes.set(n, mode);
+        this.valueTypes.set(n, t);
+        this.record(n, plain(t, mode));
+        this.builder.traps.push({ node: this.builder.node(n), diagnostic });
+        return t;
+    }
+    /**
+     * In a retry, hold each expression a function returns to a result type that is already
+     * fully known, so that a disagreement is found at the arm that has it.
+     */
+    private expectTails(body: Linear, wanted: Ty): void {
+        let known = true;
+        mapType(this.solver.resolve(wanted), (t) => {
+            if (t.tag === 'meta' || t.tag === 'rigid' || t.tag === 'fn') known = false;
+            return undefined;
+        });
+        if (!known) return;
+        const visit = (n: Linear): void => {
+            switch (n.type) {
+                case 'let':
+                case 'inject':
+                    // A lexical borrow's body is checked the same way.
+                    return visit(n.body);
+                case 'case':
+                    return n.cases.forEach((c) => visit(c.body));
+                case 'try':
+                    visit(n.body);
+                    return n.cases.forEach((c) => visit(c.body));
+                case 'tuple':
+                    if (n.items.length === 1) return visit(n.items[0]!);
+                    this.tails.set(n, wanted);
+                    return;
+                default:
+                    this.tails.set(n, wanted);
+            }
+        };
+        visit(body);
+    }
+    /**
+     * The nodes that could be replaced to get past `error`, innermost first. Only what was
+     * checked as a value can be, and never a whole definition. A mistake in a function
+     * that is not in its body is first tried on the body, so that making the function is
+     * not what traps.
+     */
+    static regionsFor(group: Group, error: TypeDiagnostic): string[] {
+        for (const member of group.members) {
+            if (!member.ast) continue;
+            const parents = new Map<object, object | undefined>();
+            let found = error.site;
+            const walk = (value: unknown, parent: object | undefined): void => {
+                if (!value || typeof value !== 'object') return;
+                if (!Array.isArray(value) && 'type' in value) {
+                    parents.set(value, parent);
+                    parent = value;
+                    // Where no node was being checked, the outermost one at the position.
+                    if (
+                        !error.site &&
+                        !found &&
+                        (error.siteId
+                            ? nodeId(value) === error.siteId
+                            : member.visited.has(value) &&
+                              (value as { loc?: number }).loc === error.loc)
+                    )
+                        found = value;
+                }
+                for (const child of Object.values(value)) walk(child, parent);
+            };
+            walk(member.ast, undefined);
+            if (!found || !parents.has(found)) continue;
+            const chain: object[] = [];
+            // A name a closure captures is looked up before its body is checked.
+            if (error instanceof PoisonedUse || error.code === 'unbound-name') chain.push(found);
+            for (let at: object | undefined = found; at; at = parents.get(at))
+                if (member.visited.has(at) && at !== chain[0]) chain.push(at);
+            const first = chain[0] as Linear | undefined;
+            if (first?.type === 'fn' && member.visited.has(first.body)) chain.unshift(first.body);
+            return chain.flatMap((node) =>
+                node !== member.ast && nodeId(node) ? [nodeId(node)!] : [],
+            );
+        }
+        return [];
     }
     private linearInner(n: Linear, env: Env, expected?: Hint): Ty {
         switch (n.type) {
@@ -4110,6 +4253,8 @@ export class Inferencer {
         const roots = [...new Set([...env.values()].map((b) => b.root))];
         /** The state each arm starts in: what the throws in the body leave. */
         let found = roots.map((r) => this.pathState(r));
+        /** A body that traps may have lost the throws the arms are for. */
+        let unfinished = false;
         this.joinArms(n, env, roots, [
             {
                 node: n.body,
@@ -4118,7 +4263,8 @@ export class Inferencer {
                     const handler = this.newHandler(this.inScope());
                     const uses = this.recursiveUses.length;
                     try {
-                        this.solver.unify(result, this.linear(n.body, env, expected), n.body.loc);
+                        const found = this.linear(n.body, env, expected);
+                        if (!this.trapped) this.solver.unify(result, found, n.body.loc);
                         const callee = this.recursiveUses[uses];
                         if (callee)
                             for (const { pat } of n.cases)
@@ -4131,6 +4277,9 @@ export class Inferencer {
                         this.sink = surrounding;
                         this.handlers.pop();
                     }
+                    // Arms may then name cases that nothing left in the body throws.
+                    if (this.trapped) this.includeNamed(thrown, n.cases);
+                    unfinished = this.trapped;
                     this.settleTry(thrown);
                     found = this.caughtState(handler, roots, found, n.loc);
                 },
@@ -4139,15 +4288,22 @@ export class Inferencer {
                 node: arm.body,
                 start: () => found,
                 run: () => {
-                    this.requireCatchable(arm.pat, thrown);
+                    if (!unfinished) this.requireCatchable(arm.pat, thrown);
                     const sub = new Map(env);
                     this.armPattern(n.cases, at, caught, sub);
                     const wanted = either(this.solver, expected, result);
-                    this.expect(result, this.linear(arm.body, sub, wanted), arm.body.loc, () => ({
-                        subject: 'this arm of the `catch`',
-                        expected: 0,
-                        related: this.typedBy(n.body, (type) => `the \`try\` gives \`${type}\``),
-                    }));
+                    const value = this.linear(arm.body, sub, wanted);
+                    if (!this.trapped)
+                        this.within(arm.body, () =>
+                            this.expect(result, value, arm.body.loc, () => ({
+                                subject: 'this arm of the `catch`',
+                                expected: 0,
+                                related: this.typedBy(
+                                    n.body,
+                                    (type) => `the \`try\` gives \`${type}\``,
+                                ),
+                            })),
+                        );
                     this.bindingScope(arm, sub);
                 },
             })),
@@ -4166,6 +4322,18 @@ export class Inferencer {
         this.rethrow(n, thrown, surrounding);
         this.restorePaths(roots, after);
         return result;
+    }
+    /** Have `thrown` hold each case the arms name, whether or not anything throws it. */
+    private includeNamed(thrown: Sink, arms: readonly { pat: Pat }[]): void {
+        for (const { pat } of arms) {
+            if (pat.type !== 'constructor' || pat.of) continue;
+            const row = this.solver.prune(thrown.row);
+            if (row.tag === 'record' && row.fields.some((f) => f.name === pat.name)) continue;
+            const held = tuple(...pat.args.map(() => this.solver.fresh()));
+            this.throws.include(thrown, record([{ name: pat.name, type: held }]), pat.loc, {
+                kind: 'throw',
+            });
+        }
     }
     /**
      * What a `catch` finds: the places that outlive its `try`, as the throws that reach it
@@ -4896,7 +5064,13 @@ export class Inferencer {
     private lambda(n: Linear & { type: 'fn' }, env: Env, expected?: Hint): Ty {
         const outerPlaces = this.inScope();
         const bound = new Set(n.args.flatMap((a) => names(a.pat)));
-        const { values: captures, lenses: borrowed, firstUses } = captureUses(n.body, bound);
+        const {
+            values: captures,
+            lenses: borrowed,
+            firstUses,
+        } = captureUses(n.body, bound, (node) =>
+            Boolean(this.options.recovery?.regions.has(nodeId(node)!)),
+        );
         const sub = new Map(env),
             vars = new Map<string, Ty>();
         const captureRoots: Root[] = [];
@@ -4983,8 +5157,10 @@ export class Inferencer {
         // Creating a closure needs nothing: its caller supplies what its body uses.
         const needed = (this.ambient = limited?.body ?? this.solver.fresh());
         // Nor does it throw anything: its caller catches what its body throws.
-        const surroundingDiverged = this.diverged;
+        const surroundingDiverged = this.diverged,
+            surroundingTrapped = this.trapped;
         this.diverged = false;
+        this.trapped = false;
         const surroundingSink = this.sink,
             own = n === this.rootFunction,
             thrown = (this.sink = this.throws.sink(own ? this.selfThrows : undefined)),
@@ -5108,13 +5284,29 @@ export class Inferencer {
                 n.ann ? valueOf(this.annotation(n.ann, vars)) : undefined,
                 resultHint(this.solver, expected),
             );
+            const stated = root
+                ? valueOf(root.result)
+                : n.ann
+                  ? valueOf(this.annotation(n.ann, vars))
+                  : undefined;
+            if (this.options.recovery && stated) this.expectTails(n.body, stated);
             const value = this.linear(n.body, sub, wanted);
             result = plain(value, this.modeOf(n.body));
         }
         this.handlers.pop();
         this.leaveByThrowing(handler, exits, n.body.type === 'lens', lensEnds);
-        exits.forEach((v) => this.solver.unify(v.write, this.ending(v.root, n.loc), n.loc));
-        lensEnds.forEach((v) => this.solver.unify(v.final, this.ending(v.captured, n.loc), n.loc));
+        // A body that traps never gives anything back.
+        const trapped = this.trapped;
+        exits.forEach((v) => {
+            if (!trapped) this.solver.unify(v.write, this.ending(v.root, n.loc), n.loc);
+            else if (this.solver.prune(v.write).tag === 'meta')
+                this.solver.unify(v.write, v.read, n.loc);
+        });
+        lensEnds.forEach((v) => {
+            if (!trapped) this.solver.unify(v.final, this.ending(v.captured, n.loc), n.loc);
+            else if (this.solver.prune(v.final).tag === 'meta')
+                this.solver.unify(v.final, v.captured.root.type, n.loc);
+        });
         if (n.ann) {
             const stated = this.annotation(n.ann, vars);
             this.matching(
@@ -5135,7 +5327,7 @@ export class Inferencer {
             body: this.builder.node(n.body),
             transitions: [bodyStart, this.builder.transitions.length],
             entry: functionEntry,
-            exit: functionRoots.map((r) => this.state(r)),
+            exit: trapped ? [] : functionRoots.map((r) => this.state(r)),
         });
         if (this.options.linearTypes) {
             const accepting = () => this.acceptingParameters(n, args, parameters, sub, branchStart);
@@ -5168,6 +5360,7 @@ export class Inferencer {
         this.external.length = outside;
         this.sink = surroundingSink;
         this.diverged = surroundingDiverged;
+        this.trapped = surroundingTrapped;
         this.forget(outerPlaces);
         return fn(args, result, capture, limited?.type ?? needed, thrown.row);
     }
@@ -5374,8 +5567,7 @@ export class Inferencer {
                     loc,
                 );
             else methodTargetFromScheme({ ...scheme, body }, qualified, qualified, loc);
-            definition =
-                member?.builder.context.id ?? this.options.definitions?.get(qualified);
+            definition = member?.builder.context.id ?? this.options.definitions?.get(qualified);
         } else if (this.options.methodMember)
             definition = this.options.methodMember(owner, member, loc).definition;
         else
@@ -5396,9 +5588,7 @@ export class Inferencer {
             loc,
             `The receiver of \`.${name}\` has type \`${shown}\`, which is not a nominal type, so no method is selected`,
         );
-        error.help.push(
-            'write the qualified member, or bind the receiver to call a record field',
-        );
+        error.help.push('write the qualified member, or bind the receiver to call a record field');
         throw error;
     }
     /** Refine `type`, a record or an unknown, until it shows a field `name`. */
@@ -5503,14 +5693,14 @@ export class Inferencer {
                 // End the borrow before checking the owner's restored state.
                 const before = this.state(b.root);
                 b.root.borrows.delete(borrow);
-                this.restored(b, n.loc);
+                if (!this.trapped) this.restored(b, n.loc);
                 if (n.value.type === 'lens')
                     this.record(n.value.lens, flow(type, this.get(b, n.loc)));
                 this.transition('borrow-close', b, before);
                 this.builder.scopes.push({
                     node: this.builder.node(n),
                     bindings: names(p).map((name) => sub.get(name)!.id!),
-                    exit: [this.state(b.root)],
+                    exit: this.trapped ? [] : [this.state(b.root)],
                 });
             };
             if (isLens) {
@@ -5549,7 +5739,7 @@ export class Inferencer {
             this.builder.scopes.push({
                 node: this.builder.node(n),
                 bindings: names(p).map((name) => sub.get(name)!.id!),
-                exit: names(p).map((name) => this.state(sub.get(name)!.root)),
+                exit: this.trapped ? [] : names(p).map((name) => this.state(sub.get(name)!.root)),
             });
         };
         if (isLens) {
@@ -6958,12 +7148,15 @@ export class Inferencer {
         // Per outer place: whether some arm moved it, and whether some arm left it unrestorable.
         const moved = roots.map(() => false),
             unrestorable = roots.map(() => false);
-        const before = this.diverged;
+        const before = this.diverged,
+            beforeTrapped = this.trapped;
+        let anyTrapped = false;
         const finished: PathState[][] = [],
             all: PathState[][] = [];
         for (const arm of arms) {
             this.restorePaths(roots, arm.start?.() ?? initial);
             this.diverged = false;
+            this.trapped = false;
             // A `match` binds its pattern before what the arm itself does is recorded.
             const firstTransition = this.builder.transitions.length;
             const scope = this.inScope();
@@ -6971,7 +7164,9 @@ export class Inferencer {
             const start = body ? this.builder.transitions.length : firstTransition;
             body?.();
             this.forget(scope);
-            const diverges = this.diverged;
+            const diverges = this.diverged,
+                trapped = this.trapped;
+            anyTrapped ||= trapped;
             if (diverges) this.divergent.add(arm.node);
             else {
                 finished.push(roots.map((r) => this.pathState(r)));
@@ -6986,11 +7181,13 @@ export class Inferencer {
                 output: this.states(env),
                 transitions: [start, this.builder.transitions.length],
                 ...(diverges ? { diverges: true as const } : {}),
+                ...(trapped ? { trapped: true as const } : {}),
             });
         }
         // Where every path throws, nothing follows, and any state will do.
         const joined = this.joinStates(finished.length ? finished : [all[0]!], n.loc);
         this.diverged = before || !finished.length;
+        this.trapped = beforeTrapped || (!finished.length && anyTrapped);
         this.restorePaths(roots, joined);
         roots.forEach((r, i) => {
             // Moved on one path is moved afterwards; the other paths end it at the branch edge.
@@ -7020,12 +7217,14 @@ export class Inferencer {
         const kind = this.branchKind(n);
         // Said here, before the patterns that stand for `then` and `else` would say it.
         if (kind !== 'match')
-            this.expect(scrutinee, con('Bool'), (n.value as Spot).loc, () => ({
-                subject:
-                    kind === 'if' ? 'the condition of an `if`' : `the left side of \`${kind}\``,
-                expected: 1,
-                at: n.value as Spot,
-            }));
+            this.within(n.value, () =>
+                this.expect(scrutinee, con('Bool'), (n.value as Spot).loc, () => ({
+                    subject:
+                        kind === 'if' ? 'the condition of an `if`' : `the left side of \`${kind}\``,
+                    expected: 1,
+                    at: n.value as Spot,
+                })),
+            );
         this.joinArms(
             n,
             env,
@@ -7045,7 +7244,12 @@ export class Inferencer {
                             either(this.solver, expected, result),
                         );
                         close?.();
-                        this.expect(result, found, branch.body.loc, () => this.armReason(n, at));
+                        if (!this.trapped)
+                            this.within(branch.body, () =>
+                                this.expect(result, found, branch.body.loc, () =>
+                                    this.armReason(n, at),
+                                ),
+                            );
                         this.bindingScope(branch, sub);
                     };
                 },

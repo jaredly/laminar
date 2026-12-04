@@ -1,5 +1,6 @@
-// Stages 2 and 3 of docs/plans/deferred-type-errors-plan.md: signed definitions that fail to
-// check are published as trapping stubs, and what has no interface poisons its users. Compiled backends run when selected, as in the corpus
+// Stages 2 to 4 of docs/plans/deferred-type-errors-plan.md: what fails to check traps where it
+// is reached, signed definitions that cannot be partly checked are published as trapping stubs,
+// and what has no interface poisons its users. Compiled backends run when selected, as in the corpus
 // (`LAMINAR_BACKENDS=reference,linear,native,go,ts`); the reference always runs.
 import { describe, expect, it, spyOn } from 'bun:test';
 import { executionEnabled, selectedBackends } from './backend/backends.ts';
@@ -293,7 +294,6 @@ fn pong(n) { ping(n) }
 ping(1)`,
         diagnostics: mismatch,
         trap: 'type-mismatch',
-        absent: ['pong'],
     },
     'unused failed type': { source: `${badType}1`, diagnostics: ['unknown-type'] },
     'definitions that mention a failed type': {
@@ -369,6 +369,420 @@ T.two()`,
     },
 };
 Object.assign(cases, missing);
+
+/** Stage 4: only the expression that is wrong traps. */
+const say = `fn say(s) {
+    try { print(s) } catch { _ -> () }
+}
+`;
+const dual = `// laminar: dual
+type linear Tok := Int
+${say}fn close(mut t) {
+    let Tok.(_) = t
+    ()
+}
+`;
+const unbound = ['unbound-name'];
+const expressions: Record<string, Case> = {
+    'valid arm of a broken function': {
+        source: `${say}pick :: (Bool) => String
+fn pick(b) { if b { "ok" } else { 1 } }
+say(pick(true))`,
+        diagnostics: mismatch,
+        output: 'ok\n',
+    },
+    'invalid arm after a valid prefix': {
+        source: `${say}pick :: (Bool) => String
+fn pick(b) {
+    say("pre")
+    if b { "ok" } else { 1 }
+}
+{
+    say(pick(true))
+    say(pick(false))
+}`,
+        diagnostics: mismatch,
+        trap: 'type-mismatch',
+        output: 'pre\nok\npre\n',
+    },
+    'the arm that disagrees with the signature, not the one before it': {
+        source: `${say}pick :: (Bool) => String
+fn pick(b) { if b { 1 } else { "ok" } }
+say(pick(false))`,
+        diagnostics: mismatch,
+        output: 'ok\n',
+    },
+    'unsigned function with a bad arm': {
+        source: `${say}fn pick(b) { if b { 1 } else { missing } }
+say("\${pick(true)}")
+pick(false)`,
+        diagnostics: unbound,
+        trap: 'unbound-name',
+        output: '1\n',
+    },
+    'generic function with a bad arm': {
+        source: `${say}pick :: (Bool, a) => a
+fn pick(b, x) { if b { x } else { missing } }
+say(pick(true, "g"))
+say("\${pick(true, 2)}")`,
+        diagnostics: unbound,
+        output: 'g\n2\n',
+    },
+    'operands of an invalid operator are not evaluated': {
+        source: `${say}fn arg() {
+    say("arg")
+    1
+}
+fn f() {
+    say("pre")
+    arg() + "x"
+    say("post")
+}
+f()`,
+        diagnostics: mismatch,
+        trap: 'type-mismatch',
+        output: 'pre\n',
+    },
+    'operands before an invalid one are evaluated': {
+        source: `${say}fn arg(s) {
+    say(s)
+    1
+}
+fn two(a, b) { () }
+fn f() {
+    two(arg("first"), missing)
+    say("post")
+}
+f()`,
+        diagnostics: unbound,
+        trap: 'unbound-name',
+        output: 'first\n',
+    },
+    'bad condition': {
+        source: `${say}fn f() {
+    say("pre")
+    if 1 { say("a") } else { say("b") }
+}
+f()`,
+        diagnostics: mismatch,
+        trap: 'type-mismatch',
+        output: 'pre\n',
+    },
+    'prefix of a top-level expression': {
+        source: `${say}say("one")
+{
+    say("two")
+    missing
+    say("never")
+}`,
+        diagnostics: unbound,
+        trap: 'unbound-name',
+        output: 'one\ntwo\n',
+    },
+    'closure is made, and traps only when called': {
+        source: `${say}fn f(b) {
+    let g = fn () {
+        say("in g")
+        1 + "x"
+        ()
+    }
+    say("made")
+    if b { g() } else { () }
+    say("done")
+}
+{
+    f(false)
+    f(true)
+}`,
+        diagnostics: mismatch,
+        trap: 'type-mismatch',
+        output: 'made\ndone\nmade\nin g\n',
+    },
+    'use of a poisoned definition in one arm': {
+        source: `${say}fn broke() { missing }
+fn f(b) {
+    if b {
+        broke()
+        ()
+    } else { say("good") }
+}
+{
+    f(false)
+    f(true)
+}`,
+        diagnostics: unbound,
+        trap: 'unbound-name',
+        output: 'good\n',
+    },
+    'closure that captures a poisoned definition': {
+        source: `${say}fn broke() { missing }
+fn f() {
+    let g = fn () { broke() }
+    say("made")
+    g()
+    ()
+}
+f()`,
+        diagnostics: unbound,
+        trap: 'unbound-name',
+        output: 'made\n',
+    },
+    'try body that traps after throwing': {
+        source: `${say}fn risky() { throw Boom }
+fn f() {
+    try {
+        say("t")
+        risky()
+        missing
+    } catch { Boom -> say("caught") }
+}
+f()`,
+        diagnostics: unbound,
+        output: 't\ncaught\n',
+    },
+    'trap is not caught, and the catch needs nothing thrown': {
+        source: `${say}fn f() {
+    try {
+        say("t")
+        missing
+    } catch { Boom -> say("caught") }
+}
+f()`,
+        diagnostics: unbound,
+        trap: 'unbound-name',
+        output: 't\n',
+    },
+    'invalid catch arm': {
+        source: `${say}fn f(b) {
+    try {
+        if b { throw Boom }
+        say("fine")
+    } catch {
+        Boom -> {
+            say("caught")
+            1 + "x"
+            ()
+        }
+    }
+}
+{
+    f(false)
+    f(true)
+}`,
+        diagnostics: mismatch,
+        trap: 'type-mismatch',
+        output: 'fine\ncaught\n',
+    },
+    'mutual group keeps what is valid': {
+        source: `${say}${parity}if even(2) { say("two") }
+odd(0)`,
+        diagnostics: mismatch,
+        trap: 'type-mismatch',
+        output: 'two\n',
+    },
+    'separate mistakes are all reported': {
+        source: `f :: (Bool) => Int
+fn f(b) { if b { 1 + "x" } else { 2 + true } }
+1`,
+        diagnostics: ['type-mismatch', 'type-mismatch'],
+    },
+    'setup of a temporary lens': {
+        source: `${say}{
+    say("pre")
+    let f = ~{lens v <- 1 + "x"
+        say("restore") }
+    say("no")
+}`,
+        diagnostics: mismatch,
+        trap: 'type-mismatch',
+        output: 'pre\n',
+        linear: false,
+    },
+    'restore body of a temporary lens': {
+        source: `${say}fn use(~x) {
+    say("use")
+    x := 3
+}
+{
+    say("pre")
+    use(~{lens v <- 1
+        say("restore")
+        1 + "x"
+        () })
+    say("no")
+}`,
+        diagnostics: mismatch,
+        trap: 'type-mismatch',
+        output: 'pre\nuse\nrestore\n',
+    },
+    'value used after it moved': {
+        source: `// laminar: dual
+${say}fn eat(mut v) { () }
+fn f() {
+    let mut v = [1, 2]
+    eat(v)
+    say("between")
+    eat(v)
+}
+f()`,
+        diagnostics: ['use-after-move'],
+        trap: 'use-after-move',
+        output: 'between\n',
+        linear: false,
+    },
+    'linear value that one arm leaves behind': {
+        source: `${dual}fn f(b) {
+    say("pre")
+    let mut r = Tok.(1)
+    if b { close(r) } else { say("leak") }
+    say("post")
+}
+f(true)`,
+        diagnostics: ['linear-unconsumed'],
+        trap: 'linear-unconsumed',
+        output: 'pre\n',
+        linear: false,
+    },
+    'linear value never consumed in one arm': {
+        source: `${dual}fn f(b) {
+    say("pre")
+    if b {
+        let mut r = Tok.(1)
+        say("in")
+    } else { say("ok") }
+}
+{
+    f(false)
+    f(true)
+}`,
+        diagnostics: ['linear-unconsumed'],
+        trap: 'linear-unconsumed',
+        output: 'pre\nok\npre\n',
+        linear: false,
+    },
+    'arm that traps leaves nothing for the join': {
+        source: `${dual}f :: (mut Tok, Bool) => ()
+fn f(mut t, b) { if b { close(t) } else { missing } }
+{
+    f(Tok.(1), true)
+    say("one")
+    f(Tok.(1), false)
+}`,
+        diagnostics: unbound,
+        trap: 'unbound-name',
+        output: 'one\n',
+        linear: false,
+    },
+};
+Object.assign(cases, expressions);
+
+describe('expression recovery', () => {
+    const defer = (source: string) => checkSourceWithItems(source, { typeErrors: 'defer' });
+
+    it('traps at the span of the expression, keeping the rest of the definition', () => {
+        const source = `fn f(b) { if b { 1 } else { 2 + "x" } }
+f(true)`;
+        const { program, diagnostics } = defer(source);
+        const traps = JSON.stringify(program).match(/"op":"trap"/g);
+        expect(traps).toHaveLength(1);
+        expect(diagnostics[0]!.primary!.span.start).toBeGreaterThanOrEqual(source.indexOf('2 +'));
+    });
+
+    it('poisons an unsigned function that only a trap could give a result', () => {
+        const { program } = defer(`fn f() { missing }
+fn g(x) {
+    print(x)
+    missing
+}
+1`);
+        expect(JSON.stringify(program)).not.toMatch(/definition\/[fg]"/);
+    });
+
+    it('reports one mistake once, however many uses it has', () => {
+        const { diagnostics } = defer(`fn broke() { missing }
+fn a(b) { if b { broke() } else { 1 } }
+fn c(b) { if b { broke() } else { 2 } }
+1`);
+        expect(diagnostics.map((d) => d.code)).toEqual(unbound);
+    });
+
+    it('keeps its own mistake when a function that uses poison is poisoned too', () => {
+        const { diagnostics } = defer(`fn broke() { missing }
+fn f() {
+    let x = other
+    broke()
+}
+1`);
+        expect(diagnostics).toHaveLength(2);
+    });
+
+    it('checks a function that uses poison for its own mistakes', () => {
+        const { diagnostics } = defer(`fn broke() { missing }
+f :: (Bool) => Int
+fn f(b) { if b { broke() } else { 1 + "x" } }
+1`);
+        expect(diagnostics.map((d) => d.code)).toEqual(['unbound-name', 'type-mismatch']);
+    });
+
+    it('keeps a failed attempt out of what is checked after it', () => {
+        const valid = `fn id(x) { x }
+fn use() { id(1) }
+use()`;
+        const broken = `fn id(x) { x }
+fn bad(b) { if b { id("s") + 1 } else { 0 } }
+fn use() { id(1) }
+use()`;
+        const names = (source: string) =>
+            defer(source)
+                .items.filter((i) => i.name !== 'bad')
+                .map((i) => i.type);
+        expect(names(broken)).toEqual(names(valid));
+    });
+
+    it('does not guess past parse errors', () => {
+        expect(() => defer('fn f( {')).toThrow(CompileError);
+    });
+
+    it('recovers inside a test, which fails only where it is reached', () => {
+        const results = checkTests(
+            `test "prefix" {
+    let a = 1
+    a + "x"
+}
+test "untaken" { if false { missing } }`,
+            { typeErrors: 'defer' },
+        );
+        const traps = results.map((result) => {
+            if (!('program' in result)) throw new Error('Expected a test');
+            try {
+                executeTypedProgram(result.program);
+                return false;
+            } catch {
+                return true;
+            }
+        });
+        expect(traps).toEqual([true, false]);
+        for (const result of results)
+            if ('program' in result)
+                for (const target of [detectTarget('native'), goTarget('test')])
+                    compileProgram(result.program, '', { target });
+    });
+
+    it('reports a trap inside a module in the file that has it', () => {
+        const { program } = checkSourceWithItems('import Lib\nLib.fine(false)', {
+            typeErrors: 'defer',
+            host: new MemoryModuleHost({
+                '/app/Lib.lm': `type Lib := Int
+impl Lib {
+    fn fine(b) { if b { missing } else { 2 } }
+}`,
+            }),
+            source: { id: '/app/main.lm', path: '/app/main.lm' },
+        });
+        expect(JSON.stringify(program)).toContain('"file":"/app/Lib.lm"');
+        executeTypedProgram(program);
+    });
+});
 
 describe('signed stubs', () => {
     for (const [name, expected] of Object.entries(cases)) {
@@ -604,7 +1018,7 @@ hi()
 
     it('describes only what has a type', () => {
         const checked = defer(`${inferred}fn fine() { 1 }\nbad()`);
-        expect(checked.items.map((i) => i.name)).toEqual(['fine']);
+        expect(checked.items.map((i) => i.name)).toEqual(['fine', 'entry']);
     });
 
     it('runs independent tests beside broken ones', () => {

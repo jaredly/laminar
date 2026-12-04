@@ -1,6 +1,7 @@
 # Plan: defer type errors to runtime traps
 
-Status: delivery stages 1-3 are done; stages 4 and 5 are not started. The design
+Status: delivery stages 1-4 are done (stage 4 with the limits recorded below);
+stage 5 is not started. The design
 text is based on the compiler as it was before stage 1, 2026-12-03. See
 [Implementation status](#implementation-status) before starting a stage.
 
@@ -298,7 +299,9 @@ Deviations and limits (all conservative):
 - `compileTs` takes an already checked program, so its caller gets diagnostics
   from `checkSourceWithItems`.
 
-Stage 3 closed the cases that stage 2 still blocked.
+Stage 3 closed the cases that stage 2 still blocked. Stage 4 replaced most of the
+whole-item recovery described under stages 2 and 3; where they differ, stage 4 is
+current.
 
 ### Stage 3: done
 
@@ -361,18 +364,85 @@ Deviations and limits:
 - `checkSourceWithItems` describes no item for a poisoned definition or a trapped
   expression.
 
-### For stage 4
+### Stage 4: done
 
-- Expression recovery should shrink the three item-sized regions: `abandon` and
-  `trap` in `frontend.ts` `analyze` are the only places that make them. A use of a
-  poisoned name is currently found syntactically (`Failed.usedBy`) before
-  checking; to recover inside an item, the checker has to resolve poisoned names
-  itself and turn each use into a recovery node carrying `Poison.cause`.
-- A function that recovery can give a sound interface should no longer be
-  poisoned. Stage 2's limit about valid members of failed groups also remains.
-- Parser, import loading and internal failures must stay blocking.
+Tests: the `expressions` cases and `expression recovery` block of
+`test/deferred-type-errors.test.ts`.
 
-For stage 5: there are still no CLI, build API default, test runner or playground
-changes. `checkTests` results carry no diagnostics (so a runner cannot print what
-it deferred), and `checkSourceWithItems` without a module host still reports traps
-against `<source>.lm`.
+How it works: recovery is a retry, not a rollback.
+
+- A failed check publishes nothing. In defer mode, `salvage` (`frontend.ts`)
+  checks the same function group, top-level expression or test again with a set
+  of AST nodes (`ExpressionRecovery.regions`, keyed by the builder's node ids)
+  replaced by divergent holes. No solver, ownership, capture or import state
+  survives a failed attempt. No error type was added to `SemanticType`.
+- The inferencer attaches to each `TypeDiagnostic` the chain of enclosing nodes
+  it could replace (`Inferencer.regionsFor`; failures found after inference set
+  `siteId`, see `check.ts`). `salvage` takes the innermost one and widens on the
+  next failure. A failure inside code already trapped keeps the first cause; one
+  elsewhere is reported as another mistake. A retry holds a signed lambda's
+  leaves to its declared result (`expectTails`) so the wrong arm is the one
+  blamed.
+- Uses of poisoned values are found by the checker (`PoisonedUse`) and trap only
+  the expression that uses them, keeping the original cause. Poisoned types still
+  remove the whole item (`Failed.typeUsedBy`): nothing of that type has a layout.
+- `Elaboration.traps` carries node and diagnostic; `lower-typed.ts` emits `trap`
+  there and pruning removes what follows. `trapped` branch arms take no part in
+  type, ownership or drop-requirement joins. A trapped `try` body still adds the
+  cases its handlers name, so the handlers check. A trapped lambda or lens body
+  owes no lens restoration.
+- The verifiers (`verify-ir.ts`, `verify-linear.ts`), `lower-linear.ts`
+  (`endAtTraps`), `specialize.ts` and `infer-representations.ts` accept entries,
+  matches and cleanup that diverge.
+- An unsigned definition is accepted with traps only if every type variable of
+  its result also occurs in its parameters (`sound` in `frontend.ts`). Otherwise
+  callers could take the result for anything, so it is poisoned (signed members
+  of a group fall back to stage 2 stubs).
+
+Gates: covered by tests for the valid path through a partially broken function,
+prefix effects, invalid operands not evaluated, branches, ownership joins,
+nested closures, `try`, lens setup and restore, mutual recursion, and uses of
+poison. Not covered by a test: match arms on a nominal union, and a deferred
+error reached inside a task.
+
+Deviations and limits:
+
+- Design section 4 asks to record region spans so a diagnostic can explain a
+  widened boundary. Only the trapped node and its cause are recorded; nothing
+  tells the user that a region was widened.
+- An unsigned function whose result only invalid code would give (for example
+  `fn f() { print("x")  missing }`) is still poisoned, so its prefix does not
+  run. An unsigned parameter may also lose constraints that only trapped code
+  imposed.
+- Lens-position expressions (lens-returning bodies, lens captures) are not
+  regions; the region widens to the enclosing value expression or to a stub. A
+  failed branch-state or ownership join widens to the whole branch. A closure
+  whose own parameters or captures are wrong traps where it is created.
+- If `salvage` gives up, only the unit's first error is reported, and the older
+  whole-item recovery applies, including stage 2's rule for valid members of a
+  failed group. Errors inside code that is already trapped are not reported.
+- A function that mentions poison, cannot be salvaged and has its own error
+  reports it only if checking reaches it before a use of poison. An error that
+  the solver finds late (such as an operator overload) can still go unreported
+  until the cause is fixed.
+- Dot calls still do not propagate poison, and `rejects` blocks still do not know
+  poisoned names (both from stage 3).
+- A crash or invalid IR from a recovered result is blocking; there is no fallback
+  to a whole-item stub.
+
+### For stage 5
+
+- Defer mode is still only reachable through the `typeErrors: 'defer'` option
+  (see stage 2). There are no CLI, build API default, test runner, playground or
+  language documentation changes.
+- `checkSource` and `checkTests` results carry no diagnostics, so a runner cannot
+  print what it deferred.
+- `checkSourceWithItems` without a module host reports traps against
+  `<source>.lm`.
+- Native and Go executables run only the last top-level expression (existing
+  behaviour of `compileProgram`, not specific to deferral); the reference and
+  linear paths run all of them. So a reached trap in an earlier expression is not
+  observed natively, and the compiled stage 4 cases check the trap rather than
+  all prefix output.
+- `checkSourceWithItems` now describes definitions that were recovered by
+  expression, possibly with variables in their types.
