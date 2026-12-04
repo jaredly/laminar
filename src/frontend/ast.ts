@@ -132,8 +132,10 @@ export type FlatItem = Exclude<FileItem, ImplItem | ConstItem | DeriveItem>;
 export type FlatTopItem = Exclude<TopItem, ImplItem | ConstItem | DeriveItem | ImportItem>;
 /** `impl Name { items }`: the members of a type declared in the same scope. */
 export type ImplItem = { type: 'impl'; name: Id; items: FileItem[]; loc: Loc };
+/** One clause of a `derive` block, such as `wire PublicWire`. */
+export type DeriveClause = { type: 'wire'; target: Type; loc: Loc };
 /** A contextual impl item, consumed by expansion rather than emitted as a member. */
-export type DeriveItem = { type: 'derive'; name: Id; loc: Loc };
+export type DeriveItem = { type: 'derive'; name: Id; clauses: DeriveClause[]; loc: Loc };
 /** `const name = value`, at the top of a file or in an `impl`. */
 export type ConstItem = { type: 'const'; name: Id; value: Linear; loc: Loc; end?: Loc };
 /** `test "name" { body }`, which only a test run executes. */

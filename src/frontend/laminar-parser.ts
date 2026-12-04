@@ -22,6 +22,7 @@ import {
     Exposures,
     FileItem,
     ImplItem,
+    DeriveClause,
     RejectedItems,
     TypeDecl,
     Pat,
@@ -275,14 +276,50 @@ grammar.add('FileItem', [
     ),
     // FileItem:4
     option(
-        list(' ', lit('derive'), b('name', 'id')),
-        ({ name, node }: { name: Id; node: Node }): FileItem => ({
+        list(
+            ' ',
+            lit('derive'),
+            b('name', 'id'),
+            wrapper('{', list('\n', many('clauses', 'DeriveClause'))),
+        ),
+        ({ name, clauses, node }: { name: Id; clauses: DeriveClause[]; node: Node }): FileItem => ({
             type: 'derive',
             name,
+            clauses,
             loc: node.loc,
         }),
     ),
     // FileItem:5
+    option(
+        list(' ', lit('derive'), b('name', 'id'), wrapper('{', b('one', 'DeriveClause'))),
+        ({ name, one, node }: { name: Id; one: DeriveClause; node: Node }): FileItem => ({
+            type: 'derive',
+            name,
+            clauses: [one],
+            loc: node.loc,
+        }),
+    ),
+    // FileItem:6
+    option(
+        list(' ', lit('derive'), b('name', 'id'), wrapper('{', null)),
+        ({ name, node }: { name: Id; node: Node }): FileItem => ({
+            type: 'derive',
+            name,
+            clauses: [],
+            loc: node.loc,
+        }),
+    ),
+    // FileItem:7
+    option(
+        list(' ', lit('derive'), b('name', 'id')),
+        ({ name, node }: { name: Id; node: Node }): FileItem => ({
+            type: 'derive',
+            name,
+            clauses: [],
+            loc: node.loc,
+        }),
+    ),
+    // FileItem:8
     option(
         list(' ', lit('const'), b('name', 'id'), lit('='), rest('value', 'Linear', false)),
         ({ name, value, node }: { name: Id; value: Linear; node: Node }): FileItem => ({
@@ -292,7 +329,7 @@ grammar.add('FileItem', [
             loc: node.loc,
         }),
     ),
-    // FileItem:6
+    // FileItem:9
     option(
         b('linear', 'Linear'),
         ({ linear, node }: { linear: Linear; node: Node }): FileItem => linear,
@@ -332,6 +369,18 @@ grammar.add('ImplItem', [
             type: 'impl',
             name,
             items: [],
+            loc: node.loc,
+        }),
+    ),
+]);
+
+grammar.add('DeriveClause', [
+    // DeriveClause:1
+    option(
+        list(' ', lit('wire'), rest('target', 'Type', false)),
+        ({ target, node }: { target: Type; node: Node }): DeriveClause => ({
+            type: 'wire',
+            target,
             loc: node.loc,
         }),
     ),

@@ -132,6 +132,14 @@ export const syntax: SyntaxDescription = {
             list(' ', b('name', 'id'), lit('::'), rest('ann', 'Type', false)),
             b('decl', 'TypeDecl'),
             b('impl', 'ImplItem'),
+            list(
+                ' ',
+                lit('derive'),
+                b('name', 'id'),
+                wrapper('{', list('\n', many('clauses', 'DeriveClause'))),
+            ),
+            list(' ', lit('derive'), b('name', 'id'), wrapper('{', b('one', 'DeriveClause'))),
+            list(' ', lit('derive'), b('name', 'id'), wrapper('{', null)),
             list(' ', lit('derive'), b('name', 'id')),
             list(' ', lit('const'), b('name', 'id'), lit('='), rest('value', 'Linear', false)),
             b('linear', 'Linear'),
@@ -146,6 +154,7 @@ export const syntax: SyntaxDescription = {
             list(' ', lit('impl'), b('name', 'id'), wrapper('{', b('one', 'FileItem'))),
             list(' ', lit('impl'), b('name', 'id'), wrapper('{', null)),
         ],
+        DeriveClause: [list(' ', lit('wire'), rest('target', 'Type', false))],
         RejectedItems: [
             wrapper('{', list('\n', many('items', 'FileItem'))),
             wrapper('{', b('one', 'FileItem')),

@@ -1,0 +1,354 @@
+// The compiler-supplied `Schema` module for `derive schema` (docs/plans/derive-schema-plan.md).
+//
+// This is ordinary Laminar source, parsed and checked like any dependency. It is injected as a
+// virtual `Schema` module, and only into programs that actually use `derive schema`, so a
+// program that never mentions schemas keeps its existing module graph. The generated `T.schema()`
+// member is likewise ordinary source: it constructs a descriptor and typed closures with the
+// helpers below and is checked and lowered through the shared pipeline.
+//
+// The storage members of `Schema` are ordinary private-ish module members for now. Forging a
+// `Schema(T)` still cannot forge a `T`, because only the owner can supply a `T`-producing
+// closure. Stage 3 metadata and stage 4 backend parity extend this interface.
+
+/** The virtual module's path and identity. The basename must be the exported type's name. */
+export const schemaModulePath = '/laminar/Schema.lm';
+export const schemaModuleId = 'laminar:schema';
+
+export const schemaLibrarySource = `// laminar: dual
+// The schema capability: descriptor algebra, portable Input algebra, structured validation
+// errors and the typed decode/encode bridge.
+
+type Schema(a) := {
+    descriptor: Schema.Descriptor,
+    runDecode: (Schema.Input) ={![]}> Schema.Result(a, List(Schema.ValidationError)),
+    runEncode: (a) ={![]}> Schema.Result(Schema.Input, List(Schema.ValidationError)),
+}
+
+impl Schema {
+    type Result(a, e) := [Ok(a), Err(e)]
+
+    // One validation failure. \`path\` is the field/case path from the root, \`code\` is a stable
+    // identifier, and \`expected\` describes the admitted shape for presentation layers.
+    type ValidationError := {path: List(String), code: String, expected: String}
+
+    // Portable data. Nominal wrappers add no node: their backing shape is described directly
+    // and the Schema(T) value supplies the nominal identity. IRecord is an ordered list so
+    // duplicate keys survive for rejection; INone/ISome keep nested options distinct.
+    type Input := [
+        IBool(Bool),
+        IString(String),
+        IInteger(String),
+        IFloat(Float),
+        IRecord(List((String, Input))),
+        IEnum(String),
+        INone,
+        ISome(Input),
+    ]
+
+    // The read-only descriptor algebra. Keys are source field/case names, never backend tags.
+    type Descriptor := [
+        BoolKind(String),
+        StringKind(String),
+        IntegerKind(String, Option(String), Option(String)),
+        FloatKind(String),
+        RecordKind(List(Field)),
+        EnumKind(List(Case)),
+        OptionKind(Descriptor),
+        NominalKind(String, Descriptor),
+    ]
+    type Field = {key: String, label: String, schema: Descriptor}
+    type Case = {key: String, label: String}
+
+    // How many entries carry a key: 0, 1, or more. More than one is a duplicate.
+    type Lookup(t) := [Found(t), Missing, Duplicated]
+
+    fn make(
+        descriptor: Descriptor,
+        decode: (Input) ={![]}> Result(a, List(ValidationError)),
+        encode: (a) ={![]}> Result(Input, List(ValidationError)),
+    ): Schema(a) {
+        Schema.{descriptor: descriptor, runDecode: decode, runEncode: encode}
+    }
+
+    fn describe(schema: Schema(a)): Descriptor {
+        let Schema.{descriptor} = schema
+        descriptor
+    }
+
+    fn decode(schema: Schema(a), input: Input): Result(a, List(ValidationError)) {
+        let Schema.{runDecode} = schema
+        runDecode(input)
+    }
+
+    fn encode(schema: Schema(a), value: a): Result(Input, List(ValidationError)) {
+        let Schema.{runEncode} = schema
+        runEncode(value)
+    }
+
+    // Descriptor constructors, so generated code never spells the descriptor union inline.
+    fn boolKind(label: String): Descriptor { Descriptor.BoolKind(label) }
+    fn stringKind(label: String): Descriptor { Descriptor.StringKind(label) }
+    fn integerKind(label: String, minimum: Option(String), maximum: Option(String)): Descriptor {
+        Descriptor.IntegerKind(label, minimum, maximum)
+    }
+    fn floatKind(label: String): Descriptor { Descriptor.FloatKind(label) }
+    fn recordKind(fields: List(Field)): Descriptor { Descriptor.RecordKind(fields) }
+    fn enumKind(cases: List(Case)): Descriptor { Descriptor.EnumKind(cases) }
+    fn optionKind(inner: Descriptor): Descriptor { Descriptor.OptionKind(inner) }
+    fn nominalKind(label: String, inner: Descriptor): Descriptor {
+        Descriptor.NominalKind(label, inner)
+    }
+    fn field(key: String, label: String, schema: Descriptor): Field {
+        {key: key, label: label, schema: schema}
+    }
+    fn enumCase(key: String, label: String): Case {
+        {key: key, label: label}
+    }
+
+    // Validation helpers shared by generated codecs and descriptor-directed consumers.
+    fn error(path: List(String), code: String, expected: String): ValidationError {
+        ValidationError.{path: path, code: code, expected: expected}
+    }
+
+    fn append(items: List(t), item: t): List(t) {
+        match items {
+            [] -> [item]
+            [first, ...rest] -> [first, ...append(rest, item)]
+        }
+    }
+
+    fn child(path: List(String), key: String): List(String) { append(path, key) }
+
+    fn concat(a: List(t), b: List(t)): List(t) {
+        match a {
+            [] -> b
+            [x, ...rest] -> [x, ...concat(rest, b)]
+        }
+    }
+
+    fn isEmpty(items: List(t)): Bool {
+        match items {
+            [] -> true
+            [_, ..._] -> false
+        }
+    }
+
+    // The one entry for \`key\`, or why there is not exactly one.
+    fn lookup(key: String, entries: List((String, t))): Lookup(t) {
+        match entries {
+            [] -> Lookup.Missing
+            [(k, value), ...rest] -> {
+                if k == key then {
+                    match lookup(key, rest) {
+                        Lookup.Missing -> Lookup.Found(value)
+                        Lookup.Found(_) -> Lookup.Duplicated
+                        Lookup.Duplicated -> Lookup.Duplicated
+                    }
+                } else lookup(key, rest)
+            }
+        }
+    }
+
+    fn knownKey(key: String, fields: List(Field)): Bool {
+        match fields {
+            [] -> false
+            [field, ...rest] -> if field.key == key then true else knownKey(key, rest)
+        }
+    }
+
+    fn findField(key: String, fields: List(Field)): Option(Field) {
+        match fields {
+            [] -> Option.None
+            [field, ...rest] -> {
+                if field.key == key then Option.Some(field) else findField(key, rest)
+            }
+        }
+    }
+
+    // Unknown keys in their input order; stage 3 sorts these by key.
+    fn unknownErrors(
+        fields: List(Field),
+        path: List(String),
+        entries: List((String, t)),
+    ): List(ValidationError) {
+        match entries {
+            [] -> []
+            [(key, _), ...rest] -> {
+                if knownKey(key, fields) then { unknownErrors(fields, path, rest) } else {
+                    [
+                        error(child(path, key), "unknown", "no such field"),
+                        ...unknownErrors(fields, path, rest),
+                    ]
+                }
+            }
+        }
+    }
+
+    // Presentation is a library concern; this is the plain debug rendering.
+    fn pathText(path: List(String)): String {
+        match path {
+            [] -> ""
+            [one, ...rest] -> match rest {
+                [] -> one
+                _ -> "\${one}.\${pathText(rest)}"
+            }
+        }
+    }
+
+    fn errorText(failure: ValidationError): String {
+        "\${failure.code}:\${pathText(failure.path)}"
+    }
+
+    fn errorsText(failures: List(ValidationError)): String {
+        match failures {
+            [] -> ""
+            [one, ...rest] -> match rest {
+                [] -> errorText(one)
+                _ -> "\${errorText(one)}|\${errorsText(rest)}"
+            }
+        }
+    }
+
+    fn errorsOf(result: Result(a, List(ValidationError))): List(ValidationError) {
+        match result {
+            Result.Ok(_) -> []
+            Result.Err(errors) -> errors
+        }
+    }
+
+    fn decodeString(found: Lookup(Input), path: List(String)): Result(String, List(ValidationError)) {
+        match found {
+            Lookup.Found(Input.IString(text)) -> Result.Ok(text)
+            Lookup.Found(_) -> Result.Err([error(path, "type", "String")])
+            Lookup.Missing -> Result.Err([error(path, "missing", "String")])
+            Lookup.Duplicated -> Result.Err([error(path, "duplicate", "String")])
+        }
+    }
+
+    fn decodeBool(found: Lookup(Input), path: List(String)): Result(Bool, List(ValidationError)) {
+        match found {
+            Lookup.Found(Input.IBool(value)) -> Result.Ok(value)
+            Lookup.Found(_) -> Result.Err([error(path, "type", "Bool")])
+            Lookup.Missing -> Result.Err([error(path, "missing", "Bool")])
+            Lookup.Duplicated -> Result.Err([error(path, "duplicate", "Bool")])
+        }
+    }
+
+    fn decodeFloat(found: Lookup(Input), path: List(String)): Result(Float, List(ValidationError)) {
+        match found {
+            Lookup.Found(Input.IFloat(value)) -> Result.Ok(value)
+            Lookup.Found(_) -> Result.Err([error(path, "type", "Float")])
+            Lookup.Missing -> Result.Err([error(path, "missing", "Float")])
+            Lookup.Duplicated -> Result.Err([error(path, "duplicate", "Float")])
+        }
+    }
+
+    // Canonical base-10 text: optional \`-\`, no leading \`+\`, no leading zeros except \`0\`, and
+    // no negative zero. Exact range checking for each scalar belongs to stage 3.
+    fn isDigit(char: Char): Bool {
+        let code = Char.code(char)
+        code >= Char.code('0') && code <= Char.code('9')
+    }
+
+    fn digitValue(char: Char): Int { Char.code(char) - Char.code('0') }
+
+    fn allDigits(chars: List(Char)): Bool {
+        match chars {
+            [] -> true
+            [char, ...rest] -> if isDigit(char) then allDigits(rest) else false
+        }
+    }
+
+    fn canonicalDigits(chars: List(Char)): Bool {
+        match chars {
+            [] -> false
+            ['0'] -> true
+            ['0', ..._] -> false
+            [first, ...rest] -> if first >= '1' && first <= '9' then allDigits(rest) else false
+        }
+    }
+
+    fn canonicalInteger(text: String): Bool {
+        match String.charList(text) {
+            [] -> false
+            ['-', ...rest] -> match rest {
+                ['0'] -> false
+                _ -> canonicalDigits(rest)
+            }
+            digits -> canonicalDigits(digits)
+        }
+    }
+
+    fn notNegative(text: String): Bool {
+        match String.charList(text) {
+            ['-', ..._] -> false
+            _ -> true
+        }
+    }
+
+    fn integerText(
+        found: Lookup(Input),
+        path: List(String),
+        unsigned: Bool,
+    ): Result(String, List(ValidationError)) {
+        match found {
+            Lookup.Found(Input.IInteger(text)) -> {
+                if canonicalInteger(text) && (if unsigned then notNegative(text) else true)
+                then Result.Ok(text)
+                else Result.Err([error(path, "canonical-integer", "canonical base-10 text")])
+            }
+            Lookup.Found(_) -> Result.Err([error(path, "type", "Integer")])
+            Lookup.Missing -> Result.Err([error(path, "missing", "Integer")])
+            Lookup.Duplicated -> Result.Err([error(path, "duplicate", "Integer")])
+        }
+    }
+
+    fn accumulateInt(acc: Int, chars: List(Char)): Int {
+        match chars {
+            [] -> acc
+            [char, ...rest] -> accumulateInt(acc * 10 + digitValue(char), rest)
+        }
+    }
+
+    fn accumulateU64(acc: U64, chars: List(Char)): U64 {
+        match chars {
+            [] -> acc
+            [char, ...rest] -> accumulateU64(
+                acc * U64.fromInteger(10) + U64.fromInteger(digitValue(char)),
+                rest,
+            )
+        }
+    }
+
+    fn decodeInt(found: Lookup(Input), path: List(String)): Result(Int, List(ValidationError)) {
+        match integerText(found, path, false) {
+            Result.Ok(text) -> match String.charList(text) {
+                ['-', ...rest] -> Result.Ok(0 - accumulateInt(0, rest))
+                digits -> Result.Ok(accumulateInt(0, digits))
+            }
+            Result.Err(errors) -> Result.Err(errors)
+        }
+    }
+
+    fn decodeU8(found: Lookup(Input), path: List(String)): Result(U8, List(ValidationError)) {
+        match integerText(found, path, true) {
+            Result.Ok(text) -> Result.Ok(U8.fromInteger(accumulateInt(0, String.charList(text))))
+            Result.Err(errors) -> Result.Err(errors)
+        }
+    }
+
+    fn decodeU32(found: Lookup(Input), path: List(String)): Result(U32, List(ValidationError)) {
+        match integerText(found, path, true) {
+            Result.Ok(text) -> Result.Ok(U32.fromInteger(accumulateInt(0, String.charList(text))))
+            Result.Err(errors) -> Result.Err(errors)
+        }
+    }
+
+    fn decodeU64(found: Lookup(Input), path: List(String)): Result(U64, List(ValidationError)) {
+        match integerText(found, path, true) {
+            Result.Ok(text) -> Result.Ok(accumulateU64(U64.fromInteger(0), String.charList(text)))
+            Result.Err(errors) -> Result.Err(errors)
+        }
+    }
+}
+`;

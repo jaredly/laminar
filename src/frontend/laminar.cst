@@ -41,7 +41,10 @@ FileItem {
     [" " name:id "::" ...ann:*Type] -> ({type: "decl", name, ann, loc: node.loc})
     decl:TypeDecl -> decl
     impl:ImplItem -> impl
-    [" " "derive" name:id] -> ({type: "derive", name, loc: node.loc})
+    [" " "derive" name:id ["{\n" ...clauses:DeriveClause]] -> ({type: "derive", name, clauses, loc: node.loc})
+    [" " "derive" name:id ["{" one:DeriveClause]] -> ({type: "derive", name, clauses: [one], loc: node.loc})
+    [" " "derive" name:id ["{"]] -> ({type: "derive", name, clauses: [], loc: node.loc})
+    [" " "derive" name:id] -> ({type: "derive", name, clauses: [], loc: node.loc})
     // `const` means something only at the start of an item, so it is not reserved.
     [" " "const" name:id "=" ...value:*Linear] -> ({type: "const", name, value, loc: node.loc})
     linear:Linear -> linear
@@ -53,6 +56,11 @@ ImplItem {
     [" " "impl" name:id ["{\n" ...items:FileItem]] -> ({type: "impl", name, items, loc: node.loc})
     [" " "impl" name:id ["{" one:FileItem]] -> ({type: "impl", name, items: [one], loc: node.loc})
     [" " "impl" name:id ["{"]] -> ({type: "impl", name, items: [], loc: node.loc})
+}
+
+// One clause of a `derive` block. Stage 2 recognizes `wire` only.
+DeriveClause {
+    [" " "wire" ...target:*Type] -> ({type: "wire", target, loc: node.loc})
 }
 
 // The items of a `rejects` block, the last of which the checker must refuse.
