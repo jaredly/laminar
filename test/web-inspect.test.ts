@@ -24,8 +24,8 @@ it('inspects the same source across C, Go and Wasm32 emission profiles', () => {
 });
 
 it('reports invalid source without retaining compiled output', () => {
-    const result = inspectSource('1 + true', 'c');
-    expect(result.error).toContain('type');
+    const result = inspectSource('1 +', 'c');
+    expect(result.error).toContain('syntax');
     expect(result.code).toBe('');
     expect(result.typed).toBe('');
     expect(result.linear).toBe('');

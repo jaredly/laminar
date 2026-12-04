@@ -47,6 +47,10 @@ module plus a runner, executes it with the current runtime (`bun` or `node`), an
 the result protocol. `--ints` is accepted only with `--target ts`. `laminar test
 --target ts` is not routed yet (Phase 9).
 
+With type errors deferred (the default; see [type errors](done/compiler.md#type-errors)),
+reaching invalid code throws `LaminarTrap` with `code`, `message` and `source`.
+`compileTs` takes an already checked program, so pass `typeErrors` to the check.
+
 ## Generated module
 
 A program module contains, in order:

@@ -1,10 +1,69 @@
 
-A type error at compile time shouldn't block compilation. It should turn into a runtime trap() so you can be working on one part of the code without it blocking you running the program, as long as you don't exercise that code.
+-> [x]: where-clauses-plan
+-> then: effects-tracking-plan
+-> then: platforms pls
+-> then: we can have an actually interested web sandbox yeahhhh
+    -> a 'web canvas' platform
+    -> a 'web chat ui' platform
+-> then: perf pls
+
+AT SOME POINT
+I want a way to measure the effectiveness of various models vs each other.
+-> how many tokens do they use
+-> what percent of my weekly allotment w/ that model does that account for?
 
 
 ---
 
-- Error provenance
+- [ ] Effects tracking
+- [/] A type error at compile time shouldn't block compilation. It should turn into a runtime trap() so you can be working on one part of the code without it blocking you running the program, as long as you don't exercise that code.
+
+- [x] optimizing typescript output
+    - [x] 1-plain-fns
+    - [x] 2-little-lens
+    - [x] bump
+    - [x] deep-update
+    - [x] errors
+- [x] no traps thx
+- [/] modules and impl
+    - [x] mutual recursion
+    - [x] impl
+    - [x] opaque types
+    - [ ] method calls
+- [x] is zig worth keeping around?
+- [ ] ... a stdlib, string, list, vector, map, set
+- [x] doing the value-passing IR for inspection / understanding
+- [x] typescript target
+- [x] make the web editor show you the compiled code for various things
+    - [ ] get mandlebrot working once we have the ts target
+    - [ ] compiling mandlebrot takes um a super long time?
+    - [x] let's get a rendering for our typed IR
+- [/] UI declarative explorations
+    - [ ] wait until typescript target to go farther
+- [/] benchmark tuning; the tail recursion thing needs work
+- [ ] LSP baybeee
+- [ ] c green threads
+- [ ] wasm target
+- [ ] glsl target
+- [ ] goose lessons?
+- [ ] erlang backend?
+- [ ] rust backend?
+
+---
+
+I want a plan for effects tracking. Note that I'm not talking about full algebraic effects; I consider it similar to Exception tracking.
+- builtin functions declare what side-effects they can produce, as tagged-union names (I can't think of a reason for the effect union constructors to take any arguments....)
+- we infer what effects a function has based on what it calls, just like exceptions
+- we need a syntax for indicating effects in a function type signature
+- toplevel constants must have no effects, so they can (potentially) be comptime evaluated
+- the web/ editor should show effect provenance, just like it shows exception provenance, in the "inferred types" panel.
+- I have some notion of using inferred effects to make async compilation better (for typescript and c)... like maybe the platform indicates which effects are "async" or "io-like" or something... and then we know that if a function doesn't have any of those effects, it doesn't need to be a generator function (in the case of typescript)
+
+---
+
+---
+
+- [x] Error provenance
 - [x] in-editor outline w/ inferred types goodness
     -> then we can do error provenance
 
@@ -83,7 +142,7 @@ GOAL:
 
 ---
 
-- [ ] do C and Go backends to `test`? They're not showing up in the inspect compiler web dealeio
+- [x] do C and Go backends to `test`? They're not showing up in the inspect compiler web dealeio
     - ok trying to run for C and go on the examples/flow.lm, it took 25 seconds for go. thats crazy. why would it take that long. 14 seconds the second time.
 
 - I want to be able to provide a custom eq for a type impl, not just derive eq
@@ -102,37 +161,6 @@ Before I publicize:
 ---
 
 Plans in motion
-
-- [/] optimizing typescript output
-    - [x] 1-plain-fns
-    - [x] 2-little-lens
-    - [/] bump
-    - [/] deep-update
-    - [/] errors
-- [x] no traps thx
-- [/] modules and impl
-    - [x] mutual recursion
-    - [x] impl
-    - [x] opaque types
-    - [ ] importssssss and such
-- [x] is zig worth keeping around?
-- [ ] ... a stdlib, string, list, vector, map, set
-- [x] doing the value-passing IR for inspection / understanding
-- [x] typescript target
-- [x] make the web editor show you the compiled code for various things
-    - [ ] get mandlebrot working once we have the ts target
-    - [ ] compiling mandlebrot takes um a super long time?
-    - [x] let's get a rendering for our typed IR
-- [/] UI declarative explorations
-    - [ ] wait until typescript target to go farther
-- [/] benchmark tuning; the tail recursion thing needs work
-- [ ] LSP baybeee
-- [ ] c green threads
-- [ ] wasm target
-- [ ] glsl target
-- [ ] goose lessons?
-- [ ] erlang backend?
-- [ ] rust backend?
 
 
 

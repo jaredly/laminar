@@ -1,0 +1,15 @@
+// A known nominal receiver selects the same member as a qualified call.
+type Counter := Int
+impl Counter {
+    fn make(n) { Counter.(n) }
+    fn add(Counter.(n), amount) { Counter.(n + amount) }
+    fn value(Counter.(n)) { n }
+}
+
+test "receiver chain" {
+    assertEqual(Counter.make(4).add(3).value(), Counter.value(Counter.add(Counter.make(4), 3)))
+}
+rejects "unknown-member" { Counter.make(1).missing() }
+rejects "method-not-callable" { fn count(v: Vector(Int)) { v.size() } }
+
+(Counter.make(4).add(3).add(2).value(), "abc".charList())

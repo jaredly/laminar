@@ -65,6 +65,11 @@ export type CompileOptions = SourceOptions & {
     specializeLenses?: readonly string[];
     optimization?: OptimizationOptions;
     mode?: Mode;
+    /**
+     * Root these entry units, in order, and emit a program that runs only the one whose index is
+     * its argument. Without this, the last top-level expression is the entry.
+     */
+    dispatch?: readonly string[];
     /** Inspect the verified generic boundary before target lowering. */
     onOptimized?: (optimized: OptimizedProgram) => void;
 };
@@ -118,22 +123,24 @@ export function compileProgram(
     try {
         const optimized = prepareProgram(program, options.optimization);
         options.onOptimized?.(optimized);
-        const entry = optimized.body.units.findLast((u) => !u.definition);
-        if (!entry)
+        const last = optimized.body.units.findLast((u) => !u.definition);
+        const entries = options.dispatch ?? (last ? [last.id] : []);
+        if (!entries.length)
             throw new CompileError('backend', 'missing-entry', 'No top-level expression to run');
         const concrete = compileOptimizedConcreteProgram(
             optimized,
             options.target,
-            [{ unit: entry.id, arguments: [] }],
+            entries.map((unit) => ({ unit, arguments: [] })),
             { specializeLenses: options.specializeLenses },
         );
+        const emit = { dispatch: !!options.dispatch };
         const language = options.target.abi === 'go' ? 'go' : 'c';
         return {
             program,
             optimized,
             concrete,
             language,
-            code: language === 'go' ? emitGo(concrete) : emitC(concrete),
+            code: language === 'go' ? emitGo(concrete, emit) : emitC(concrete, emit),
             diagnostics: [],
         };
     } catch (error) {
@@ -265,14 +272,19 @@ export function compileLibrary(
     if (!options.exports.length)
         throw new CompileError('backend', 'missing-export', 'No definitions to export');
     const roots = options.exports.map((e) => {
-        const unit = program.units.find(
-            (u) => u.definition === checked.rootBindings.values.get(e.name),
-        );
+        const definition = checked.rootBindings.values.get(e.name);
+        // A definition whose errors left it no signature has no ABI to export.
+        const unit =
+            definition === undefined
+                ? undefined
+                : program.units.find((u) => u.definition === definition);
         if (!unit)
             throw new CompileError(
                 'backend',
                 'unknown-export',
-                `No top-level definition ${e.name}`,
+                checked.diagnostics.length
+                    ? `No top-level definition ${e.name} with a valid signature`
+                    : `No top-level definition ${e.name}`,
             );
         const type = unit.signature.type;
         if (type.tag !== 'fn')
@@ -365,12 +377,15 @@ function checkedInput(source: string, options: SourceOptions) {
             sources,
             policy: resolvePolicy(source, options.mode),
             unitId: 'unit',
+            typeErrors: options.typeErrors,
         });
     } catch (error) {
         if (error instanceof CompileError && error.sources)
             throw CompileError.of(source, error.diagnostics);
         throw error;
     }
+    if (checked.diagnostics.length)
+        options.onTypeErrors?.(CompileError.inSources(sources, checked.diagnostics));
     const ints = declaredInts(source);
     if (typeof ints === 'object')
         throw new CompileError('usage', 'unknown-ints', `Unknown integer mode ${ints.invalid}`);

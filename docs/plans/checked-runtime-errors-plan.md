@@ -27,6 +27,19 @@ compiler invariant violation, a killed process, and host-wide memory exhaustion
 cannot honestly be promised recoverable through a source `catch`. Track these
 separately below; do not quietly leave a source domain error in that category.
 
+## Exception: deferred type errors
+
+The [deferred type errors plan](deferred-type-errors-plan.md), implemented since this was
+written, adds one deliberate source-reachable trap. Under `--type-errors defer` (the default
+for `run`, `build`, `emit` and `test`), reaching code that failed to check is a fatal `trap`.
+It is not part of any throws row, `try` cannot catch it, and no cleanup runs after it. It does
+not reintroduce traps for programs that check: under strict checking none is emitted.
+
+This is compiler recovery, not a runtime failure of the language, so it does not need a ledger
+entry or a checked replacement. The goal above, phase 8 and the "no source domain failure is
+emitted as a trap" gate exclude it: phase 8 must keep the `trap` IR instruction, its helpers
+in every backend, the `laminar trap [code]` report and the test runners' parsing of it.
+
 ## Starting points
 
 - [runtime-imports.ts](../../src/runtime-imports.ts) supplies native signatures,

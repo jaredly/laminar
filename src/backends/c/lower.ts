@@ -100,7 +100,7 @@ export type CExport = { symbol: string; entry: number };
  */
 export function lowerC(
     program: ConcreteProgram,
-    options: { exports?: readonly CExport[]; optimize?: boolean } = {},
+    options: { exports?: readonly CExport[]; optimize?: boolean; dispatch?: boolean } = {},
 ): TranslationUnit {
     verifyConcreteProgram(program);
     // Every import reaching C must be registered, implemented and available on the target.
@@ -4675,20 +4675,36 @@ export function lowerC(
     }
     const main: Statement[] = [];
     const host = usesHost(imports);
-    for (const entry of program.entries) {
+    /** Run one entry, print what it returns and drop it. */
+    const runEntry = (entry: string, v: string, body: Statement[]) => {
         const c = program.code.find((c) => c.id === entry)!;
         if (c.parameters.length) unsupported('Function entry requires an explicit host adapter');
-        const v = `result${main.length}`;
-        main.push(`${type(c.body.layout)} ${v} = ${use(codes.get(entry)!)}(NULL);`, `(void)${v};`);
+        body.push(`${type(c.body.layout)} ${v} = ${use(codes.get(entry)!)}(NULL);`, `(void)${v};`);
         // With host output on stdout, a record separator (U+001E) introduces each result.
-        if (host) main.push("putchar('\\x1e');");
-        print(v, c.body.layout, main);
-        main.push("putchar('\\n');");
-        drop({ expression: v, layout: c.body.layout }, main);
-    }
+        if (host) body.push("putchar('\\x1e');");
+        print(v, c.body.layout, body);
+        body.push("putchar('\\n');");
+        drop({ expression: v, layout: c.body.layout }, body);
+    };
+    if (options.dispatch) {
+        // Each entry is a function of its own, and the argument picks the one to run.
+        const cases: string[] = [];
+        program.entries.forEach((entry, i) => {
+            const name = packageNames.unique(`test_${i}`);
+            const body: Statement[] = [];
+            refs.within(name, () => runEntry(entry, 'result0', body));
+            functions.push({ name, signature: `static void ${name}(void)`, body });
+            cases.push(`case ${i}: ${use(name)}(); break;`);
+        });
+        main.push('if (argc != 2) return 2;', {
+            head: 'switch (strtol(argv[1], NULL, 10))',
+            body: [...cases, 'default: return 2;'],
+        });
+    } else for (const entry of program.entries) runEntry(entry, `result${main.length}`, main);
     main.push({ head: cText`if (${use('live_contexts')} != 0)`, body: ['abort();'] }, 'return 0;');
     use('main'); // the program's only root; every other function is reached from it
-    functions.push({ name: 'main', signature: 'int main(void)', body: main });
+    const parameters = options.dispatch ? 'int argc, char **argv' : 'void';
+    functions.push({ name: 'main', signature: `int main(${parameters})`, body: main });
     functions.push(...helpers.slice(emittedHelpers));
     return { declarations: retainedDeclarations(), functions: retainedFunctions(functions) };
 }

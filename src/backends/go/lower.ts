@@ -87,7 +87,7 @@ const unsupported = (message: string): never => {
 };
 
 /** Lower ConcreteProgram to Go syntax tree. */
-export function lowerGo(program: ConcreteProgram): GoFile {
+export function lowerGo(program: ConcreteProgram, options: { dispatch?: boolean } = {}): GoFile {
     // Keep references attached to emitted expressions as they are assembled.
     // Local-bearing templates/joins use these helpers; external formatters must
     // supply their input references with format/derive; field names are literals.
@@ -4758,22 +4758,37 @@ ${joinCode(
               : true;
     };
     const mainBody: Statement[] = [];
-    for (const entry of program.entries) {
+    /** Run one entry and print what it returns. */
+    const runEntry = (entry: string, v: Expr, body: Statement[]) => {
         const c = program.code.find((c) => c.id === entry)!;
         if (c.parameters.length) {
             unsupported('Function entry requires an explicit host adapter');
         }
-        const v = go`result${mainBody.length}`;
-        mainBody.push(
+        body.push(
             !printedValue(c.body.layout)
                 ? callCode(entry, () => 'nil', [])
                 : go`${v} := ${callCode(entry, () => 'nil', [])}`,
         );
         // With host output on stdout, a record separator (U+001E) introduces each result.
-        if (usesHost(imports)) mainBody.push('fmt.Print("\\x1e")');
-        print(v, c.body.layout, mainBody);
-        mainBody.push('fmt.Println()');
-    }
+        if (usesHost(imports)) body.push('fmt.Print("\\x1e")');
+        print(v, c.body.layout, body);
+        body.push('fmt.Println()');
+    };
+    if (options.dispatch) {
+        // Each entry is a function of its own, and the argument picks the one to run.
+        hostImports.add('os');
+        mainBody.push('switch os.Args[1] {');
+        program.entries.forEach((entry, i) => {
+            const name = packageNames.unique(`test_${i}`);
+            const body: Statement[] = [];
+            runEntry(entry, go`result0`, body);
+            functions.push({ signature: goText`func ${name}()`, body });
+            mainBody.push(`case "${i}":`, `\t${name}()`);
+        });
+        mainBody.push('default:', '\tos.Exit(2)', '}');
+    } else
+        for (const entry of program.entries)
+            runEntry(entry, go`result${mainBody.length}`, mainBody);
 
     // A Char is printed as the string it makes.
     if (program.layouts.some((l) => l.kind === 'string' || l.kind === 'char'))

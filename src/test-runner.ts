@@ -1,7 +1,7 @@
 /** Runs a file's tests on the reference evaluator. Platform neutral, as the front end is. */
 import { executeTypedProgram, type ReferenceOptions } from './eval-typed.ts';
 import { displayValue } from './frontend/display.ts';
-import { excerpt } from './diagnostics.ts';
+import { excerpt, locate } from './diagnostics.ts';
 import {
     CompileError,
     backendError,
@@ -92,6 +92,11 @@ export function runOnReference(source: string, test: CheckedTest, host: TestHost
         }
         return { name, location, source: test.source, output, ...outcome };
     } catch (error) {
+        // A deferred type error is reported where its cause is, not where it was reached.
+        if (error instanceof BackendDiagnostic && error.source) {
+            const failure = trapFailure(source, test, error.code, error.message, error.source);
+            if (failure) return { name, location, source: test.source, output, failure };
+        }
         const failure =
             error instanceof BackendDiagnostic
                 ? backendError(error, sourceMap, program)
@@ -114,6 +119,36 @@ export function runOnReference(source: string, test: CheckedTest, host: TestHost
             },
         };
     }
+}
+
+/** The failure of a test that reached a deferred type error, if its source is at hand. */
+export function trapFailure(
+    source: string,
+    test: CheckedTest,
+    code: string,
+    message: string,
+    cause: { file: string; span: { start: number; end: number } },
+): TestFailure | undefined {
+    const unit =
+        test.sources?.byPath(cause.file) ??
+        (test.sources || cause.file !== '<source>.lm'
+            ? undefined
+            : { id: cause.file, path: cause.file, text: source });
+    if (!unit) return undefined;
+    return {
+        code,
+        message,
+        location: locate(unit.text, cause.span.start),
+        ...(test.sources ? { source: unit } : {}),
+        ...marked(unit.text, {
+            stage: 'type',
+            code,
+            message,
+            primary: { span: cause.span },
+            related: [],
+            help: [],
+        }),
+    };
 }
 
 /** The typed test boundary's value, shared by reference and compiled runners. */

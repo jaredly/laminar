@@ -53,7 +53,7 @@ export function App() {
     const reference = useProgram();
     const compiled = useCompiledProgram();
     const runner = runMode === 'compiled' ? compiled : reference;
-    const { output, result, status, start, sendLine, sendKey } = runner;
+    const { output, result, typeErrors, status, start, sendLine, sendKey } = runner;
     const stop = () => {
         reference.stop();
         compiled.stop();
@@ -72,9 +72,12 @@ export function App() {
                   .map((item) => `${item.name} : ${item.type}`)
                   .join('\n')
             : (inspection.result?.[view] ?? '');
+    // Deferred type errors come with output, so the linear view shows them beside its own.
     const diagnostic =
         view === 'linear' && inspection.result?.typed
-            ? inspection.result.linearError
+            ? [inspection.result.error, inspection.result.linearError]
+                  .filter(Boolean)
+                  .join('\n\n') || undefined
             : inspection.result?.error;
     React.useEffect(() => {
         if (status === 'key') screen.current?.focus();
@@ -243,6 +246,11 @@ export function App() {
                             />
                             <button type="submit">Send ↵</button>
                         </form>
+                    )}
+                    {typeErrors && (
+                        <pre className="diagnostic" role="alert">
+                            {typeErrors}
+                        </pre>
                     )}
                     {result && <pre className="run-result">{result}</pre>}
                 </section>

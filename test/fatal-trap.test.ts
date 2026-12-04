@@ -438,7 +438,11 @@ describe('fatal concrete backend traps', () => {
                     output,
                     '-lm',
                 ],
-                { encoding: 'utf8' },
+                // Injected include paths make SDK headers answer to -pedantic.
+                {
+                    encoding: 'utf8',
+                    env: { ...process.env, CPATH: undefined, C_INCLUDE_PATH: undefined },
+                },
             );
             expect(built.status, built.stderr).toBe(0);
             const run = spawnSync(output, [], { encoding: 'utf8' });

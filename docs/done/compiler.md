@@ -14,6 +14,7 @@ bun cli/laminar.ts emit  <file> --export <name,...> --header <path> [-o <path>]
 bun cli/laminar.ts run   <file> [--target native|wasm32|go|reference|js] [--optimize] [--sanitize]
 bun cli/laminar.ts test  <file> [--dependencies] [--filter <text>] [--target reference|native|go]
 # All commands accept --source-root <directory> and --mode pure|dual.
+# emit, run, test (and build) accept --type-errors strict|defer; the default is defer.
 ```
 
 `bun run laminar` is the same command. A file is a sequence of type
@@ -31,6 +32,35 @@ something that failed to check is left out, unless a signature says enough about
 Each error is shown with the source it is about. `--error-format short` prints only the
 `file:line:column: stage error [code]: message` line, for tools. Color is used when stderr is a
 terminal and `NO_COLOR` is unset.
+
+## Type errors
+
+`run`, `build`, `emit` and `test` report type errors on stderr and still produce a program.
+Type, name, ownership and constraint errors become a fatal `trap` where execution reaches the
+invalid code: an unused broken definition, an uncalled closure or an untaken branch does not
+stop the rest from running. Success therefore does not mean that a program type checks. Use
+`laminar check`, which is always strict, or `--type-errors strict` to require that it does.
+
+- A trap cannot be caught by `try`, adds nothing to a throws row, and runs no cleanup or lens
+  restoration. It prints `laminar trap [code]: message` and `file:start-end` (source offsets of
+  the original error) on stderr, after the output already written. The generic TypeScript and
+  JavaScript modules throw an error carrying the same fields.
+- A function with a valid declared signature and a bad body stays callable; its arguments are
+  evaluated before it traps. Invalid expressions inside a body are replaced where possible, so
+  valid paths and earlier statements still run. Some errors widen to the enclosing branch or
+  definition, and a definition with no usable interface traps wherever it is used.
+- A test that reaches a trap fails, with the original error and its location. Other tests run.
+  `rejects` blocks are always checked strictly.
+- Syntax errors, import and module graph errors, invalid options, compiler bugs, invalid IR,
+  unsupported backend features and a host export without a valid signature still fail.
+- At most 20 diagnostics are shown; every invalid region traps regardless.
+- Native and Go programs run only the last top-level expression, so a trap in an earlier one is
+  reached only by the reference and linear (`js`) paths.
+
+The programmatic APIs are strict by default. Pass `typeErrors: 'defer'` to recover, and
+`onTypeErrors` to receive the retained diagnostics as a `CompileError`; `compileSource`,
+`compileLibrary`, `compileLinearWithDiagnostics` and `checkSourceWithItems` also return them
+as `diagnostics`. The playground defers and shows the errors beside what compiled.
 
 ## Multi-file programs
 
@@ -111,6 +141,26 @@ browser-safe `checkSource`/`compileLinear` share that interface without syntheti
 First-class members and direct calls resolve to the existing native IDs (`native/size`, etc.),
 so specialization, checked errors, ownership and capability checks retain their native contracts.
 The old global source names are removed; runtime import names remain stable.
+
+## Receiver method calls
+
+A known nominal receiver may call a visible member as `r.m(a)`, equivalent to `T.m(r, a)`.
+Temporary values and chains work, evaluating each receiver once. Imported opaque types and
+builtin receivers use the same direct-call lowering: `"abc".charList()` selects `native/charList`,
+and a Float's `.round()` preserves `Float.round`'s checked `IntConversion` error. Use the
+conversion's actual owner; an Int does not acquire `Float.fromInt` as a method.
+
+The receiver follows the existing parameter ownership policy; lens-first members remain
+qualified (`Vector.size(~v)`). Methods may return lenses. Structural or unresolved place
+receivers keep function-field behavior, and `(r.m)(a)` explicitly calls a field. Bare `r.m`
+does not capture a receiver. Missing and ineligible members report `unknown-member` and
+`method-not-callable`; non-nominal temporaries report `method-receiver`. A record field/function
+member collision reports `member-field-collision` at declaration.
+
+CLI commands and browser-safe APIs share these rules. Methods introduce no runtime dispatch,
+wrappers, capabilities or backend restrictions beyond the equivalent qualified call. See
+[receiver inference](type-inference.md#receiver-method-calls) and the
+[executable example](../../examples/method-calls.lm).
 
 ## Supported language
 

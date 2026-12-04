@@ -6,6 +6,8 @@ A linear/flow language, based on the paper [Flow Typing: A New Lens on Linearity
 
 The compiler checks Laminar source, lowers it through typed and concrete IR, and emits C or Go. See [compiler usage and supported features](docs/compiler.md) and the [architecture guide](docs/architecture.md).
 
+`run`, `build`, `emit` and `test` report type errors but defer them to runtime traps, so code that does not reach an error still runs; `check` and `--type-errors strict` reject them. See [type errors](docs/done/compiler.md#type-errors).
+
 ## What it looks like
 
 ```
