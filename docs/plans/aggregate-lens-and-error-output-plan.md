@@ -651,9 +651,9 @@ Stage 6 integration (2026-12-03): `capture-aggregate-stage6.ts` regenerates all
 nine aggregate review artifacts through the actual CLI and preserves all six TS
 controls/examples. TS/C and the other Go artifacts already matched fresh emission;
 `errors` Go is refreshed after final checked-result liveness. `aggregate-stage6.json`
-adds a final historical record,
-including enabled/disabled paths, exact external-runtime assembly, deterministic
-hashes, complete byte partitions, function bodies and shared IR facts. Earlier
+adds a final historical record, including enabled/disabled paths, exact external-runtime
+assembly, deterministic hashes, complete byte partitions, function bodies and shared
+IR facts. Earlier
 stage records remain intact.
 
 The final live ratchet checks each example against its own byte/line ceiling,
@@ -734,6 +734,29 @@ corruption tests explicitly retain the disabled path, and a new enabled-path tes
 checks canonical copy reads keep both shared output modes. A writable copy of the
 installed Emscripten cache (`EM_CACHE=/tmp/laminar-stage6-emcache`) resolves the
 previous sandbox lock failures without writing to the toolchain installation.
+
+Stage 6 final validation: all 160 optimized-IR tests pass. All 141 TS tests pass,
+including the full 968-case synchronous corpus, strict generated TypeScript,
+default/exact integers, Bun/Node, external runtime modules and exported declaration
+consumers. The full native tier passes 8,205 tests with 401 existing tier/legacy
+skips and zero failures across 229 files; this includes executing C with sanitizers
+and optimization and Wasm using the writable cache. The full Go tier passes
+8,251 tests with 395 existing tier/legacy skips and zero failures across 229 files.
+Both exhaustive tiers use the repository driver with `--timeout 30000` to avoid
+five-second build-test timeouts under concurrent compilation; no files or cases
+are filtered out. Both full tiers complete with successful exit status.
+
+The affected typed/specialization/representation/concrete/linear verification
+sweep passes 1,839 tests (12 execution-tier skips), including 203 snapshots.
+Focused Go numeric/demand/tail/local execution passes 56 tests; final Go demand
+and aggregate/oracle/failure execution passes all 24 tests. Opaque/interface/output
+and final integration checks pass all 41 tests, and the live final ratchet/target
+structure subset passes all 12 tests. Whole-project `tsc --noEmit`, all 15 targeted
+TS/Markdown/JSON formatter checks and `git diff --check` pass. Generated review
+artifacts are included in type checking and retain exact CLI emission. Historical
+captures and concurrent user files are preserved. Remaining costs and existing
+unsupported API paths are explicitly documented above; no unverified environment
+block remains.
 
 ## Validation and completion
 
