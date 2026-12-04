@@ -890,41 +890,51 @@ function analyze(
     /** By the position of the item, whatever order they are checked in. */
     const checked = new Map<number, AnalysisDefinition>();
     const units = checkingOrder(prepared);
-    const recoverGroup = (unit: Unit & { kind: 'functions' }): boolean => {
-        if (
-            options.typeErrors !== 'defer' ||
-            !unit.functions.every((member) => member.declaration)
-        )
+    /**
+     * Replace a group that failed to check with signed implementations. False means it has
+     * no executable recovery, and the failure blocks emission.
+     */
+    const recoverUnit = (unit: Unit & { kind: 'functions' }, cause: TypeDiagnostic): boolean => {
+        if (options.typeErrors !== 'defer' || !unit.functions.every((member) => member.declaration))
             return false;
+        let results: ReturnType<Checker['recoverGroup']>;
         try {
-            const results = checker.checkRecoverableGroup(
+            results = checker.recoverGroup(
                 unit.functions.map((member) => ({
                     ast: member.item,
                     declaration: member.declaration,
                 })),
+                cause,
             );
-            results.forEach((result, i) => {
-                const index = unit.indices[i]!;
-                if ('checked' in result) {
-                    checked.set(index, result.checked.elaboration);
-                    return;
-                }
-                const diagnostic = typeDiagnostic(source, result.error);
-                problems.push(diagnostic);
+        } catch (error) {
+            // An invalid interface: the ordinary path reports the original cause.
+            if (error instanceof TypeDiagnostic) return false;
+            reportProblem(error, unit.functions[0]!.item.loc);
+            return false;
+        }
+        // One report for each distinct mistake, the one that stopped the group among them.
+        const reported = new Map<string, Diagnostic>();
+        const report = (error: TypeDiagnostic) => {
+            const diagnostic = typeDiagnostic(source, error);
+            const key = JSON.stringify([diagnostic.code, diagnostic.primary?.span]);
+            if (!reported.has(key)) reported.set(key, diagnostic);
+            return reported.get(key)!;
+        };
+        report(cause);
+        results.forEach((result, i) => {
+            const index = unit.indices[i]!;
+            if ('checked' in result) checked.set(index, result.checked.elaboration);
+            else
                 checked.set(index, {
                     kind: 'recovery',
                     id: result.recovered.id,
                     source: result.recovered.item,
                     declaration: result.recovered.declaration,
                     scheme: result.recovered.scheme,
-                    diagnostic,
+                    diagnostic: report(result.error),
                 });
-            });
-        } catch (error) {
-            blocking = true;
-            reportProblem(error, unit.functions[0]!.item.loc);
-            unit.functions.forEach((member) => abandon(member.item, member.declaration));
-        }
+        });
+        problems.push(...reported.values());
         return true;
     };
     // Types and functions first, so that everything after may use any of them.
@@ -939,11 +949,17 @@ function analyze(
             members.forEach((m) => abandon(m.item, m.signature));
             continue;
         }
-        if (unit.kind === 'functions' && recoverGroup(unit)) continue;
         try {
             for (const [index, elaboration] of checkUnit(checker, unit))
                 checked.set(index, elaboration);
         } catch (error) {
+            // Only a failed group is recovered, so a valid one checks exactly as in strict mode.
+            if (
+                unit.kind === 'functions' &&
+                error instanceof TypeDiagnostic &&
+                recoverUnit(unit, error)
+            )
+                continue;
             blocking = true;
             reportProblem(error, (members[0]!.item as { loc: number }).loc);
             members.forEach((m) => abandon(m.item, m.signature));

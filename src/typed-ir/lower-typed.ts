@@ -10,6 +10,7 @@ import type {
     AnalysisDefinition,
     RecoveredDefinition,
 } from '../frontend/elaborated.ts';
+import { decodeDeclarationIdentity } from '../frontend/identity.ts';
 import {
     freezeTree,
     semanticRecord,
@@ -167,9 +168,10 @@ const unbound = (p: IRPattern): IRPattern => {
 function lowerRecoveredUnit(recovered: RecoveredDefinition): IRUnit {
     const { id, source } = recovered;
     const signature = importScheme(id, recovered.scheme);
-    if (signature.type.tag !== 'fn')
-        throw new BackendDiagnostic('invalid-recovery', `Recovered ${id} is not a function`, id);
+    // The checker only recovers functions, so anything else is a fault in the compiler.
+    if (signature.type.tag !== 'fn') throw new Error(`Recovered ${id} is not a function`);
     const type = signature.type;
+    const displayName = decodeDeclarationIdentity(source.name!)?.path.join('.');
     const origin = `${id}/recovery`;
     const trap = `${id}/trap`;
     const body: IRBlock = {
@@ -223,7 +225,19 @@ function lowerRecoveredUnit(recovered: RecoveredDefinition): IRUnit {
                 ...(recovered.sourceId ? { sourceId: recovered.sourceId } : {}),
             },
         ],
-        bindings: [],
+        // Backends and host exports find a definition's source name by its own binding.
+        bindings: [
+            {
+                id: `${id}/b0`,
+                name: source.name!,
+                ...(displayName ? { displayName } : {}),
+                definition: id,
+                place: `${id}/p0`,
+                path: [],
+                kind: 'global',
+                initialType: type,
+            },
+        ],
         loans: [],
         functions: [
             {

@@ -831,9 +831,12 @@ export class Checker {
             this.constructors,
             undefined,
             this.types,
-            { linearTypes: this.policy.linearTypes, aliasDefinitions: this.implementationTypes },
+            {
+                linearTypes: this.policy.linearTypes,
+                aliasDefinitions: this.implementationTypes,
+            },
         );
-        const scheme = inferencer.recoverySignature(this.statedFor(item, declaration));
+        const scheme = inferencer.recoverySignature(item, this.statedFor(item, declaration));
         if (scheme.body.tag !== 'fn' || scheme.body.args.length !== item.args.length)
             throw new TypeDiagnostic(
                 'annotation-mismatch',
@@ -850,62 +853,75 @@ export class Checker {
         };
     }
 
-    private installSignature(
-        recovered: RecoveredSignature,
-        scheme: Scheme = recovered.scheme,
-    ): void {
+    private installSignature(recovered: RecoveredSignature): void {
         const name = recovered.item.name!;
         this.definedAt.set(name, recovered.item.loc);
-        this.environment.set(name, structuredClone(scheme));
+        this.environment.set(name, structuredClone(recovered.scheme));
         this.definitionIds.set(name, recovered.id);
     }
 
     /**
-     * Validate all declarations before checking any body. Each body gets its own solver and only
-     * the declared interfaces of its siblings; the finished group is then published together.
+     * Recover a group that `checkGroup` refused with `cause`. Every declared interface is
+     * validated first, and a TypeDiagnostic for one means nothing is published. In a mutual
+     * group each body is then checked alone, by a worker that sees only the declared
+     * interfaces of its siblings. A body is kept only if it checks and its contract is exactly
+     * its declared one, which is what its siblings were checked against; every other member
+     * is published as its declared interface alone.
      */
-    checkRecoverableGroup(bodies: readonly CheckBody[]): (
+    recoverGroup(
+        bodies: readonly CheckBody[],
+        cause: TypeDiagnostic,
+    ): (
         | { checked: CheckedExpression }
         | { recovered: RecoveredSignature; error: TypeDiagnostic }
     )[] {
+        const names = new Set<string>();
         const named = bodies.map(({ ast, declaration }) => {
             if (ast.type !== 'fn' || !ast.name || !declaration)
                 throw new Error('Executable group recovery requires declared definitions');
-            if (this.environment.has(ast.name)) throw this.duplicate(ast.name, ast.loc);
+            if (names.has(ast.name) || this.environment.has(ast.name))
+                throw this.duplicate(ast.name, ast.loc);
+            names.add(ast.name);
             return { ast, declaration };
         });
         const signatures = named.map(({ ast, declaration }) =>
             this.signatureForRecovery(ast, declaration),
         );
-        const results: (
+        const contract = ({ body, quantified, bounds, rows, callsOnce }: Scheme) =>
+            JSON.stringify(importScheme('contract', { body, quantified, bounds, rows, callsOnce }));
+        type Result =
             | { checked: CheckedExpression }
-            | { recovered: RecoveredSignature; error: TypeDiagnostic }
-        )[] = [];
-        for (let i = 0; i < bodies.length; i++) {
+            | { recovered: RecoveredSignature; error: TypeDiagnostic };
+        const results = signatures.map((recovered, i): Result => {
+            // A function alone has already been checked as far as it can be.
+            if (bodies.length === 1) return { recovered, error: cause };
             const worker = this.fork(this.unitId);
             signatures.forEach((signature, sibling) => {
                 if (sibling !== i) worker.installSignature(signature);
             });
             try {
                 const checked = worker.checkGroup([named[i]!])[0]!;
-                results.push({ checked });
+                return contract(checked.scheme) === contract(recovered.scheme)
+                    ? { checked }
+                    : { recovered, error: cause };
             } catch (error) {
                 if (!(error instanceof TypeDiagnostic)) throw error;
-                results.push({ recovered: signatures[i]!, error });
+                return { recovered, error };
             }
-        }
-        // A failed worker publishes nothing here; successful ownership and imports stay isolated too.
-        results.forEach((result, i) => {
-            if ('checked' in result) {
-                this.installSignature(signatures[i]!, result.checked.scheme);
-                if (result.checked.throwSightings)
-                    this.throwSightings.set(
-                        result.checked.elaboration.id,
-                        result.checked.throwSightings,
-                    );
-            } else this.installSignature(result.recovered);
         });
-        return results;
+        // An error that only the group as a whole shows leaves no member to trust.
+        const published: Result[] = results.every((result) => 'checked' in result)
+            ? signatures.map((recovered) => ({ recovered, error: cause }))
+            : results;
+        published.forEach((result, i) => {
+            this.installSignature(signatures[i]!);
+            if ('checked' in result && result.checked.throwSightings)
+                this.throwSightings.set(
+                    result.checked.elaboration.id,
+                    result.checked.throwSightings,
+                );
+        });
+        return published;
     }
 
     define(

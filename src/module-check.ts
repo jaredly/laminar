@@ -280,18 +280,16 @@ export function analyzeProgram(root: SourceUnit, options: ModuleGraphOptions = {
                 [...display]
                     .sort(([a], [b]) => b.length - a.length)
                     .reduce((s, [id, name]) => s.replaceAll(id, name), text);
-            diagnostics.push(
-                ...found.map((d) => ({
-                    ...d,
-                    message: show(d.message),
-                    help: d.help.map(show),
-                    primary: d.primary && {
-                        ...d.primary,
-                        ...(d.primary.label ? { label: show(d.primary.label) } : {}),
-                    },
-                    related: d.related.map((mark) => ({ ...mark, label: show(mark.label) })),
-                })),
-            );
+            return found.map((d) => ({
+                ...d,
+                message: show(d.message),
+                help: d.help.map(show),
+                primary: d.primary && {
+                    ...d.primary,
+                    ...(d.primary.label ? { label: show(d.primary.label) } : {}),
+                },
+                related: d.related.map((mark) => ({ ...mark, label: show(mark.label) })),
+            }));
         };
         try {
             const checked = analyzeUnit(unit.source, {
@@ -309,7 +307,7 @@ export function analyzeProgram(root: SourceUnit, options: ModuleGraphOptions = {
                 rejectionTransform: (expanded) => transform(expanded, true),
                 typeErrors: options.typeErrors,
             });
-            report(checked.diagnostics);
+            diagnostics.push(...report(checked.diagnostics));
             const exports = new Map<string, Export>();
             if (unit.typeName) {
                 const add = (name: string, kind: Export['kind'], loc: number) => {
@@ -419,7 +417,8 @@ export function analyzeProgram(root: SourceUnit, options: ModuleGraphOptions = {
             elaborations.push(
                 ...checked.executable.map((elaboration) =>
                     'kind' in elaboration && elaboration.kind === 'recovery'
-                        ? elaboration
+                        ? // The runtime report of a trap uses the names diagnostics do.
+                          { ...elaboration, diagnostic: report([elaboration.diagnostic])[0]! }
                         : {
                               ...elaboration,
                               bindings: elaboration.bindings.map((binding) => {
@@ -513,7 +512,7 @@ export function analyzeProgram(root: SourceUnit, options: ModuleGraphOptions = {
         } catch (e) {
             if (!(e instanceof CompileError)) throw e;
             blocking = true;
-            report(e.diagnostics);
+            diagnostics.push(...report(e.diagnostics));
         }
     }
     const chains = new Map<ModuleUnit, Diagnostic['related']>([[graph.root, []]]);

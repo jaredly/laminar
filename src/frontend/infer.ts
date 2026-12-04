@@ -1967,8 +1967,12 @@ export class Inferencer {
         });
         return looped.length ? Object.fromEntries(looped) : undefined;
     }
-    /** Validate a failed definition's stated contract without inferring a fabricated body. */
-    recoverySignature(declaration: Decl): Scheme {
+    /**
+     * The contract a signature states by itself, for a definition whose body failed: what a
+     * checked body would publish, without anything only the body could have added.
+     */
+    recoverySignature(ast: Linear & { type: 'fn' }, declaration: Decl): Scheme {
+        if (ast.constant) this.constantType(ast.name!, declaration);
         const type = this.annotation(declaration.ann, new Map());
         if (type.tag !== 'plain' || type.value.tag !== 'fn')
             this.error(
@@ -1976,8 +1980,37 @@ export class Inferencer {
                 declaration.loc,
                 'Definition signature must be a function type',
             );
-        this.closeOwnVariable(type.value, []);
-        return this.solver.generalize(type.value, []);
+        let signature = type.value;
+        this.closeOwnVariable(signature, []);
+        // A body would have inferred what an arrow does not say, and this one needs nothing.
+        this.closeOwnNeeds(signature, new Set());
+        // As for a checked definition, listed needs leave the function's type open, so that
+        // a caller may hold more.
+        const stated = signature.needs && this.solver.prune(signature.needs);
+        if (
+            declaration.ann.type === 'fn' &&
+            declaration.ann.needs?.every((item) => this.isClosedNeed(item)) &&
+            stated?.tag === 'needs' &&
+            stated.entries.length
+        )
+            signature = { ...signature, needs: needs(stated.entries, this.solver.fresh()) };
+        const scheme = this.solver.generalize(signature, []);
+        // What writing the signature requires of its variables, such as a shared result.
+        this.solver.finishBounds(
+            scheme,
+            new Map(),
+            comparableUnions(
+                [...this.constructors].map(([name, s]) => ({
+                    definition: `constructor/${name}`,
+                    type: s.body,
+                })),
+                this.abstractCapabilities,
+                this.nominalIdentities,
+            ),
+            this.declaredLinear,
+        );
+        this.solver.clearBounds();
+        return scheme;
     }
 
     private ast!: Linear;

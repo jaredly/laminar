@@ -364,6 +364,7 @@ function checkedInput(source: string, options: SourceOptions) {
             sources,
             policy: resolvePolicy(source, options.mode),
             unitId: 'unit',
+            typeErrors: options.typeErrors,
         });
     } catch (error) {
         if (error instanceof CompileError && error.sources)

@@ -1,6 +1,8 @@
 # Plan: defer type errors to runtime traps
 
-Status: proposed. Based on the current compiler, 2026-12-03.
+Status: delivery stages 1 and 2 are done; stages 3-5 are not started. The design
+text is based on the compiler as it was before stage 1, 2026-12-03. See
+[Implementation status](#implementation-status) before starting a stage.
 
 ## Goal and observable behavior
 
@@ -235,3 +237,79 @@ Completion means all recoverable type errors retain diagnostics, all emitted
 IR verifies, every valid execution path stays runnable, and every reached
 invalid region traps consistently across active backends. The signed-stub
 milestone alone does not meet that contract.
+
+## Implementation status
+
+### Stage 1: done
+
+Commit `eda1af2`. Tests: `test/fatal-trap.test.ts`. Two follow-ups landed with
+stage 2: the TypeScript test runner (`backends/ts/build.ts`) reports a
+`diagnostic` only for a trap with a source location, so intrinsic traps keep
+their `{ trap: code }` shape; and linear lowering now ends a function body at a
+trap (it used to append the `Ok` wrapping of a throwing function after it).
+
+### Stage 2: done
+
+Tests: `test/deferred-type-errors.test.ts`. Compiled backends run there only
+when selected: `LAMINAR_BACKENDS=reference,linear,native,go,ts`.
+
+How it works:
+
+- `typeErrors: 'strict' | 'defer'` is on `ModuleGraphOptions` (so also
+  `SourceOptions` and `CompileOptions`). Strict is the default everywhere.
+  `checkSourceWithItems`, `checkTests`, `analyzeProgram`, `compileSource`,
+  `compileLibrary` and `compileLinearWithDiagnostics` accept it and return the
+  retained `diagnostics` (all of them, not limited to the number displayed;
+  `checkSource` and `checkTests` results do not carry them).
+- `frontend.ts` `analyze` checks each function group exactly as strict mode
+  does. Only if that throws a `TypeDiagnostic`, every member has a signature,
+  and mode is `defer`, does it call `Checker.recoverGroup`. A valid program
+  therefore elaborates identically in both modes. Anything else that fails sets
+  `blocking`, and a `CompileError` with every diagnostic is thrown.
+- A recovered definition is an `AnalysisDefinition` of kind `recovery`
+  (`frontend/elaborated.ts`), lowered by `lowerRecoveredUnit` in
+  `typed-ir/lower-typed.ts`: the entry makes a closure whose body is one trap,
+  parameters are dropped unread, and a global binding records the source name.
+- `Inferencer.recoverySignature` builds the scheme from the declaration alone,
+  matching what a checked body would publish where the body adds nothing: omitted
+  needs and throws closed, listed needs left open to callers holding more, and
+  the bounds that writing the signature requires.
+- In a mutual group each member is rechecked alone, on a forked checker, against
+  its siblings' declared interfaces. It is kept only if its resulting contract
+  equals its declared one; otherwise it is a stub. If every member passes alone
+  but the group did not, all are stubs, so no error disappears.
+- Module diagnostics carried by traps are rewritten to the same display names as
+  reported diagnostics.
+
+Deviations and limits (all conservative):
+
+- A single failed function is not rechecked: it is a stub as a whole.
+- A valid member of a failed recursive group is also stubbed (and traps, with
+  the group's diagnostic) when its body infers more than its signature says,
+  such as a `Droppable` bound, a thrown case under a bare `=>`, or `callsOnce`.
+  Stage 4 could widen the published interface instead, rechecking its users.
+- A stub's contract has nothing only a body could infer (bounds, `callsOnce`,
+  throws under a bare `=>`). A caller that relied on one of those gets its own
+  error, which is recovered only if that caller also has a signature.
+- A trap is reported against `<source>.lm` from `checkSourceWithItems` without a
+  module host; the compile and module paths give the real path. Stage 5 should
+  pass the path through.
+- No CLI, build API default, test runner or playground change (stage 5).
+- `compileTs` takes an already checked program, so its caller gets diagnostics
+  from `checkSourceWithItems`.
+
+For stage 3, these still block emission in `defer` mode:
+
+- a failed function without a signature, including a recursive group in which
+  any member lacks one;
+- an error in the entry expression, another top-level expression, or a `test`
+  body (so one broken test blocks the whole file);
+- failed type declarations, `impl` expansion errors, and invalid signatures
+  (unknown type, arity mismatch, duplicate name, linear constant);
+- module import binding errors and `private-type-leak`.
+
+`Failed.usedBy` and `abandon` in `frontend.ts` are unchanged apart from sharing
+signature validation. They only matter once something is already blocking, so
+stage 3 replaces them with poison propagation. When it does, every `blocking =
+true` in `analyze` and `module-check.ts` needs review. Parser, import loading and
+non-`TypeDiagnostic` (`internal`) failures must stay blocking.
