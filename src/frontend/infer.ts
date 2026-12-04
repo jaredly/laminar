@@ -50,6 +50,7 @@ import {
     plain,
     flow,
     mono,
+    mapEffects,
     mapFlow,
     printType,
     FIXED,
@@ -81,6 +82,12 @@ import {
     type ThrowSighting,
     type Variable,
 } from '../throws.ts';
+import {
+    effectNames,
+    freshEffect,
+    isEffectName,
+    type EffectEntry,
+} from '../effects.ts';
 import { similarName } from './similar-name.ts';
 import { methodTargetFromScheme, requireMethodEligibility, type MethodTarget } from './methods.ts';
 import { builtinTypeArity, isBuiltinTypeName } from './type-names.ts';
@@ -110,6 +117,14 @@ const irrefutable = (p: Pat): boolean =>
     // A wrapper has one shape.
     (p.type === 'constructor' && !!p.wrapper && p.args.every(irrefutable));
 /** Whether a written type lists needs anywhere. */
+/** Every `!` term written in `type`. */
+const effectTerms = (type: unknown, found = new Set<object>()): Set<object> => {
+    if (!type || typeof type !== 'object') return found;
+    const { effects } = type as { effects?: object[] };
+    if (effects) effects.forEach((term) => found.add(term));
+    else Object.values(type).forEach((part) => effectTerms(part, found));
+    return found;
+};
 const statesNeeds = (type: unknown): boolean =>
     !!type &&
     typeof type === 'object' &&
@@ -292,6 +307,8 @@ export type NominalDefinition = {
     linear?: boolean;
     opaque?: boolean;
     deriveEq?: { loc: number };
+    /** What the arrows of the backing type say of their effects. */
+    effects?: EffectEntry[];
     /** The variables of `backing` that stand for the parameters, in their order. */
     quantified: number[];
     /** Resolved where it was declared, so an alias in it means what it meant there. */
@@ -557,6 +574,7 @@ export class Inferencer {
                     t.capture,
                     t.needs && this.replace(t.needs, vars),
                     t.throws && this.replace(t.throws, vars),
+                    t.effects,
                 );
             case 'needs':
                 return needs(
@@ -840,7 +858,17 @@ export class Inferencer {
     /** What the \`:=\` type \`t\` wraps, with its arguments filled in. */
     private backingOf(t: Ty & { tag: 'con' }): Ty {
         const definition = this.nominalRecord(t.name)!;
-        return mapType(definition.backing, (v) =>
+        let backing = definition.backing;
+        if (definition.effects) {
+            const fresh = this.solver.effects.instantiate(
+                definition.effects,
+                new Set(),
+                this.solver.at?.loc ?? NOWHERE,
+                false,
+            );
+            backing = mapEffects(backing, (id) => fresh.get(id) ?? id);
+        }
+        return mapType(backing, (v) =>
             v.tag === 'meta' && definition.quantified.includes(v.id)
                 ? t.args[definition.quantified.indexOf(v.id)]
                 : undefined,
@@ -1017,6 +1045,19 @@ export class Inferencer {
     /** The `loopedErrors` of what the item uses. */
     private loopedErrors = new Map<string, string>();
     private readonly throws: Throws;
+    /** The effect variable of the body being checked, which what it calls goes into. */
+    private performs = freshEffect();
+    /** The effect variables each scope of type names has, by what each is written as. */
+    private effectVariables = new WeakMap<Map<string, Ty>, Map<string, number>>();
+    /**
+     * The `!` terms of the definition's own signature, and the variable each name among them
+     * stands for. Every reading of the signature shares them, and the body may not decide
+     * what they hold.
+     */
+    private signatureTerms = new Set<object>();
+    private signatureEffects = new Map<string, number>();
+    /** Whether the annotation being read is of what a function is given. */
+    private parameterEffects = false;
     /** Where what is thrown by the code being checked goes. */
     private sink!: Sink;
     /** What the item itself throws: what a call of itself does. */
@@ -1768,14 +1809,17 @@ export class Inferencer {
         constructors: Map<string, Scheme>,
     ): NominalDefinition {
         const name = node.name.text;
+        // Reading the backing type takes fresh effect variables that say what these do.
+        const held = this.solver.generalize(backing, []);
         const definition: NominalDefinition = {
             kind: 'nominal',
+            ...(held.effects ? { effects: held.effects } : {}),
             params: [...params.keys()],
             ...(node.linear ? { linear: true } : {}),
             ...(node.opaque ? { opaque: true } : {}),
             ...(node.deriveEq ? { deriveEq: node.deriveEq } : {}),
             quantified: [...params.values()].map((t) => (t as Ty & { tag: 'meta' }).id),
-            backing: this.solver.resolve(backing),
+            backing: held.effects ? held.body : this.solver.resolve(backing),
             cases: [],
         };
         const found = this.solver.prune(backing);
@@ -2007,6 +2051,7 @@ export class Inferencer {
      * checked body would publish, without anything only the body could have added.
      */
     recoverySignature(ast: Linear & { type: 'fn' }, declaration: Decl): Scheme {
+        this.signatureTerms = effectTerms(declaration.ann);
         if (ast.constant) this.constantType(ast.name!, declaration);
         const type = this.annotation(declaration.ann, new Map());
         if (type.tag !== 'plain' || type.value.tag !== 'fn')
@@ -2068,6 +2113,7 @@ export class Inferencer {
         const prepared = this.builder.prepare(ast, declaration);
         this.ast = ast = prepared.ast;
         this.declaration = declaration = prepared.declaration;
+        if (declaration) this.signatureTerms = effectTerms(declaration.ann);
         this.scope = this.env();
         // Evaluating a top-level item can use no dependency but those it injects itself.
         this.rootNeeds = this.ambient = this.solver.fresh();
@@ -2247,6 +2293,14 @@ export class Inferencer {
             return found;
         });
         first.resolveHazards(types());
+        // A signature limits the body itself, with its own effect variables fixed, so that
+        // what is refused is reported where the body does it.
+        for (const m of members) {
+            if (!m.declaration) continue;
+            const written = m.annotation(m.declaration.ann, new Map());
+            if (written.tag === 'plain') solver.linkEffects(m.type!, written.value);
+        }
+        solver.checkEffects();
         const stated = members.map((m) => {
             const omitted: number[] = (m.omitted = []);
             const declared = m.declaration && m.annotation(m.declaration.ann, new Map());
@@ -2269,6 +2323,7 @@ export class Inferencer {
             return declared && m.checkContract(declared, omitted);
         });
         solver.frozen.clear();
+        solver.checkEffects();
         if (signed.length) {
             const instance = (id: number) =>
                 contracts.find((c) => c?.instance.has(id))?.instance.get(id);
@@ -2823,9 +2878,13 @@ export class Inferencer {
                     '`mut` marks a parameter in a function type, as in `(mut a) => b`',
                 );
             case 'fn': {
+                const parameter = this.parameterEffects;
                 const args = t.args.map((v) => this.parameterType(v, vars, closed));
                 let needed: Ty | undefined, thrown: Ty | undefined;
-                if (t.needs) ({ needed, thrown } = this.effectsAnnotation(t.needs, vars, closed));
+                this.parameterEffects = parameter;
+                const effects = this.effectSet(t, vars);
+                const items = t.needs?.filter((item) => !('effects' in item));
+                if (items) ({ needed, thrown } = this.effectsAnnotation(items, vars, closed));
                 else if (this.inferOmitted) {
                     needed = this.solver.fresh();
                     thrown = this.freshThrows(0);
@@ -2837,7 +2896,7 @@ export class Inferencer {
                     this.error('dual-only', NOWHERE, `\`${t.kind}\` needs dual mode`);
                 const capture: Capture | undefined =
                     t.kind === 'once' ? 'state' : t.kind ? 'linear' : undefined;
-                return plain(fn(args, result, capture, needed, thrown));
+                return plain(fn(args, result, capture, needed, thrown, effects));
             }
         }
     }
@@ -2885,6 +2944,100 @@ export class Inferencer {
             `Only a union can be spliced into a union, found ${printType(this.solver.resolve(t), undefined, this.options.linearTypes)}`,
         );
     }
+    private parameterAnnotation(t: Type, vars: Map<string, Ty>, closed = false): FlowTy {
+        const outer = this.parameterEffects;
+        this.parameterEffects = true;
+        try {
+            return this.annotation(t, vars, closed);
+        } finally {
+            this.parameterEffects = outer;
+        }
+    }
+    /**
+     * The effect variable of a written arrow, from its `!` terms. With none it is inferred;
+     * with any, they are all it may perform.
+     */
+    private effectSet(t: Type & { type: 'fn' }, vars: Map<string, Ty>): number {
+        const terms = t.needs?.flatMap((item) => ('effects' in item ? [item] : [])) ?? [];
+        const loc = t.loc ?? NOWHERE;
+        // A declared type has no body to infer from.
+        const declared = !this.inferOmitted;
+        if (!terms.length) {
+            if (declared)
+                this.error(
+                    'missing-effects',
+                    loc,
+                    'A function that a `:=` type holds must say what effects it has',
+                );
+            return freshEffect();
+        }
+        if (terms.length > 1 && terms.some((item) => !item.effects.length))
+            this.error(
+                'invalid-effects',
+                terms.find((item) => !item.effects.length)!.loc,
+                '`![]` says there are no effects, so no other `!` term can be beside it',
+            );
+        const names = new Set<string>(),
+            variables = new Set<number>();
+        let scope = this.effectVariables.get(vars);
+        if (!scope) this.effectVariables.set(vars, (scope = new Map()));
+        for (const term of terms.flatMap((item) => item.effects)) {
+            const { name, loc } = term;
+            const own = this.signatureTerms.has(term);
+            const held = own ? this.signatureEffects : scope;
+            if (/^[a-z_]/.test(name.text)) {
+                if (declared)
+                    this.error(
+                        'open-effects',
+                        loc,
+                        `A \`:=\` type has no effect parameters, so \`!${name.text}\` cannot be used in what it holds`,
+                    );
+                let found = held.get(name.text);
+                if (found === undefined) {
+                    held.set(name.text, (found = freshEffect()));
+                    if (own) this.solver.effects.rigid(found, name.text, loc);
+                }
+                variables.add(found);
+            } else for (const effect of this.namedEffects(name, loc, new Set())) names.add(effect);
+        }
+        if (!names.size && variables.size === 1) return [...variables][0]!;
+        const effects = freshEffect();
+        for (const name of names) this.solver.effects.add(effects, name, NOWHERE);
+        for (const variable of variables)
+            this.solver.effects.include(variable, effects, NOWHERE);
+        this.solver.effects.limit(effects, {
+            names: [...names].sort(),
+            vars: [...variables],
+            loc,
+            ...(this.parameterEffects ? { parameter: true as const } : {}),
+        });
+        return effects;
+    }
+    /** An effect, or those an alias such as `type Io = [Stdout, Stdin]` lists. */
+    private namedEffects(name: Id, loc: number, seen: Set<string>): string[] {
+        if (isEffectName(name.text)) return [name.text];
+        const definition =
+            this.typeDefinitions.get(name.text) ??
+            this.options.aliasDefinitions?.get(name.text);
+        if (definition?.kind === 'alias' && !definition.params.length && !seen.has(name.text)) {
+            seen.add(name.text);
+            const body = definition.body;
+            if (body.type === 'id') return this.namedEffects(body, loc, seen);
+            if (
+                body.type === 'union' &&
+                body.cases.every((c) => !c.args.length && isEffectName(c.name))
+            )
+                return [
+                    ...body.cases.map((c) => c.name),
+                    ...(body.rest ? this.namedEffects(body.rest, loc, seen) : []),
+                ];
+        }
+        return this.error(
+            'unknown-effect',
+            loc,
+            `Unknown effect ${name.text}${this.meant(name.text, effectNames)}`,
+        );
+    }
     /**
      * A parameter of a written function type. In dual mode, as in a definition, an unmarked one
      * only reads its argument and a `mut` one takes ownership of it. A lens says so itself.
@@ -2895,7 +3048,7 @@ export class Inferencer {
             if (!dual) this.error('dual-only', t.loc, '`mut` needs dual mode');
             return plain(this.valueAnnotation(t.value, vars, closed), OWNED);
         }
-        const a = this.annotation(t, vars, closed);
+        const a = this.parameterAnnotation(t, vars, closed);
         if (!dual || a.tag !== 'plain') return a;
         return plain(a.value, isKinded(a.value) ? OWNED : SHARED);
     }
@@ -2941,6 +3094,7 @@ export class Inferencer {
     }
     /** Whether an item of `={...}>` names particular entries, rather than a row variable. */
     private isClosedNeed(item: NeedsItem): boolean {
+        if ('effects' in item) return true;
         if ('rest' in item) return false;
         return 'name' in item || !this.isRowName(item.include);
     }
@@ -2988,6 +3142,7 @@ export class Inferencer {
                     : this.valueAnnotation(id, vars, closed);
         };
         for (const item of items) {
+            if ('effects' in item) continue;
             if ('rest' in item) remainder(item.rest);
             else if ('name' in item)
                 add(item.name, this.valueAnnotation(item.type, vars, closed), item.loc);
@@ -3896,10 +4051,15 @@ export class Inferencer {
             this.visited.add(n);
             const found = this.linearInner(n, env, expected);
             // The definition being checked is published as it is, not used.
-            const t =
+            const converted =
                 !called && n !== this.rootFunction && makesFunctionValue(n, !!this.memberAt(n))
                     ? this.convert(found, n.loc)
                     : found;
+            // What is read or returned may go where a function that does more is expected.
+            const t =
+                !called && /^(id|op|field|need|apply|index)$/.test(n.type)
+                    ? this.solver.relaxEffects(converted, n.loc)
+                    : converted;
             if (n.type === 'let') this.callsOnce.set(n, this.callsOnce.get(n.body));
             if (n.type === 'tuple' && n.items.length === 1)
                 this.callsOnce.set(n, this.callsOnce.get(n.items[0]!));
@@ -4540,7 +4700,7 @@ export class Inferencer {
                 );
             this.requireEntries(row.entries, loc);
         }
-        return fn(type.args, type.result, type.capture, undefined, type.throws);
+        return fn(type.args, type.result, type.capture, undefined, type.throws, type.effects);
     }
     /** The surrounding code must hold the first entry of each name, at these types. */
     private requireEntries(entries: Need[], loc: number): void {
@@ -4650,7 +4810,9 @@ export class Inferencer {
         };
         const args = t.args.map((a) => position(a, true)),
             result = position(t.result, false);
-        return changed ? this.solver.alike(fn(args, result, t.capture, t.needs, t.throws), t) : t;
+        return changed
+            ? this.solver.alike(fn(args, result, t.capture, t.needs, t.throws, t.effects), t)
+            : t;
     }
     /** What a conversion that happened requires of the values it passes. */
     private settleConversions(): void {
@@ -5161,6 +5323,8 @@ export class Inferencer {
                 if (!name.startsWith('$plain')) stateTypes.push(type);
             }
         }
+        const surroundingPerforms = this.performs,
+            performs = (this.performs = freshEffect());
         const surrounding = this.ambient;
         const limited = n === this.rootFunction ? this.limit : undefined;
         // Creating a closure needs nothing: its caller supplies what its body uses.
@@ -5185,7 +5349,7 @@ export class Inferencer {
         const root = n === this.rootFunction ? this.signature : undefined;
         const args = n.args.map((a, i): FlowTy => {
             const read = this.solver.fresh();
-            const annotated = a.typ && this.annotation(a.typ, vars);
+            const annotated = a.typ && this.parameterAnnotation(a.typ, vars);
             const stated =
                 root && this.rootDeclaration?.ann.type === 'fn'
                     ? this.rootDeclaration.ann.args[i]
@@ -5376,7 +5540,8 @@ export class Inferencer {
         this.diverged = surroundingDiverged;
         this.trapped = surroundingTrapped;
         this.forget(outerPlaces);
-        return fn(args, result, capture, limited?.type ?? needed, thrown.row);
+        this.performs = surroundingPerforms;
+        return fn(args, result, capture, limited?.type ?? needed, thrown.row, performs);
     }
     /**
      * Whether a value of this type might be changed by whoever holds it, so that two holders
@@ -6489,12 +6654,14 @@ export class Inferencer {
             : known.tag === 'fn'
               ? (known.throws ?? NO_THROWS)
               : this.throws.freshRow(n.loc);
+        const performed = freshEffect();
         const used = fn(
             args,
             lensResult ? flow(read, write, replaceable, resultOwned) : plain(read, resultMode),
             known.tag === 'fn' ? known.capture : undefined,
             needed,
             recursive && known.tag === 'fn' ? known.throws : thrown,
+            performed,
         ) as Ty & { tag: 'fn' };
         // A call says nothing about the kind of what it calls.
         if (known.tag === 'fn') this.solver.alike(used, known);
@@ -6510,6 +6677,10 @@ export class Inferencer {
                 throw miscounted(e, n, given, argsNodes, calleeNode);
             }
         });
+        this.solver.effects.include(performed, this.performs, n.loc, 'call');
+        // A detached call is `spawn`, which also performs what its task does.
+        if ((n as { detached?: boolean }).detached)
+            this.solver.effects.add(this.performs, 'Spawn', n.loc);
         if ((n as { detached?: boolean }).detached) {
             if (other) this.group.silentTasks.push(() => this.requireSilentTask(thrown, n.loc));
             else this.requireSilentTask(thrown, n.loc);
@@ -6649,6 +6820,7 @@ export class Inferencer {
             expected?.tag === 'fn' ? expected.capture : undefined,
             argument.needs,
             argument.throws,
+            argument.effects,
         ) as Ty & { tag: 'fn' };
         if (expected?.tag !== 'fn') passed.unstated = true;
         return passed;
@@ -6695,7 +6867,9 @@ export class Inferencer {
         if (t.tag === 'fn') {
             if (t.open) return value;
             if (e?.tag === 'fn' && !e.open) return this.fitKind(t, e);
-            const copy = fn(t.args, t.result, 'linear', t.needs, t.throws) as Ty & { tag: 'fn' };
+            const copy = fn(t.args, t.result, 'linear', t.needs, t.throws, t.effects) as Ty & {
+                tag: 'fn';
+            };
             if (!e || e.tag !== 'fn') {
                 this.solver.openKind(copy, kindRank(t.capture));
                 return copy;
@@ -6717,7 +6891,7 @@ export class Inferencer {
                 !t.open &&
                 !e.open &&
                 kindRank(t.capture) < kindRank(e.capture)
-                ? fn(t.args, t.result, e.capture, t.needs, t.throws)
+                ? fn(t.args, t.result, e.capture, t.needs, t.throws, t.effects)
                 : value;
         return e ? this.withParts(value, e, (v, w) => this.fitKind(v, w)) : value;
     }
@@ -6810,7 +6984,14 @@ export class Inferencer {
         if (expected.tag !== 'fn') return value;
         if (argument.open) return value;
         const as = (capture: Capture | undefined) =>
-            fn(argument.args, argument.result, capture, argument.needs, argument.throws);
+            fn(
+                argument.args,
+                argument.result,
+                capture,
+                argument.needs,
+                argument.throws,
+                argument.effects,
+            );
         if (expected.open) {
             expected.open.floor = Math.max(expected.open.floor, kindRank(argument.capture));
             return this.solver.alike(as(expected.capture), expected);

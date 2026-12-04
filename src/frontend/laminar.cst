@@ -187,7 +187,20 @@ Needs {
     ["{" one:NeedsItem] -> [one]
 }
 
+// A part of an effect set: `Stdout`, an alias, `e` or `...e`.
+EffectTerm {
+    name:id -> ({name, loc: node.loc})
+    ["" "..." name:id] -> ({name, loc: node.loc})
+    ["" first:re"^[A-Z]" "." second:re"^[A-Z]" ...more:**PathPart] -> ({name: dottedName([first, second, ...more]), loc: node.loc})
+}
+
 NeedsItem {
+    ["" "!" name:id] -> ({effects: [{name, loc: node.loc}], loc: node.loc})
+    ["" "!" first:re"^[A-Z]" "." second:re"^[A-Z]" ...more:**PathPart] -> ({effects: [{name: dottedName([first, second, ...more]), loc: node.loc}], loc: node.loc})
+    ["" "!" ["["]] -> ({effects: [], loc: node.loc})
+    ["" "!" ["[," ...effects:EffectTerm]] -> ({effects, loc: node.loc})
+    ["" "!" ["[\n" ...effects:EffectTerm]] -> ({effects, loc: node.loc})
+    ["" "!" ["[" one:EffectTerm]] -> ({effects: [one], loc: node.loc})
     field:TypeField -> field
     type:Type -> ({include: type, loc: node.loc})
 }

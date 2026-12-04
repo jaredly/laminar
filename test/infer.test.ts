@@ -390,7 +390,9 @@ describe('checked compilation', () => {
         const drops = checker.check(expression('fn f(mut x) { () }'));
         checker.check(expression('fn f(mut x) { x }'));
         checker.publish(drops);
-        expect(printScheme(checker.definitions.get('f')!)).toBe('(a) => () where Droppable(a)');
+        expect(printScheme(checker.definitions.get('f')!)).toBe(
+            '(a) ={![]}> () where Droppable(a)',
+        );
         const decl = parse('type linear Fd := Float')[0]!;
         if (decl.type !== 'nominal') throw Error('Expected a type');
         checker.addType(decl);

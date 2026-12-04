@@ -90,7 +90,7 @@ describe('union rows', () => {
         const rest = s.fresh();
         const scheme = s.generalize(fn([plain(union(rest))], plain(open(rest, ['A']))), []);
         expect(scheme.rows).toEqual([{ parameter: 0, lacks: ['A'], kind: 'union' }]);
-        expect(printScheme(scheme)).toBe('([...a]) => [A, ...a]');
+        expect(printScheme(scheme)).toBe('([...a]) ={![]}> [A, ...a]');
         const instance = s.instantiate(scheme) as Ty & { tag: 'fn' };
         const argument = (instance.args[0] as { value: Ty }).value;
         const [found, message] = failure(() => s.unify(argument, open(s.fresh(), ['A']), 0));
@@ -102,7 +102,7 @@ describe('union rows', () => {
         const rest = s.fresh() as Ty & { tag: 'meta' };
         s.markRow(rest, 'union').add('Hidden');
         expect(printScheme(s.generalize(fn([plain(union(rest))], plain(int)), []))).toBe(
-            '([...a]) => Float where a lacks Hidden',
+            '([...a]) ={![]}> Float where a lacks Hidden',
         );
     });
     it('does not let one variable be a row of both kinds', () => {

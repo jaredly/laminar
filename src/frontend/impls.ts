@@ -4,6 +4,7 @@
 // these collide with nothing the programmer writes. A constant, at the top of a file or in
 // an `impl`, becomes a function of no arguments, and each reference to it a call of that.
 // Nothing is checked here beyond the rules of `impl` and `const` themselves.
+import { isEffectName } from '../effects.ts';
 import {
     isTypeDecl,
     names,
@@ -1021,11 +1022,21 @@ export function resolveType(type: Type, types: Scope['types']): Type {
                 ...(type.needs
                     ? {
                           needs: type.needs.map((need) =>
-                              'rest' in need
-                                  ? { ...need, rest: resolveId(need.rest, types) }
-                                  : 'name' in need
-                                    ? { ...need, type: inner(need.type) }
-                                    : { ...need, include: inner(need.include) },
+                              'effects' in need
+                                  ? {
+                                        ...need,
+                                        effects: need.effects.map((term) =>
+                                            /^[A-Z]/.test(term.name.text) &&
+                                            !isEffectName(term.name.text)
+                                                ? { ...term, name: resolveId(term.name, types) }
+                                                : term,
+                                        ),
+                                    }
+                                  : 'rest' in need
+                                    ? { ...need, rest: resolveId(need.rest, types) }
+                                    : 'name' in need
+                                      ? { ...need, type: inner(need.type) }
+                                      : { ...need, include: inner(need.include) },
                           ),
                       }
                     : {}),

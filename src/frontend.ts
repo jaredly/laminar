@@ -515,12 +515,24 @@ function lastBracket(
     start: number,
     end: number,
 ): { start: number; end: number } | undefined {
-    // `end - 2` is the arrow's `}`, so the row, when there is one, ends just before it.
-    if (text[end - 3] !== ']') return undefined;
+    // The row, when there is one, ends where the arrow's effects begin, or else at its `}`.
+    const rowEnd = effectsStart(text, start, end) ?? end - 2;
+    if (text[rowEnd - 1] !== ']') return undefined;
     let depth = 0;
-    for (let at = end - 3; at > start + 1; at--) {
+    for (let at = rowEnd - 1; at > start + 1; at--) {
         if (text[at] === ']') depth++;
-        else if (text[at] === '[' && --depth === 0) return { start: at, end: end - 2 };
+        else if (text[at] === '[' && --depth === 0) return { start: at, end: rowEnd };
+    }
+    return undefined;
+}
+
+/** Where the `, !...` that lists the effects of the arrow at `start`–`end` begins. */
+function effectsStart(text: string, start: number, end: number): number | undefined {
+    let depth = 0;
+    for (let at = start + 2; at < end - 2; at++) {
+        if ('([{'.includes(text[at]!)) depth++;
+        else if (')]}'.includes(text[at]!)) depth--;
+        else if (depth === 0 && text.startsWith(', !', at)) return at;
     }
     return undefined;
 }

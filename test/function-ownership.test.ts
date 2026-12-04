@@ -62,16 +62,16 @@ const schemes = (source: string, mode: Mode) => {
 
 describe('printed types', () => {
     it.each<[Mode, string, string]>([
-        ['dual', 'fn f(n) { n + 1 }', '(Int) => mut Int'],
-        ['dual', 'fn f(mut s) { s }', '(mut a) => mut a'],
-        ['dual', 'fn f(g) { g("a") }', '((mut String) ={a}> mut b) ={a}> mut b'],
-        ['dual', 'fn f() { [:"a":] }', '() => mut Vector(String)'],
-        ['dual', 'fn f(~x) {x := x + 1}', '(~Int) => mut ()'],
-        ['dual', 'fn f(mut ~x) ~x', '(mut a/b) => mut a/b'],
-        ['dual', 'fn f(~x) ~x', '(a/b) => a/b'],
-        ['dual', 'fn f(~(x, y)) ~x', '((a, b)/(c, b)) => a/c'],
-        ['pure', 'fn f(~x) {x := x + 1}', '(~Int) => ()'],
-        ['pure', 'fn f(g, x) { g(x) }', '((a) ={b}> c, a) ={b}> c'],
+        ['dual', 'fn f(n) { n + 1 }', '(Int) ={![]}> mut Int'],
+        ['dual', 'fn f(mut s) { s }', '(mut a) ={![]}> mut a'],
+        ['dual', 'fn f(g) { g("a") }', '((mut String) ={a, !e}> mut b) ={a, !e}> mut b'],
+        ['dual', 'fn f() { [:"a":] }', '() ={![]}> mut Vector(String)'],
+        ['dual', 'fn f(~x) {x := x + 1}', '(~Int) ={![]}> mut ()'],
+        ['dual', 'fn f(mut ~x) ~x', '(mut a/b) ={![]}> mut a/b'],
+        ['dual', 'fn f(~x) ~x', '(a/b) ={![]}> a/b'],
+        ['dual', 'fn f(~(x, y)) ~x', '((a, b)/(c, b)) ={![]}> a/c'],
+        ['pure', 'fn f(~x) {x := x + 1}', '(~Int) ={![]}> ()'],
+        ['pure', 'fn f(g, x) { g(x) }', '((a) ={b, !e}> c, a) ={b, !e}> c'],
     ])('%s: %s', (mode, definition, expected) => {
         const printed = schemes(definition, mode)[0]!;
         expect(printed).toBe(expected);
@@ -109,8 +109,8 @@ describe('written results', () => {
 
     // A function whose written result matches fits the written slot.
     it.each([
-        ['union field', 'type Op := (String) => String\n', 'Op.(F)'],
-        ['union field, owned', 'type Op := (String) => mut String\n', 'Op.(G)'],
+        ['union field', 'type Op := (String) ={![]}> String\n', 'Op.(F)'],
+        ['union field, owned', 'type Op := (String) ={![]}> mut String\n', 'Op.(G)'],
         ['alias', 'type R = (String) => String\nr :: (R) => ()\nfn r(f) { f("a")\n  () }\n', 'r(F)'],
         ['alias, owned', 'type R = (String) => mut String\nr :: (R) => ()\nfn r(f) { f("a")\n  () }\n', 'r(G)'],
     ])('%s', (_, types, use) => {
@@ -118,11 +118,11 @@ describe('written results', () => {
     });
 
     it.each([
-        ['type Op := () => Ticket\n0', 'linear-plain'],
+        ['type Op := () ={![]}> Ticket\n0', 'linear-plain'],
         ['type R = () => Ticket\n0', 'linear-plain'],
-        ['type Op := () => mut Ticket\n0', 'accepted'],
-        ['type Tree := [Leaf(Int), Node(() => Tree)]\n0', 'accepted'],
-        ['type Op(a) := [Op(() => a)]\n0', 'accepted'],
+        ['type Op := () ={![]}> mut Ticket\n0', 'accepted'],
+        ['type Tree := [Leaf(Int), Node(() ={![]}> Tree)]\n0', 'accepted'],
+        ['type Op(a) := [Op(() ={![]}> a)]\n0', 'accepted'],
     ])('checks a result written in a type declaration: %s', (source, expected) => {
         expect(code(`${ticket}${source}`)).toBe(expected);
     });
@@ -166,7 +166,7 @@ fn reads(f) { f("r") }
         ['in a branch', use('reads(if true then show else take)'), 'mode-mismatch'],
         [
             'in a constructor',
-            use('let o = Op.(take)\n 0', 'type Op := (String) => String\n'),
+            use('let o = Op.(take)\n 0', 'type Op := (String) ={![]}> String\n'),
             'mode-mismatch',
         ],
         [
@@ -254,9 +254,9 @@ fn two() { 2 }
         ['dropping a once function', 'd :: (once () => Int) => mut Int\nfn d(mut f) { 0 }\n0', 'accepted'],
         ['dropping a linear one', 'd :: (linear () => Int) => mut Int\nfn d(mut f) { 0 }\n0', 'linear-unconsumed'],
         ['calling a once function twice', 'd :: (once () => mut Int) => mut Int\nfn d(mut f) { f() + f() }\n0', 'use-after-move'],
-        ['a linear union field', 'type linear J := linear () => mut Int\nfn main() {\n match J.(two) {\n  mut J.(f) -> f()\n }\n }', 'accepted'],
-        ['a linear field in a union that is not', 'type J := linear () => Int\n0', 'linear-field'],
-        ['a once field', 'type J := once () => mut Int\nfn main() {\n match J.(two) {\n  mut J.(f) -> f()\n }\n }', 'accepted'],
+        ['a linear union field', 'type linear J := linear () ={![]}> mut Int\nfn main() {\n match J.(two) {\n  mut J.(f) -> f()\n }\n }', 'accepted'],
+        ['a linear field in a union that is not', 'type J := linear () ={![]}> Int\n0', 'linear-field'],
+        ['a once field', 'type J := once () ={![]}> mut Int\nfn main() {\n match J.(two) {\n  mut J.(f) -> f()\n }\n }', 'accepted'],
         ['an alias', 'type R = linear () => Int\nk :: (R) => R\nfn k(mut f) { f }\n0', 'accepted'],
         ['a vector', 'k :: (mut Vector(once () => Int)) => mut Vector(once () => Int)\nfn k(mut v) { v }\n0', 'accepted'],
         ['pure mode', 'o :: (once () => Int) => Int\nfn o(f) { f() }\n0', 'dual-only'],

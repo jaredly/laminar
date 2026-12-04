@@ -214,7 +214,7 @@ type Wrapped := Int`);
         const prepared = prepare(`
 type Expr(a) := [Value(a), Block(List(Stmt(a)))]
 type Leaf = Int
-type Stmt(a) := [Bind(String, Expr(a)), Run((Leaf) => Expr(a))]
+type Stmt(a) := [Bind(String, Expr(a)), Run((Leaf) ={![]}> Expr(a))]
 type linear Held := Int`);
         expect(typeGroups(prepared)).toEqual([['Leaf'], ['Expr', 'Stmt'], ['Held']]);
     });
@@ -450,8 +450,8 @@ sum(Link.To(Node.{value: 1, next: To(Node.{value: 2, next: End})}))`,
     it('carries a predicate between members', () => {
         const compare = 'fn same(a: A, b: A) { a == b }';
         for (const types of [
-            ['type A := [X(B), E]', 'type B := [Y((Int) => Int), Back(A)]'],
-            ['type B := [Y((Int) => Int), Back(A)]', 'type A := [X(B), E]'],
+            ['type A := [X(B), E]', 'type B := [Y((Int) ={![]}> Int), Back(A)]'],
+            ['type B := [Y((Int) ={![]}> Int), Back(A)]', 'type A := [X(B), E]'],
         ])
             expect(fileCode(`${types.join('\n')}\n${compare}`)).toBe('not-comparable');
         const generic = [
@@ -545,13 +545,13 @@ describe('group inference', () => {
     const odd = 'fn odd(n) { if dup(~n) == 0 then false else even(n - 1) }';
 
     it('checks a pair in either mode and order', () => {
-        bothGive(even, odd, pureMode, { even: '(Int) => Bool', odd: '(Int) => Bool' });
+        bothGive(even, odd, pureMode, { even: '(Int) ={![]}> Bool', odd: '(Int) ={![]}> Bool' });
         // Dual mode copies a plain number by itself.
         bothGive(
             'fn even(n) { if n == 0 then true else odd(n - 1) }',
             'fn odd(n) { if n == 0 then false else even(n - 1) }',
             dualMode,
-            { even: '(Int) => mut Bool', odd: '(Int) => mut Bool' },
+            { even: '(Int) ={![]}> mut Bool', odd: '(Int) ={![]}> mut Bool' },
         );
     });
 
@@ -560,13 +560,13 @@ describe('group inference', () => {
             schemes(`fn a(n) { if dup(~n) == 0 then 0 else b(n - 1) }
 fn b(n) { c(n) }
 fn c(n) { a(n) }`),
-        ).toEqual({ a: '(Int) => Int', b: '(Int) => Int', c: '(Int) => Int' });
+        ).toEqual({ a: '(Int) ={![]}> Int', b: '(Int) ={![]}> Int', c: '(Int) ={![]}> Int' });
     });
 
     it('keeps what is checked first polymorphic', () => {
         expect(schemes('fn use() { (id(1), id("a")) }\nfn id(x) { x }')).toEqual({
-            id: '(a) => a',
-            use: '() => (Int, String)',
+            id: '(a) ={![]}> a',
+            use: '() ={![]}> (Int, String)',
         });
     });
 
@@ -603,14 +603,14 @@ fn b(y, n) { a(y, n - 1) }`,
             'a :: (x, Int) => x\nfn a(x, n) { if dup(~n) == 0 then x else b(x, n - 1) }',
             'fn b(y, n) { a(y, n - 1) }',
             pureMode,
-            { a: '(a, Int) => a', b: '(a, Int) => a' },
+            { a: '(a, Int) ={![]}> a', b: '(a, Int) ={![]}> a' },
         );
         // A signature narrows what the whole group can be.
         bothGive(
             'fn a(x, n) { if dup(~n) == 0 then x else b(x, n - 1) }',
             'b :: (Int, Int) => Int\nfn b(y, n) { a(y, n - 1) }',
             pureMode,
-            { a: '(Int, Int) => Int', b: '(Int, Int) => Int' },
+            { a: '(Int, Int) ={![]}> Int', b: '(Int, Int) ={![]}> Int' },
         );
         // It does not let another member use it at a second type.
         bothSay(
@@ -631,7 +631,7 @@ fn b(y, n) { a(y, n - 1) }`,
  w := r
  () } }`,
             dualMode,
-            { a: '(mut Vector(Int), Int) => mut Vector(Int)', b: '(~Vector(Int), Int) => mut ()' },
+            { a: '(mut Vector(Int), Int) ={![]}> mut Vector(Int)', b: '(~Vector(Int), Int) ={![]}> mut ()' },
         );
         bothGive(
             'fn a(mut ~x, n) { if n == 0 then {\n x := [::]\n () } else b(~x, n - 1) }',
@@ -643,7 +643,7 @@ fn b(y, n) { a(y, n - 1) }`,
             'fn a(~x, n) { if dup(~n) == 0 then {\n x := dup(~x) + 1\n () } else b(~x, n - 1) }',
             'fn b(~y, n) { a(~y, n - 1) }',
             pureMode,
-            { a: '(~Int, Int) => ()', b: '(~Int, Int) => ()' },
+            { a: '(~Int, Int) ={![]}> ()', b: '(~Int, Int) ={![]}> ()' },
         );
     });
 
@@ -678,15 +678,15 @@ fn b(y, n) { a(y, n - 1) }`,
             'fn a(x, n) { if dup(~n) == 0 then dup(~x) else b(x, n - 1) }',
             forward,
             pureMode,
-            { a: '(a, Int) => a where Copyable(a)', b: '(a, Int) => a where Copyable(a)' },
+            { a: '(a, Int) ={![]}> a where Copyable(a)', b: '(a, Int) ={![]}> a where Copyable(a)' },
         );
         bothGive(
             'fn a(x, n) { if dup(~n) == 0 then dup(~x) == x else b(x, n - 1) }',
             forward,
             pureMode,
             {
-                a: '(a, Int) => Bool where Comparable(a), Copyable(a)',
-                b: '(a, Int) => Bool where Comparable(a), Copyable(a)',
+                a: '(a, Int) ={![]}> Bool where Comparable(a), Copyable(a)',
+                b: '(a, Int) ={![]}> Bool where Comparable(a), Copyable(a)',
             },
         );
         // Only the elaboration of one body shows that a value is dropped.
@@ -695,8 +695,8 @@ fn b(y, n) { a(y, n - 1) }`,
             'fn b(mut y, n) { if n == 0 then {\n let _ = y\n 0 } else a(y, n - 1) }',
             dualMode,
             {
-                a: '(mut a, Int) => mut Int where Droppable(a)',
-                b: '(mut a, Int) => mut Int where Droppable(a)',
+                a: '(mut a, Int) ={![]}> mut Int where Droppable(a)',
+                b: '(mut a, Int) ={![]}> mut Int where Droppable(a)',
             },
         );
         for (const source of orders(
@@ -757,7 +757,7 @@ fn b(y, n) { a(y, n - 1) }`,
             'fn a(n) { if dup(~n) == 0 then throw Inner else b(n - 1) }',
             'fn b(n) { try { a(n) } catch { Inner -> 0 } }',
             pureMode,
-            { a: '(Int) ={[Inner]}> Int', b: '(Int) => Int' },
+            { a: '(Int) ={[Inner], ![]}> Int', b: '(Int) ={![]}> Int' },
         );
     });
 
@@ -765,11 +765,11 @@ fn b(y, n) { a(y, n - 1) }`,
         const side = (name: string, other: string, error: string) =>
             `fn ${name}(n) { if dup(~n) == 0 then throw ${error} else ${other}(n - 1) }`;
         bothGive(side('a', 'b', 'Done(1)'), side('b', 'a', 'Done(2)'), pureMode, {
-            a: '(Int) ={[Done(Int)]}> a',
-            b: '(Int) ={[Done(Int)]}> a',
+            a: '(Int) ={[Done(Int)], ![]}> a',
+            b: '(Int) ={[Done(Int)], ![]}> a',
         });
         bothGive(side('a', 'b', 'LeftEnd'), side('b', 'a', 'RightEnd(1)'), pureMode, {
-            a: '(Int) ={[LeftEnd, RightEnd(Int)]}> a',
+            a: '(Int) ={[LeftEnd, RightEnd(Int)], ![]}> a',
         });
         bothSay(side('a', 'b', 'Done(1)'), side('b', 'a', 'Done("x")'), pureMode, 'type-mismatch');
     });
@@ -790,7 +790,7 @@ fn b(y, n) { a(y, n - 1) }`,
             pureMode,
             // As for a function that calls one that throws `Stop`, or throws it itself:
             // the callback's row is the rest of the errors.
-            { a: '(() ={a, [...b]}> c, Int) ={a, [Stop, ...b]}> c' },
+            { a: '(() ={a, [...b], !e}> c, Int) ={a, [Stop, ...b], !e}> c' },
         );
     });
 
@@ -800,8 +800,8 @@ fn b(y, n) { a(y, n - 1) }`,
             'fn b(n) { a(n) + #step }',
             pureMode,
             {
-                a: '(Int) ={base: a, step: a, ...b}> a where Numeric(a)',
-                b: '(Int) ={base: a, step: a, ...b}> a where Numeric(a)',
+                a: '(Int) ={base: a, step: a, ...b, ![]}> a where Numeric(a)',
+                b: '(Int) ={base: a, step: a, ...b, ![]}> a where Numeric(a)',
             },
         );
         for (const source of orders(
@@ -1407,7 +1407,7 @@ describe('errors through closures and `try` in a group', () => {
             'a(n - 1)',
         )} }`;
     const closure = (body: string) => `let f = fn (x) { ${body} }\n f(n - 1)`;
-    const throwing = (errors: string, result = 'Int') => `(Int) ={[${errors}]}> ${result}`;
+    const throwing = (errors: string, result = 'Int') => `(Int) ={[${errors}], ![]}> ${result}`;
 
     it.each<[string, string, string, Record<string, string>]>([
         [
@@ -1462,7 +1462,7 @@ describe('errors through closures and `try` in a group', () => {
             'a catch of what nothing throws',
             a('0', 'try { b(n - 1) } catch { Bad -> 0 }'),
             'fn b(n) { a(n) }',
-            { a: '(Int) => Int', b: '(Int) => Int' },
+            { a: '(Int) ={![]}> Int', b: '(Int) ={![]}> Int' },
         ],
         [
             'a caught value thrown on',
@@ -1480,15 +1480,15 @@ describe('errors through closures and `try` in a group', () => {
             'a closure that a member returns',
             'fn a(n) { fn (x) { b(x) } }',
             `fn b(n) { ${test('n')} then throw Mine else {\n let f = a(0)\n f(n - 1) } }`,
-            { a: '(Int) => (Int) ={[Mine]}> a', b: throwing('Mine', 'a') },
+            { a: '(Int) ={![]}> (Int) ={[Mine], ![]}> a', b: throwing('Mine', 'a') },
         ],
         [
             'a closure over a callback',
             `fn a(h, n) { ${test('n')} then h() else {\n let f = fn (x) { b(h, x) }\n f(n - 1) } }`,
             `fn b(g, n) { ${test('n')} then throw Mine else a(g, n - 1) }`,
             {
-                a: '(() ={a, [...b]}> c, Int) ={a, [Mine, ...b]}> c',
-                b: '(() ={a, [...b]}> c, Int) ={a, [Mine, ...b]}> c',
+                a: '(() ={a, [...b], !e}> c, Int) ={a, [Mine, ...b], !e}> c',
+                b: '(() ={a, [...b], !e}> c, Int) ={a, [Mine, ...b], !e}> c',
             },
         ],
     ])('gives the same types in either order through %s', (_, first, second, expected) => {

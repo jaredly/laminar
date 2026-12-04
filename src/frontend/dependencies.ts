@@ -1,5 +1,6 @@
 // What the items of one file (or one `rejects` block) refer to, and the order that puts
 // each definition after the ones it needs. Only names are read here: nothing is checked.
+import { isEffectName } from '../effects.ts';
 import {
     isTypeDecl,
     type Decl,
@@ -106,7 +107,13 @@ export function typeNames(type: Type, found: string[]): void {
         case 'fn':
             type.args.forEach((a) => typeNames(a, found));
             type.needs?.forEach((need) => {
-                if ('rest' in need) typeNames(need.rest, found);
+                if ('effects' in need)
+                    need.effects.forEach(({ name }) => {
+                        // An alias for effects is a type the signature depends on.
+                        if (/^[A-Z]/.test(name.text) && !isEffectName(name.text))
+                            found.push(name.text);
+                    });
+                else if ('rest' in need) typeNames(need.rest, found);
                 else typeNames('name' in need ? need.type : need.include, found);
             });
             typeNames(type.body, found);

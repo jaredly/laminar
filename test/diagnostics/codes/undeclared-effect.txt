@@ -1,0 +1,10 @@
+type error [undeclared-effect]: This can perform `Sleep`, which is not among the effects allowed here: `![]`
+  --> codes/undeclared-effect.lm:4:13
+    |
+  1 | each :: (() => ()) ={![]}> ()
+    |         - the limit is written here
+  ...
+  4 | fn main() { each(fn () sleep(1)) }
+    |             ^^^^
+    |                        ----- `Sleep` comes from here
+  = help: this limits what the function may be given. To accept any callback, write an effect variable, as in `() ={!e}> ()`, and add `!e` to the effects of the function that calls it

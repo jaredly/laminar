@@ -168,7 +168,11 @@ export class Checker {
         for (const name of checked.values.keys())
             if (this.environment.has(name)) throw this.duplicate(name, NOWHERE);
         for (const [name, value] of checked.values) {
-            this.environment.set(name, structuredClone(value.scheme));
+            const scheme = structuredClone(value.scheme);
+            // Where a bound was written is in another file, whose offsets mean nothing here.
+            for (const entry of scheme.effects ?? [])
+                for (const limit of entry.limits) limit.loc = NOWHERE;
+            this.environment.set(name, scheme);
             this.definitionIds.set(name, value.definition);
         }
         for (const [name, type] of checked.implementation?.types ?? [])

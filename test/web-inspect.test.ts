@@ -56,7 +56,7 @@ it('summarizes each top-level item with its inferred type and source position', 
         {
             name: 'identity',
             kind: 'function',
-            type: '(a) => a',
+            type: '(a) ={![]}> a',
             loc: 0,
             id: 'unit/definition/identity',
         },
@@ -82,11 +82,11 @@ it('summarizes each top-level item with its inferred type and source position', 
 it('abbreviates a closed row of thrown errors and keeps its cases', () => {
     const result = inspectSource('fn fail() { throw Boom }\n{0}', 'c');
     const item = result.items[0]!;
-    expect(item.type).toBe('() ={[1 Exception]}> a');
+    expect(item.type).toBe('() ={[1 Exception], ![]}> a');
     expect(item.throws).toEqual([{ name: 'Boom', type: 'Boom' }]);
     expect(item.type.slice(item.throwsSpan![0], item.throwsSpan![1])).toBe('[1 Exception]');
     const many = inspectSource('fn fail() { throw Boom }\nfn again() { fail() }\n{0}', 'c');
-    expect(many.items[1]!.type).toBe('() ={[1 Exception]}> a');
+    expect(many.items[1]!.type).toBe('() ={[1 Exception], ![]}> a');
 });
 
 it('traces a directly thrown case to its throw line', () => {

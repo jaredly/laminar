@@ -88,7 +88,7 @@ it('records identity type arguments for monomorphic self-recursion inside a gene
 });
 
 it('aligns annotated contracts with body types without leaking skolem variables', () => {
-    for (const signature of ['(a) => a', '(Int) => Int']) {
+    for (const signature of ['(a) ={![]}> a', '(Int) ={![]}> Int']) {
         const e = elaborate(`id :: ${signature}\nfn id(x) x`).results[0];
         expect(e.signature.bodyType).toEqual(e.signature.type);
         // The signature reaches the body first, so a type it states is no variable there.

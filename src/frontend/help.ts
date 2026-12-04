@@ -5,6 +5,11 @@ const help: Record<string, string> = {
     'declaration-name': 'put the function it names right after the signature',
     'opaque-representation': 'use an exported operation from the type’s declaring module',
     'orphan-declaration': 'put the function it names right after the signature',
+    'invalid-effects': 'write `![]` alone for no effects, or leave it out and list the effects',
+    'unknown-effect':
+        'the effects are Stdout, Stdin, FileRead, FileWrite, Network, Spawn, Channel, Sleep, Random and Heap',
+    'missing-effects': 'write `![]` for a function that has no effects, as in `() ={![]}> ()`',
+    'open-effects': 'list the effects the function may perform, as in `={![Stdout]}>`',
     'dual-only': 'start the file with `// laminar: dual`, or compile it with `--mode dual`',
     'field-target': 'bind the value with `let` first, then take the field of that name',
     'immutable-definition': 'a definition cannot change: copy it into a `let mut` binding',

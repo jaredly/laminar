@@ -15,7 +15,7 @@ import { executeTypedProgram } from '../src/eval-typed.ts';
 
 const prelude = `// laminar: dual
 type Box(a) := [Box(a)]
-type Job := () => Vector(Int)
+type Job := () ={![]}> Vector(Int)
 `;
 const code = (source: string) => {
     try {
@@ -108,7 +108,7 @@ describe('stateful closures cannot be shared', () => {
 });
 
 const pureTop = `type Box(a) := [Box(a)]
-type Job := (Int) => Int
+type Job := (Int) ={![]}> Int
 type Wrap := Job
 fn mk() {
  let v = [:0:]

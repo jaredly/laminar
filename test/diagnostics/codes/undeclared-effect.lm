@@ -1,0 +1,4 @@
+each :: (() => ()) ={![]}> ()
+fn each(f) { f() }
+
+fn main() { each(fn () sleep(1)) }

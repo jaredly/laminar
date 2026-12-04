@@ -67,33 +67,33 @@ describe('dependencies: syntax', () => {
 
 describe('dependencies: inferred needs', () => {
     it.each([
-        ['fn f() { (#a, #b) }', '() ={a: a, b: b, ...c}> (a, b)'],
-        ['fn f() { (#b, #a) }', '() ={a: a, b: b, ...c}> (b, a)'],
+        ['fn f() { (#a, #b) }', '() ={a: a, b: b, ...c, ![]}> (a, b)'],
+        ['fn f() { (#b, #a) }', '() ={a: a, b: b, ...c, ![]}> (b, a)'],
         // A function that needs nothing says nothing.
-        ['fn inc(x) { x + 1 }', '(Int) => Int'],
+        ['fn inc(x) { x + 1 }', '(Int) ={![]}> Int'],
         // Callbacks share the caller's needs.
-        ['fn f(g, h) { g()\n h() }', '(() ={a}> b, () ={a}> c) ={a}> c'],
+        ['fn f(g, h) { g()\n h() }', '(() ={a, !e}> b, () ={a, !f}> c) ={a, ![...e, ...f]}> c'],
         [
             'fn a() { #a }\nfn b() { #b }\nfn f(g, h) { g()\n h() }\nfn go() { f(a, b) }',
-            '() ={a: a, b: b, ...c}> b',
+            '() ={a: a, b: b, ...c, ![]}> b',
         ],
-        ['fn go() { #log("x") }', '() ={log: (String) => a, ...b}> a'],
-        ['fn go() { #http.get("x") }', '() ={http: {get: (String) => a, ...b}, ...c}> a'],
+        ['fn go() { #log("x") }', '() ={log: (String) ={!e}> a, ...b, !e}> a'],
+        ['fn go() { #http.get("x") }', '() ={http: {get: (String) ={!e}> a, ...b}, ...c, !e}> a'],
         [
             'fn f() {\n let before = #a + 1\n let inner = {\n inject a = "s"\n #a\n }\n (before, inner, #a + 2)\n }',
-            '() ={a: Int, ...a}> (Int, String, Int)',
+            '() ={a: Int, ...a, ![]}> (Int, String, Int)',
         ],
         // A callback under `inject` needs the injected entry in front of the outer one.
         [
             'fn quiet(m) { 0 }\nfn quietly(job) {\n let loud = #log\n inject log = quiet\n (loud, job())\n }',
-            '(() ={log: (a) => Int, log: b, ...c}> d) ={log: b, ...c}> (b, d)',
+            '(() ={log: (a) ={![]}> Int, log: b, ...c, !e}> d) ={log: b, ...c, !e}> (b, d)',
         ],
         // An injected function's needs are supplied there, so they become the injector's.
         [
             'fn stamp(m) { "${#now()} ${m}" }\nfn go() {\n inject log = stamp\n #log("x")\n }',
-            '() ={now: () => a, ...b}> String where Display(a), Display(String)',
+            '() ={now: () ={!e}> a, ...b, !e}> String where Display(a), Display(String)',
         ],
-        ['fn loop(n) { if !n > 0 then loop(n - #step) else 0 }', '(Int) ={step: Int, ...a}> Int'],
+        ['fn loop(n) { if !n > 0 then loop(n - #step) else 0 }', '(Int) ={step: Int, ...a, ![]}> Int'],
     ])('%s', (source, expected) => {
         const found = scheme(source);
         // `Display` bounds are incidental to the needs under test.
@@ -136,7 +136,7 @@ describe('dependencies: rejections', () => {
 describe('dependencies: signatures', () => {
     it('limits the body of a definition to a closed list, not its callers', () => {
         expect(code('f :: (Int) ={}> Int\nfn f(n) { n + #a }')).toBe('missing-dependency');
-        expect(scheme('f :: (Int) ={}> Int\nfn f(n) { n + 1 }')).toBe('(Int) => Int');
+        expect(scheme('f :: (Int) ={}> Int\nfn f(n) { n + 1 }')).toBe('(Int) ={![]}> Int');
         expect(code(`${aliases}f :: (String) ={Clock}> String\nfn f(u) { #get(u) }`)).toBe(
             'missing-dependency',
         );
@@ -144,12 +144,12 @@ describe('dependencies: signatures', () => {
             'missing-dependency',
         );
         expect(scheme('f :: () ={a: Int}> Int\nfn f() { #a }\nfn g() { (f(), #b) }')).toBe(
-            '() ={a: Int, b: a, ...b}> (Int, a)',
+            '() ={a: Int, b: a, ...b, ![]}> (Int, a)',
         );
     });
     it('merges record aliases', () => {
         expect(scheme(`${aliases}f :: (String) ={Http, Clock}> String\nfn f(u) { #get(u) }`)).toBe(
-            '(String) ={get: (String) => String, now: () => String, put: (String, String) => String, ...a}> String',
+            '(String) ={get: (String) ={!e}> String, now: () ={!f}> String, put: (String, String) ={!g}> String, ...a, !e}> String',
         );
         expect(code(`${aliases}f :: () ={Clock, Clock}> String\nfn f() { #now() }`)).toBe(
             'duplicate-dependency',
@@ -157,10 +157,10 @@ describe('dependencies: signatures', () => {
         expect(code('f :: () ={Int}> Int\nfn f() { 1 }')).toBe('invalid-needs');
     });
     it('infers needs a signature leaves out', () => {
-        expect(scheme('f :: (Int) => Int\nfn f(n) { n + #a }')).toBe('(Int) ={a: Int, ...a}> Int');
+        expect(scheme('f :: (Int) => Int\nfn f(n) { n + #a }')).toBe('(Int) ={a: Int, ...a, ![]}> Int');
     });
     it('takes a row variable as the row itself', () => {
-        expect(scheme('f :: (() ={e}> a) ={e}> a\nfn f(g) { g() }')).toBe('(() ={a}> b) ={a}> b');
+        expect(scheme('f :: (() ={e}> a) ={e}> a\nfn f(g) { g() }')).toBe('(() ={a, !e}> b) ={a, !e}> b');
     });
     it('holds a closed list against callbacks the body calls', () => {
         // Calling a callback is something the body does, so it may need no more than the list.
@@ -169,13 +169,13 @@ describe('dependencies: signatures', () => {
         ).toBe('needs-mismatch');
     });
     it('means no needs in a union, unless the union takes the row', () => {
-        const union = 'type Job := () => Int\n';
+        const union = 'type Job := () ={![]}> Int\n';
         expect(code(`${union}fn a() { #a + 0 }\nfn go() { Job.(a) }`)).toBe('needs-mismatch');
         expect(
             scheme(
-                'type Job(e) := [Job(() ={e}> Int)]\nfn run(j) { match j { Job.Job(f) -> f() } }\nfn a() { #a + 0 }\nfn go() { run(Job.Job(a)) }',
+                'type Job(e) := [Job(() ={e, ![]}> Int)]\nfn run(j) { match j { Job.Job(f) -> f() } }\nfn a() { #a + 0 }\nfn go() { run(Job.Job(a)) }',
             ),
-        ).toBe('() ={a: Int, ...a}> Int');
+        ).toBe('() ={a: Int, ...a, ![]}> Int');
     });
     it('declares dependencies in dual mode, where entry parameters are plain', () => {
         expect(
@@ -202,8 +202,8 @@ describe('`mut` in written function types', () => {
         [ap('(String) => String') + takes + 'ap(take)', 'mode-mismatch'],
         // A function that only reads fits where one that takes ownership is expected.
         [ap('(mut String) => String') + reads + 'ap(show)', 'accepted'],
-        ['type Op := (String) => String\n' + reads + 'Op.(show)', 'accepted'],
-        ['type Op := (mut String) => String\n' + takes + 'Op.(take)', 'accepted'],
+        ['type Op := (String) ={![]}> String\n' + reads + 'Op.(show)', 'accepted'],
+        ['type Op := (mut String) ={![]}> String\n' + takes + 'Op.(take)', 'accepted'],
         [
             'type Op = {run: (mut String) => String}\nx :: (Op) => String\nfn x(o) { match o { {run: r} -> r("a") } }\n1',
             'accepted',

@@ -56,7 +56,7 @@ export const conversionSamples: { name: string; source: string; expected: unknow
         name: 'a constructor argument',
         source: main(
             'match Op(show) { Op(f) -> f("c") }',
-            'type Op := [Op((mut String) => String)]\n',
+            'type Op := [Op((mut String) ={![]}> String)]\n',
         ),
         expected: 'x c',
     },

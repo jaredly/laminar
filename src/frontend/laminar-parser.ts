@@ -31,6 +31,7 @@ import {
     LensPart,
     TypeField,
     Needs,
+    EffectTerm,
     NeedsItem,
     UnionPart,
     PatField,
@@ -1178,13 +1179,117 @@ grammar.add('Needs', [
     ),
 ]);
 
+grammar.add('EffectTerm', [
+    // EffectTerm:1
+    option(b('name', 'id'), ({ name, node }: { name: Id; node: Node }): EffectTerm => ({
+        name,
+        loc: node.loc,
+    })),
+    // EffectTerm:2
+    option(
+        list('', lit('...'), b('name', 'id')),
+        ({ name, node }: { name: Id; node: Node }): EffectTerm => ({ name, loc: node.loc }),
+    ),
+    // EffectTerm:3
+    option(
+        list(
+            '',
+            b('first', /^[A-Z]/),
+            lit('.'),
+            b('second', /^[A-Z]/),
+            rest('more', 'PathPart', true),
+        ),
+        ({
+            first,
+            second,
+            more,
+            node,
+        }: {
+            first: Id;
+            second: Id;
+            more: PathPart[];
+            node: Node;
+        }): EffectTerm => ({
+            name: dottedName([first, second, ...more]),
+            loc: node.loc,
+        }),
+    ),
+]);
+
 grammar.add('NeedsItem', [
     // NeedsItem:1
+    option(
+        list('', lit('!'), b('name', 'id')),
+        ({ name, node }: { name: Id; node: Node }): NeedsItem => ({
+            effects: [{ name, loc: node.loc }],
+            loc: node.loc,
+        }),
+    ),
+    // NeedsItem:2
+    option(
+        list(
+            '',
+            lit('!'),
+            b('first', /^[A-Z]/),
+            lit('.'),
+            b('second', /^[A-Z]/),
+            rest('more', 'PathPart', true),
+        ),
+        ({
+            first,
+            second,
+            more,
+            node,
+        }: {
+            first: Id;
+            second: Id;
+            more: PathPart[];
+            node: Node;
+        }): NeedsItem => ({
+            effects: [
+                {
+                    name: dottedName([first, second, ...more]),
+                    loc: node.loc,
+                },
+            ],
+            loc: node.loc,
+        }),
+    ),
+    // NeedsItem:3
+    option(list('', lit('!'), wrapper('[', null)), ({ node }: { node: Node }): NeedsItem => ({
+        effects: [],
+        loc: node.loc,
+    })),
+    // NeedsItem:4
+    option(
+        list('', lit('!'), wrapper('[', list(',', many('effects', 'EffectTerm')))),
+        ({ effects, node }: { effects: EffectTerm[]; node: Node }): NeedsItem => ({
+            effects,
+            loc: node.loc,
+        }),
+    ),
+    // NeedsItem:5
+    option(
+        list('', lit('!'), wrapper('[', list('\n', many('effects', 'EffectTerm')))),
+        ({ effects, node }: { effects: EffectTerm[]; node: Node }): NeedsItem => ({
+            effects,
+            loc: node.loc,
+        }),
+    ),
+    // NeedsItem:6
+    option(
+        list('', lit('!'), wrapper('[', b('one', 'EffectTerm'))),
+        ({ one, node }: { one: EffectTerm; node: Node }): NeedsItem => ({
+            effects: [one],
+            loc: node.loc,
+        }),
+    ),
+    // NeedsItem:7
     option(
         b('field', 'TypeField'),
         ({ field, node }: { field: TypeField; node: Node }): NeedsItem => field,
     ),
-    // NeedsItem:2
+    // NeedsItem:8
     option(b('type', 'Type'), ({ type, node }: { type: Type; node: Node }): NeedsItem => ({
         include: type,
         loc: node.loc,

@@ -86,7 +86,10 @@ export type Type =
       };
 export type FunctionKind = 'once' | 'linear';
 /** One part of `={...}>`: a field, `...row`, or a record alias or row variable by name. */
-export type NeedsItem = TypeField | { include: Type; loc: Loc };
+/** A part of `!X` or `![...]`: an effect, an alias for some, or a variable. */
+export type EffectTerm = { name: Id; loc: Loc };
+/** `effects` is one `!` term; empty is `![]`. */
+export type NeedsItem = TypeField | { include: Type; loc: Loc } | { effects: EffectTerm[]; loc: Loc };
 export type Needs = NeedsItem[];
 
 export type TypeDecl =

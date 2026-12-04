@@ -1,2 +1,2 @@
-type Job(x) := [Job(() ={[Extra, ...x]}> Int)]
+type Job(x) := [Job(() ={[Extra, ...x], ![]}> Int)]
 1

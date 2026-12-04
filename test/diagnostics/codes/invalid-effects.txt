@@ -1,0 +1,6 @@
+type error [invalid-effects]: `![]` says there are no effects, so no other `!` term can be beside it
+  --> codes/invalid-effects.lm:1:11
+    |
+  1 | f :: () ={![], !Stdout}> ()
+    |           ^
+  = help: write `![]` alone for no effects, or leave it out and list the effects
