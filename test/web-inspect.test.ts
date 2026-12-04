@@ -1,5 +1,6 @@
-import { expect, it } from 'bun:test';
+import { describe, expect, it } from 'bun:test';
 import { throwProvenancePaths } from '../src/compiler-core.ts';
+import { siteLabel } from '../web/throw-labels.ts';
 import { inspectSource } from '../web/inspect.ts';
 
 it('inspects the same source across C, Go and Wasm32 emission profiles', () => {
@@ -180,4 +181,97 @@ it('honors pure, dual and default-pure source modes', () => {
     expect(dualResult.linearError).toBeUndefined();
     expect(dualResult.typed).toContain('typed-ir 1');
     expect(inspectSource('// laminar: unknown\n42', 'c').error).toContain('unknown-mode');
+});
+
+describe('thrown errors that arrive through a function a call is given', () => {
+    const boom = 'fn boom() { throw Boom }\n';
+    const apply = 'fn apply(f) { f() }\n';
+    const log =
+        'type Log = {log: () ={[Boom]}> Int}\nwork :: () ={Log, [Boom]}> Int\nfn work() { #log() }\n';
+    /** Each route of `h`'s Boom, as the panel words its steps, then how it ends. */
+    const routes = (source: string) => {
+        const result = inspectSource(`${source}\n{1}`, 'c');
+        expect(result.error).toBeUndefined();
+        const names = new Map(result.throwProvenance.definitions.map((d) => [d.id, d.name]));
+        const h = result.items.find((item) => item.name === 'h')!;
+        return throwProvenancePaths(result.throwProvenance, h.id!, 'Boom').map((path) => [
+            ...path.steps.map((step) => siteLabel(names.get(step.owner)!, step.site, names)),
+            path.end.kind,
+        ]);
+    };
+    const thrown = ['`boom` throws here', 'throw'];
+
+    it.each([
+        [
+            'a named callback',
+            `${boom}${apply}fn h() { apply(boom) }`,
+            [['`h` passes `boom` to `apply`', ...thrown]],
+        ],
+        [
+            'an inline closure that calls',
+            `${boom}${apply}fn h() { apply(fn () boom()) }`,
+            [['`h` passes a closure to `apply`', '`h` calls `boom`', ...thrown]],
+        ],
+        [
+            'an inline closure that throws',
+            `${apply}fn h() { apply(fn () { throw Boom }) }`,
+            [['`h` passes a closure to `apply`', '`h` throws here', 'throw']],
+        ],
+        [
+            'a callback forwarded on',
+            `${boom}${apply}fn again(g) { apply(g) }\nfn h() { again(boom) }`,
+            [['`h` passes `boom` to `again`', ...thrown]],
+        ],
+        [
+            'a callback caught partly and rethrown',
+            `${boom}${apply}fn h() { try { apply(boom)\n throw Zap } catch { Zap -> 1 } }`,
+            [['`h` passes `boom` to `apply`', ...thrown]],
+        ],
+        [
+            'a callee that also takes a value it never calls',
+            `${boom}fn pick(f, x) { f() }\nfn h() { pick(boom, boom) }`,
+            [['`h` passes `boom` to `pick`', ...thrown]],
+        ],
+        [
+            'a callee that throws it by itself',
+            `${boom}fn keep(f) { f() + boom() }\nfn zero() 0\nfn h() { keep(zero) }`,
+            [['`h` calls `keep`', '`keep` calls `boom`', ...thrown]],
+        ],
+        [
+            'a local function, which is not followed',
+            `${boom}${apply}fn h() { let g = boom\n apply(g) }`,
+            [['`h` passes `g` to `apply`', 'unknown']],
+        ],
+        [
+            'a dependency called directly',
+            `${boom}fn h() { inject log = boom\n #log() }`,
+            [['`h` calls dependency `log`, injected as `boom`', ...thrown]],
+        ],
+        [
+            'a field of a dependency',
+            `${boom}fn h() { inject r = {log: boom}\n #r.log() }`,
+            [['`h` calls dependency `r`, injected as `boom`', ...thrown]],
+        ],
+        [
+            'a dependency of the callee',
+            `${boom}${log}fn h() { inject log = boom\n work() }`,
+            [
+                ['`h` calls `work`', '`work` calls `#log`', 'unknown'],
+                ['`h` calls `work` with `boom` injected as `log`', ...thrown],
+            ],
+        ],
+        [
+            'an inline closure as a dependency',
+            '// laminar: dual\nfn h() { inject log = fn () { throw Boom }\n #log() }',
+            [['`h` calls dependency `log`, injected as a closure', '`h` throws here', 'throw']],
+        ],
+    ])('%s', (_, source, expected) => expect(routes(source)).toEqual(expected));
+
+    it('ends a builtin given as a callback at the builtin', () => {
+        const result = inspectSource('fn app(f) { f("x") }\nfn h() { app(panic) }\n{0}', 'c');
+        const paths = throwProvenancePaths(result.throwProvenance, result.items[1]!.id!, 'Panic');
+        expect(paths.map((path) => path.end)).toEqual([
+            { kind: 'builtin', id: 'native/panic', name: 'panic' },
+        ]);
+    });
 });

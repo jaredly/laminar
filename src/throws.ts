@@ -6,6 +6,20 @@
  */
 import { NO_THROWS, TypeDiagnostic, record, type Solver, type Ty } from './frontend/types.ts';
 
+/**
+ * A function value that a call was given. Which cases it carries is decided when the graph
+ * is built, since not every body has been checked when the call is.
+ */
+export type PassedValue =
+    /** A top-level function, a builtin or an import. */
+    | { kind: 'named'; name: string; definition: string; cases: readonly string[] }
+    /** A closure written in place, with what its own body saw. */
+    | { kind: 'inline'; loc: number; sightings: ReadonlyMap<string, readonly ThrowSighting[]> }
+    | { kind: 'other'; name?: string; cases: readonly string[] };
+
+/** How a call was given a function: as an argument, or by an `inject` around it. */
+export type Passed = { value: PassedValue; dependency?: string };
+
 /** How a case entered a throws row. */
 export type ThrowOrigin =
     | { kind: 'throw' }
@@ -18,6 +32,12 @@ export type ThrowOrigin =
               /** Stable identity: `native/panic`, `<unit>/definition/f`, … */
               definition?: string;
           };
+          /** The cases the callee's type lists itself, before anything is passed to it. */
+          own?: readonly string[];
+          /** The functions through which the call may throw more than its callee does. */
+          passed?: readonly Passed[];
+          /** What is called is the dependency that `passed` supplies. */
+          direct?: true;
       };
 
 /** One place a case was seen, before source positions are resolved. */

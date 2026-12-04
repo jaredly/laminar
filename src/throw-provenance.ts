@@ -9,7 +9,7 @@
 import { locate } from './diagnostics.ts';
 import type { CheckedInterface } from './frontend/check.ts';
 import type { DefinitionId, Elaboration } from './frontend/elaborated.ts';
-import type { ThrowSighting } from './throws.ts';
+import type { PassedValue, ThrowSighting } from './throws.ts';
 
 export type { DefinitionId } from './frontend/elaborated.ts';
 
@@ -20,11 +20,26 @@ export type CalleeRef =
     | { kind: 'imported'; id: DefinitionId; name: string }
     | { kind: 'unknown'; name?: string };
 
+/** A function handed to a call: one with an identity, or a closure with its own sites. */
+export type PassedRef = CalleeRef | { kind: 'inline'; sites: ThrowSite[] };
+
 /** One immediate place a case was seen in a definition. */
 export type ThrowSite =
     | { kind: 'throw'; loc: number; line: number; column: number }
     | { kind: 'rethrow'; loc: number; line: number; column: number }
-    | { kind: 'call'; loc: number; line: number; column: number; callee: CalleeRef };
+    | { kind: 'call'; loc: number; line: number; column: number; callee: CalleeRef }
+    /** A call that the case reaches through a function it is given. */
+    | {
+          kind: 'pass';
+          loc: number;
+          line: number;
+          column: number;
+          /** What is given the function. Absent when the dependency itself is called. */
+          receiver?: CalleeRef;
+          /** The name it is injected as, when it is not an argument. */
+          dependency?: string;
+          value: PassedRef;
+      };
 
 /** One case in a definition's throws row. */
 export type ThrowCaseProvenance = {
@@ -145,43 +160,104 @@ export function buildThrowProvenance(input: {
 }): ThrowProvenanceGraph {
     const { source, elaborations, values, sightings } = input;
     const local = new Set<string>(elaborations.map((elaboration) => elaboration.id));
-    const definitions: DefinitionProvenance[] = [];
+    const listed = new Map<DefinitionId, { name: string; cases: string[] }>();
     for (const elaboration of elaborations) {
         const ast = elaboration.source;
         if (ast.type !== 'fn' || !ast.name) continue;
-        const scheme = values.get(ast.name)?.scheme;
-        const body = scheme?.body;
+        const body = values.get(ast.name)?.scheme.body;
         // An open row still contributes the cases it names; the inspector only abbreviates
         // closed rows, but a route from one of the named cases is still real.
         const fields =
             body?.tag === 'fn' && body.throws?.tag === 'record' ? body.throws.fields : [];
-        const byCase = sightings.get(elaboration.id);
-        const cases = fields.map((field) => ({
-            name: field.name,
-            sites: (byCase?.get(field.name) ?? [])
-                .map((sighting) => throwSite(source, sighting, local))
-                .sort((a, b) => a.loc - b.loc),
-        }));
-        definitions.push({ id: elaboration.id, name: ast.name, cases });
+        listed.set(elaboration.id, { name: ast.name, cases: fields.map((field) => field.name) });
     }
+    const context: SiteContext = { source, local, listed, sightings };
+    const definitions = [...listed].map(([id, { name, cases }]) => ({
+        id,
+        name,
+        cases: cases.map((caseName) => ({
+            name: caseName,
+            sites: sitesOf(context, sightings.get(id)?.get(caseName) ?? [], caseName),
+        })),
+    }));
     return { definitions };
 }
 
-function throwSite(
-    source: string,
+type SiteContext = {
+    source: string;
+    local: ReadonlySet<string>;
+    /** The functions of the source, with the cases their types list. */
+    listed: ReadonlyMap<DefinitionId, { cases: readonly string[] }>;
+    sightings: ReadonlyMap<DefinitionId, ReadonlyMap<string, readonly ThrowSighting[]>>;
+};
+
+function sitesOf(
+    context: SiteContext,
+    seen: readonly ThrowSighting[],
+    caseName: string,
+): ThrowSite[] {
+    return seen
+        .flatMap((sighting) => throwSites(context, sighting, caseName))
+        .sort((a, b) => a.loc - b.loc);
+}
+
+/**
+ * A call is a site of its own if what is called throws the case itself, and a `pass` for
+ * each function given to it that does. With neither, the call is all that is known.
+ */
+function throwSites(
+    context: SiteContext,
     sighting: ThrowSighting,
-    local: ReadonlySet<string>,
-): ThrowSite {
-    const { line, column } = locate(source, sighting.loc);
-    if (sighting.kind === 'call')
-        return {
-            kind: 'call',
-            loc: sighting.loc,
-            line,
-            column,
-            callee: classify(sighting.callee, local),
-        };
-    return { kind: sighting.kind, loc: sighting.loc, line, column };
+    caseName: string,
+): ThrowSite[] {
+    const { loc } = sighting;
+    const at = { loc, ...locate(context.source, loc) };
+    if (sighting.kind !== 'call') return [{ kind: sighting.kind, ...at }];
+    const callee = classify(sighting.callee, context.local);
+    const passes = (sighting.passed ?? []).flatMap(({ value, dependency }): ThrowSite[] => {
+        const passed = passedRef(context, value, caseName);
+        if (!passed) return [];
+        return [
+            {
+                kind: 'pass',
+                ...at,
+                ...(sighting.direct ? {} : { receiver: callee }),
+                ...(dependency !== undefined ? { dependency } : {}),
+                value: passed,
+            },
+        ];
+    });
+    const itself =
+        !passes.length ||
+        (!sighting.direct &&
+            (callee.kind === 'definition'
+                ? !!context.sightings.get(callee.id)?.get(caseName)?.length
+                : !!sighting.own?.includes(caseName)));
+    return itself ? [{ kind: 'call', ...at, callee }, ...passes] : passes;
+}
+
+/** The function given, if the case can come out of it. */
+function passedRef(
+    context: SiteContext,
+    value: PassedValue,
+    caseName: string,
+): PassedRef | undefined {
+    if (value.kind === 'inline') {
+        const sites = sitesOf(context, value.sightings.get(caseName) ?? [], caseName);
+        return sites.length ? { kind: 'inline', sites } : undefined;
+    }
+    if (value.kind === 'named') {
+        const found = context.listed.get(value.definition);
+        if (found)
+            return found.cases.includes(caseName)
+                ? { kind: 'definition', id: value.definition, name: value.name }
+                : undefined;
+    }
+    if (!value.cases.includes(caseName)) return undefined;
+    if (value.kind === 'other') return classify(value.name ? { name: value.name } : undefined, context.local);
+    const callee = classify(value, context.local);
+    // A local value that is not a function has no node to follow.
+    return callee.kind === 'definition' ? { kind: 'unknown', name: value.name } : callee;
 }
 
 function classify(
@@ -200,7 +276,8 @@ function classify(
 
 /**
  * Every route from `definition` to where `caseName` arises. Depth-first, with a visited set
- * so recursion terminates at a `cycle` leaf. A definition that lists the case but never
+ * so recursion terminates at a `cycle` leaf. A `pass` leads to the function given, not to
+ * what is given it. A definition that lists the case but never
  * throws it ends at `declared`; a named callee with no stable identity ends at `unknown`.
  */
 export function throwProvenancePaths(
@@ -222,6 +299,15 @@ export function throwProvenancePaths(
             paths.push({ case: caseName, steps, end: { kind: 'declared', definition: id } });
             return;
         }
+        follow(id, sites, steps, visited);
+    };
+    /** Follow sites found in `id`'s body, which includes the closures written in it. */
+    const follow = (
+        id: DefinitionId,
+        sites: readonly ThrowSite[],
+        steps: ProvenanceStep[],
+        visited: ReadonlySet<DefinitionId>,
+    ): void => {
         for (const site of sites) {
             if (paths.length >= provenancePathLimit) return;
             const step: ProvenanceStep = { owner: id, site };
@@ -234,8 +320,9 @@ export function throwProvenancePaths(
                 });
                 continue;
             }
-            const callee = site.callee;
-            if (callee.kind === 'builtin' || callee.kind === 'imported')
+            const callee = site.kind === 'call' ? site.callee : site.value;
+            if (callee.kind === 'inline') follow(id, callee.sites, route, visited);
+            else if (callee.kind === 'builtin' || callee.kind === 'imported')
                 paths.push({
                     case: caseName,
                     steps: route,

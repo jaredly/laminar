@@ -18,6 +18,7 @@ import {
     throwProvenancePaths,
     throwProvenanceSites,
 } from '../src/compiler-core.ts';
+import { leafLabel, siteLabel } from './throw-labels.ts';
 import { formatSource } from './format-source.ts';
 
 type View = 'code' | 'concrete' | 'linear' | 'optimized' | 'typed' | 'types';
@@ -393,40 +394,6 @@ export function App() {
             </div>
         </main>
     );
-}
-
-/** Whether a builtin is spelled as an operator, rather than as a named function. */
-const isOperator = (name: string) => name.length > 0 && /^[^\p{L}\p{N}_']+$/u.test(name);
-
-/** What a site says, with the callee named for a reader rather than an id. */
-function siteLabel(owner: string, site: ThrowSite, names: ReadonlyMap<string, string>): string {
-    const at = names.get(owner) ?? owner;
-    if (site.kind === 'throw') return `\`${at}\` throws here`;
-    if (site.kind === 'rethrow') return `\`${at}\` rethrows here`;
-    const callee = site.callee;
-    switch (callee.kind) {
-        case 'builtin':
-            return isOperator(callee.name)
-                ? `\`${at}\` uses builtin operator \`${callee.name}\``
-                : `\`${at}\` calls builtin \`${callee.name}\``;
-        case 'imported':
-            return `\`${at}\` calls imported \`${callee.name}\``;
-        case 'definition':
-            return `\`${at}\` calls \`${names.get(callee.id) ?? callee.name}\``;
-        case 'unknown':
-            return callee.name ? `\`${at}\` calls \`${callee.name}\`` : `\`${at}\` calls a function`;
-    }
-}
-
-/** A leaf that ends without a final site: a declared-only case or a recursion cycle. */
-function leafLabel(leaf: ProvenanceLeaf, names: ReadonlyMap<string, string>): string {
-    const owner = leaf.owner ? (names.get(leaf.owner) ?? leaf.owner) : undefined;
-    if (leaf.end.kind === 'declared')
-        return owner
-            ? `\`${owner}\` declares it in its signature but never throws it`
-            : 'declared in the signature; never thrown here';
-    if (leaf.end.kind === 'cycle') return `recursive call back into \`${owner ?? leaf.end.definition}\``;
-    return 'no further site';
 }
 
 function InferredTypes({

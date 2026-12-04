@@ -73,6 +73,8 @@ import {
 import {
     Throws,
     type Later,
+    type Passed,
+    type PassedValue,
     type Sink,
     type ThrowOrigin,
     type ThrowSighting,
@@ -984,6 +986,10 @@ export class Inferencer {
     private ownSightings: ReadonlyMap<string, readonly ThrowSighting[]> = new Map();
     /** The stable identity of a member a dot call selected, keyed by the node it built. */
     private calleeDefinitions = new WeakMap<object, string>();
+    /** What each closure's own body saw thrown, for the calls that are given it. */
+    private closureSightings = new WeakMap<object, ReadonlyMap<string, readonly ThrowSighting[]>>();
+    /** The functions each `inject` around the code being checked supplies, by name. */
+    private injected: ReadonlyMap<string, readonly PassedValue[]> = new Map();
     /** The group's, so that a member's scheme says why, whichever body required it. */
     private readonly silenced: Set<string>;
     /** The `silenced` of what the item uses. */
@@ -3910,10 +3916,13 @@ export class Inferencer {
                 const outer = this.ambient;
                 // In front of any outer entry of the same name, which it hides.
                 this.ambient = needs([{ name: n.name, type: entry }], outer);
+                const supplied = this.injected;
+                this.injected = new Map(supplied).set(n.name, this.passedValues(n.value, entry));
                 try {
                     return this.linear(n.body, env, expected);
                 } finally {
                     this.ambient = outer;
+                    this.injected = supplied;
                 }
             }
             case 'constructor': {
@@ -4952,6 +4961,9 @@ export class Inferencer {
         // Nor does it throw anything: its caller catches what its body throws.
         const surroundingDiverged = this.diverged;
         this.diverged = false;
+        // What its body uses is what its caller injects, not what is injected around it.
+        const surroundingInjected = this.injected;
+        this.injected = new Map();
         const surroundingSink = this.sink,
             own = n === this.rootFunction,
             thrown = (this.sink = this.throws.sink(own ? this.selfThrows : undefined)),
@@ -5134,6 +5146,8 @@ export class Inferencer {
         }
         this.external.length = outside;
         this.sink = surroundingSink;
+        this.injected = surroundingInjected;
+        this.closureSightings.set(n, thrown.sightings);
         this.diverged = surroundingDiverged;
         this.forget(outerPlaces);
         return fn(args, result, capture, limited?.type ?? needed, thrown.row);
@@ -6002,6 +6016,79 @@ export class Inferencer {
             }),
         );
     }
+    /** The cases named by the function types anywhere in `type`, or by the row `type`. */
+    private listedCases(type: Ty | undefined): string[] {
+        if (!type) return [];
+        const row = this.solver.prune(type);
+        return row.tag === 'record' ? row.fields.map((f) => f.name) : [];
+    }
+    private thrownWithin(type: Ty): string[] {
+        const found = new Set<string>();
+        mapType(this.solver.resolve(type), (t) => {
+            if (t.tag === 'fn')
+                for (const name of this.listedCases(t.throws)) found.add(name);
+            return undefined;
+        });
+        return [...found];
+    }
+    private neededNames(type: Ty): Set<string> {
+        const found = new Set<string>();
+        const t = this.solver.prune(type);
+        const row = t.tag === 'fn' && t.needs && this.solver.prune(t.needs);
+        if (row && row.tag === 'needs') for (const e of row.entries) found.add(e.name);
+        return found;
+    }
+    /**
+     * Which parameters a callee may throw through: those that mention what is left open in
+     * its throws row, or that say what they throw. An unknown callee may use any.
+     */
+    private parametersThatThrow(signature: Ty | undefined, count: number): boolean[] {
+        if (signature?.tag !== 'fn') return new Array(count).fill(true);
+        // Most calls: nothing is thrown, so nothing needs to be looked into.
+        if (!signature.throws || this.neverThrows(signature.throws))
+            return new Array(count).fill(false);
+        const tail = this.throws.tail(signature.throws);
+        return Array.from({ length: count }, (_, i) => {
+            const parameter = valueOf(signature.args[i]);
+            if (!parameter) return true;
+            if (tail && this.solver.free(parameter).has(tail.id)) return true;
+            return this.thrownWithin(parameter).length > 0;
+        });
+    }
+    /** The functions that the expression `n`, of type `type`, hands over. */
+    private passedValues(n: Linear, type: Ty | undefined): readonly PassedValue[] {
+        if (n.type === 'fn') {
+            const sightings = this.closureSightings.get(n);
+            return sightings ? [{ kind: 'inline', loc: n.loc, sightings }] : [];
+        }
+        const dependency = dependencyRoot(n);
+        if (dependency) {
+            const supplied = this.injected.get(dependency.name);
+            if (supplied) return supplied;
+        }
+        const parts =
+            n.type === 'tuple' || n.type === 'vector'
+                ? n.items
+                : n.type === 'record'
+                  ? n.fields.map((f) => f.value)
+                  : n.type === 'constructor'
+                    ? n.args
+                    : undefined;
+        if (parts)
+            return parts.flatMap((part) => this.passedValues(part, this.valueTypes.get(part)));
+        const cases = type ? this.thrownWithin(type) : [];
+        const name = n.type === 'id' || n.type === 'op' ? n.text : undefined;
+        if (name !== undefined && (n.type === 'op' || this.bindings.get(n)?.scheme)) {
+            const definition =
+                this.group.byName.get(name)?.builder.context.id ??
+                this.calleeDefinitions.get(n) ??
+                this.options.definitions?.get(name);
+            // A member of this group may not have said what it throws yet.
+            if (definition !== undefined)
+                return [{ kind: 'named', name, definition, cases }];
+        }
+        return cases.length ? [{ kind: 'other', ...(name ? { name } : {}), cases }] : [];
+    }
     private call(n: (Linear | Lens) & { type: 'apply' }, env: Env, lensResult: boolean): View {
         // A direct dot call may select a visible member of a known nominal receiver. The
         // receiver then goes first, as it does in the qualified call, and everything else is
@@ -6068,6 +6155,15 @@ export class Inferencer {
         if (!(calleeNode.type === 'id' && this.bindings.get(calleeNode)?.scheme))
             this.hold(calleeNode, callee);
         const signature = this.solver.prune(callee);
+        // Read before the arguments are unified with the parameters.
+        const own = this.listedCases(signature.tag === 'fn' ? signature.throws : undefined);
+        const carries = this.parametersThatThrow(
+            this.group.byName.has((calleeNode as { text?: string }).text ?? '')
+                ? undefined
+                : signature,
+            argsNodes.length,
+        );
+        const needNames = this.neededNames(signature);
         for (const [i, { view }] of lenses) {
             const parameter = signature.tag === 'fn' ? signature.args[i] : undefined;
             if (
@@ -6206,9 +6302,26 @@ export class Inferencer {
                 target?.builder.context.id ??
                 this.calleeDefinitions.get(calleeNode) ??
                 (name ? this.options.definitions?.get(name) : undefined);
+            const dependency = dependencyRoot(calleeNode);
+            const passed: Passed[] = [];
+            if (!this.neverThrows(thrown)) {
+                argsNodes.forEach((a, i) => {
+                    if (a.type === 'lens' || !carries[i]) return;
+                    for (const value of this.passedValues(a, passedTypes[i]))
+                        passed.push({ value });
+                    for (const need of this.neededNames(passedTypes[i]!)) needNames.add(need);
+                });
+                for (const need of dependency ? [dependency.name] : needNames)
+                    for (const value of this.injected.get(need) ?? [])
+                        passed.push({ value, dependency: need });
+            }
+            const written = name ?? dependency?.written;
             this.throws.include(this.sink, thrown, n.loc, {
                 kind: 'call',
-                ...(name ? { callee: { name, definition } } : {}),
+                ...(written ? { callee: { name: written, definition } } : {}),
+                own,
+                ...(passed.length ? { passed } : {}),
+                ...(dependency ? { direct: true as const } : {}),
             });
         }
         const what =
@@ -7028,4 +7141,23 @@ export class Inferencer {
         );
         return result;
     }
+}
+
+/** `#log` or `#r.log`: what a dependency is, or holds. */
+function dependencyRoot(n: Linear): { name: string; written: string } | undefined {
+    if (n.type === 'need') return { name: n.name, written: `#${n.name}` };
+    // Pure mode reads a field of a dependency out of a temporary copy of it.
+    if (n.type === 'let' && n.value.type === 'need' && n.pat.type === 'id') {
+        let at = n.body;
+        const path: string[] = [];
+        while (at.type === 'field') {
+            path.unshift(at.name);
+            at = at.target;
+        }
+        if (at.type === 'id' && at.text === n.pat.text)
+            return { name: n.value.name, written: [`#${n.value.name}`, ...path].join('.') };
+    }
+    if (n.type !== 'field') return undefined;
+    const root = dependencyRoot(n.target);
+    return root && { name: root.name, written: `${root.written}.${n.name}` };
 }
