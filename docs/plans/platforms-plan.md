@@ -15,13 +15,13 @@ available today.
 ## Plan breakdown before implementation
 
 Keep this document as the architecture, sequencing and acceptance criteria. Before implementing
-the corresponding phases, extract the following focused implementation plans. The schema plan is
-linked below; the other breakouts are still planned.
+the corresponding phases, extract the following focused implementation plans. The schema and host
+bindings plans are linked below; the effects/runtime migration breakout is still planned.
 
 | Plan to extract | Scope | When needed |
 | --- | --- | --- |
 | [Schema derivation](derive-schema-plan.md) | `derive schema`, supported types, schema traversal, typed construction, opacity, metadata/defaults and JS conversion. This capability is useful beyond platforms. | Before the schema and `imageDraw` work in phase 5. |
-| Host bindings and artifacts | Hosted implementations, host-callable wrappers, per-backend ABI generation, ownership/errors, resource borrowing, profile manifests and artifact assembly. Keep both directions of the host boundary together. | The basic bindings are needed for phase 1; extend the plan for assembly, async drivers and resources in later phases. |
+| [Host bindings and artifacts](host-bindings-and-artifacts-plan.md) | Hosted implementations, host-callable wrappers, per-backend ABI generation, ownership/errors, resource borrowing, profile manifests and artifact assembly. Keep both directions of the host boundary together. | The basic bindings are needed for phase 1; extend the plan for assembly, async drivers and resources in later phases. |
 | Platform effects and runtime migration | Move every effectful builtin behind platforms; cover task/channel integration, effect identities, the compatibility platform and deferred-error behavior. The completion gate is no builtin introducing effects. | Before the migration in phase 3, after effects tracking. |
 
 Keep the core language feature in this plan: application/platform headers, package imports and
