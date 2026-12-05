@@ -9,7 +9,7 @@ impl Form {
     type Control := [
         BoolControl(String, String),
         TextControl(String, String),
-        IntegerControl(String, String, Option(String), Option(String)),
+        IntegerControl(String, String),
         EnumControl(String, String, List(String)),
         OptionControl(String, String, Control),
         UnsupportedControl(String, String),
@@ -20,7 +20,7 @@ impl Form {
     fn walk(descriptor: Schema.Descriptor): List(Control) {
         match descriptor {
             Schema.Descriptor.RecordKind(fields) -> fieldControls(fields)
-            Schema.Descriptor.NominalKind(_, inner) -> walk(inner)
+            Schema.Descriptor.NominalKind(_, _, inner) -> walk(inner)
             _ -> [control("", "", descriptor)]
         }
     }
@@ -29,9 +29,16 @@ impl Form {
         match fields {
             [] -> []
             [field, ...rest] -> [
-                control(field.key, field.label, field.schema),
+                control(field.key, fieldLabel(field), field.schema),
                 ...fieldControls(rest),
             ]
+        }
+    }
+
+    fn fieldLabel(field: Schema.Field): String {
+        match field.description {
+            Option.None -> field.key
+            Option.Some(text) -> text
         }
     }
 
@@ -39,14 +46,12 @@ impl Form {
         match descriptor {
             Schema.Descriptor.BoolKind(_) -> Control.BoolControl(key, label)
             Schema.Descriptor.StringKind(_) -> Control.TextControl(key, label)
-            Schema.Descriptor.IntegerKind(_, minimum, maximum) -> {
-                Control.IntegerControl(key, label, minimum, maximum)
-            }
+            Schema.Descriptor.IntegerKind(_) -> Control.IntegerControl(key, label)
             Schema.Descriptor.EnumKind(cases) -> Control.EnumControl(key, label, caseKeys(cases))
             Schema.Descriptor.OptionKind(inner) -> {
                 Control.OptionControl(key, label, control(key, label, inner))
             }
-            Schema.Descriptor.NominalKind(_, inner) -> control(key, label, inner)
+            Schema.Descriptor.NominalKind(_, _, inner) -> control(key, label, inner)
             _ -> Control.UnsupportedControl(key, label)
         }
     }
@@ -72,7 +77,7 @@ impl Form {
         match control {
             Control.BoolControl(key, label) -> "${key}:bool:${label}"
             Control.TextControl(key, label) -> "${key}:text:${label}"
-            Control.IntegerControl(key, label, _, _) -> "${key}:integer:${label}"
+            Control.IntegerControl(key, label) -> "${key}:integer:${label}"
             Control.EnumControl(key, label, _) -> "${key}:enum:${label}"
             Control.OptionControl(key, label, _) -> "${key}:option:${label}"
             Control.UnsupportedControl(key, label) -> "${key}:unsupported:${label}"

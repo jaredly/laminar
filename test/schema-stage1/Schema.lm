@@ -39,15 +39,15 @@ impl Schema {
     type Descriptor := [
         BoolKind(String),
         StringKind(String),
-        IntegerKind(String, Option(String), Option(String)),
+        IntegerKind(String),
         FloatKind(String),
         RecordKind(List(Field)),
         EnumKind(List(Case)),
         OptionKind(Descriptor),
-        NominalKind(String, Descriptor),
+        NominalKind(String, Option(String), Descriptor),
     ]
-    type Field = {key: String, label: String, schema: Descriptor}
-    type Case = {key: String, label: String}
+    type Field := {key: String, description: Option(String), schema: Descriptor}
+    type Case := {key: String, description: Option(String)}
 
     // How many entries carry a key: 0, 1, or more. More than one is a duplicate.
     type Lookup(t) := [Found(t), Missing, Duplicated]
@@ -78,23 +78,21 @@ impl Schema {
     }
 
     // Descriptor constructors, so an owner never spells the descriptor union inline.
-    fn boolKind(label: String): Descriptor { Descriptor.BoolKind(label) }
-    fn stringKind(label: String): Descriptor { Descriptor.StringKind(label) }
-    fn integerKind(label: String, minimum: Option(String), maximum: Option(String)): Descriptor {
-        Descriptor.IntegerKind(label, minimum, maximum)
-    }
-    fn floatKind(label: String): Descriptor { Descriptor.FloatKind(label) }
+    fn boolKind(name: String): Descriptor { Descriptor.BoolKind(name) }
+    fn stringKind(name: String): Descriptor { Descriptor.StringKind(name) }
+    fn integerKind(name: String): Descriptor { Descriptor.IntegerKind(name) }
+    fn floatKind(name: String): Descriptor { Descriptor.FloatKind(name) }
     fn recordKind(fields: List(Field)): Descriptor { Descriptor.RecordKind(fields) }
     fn enumKind(cases: List(Case)): Descriptor { Descriptor.EnumKind(cases) }
     fn optionKind(inner: Descriptor): Descriptor { Descriptor.OptionKind(inner) }
-    fn nominalKind(label: String, inner: Descriptor): Descriptor {
-        Descriptor.NominalKind(label, inner)
+    fn nominalKind(name: String, description: Option(String), inner: Descriptor): Descriptor {
+        Descriptor.NominalKind(name, description, inner)
     }
-    fn field(key: String, label: String, schema: Descriptor): Field {
-        {key: key, label: label, schema: schema}
+    fn field(key: String, description: Option(String), schema: Descriptor): Field {
+        {key: key, description: description, schema: schema}
     }
-    fn enumCase(key: String, label: String): Case {
-        {key: key, label: label}
+    fn enumCase(key: String, description: Option(String)): Case {
+        {key: key, description: description}
     }
 
     // Validation helpers shared by generated codecs and descriptor-directed consumers.

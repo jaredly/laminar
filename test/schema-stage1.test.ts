@@ -63,6 +63,13 @@ import Form
             [field, ..._] -> field.key
             [] -> ""
         }
+        Schema.Descriptor.NominalKind(_, _, inner) -> match inner {
+            Schema.Descriptor.RecordKind(fields) -> match fields {
+                [field, ..._] -> field.key
+                [] -> ""
+            }
+            _ -> ""
+        }
         _ -> ""
     }
     (decoded, roundTripped, firstKey, Form.render(Form.controls(schema)))
@@ -71,7 +78,7 @@ import Form
             'Hello:true',
             'Hello:true',
             'title',
-            'title:text:Title,preview:bool:Preview',
+            'title:text:The window title.,preview:bool:Whether to draw a preview pane.',
         ]);
     });
 
@@ -158,7 +165,7 @@ import Json
         Schema.Result.Err(message) -> message
     }
     let descriptor = Schema.optionKind(Schema.optionKind(
-        Schema.integerKind("N", Option.None, Option.None)))
+        Schema.integerKind("N")))
     let parsed = Json.parse(
         "{\\"tag\\":\\"Some\\",\\"value\\":{\\"tag\\":\\"Some\\",\\"value\\":42}}")
     let mapped = match parsed {

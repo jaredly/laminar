@@ -172,8 +172,8 @@ impl UserId {
 {
     let schema = UserId.schema()
     let described = match Schema.describe(schema) {
-        Schema.Descriptor.NominalKind(label, inner) -> match inner {
-            Schema.Descriptor.IntegerKind(boundLabel, _, _) -> "\${label}:\${boundLabel}"
+        Schema.Descriptor.NominalKind(name, _, inner) -> match inner {
+            Schema.Descriptor.IntegerKind(unitName) -> "\${name}:\${unitName}"
             _ -> "inner"
         }
         _ -> "node"

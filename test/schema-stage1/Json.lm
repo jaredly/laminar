@@ -401,7 +401,7 @@ impl Json {
                 Value.JString(text) -> Schema.Result.Ok(Schema.Input.IString(text))
                 _ -> Schema.Result.Err([Schema.error(path, "type", "String")])
             }
-            Schema.Descriptor.IntegerKind(_, _, _) -> match value {
+            Schema.Descriptor.IntegerKind(_) -> match value {
                 Value.JNumber(token) -> {
                     if Text.canonicalInteger(token) then {
                         Schema.Result.Ok(Schema.Input.IInteger(token))
@@ -431,7 +431,7 @@ impl Json {
                 _ -> Schema.Result.Err([Schema.error(path, "type", "Enum")])
             }
             Schema.Descriptor.OptionKind(inner) -> toInputOption(inner, path, value)
-            Schema.Descriptor.NominalKind(_, inner) -> toInput(inner, path, value)
+            Schema.Descriptor.NominalKind(_, _, inner) -> toInput(inner, path, value)
         }
     }
 
@@ -532,7 +532,7 @@ impl Json {
                 Schema.Input.IString(text) -> Schema.Result.Ok(Value.JString(text))
                 _ -> Schema.Result.Err([Schema.error(path, "type", "String input")])
             }
-            Schema.Descriptor.IntegerKind(_, _, _) -> match input {
+            Schema.Descriptor.IntegerKind(_) -> match input {
                 Schema.Input.IInteger(token) -> {
                     if Text.canonicalInteger(token) then {
                         Schema.Result.Ok(Value.JNumber(token))
@@ -580,7 +580,7 @@ impl Json {
                 }
                 _ -> Schema.Result.Err([Schema.error(path, "type", "Option input")])
             }
-            Schema.Descriptor.NominalKind(_, inner) -> toJson(inner, path, input)
+            Schema.Descriptor.NominalKind(_, _, inner) -> toJson(inner, path, input)
         }
     }
 

@@ -4,13 +4,19 @@
 
 import Schema
 
-type opaque Settings := {title: String, preview: Bool}
+/// The window's saved settings.
+type opaque Settings := {
+    /// The window title.
+    title: String,
+    /// Whether to draw a preview pane.
+    preview: Bool
+}
 
 impl Settings {
     fn schema(): Schema(Settings) {
         let fields = [
-            Schema.field("title", "Title", Schema.stringKind("Title")),
-            Schema.field("preview", "Preview", Schema.boolKind("Preview")),
+            Schema.field("title", Option.Some("The window title."), Schema.stringKind("Title")),
+            Schema.field("preview", Option.Some("Whether to draw a preview pane."), Schema.boolKind("Preview")),
         ]
         let decode = fn (
             input: Schema.Input,
@@ -55,7 +61,15 @@ impl Settings {
                 ]),
             )
         }
-        Schema.make(Schema.recordKind(fields), decode, encode)
+        Schema.make(
+            Schema.nominalKind(
+                "Settings",
+                Option.Some("The window's saved settings."),
+                Schema.recordKind(fields),
+            ),
+            decode,
+            encode,
+        )
     }
 
     // The owner's public reveal operations, used by tests to observe a decoded value. They are

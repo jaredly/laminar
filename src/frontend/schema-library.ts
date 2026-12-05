@@ -58,8 +58,8 @@ impl Schema {
         OptionKind(Descriptor),
         NominalKind(String, Option(String), Descriptor),
     ]
-    type Field = {key: String, description: Option(String), schema: Descriptor}
-    type Case = {key: String, description: Option(String)}
+    type Field := {key: String, description: Option(String), schema: Descriptor}
+    type Case := {key: String, description: Option(String)}
 
     // How many entries carry a key: 0, 1, or more. More than one is a duplicate.
     type Lookup(t) := [Found(t), Missing, Duplicated]

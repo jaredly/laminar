@@ -29,7 +29,7 @@ impl Cli {
     fn fieldsOf(descriptor: Schema.Descriptor): List(Schema.Field) {
         match descriptor {
             Schema.Descriptor.RecordKind(fields) -> fields
-            Schema.Descriptor.NominalKind(_, inner) -> fieldsOf(inner)
+            Schema.Descriptor.NominalKind(_, _, inner) -> fieldsOf(inner)
             _ -> []
         }
     }
@@ -110,7 +110,7 @@ impl Cli {
                 _ -> Schema.Result.Err([Schema.error(path, "bool-token", "true or false")])
             }
             Schema.Descriptor.StringKind(_) -> Schema.Result.Ok(Schema.Input.IString(text))
-            Schema.Descriptor.IntegerKind(_, _, _) -> {
+            Schema.Descriptor.IntegerKind(_) -> {
                 if Text.canonicalInteger(text) then {
                     Schema.Result.Ok(Schema.Input.IInteger(text))
                 } else {
@@ -127,14 +127,14 @@ impl Cli {
         match descriptor {
             Schema.Descriptor.BoolKind(_) -> Schema.Input.IBool(false)
             Schema.Descriptor.StringKind(_) -> Schema.Input.IString("")
-            Schema.Descriptor.IntegerKind(_, _, _) -> Schema.Input.IInteger("0")
+            Schema.Descriptor.IntegerKind(_) -> Schema.Input.IInteger("0")
             Schema.Descriptor.FloatKind(_) -> Schema.Input.IFloat(0.0)
             Schema.Descriptor.EnumKind(cases) -> match firstCase(cases) {
                 Option.Some(name) -> Schema.Input.IEnum(name)
                 Option.None -> Schema.Input.IEnum("")
             }
             Schema.Descriptor.OptionKind(_) -> Schema.Input.INone
-            Schema.Descriptor.NominalKind(_, inner) -> placeholder(inner)
+            Schema.Descriptor.NominalKind(_, _, inner) -> placeholder(inner)
             Schema.Descriptor.RecordKind(_) -> Schema.Input.IRecord([])
         }
     }

@@ -124,8 +124,8 @@ type-erased collection of differently typed schemas would need one, and this pla
 objects, Laminar type representations and raw JSON. No caller can forge a `Schema(T)` by
 constructing a descriptor.
 
-Descriptors expose scalar kinds/bounds, record field names and order, enum case names, option
-children, public nominal labels and validated metadata. Use stable field/case keys rather than
+Descriptors expose scalar kinds, record field names and order, enum case names, option
+children, public nominal descriptions and validated metadata. Use stable field/case keys rather than
 backend tags or layout offsets. The type parameter remains in the typed capability, not in a
 runtime cast from a descriptor. Traversal requires no heterogeneous field accessor or existential
 builder: consumers build an `Input` tree and pass it to the typed decoder.
@@ -136,8 +136,8 @@ substitute an isomorphic record or a nominal type with the same spelling. Publis
 capabilities without publishing private constructors. No unchecked dynamic-to-`T` primitive is
 available to application or platform code.
 
-Decoding validates shape, inserts defaults, validates ranges and invokes authorized conversions.
-It returns structured errors with field/case paths and stable codes, plus expected shape/bounds;
+Decoding validates shape and invokes authorized conversions.
+It returns structured errors with field/case paths and stable codes, plus expected shape text;
 libraries supply presentation text. Collect independent field errors in declaration order and
 sort unknown-field errors by key. Do not include opaque backing values in diagnostics. Failure
 must release intermediate values through ordinary ownership rules; no partially built `T` escapes.
@@ -227,12 +227,12 @@ never round an integer through a JS number to make that choice. The JS POJO enco
 below is one consumer's contract, not a mandatory encoding for every JSON library.
 
 Keep type structure and owner authorization separate from configuration policy in the API.
-Expose defaults/ranges as metadata so codecs can select documented policies for missing fields,
-unknown fields and application of configuration constraints. The strict configuration behavior
-in this plan remains the default; additional policies need an explicit checked decode/encode
-option or validation layer, not duplicated unchecked constructors. No policy may bypass scalar
-bounds, nominal identity or an opaque owner's conversion. Prove this separation in stage 1
-before freezing the public signatures.
+Defaults are configuration policy so codecs can select documented policies for missing fields,
+unknown fields and application of configuration constraints; they are specified by the separate
+record field defaults plan. The strict configuration behavior in this plan remains the default;
+additional policies need an explicit checked decode/encode option or validation layer, not
+duplicated unchecked constructors. No policy may bypass nominal identity or an opaque owner's
+conversion. Prove this separation in stage 1 before freezing the public signatures.
 
 The compiler supplies only the bounded, type-specific bridge between Input and T, plus the
 descriptor. JSON parsing, writing and schema-directed mapping can live in userland without a
@@ -269,36 +269,14 @@ invalidation even if the public wire descriptor is unchanged.
 
 ## Metadata, defaults and validation
 
-Add a bounded declarative customization block attached to `derive schema`. Prefer a dedicated
-checked form over an arbitrary function returning a schema: the compiler and host generators
-need deterministic metadata before executing the application. Do not overload an unrelated
-ordinary member named `schema` as an implicit hook. Finalize grammar alongside conversion clauses.
+Descriptions come from documentation comments attached to the type, record fields and enum
+cases, per the [doc comments plan](doc-comments-plan.md). They are metadata only: they never
+rename external keys, never affect decode/encode acceptance, and validation is unchanged when
+only a description changes. Field and case order is declaration order.
 
-Initially support type/field labels and help text, field defaults, inclusive numeric minimum and
-maximum, and enum case labels. Metadata addresses real field/case paths, including nested paths;
-reject missing or duplicate paths and incompatible annotations. Labels never rename external
-keys. CLI short flags, widgets and layout remain library choices. Field order remains declaration
-order, independent of annotation order.
-
-Defaults are finite literal data in the field's schema input representation. Validate their
-shape, numeric bounds and range constraints at checking time using the same validation rules.
-Defaults requiring an arbitrary owner conversion are deferred initially: the compiler must not
-run conversion code at build time. Reject a default for such a subtree with a targeted diagnostic.
-Store checked canonical defaults, not unevaluated source expressions or foreign values.
-
-Use these shared rules across every consumer:
-
-- An omitted required field fails unless it has a default. An omitted `Option` field defaults to
-  absence, unless an explicit default overrides that rule.
-- Defaults apply only to omission. Explicit absence, malformed values and out-of-range values
-  do not trigger fallback. Never clamp, truncate, wrap or substitute a default after failure.
-- Nested fields receive their defaults once their containing record is present. A missing
-  required containing record is not synthesized from its children's defaults.
-- Bounds must fit the scalar, be finite where applicable and satisfy minimum <= maximum.
-  A default must satisfy the resulting constraint. Display labels/help never affect validation.
-
-This is validation metadata, not arbitrary cross-field predicates. Owners can use the explicit
-conversion mechanism when a public wire type needs additional invariant checks.
+Defaults are specified by the separate [record field defaults plan](record-field-defaults-plan.md),
+not by this feature. Numeric bounds are out of scope: applications that need more validation do
+it in ordinary code.
 
 ## JavaScript conversion
 
@@ -336,7 +314,7 @@ For TS/browser code, the decoder constructs values through the generated checked
 Wasm/browser, JS validation produces the supported wire data and generated host bindings transfer
 it to the same checked constructor. The host bindings plan owns memory, copying, errors and ABI
 versions; never pass an unchecked POJO or expose a raw Wasm aggregate as this public API.
-Native and JS validation must agree on admitted semantic values, defaults and error codes/paths.
+Native and JS validation must agree on admitted semantic values and error codes/paths.
 
 ## Compiler integration and caching
 
@@ -356,8 +334,8 @@ Native and JS validation must agree on admitted semantic values, defaults and er
 
 Use one semantic schema representation for Laminar descriptors, generated codecs, JS declarations
 and host artifact metadata. A schema fingerprint includes canonical identities, ordered structure,
-constraints, defaults, external encoding version and generator version. Build keys also track
-codec/conversion code and dependencies. A label/help-only change still invalidates generated
+constraints, external encoding version and generator version. Build keys also track
+codec/conversion code and dependencies. A description-only change still invalidates generated
 help/forms. Do not include backend layouts or absolute source paths in portable schema identities.
 
 Follow existing deferred-error policy. An invalid derive reports source diagnostics and exports
@@ -395,41 +373,21 @@ the interface, not every ownership mode.
   `enum-case`, `option-tag` and `unsupported`. Consumer tokenization may add codes before Input is
   built (`bool-token` and `missing-value` in the CLI prototype); those are not schema-core codes.
 - Descriptor nodes are `BoolKind`, `StringKind`, `IntegerKind`, `FloatKind`, `RecordKind`,
-  `EnumKind`, `OptionKind` and `NominalKind`. A record's fields and an enum's cases carry a source
-  `key` and a display `label`; integer bounds are `Option(String)` canonical text. Field and case
-  order is declaration order. Labels never rename keys.
+  `EnumKind`, `OptionKind` and `NominalKind`. A record's fields and an enum's cases carry a
+  source `key` and an optional `description: Option(String)`. A nominal carries its type's
+  description separately from its source name. Field and case order is declaration order.
+  Descriptions never rename keys.
 - Input nodes are `IBool`, `IString`, `IInteger`, `IFloat`, `IRecord`, `IEnum`, `INone` and
   `ISome`. `IRecord` is an ordered key/value list; the other spellings are semantic and may move
   into the prelude when derivation is implemented.
 
 ### Settled customization grammar
 
-A `derive schema` item may carry one bounded block. Each clause is one annotation of one path;
-repeating a path with the same annotation is an error, and field clauses never change declaration
-order:
-
-```laminar
-impl Settings {
-    derive schema {
-        label "Settings"
-        help "Configure the image."
-        field "title" label "Title"
-        field "title" help "The window title."
-        field "title" default "Untitled"
-        field "width" min 1
-        field "width" max 3840
-        case "mode.compact" label "Compact"
-    }
-}
-```
-
-Paths are quoted source field/case keys with dots for nesting. `min`/`max` are canonical numeric
-literals checked against the scalar and `min <= max`. A default is a finite literal in the
-field's Input shape (booleans, strings, numbers, enum case names, `none` and `some(<literal>)`),
-checked with the same bounds at declaration time and stored canonically. Metadata only validates:
-labels and help never affect acceptance, and no clause is an arbitrary predicate. The compiler
-rejects missing paths, duplicate paths, incompatible annotations and defaults under an owner
-conversion.
+There is no metadata block. Descriptions come from documentation comments attached to the type,
+record fields and enum cases, per the
+[doc comments plan](doc-comments-plan.md#syntax-and-association). Descriptions are never keys,
+never affect acceptance correctness and never rename external keys. Field and case order is
+declaration order.
 
 ### Settled opaque conversion clause
 
@@ -465,11 +423,9 @@ The tests cover: a descriptor-driven CLI and form model that never name `Setting
 construction of the opaque nominal type only through `Schema(Settings)`; rejection of a
 descriptor or another nominal schema in that position; missing/unknown/duplicate/mistyped input;
 exact 64-bit integer tokens preserved as text; duplicate JSON keys preserved by the syntax tree;
-nested options with an explicit `tag` encoding; and JSON mapping that does not synthesize defaults
-or bypass decoding.
+nested options with an explicit `tag` encoding; and JSON mapping that does not bypass decoding.
 
-Still deferred to later stages: compiler derivation and module publication, Int/U64/Float
-checking and bounds, defaults/ranges implementation, sorted unknown-key errors, full decimal
+Still deferred to later stages: Int/U64/Float checking, sorted unknown-key errors, full decimal
 float parsing and formatting, every backend, and both ownership modes. The JSON parser is a
 bounded stage 1 grammar with a documented escape set; production limits, complete Unicode
 formatting and policy selection belong to the staged JSON work.
@@ -508,8 +464,8 @@ Status: done (2026-12-04); see [`test/schema-stage2.test.ts`](../../test/schema-
   `eq` and `schema` requests are reported independently.
 - **Mode.** Derivation requires dual mode; a pure program reports `schema-mode` rather than
   reaching an ownership error in the library. Pure ownership is stage 4.
-- **Deferred to stage 3.** Exact integer and float bounds/parsing, finite-float rejection,
-  defaults/labels/ranges, sorted unknown keys, and full decimal formatting. Stage 2 rejects
+- **Deferred to stage 3.** Exact integer and float parsing, finite-float rejection,
+  sorted unknown keys, and full decimal formatting. Stage 2 rejects
   non-canonical integer text and non-canonical enum cases but does not yet range-check values.
 
 ## Delivery stages and acceptance gates
@@ -546,13 +502,12 @@ produce useful source-linked diagnostics. The feature works without selecting a 
 
 ### 3. Add metadata and common validation
 
-Implement labels/help, checked paths, defaults, ranges and structured errors. Complete the exact
-integer and decimal float parsing contract. Publish one backend-independent fixture corpus of
+Descriptions come from attached documentation comments. Complete the exact integer and decimal float parsing contract. Publish one backend-independent fixture corpus of
 valid inputs, canonical outputs and expected validation codes/paths.
 
-Gate: defaults, nested omissions, unknown/duplicate keys, numeric boundaries, invalid enum cases,
-owner conversion failures and encode/decode domain rules pass the same corpus. Invalid metadata
-is rejected at its declaration, not while rendering a form.
+Gate: nested omissions, unknown/duplicate keys, invalid enum cases, owner conversion failures
+and encode/decode domain rules pass the same corpus. Invalid descriptions are rejected at
+their declaration, not while rendering a form.
 
 ### 4. Generate JS and prove backend parity
 
@@ -569,7 +524,7 @@ values, and repeated decoding neither leaks nor retains stale configuration.
 
 Connect `type Config derives schema` to platform requirement matching and generated host wrappers.
 Use a Settings module imported as Config for both native CLI parsing and browser form/POJO input.
-Exercise cache changes for fields, defaults, help text, conversion bodies and encoding versions.
+Exercise cache changes for fields, conversion bodies and encoding versions.
 
 Gate: one Config drives both native CLIs and both browser products in the parent `imageDraw`
 example, without application-specific parser/UI code. All products agree on validation. Schema
