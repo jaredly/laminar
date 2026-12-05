@@ -1,6 +1,7 @@
 // Platform-neutral synchronous source graph. Hosts supply canonical identities and exact spelling.
 import { CompileError, resolvePolicy, type TypeErrorMode } from './frontend.ts';
 import { parseSource } from './parse.ts';
+import { indexDocComments, type DocIndex } from './frontend/doc-comments.ts';
 import { SourceRegistry, type SourceUnit } from './sources.ts';
 import type { Diagnostic } from './diagnostics.ts';
 import type { ImportItem, TopItem } from './frontend/ast.ts';
@@ -33,6 +34,8 @@ export type ModuleUnit = {
     imports: ModuleEdge[];
     /** Capitalized canonical filename, or undefined for a program. */
     typeName?: string;
+    /** The file's documentation index, cached with this immutable source snapshot. */
+    docs: DocIndex;
 };
 export type ModuleGraphOptions = {
     host?: ModuleHost;
@@ -210,10 +213,16 @@ export function loadModuleGraph(rootSource: SourceUnit, options: ModuleGraphOpti
                 incoming.source,
                 incoming.item.loc,
             );
-        const unit: ModuleUnit = { source, items: [], imports: [], typeName };
+        const parsed = parseSource(source.text);
+        const unit: ModuleUnit = {
+            source,
+            items: [],
+            imports: [],
+            typeName,
+            docs: indexDocComments(source.text, parsed),
+        };
         units.set(source.id, unit);
         states.set(source.id, 'visiting');
-        const parsed = parseSource(source.text);
         diagnostics.push(
             ...parsed.diagnostics.map((d) => ({
                 ...d,

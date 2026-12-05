@@ -32,6 +32,7 @@ import { stronglyConnected } from './strongly-connected.ts';
 import { isBuiltinTypeName, isPreludeTypeName } from './type-names.ts';
 import { TypeDiagnostic } from './types.ts';
 import { deriveSchema, schemaCycle, type SchemaDerivation } from './schema-derive.ts';
+import { descriptionAt, type DocIndex } from './doc-comments.ts';
 import { parseSource } from '../parse.ts';
 
 type TopItem = Exclude<SourceTopItem, { type: 'import' }>;
@@ -193,6 +194,8 @@ export function expandImpls(
     importedSchema: ReadonlyMap<string, string> = new Map(),
     /** Whether the coordinator supplies the Schema capability module. */
     schemaModule = true,
+    /** The file's documentation index, for descriptions in generated schemas. */
+    docs?: DocIndex,
 ): Expansion {
     const source = raw.map((item) => {
         if (item.type === 'import')
@@ -712,6 +715,7 @@ export function expandImpls(
         localSchemaTypes: usableSchemaTypes,
         declaredSchemaTypes,
         imported: importedSchema,
+        docs,
     });
     for (const pending of schemaRequests) {
         if (!usableSchemaTypes.has(pending.type)) continue;
@@ -756,10 +760,14 @@ export function expandImpls(
         for (const pending of schemaRequests) {
             if (failedSchemaTypes.has(pending.type) || !usableSchemaTypes.has(pending.type))
                 continue;
+            // The type's description is the documentation comment on its declaration; the
+            // derive item's own block, if any, is tooling metadata and does not replace it.
+            const description = docs ? descriptionAt(docs, pending.declared.loc) : undefined;
             const derivation = deriveSchema(
                 {
                     typeName: pending.type,
-                    label: pending.type.slice(pending.type.lastIndexOf('.') + 1),
+                    name: pending.type.slice(pending.type.lastIndexOf('.') + 1),
+                    ...(description !== undefined ? { description } : {}),
                     backing: pending.declared.backing,
                     ...(pending.request.wire ? { wire: pending.request.wire } : {}),
                     opaque: !!pending.declared.opaque,

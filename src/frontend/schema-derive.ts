@@ -7,6 +7,7 @@
 // `Schema(U)` capabilities; for an imported type the call is a placeholder replaced by that
 // member's canonical identity, because a source file need not be able to spell it.
 import type { Type, TypeDecl } from './ast.ts';
+import { descriptionAt, type DocIndex } from './doc-comments.ts';
 import { TypeDiagnostic } from './types.ts';
 
 /** What `derive schema` may look at while a file is being expanded. */
@@ -21,13 +22,17 @@ export type SchemaDeriveContext = {
     declaredSchemaTypes?: ReadonlySet<string>;
     /** Imported type identities that carry a schema, by identity, with the `schema` member identity. */
     imported: ReadonlyMap<string, string>;
+    /** The file's documentation index, for reading record-field descriptions. */
+    docs?: DocIndex;
 };
 
 export type SchemaDeriveRequest = {
     /** The type's full source name, which is also how the generated member is named. */
     typeName: string;
-    /** The display label of the outermost NominalKind. */
-    label: string;
+    /** The source name of the outermost NominalKind. */
+    name: string;
+    /** The description attached to the type's declaration, if it has one. */
+    description?: string;
     /** The resolved backing type. */
     backing?: Type;
     /** The owner-selected wire type, already resolved, if the derive uses conversion. */
@@ -49,9 +54,9 @@ type NominalRef = { kind: 'local'; name: string } | { kind: 'imported'; placehol
 type Shape =
     | { kind: 'scalar'; name: Scalar }
     | { kind: 'option'; inner: Shape }
-    | { kind: 'record'; fields: { key: string; shape: Shape }[] }
+    | { kind: 'record'; fields: { key: string; description?: string; shape: Shape }[] }
     | { kind: 'enum'; cases: string[] }
-    | { kind: 'nominal'; ref: NominalRef; label: string };
+    | { kind: 'nominal'; ref: NominalRef; name: string };
 
 /** A generated source text and the canonical identities it refers to. */
 type Out = {
@@ -61,6 +66,26 @@ type Out = {
 };
 
 const q = (text: string): string => JSON.stringify(text);
+/**
+ * A description as a Laminar string literal. `JSON.stringify` is not enough: the lexer does not
+ * read `\uXXXX`, and it reads `$\{` as interpolation, so every character the lexer gives meaning
+ * to is escaped here and everything else passes through as written.
+ */
+const literal = (text: string): string => {
+    const escapes: Record<string, string> = {
+        '\\': '\\\\',
+        '"': '\\"',
+        $: '\\$',
+        '\n': '\\n',
+        '\r': '\\r',
+        '\t': '\\t',
+        '\b': '\\b',
+    };
+    return `"${text.replace(/[\\ "$\n\r\t\b]/gu, (char) => escapes[char] ?? char)}"`;
+};
+/** An `Option(String)` of a description, for the generated descriptor. */
+const optionOf = (text: string | undefined): string =>
+    text === undefined ? 'Option.None' : `Option.Some(${literal(text)})`;
 const pathText = (path: readonly string[]): string =>
     path.length ? `\`${path.join('.')}\`` : 'the root value';
 
@@ -82,11 +107,15 @@ class Shaper {
                         path,
                         'an open record, whose remaining fields are unknown',
                     );
-                const fields: { key: string; shape: Shape }[] = [];
+                const fields: { key: string; description?: string; shape: Shape }[] = [];
                 for (const field of type.fields) {
                     const shape = this.shape(field.type, [...path, field.name], false);
                     if (!isShape(shape)) return shape;
-                    fields.push({ key: field.name, shape });
+                    // A field's description is its documentation comment, if it has one.
+                    const description = this.context.docs
+                        ? descriptionAt(this.context.docs, field.loc)
+                        : undefined;
+                    fields.push({ key: field.name, ...(description ? { description } : {}), shape });
                 }
                 return { kind: 'record', fields };
             }
@@ -184,7 +213,7 @@ class Shaper {
             return {
                 kind: 'nominal',
                 ref: { kind: 'local', name: target },
-                label: baseName(target),
+                name: baseName(target),
             };
         if (this.context.localTypes.has(target))
             return new TypeDiagnostic(
@@ -196,7 +225,7 @@ class Shaper {
             );
         const member = this.context.imported.get(target);
         if (member !== undefined)
-            return { kind: 'nominal', ref: this.imported(member), label: baseName(written) };
+            return { kind: 'nominal', ref: this.imported(member), name: baseName(written) };
         return new TypeDiagnostic(
             'schema-missing-permission',
             loc,
@@ -382,11 +411,9 @@ export function deriveSchema(
     const shape = shaper.shape(request.backing, [], true);
     if (!isShape(shape)) return { error: shape };
 
-    const label = q(request.label);
-    const descriptor =
-        shape.kind === 'enum'
-            ? `Schema.nominalKind(${label}, ${descriptorOf(out, shape)})`
-            : `Schema.nominalKind(${label}, ${descriptorOf(out, shape)})`;
+    const name = q(request.name);
+    const description = optionOf(request.description);
+    const descriptor = `Schema.nominalKind(${name}, ${description}, ${descriptorOf(out, shape)})`;
     const decode = decodeOwner(out, shape, request.typeName, 'input');
     const encode = encodeOwner(out, shape, request.typeName, 'value');
     const source = [
@@ -422,19 +449,21 @@ function descriptorOf(out: Out, shape: Shape): string {
                   ? 'Schema.boolKind("Bool")'
                   : shape.name === 'String'
                     ? 'Schema.stringKind("String")'
-                    : `Schema.integerKind(${q(shape.name)}, Option.None, Option.None)`;
+                    : `Schema.integerKind(${q(shape.name)})`;
         case 'option':
             return `Schema.optionKind(${descriptorOf(out, shape.inner)})`;
         case 'record':
             return `Schema.recordKind([${shape.fields
                 .map(
                     (field) =>
-                        `Schema.field(${q(field.key)}, ${q(field.key)}, ${descriptorOf(out, field.shape)})`,
+                        `Schema.field(${q(field.key)}, ${optionOf(field.description)}, ${descriptorOf(out, field.shape)})`,
                 )
                 .join(', ')}])`;
         case 'enum':
+            // A case's description from source is proposed (doc-comments-plan stage 4), so
+            // cases carry no description yet.
             return `Schema.enumKind([${shape.cases
-                .map((name) => `Schema.enumCase(${q(name)}, ${q(name)})`)
+                .map((name) => `Schema.enumCase(${q(name)}, Option.None)`)
                 .join(', ')}])`;
         case 'nominal':
             return `Schema.describe(${schemaRef(shape.ref)}())`;
@@ -457,15 +486,13 @@ const decodeCall = (name: Scalar): string =>
                   : 'Schema.decodeU64';
 
 const expectedOf = (shape: Shape): string =>
-    shape.kind === 'scalar'
+    shape.kind === 'scalar' || shape.kind === 'nominal'
         ? shape.name
-        : shape.kind === 'nominal'
-          ? shape.label
-          : shape.kind === 'record'
-            ? 'record'
-            : shape.kind === 'option'
-              ? 'option'
-              : 'enum';
+        : shape.kind === 'record'
+          ? 'record'
+          : shape.kind === 'option'
+            ? 'option'
+            : 'enum';
 
 /** An expression of type `Result(T, List(ValidationError))` decoding `value` as `shape`. */
 function decodeValue(out: Out, shape: Shape, value: string, path: readonly string[]): string {
@@ -542,7 +569,7 @@ function decodeOwner(out: Out, shape: Shape, typeName: string, value: string): s
 /** A record decoder; with `typeName` it constructs that nominal record, else a structural one. */
 function decodeRecordValue(
     out: Out,
-    fields: readonly { key: string; shape: Shape }[],
+    fields: readonly { key: string; description?: string; shape: Shape }[],
     value: string,
     path: readonly string[],
     typeName?: string,
@@ -561,7 +588,7 @@ function decodeRecordValue(
     const descriptor = `[${fields
         .map(
             (field) =>
-                `Schema.field(${q(field.key)}, ${q(field.key)}, ${descriptorOf(out, field.shape)})`,
+                `Schema.field(${q(field.key)}, ${optionOf(field.description)}, ${descriptorOf(out, field.shape)})`,
         )
         .join(', ')}]`;
     const unknown = `Schema.unknownErrors(${descriptor}, ${p}, ${entries})`;

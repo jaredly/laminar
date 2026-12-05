@@ -9,6 +9,7 @@ import { SourceRegistry, type SourceUnit } from './sources.ts';
 import { unitIdentity, decodeDeclarationIdentity } from './frontend/identity.ts';
 // The platform-neutral front end: this module and its imports must run in a browser.
 import { parseSource } from './parse.ts';
+import { indexDocComments, type DocIndex } from './frontend/doc-comments.ts';
 export { parseSource } from './parse.ts';
 export type { ParseReport, ParsedItem, Recovery } from './parse.ts';
 import {
@@ -778,6 +779,8 @@ export function analyzeUnit(
         poisoned?: ReadonlyMap<string, Diagnostic>;
         /** Imported type identities that publish a schema, with their `schema` member identity. */
         schemaImports?: ReadonlyMap<string, string>;
+        /** The unit's documentation index, for descriptions in generated schemas. */
+        docs?: DocIndex;
     },
 ) {
     options.sources.add(source);
@@ -795,6 +798,7 @@ export function analyzeUnit(
             typeErrors: options.typeErrors,
             poisoned: options.poisoned,
             schemaImports: options.schemaImports,
+            docs: options.docs,
         });
         const qualify = (e: Elaboration): Elaboration => ({
             ...e,
@@ -884,14 +888,18 @@ function analyze(
         poisoned?: ReadonlyMap<string, Diagnostic>;
         /** Imported type identities that publish a schema, with their `schema` member identity. */
         schemaImports?: ReadonlyMap<string, string>;
+        /** The file's documentation index, for descriptions in generated schemas. */
+        docs?: DocIndex;
     },
 ) {
     const policy = options.policy ?? resolvePolicy(source, options.mode);
     let items = options.items;
+    let docs = options.docs;
     if (!items) {
         const report = parseSource(source);
         if (report.diagnostics.length || !report.complete)
             throw CompileError.of(source, report.diagnostics);
+        docs = docs ?? indexDocComments(source, report);
         const parsed = report.items.map((parsed) => {
             if (parsed.kind !== 'valid') throw new Error('invalid item passed the parse gate');
             return parsed.value;
@@ -921,6 +929,7 @@ function analyze(
         options.transform,
         options.schemaImports,
         options.schemaImports !== undefined,
+        docs,
     );
     // A mistake in one item is no reason to say nothing about the others.
     const problems: Diagnostic[] = [],

@@ -394,6 +394,7 @@ export function analyzeProgram(root: SourceUnit, options: ModuleGraphOptions = {
                 typeErrors: options.typeErrors,
                 poisoned,
                 schemaImports,
+                docs: unit.docs,
             });
             diagnostics.push(...report(checked.diagnostics));
             /** The public path of an identity this file declares, if it has one. */

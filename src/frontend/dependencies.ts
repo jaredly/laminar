@@ -12,6 +12,7 @@ import {
     type TypeDecl,
 } from './ast.ts';
 import { captureUses } from './captures.ts';
+import type { DocIndex } from './doc-comments.ts';
 import { expandImpls, type ImplError, type Names, type Scope, type Expansion } from './impls.ts';
 import { decodeDeclarationIdentity } from './identity.ts';
 import { stronglyConnected } from './strongly-connected.ts';
@@ -172,8 +173,10 @@ export function prepareFile(
     transform?: (expanded: Expansion) => Expansion,
     schemaImports?: ReadonlyMap<string, string>,
     schemaModule = true,
+    /** The file's documentation index, for descriptions in generated schemas. */
+    docs?: DocIndex,
 ): Prepared {
-    const raw = expandImpls(source, outer, scope, schemaImports, schemaModule);
+    const raw = expandImpls(source, outer, scope, schemaImports, schemaModule, docs);
     const expanded = transform ? transform(raw) : raw;
     const { items, orphan } = attachSignatures(expanded.items);
     // A name is its first declaration. A later one is refused when it is checked.
