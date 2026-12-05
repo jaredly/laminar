@@ -55,7 +55,7 @@ type Shape =
     | { kind: 'scalar'; name: Scalar }
     | { kind: 'option'; inner: Shape }
     | { kind: 'record'; fields: { key: string; description?: string; shape: Shape }[] }
-    | { kind: 'enum'; cases: string[] }
+    | { kind: 'enum'; cases: { name: string; description?: string }[] }
     | { kind: 'nominal'; ref: NominalRef; name: string };
 
 /** A generated source text and the canonical identities it refers to. */
@@ -115,7 +115,11 @@ class Shaper {
                     const description = this.context.docs
                         ? descriptionAt(this.context.docs, field.loc)
                         : undefined;
-                    fields.push({ key: field.name, ...(description ? { description } : {}), shape });
+                    fields.push({
+                        key: field.name,
+                        ...(description ? { description } : {}),
+                        shape,
+                    });
                 }
                 return { kind: 'record', fields };
             }
@@ -134,7 +138,16 @@ class Shaper {
                         path,
                         'a union case with a payload; payload unions are not yet supported',
                     );
-                return { kind: 'enum', cases: type.cases.map((one) => one.name) };
+                return {
+                    kind: 'enum',
+                    // A case's description is its documentation comment, if it has one.
+                    cases: type.cases.map((one) => {
+                        const description = this.context.docs
+                            ? descriptionAt(this.context.docs, one.loc)
+                            : undefined;
+                        return { name: one.name, ...(description ? { description } : {}) };
+                    }),
+                };
             }
             case 'id':
                 return this.named(type.text, type.loc, path);
@@ -460,10 +473,8 @@ function descriptorOf(out: Out, shape: Shape): string {
                 )
                 .join(', ')}])`;
         case 'enum':
-            // A case's description from source is proposed (doc-comments-plan stage 4), so
-            // cases carry no description yet.
             return `Schema.enumKind([${shape.cases
-                .map((name) => `Schema.enumCase(${q(name)}, Option.None)`)
+                .map((one) => `Schema.enumCase(${q(one.name)}, ${optionOf(one.description)})`)
                 .join(', ')}])`;
         case 'nominal':
             return `Schema.describe(${schemaRef(shape.ref)}())`;
@@ -628,12 +639,19 @@ function decodeRecordValue(
 }`;
 }
 
-function decodeEnum(shape: { cases: string[] }, typeName: string, value: string): string {
+function decodeEnum(
+    shape: { cases: { name: string; description?: string }[] },
+    typeName: string,
+    value: string,
+): string {
     const name = '__case';
-    const expected = q(shape.cases.join('|'));
+    const expected = q(shape.cases.map((one) => one.name).join('|'));
     const chain = shape.cases.length
         ? `${shape.cases
-              .map((one) => `if ${name} == ${q(one)} then { Schema.Result.Ok(${typeName}.${one}) }`)
+              .map(
+                  (one) =>
+                      `if ${name} == ${q(one.name)} then { Schema.Result.Ok(${typeName}.${one.name}) }`,
+              )
               .join(
                   ' else ',
               )} else { Schema.Result.Err([Schema.error([], "enum-case", ${expected})]) }`
@@ -742,7 +760,10 @@ function encodeOwner(out: Out, shape: Shape, typeName: string, value: string): s
     if (shape.kind === 'record') return encodeRecord(out, shape.fields, value, [], typeName);
     if (shape.kind === 'enum') {
         const arm = shape.cases
-            .map((one) => `${typeName}.${one} -> Schema.Result.Ok(Schema.Input.IEnum(${q(one)}))`)
+            .map(
+                (one) =>
+                    `${typeName}.${one.name} -> Schema.Result.Ok(Schema.Input.IEnum(${q(one.name)}))`,
+            )
             .join('\n        ');
         return `{
     match ${value} {

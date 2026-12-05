@@ -1,6 +1,6 @@
 # Plan: load-bearing documentation comments
 
-Status: stages 1 and 2 implemented; stage 3 partially implemented (2026-12-05). This plan supplies
+Status: stages 1, 2, 3 and 4 implemented (2026-12-05). This plan supplies
 the descriptions that phase 3 of the [`derive schema`
 plan](derive-schema-plan.md#3-add-metadata-and-common-validation) consumes. It also implements the
 documentation-comment attachment rule required by the [language server
@@ -33,7 +33,7 @@ rename fields, cases or external keys.
 The feature is metadata only. It does not affect parsing meaning, type checking, ownership,
 lowering, runtime behavior, equality or type identity. It is load-bearing in two places:
 
-- schema descriptors expose descriptions for nominal types, record fields and (proposed) enum
+- schema descriptors expose descriptions for nominal types, record fields and enum
   cases;
 - the language server uses them for hover, completion and document symbols.
 
@@ -69,8 +69,8 @@ Deferred:
 - descriptions for builtin declarations (the language server plan already reserves a policy for
   builtin metadata);
 - parameter descriptions and local-binding descriptions;
-- union-case descriptions are **proposed** below but need confirmation; they are not needed for
-  top-level forms or record fields, but the schema descriptor already has a place for them.
+- union-case descriptions are in scope below; they are not needed for top-level forms or
+  record fields, but the schema descriptor already has a place for them.
 
 ## Existing foundations
 
@@ -168,7 +168,7 @@ Documentable nodes:
   `DeriveItem`);
 - every member of an `ImplItem.items` list, under the same rules;
 - every field of a record type (`TypeEntry`), including record types nested in another type;
-- proposed: every case of a union type in a nominal backing.
+- every case of a union type in a nominal backing.
 
 Not documentable:
 
@@ -238,7 +238,7 @@ This plan's phase 3 integration is the only compiler consumer:
 
 - the nominal type declaration's description becomes the root `NominalKind` description;
 - a record field's description becomes that `Field`'s description;
-- proposed: a union case's description becomes that `Case`'s description;
+- a union case's description becomes that `Case`'s description;
 - derivation reads the `DocIndex` through its existing context/request rather than re-scanning
   source; nested nominal types contribute their own descriptions through their runtime
   descriptors;
@@ -339,9 +339,9 @@ Gate: hover over a type, function, constant, impl member and field shows its des
 formatter preserves every doc block; no editor feature invents documentation when none is
 attached.
 
-### 4. Union cases and further forms (proposed)
+### 4. Union cases and further forms
 
-If confirmed, attach descriptions to union cases in nominal backings and expose them as
+Attach descriptions to union cases in nominal backings and expose them as
 `Case.description`. This is required if schema case descriptions are to come from source.
 Builtin documentation, block doc comments and structured tags remain separate follow-ups.
 
@@ -369,8 +369,8 @@ from this metadata system.
 Confirm these in stage 1:
 
 1. **Union cases.** Include `///` before cases of a nominal union in the same attachment rule?
-   Recommended yes, because the schema descriptor already describes cases and there is otherwise
-   no source for their descriptions.
+   Decided yes: cases of a union in a nominal backing attach and their descriptions reach the
+   schema descriptor (`Case.description`).
 2. **Strict blank-line rule.** Keep blank lines as a separator with silent non-attachment, or
    allow attachment across a blank line like some editors? Recommended strict and silent.
 3. **Tests, rejects and imports.** They are top-level forms and get descriptions in the AST/index,

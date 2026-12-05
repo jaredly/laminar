@@ -82,34 +82,35 @@ const isDeclaration = (item: TopItem): boolean => {
  */
 const attachmentPoints = (report: ParseReport): Set<number> => {
     const points = new Set<number>();
-    const walkType = (type: Type): void => {
+    const walkType = (type: Type, inNominal: boolean): void => {
         switch (type.type) {
             case 'record':
                 for (const field of type.fields) {
                     points.add(field.loc);
-                    walkType(field.type);
+                    walkType(field.type, inNominal);
                 }
                 break;
             case 'lens':
-                walkType(type.left);
-                if (type.right) walkType(type.right);
+                walkType(type.left, inNominal);
+                if (type.right) walkType(type.right, inNominal);
                 break;
             case 'constr':
-                type.args?.forEach(walkType);
+                type.args?.forEach((arg) => walkType(arg, inNominal));
                 break;
             case 'mut':
-                walkType(type.value);
+                walkType(type.value, inNominal);
                 break;
             case 'tuple':
-                type.items.forEach(walkType);
+                type.items.forEach((item) => walkType(item, inNominal));
                 break;
             case 'union':
-                // Cases are not documentable yet; only record types nested in their arguments.
-                for (const kase of type.cases) kase.args.forEach(walkType);
+                // Cases of a union inside a nominal backing are documentable (stage 4).
+                if (inNominal) for (const kase of type.cases) points.add(kase.loc);
+                for (const kase of type.cases) kase.args.forEach((arg) => walkType(arg, inNominal));
                 break;
             case 'fn':
-                type.args.forEach(walkType);
-                walkType(type.body);
+                type.args.forEach((arg) => walkType(arg, inNominal));
+                walkType(type.body, inNominal);
                 // `needs` is skipped: its fields reuse `TypeField` but have no descriptions.
                 break;
         }
@@ -125,13 +126,13 @@ const attachmentPoints = (report: ParseReport): Set<number> => {
                 for (const member of item.items) walkMember(member);
                 break;
             case 'nominal':
-                walkType(item.backing);
+                walkType(item.backing, true);
                 break;
             case 'type-alias':
-                walkType(item.alias);
+                walkType(item.alias, false);
                 break;
             case 'decl':
-                walkType(item.ann);
+                walkType(item.ann, false);
                 break;
         }
     };

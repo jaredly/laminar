@@ -498,3 +498,68 @@ describe('derive schema stage 2: rejected shapes and modes', () => {
         ]);
     });
 });
+
+describe('derive schema stage 4: enum case descriptions', () => {
+    const enumModule = `type Mode := [
+    /// The compact mode.
+    Compact
+    /// The full mode.
+    Full
+]
+impl Mode {
+    derive schema
+}
+`;
+    it('carries case descriptions in the generated descriptor', () => {
+        const result = execute(
+            `import Mode
+{
+    let schema = Mode.schema()
+    let described = match Schema.describe(schema) {
+        Schema.Descriptor.NominalKind(_, _, inner) -> match inner {
+            Schema.Descriptor.EnumKind(cases) -> match cases {
+                [c, ..._] -> match c.description {
+                    Option.None -> "\${c.key}:none"
+                    Option.Some(text) -> "\${c.key}:\${text}"
+                }
+                _ -> "no cases"
+            }
+            _ -> "not-enum"
+        }
+        _ -> "not-nominal"
+    }
+    described
+}`,
+            { '/app/Mode.lm': enumModule },
+        );
+        expect(result).toBe('Compact:The compact mode.');
+    });
+    it('a case without a doc comment falls back to its key', () => {
+        const result = execute(
+            `import Mode
+{
+    let schema = Mode.schema()
+    let described = match Schema.describe(schema) {
+        Schema.Descriptor.NominalKind(_, _, inner) -> match inner {
+            Schema.Descriptor.EnumKind(cases) -> match cases {
+                [c, ..._] -> match c.description {
+                    Option.None -> "\${c.key}:none"
+                    Option.Some(text) -> "\${c.key}:\${text}"
+                }
+                _ -> "no cases"
+            }
+            _ -> "not-enum"
+        }
+        _ -> "not-nominal"
+    }
+    described
+}`,
+            {
+                '/app/Mode.lm': enumModule
+                    .replace('/// The compact mode.\n', '')
+                    .replace('/// The full mode.\n', ''),
+            },
+        );
+        expect(result).toBe('Compact:none');
+    });
+});

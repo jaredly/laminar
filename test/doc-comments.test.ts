@@ -346,3 +346,31 @@ test('the checked items carry attached descriptions, and invent none', () => {
         'Decorative, attached to nothing.',
     ]);
 });
+
+test('union cases in a nominal backing attach', () => {
+    const source = [
+        'type Mode := [',
+        '    /// The compact mode.',
+        '    Compact',
+        '    /// The full mode.',
+        '    Full',
+        ']',
+    ].join('\n');
+    const doc = index(source);
+    expect(descriptionAt(doc, source.indexOf('Compact'))).toBe('The compact mode.');
+    expect(descriptionAt(doc, source.indexOf('Full'))).toBe('The full mode.');
+});
+
+test('union cases outside a nominal backing do not attach', () => {
+    const source = ['type Alias := [', '    /// The compact mode.', '    A', ']', ''].join('\n');
+    const doc = index(source);
+    expect(descriptionAt(doc, source.indexOf('A'))).toBeUndefined();
+});
+
+test('a blank line between a case block and the case keeps it unattached', () => {
+    const source = ['type Mode := [', '    /// The compact mode.', '', '    Compact', ']', ''].join(
+        '\n',
+    );
+    const doc = index(source);
+    expect(descriptionAt(doc, source.indexOf('Compact'))).toBeUndefined();
+});
