@@ -1,4 +1,11 @@
 
+Curren thrust: the platforms!
+-> `derive schema` making it awesome. decode()->Input->Json
+-> host bindings! gotta make a plan for it.
+
+
+---
+
 - [ ] experience of the web playground is bad
     -> should respond as soon as we have inference info
     -> then compilation info comes later
