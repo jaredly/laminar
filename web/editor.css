@@ -29,6 +29,7 @@ select { font-size: 11px; max-width: 190px; padding: 5px 25px 5px 9px; }
 .console-panel { grid-area: console; }
 .types-list { margin: 0; padding: 6px; list-style: none; display: flex; flex-direction: column; gap: 2px; }
 .type-item { display: grid; grid-template-columns: 42px minmax(64px, max-content) minmax(0, 1fr); align-items: baseline; gap: 10px; width: 100%; padding: 6px 9px; border: 1px solid transparent; border-radius: 6px; background: transparent; text-align: left; cursor: pointer; font: 12px/1.55 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+.type-description { padding: 5px 9px 0 61px; color: #93b39a; font: 12px/1.55 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
 .type-item:hover { background: #172335; border-color: #2a3a4e; }
 .type-kind { color: #7e93aa; font-size: 9px; letter-spacing: .8px; text-transform: uppercase; }
 .type-kind.fn { color: #8eb8ff; } .type-kind.constant { color: #e4c79b; } .type-kind.entry { color: #a5e5c8; }

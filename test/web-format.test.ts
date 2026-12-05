@@ -4,6 +4,8 @@ import { Glob } from 'bun';
 import { formatSource } from '../web/format-source.ts';
 import { declaredMode } from '../src/frontend/mode.ts';
 import { defaultConfig, readFile } from '../parser-generator/lexer.ts';
+import { parseSource } from '../src/parse.ts';
+import { indexDocComments } from '../src/frontend/doc-comments.ts';
 
 const commentsOf = (source: string) => {
     const comments: string[] = [];
@@ -38,6 +40,50 @@ it('does not repair invalid source or change empty input', () => {
     expect(formatSource('')).toBe('');
     expect(formatSource('  \n')).toBe('  \n');
     expect(formatSource('// only a comment')).toBe('// only a comment\n');
+});
+
+it('preserves doc-comment blocks before, between and after declarations', () => {
+    const source = [
+        '/// The dependency.',
+        'import Foo',
+        '',
+        '/// Decorative, attached to nothing.',
+        '',
+        '/// The function.',
+        'fn f(x: Int): Int { x }',
+        '/// Trailing.',
+    ].join('\n');
+    const formatted = formatSource(source);
+    for (const text of [
+        '/// The dependency.',
+        '/// Decorative, attached to nothing.',
+        '/// The function.',
+        '/// Trailing.',
+    ]) {
+        expect(formatted).toContain(text);
+    }
+    // The blank line that keeps the decorative block ordinary survives formatting.
+    expect(formatted).toContain('/// Decorative, attached to nothing.\n\n');
+    expect(formatSource(formatted)).toBe(formatted);
+});
+
+it('formatting does not change which declarations doc comments attach to', () => {
+    const source = [
+        '/// Attached to f.',
+        'fn f(x: Int): Int { x }',
+        '',
+        '/// Decorative.',
+        '',
+        '/// Attached to g.',
+        'fn g(y: Int): Int { y }',
+    ].join('\n');
+    const attach = (text: string) => {
+        const doc = indexDocComments(text, parseSource(text));
+        return [...doc.byStart.values()].map((block) => block.text).sort();
+    };
+    const formatted = formatSource(source);
+    expect(attach(formatted)).toEqual(attach(source));
+    expect(attach(formatted)).toEqual(['Attached to f.', 'Attached to g.']);
 });
 
 it('formats every repository example without losing its lexer structure or comments', () => {

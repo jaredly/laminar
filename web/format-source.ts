@@ -27,17 +27,39 @@ export function formatSource(source: string): string {
         throw error;
     }
     let at = 0;
+    /** Source end of the last replayed comment's content, without its terminator. */
+    let emitted = -1;
+    /** Whether that comment was a `///` documentation line, as the doc index counts it. */
+    let emittedDoc = false;
+    /** True when a blank line separates `from` from `to` in the source. */
+    const blank = (from: number, to: number): boolean =>
+        (source.slice(Math.max(0, from), Math.max(from, to)).match(/\n/g) ?? []).length > 1;
+    /** A `///` line that begins its line, so only indentation may precede the slashes. */
+    const docLine = (loc: number, text: string): boolean => {
+        if (!text.startsWith('///') || text.startsWith('////')) return false;
+        const lineStart = source.lastIndexOf('\n', Math.max(0, loc - 1)) + 1;
+        return /^\s*$/.test(source.slice(lineStart, loc));
+    };
     const before = (end: number): string => {
         let text = '';
+        const start = at;
         while (at < comments.length && comments[at].loc < end) {
-            const comment = comments[at++];
+            const comment = comments[at];
+            // A blank line after a doc comment keeps the block describing nothing
+            // after formatting, as it described nothing before.
+            if (at > start && emittedDoc && blank(emitted, comment.loc)) text += '\n';
+            at++;
             // A newline after a block comment can separate source statements.
             // Keep that boundary instead of joining the next token to its last line.
             const newline =
                 !comment.multi ||
                 source.slice(comment.loc + comment.text.length, end).includes('\n');
             text += comment.text.trimEnd() + (newline ? '\n' : ' ');
+            // Content end without the terminator, so one following newline is not a blank.
+            emitted = comment.loc + comment.text.replace(/\r?\n$/, '').length;
+            emittedDoc = docLine(comment.loc, comment.text);
         }
+        if (at > start && emittedDoc && blank(emitted, end)) text += '\n';
         return text;
     };
     const decorate = (original: Node): Node => {

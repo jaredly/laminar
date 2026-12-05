@@ -1,9 +1,12 @@
 # Plan: load-bearing documentation comments
 
-Status: proposed (2026-12-04). This plan supplies the descriptions that phase 3 of the
-[`derive schema` plan](derive-schema-plan.md#3-add-metadata-and-common-validation) consumes. It
-also implements the documentation-comment attachment rule required by the
-[language server plan](language-server-plan.md). No documentation-comment support exists today.
+Status: stages 1 and 2 implemented; stage 3 partially implemented (2026-12-05). This plan supplies
+the descriptions that phase 3 of the [`derive schema`
+plan](derive-schema-plan.md#3-add-metadata-and-common-validation) consumes. It also implements the
+documentation-comment attachment rule required by the [language server
+plan](language-server-plan.md). Stage 3's formatter preservation, `doc-comment` highlight role, and
+playground display landed; the language-server hover/completion/symbols wiring waits on the server
+milestones, which do not exist yet.
 
 ## Goal
 

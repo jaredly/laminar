@@ -8,6 +8,7 @@ export type HighlightRole =
     | 'string'
     | 'escape'
     | 'comment'
+    | 'doc-comment'
     | 'identifier'
     | 'function-declaration'
     | 'parameter-declaration'

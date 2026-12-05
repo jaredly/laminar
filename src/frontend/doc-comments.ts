@@ -22,7 +22,7 @@ export type DocIndex = {
 };
 
 /** A line comment that begins its line with exactly three slashes is a documentation line. */
-const isDocLine = (source: string, token: SourceToken): boolean => {
+export const isDocLine = (source: string, token: SourceToken): boolean => {
     if (token.kind !== 'comment' || !source.startsWith('///', token.start)) return false;
     // `////` is an ordinary comment.
     if (source.startsWith('/', token.start + 3)) return false;

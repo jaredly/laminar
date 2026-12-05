@@ -2,6 +2,8 @@ import { b, list, lit } from '../parser-generator/grammar-lexer.ts';
 import { expect, test } from 'bun:test';
 import { scanSource } from '../parser-generator/lexer.ts';
 import { highlightSource } from '../src/highlight.ts';
+import { indexDocComments } from '../src/frontend/doc-comments.ts';
+import { parseSource } from '../src/parse.ts';
 import { captureSyntax } from '../parser-generator/highlight.ts';
 import { grammar } from '../src/frontend/laminar-parser.ts';
 import { syntax } from '../src/frontend/laminar-syntax.ts';
@@ -60,6 +62,19 @@ test('comments, escapes, characters and interpolation keep their raw spans', () 
         ['/* unterminated\nfn f() {}', 'comment'],
     ]);
     expect(roles('"unterminated\nfn f() {}').every(([, role]) => role === 'string')).toBe(true);
+});
+
+test('doc comments get a distinct role, ordinary comments do not', () => {
+    const source = '/// docs\n// plain\n//// four\nfn f() { 1 } /// trailing\n';
+    const spans = roles(source);
+    expect(spans).toContainEqual(['/// docs\n', 'doc-comment']);
+    expect(spans).toContainEqual(['// plain\n', 'comment']);
+    expect(spans).toContainEqual(['//// four\n', 'comment']);
+    expect(spans).toContainEqual(['/// trailing\n', 'comment']);
+    // The doc index and the highlighter agree on what counts as a doc line.
+    const doc = indexDocComments(source, parseSource(source));
+    expect(doc.blocks).toHaveLength(1);
+    expect(doc.blocks[0].text).toBe('docs');
 });
 
 test('grammar budget exhaustion retains lexical labels throughout the buffer', () => {

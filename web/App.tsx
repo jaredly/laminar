@@ -468,6 +468,9 @@ function InferredTypes({
                 signature.push(item.type.slice(written));
                 return (
                     <li key={`${index}-${item.loc}`}>
+                        {item.description && (
+                            <div className="type-description">{item.description}</div>
+                        )}
                         <div
                             className="type-item"
                             role="button"

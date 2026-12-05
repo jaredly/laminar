@@ -2,6 +2,7 @@ import { readLinesTolerant, scanSource } from '../parser-generator/lexer.ts';
 import { captureSyntax } from '../parser-generator/highlight.ts';
 import type { HighlightRole } from '../parser-generator/highlight-metadata.ts';
 import { syntax } from './frontend/laminar-syntax.ts';
+import { isDocLine } from './frontend/doc-comments.ts';
 
 export type { HighlightRole } from '../parser-generator/highlight-metadata.ts';
 export type HighlightSpan = {
@@ -32,6 +33,7 @@ export function highlightSource(
         if (token.kind === 'whitespace' || token.kind === 'unknown') continue;
         let role: HighlightRole = token.kind,
             basis: HighlightSpan['basis'] = 'lexical';
+        if (token.kind === 'comment' && isDocLine(source, token)) role = 'doc-comment';
         if (token.kind === 'identifier') {
             while (next < captures.length && captures[next].start <= token.start)
                 active.push(captures[next++]);

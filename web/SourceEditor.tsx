@@ -102,6 +102,7 @@ const syntaxColors: Record<HighlightRole, string> = {
     string: '#a6dba0',
     escape: '#f1b879',
     comment: '#81928b',
+    'doc-comment': '#93b39a',
     identifier: 'inherit',
     'function-declaration': '#8eb8ff',
     'parameter-declaration': '#e4c79b',

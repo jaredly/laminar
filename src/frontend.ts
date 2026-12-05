@@ -9,7 +9,7 @@ import { SourceRegistry, type SourceUnit } from './sources.ts';
 import { unitIdentity, decodeDeclarationIdentity } from './frontend/identity.ts';
 // The platform-neutral front end: this module and its imports must run in a browser.
 import { parseSource } from './parse.ts';
-import { indexDocComments, type DocIndex } from './frontend/doc-comments.ts';
+import { descriptionAt, indexDocComments, type DocIndex } from './frontend/doc-comments.ts';
 export { parseSource } from './parse.ts';
 export type { ParseReport, ParsedItem, Recovery } from './parse.ts';
 import {
@@ -307,6 +307,8 @@ export type TopLevelItem = {
     /** The definition's name, or `entry` for the file's final expression. */
     name: string;
     kind: 'function' | 'constant' | 'entry';
+    /** The `///` description attached to this item, when the source has one. */
+    description?: string;
     /**
      * The inferred type, written as a diagnostic would write it. A closed row of thrown
      * errors is abbreviated to `[N Exceptions]`.
@@ -372,6 +374,7 @@ export function checkSourceWithItems(
         throwSightings,
         effectSightings,
         diagnostics,
+        docs,
     } = analyze(source, options);
     if (diagnostics.length) options.onTypeErrors?.(CompileError.of(source, diagnostics));
     const trapFile = options.trapFile;
@@ -403,7 +406,7 @@ export function checkSourceWithItems(
         const marks = resolvePolicy(source, options.mode).linearTypes;
         return {
             program: ints ? { ...program, ints } : program,
-            items: topLevelItems(executable, iface, marks),
+            items: topLevelItems(executable, iface, marks, docs),
             diagnostics,
             throwProvenance: buildThrowProvenance({
                 source,
@@ -428,6 +431,7 @@ function topLevelItems(
     definitions: readonly AnalysisDefinition[],
     iface: CheckedInterface,
     marks: boolean,
+    docs?: DocIndex,
 ): TopLevelItem[] {
     // A trapped expression has no type to describe.
     const typed = definitions.filter(
@@ -448,6 +452,8 @@ function topLevelItems(
                 type: printSemanticType(inferred.type, inferred.quantified),
                 loc,
             };
+        // Only named declarations are documentable, so an entry expression never has one.
+        const description = docs ? descriptionAt(docs, loc) : undefined;
         const scheme = iface.values.get(ast.name)?.scheme;
         const constant = ast.constant === true;
         let shown: Abbreviated;
@@ -475,6 +481,7 @@ function topLevelItems(
             type: shown.type,
             loc,
             id: elaboration.id,
+            ...(description !== undefined ? { description } : {}),
             ...(shown.throws.length ? { throws: shown.throws } : {}),
             ...(shown.throwsSpan ? { throwsSpan: shown.throwsSpan } : {}),
             ...(shown.effects ? { effects: shown.effects } : {}),
@@ -1445,6 +1452,7 @@ function analyze(
         throwSightings: checker.throwSightingsSnapshot,
         effectSightings: checker.effectSightingsSnapshot,
         names: prepared.names,
+        docs,
     };
 }
 

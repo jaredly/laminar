@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { parseSource } from '../src/parse.ts';
-import { checkSource } from '../src/frontend.ts';
+import { checkSource, checkSourceWithItems } from '../src/frontend.ts';
 import { compileSource } from '../src/compiler.ts';
 import { tsTarget } from '../src/backend/target.ts';
 import { descriptionAt, indexDocComments, type DocIndex } from '../src/frontend/doc-comments.ts';
@@ -320,4 +320,29 @@ test('a program that never reads descriptions compiles to the same output', () =
     const plain = 'fn inc(x) { x + 1 }\n\n{ inc(1) }\n';
     const documented = '/// Increment by one.\nfn inc(x) { x + 1 }\n\n{ inc(1) }\n';
     expect(compileSource(documented, { target }).code).toBe(compileSource(plain, { target }).code);
+});
+
+test('the checked items carry attached descriptions, and invent none', () => {
+    const source = [
+        '/// Increment by one.',
+        'fn inc(x) { x + 1 }',
+        '',
+        '/// Decorative, attached to nothing.',
+        '',
+        'const answer = 42',
+        '',
+        '{ inc(1) }',
+    ].join('\n');
+    const { items } = checkSourceWithItems(source);
+    expect(items.map((item) => [item.name, item.description])).toEqual([
+        ['inc', 'Increment by one.'],
+        ['answer', undefined],
+        ['entry', undefined],
+    ]);
+    // The unattached block stays in the index as an ordinary comment.
+    const doc = indexDocComments(source, parseSource(source));
+    expect(doc.blocks.map((b) => b.text)).toEqual([
+        'Increment by one.',
+        'Decorative, attached to nothing.',
+    ]);
 });
