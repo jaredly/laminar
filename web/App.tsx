@@ -18,12 +18,12 @@ import { formatSource } from './format-source.ts';
 
 type View = 'code' | 'concrete' | 'linear' | 'optimized' | 'typed' | 'types';
 const views: { id: View; label: string }[] = [
+    { id: 'types', label: 'Inferred types' },
     { id: 'code', label: 'Generated source' },
     { id: 'concrete', label: 'Concrete IR' },
     { id: 'linear', label: 'Linear IR' },
     { id: 'optimized', label: 'Optimized IR' },
     { id: 'typed', label: 'Typed IR' },
-    { id: 'types', label: 'Inferred types' },
 ];
 
 export function App() {
@@ -31,7 +31,7 @@ export function App() {
     const [sample, setSample] = React.useState('hello');
     const [line, setLine] = React.useState('');
     const [backend, setBackend] = React.useState<Backend>('c');
-    const [view, setView] = React.useState<View>('code');
+    const [view, setView] = React.useState<View>('types');
     const [copied, setCopied] = React.useState(false);
     const [formatError, setFormatError] = React.useState('');
     const mode = declaredMode(code) ?? 'pure';

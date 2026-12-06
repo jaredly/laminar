@@ -1,4 +1,12 @@
 
+- [ ] web editor 'inferred types' outline should list type aliases and nominal types, with their docstrings
+- [ ] we should capture docstrings on function parameters
+- [ ] web editor, on edit, it replaces the inspect thing with 'loading', which is jarring. it should leave the old values until the new compiled info comes back from the worker.
+- [ ] web editor, let's make mandelbrot work.
+- [ ] web editor, evaluation should happen in a worker, not on the main thread.
+
+---
+
 Curren thrust: the platforms!
 -> `derive schema` making it awesome. decode()->Input->Json
 -> host bindings! gotta make a plan for it.
