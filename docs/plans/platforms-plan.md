@@ -15,14 +15,14 @@ package API and declaration syntax are described in phase 2 and the portable CLI
 ## Plan breakdown before implementation
 
 Keep this document as the architecture, sequencing and acceptance criteria. Before implementing
-the corresponding phases, extract the following focused implementation plans. The schema and host
-bindings plans are linked below; the effects/runtime migration breakout is still planned.
+the corresponding phases, extract the following focused implementation plans. The schema, host bindings
+and effects/runtime migration plans are linked below.
 
 | Plan to extract | Scope | When needed |
 | --- | --- | --- |
 | [Schema derivation](derive-schema-plan.md) | `derive schema`, supported types, schema traversal, typed construction, opacity, metadata/defaults and JS conversion. This capability is useful beyond platforms. | Before the schema and `imageDraw` work in phase 5. |
 | [Host bindings and artifacts](host-bindings-and-artifacts-plan.md) | Standalone synchronous C/Go boundary generation in both directions, including closed records, ownership/errors, assembly specifications, artifact inventories and caching. Validated using checked-program fixtures through the production API. | Complete before platform integration in phases 1–3. Async drivers, wider backends, schema transport and resources remain later work in this parent. |
-| Platform effects and runtime migration | Move every effectful builtin behind platforms; cover task/channel integration, effect identities, the compatibility platform and deferred-error behavior. The completion gate is no builtin introducing effects. | Before the migration in phase 3, after effects tracking. |
+| [Platform effects and runtime migration](platform-effects-and-runtime-migration-plan.md) | Move every effectful builtin behind platforms; cover task/channel integration, effect identities, the compatibility platform and deferred-error behavior. The completion gate is no builtin introducing effects. | Before the migration in phase 3, after effects tracking. |
 
 The host bindings project can finish without platform syntax or package resolution: it accepts a
 checked program, explicit operation/export identities and a selected assembly specification. Complete
@@ -688,6 +688,9 @@ or export map, and that required value names are matched directly.
 
 ### Phase 3: assemble artifacts and migrate ambient I/O
 
+Follow the [platform effects and runtime migration plan](platform-effects-and-runtime-migration-plan.md)
+for effect identities, runtime-service authorization, compatibility entry behavior and the implementation gates.
+
 Connect platform-resolved host inputs to the completed assembler, artifact inventory and cache API.
 Verify host-input invalidation through real platform selection. Introduce an explicit bundled compatibility
 platform for existing single-file/CLI behavior, including today's final-expression result display;
@@ -766,12 +769,11 @@ The remaining questions are concrete contracts, not reasons to reopen that direc
 
 - **Foreign binding interface (before the first prototype):** exact declarations in both directions,
   supported transferable types, generated ownership/error conversions and host-ABI versioning.
-- **CLI lifecycle and compatibility (before migration):** initial entry type, exit/error conventions,
-  implicit bundled-platform selection and the existing final-expression behavior. Exact profile
-  names, manifest fields and artifact assembly rules also need an implementation specification.
-- **Tasks and effect identities (before removing effectful builtins):** how retained task syntax
-  resolves platform operations, how compiler runtime services implement them, and how standard
-  effect identities migrate and compare across platform packages.
+- **CLI lifecycle, tasks and effect identities:** the
+  [effects/runtime migration plan](platform-effects-and-runtime-migration-plan.md) specifies
+  compatibility selection and entry behavior, platform-owned effect identities, authorized task
+  runtime services, assembly integration and their implementation gates. Implement those contracts
+  before removing effectful builtins; general foreign async lifecycle remains phase 4.
 - **Schema programming interface (before `imageDraw`):** how platform code traverses a schema and
   constructs a typed Config, initial supported shapes, defaults/help/ranges, owner-authorized opaque
   conversion, JS encodings and bounded resource borrowing. Prove a parser and form against the same
