@@ -1,0 +1,156 @@
+import { describe, expect, it } from 'bun:test';
+import {
+    canonicalJson,
+    encodeFloat,
+    encodeInteger,
+    float64Bits,
+    validateBoundary,
+} from '../../src/boundary/index.ts';
+import { bindingFile, buildFixture, goNativeTarget, validateFixture } from './helpers.ts';
+
+const consoleModule = `type Console := {}
+impl Console {
+    type Inner := { s: String }
+    type Outer := { n: U32, i: Inner }
+    echo :: (Outer) => Outer
+    fn echo(o) { o }
+    touch :: (U8) => U8
+    fn touch(b) { b }
+}`;
+
+const operations = [
+    { module: '/app/Console.lm', name: 'Console.echo', ownerId: 'cli' },
+    { module: '/app/Console.lm', name: 'Console.touch', ownerId: 'cli' },
+];
+
+const modules = {
+    '/app/Console.lm': consoleModule,
+    '/app/main.lm': `import Console
+fn main() { () }
+()`,
+};
+
+describe('canonical JSON', () => {
+    it('sorts keys, omits undefined members and emits no whitespace', () => {
+        expect(canonicalJson({ b: 1, a: 2 })).toBe('{"a":2,"b":1}');
+        expect(canonicalJson({ a: undefined, b: 1 })).toBe('{"b":1}');
+        expect(canonicalJson([3, 1, 2])).toBe('[3,1,2]');
+        expect(canonicalJson({ nested: { z: 'ü', A: true } })).toBe(
+            '{"nested":{"A":true,"z":"ü"}}',
+        );
+    });
+
+    it('refuses undefined array entries and lossy numbers', () => {
+        expect(() => canonicalJson([undefined])).toThrow();
+        expect(() => canonicalJson(1.5)).toThrow();
+        expect(() => canonicalJson(Number.NaN)).toThrow();
+        expect(() => canonicalJson(10n)).toThrow();
+    });
+
+    it('encodes semantic constants without lossy JSON numbers', () => {
+        expect(encodeInteger(9007199254740993n)).toEqual({ integer: '9007199254740993' });
+        expect(canonicalJson(encodeInteger('42'))).toBe('{"integer":"42"}');
+        expect(float64Bits(-0)).toBe('8000000000000000');
+        expect(float64Bits(0)).toBe('0000000000000000');
+        expect(float64Bits(Number.NaN)).toBe('7ff8000000000000');
+        expect(float64Bits(Infinity)).toBe('7ff0000000000000');
+        expect(canonicalJson(encodeFloat(-0))).toBe('{"float64Bits":"8000000000000000"}');
+    });
+});
+
+describe('ABI fingerprint', () => {
+    it('is deterministic for the same semantic input', () => {
+        const first = buildFixture({ modules, operations });
+        const second = buildFixture({ modules, operations });
+        const a = validateFixture(first);
+        const b = validateFixture(second);
+        expect(a.ok).toBe(true);
+        expect(b.ok).toBe(true);
+        if (a.ok && b.ok) {
+            expect(a.value.abiFingerprint).toBe(b.value.abiFingerprint);
+            expect(a.value.abiFingerprint.startsWith('sha256:')).toBe(true);
+        }
+    });
+
+    it('is independent of operation and binding entry order', () => {
+        // Symbols are tied to identities by sorted id, then entries are reordered.
+        const stable = (fixture: ReturnType<typeof buildFixture>) => {
+            const hosted = [...fixture.operations]
+                .sort((a, b) => (a.id < b.id ? -1 : 1))
+                .map((operation, index) => ({
+                    operation: operation.id,
+                    symbol: `host_${index}`,
+                }));
+            const exports = [...fixture.exports]
+                .sort((a, b) => (a.definition < b.definition ? -1 : 1))
+                .map((wrapper, index) => ({
+                    definition: wrapper.definition,
+                    symbol: `app_${index}`,
+                }));
+            return { schemaVersion: 1 as const, abiVersion: 1, hosted, exports };
+        };
+        const forward = buildFixture({ modules, operations });
+        const reversed = buildFixture({ modules, operations: [...operations].reverse() });
+        const a = validateBoundary(forward.program, {
+            ...forward.spec,
+            bindings: { kind: 'parsed', file: stable(forward) },
+        });
+        const b = validateBoundary(reversed.program, {
+            ...reversed.spec,
+            bindings: {
+                kind: 'parsed',
+                file: {
+                    ...stable(reversed),
+                    hosted: [...stable(reversed).hosted].reverse(),
+                    exports: [...stable(reversed).exports].reverse(),
+                },
+            },
+        });
+        expect(a.ok).toBe(true);
+        expect(b.ok).toBe(true);
+        if (a.ok && b.ok) expect(a.value.abiFingerprint).toBe(b.value.abiFingerprint);
+    });
+
+    it('changes with the target layout and generator version', () => {
+        const fixture = buildFixture({ modules, operations });
+        const base = validateFixture(fixture);
+        expect(base.ok).toBe(true);
+        if (!base.ok) return;
+
+        const otherTarget = buildFixture({
+            modules,
+            operations,
+            profile: 'go-native',
+            target: goNativeTarget,
+        });
+        const go = validateBoundary(otherTarget.program, {
+            ...otherTarget.spec,
+            bindings: {
+                kind: 'parsed',
+                file: {
+                    schemaVersion: 1,
+                    abiVersion: 1,
+                    hosted: otherTarget.operations.map((operation, index) => ({
+                        operation: operation.id,
+                        symbol: `Host${index}`,
+                    })),
+                    exports: otherTarget.exports.map((wrapper, index) => ({
+                        definition: wrapper.definition,
+                        symbol: `App${index}`,
+                    })),
+                },
+            },
+        });
+        expect(go.ok).toBe(true);
+        if (go.ok) expect(go.value.abiFingerprint).not.toBe(base.value.abiFingerprint);
+
+        const generator = validateBoundary(fixture.program, {
+            ...fixture.spec,
+            generatorVersion: 2,
+            bindings: bindingFile(fixture),
+        });
+        expect(generator.ok).toBe(true);
+        if (generator.ok)
+            expect(generator.value.abiFingerprint).not.toBe(base.value.abiFingerprint);
+    });
+});

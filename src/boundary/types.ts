@@ -1,0 +1,349 @@
+// Backend-neutral boundary model (stage 1 of docs/plans/host-bindings-and-artifacts-plan.md).
+//
+// Everything here is produced by `validateBoundary`; the fixture builder and, later, the parent
+// supply the same inputs. Nothing in this module reads files, invokes tools, or selects an
+// adapter: it only describes the synchronous C/Go boundary that later stages generate.
+import type { Diagnostic, Span } from '../diagnostics.ts';
+import type { SourceId, SourceRegistry, SourceUnit } from '../sources.ts';
+import type { TargetConfig } from '../backend/target.ts';
+import type { SemanticEffects, SemanticType } from '../frontend/elaborated.ts';
+import type { TypedProgram } from '../typed-ir/typed-ir.ts';
+
+/**
+ * A checked and lowered program: exactly what `lowerCheckedProgram` returns. `TypedProgram`
+ * already carries the optional `ints` and `typeAliases` fields that lowering adds; aliasing it
+ * here keeps one semantic model instead of duplicating it.
+ */
+export type CheckedProgram = TypedProgram;
+
+/** A source position in whichever file an input came from (checked program or binding file). */
+export type SourceMark = { sourceId?: SourceId; span: Span };
+
+export type BoundaryDiagnostic = Diagnostic & {
+    /** Field/position path, when the problem is nested, e.g. `parameter 0.field "items"`. */
+    path?: readonly string[];
+};
+
+/** Tagged success/failure result. Validation never throws for a diagnosable input. */
+export type Validation<T> =
+    | { readonly ok: true; readonly value: T }
+    | { readonly ok: false; readonly diagnostics: readonly BoundaryDiagnostic[] };
+
+export const valid = <T>(value: T): Validation<T> => ({ ok: true, value });
+export const invalid = <T>(...diagnostics: BoundaryDiagnostic[]): Validation<T> => ({
+    ok: false,
+    diagnostics,
+});
+
+/** The compiler-defined profiles this project implements (stage 2 renders their bindings). */
+export type BoundaryProfile = 'c-native' | 'go-native';
+
+/** Deferred-type-error policy is carried through; `check` remains strict elsewhere. */
+export type BoundaryLanguagePolicy = {
+    typeErrors: 'strict' | 'defer';
+};
+
+/**
+ * Stage 3 parses the caller's TOML manifest and reads these files. Stage 1 accepts the same
+ * shape but never parses TOML or touches the filesystem, so that assembly is not a redesign.
+ */
+export type AssemblyFile = {
+    /** Relative to `AssemblyInput.root`, with `/` separators. */
+    path: string;
+    /** In-memory bytes, or a reference the assembler materializes later. */
+    bytes?: Uint8Array;
+    contentRef?: string;
+};
+
+export type AssemblyAsset = { source: string; destination: string };
+
+export type AssemblyInput = {
+    /** Assembly root all input paths are relative to. */
+    root: string;
+    profile: BoundaryProfile;
+    /** The caller-supplied assembly manifest text; stage 3 parses it. */
+    manifest?: { path: string; text: string };
+    files?: readonly AssemblyFile[];
+    assets?: readonly AssemblyAsset[];
+};
+
+/** One authorized hosted operation: the declaration is the typing authority. */
+export type HostedOperationInput = {
+    /** Stable operation ID. In IR a call carries this value as `Instance.definition`. */
+    id: string;
+    /** Opaque owner identity (fixture: module identity; production: package identity). */
+    ownerId: string;
+    /** The checked, concrete function type of the operation. */
+    signature: SemanticType;
+    loc?: SourceMark;
+    /** Explicit completion convention. Only `sync` is supported in this version. */
+    convention?: 'sync' | 'suspending';
+};
+
+/** One explicitly exported wrapper, resolved to a checked definition identity. */
+export type WrapperExportInput = {
+    definition: string;
+    loc?: SourceMark;
+};
+
+export type BindingLocation = SourceMark;
+
+export type HostedBindingV1 = {
+    operation: string;
+    symbol: string;
+    loc?: BindingLocation;
+};
+
+export type ExportBindingV1 = {
+    definition: string;
+    symbol: string;
+    loc?: BindingLocation;
+};
+
+/** The exact version-1 binding file shape. `hosted` and `exports` are always present. */
+export type BindingFileV1 = {
+    schemaVersion: 1;
+    abiVersion: number;
+    hosted: readonly HostedBindingV1[];
+    exports: readonly ExportBindingV1[];
+};
+
+/**
+ * Binding inputs accepted by `validateBoundary`. Production resolves identities before calling
+ * the API; fixtures may pass text so that the version-1 parser and symbol rules are exercised.
+ */
+export type BindingFileInput =
+    | { readonly kind: 'text'; readonly text: string; readonly source: SourceUnit }
+    | { readonly kind: 'value'; readonly value: unknown; readonly source?: SourceUnit }
+    | { readonly kind: 'parsed'; readonly file: BindingFileV1; readonly source?: SourceUnit };
+
+/** A resolved binding after identity and symbol validation. File order is preserved. */
+export type ResolvedBinding = {
+    identity: string;
+    symbol: string;
+    loc?: BindingLocation;
+};
+
+export type ResolvedBindings = {
+    schemaVersion: 1;
+    abiVersion: number;
+    hosted: readonly ResolvedBinding[];
+    exports: readonly ResolvedBinding[];
+};
+
+export type BoundarySpec = {
+    /** The complete operation table, including operations the program never calls. */
+    operations: readonly HostedOperationInput[];
+    /** Explicitly exported wrappers. */
+    exports: readonly WrapperExportInput[];
+    /** Resolved or parsed bindings. Omitted means both maps are empty. */
+    bindings?: BindingFileInput;
+    profile: BoundaryProfile;
+    /** The resolved target, required and checked against the profile. */
+    target: TargetConfig;
+    abiVersion: number;
+    assembly?: AssemblyInput;
+    languagePolicy?: BoundaryLanguagePolicy;
+    /** Source registry for rendering diagnostics that point into the checked program. */
+    sources?: SourceRegistry;
+    /** Optional adapter/owner identities carried to later artifact stages. */
+    adapterId?: string;
+    ownerId?: string;
+    /**
+     * Nominal identities the caller is authorized to expose. Opaque values are never
+     * transferable by default; production establishes authority through module visibility.
+     */
+    authorizedOpaqueTypes?: readonly string[];
+    /** Effect names treated as suspending in this version. */
+    suspendingEffects?: readonly string[];
+    /** Generated binding format version. Defaults to 1. */
+    generatorVersion?: number;
+};
+
+/** Fixed outcome status values from the plan. */
+export const OUTCOME_STATUS = {
+    Ok: 0,
+    DeclaredError: 1,
+    Fatal: 2,
+    LifecycleError: 3,
+} as const;
+export type OutcomeStatus = (typeof OUTCOME_STATUS)[keyof typeof OUTCOME_STATUS];
+
+/** Fixed ASCII fatal failure codes, in generated order. */
+export const FATAL_CODES = [
+    'invalid-value',
+    'host-fault',
+    'allocation',
+    'panic',
+    'deferred-type-error',
+    'lifecycle',
+] as const;
+export type FatalCode = (typeof FATAL_CODES)[number];
+
+/** Instance lifecycle states. Entry transitions are `Ready -> Running -> Finished|Failed`. */
+export const LIFECYCLE_STATES = ['Ready', 'Running', 'Finished', 'Failed', 'Destroyed'] as const;
+export type LifecycleState = (typeof LIFECYCLE_STATES)[number];
+
+/** Declared error case discriminators are one-based in canonical case-name order. */
+export const ERROR_CASE_DISCRIMINATOR_BASE = 1;
+export const DEFAULT_GENERATOR_VERSION = 1;
+export const SUPPORTED_ABI_VERSION = 1;
+export const BINDING_SCHEMA_VERSION = 1;
+
+/**
+ * Effect names that mark a signature as suspending in this version. These are the effects the
+ * tracked builtins (`getInput`, `waitKey`, `spawn`, `sleep`, channel operations) introduce;
+ * stdout/file/network operations are synchronous and remain transferable.
+ */
+export const DEFAULT_SUSPENDING_EFFECTS = ['Channel', 'Sleep', 'Spawn', 'Stdin'] as const;
+
+/** The conventions every validated boundary encodes, independent of profile. */
+export type BoundaryConventions = {
+    synchronous: true;
+    outcomeStatus: typeof OUTCOME_STATUS;
+    fatalCodes: readonly FatalCode[];
+    lifecycleStates: readonly LifecycleState[];
+    errorDiscriminatorBase: typeof ERROR_CASE_DISCRIMINATOR_BASE;
+    errorDiscriminatorOrder: 'canonical-case-name';
+    inputs: 'borrowed-for-synchronous-call';
+    outputs: 'producer-owned';
+    copies: 'deep-copy-at-boundary';
+    fatalPoisonsInstance: true;
+    lifecycleErrorsDoNotExecute: true;
+    oneEntryPerInstance: true;
+};
+
+export const BOUNDARY_CONVENTIONS: BoundaryConventions = {
+    synchronous: true,
+    outcomeStatus: OUTCOME_STATUS,
+    fatalCodes: FATAL_CODES,
+    lifecycleStates: LIFECYCLE_STATES,
+    errorDiscriminatorBase: ERROR_CASE_DISCRIMINATOR_BASE,
+    errorDiscriminatorOrder: 'canonical-case-name',
+    inputs: 'borrowed-for-synchronous-call',
+    outputs: 'producer-owned',
+    copies: 'deep-copy-at-boundary',
+    fatalPoisonsInstance: true,
+    lifecycleErrorsDoNotExecute: true,
+    oneEntryPerInstance: true,
+};
+
+/** A stable wire-type identifier. Two values share a generated foreign type iff their ids match. */
+export type WireTypeId = string;
+
+export type WireShape =
+    | { tag: 'unit' }
+    | { tag: 'bool' }
+    | { tag: 'u8' }
+    | { tag: 'u32' }
+    | { tag: 'int' }
+    | { tag: 'u64' }
+    | { tag: 'float' }
+    | { tag: 'string' }
+    | { tag: 'bytes' }
+    | {
+          tag: 'record';
+          /** Present for a transparent nominal record: canonical nominal identity. */
+          nominalId?: string;
+          /** Ordered exactly as the checked record's fields are. */
+          fields: readonly { name: string; type: WireTypeId }[];
+      };
+
+export type WireTypeNode = { id: WireTypeId; shape: WireShape };
+
+export type WireTypeGraph = {
+    readonly nodes: ReadonlyMap<WireTypeId, WireTypeNode>;
+    /** Record dependencies first; deterministic. */
+    readonly order: readonly WireTypeId[];
+};
+
+export type ErrorCase = {
+    name: string;
+    /** One-based in canonical case-name order. */
+    discriminator: number;
+    payload: readonly WireTypeId[];
+};
+
+export type ErrorRow = { cases: readonly ErrorCase[] };
+
+export type ParameterOwnership = 'owned' | 'shared';
+
+/** Ownership of every parameter and the result; lenses are rejected, so this is total. */
+export type OwnershipModel = {
+    parameters: readonly ParameterOwnership[];
+    result: ParameterOwnership;
+};
+
+export type WireSignature = {
+    parameters: readonly WireTypeId[];
+    result: WireTypeId;
+};
+
+/** A validated hosted operation, with the metadata later stages marshal by. */
+export type ValidatedOperation = {
+    id: string;
+    ownerId: string;
+    signature: SemanticType;
+    effects?: SemanticEffects;
+    ownership: OwnershipModel;
+    errors: ErrorRow;
+    wire: WireSignature;
+    binding: ResolvedBinding;
+    loc?: SourceMark;
+};
+
+/** A validated exported wrapper. */
+export type ValidatedWrapper = {
+    definition: string;
+    unitId: string;
+    signature: SemanticType;
+    effects?: SemanticEffects;
+    ownership: OwnershipModel;
+    errors: ErrorRow;
+    wire: WireSignature;
+    binding: ResolvedBinding;
+    loc?: SourceMark;
+};
+
+const VALIDATED_BOUNDARY_BRAND: unique symbol = Symbol('ValidatedBoundary');
+
+/**
+ * The opaque result of validation. The private brand means only `validateBoundary` can create
+ * one; consumers cannot assemble a boundary that skipped the checks.
+ */
+export type ValidatedBoundary = {
+    readonly [VALIDATED_BOUNDARY_BRAND]: true;
+    readonly program: CheckedProgram;
+    readonly roots: readonly ValidatedWrapper[];
+    readonly operations: readonly ValidatedOperation[];
+    readonly wireTypes: WireTypeGraph;
+    readonly bindings: ResolvedBindings;
+    readonly profile: BoundaryProfile;
+    readonly target: TargetConfig;
+    readonly targetKey: string;
+    readonly abiVersion: number;
+    readonly generatorVersion: number;
+    readonly abiFingerprint: string;
+    readonly conventions: BoundaryConventions;
+    /** Effects by operation/wrapper identity, so callers need not re-walk signatures. */
+    readonly effects: ReadonlyMap<string, SemanticEffects>;
+    readonly ownership: ReadonlyMap<string, OwnershipModel>;
+    readonly errors: ReadonlyMap<string, ErrorRow>;
+    readonly assembly?: AssemblyInput;
+    readonly languagePolicy: BoundaryLanguagePolicy;
+    readonly sources?: SourceRegistry;
+    readonly adapterId?: string;
+    readonly ownerId?: string;
+};
+
+/** Internal helper: construct the branded value exactly once, from validation. */
+export function sealValidatedBoundary(
+    value: Omit<ValidatedBoundary, typeof VALIDATED_BOUNDARY_BRAND>,
+): ValidatedBoundary {
+    return { [VALIDATED_BOUNDARY_BRAND]: true, ...value } as ValidatedBoundary;
+}
+
+/** True for a failure result, narrowing to its diagnostics. */
+export const failed = <T>(
+    result: Validation<T>,
+): result is { ok: false; diagnostics: readonly BoundaryDiagnostic[] } => !result.ok;

@@ -1,0 +1,339 @@
+// The internal boundary API's validation entrypoint. It is synchronous, deterministic and has
+// no filesystem/network/subprocess access: unsupported shapes, incomplete maps, invalid foreign
+// symbols, ABI/profile mismatches and suspending conventions all fail before any foreign tool.
+import { BackendDiagnostic, targetConfig, targetKey } from '../backend/target.ts';
+import type { TargetConfig } from '../backend/target.ts';
+import type { SemanticEffects } from '../frontend/elaborated.ts';
+import { abiFingerprint, compareCodePoints } from './fingerprint.ts';
+import { backendForProfile, resolveBindings } from './bindings.ts';
+import {
+    checkSignature,
+    mergeWireGraphs,
+    type SignatureCheck,
+    type SignatureRole,
+    type TransferPolicy,
+} from './transfer.ts';
+import type {
+    BoundaryDiagnostic,
+    BoundaryLanguagePolicy,
+    BoundarySpec,
+    CheckedProgram,
+    ErrorRow,
+    OwnershipModel,
+    SourceMark,
+    ValidatedBoundary,
+    ValidatedOperation,
+    ValidatedWrapper,
+    Validation,
+    WrapperExportInput,
+} from './types.ts';
+import {
+    BOUNDARY_CONVENTIONS,
+    DEFAULT_GENERATOR_VERSION,
+    DEFAULT_SUSPENDING_EFFECTS,
+    SUPPORTED_ABI_VERSION,
+    invalid,
+    sealValidatedBoundary,
+    valid,
+} from './types.ts';
+
+const diag = (
+    code: string,
+    message: string,
+    loc?: SourceMark,
+    help: readonly string[] = [],
+    path?: readonly string[],
+): BoundaryDiagnostic => ({
+    stage: 'backend',
+    code,
+    message,
+    ...(loc ? { primary: { ...loc, label: message } } : {}),
+    related: [],
+    help: [...help],
+    ...(path ? { path: [...path] } : {}),
+});
+
+const checkTargetProfile = (
+    profile: BoundarySpec['profile'],
+    target: TargetConfig,
+    diagnostics: BoundaryDiagnostic[],
+): void => {
+    if (profile === 'c-native') {
+        if (target.abi !== 'c11' || target.runtime !== 'native')
+            diagnostics.push(
+                diag(
+                    'boundary/profile-target',
+                    `Profile c-native needs a native C11 target, not ${target.abi}/${target.runtime}`,
+                ),
+            );
+        return;
+    }
+    if (profile === 'go-native') {
+        if (target.abi !== 'go' || target.runtime !== 'go' || target.toolchain.compiler !== 'go')
+            diagnostics.push(
+                diag(
+                    'boundary/profile-target',
+                    `Profile go-native needs the Go ABI, Go runtime and Go compiler, not ${target.abi}/${target.runtime}/${target.toolchain.compiler}`,
+                ),
+            );
+        return;
+    }
+    diagnostics.push(diag('boundary/profile-target', `Unknown profile ${JSON.stringify(profile)}`));
+};
+
+const wrapperLoc = (input: WrapperExportInput): SourceMark | undefined => input.loc;
+
+/**
+ * Validate the complete boundary contract and produce the opaque representation every later
+ * stage consumes. The fixture builder and production callers feed the same inputs.
+ */
+export function validateBoundary(
+    program: CheckedProgram,
+    spec: BoundarySpec,
+): Validation<ValidatedBoundary> {
+    const diagnostics: BoundaryDiagnostic[] = [];
+
+    if (!Number.isInteger(spec.abiVersion) || spec.abiVersion !== SUPPORTED_ABI_VERSION)
+        diagnostics.push(
+            diag(
+                'boundary/unsupported-abi',
+                `Unsupported boundary ABI version ${String(spec.abiVersion)}; expected ${SUPPORTED_ABI_VERSION}`,
+            ),
+        );
+    const generatorVersion = spec.generatorVersion ?? DEFAULT_GENERATOR_VERSION;
+    if (!Number.isInteger(generatorVersion) || generatorVersion < 1)
+        diagnostics.push(
+            diag(
+                'boundary/unsupported-generator',
+                `Invalid generated binding format version ${String(generatorVersion)}`,
+            ),
+        );
+    const languagePolicy: BoundaryLanguagePolicy = spec.languagePolicy ?? {
+        typeErrors: 'strict',
+    };
+    if (languagePolicy.typeErrors !== 'strict' && languagePolicy.typeErrors !== 'defer')
+        diagnostics.push(
+            diag(
+                'boundary/invalid-language-policy',
+                `Unknown type-error policy ${JSON.stringify(languagePolicy.typeErrors)}`,
+            ),
+        );
+
+    let target: TargetConfig | undefined;
+    try {
+        target = targetConfig(spec.target);
+    } catch (error) {
+        if (!(error instanceof BackendDiagnostic)) throw error;
+        diagnostics.push(diag('boundary/invalid-target', error.message));
+    }
+    if (target) checkTargetProfile(spec.profile, target, diagnostics);
+
+    const transferPolicy: TransferPolicy = {
+        authorizedOpaqueTypes: new Set(spec.authorizedOpaqueTypes ?? []),
+        suspendingEffects: new Set(spec.suspendingEffects ?? DEFAULT_SUSPENDING_EFFECTS),
+    };
+
+    // Operations: the complete adapter set, including ones the application never calls.
+    const operationChecks = new Map<string, SignatureCheck>();
+    const operationIds = new Set<string>();
+    for (const operation of spec.operations) {
+        if (operationIds.has(operation.id))
+            diagnostics.push(
+                diag(
+                    'boundary/duplicate-operation',
+                    `Duplicate hosted operation ID ${JSON.stringify(operation.id)}`,
+                    operation.loc,
+                ),
+            );
+        operationIds.add(operation.id);
+        if (!operation.id.trim())
+            diagnostics.push(
+                diag('boundary/invalid-operation', 'Hosted operation ID must not be empty'),
+            );
+        if (!operation.ownerId.trim())
+            diagnostics.push(
+                diag(
+                    'boundary/invalid-operation',
+                    `Hosted operation ${JSON.stringify(operation.id)} needs a non-empty owner identity`,
+                    operation.loc,
+                ),
+            );
+        const role: SignatureRole = {
+            id: operation.id,
+            role: 'operation',
+            loc: operation.loc,
+            convention: operation.convention,
+        };
+        const check = checkSignature(program, operation.signature, role, transferPolicy);
+        operationChecks.set(operation.id, check);
+        diagnostics.push(...check.diagnostics);
+    }
+
+    // Exported wrappers: found in the checked program by canonical definition identity.
+    const wrapperChecks = new Map<
+        string,
+        { check: SignatureCheck; unitId: string; loc?: SourceMark }
+    >();
+    const exportDefinitions = new Set<string>();
+    for (const exported of spec.exports) {
+        if (exportDefinitions.has(exported.definition))
+            diagnostics.push(
+                diag(
+                    'boundary/duplicate-export',
+                    `Duplicate exported wrapper ${JSON.stringify(exported.definition)}`,
+                    wrapperLoc(exported),
+                ),
+            );
+        exportDefinitions.add(exported.definition);
+        const unit = program.units.find(
+            (candidate) => candidate.definition === exported.definition,
+        );
+        if (!unit) {
+            diagnostics.push(
+                diag(
+                    'boundary/unknown-export',
+                    `No checked definition ${JSON.stringify(exported.definition)} to export`,
+                    wrapperLoc(exported),
+                ),
+            );
+            continue;
+        }
+        const signature = unit.signature.type;
+        const loc =
+            wrapperLoc(exported) ??
+            (unit.origins[0]
+                ? {
+                      ...(unit.origins[0].sourceId ? { sourceId: unit.origins[0].sourceId } : {}),
+                      span: {
+                          start: unit.origins[0].loc ?? 0,
+                          end: (unit.origins[0].loc ?? 0) + 1,
+                      },
+                  }
+                : undefined);
+        const check = checkSignature(
+            program,
+            signature,
+            {
+                id: exported.definition,
+                role: 'wrapper',
+                loc,
+                quantified: unit.signature.quantified,
+            },
+            transferPolicy,
+        );
+        wrapperChecks.set(exported.definition, { check, unitId: unit.id, loc });
+        diagnostics.push(...check.diagnostics);
+    }
+
+    // Bindings: exactly one entry per operation and per selected wrapper.
+    const bindingsResult = resolveBindings(spec.bindings, {
+        operations: [...operationIds].sort(compareCodePoints),
+        exports: [...exportDefinitions].sort(compareCodePoints),
+        abiVersion: spec.abiVersion,
+        backend: backendForProfile(spec.profile),
+    });
+    if (!bindingsResult.ok) diagnostics.push(...bindingsResult.diagnostics);
+
+    if (diagnostics.length) return invalid(...diagnostics);
+    if (!bindingsResult.ok) return invalid(...bindingsResult.diagnostics);
+
+    const bindings = bindingsResult.value;
+    const bindingByHosted = new Map(bindings.hosted.map((entry) => [entry.identity, entry]));
+    const bindingByExport = new Map(bindings.exports.map((entry) => [entry.identity, entry]));
+
+    const operations: ValidatedOperation[] = [];
+    for (const supplied of spec.operations) {
+        const check = operationChecks.get(supplied.id)!;
+        const binding = bindingByHosted.get(supplied.id);
+        if (!binding || !check.wire || !check.ownership || !check.errors) continue;
+        operations.push({
+            id: supplied.id,
+            ownerId: supplied.ownerId,
+            signature: supplied.signature,
+            ...(check.effects ? { effects: check.effects } : {}),
+            ownership: check.ownership,
+            errors: check.errors,
+            wire: check.wire,
+            binding,
+            ...(supplied.loc ? { loc: supplied.loc } : {}),
+        });
+    }
+
+    const roots: ValidatedWrapper[] = [];
+    for (const exported of spec.exports) {
+        const found = wrapperChecks.get(exported.definition);
+        if (!found) continue;
+        const { check, unitId, loc } = found;
+        const binding = bindingByExport.get(exported.definition);
+        if (!binding || !check.wire || !check.ownership || !check.errors) continue;
+        roots.push({
+            definition: exported.definition,
+            unitId,
+            signature: check.signature!,
+            ...(check.effects ? { effects: check.effects } : {}),
+            ownership: check.ownership,
+            errors: check.errors,
+            wire: check.wire,
+            binding,
+            ...(loc ? { loc } : {}),
+        });
+    }
+
+    const wireTypes = mergeWireGraphs([
+        ...[...operationChecks.values()].map((check) => check.graph),
+        ...[...wrapperChecks.values()].map((entry) => entry.check.graph),
+    ]);
+
+    const effects = new Map<string, SemanticEffects>();
+    const ownership = new Map<string, OwnershipModel>();
+    const errors = new Map<string, ErrorRow>();
+    for (const operation of operations) {
+        if (operation.effects) effects.set(operation.id, operation.effects);
+        ownership.set(operation.id, operation.ownership);
+        errors.set(operation.id, operation.errors);
+    }
+    for (const wrapper of roots) {
+        if (wrapper.effects) effects.set(wrapper.definition, wrapper.effects);
+        ownership.set(wrapper.definition, wrapper.ownership);
+        errors.set(wrapper.definition, wrapper.errors);
+    }
+
+    const targetValue = target!;
+    const abiFingerprintValue = abiFingerprint({
+        profile: spec.profile,
+        target: targetValue,
+        targetKey: targetKey(targetValue),
+        abiVersion: spec.abiVersion,
+        generatorVersion,
+        conventions: BOUNDARY_CONVENTIONS,
+        operations,
+        roots,
+        wireTypes,
+        bindings,
+    });
+
+    return valid(
+        sealValidatedBoundary({
+            program,
+            roots,
+            operations,
+            wireTypes,
+            bindings,
+            profile: spec.profile,
+            target: targetValue,
+            targetKey: targetKey(targetValue),
+            abiVersion: spec.abiVersion,
+            generatorVersion,
+            abiFingerprint: abiFingerprintValue,
+            conventions: BOUNDARY_CONVENTIONS,
+            effects,
+            ownership,
+            errors,
+            ...(spec.assembly ? { assembly: spec.assembly } : {}),
+            languagePolicy,
+            ...(spec.sources ? { sources: spec.sources } : {}),
+            ...(spec.adapterId !== undefined ? { adapterId: spec.adapterId } : {}),
+            ...(spec.ownerId !== undefined ? { ownerId: spec.ownerId } : {}),
+        }),
+    );
+}
