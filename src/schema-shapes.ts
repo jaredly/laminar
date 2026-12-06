@@ -4,6 +4,7 @@
 // A shape is the same finite structure the generated Laminar codec checks; nominal nodes carry
 // canonical type identities instead of source spellings, so a consumer can resolve nested
 // schemas across module boundaries without seeing private representations.
+import { stableHash } from './stable-hash.ts';
 import type { SchemaShape, Scalar } from './frontend/schema-derive.ts';
 
 export type CheckedSchemaShape =
@@ -22,6 +23,76 @@ export type CheckedSchema = {
     description?: string;
     shape: CheckedSchemaShape;
 };
+
+/**
+ * Bump when the external encoding or generated artifact shape changes. The fingerprint below
+ * deliberately leaves out source paths and backend layouts: it keys portable artifacts, not
+ * a particular build directory.
+ */
+export const schemaEncodingVersion = 1;
+
+/** Every published shape, keyed by canonical identity. */
+export function collectSchemaShapes(
+    interfaces: Iterable<{ schemaShapes: ReadonlyMap<string, CheckedSchema> }>,
+): Map<string, CheckedSchema> {
+    const shapes = new Map<string, CheckedSchema>();
+    for (const iface of interfaces)
+        for (const [identity, schema] of iface.schemaShapes) shapes.set(identity, schema);
+    return shapes;
+}
+
+/**
+ * A stable fingerprint of one published schema. It follows nominal references and covers
+ * ordered structure, keys, enum cases and descriptions, so a description-only change still
+ * invalidates generated help and forms. Source paths are not part of it: the same public
+ * shape has the same fingerprint wherever it is checked. A build that also caches codec or
+ * owner-conversion code must key that code separately.
+ */
+export function schemaFingerprint(
+    identity: string,
+    shapes: ReadonlyMap<string, CheckedSchema>,
+): string {
+    const portable = (shape: CheckedSchemaShape, seen: readonly string[]): unknown => {
+        switch (shape.kind) {
+            case 'scalar':
+            case 'enum':
+                return shape;
+            case 'option':
+                return { kind: 'option', inner: portable(shape.inner, seen) };
+            case 'record':
+                return {
+                    kind: 'record',
+                    fields: shape.fields.map((field) => ({
+                        key: field.key,
+                        description: field.description ?? null,
+                        shape: portable(field.shape, seen),
+                    })),
+                };
+            case 'nominal': {
+                if (seen.includes(shape.identity))
+                    throw Error(`The schema of ${shape.identity} refers to itself`);
+                const target = shapes.get(shape.identity);
+                if (!target) throw Error(`No checked schema is published for ${shape.identity}`);
+                return {
+                    kind: 'nominal',
+                    name: target.name,
+                    description: target.description ?? null,
+                    shape: portable(target.shape, [...seen, shape.identity]),
+                };
+            }
+        }
+    };
+    const root = shapes.get(identity);
+    if (!root) throw Error(`No checked schema is published for ${identity}`);
+    return stableHash(
+        JSON.stringify({
+            generator: schemaEncodingVersion,
+            name: root.name,
+            description: root.description ?? null,
+            shape: portable(root.shape, [identity]),
+        }),
+    );
+}
 
 /** Rewrite the source-level references of a generated shape as canonical identities. */
 export function resolveSchemaShape(

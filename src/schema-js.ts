@@ -6,8 +6,9 @@
 // POJO decoder admits the same values and reports the same stable codes and paths. The
 // validator produces the canonical external encoding; the compiled schema operation then
 // constructs the nominal value through its checked decoder.
+import { declarationIdentity } from './frontend/identity.ts';
 import type { ModuleInterface } from './module-check.ts';
-import type { CheckedSchema, CheckedSchemaShape } from './schema-shapes.ts';
+import { collectSchemaShapes, type CheckedSchemaShape } from './schema-shapes.ts';
 
 /** A generated external artifact. `runtime` is plain JavaScript with no module syntax. */
 export type SchemaArtifact = {
@@ -25,14 +26,75 @@ export type SchemaArtifact = {
 
 const identifier = (name: string): string => name.replace(/[^A-Za-z0-9_$]/gu, '_');
 
+/** What resolving an application-supplied type needs from a checked program. */
+export type ApplicationSchemaSource = {
+    interfaces: ReadonlyMap<unknown, ModuleInterface>;
+    rootBindings: { readonly types: ReadonlyMap<string, string> };
+    graph: {
+        readonly root: {
+            readonly imports: readonly {
+                readonly item: { readonly alias?: { readonly text: string } };
+                readonly target: {
+                    readonly source: { readonly id: string };
+                    readonly typeName?: string;
+                };
+            }[];
+        };
+    };
+};
+
+export type ResolvedApplicationSchema =
+    | { ok: true; identity: string; member: string; artifact: SchemaArtifact }
+    | { ok: false; message: string };
+
+/**
+ * Resolve a written requirement name — such as `Config` after `import ./Settings as Config` —
+ * to the application type's canonical identity, and check that its owner authorized a schema.
+ * The alias preserves the imported type's identity; it never manufactures a second type.
+ */
+export function resolveApplicationSchema(
+    analysis: ApplicationSchemaSource,
+    written: string,
+    options: { typeName?: string; ints?: 'default' | 'exact' } = {},
+): ResolvedApplicationSchema {
+    let identity = analysis.rootBindings.types.get(written);
+    if (identity === undefined)
+        for (const edge of analysis.graph.root.imports) {
+            const alias = edge.item.alias?.text;
+            const name = alias ?? edge.target.typeName;
+            if (name === written && edge.target.typeName !== undefined) {
+                identity = declarationIdentity(edge.target.source.id, [edge.target.typeName]);
+                break;
+            }
+        }
+    if (identity === undefined)
+        return {
+            ok: false,
+            message: `No type \`${written}\` is declared in or imported by the application root`,
+        };
+    let member: string | undefined;
+    for (const iface of analysis.interfaces.values()) {
+        member = iface.schemaMembers.get(identity);
+        if (member !== undefined) break;
+    }
+    if (member === undefined)
+        return {
+            ok: false,
+            message: `The owner of \`${written}\` has not published a schema capability`,
+        };
+    const artifact = generateSchemaArtifact(analysis.interfaces.values(), identity, {
+        typeName: options.typeName ?? `${identifier(written)}Input`,
+        ...(options.ints !== undefined ? { ints: options.ints } : {}),
+    });
+    return { ok: true, identity, member, artifact };
+}
+
 export function generateSchemaArtifact(
     interfaces: Iterable<ModuleInterface>,
     identity: string,
     options: { typeName?: string; ints?: 'default' | 'exact' } = {},
 ): SchemaArtifact {
-    const shapes = new Map<string, CheckedSchema>();
-    for (const iface of interfaces)
-        for (const [type, summary] of iface.schemaShapes) shapes.set(type, summary);
+    const shapes = collectSchemaShapes(interfaces);
     const root = shapes.get(identity);
     if (!root) throw Error(`No checked schema is published for ${identity}`);
 

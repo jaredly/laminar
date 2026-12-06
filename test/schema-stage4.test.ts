@@ -6,18 +6,9 @@
 // (sanitized and optimized), Go and TypeScript, and compare canonical data and error codes.
 import { describe, expect, it, setDefaultTimeout } from 'bun:test';
 import { analyzeProgram, checkProgram, MemoryModuleHost } from '../src/modules.ts';
-import { executeTypedProgram } from '../src/eval-typed.ts';
-import { compileProgram, compileTs } from '../src/compiler.ts';
-import { detectTarget } from '../src/backend/host.ts';
-import { goTarget } from '../src/backend/target.ts';
-import { buildAndRun } from '../src/backends/c/build.ts';
-import { buildAndRunGo } from '../src/backends/go/build.ts';
-import { buildTs } from '../src/backends/ts/build.ts';
-import { backendAvailable, normalize } from './backend/backends.ts';
 import { generateSchemaArtifact } from '../src/schema-js.ts';
 import { declarationIdentity } from '../src/frontend/identity.ts';
-import type { TypedProgram } from '../src/typed-ir/typed-ir.ts';
-import { spawnSync } from 'node:child_process';
+import { compareModuleBackends, moduleBackends } from './backend/module-backends.ts';
 
 // Each case starts several compiler processes, which can outlast the default timeout.
 setDefaultTimeout(120_000);
@@ -29,67 +20,6 @@ const check = (text: string, files: Record<string, string>, ints?: 'default' | '
         mode: 'dual',
         ...(ints ? { ints } : {}),
     });
-
-type Backend = 'reference' | 'native' | 'go' | 'ts';
-
-/**
- * Run a module program's entry expression on one backend and check it. `undefined` means the
- * backend's toolchain is not installed, so the caller skips it.
- */
-async function runBackend(
-    name: Backend,
-    program: TypedProgram,
-    expected: unknown,
-): Promise<unknown> {
-    const wanted = normalize(expected);
-    if (name === 'reference') return normalize(executeTypedProgram(program));
-    if (name === 'ts') {
-        const compiled = compileTs(program);
-        const build = buildTs([{ name: 'schema_run', source: compiled.code, stdin: '' }]);
-        try {
-            const results: unknown[] = [];
-            for (const run of build.runs) {
-                const outcome = run.result as { result?: unknown; trap?: string };
-                if (outcome.trap) throw Error(`TypeScript trapped: ${outcome.trap}`);
-                results.push(normalize(outcome.result));
-            }
-            return results[0];
-        } finally {
-            build.cleanup();
-        }
-    }
-    if (!backendAvailable(name)) return undefined;
-    if (name === 'native') {
-        const target = detectTarget('native');
-        const { code } = compileProgram(program, '', { target });
-        // The sanitized build runs at -O0 under ASan/UBSan, so a leaked intermediate fails.
-        for (const options of [{ sanitize: true }, { optimize: true }])
-            await buildAndRun(code, {
-                compiler: 'clang',
-                target,
-                ...options,
-                expected: [wanted],
-                stdin: '',
-                output: '',
-            });
-        return wanted;
-    }
-    const target = goTarget(spawnSync('go', ['version'], { encoding: 'utf8' }).stdout.trim());
-    const { code } = compileProgram(program, '', { target });
-    await buildAndRunGo(code, { target, expected: [wanted], stdin: '', output: '' });
-    return wanted;
-}
-
-async function compare(backends: readonly Backend[], program: TypedProgram, expected: unknown) {
-    for (const name of backends) {
-        const actual = await runBackend(name, program, expected);
-        if (actual === undefined) continue;
-        expect({ backend: name, actual: actual as never }).toEqual({
-            backend: name,
-            actual: expected as never,
-        });
-    }
-}
 
 const settingsModule = `type Mode := [Compact, Full]
 impl Mode { derive schema }
@@ -369,8 +299,6 @@ impl Proto { derive schema }
 });
 
 describe('derive schema stage 4: backend parity', () => {
-    const backends: Backend[] = ['reference', 'native', 'go', 'ts'];
-
     const parityExpected = (far: string) => [
         [
             `héllo 🐈|${far}|4294967295|200|18446744073709551615|0|true|Full|some-inner`,
@@ -389,7 +317,7 @@ describe('derive schema stage 4: backend parity', () => {
         const program = check(paritySource('9007199254740991'), {
             '/app/Settings.lm': settingsModule,
         });
-        await compare(backends, program, parityExpected('9007199254740991'));
+        await compareModuleBackends(moduleBackends, program, parityExpected('9007199254740991'));
     });
 
     it('admits 64-bit Int extrema and signed zero under exact integers', async () => {
@@ -398,13 +326,13 @@ describe('derive schema stage 4: backend parity', () => {
             { '/app/Settings.lm': settingsModule },
             'exact',
         );
-        await compare(backends, program, parityExpected('9223372036854775807'));
+        await compareModuleBackends(moduleBackends, program, parityExpected('9223372036854775807'));
     });
 
     it('gives default integers their shared safe domain on every backend', async () => {
         const cases = ['9007199254740991', '9007199254740992', '-9007199254740992'];
         const program = check(intSource(cases), { '/app/Num.lm': intModule });
-        await compare(backends, program, [
+        await compareModuleBackends(moduleBackends, program, [
             '9007199254740991',
             'integer-range:i',
             'integer-range:i',
@@ -419,7 +347,7 @@ describe('derive schema stage 4: backend parity', () => {
             '-9223372036854775809',
         ];
         const program = check(intSource(cases), { '/app/Num.lm': intModule }, 'exact');
-        await compare(backends, program, [
+        await compareModuleBackends(moduleBackends, program, [
             '9223372036854775807',
             '-9223372036854775808',
             'integer-range:i',

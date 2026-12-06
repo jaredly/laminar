@@ -1,6 +1,7 @@
 # Plan: `derive schema`
 
-Status: stages 1–4 complete (2026-12-05); stage 5 proposed. Extracted from the
+Status: stages 1–5 complete at the compiler/library boundary (2026-12-05); the platform
+adapter and `imageDraw` gates remain with the [platforms plan](platforms-plan.md). Extracted from the
 [platforms plan](platforms-plan.md#type-directed-configuration-derivation), before its phase 5.
 The owner-authorized `derive schema` capability is settled there; the API names, metadata syntax
 and encoding choices below are implementation recommendations, not existing language features.
@@ -520,6 +521,46 @@ Status: done (2026-12-05); see [`test/schema-stage4.test.ts`](../../test/schema-
   platforms plans. The generated validator deliberately stops at the canonical external value;
   the checked Laminar decoder remains the only way to construct the nominal type.
 
+### Stage 5 decisions and evidence
+
+Status: compiler/library boundary done (2026-12-05); see
+[`test/schema-stage5.test.ts`](../../test/schema-stage5.test.ts). The platform requirement
+syntax, adapter selection, host artifact assembly and the parent `imageDraw` products are not
+part of this repository yet; they remain with the platforms plan's phases 1–5. This stage
+implements the part those phases consume.
+
+- **Application type resolution.** `resolveApplicationSchema(analysis, written, options)` in
+  [`schema-js.ts`](../../src/schema-js.ts) resolves a root-level requirement name. It accepts a
+  type declared in the root and a module import or alias (`import ./Settings as Config`), maps
+  the alias to the imported module's top-level nominal type by canonical identity, and reports
+  an unknown name separately from an owner that published no schema. No second `Config` type is
+  manufactured and no export map is required.
+- **Generated host wrapper.** The same call produces the `ConfigInput` declaration and
+  runtime validator for the resolved identity, using `generateSchemaArtifact`'s public name
+  option. The wrapper contains no application-specific parsing or UI; it validates the canonical
+  external encoding and stops there, so only the checked decoder constructs the nominal value.
+- **One Config, generic consumers.** The stage-5 fixtures under
+  [`test/schema-stage5/`](../../test/schema-stage5/) are ordinary Laminar modules. `Cli.lm`
+  tokenizes `--flag value`, walks the descriptor (including nominal, enum and option nodes) and
+  builds `Input`; `Form.lm` produces control descriptions from the same descriptor; `Text.lm`
+  supplies string helpers. A root that writes `import Settings as Config` uses the identical
+  `Config.schema()` for a native-style CLI, the browser form model and the `ConfigInput`
+  validator. The CLI and form path runs on the reference evaluator, sanitized and optimized C,
+  Go and TypeScript. The form labels come from documentation comments; neither consumer names a
+  Settings field.
+- **Artifact invalidation.** `schemaFingerprint(identity, shapes)` in
+  [`schema-shapes.ts`](../../src/schema-shapes.ts) follows nominal references, covers ordered
+  structure, keys, enum cases and descriptions, and deliberately excludes source paths: the same
+  public shape at another module path has the same fingerprint. `schemaEncodingVersion` covers
+  the external encoding/generator contract. Tests show a field addition and a description-only
+  change both change the fingerprint. Build keys must still include codec and owner-conversion
+  bodies separately; the external C/Go build cache in `build-cache.ts` does not own schema
+  artifacts.
+- **Remaining platform work.** A platform still has to declare a type requirement, match it
+  against this capability, select adapters without changing schema eligibility, assemble its
+  host products from the artifact/fingerprint, and run the parent plan's `imageDraw` products.
+  Those gates belong to the platforms and host-bindings plans; they are not claimed here.
+
 ## Delivery stages and acceptance gates
 
 ### 1. Prove the public interface
@@ -582,6 +623,10 @@ Compare canonical data and error codes/paths across backends. Expected failures 
 values, and repeated decoding neither leaks nor retains stale configuration.
 
 ### 5. Integrate application-supplied types
+
+Status: compiler/library boundary done (2026-12-05); see
+[Stage 5 decisions and evidence](#stage-5-decisions-and-evidence). Platform requirement
+syntax, adapter selection and the `imageDraw` gate remain with the platforms plan.
 
 Connect `type Config derives schema` to platform requirement matching and generated host wrappers.
 Use a Settings module imported as Config for both native CLI parsing and browser form/POJO input.
