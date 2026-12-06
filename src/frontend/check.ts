@@ -134,6 +134,7 @@ export class Checker {
         private unitId = 'unit',
         /** Where the pure and dual languages differ; the checker consults it in later phases. */
         readonly policy: Policy = pureMode,
+        readonly legacyEffects = true,
     ) {
         // An explicit environment retains the legacy custom-native API: each supplied name
         // is its native name. Only the default prelude installs public aliases with targets.
@@ -470,6 +471,7 @@ export class Checker {
             this.types,
             {
                 linearTypes: this.policy.linearTypes,
+                legacyEffects: this.legacyEffects,
                 aliasDefinitions: this.implementationTypes,
                 declarations: this.declaredAt,
             },
@@ -728,6 +730,7 @@ export class Checker {
                 this.types,
                 {
                     linearTypes: this.policy.linearTypes,
+                    legacyEffects: this.legacyEffects,
                     aliasDefinitions: this.implementationTypes,
                     plainBinders,
                     declaredNames: this.declaredNames,
@@ -942,6 +945,7 @@ export class Checker {
             this.types,
             {
                 linearTypes: this.policy.linearTypes,
+                legacyEffects: this.legacyEffects,
                 aliasDefinitions: this.implementationTypes,
             },
         );

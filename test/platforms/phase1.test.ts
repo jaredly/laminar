@@ -54,7 +54,9 @@ describe('platform phase 1 local contract', () => {
         );
         expect(c.operations[0].ownerId).toBe(CLI_CONTRACT.id);
         expect(c.operations[0].errors.cases.map((c) => c.name)).toEqual(['OutputFailed']);
-        expect(c.operations[0].effects?.names).toEqual(['Stdout']);
+        expect(c.operations[0].effects?.names).toEqual([
+            '@package%2Flocal%253Aportable-cli%2FConsole%2Elm@Console.Stdout',
+        ]);
         expect(c.operations[0].effects).toEqual(go.operations[0].effects);
         expect(c.roots[0].errors.cases).toEqual([]); // Driver catches the host failure.
         expect(c.effects.get(c.roots[0].definition)).toBeDefined();

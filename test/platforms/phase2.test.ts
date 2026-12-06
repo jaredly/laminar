@@ -89,11 +89,11 @@ import { cNativeTarget, goNativeTarget } from '../boundary/helpers.ts';
 const contract = {
     id: '/pf/platform.lm',
     path: '/pf/platform.lm',
-    text: 'platform "local:cli"\nrequires { main :: () ={!Stdout}> Int }\nexposes [Console]',
+    text: 'platform "local:cli"\nrequires { main :: () ={!Console.Stdout}> Int }\nexposes [Console]',
 };
 const projectFiles = {
     '/pf/Console.lm':
-        'type Console := {}\nimpl Console {\n hosted line :: (String) ={!Stdout}> ()\n}',
+        'type Console := {}\nimpl Console {\n effect Stdout\n hosted line :: (String) ={!Stdout}> ()\n}',
     '/pf/Private.lm': 'type Private := {}\nimpl Private {\n hosted clock :: () => Int\n}',
 };
 function project(
@@ -196,8 +196,8 @@ test('production type requirements accept Settings as Config and preserve its no
             contract: {
                 ...contract,
                 text: contract.text.replace(
-                    'requires { main :: () ={!Stdout}> Int }',
-                    'requires {\n type Config\n main :: () ={!Stdout}> Int\n}',
+                    'requires { main :: () ={!Console.Stdout}> Int }',
+                    'requires {\n type Config\n main :: () ={!Console.Stdout}> Int\n}',
                 ),
             },
         },

@@ -9,7 +9,12 @@
  * solvers, so a type may be carried from one graph to another without colliding.
  */
 
-/** The effect names, which only builtins introduce. */
+import { decodeDeclarationIdentity } from './frontend/identity.ts';
+
+/** Serialized effect-interface format; include in persistent checking/build fingerprints. */
+export const EFFECT_INTERFACE_VERSION = 2;
+
+/** Legacy names retained only by the temporary compatibility bridge. */
 export const effectNames = [
     'Stdout',
     'Stdin',
@@ -346,6 +351,16 @@ export function effectPrinter(
     given: ReadonlySet<number>,
 ): (id: number) => string[] {
     const table = new Map(entries.map((e) => [e.id, e]));
+    const identities = new Map<string, Set<string>>();
+    for (const entry of entries)
+        for (const id of [...entry.names, ...entry.limits.flatMap((l) => l.names)]) {
+            const name = displayEffect(id);
+            let group = identities.get(name);
+            if (!group) identities.set(name, (group = new Set()));
+            group.add(id);
+        }
+    const display = (id: string) =>
+        displayEffect(id, (identities.get(displayEffect(id))?.size ?? 0) > 1);
     const letters = new Map<number, string>();
     const letter = (id: number) => {
         let found = letters.get(id);
@@ -398,7 +413,7 @@ export function effectPrinter(
             const other = table.get(from);
             if (other && source(other)) brings(other, new Set([id]));
         }
-        return [...[...names].sort(), ...variables];
+        return [...[...names].sort().map(display), ...variables];
     };
 }
 
@@ -407,3 +422,20 @@ export function writeEffects(terms: readonly string[]): string {
     if (terms.length !== 1) return `![${terms.join(', ')}]`;
     return `!${terms[0]!.replace(/^\.\.\./, '')}`;
 }
+
+/** IDs remain semantic; names are derived only at presentation boundaries. */
+export function displayEffect(id: string, qualified = false): string {
+    const declaration = decodeDeclarationIdentity(id);
+    return declaration
+        ? `${qualified ? declaration.sourceId + ':' : ''}${declaration.path.join('.')}`
+        : id;
+}
+
+/** Stage 1 accepts declared IDs; operation binding verification is added in Stage 2. */
+export const isResolvedEffect = (name: string): boolean => {
+    const declaration = decodeDeclarationIdentity(name);
+    return (
+        isEffectName(name) ||
+        !!(declaration?.sourceId.startsWith('package/') && declaration.path.length > 1)
+    );
+};

@@ -230,6 +230,7 @@ type LensArgument = {
     end: Pending<Root>;
 };
 export type InferOptions = {
+    legacyEffects?: boolean;
     /** Linear types exist, so a closure may take an owned lens or become linear. */
     linearTypes?: boolean;
     /** Canonical defining-scope metadata used only while expanding a checked alias body. */
@@ -290,7 +291,13 @@ export type TypeEnvironment = ReadonlyMap<string, Scheme>;
 export type TypeDefinition =
     | NominalDefinition
     | AbstractNominalDefinition
-    | { kind: 'alias'; params: string[]; body: Type };
+    | {
+          kind: 'alias';
+          params: string[];
+          body: Type;
+          effectId?: string;
+          effectLocation?: { sourceId: string; loc: number };
+      };
 /** An imported opaque identity has no source-visible representation, even when it is empty. */
 export type AbstractNominalDefinition = {
     kind: 'abstract';
@@ -1705,6 +1712,16 @@ export class Inferencer {
                           kind: 'alias',
                           params: [...header.params.keys()],
                           body: node.alias,
+                          ...(node.effectId
+                              ? {
+                                    effectId: node.effectId,
+                                    effectLocation: {
+                                        sourceId: decodeDeclarationIdentity(node.effectId)!
+                                            .sourceId,
+                                        loc: node.loc,
+                                    },
+                                }
+                              : {}),
                       },
             );
             return header;
@@ -1727,6 +1744,15 @@ export class Inferencer {
                         kind: 'alias',
                         params: [...params.keys()],
                         body: node.alias,
+                        ...(node.effectId
+                            ? {
+                                  effectId: node.effectId,
+                                  effectLocation: {
+                                      sourceId: decodeDeclarationIdentity(node.effectId)!.sourceId,
+                                      loc: node.loc,
+                                  },
+                              }
+                            : {}),
                     });
                     continue;
                 }
@@ -3229,26 +3255,30 @@ export class Inferencer {
     }
     /** An effect, or those an alias such as `type Io = [Stdout, Stdin]` lists. */
     private namedEffects(name: Id, loc: number, seen: Set<string>): string[] {
-        if (isEffectName(name.text)) return [name.text];
         const definition =
             this.typeDefinitions.get(name.text) ?? this.options.aliasDefinitions?.get(name.text);
+        if (definition?.kind === 'alias' && definition.effectId) return [definition.effectId];
+        if (this.options.legacyEffects !== false && isEffectName(name.text)) return [name.text];
         if (definition?.kind === 'alias' && !definition.params.length && !seen.has(name.text)) {
             seen.add(name.text);
             const body = definition.body;
             if (body.type === 'id') return this.namedEffects(body, loc, seen);
-            if (
-                body.type === 'union' &&
-                body.cases.every((c) => !c.args.length && isEffectName(c.name))
-            )
+            if (body.type === 'union' && body.cases.every((c) => !c.args.length))
                 return [
-                    ...body.cases.map((c) => c.name),
+                    ...body.cases.flatMap((c) =>
+                        this.namedEffects(
+                            { type: 'id', text: c.effectReference ?? c.name, loc: c.loc },
+                            loc,
+                            new Set(seen),
+                        ),
+                    ),
                     ...(body.rest ? this.namedEffects(body.rest, loc, seen) : []),
                 ];
         }
         return this.error(
             'unknown-effect',
             loc,
-            `Unknown effect ${name.text}${this.meant(name.text, effectNames)}`,
+            `Unknown effect ${name.text}${this.options.legacyEffects === false ? '' : this.meant(name.text, effectNames)}`,
         );
     }
     /** A declared type has no body to infer a lens's effects from either. */

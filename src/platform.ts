@@ -152,6 +152,7 @@ export function platformModuleOptions(
     const owners = new Map<string, boolean>(packageSources.map((s) => [s.id, true]));
     return {
         host,
+        legacyEffects: false,
         authorizeHosted: (source) => owners.get(source.id) === true,
         resolveImport(request) {
             const owned = owners.get(request.importer.id) === true;

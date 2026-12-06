@@ -72,7 +72,12 @@ export type Type =
     /** `rest` names the row of other fields; `_` is an anonymous one. */
     | { type: 'record'; fields: { name: string; type: Type; loc: Loc }[]; rest?: Id; loc: Loc }
     /** `[A(T), B, ...rest]`: a structural union, closed without a `rest`. */
-    | { type: 'union'; cases: { name: string; args: Type[]; loc: Loc }[]; rest?: Id; loc: Loc }
+    | {
+          type: 'union';
+          cases: { name: string; args: Type[]; loc: Loc; effectReference?: string }[];
+          rest?: Id;
+          loc: Loc;
+      }
     /**
      * `needs` absent means inferred; empty means the function needs nothing. `kind` absent
      * means reusable; `once` is a closure with state, and `linear` one that must be called.
@@ -99,6 +104,9 @@ export type Needs = NeedsItem[];
 export type TypeDecl =
     | {
           type: 'type-alias';
+          /** Parsed associated effect; only the package coordinator may assign its identity. */
+          effectDeclaration?: true;
+          effectId?: string;
           name: Id;
           alias: Type;
           loc: Loc;

@@ -264,6 +264,17 @@ grammar.add('Exposures', [
 grammar.add('FileItem', [
     // FileItem:1
     option(
+        list(' ', lit('effect'), b('name', 'id')),
+        ({ name, node }: { name: Id; node: Node }): FileItem => ({
+            type: 'type-alias',
+            name,
+            alias: { type: 'tuple', items: [], loc: node.loc },
+            effectDeclaration: true,
+            loc: node.loc,
+        }),
+    ),
+    // FileItem:2
+    option(
         list(' ', lit('hosted'), b('name', 'id'), lit('::'), rest('ann', 'Type', false)),
         ({ name, ann, node }: { name: Id; ann: Type; node: Node }): FileItem => ({
             type: 'decl',
@@ -273,7 +284,7 @@ grammar.add('FileItem', [
             loc: node.loc,
         }),
     ),
-    // FileItem:2
+    // FileItem:3
     option(
         list(' ', b('name', 'id'), lit('::'), rest('ann', 'Type', false)),
         ({ name, ann, node }: { name: Id; ann: Type; node: Node }): FileItem => ({
@@ -283,17 +294,17 @@ grammar.add('FileItem', [
             loc: node.loc,
         }),
     ),
-    // FileItem:3
+    // FileItem:4
     option(
         b('decl', 'TypeDecl'),
         ({ decl, node }: { decl: TypeDecl; node: Node }): FileItem => decl,
     ),
-    // FileItem:4
+    // FileItem:5
     option(
         b('impl', 'ImplItem'),
         ({ impl, node }: { impl: ImplItem; node: Node }): FileItem => impl,
     ),
-    // FileItem:5
+    // FileItem:6
     option(
         list(
             ' ',
@@ -308,7 +319,7 @@ grammar.add('FileItem', [
             loc: node.loc,
         }),
     ),
-    // FileItem:6
+    // FileItem:7
     option(
         list(' ', lit('derive'), b('name', 'id'), wrapper('{', b('one', 'DeriveClause'))),
         ({ name, one, node }: { name: Id; one: DeriveClause; node: Node }): FileItem => ({
@@ -318,7 +329,7 @@ grammar.add('FileItem', [
             loc: node.loc,
         }),
     ),
-    // FileItem:7
+    // FileItem:8
     option(
         list(' ', lit('derive'), b('name', 'id'), wrapper('{', null)),
         ({ name, node }: { name: Id; node: Node }): FileItem => ({
@@ -328,7 +339,7 @@ grammar.add('FileItem', [
             loc: node.loc,
         }),
     ),
-    // FileItem:8
+    // FileItem:9
     option(
         list(' ', lit('derive'), b('name', 'id')),
         ({ name, node }: { name: Id; node: Node }): FileItem => ({
@@ -338,7 +349,7 @@ grammar.add('FileItem', [
             loc: node.loc,
         }),
     ),
-    // FileItem:9
+    // FileItem:10
     option(
         list(' ', lit('const'), b('name', 'id'), lit('='), rest('value', 'Linear', false)),
         ({ name, value, node }: { name: Id; value: Linear; node: Node }): FileItem => ({
@@ -348,7 +359,7 @@ grammar.add('FileItem', [
             loc: node.loc,
         }),
     ),
-    // FileItem:10
+    // FileItem:11
     option(
         b('linear', 'Linear'),
         ({ linear, node }: { linear: Linear; node: Node }): FileItem => linear,

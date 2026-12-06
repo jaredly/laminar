@@ -83,7 +83,7 @@ export type Prepared = {
 /** An alias for effects is a type the signature depends on. */
 const effectAliases = (terms: readonly EffectTerm[], found: string[]): void => {
     for (const { name } of terms)
-        if (/^[A-Z]/.test(name.text) && !isEffectName(name.text)) found.push(name.text);
+        if (!/^[a-z_]/.test(name.text) && !isEffectName(name.text)) found.push(name.text);
 };
 
 /** Every type name written in a type. Whether it is a type or a variable is not said. */

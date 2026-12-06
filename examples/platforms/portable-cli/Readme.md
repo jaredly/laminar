@@ -23,13 +23,13 @@ checking; the default is `defer`.
 ## Checked contract and startup
 
 - `main.lm` supplies the fixed application name `main`. Its checked callback type is
-  `() ={Console.OutputError, !Stdout}> ()` (a pure function also fits).
+  `() ={Console.OutputError, !Console.Stdout}> ()` (a pure function also fits).
 - `Console.lm` supplies the public type module, the `OutputError = [OutputFailed]` checked error
-  and the `line :: (String) ={OutputError, !Stdout}> ()` operation.
+  and the `line :: (String) ={OutputError, !Console.Stdout}> ()` operation.
 - `Driver.lm` accepts the application callback, calls it once and catches `OutputFailed`,
   translating it to exit 74. It never imports the application. Success maps to 0.
 - `entry.lm` is a local linking wrapper appended to the application root, with its `Driver`
-  import prepended. `platformRun :: () ={!Stdout}> Int` supplies `main` to `Driver.run`.
+  import prepended. `platformRun :: () ={!Console.Stdout}> Int` supplies `main` to `Driver.run`.
   Only this concrete wrapper is exported to the foreign host; it is an explicit reachability
   root, including in optimized builds. It retains its `Stdout` effect.
 - Each foreign `main` creates an instance with its output implementation, invokes the generated

@@ -1,3 +1,4 @@
+import { EFFECT_INTERFACE_VERSION } from './effects.ts';
 import { retainedTypeAliases } from './frontend/type-aliases.ts';
 // File scopes and linking, without filesystem access. Metadata is carried separately from
 // source-visible names: a dependency's private implementation never enters an importer scope.
@@ -32,6 +33,7 @@ import { resolveSchemaShape, type CheckedSchema } from './schema-shapes.ts';
 
 type Export = { identity: string; kind: 'type' | 'value'; constant: boolean; loc: number };
 export type ModuleInterface = {
+    effectInterfaceVersion: number;
     source: SourceUnit;
     exports: ReadonlyMap<string, Export>;
     /** Public paths that could not be published, with why. Only deferral leaves any. */
@@ -79,6 +81,8 @@ export function analyzeProgram(root: SourceUnit, options: ModuleGraphOptions = {
     for (const unit of graph.order) {
         const supplied = options.moduleInterfaces?.get(unit.source.id);
         if (supplied) {
+            if (supplied.effectInterfaceVersion !== EFFECT_INTERFACE_VERSION)
+                throw Error('Unsupported effect interface version');
             if (unit === graph.root || supplied.source.id !== unit.source.id)
                 throw Error('A checked interface must belong to its dependency module');
             interfaces.set(unit, supplied);
@@ -424,6 +428,7 @@ export function analyzeProgram(root: SourceUnit, options: ModuleGraphOptions = {
             const checked = analyzeUnit(unit.source, {
                 sources: graph.sources,
                 policy: graph.policy,
+                legacyEffects: options.legacyEffects,
                 items: unit.items,
                 interfaces: [
                     metadata,
@@ -821,6 +826,7 @@ export function analyzeProgram(root: SourceUnit, options: ModuleGraphOptions = {
                     value,
                 );
             interfaces.set(unit, {
+                effectInterfaceVersion: EFFECT_INTERFACE_VERSION,
                 source: unit.source,
                 exports,
                 poisoned: unpublished,
@@ -854,6 +860,8 @@ export function analyzeProgram(root: SourceUnit, options: ModuleGraphOptions = {
         ...d,
         related: [...d.related, ...(chains.get(graph.units.get(d.primary?.sourceId ?? '')!) ?? [])],
     }));
+    if (options.legacyEffects === false && reported.some((d) => d.code === 'unknown-effect'))
+        blocking = true;
     if (reported.length && (!defer || blocking))
         throw CompileError.inSources(graph.sources, reported);
     if (reported.length) options.onTypeErrors?.(CompileError.inSources(graph.sources, reported));

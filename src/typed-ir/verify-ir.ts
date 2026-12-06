@@ -1,4 +1,4 @@
-import { isEffectName } from '../effects.ts';
+import { isResolvedEffect } from '../effects.ts';
 import type { SemanticEffects } from '../frontend/elaborated.ts';
 import { placeComponent, scalarCopyType } from './place-semantics.ts';
 import { stronglyConnected } from '../frontend/dependencies.ts';
@@ -319,7 +319,7 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
             typeof e.id !== 'string' ||
             sets.some(
                 (s) =>
-                    !s.names.every(isEffectName) ||
+                    !s.names.every(isResolvedEffect) ||
                     !s.includes.every((id) => typeof id === 'string'),
             )
         )

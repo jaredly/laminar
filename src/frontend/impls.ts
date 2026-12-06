@@ -4,7 +4,6 @@
 // these collide with nothing the programmer writes. A constant, at the top of a file or in
 // an `impl`, becomes a function of no arguments, and each reference to it a call of that.
 // Nothing is checked here beyond the rules of `impl` and `const` themselves.
-import { isEffectName } from '../effects.ts';
 import {
     isTypeDecl,
     names,
@@ -1221,9 +1220,7 @@ const resolveId = (id: Id, types: Scope['types']): Id => ({
 /** The aliases among some `!` terms, as the scope names them. */
 const resolveEffects = (terms: EffectTerm[], types: Scope['types']): EffectTerm[] =>
     terms.map((term) =>
-        /^[A-Z]/.test(term.name.text) && !isEffectName(term.name.text)
-            ? { ...term, name: resolveId(term.name, types) }
-            : term,
+        /^[A-Z]/.test(term.name.text) ? { ...term, name: resolveId(term.name, types) } : term,
     );
 
 export function resolveType(type: Type, types: Scope['types']): Type {
@@ -1257,7 +1254,13 @@ export function resolveType(type: Type, types: Scope['types']): Type {
         case 'union':
             return {
                 ...type,
-                cases: type.cases.map((c) => ({ ...c, args: c.args.map(inner) })),
+                cases: type.cases.map((c) => ({
+                    ...c,
+                    args: c.args.map(inner),
+                    ...(types.has(c.effectReference ?? c.name)
+                        ? { effectReference: types.get(c.effectReference ?? c.name)! }
+                        : {}),
+                })),
                 ...(type.rest ? { rest: resolveId(type.rest, types) } : {}),
             };
         case 'fn':

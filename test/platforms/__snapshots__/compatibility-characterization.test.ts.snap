@@ -1,0 +1,303 @@
+// Bun Snapshot v1, https://bun.sh/docs/test/snapshots
+
+exports[`the complete effectful builtin inventory and backend contracts are characterized 1`] = `
+[
+  {
+    "arguments": [],
+    "backends": [
+      "reference",
+      "c",
+      "go",
+      "ts",
+    ],
+    "checkedErrors": [],
+    "name": "heapsize",
+    "result": "owned",
+    "semantics": "Size of the explicit source heap; the checked subset has none, so always 0",
+  },
+  {
+    "arguments": [
+      "owned",
+    ],
+    "backends": [
+      "reference",
+      "c",
+      "go",
+      "ts",
+    ],
+    "checkedErrors": [
+      "IoError",
+    ],
+    "name": "getInput",
+    "result": "owned",
+    "semantics": "Writes the consumed prompt to stdout, then reads one stdin line without its newline (end of input ends the line)",
+  },
+  {
+    "arguments": [
+      "owned",
+    ],
+    "backends": [
+      "reference",
+      "c",
+      "go",
+      "ts",
+    ],
+    "checkedErrors": [
+      "IoError",
+    ],
+    "name": "print",
+    "result": "owned",
+    "semantics": "Writes the consumed string and a newline to stdout",
+  },
+  {
+    "arguments": [
+      "owned",
+    ],
+    "backends": [
+      "reference",
+      "c",
+      "go",
+      "ts",
+    ],
+    "checkedErrors": [
+      "IoError",
+    ],
+    "name": "write",
+    "result": "owned",
+    "semantics": "Writes the consumed string to stdout with no newline, then flushes stdout",
+  },
+  {
+    "arguments": [
+      "owned",
+      "owned",
+    ],
+    "backends": [
+      "reference",
+      "c",
+      "go",
+      "ts",
+    ],
+    "checkedErrors": [
+      "IoError",
+      "InvalidByte",
+    ],
+    "name": "writeFile",
+    "result": "owned",
+    "semantics": "Consumes a path and a vector of byte values and writes the bytes to that file, replacing it. Every element must be an integer in [0, 255] and the file must be writable; invalid bytes throw InvalidByte and host failures throw IoError",
+  },
+  {
+    "arguments": [
+      "owned",
+    ],
+    "backends": [
+      "reference",
+      "c",
+      "go",
+      "ts",
+    ],
+    "checkedErrors": [
+      "IoError",
+    ],
+    "name": "readBytes",
+    "result": "owned",
+    "semantics": "Consumes a path and gives the bytes of that file, packed. Nothing is decoded. Throws IoError unless the file can be read",
+  },
+  {
+    "arguments": [
+      "owned",
+      "lens",
+    ],
+    "backends": [
+      "reference",
+      "c",
+      "go",
+      "ts",
+    ],
+    "checkedErrors": [
+      "IoError",
+    ],
+    "name": "writeBytes",
+    "result": "owned",
+    "semantics": "Consumes a path and writes the bytes of the focused vector or view to that file, replacing it; the vector is restored unchanged. Throws IoError unless the file is writable",
+  },
+  {
+    "arguments": [
+      "owned",
+    ],
+    "backends": [
+      "reference",
+      "go",
+      "ts",
+    ],
+    "checkedErrors": [],
+    "name": "spawn",
+    "result": "owned",
+    "semantics": "Consumes a task and runs it concurrently, returning at once. The task owns everything it captured: a closure may move or share values but never borrow, so no two tasks reach the same mutable data",
+  },
+  {
+    "arguments": [
+      "owned",
+    ],
+    "backends": [
+      "reference",
+      "go",
+      "ts",
+    ],
+    "checkedErrors": [],
+    "name": "sleep",
+    "result": "owned",
+    "semantics": "Blocks the calling task for the given milliseconds; other tasks keep running",
+  },
+  {
+    "arguments": [],
+    "backends": [
+      "reference",
+      "go",
+      "ts",
+    ],
+    "checkedErrors": [],
+    "name": "chanNew",
+    "result": "owned",
+    "semantics": "A new unbuffered channel of values of one type, named by a handle. Sending and receiving block until the other side arrives",
+  },
+  {
+    "arguments": [
+      "owned",
+      "owned",
+    ],
+    "backends": [
+      "reference",
+      "go",
+      "ts",
+    ],
+    "checkedErrors": [],
+    "name": "chanSend",
+    "result": "owned",
+    "semantics": "Moves a value onto a channel, blocking until a task receives it. A function sent this way must be called exactly once by whoever receives it",
+  },
+  {
+    "arguments": [
+      "owned",
+    ],
+    "backends": [
+      "reference",
+      "go",
+      "ts",
+    ],
+    "checkedErrors": [],
+    "name": "chanRecv",
+    "result": "owned",
+    "semantics": "Receives a value from a channel, blocking until a task sends one",
+  },
+  {
+    "arguments": [
+      "owned",
+    ],
+    "backends": [
+      "go",
+    ],
+    "checkedErrors": [
+      "InvalidPort",
+      "IoError",
+    ],
+    "name": "listen",
+    "result": "owned",
+    "semantics": "Listens for TCP connections on the port and returns a handle; throws InvalidPort for an invalid port or IoError if the port cannot be bound",
+  },
+  {
+    "arguments": [
+      "owned",
+    ],
+    "backends": [
+      "go",
+    ],
+    "checkedErrors": [
+      "InvalidHandle",
+      "IoError",
+    ],
+    "name": "accept",
+    "result": "owned",
+    "semantics": "Waits for a connection on a listener handle and returns a handle for it",
+  },
+  {
+    "arguments": [
+      "owned",
+    ],
+    "backends": [
+      "go",
+    ],
+    "checkedErrors": [
+      "InvalidHandle",
+      "IoError",
+    ],
+    "name": "recv",
+    "result": "owned",
+    "semantics": "Reads what one read of the connection returns, up to 8192 bytes, as text; "" at end of input; InvalidHandle or IoError on failure when no bytes were read",
+  },
+  {
+    "arguments": [
+      "owned",
+      "owned",
+    ],
+    "backends": [
+      "go",
+    ],
+    "checkedErrors": [
+      "InvalidHandle",
+      "IoError",
+    ],
+    "name": "send",
+    "result": "owned",
+    "semantics": "Writes all text to the connection; throws InvalidHandle or IoError on failure (partial writes may remain)",
+  },
+  {
+    "arguments": [
+      "owned",
+    ],
+    "backends": [
+      "go",
+    ],
+    "checkedErrors": [
+      "InvalidHandle",
+      "IoError",
+    ],
+    "name": "closeHandle",
+    "result": "owned",
+    "semantics": "Closes a listener or connection handle; closing twice is harmless",
+  },
+  {
+    "arguments": [
+      "owned",
+    ],
+    "backends": [
+      "reference",
+      "c",
+      "go",
+      "ts",
+    ],
+    "checkedErrors": [
+      "IoError",
+    ],
+    "name": "waitKey",
+    "result": "owned",
+    "semantics": "Flushes stdout, then waits up to the given milliseconds for one byte of stdin and returns it as a string; returns "" on timeout or end of input. On a terminal, input is unbuffered and unechoed during the wait only. The reference evaluator ignores the timeout",
+  },
+  {
+    "arguments": [
+      "owned",
+    ],
+    "backends": [
+      "reference",
+      "c",
+      "go",
+      "ts",
+    ],
+    "checkedErrors": [
+      "InvalidRandomBound",
+    ],
+    "name": "random",
+    "result": "owned",
+    "semantics": "A pseudo-random integer in [0, n) for an integer n in [1, 2^32), else throws InvalidRandomBound. xorshift32 (13, 17, 5) over a seed taken from LAMINAR_SEED when set (read as an unsigned integer; 0 becomes 2463534242), else from the clock, so a fixed seed gives the same sequence on every backend",
+  },
+]
+`;

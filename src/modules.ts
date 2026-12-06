@@ -1,4 +1,5 @@
 // Platform-neutral synchronous source graph. Hosts supply canonical identities and exact spelling.
+import { declarationIdentity } from './frontend/identity.ts';
 import { CompileError, resolvePolicy, type TypeErrorMode } from './frontend.ts';
 import { parseSource } from './parse.ts';
 import { indexDocComments, type DocIndex } from './frontend/doc-comments.ts';
@@ -48,6 +49,8 @@ export type ModuleGraphOptions = {
     additionalSources?: readonly SourceUnit[];
     /** Compiler-only names used while checking a selected package contract. */
     rootImports?: readonly { source: SourceUnit; alias: string }[];
+    /** Temporary effect-name bridge; selected explicit platforms set this to false. */
+    legacyEffects?: boolean;
     authorizeHosted?: (source: SourceUnit) => boolean;
     /** Package-aware resolver; called before ordinary slash-path resolution. */
     resolveImport?: (request: ImportRequest) => SourceUnit | undefined;
@@ -243,10 +246,35 @@ export function loadModuleGraph(rootSource: SourceUnit, options: ModuleGraphOpti
                 related: d.related.map((r) => ({ ...r, sourceId: source.id })),
             })),
         );
-        const expandHosted = (items: TopItem[]): TopItem[] =>
+        const expandHosted = (items: TopItem[], prefix: string[] = []): TopItem[] =>
             items.flatMap((item): TopItem[] => {
                 if (item.type === 'impl')
-                    return [{ ...item, items: expandHosted(item.items) as typeof item.items }];
+                    return [
+                        {
+                            ...item,
+                            items: expandHosted(item.items, [
+                                ...prefix,
+                                item.name.text,
+                            ]) as typeof item.items,
+                        },
+                    ];
+                if (item.type === 'type-alias' && item.effectDeclaration) {
+                    if (!options.authorizeHosted?.(source) || !prefix.length || !typeName) {
+                        fail(
+                            'platform/unauthorized-effect',
+                            'Associated effect declarations require selected platform type-module authority',
+                            source,
+                            item.loc,
+                        );
+                        return [];
+                    }
+                    return [
+                        {
+                            ...item,
+                            effectId: declarationIdentity(source.id, [...prefix, item.name.text]),
+                        },
+                    ];
+                }
                 if (item.type !== 'decl' || !item.hosted) return [item];
                 if (!options.authorizeHosted?.(source)) {
                     fail(

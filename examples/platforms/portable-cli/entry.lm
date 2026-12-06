@@ -1,5 +1,5 @@
 // Appended to the application root by the local prototype bridge.
-platformRun :: () ={!Stdout}> Int
+platformRun :: () ={!Console.Stdout}> Int
 fn platformRun() { Driver.run(main) }
 
 // Foreign startup explicitly roots platformRun; final-expression execution is unused.

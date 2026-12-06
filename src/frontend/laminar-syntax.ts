@@ -133,6 +133,7 @@ export const syntax: SyntaxDescription = {
             wrapper('[', null),
         ],
         FileItem: [
+            list(' ', lit('effect'), b('name', 'id')),
             list(' ', lit('hosted'), b('name', 'id'), lit('::'), rest('ann', 'Type', false)),
             list(' ', b('name', 'id'), lit('::'), rest('ann', 'Type', false)),
             b('decl', 'TypeDecl'),

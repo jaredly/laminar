@@ -786,6 +786,7 @@ export function analyzeUnit(
     options: {
         sources: SourceRegistry;
         policy: Policy;
+        legacyEffects?: boolean;
         unitId?: string;
         interfaces?: readonly CheckedInterface[];
         outer?: Names;
@@ -806,6 +807,7 @@ export function analyzeUnit(
     try {
         const result = analyze(source.text, {
             policy: options.policy,
+            legacyEffects: options.legacyEffects,
             unitId: options.unitId ?? unitIdentity(source.id),
             interfaces: options.interfaces,
             outer: options.outer,
@@ -894,6 +896,7 @@ function analyze(
     options: {
         mode?: Mode;
         policy?: Policy;
+        legacyEffects?: boolean;
         unitId?: string;
         interfaces?: readonly CheckedInterface[];
         outer?: Names;
@@ -923,9 +926,12 @@ function analyze(
             if (parsed.kind !== 'valid') throw new Error('invalid item passed the parse gate');
             return parsed.value;
         });
-        const findHosted = (items: readonly TopItem[]): Decl | undefined => {
+        const findHosted = (
+            items: readonly TopItem[],
+        ): { loc: number; effectDeclaration?: true } | undefined => {
             for (const item of items) {
                 if (item.type === 'decl' && item.hosted) return item;
+                if (item.type === 'type-alias' && item.effectDeclaration) return item;
                 if (item.type === 'impl') {
                     const found = findHosted(item.items);
                     if (found) return found;
@@ -937,8 +943,11 @@ function analyze(
             throw CompileError.of(source, [
                 {
                     stage: 'usage',
-                    code: 'platform/unauthorized-hosted',
-                    message: 'Hosted declarations require selected platform package authority',
+                    code: unauthorized.effectDeclaration
+                        ? 'platform/unauthorized-effect'
+                        : 'platform/unauthorized-hosted',
+                    message:
+                        'Effect and hosted declarations require selected platform package authority',
                     primary: { span: { start: unauthorized.loc, end: unauthorized.loc + 1 } },
                     related: [],
                     help: [],
@@ -961,7 +970,7 @@ function analyze(
                 item.type !== 'import' && !isHeader(item),
         );
     }
-    const checker = new Checker(undefined, options.unitId, policy);
+    const checker = new Checker(undefined, options.unitId, policy, options.legacyEffects);
     for (const checked of options.interfaces ?? []) checker.importInterface(checked);
     const prepared = prepareFile(
         items,

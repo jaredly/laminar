@@ -1,8 +1,9 @@
 # Plan: platform effects and runtime migration
 
-Status: planned (2026-12-06). Extracted from [platforms](platforms-plan.md) for phase 3,
+Status: stage 1 complete (2026-12-06); stages 2–5 pending. Extracted from [platforms](platforms-plan.md) for phase 3,
 after effects tracking and platform phases 1–2. This plan selects the migration contracts and
-implementation sequence; the APIs and declaration examples below are proposed, not implemented.
+implementation sequence. Associated effect declarations and canonical identities are implemented;
+runtime-service routing, compatibility entry migration and command integration remain proposed.
 
 ## Goal and completion boundary
 
@@ -291,6 +292,40 @@ Gate: aliases/import renames and relocation preserve identity; adapter changes p
 unrelated platforms with identical names remain distinct. Unauthorized declarations and private
 identity access fail. Existing higher-order, module and lens effects tests pass with resolved IDs.
 Update the portable CLI to declare its output effect rather than use ambient `Stdout`.
+
+Stage 1 implementation (2026-12-06):
+
+- `effect Name` is an associated declaration checked under the same canonical package authority
+  as hosted operations. IDs use the existing escaped module/declaration encoding; aliases,
+  re-exports and local import names retain those IDs. Explicit selections disable legacy
+  effect-name fallback, including during deferred recovery. Private declarations have no
+  additional source-visible spelling.
+- Inference, signatures and effect provenance carry IDs. Printers use declaration paths and
+  qualify equal paths from different packages. Declaration source locations are retained in
+  checked metadata. Published interfaces carry effect-interface version 2 and refuse older
+  supplied formats; the persistent backend cache schema/version salt was updated.
+- `compatibility-platform.ts` supplies versioned bundled declaration snapshots and legacy alias
+  identities for every migration owner, using the ordinary package resolver. The temporary
+  default-checking builtin/name bridge remains until stages 2–3 migrate operations and entry;
+  CLI selection/execution wiring is intentionally not completed in this stage.
+- The portable CLI declares `Console.Stdout`; its contract and entry/driver annotations refer
+  to that declaration. Existing C and Go ordinary/optimized success and checked-output-failure
+  gates pass.
+- The checked migration inventory snapshots every effectful builtin's backend/ownership contract.
+  Shared characterization fixtures preserve output ordering, unit/value results, input/EOF,
+  first-class output, channel transfer, task cleanup and outstanding-task shutdown. They run on
+  reference, C/native, Go, TS and value-passing JS according to explicit support lists.
+  Emscripten Node emission/execution and browser output/input capability checks are separate.
+  Public CLI fixtures record final display, caught errors and deferred trap exits: existing Go
+  fatal traps exit 2; reference/native/TS/JS exit 1. These are characterization results, not a new
+  exit-code policy.
+
+Stage 1 verification: 663 effect/IR/module/impl/platform tests pass, `bunx tsc --noEmit`
+passes, all supported compatibility-corpus executions pass, and all seven selected Emscripten
+checks pass with a writable `EM_CACHE` copied from the installed SDK cache. The broader core run
+was started during implementation; its intermediate structural-alias regression was fixed and
+the full affected impl suite was rerun successfully. Full final migration tiers remain a stage 5
+gate.
 
 ### Stage 2 Validate runtime services and route tasks through platform authority
 

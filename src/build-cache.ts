@@ -19,7 +19,8 @@ import { arch, endianness, platform, release, tmpdir, version } from 'node:os';
 import { delimiter, join, resolve } from 'node:path';
 import type { TargetConfig } from './backend/target.ts';
 
-const schema = 1;
+import { EFFECT_INTERFACE_VERSION } from './effects.ts';
+const schema = 2;
 const cHeaders = new Set([
     'assert.h',
     'ctype.h',
@@ -281,6 +282,7 @@ function settings(input: BuildCacheInput) {
         const key = digest(
             stable({
                 schema,
+                effectInterfaceVersion: EFFECT_INTERFACE_VERSION,
                 source,
                 language: input.language,
                 target: input.target ?? { host: [platform(), arch(), endianness()], toolchain },

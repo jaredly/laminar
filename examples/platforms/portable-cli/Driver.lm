@@ -4,7 +4,7 @@ type Driver := {}
 impl Driver {
     // The application callback is supplied by the linking wrapper, so the platform
     // never imports the application. Only the concrete wrapper crosses the host ABI.
-    run :: (() ={Console.OutputError, !Stdout}> ()) ={!Stdout}> Int
+    run :: (() ={Console.OutputError, !Console.Stdout}> ()) ={!Console.Stdout}> Int
     fn run(entry) {
         try {
             entry()

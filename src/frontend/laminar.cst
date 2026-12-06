@@ -39,6 +39,7 @@ Exposures {
 }
 
 FileItem {
+    [" " "effect" name:id] -> ({type: "type-alias", name, alias: {type: "tuple", items: [], loc: node.loc}, effectDeclaration: true, loc: node.loc})
     [" " "hosted" name:id "::" ...ann:*Type] -> ({type: "decl", name, ann, hosted: true, loc: node.loc})
     [" " name:id "::" ...ann:*Type] -> ({type: "decl", name, ann, loc: node.loc})
     decl:TypeDecl -> decl
