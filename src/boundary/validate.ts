@@ -6,6 +6,7 @@ import type { TargetConfig } from '../backend/target.ts';
 import type { SemanticEffects } from '../frontend/elaborated.ts';
 import { abiFingerprint, compareCodePoints } from './fingerprint.ts';
 import { backendForProfile, resolveBindings } from './bindings.ts';
+import { validateAssemblyManifest } from './assemble/manifest.ts';
 import {
     checkSignature,
     mergeWireGraphs,
@@ -225,6 +226,15 @@ export function validateBoundary(
         diagnostics.push(...check.diagnostics);
     }
 
+    // Assembly section: structural/path validation only (no filesystem access). The selected
+    // profile is the only one assembled; emission folds these declarations into the recipe.
+    let assemblySection: ValidatedBoundary['assemblySection'];
+    if (spec.assembly?.manifest) {
+        const section = validateAssemblyManifest(spec.assembly, spec.profile);
+        if (!section.ok) diagnostics.push(...section.diagnostics);
+        else assemblySection = section.value;
+    }
+
     // Bindings: exactly one entry per operation and per selected wrapper.
     const bindingsResult = resolveBindings(spec.bindings, {
         operations: [...operationIds].sort(compareCodePoints),
@@ -330,6 +340,7 @@ export function validateBoundary(
             ownership,
             errors,
             ...(spec.assembly ? { assembly: spec.assembly } : {}),
+            ...(assemblySection ? { assemblySection } : {}),
             languagePolicy,
             ...(spec.sources ? { sources: spec.sources } : {}),
             ...(spec.adapterId !== undefined ? { adapterId: spec.adapterId } : {}),

@@ -1,0 +1,87 @@
+// Stage-3 assembly surface: manifest validation, input materializers, artifact descriptions,
+// assembly/emission, the deterministic assembly fingerprint and the runner.
+export { defaultAssemblySection, validateAssemblyManifest } from './manifest.ts';
+export { parseToml } from './toml.ts';
+export type { TomlParseResult, TomlTable, TomlValue } from './toml.ts';
+export {
+    collidesWithReserved,
+    executablePathForTriple,
+    findPathCollisions,
+    isPathProblem,
+    isUnder,
+    joinRelative,
+    normalizeRelativePath,
+    normalizeRootPath,
+    parentDir,
+    stageHostPath,
+    stageModulePath,
+} from './path.ts';
+export type { PathCollision, PathProblem } from './path.ts';
+export {
+    collectFile,
+    collectTree,
+    diskInputMaterializer,
+    inspectGoModule,
+    InputMaterializationError,
+    memoryInputMaterializer,
+    scanCIncludes,
+} from './inputs.ts';
+export type {
+    GoModuleInfo,
+    GoRequirement,
+    InputMaterializer,
+    InputProblem,
+    InputResult,
+    MaterializedTree,
+} from './inputs.ts';
+export {
+    ARTIFACT_FILE_NAME,
+    ARTIFACT_SCHEMA_VERSION,
+    parseArtifactDescription,
+    serializeArtifactDescription,
+} from './artifact.ts';
+export type {
+    ArtifactDescriptionV1,
+    ArtifactExecution,
+    ArtifactFileEntry,
+    ArtifactFileRole,
+    ArtifactKind,
+    ArtifactRequirements,
+    ArtifactState,
+    ArtifactToolchainRequirement,
+} from './artifact.ts';
+export { assembleArtifact, writeEmittedArtifact, writeLibrarySourceArtifact } from './assemble.ts';
+export type {
+    AssemblyDiagnostic,
+    AssemblyDiagnosticCategory,
+    AssemblyFailure,
+    AssemblyMode,
+    AssemblyOptimization,
+    AssemblyResult,
+    AssemblySanitizer,
+    BuildOptions,
+    CachePolicy,
+    CompletedArtifact,
+    KnownToolchain,
+    LibrarySourceFile,
+    LibrarySourceOptions,
+} from './assemble.ts';
+export { computeAssemblyFingerprint } from './fingerprint.ts';
+export type { AssemblyFingerprintFile, AssemblyFingerprintInput } from './fingerprint.ts';
+export {
+    describeToolFailure,
+    localToolchainResolver,
+    runTool,
+    sanitizeEnvironment,
+    ToolchainError,
+} from './toolchain.ts';
+export type {
+    EnvironmentProblem,
+    ResolvedToolchain,
+    SanitizedEnvironment,
+    ToolRunResult,
+    ToolchainRequest,
+    ToolchainResolver,
+} from './toolchain.ts';
+export { runArtifact } from './runner.ts';
+export type { ArtifactRunResult, RunArtifactOptions } from './runner.ts';

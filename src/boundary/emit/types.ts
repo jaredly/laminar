@@ -1,5 +1,6 @@
 // Stage 2 types: the pure, deterministic result of `emitBoundary`. Nothing here performs I/O;
 // stage 3 consumes the files and the declarative recipe and does the assembling.
+import type { TargetConfig } from '../../backend/target.ts';
 import type { OptimizationOptions } from '../../optimized-ir/optimized-ir.ts';
 import type { AssemblyAsset, BoundaryProfile } from '../types.ts';
 
@@ -46,6 +47,21 @@ export type RecipeGeneratedInput = {
 export type RecipeSourceRoot = string;
 
 /**
+ * Declarative host-input declarations copied from the validated manifest. Paths are relative to
+ * the caller's assembly root; the assembly API (stage 3) is the only component that reads them.
+ * Recipe `sources`/`sourceRoots`/`includeRoots` instead name the staged artifact paths.
+ */
+export type RecipeInputs = {
+    /** The caller's version-1 binding file. */
+    readonly bindings?: string;
+    readonly sources?: readonly string[];
+    readonly sourceRoots?: readonly string[];
+    readonly includeRoots?: readonly string[];
+    /** The Go module root containing `go.mod`. */
+    readonly module?: string;
+};
+
+/**
  * The declarative assembly recipe. Stage 2 keeps it as a typed object; stage 3 serializes it as
  * TOML at `build/recipe.json`, stages the declared host inputs and invokes tools. `sources` and
  * `sourceRoots` include the generated program source, so the recipe is useful even before the
@@ -59,8 +75,13 @@ export type AssemblyRecipe = {
     readonly generatorVersion: number;
     readonly abiFingerprint: string;
     readonly output: 'executable';
+    /** Artifact-relative path of the generated canonical binding map. */
     readonly bindings: string;
+    /** Artifact-relative path of the built native executable (`.exe` for Windows targets). */
+    readonly executable: string;
     readonly assets: readonly AssemblyAsset[];
+    /** Declared host inputs; absent when no assembly manifest was supplied. */
+    readonly inputs?: RecipeInputs;
     readonly generated: readonly RecipeGeneratedInput[];
     readonly additionalFingerprints: readonly GeneratedInputFingerprint[];
 } & (
@@ -82,10 +103,17 @@ export type AssemblyRecipe = {
  */
 export type EmittedBoundary = {
     readonly profile: BoundaryProfile;
+    /** The resolved target. Pure data; contains no output directory or process handle. */
+    readonly target: TargetConfig;
     readonly targetKey: string;
     readonly abiVersion: number;
     readonly generatorVersion: number;
     readonly abiFingerprint: string;
+    /** Caller-owned identities carried into `artifact.json`. */
+    readonly ownerId: string;
+    readonly adapterId: string;
+    /** Foreign symbols of the exported wrappers, sorted for deterministic inventories. */
+    readonly exports: readonly string[];
     readonly files: readonly EmittedFile[];
     readonly inventory: readonly EmittedFileInventoryEntry[];
     readonly recipe: AssemblyRecipe;

@@ -6,7 +6,19 @@ import { lowerC } from '../../backends/c/lower.ts';
 import { printC } from '../../backends/c/syntax.ts';
 import { lowerGo } from '../../backends/go/lower.ts';
 import { printGo } from '../../backends/go/syntax.ts';
-import type { ValidatedBoundary } from '../types.ts';
+import { compareCodePoints } from '../fingerprint.ts';
+import type {
+    AssemblyCNativeSection,
+    AssemblyGoNativeSection,
+    AssemblyAsset,
+    ValidatedBoundary,
+} from '../types.ts';
+import {
+    executablePathForTriple,
+    joinRelative,
+    stageHostPath,
+    stageModulePath,
+} from '../assemble/path.ts';
 import { compileBoundary } from './plan.ts';
 import { generateC } from './c.ts';
 import { generateGo } from './go.ts';
@@ -18,6 +30,7 @@ import type {
     EmittedFileInventoryEntry,
     EmittedFileRole,
     RecipeGeneratedInput,
+    RecipeInputs,
 } from './types.ts';
 
 export type {
@@ -29,6 +42,7 @@ export type {
     EmittedFileRole,
     GeneratedInputFingerprint,
     RecipeGeneratedInput,
+    RecipeInputs,
     RecipeSourceRoot,
 } from './types.ts';
 
@@ -41,6 +55,22 @@ const generatedInputs = (files: readonly EmittedFile[]): RecipeGeneratedInput[] 
     files
         .filter((file) => file.role !== 'recipe' && file.role !== 'asset')
         .map((file) => ({ path: file.path, role: file.role, sha256: file.sha256 }));
+
+const cInputs = (section: AssemblyCNativeSection): RecipeInputs => ({
+    bindings: section.bindings,
+    sources: section.sources,
+    sourceRoots: section.sourceRoots,
+    includeRoots: section.includeRoots,
+});
+
+const goInputs = (section: AssemblyGoNativeSection): RecipeInputs => ({
+    bindings: section.bindings,
+    module: section.module,
+});
+
+const stagedHostRoot = (root: string): string => (root === '.' ? 'host' : stageHostPath(root));
+
+const stagedHostSource = (source: string): string => stageHostPath(source);
 
 /** Emit the bindings, program source and assembly recipe for a validated boundary. */
 export function emitBoundary(
@@ -64,6 +94,9 @@ export function emitBoundary(
         null,
         2,
     );
+    const section = boundary.assemblySection?.section;
+    const assets: readonly AssemblyAsset[] = section?.assets ?? boundary.assembly?.assets ?? [];
+    const executable = executablePathForTriple(boundary.target.triple);
 
     const files: EmittedFile[] = [];
     let recipe: AssemblyRecipe;
@@ -77,6 +110,7 @@ export function emitBoundary(
             textFile('generated/program.c', 'source', printC(unit)),
             textFile('generated/bindings.json', 'binding', bindingsJson),
         );
+        const c = section?.kind === 'c-native' ? section : undefined;
         recipe = {
             schemaVersion: 1,
             kind: 'c-native',
@@ -87,10 +121,16 @@ export function emitBoundary(
             abiFingerprint: boundary.abiFingerprint,
             output: 'executable',
             bindings: 'generated/bindings.json',
-            sources: ['generated/program.c'],
-            sourceRoots: ['generated'],
-            includeRoots: ['generated'],
-            assets: boundary.assembly?.assets ?? [],
+            executable,
+            sources: [
+                'generated/program.c',
+                'generated/bindings.c',
+                ...(c ? c.sources.map(stagedHostSource) : []),
+            ],
+            sourceRoots: ['generated', ...(c ? c.sourceRoots.map(stagedHostRoot) : [])],
+            includeRoots: ['generated', ...(c ? c.includeRoots.map(stagedHostRoot) : [])],
+            assets,
+            ...(c ? { inputs: cInputs(c) } : {}),
             generated: generatedInputs(files),
             additionalFingerprints: options.additionalFingerprints ?? [],
         };
@@ -101,6 +141,12 @@ export function emitBoundary(
             textFile('laminar_generated/bindings/program.go', 'source', printGo(goFile)),
             textFile('laminar_generated/bindings/bindings.json', 'binding', bindingsJson),
         );
+        const g = section?.kind === 'go-native' ? section : undefined;
+        // With a caller manifest the whole module is staged under `host/<module>`, and the
+        // generated package lives inside that module. Without one, stage-2 paths are unchanged.
+        const moduleStage = g ? stageModulePath(g.module) : '.';
+        const remap = (path: string): string =>
+            moduleStage === '.' ? path : joinRelative(moduleStage, path);
         recipe = {
             schemaVersion: 1,
             kind: 'go-native',
@@ -110,10 +156,14 @@ export function emitBoundary(
             generatorVersion: boundary.generatorVersion,
             abiFingerprint: boundary.abiFingerprint,
             output: 'executable',
-            module: '.',
-            bindings: 'laminar_generated/bindings/bindings.json',
-            assets: boundary.assembly?.assets ?? [],
-            generated: generatedInputs(files),
+            module: moduleStage,
+            bindings: remap('laminar_generated/bindings/bindings.json'),
+            executable,
+            assets,
+            ...(g ? { inputs: goInputs(g) } : {}),
+            generated: generatedInputs(files).map((entry) =>
+                moduleStage === '.' ? entry : { ...entry, path: remap(entry.path) },
+            ),
             additionalFingerprints: options.additionalFingerprints ?? [],
         };
     }
@@ -128,10 +178,14 @@ export function emitBoundary(
     }));
     return {
         profile: boundary.profile,
+        target: boundary.target,
         targetKey: boundary.targetKey,
         abiVersion: boundary.abiVersion,
         generatorVersion: boundary.generatorVersion,
         abiFingerprint: boundary.abiFingerprint,
+        ownerId: boundary.ownerId ?? 'unknown',
+        adapterId: boundary.adapterId ?? boundary.profile,
+        exports: boundary.bindings.exports.map((entry) => entry.symbol).sort(compareCodePoints),
         files,
         inventory,
         recipe,

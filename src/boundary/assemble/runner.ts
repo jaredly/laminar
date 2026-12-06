@@ -1,0 +1,205 @@
+// Runner for completed artifact inventories.
+//
+// Runs only inventories that carry a supported execution descriptor. It never guesses a command
+// from a file name and rejects every non-runnable description with a useful diagnostic.
+import { spawnSync } from 'node:child_process';
+import { lstatSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import type { BoundaryDiagnostic } from '../types.ts';
+import { parseArtifactDescription, type ArtifactDescriptionV1 } from './artifact.ts';
+import type { AssemblyDiagnostic, CompletedArtifact } from './assemble.ts';
+import { isPathProblem, normalizeRelativePath } from './path.ts';
+
+export type RunArtifactOptions = {
+    /** Artifact root when passing a bare description rather than a CompletedArtifact. */
+    readonly root?: string;
+    /** Appended after the inventory's own execution args. */
+    readonly args?: readonly string[];
+    readonly environment?: NodeJS.ProcessEnv;
+    readonly stdin?: string;
+    readonly timeout?: number;
+};
+
+export type ArtifactRunResult =
+    | {
+          readonly ok: true;
+          readonly status: number | null;
+          readonly signal: NodeJS.Signals | null;
+          readonly stdout: string;
+          readonly stderr: string;
+          readonly command: string;
+          readonly args: readonly string[];
+          readonly cwd: string;
+      }
+    | { readonly ok: false; readonly diagnostics: readonly AssemblyDiagnostic[] };
+
+const diag = (code: string, message: string): AssemblyDiagnostic => ({
+    stage: 'build',
+    code,
+    message,
+    related: [],
+    help: [],
+    category: 'validation',
+});
+
+const isCompleted = (value: unknown): value is CompletedArtifact =>
+    typeof value === 'object' &&
+    value !== null &&
+    'description' in value &&
+    'root' in value &&
+    typeof (value as { root?: unknown }).root === 'string';
+
+const withCategory = (diagnostics: readonly BoundaryDiagnostic[]): AssemblyDiagnostic[] =>
+    diagnostics.map((entry) => ({ ...entry, category: 'validation' as const }));
+
+/**
+ * Validate and run an artifact. `artifact` may be a `CompletedArtifact` or a raw parsed/unknown
+ * version-1 description (then `options.root` is required).
+ */
+export function runArtifact(
+    artifact: CompletedArtifact | ArtifactDescriptionV1 | unknown,
+    options: RunArtifactOptions = {},
+): ArtifactRunResult {
+    const descriptionValue = isCompleted(artifact) ? artifact.description : artifact;
+    const root = isCompleted(artifact) ? artifact.root : options.root;
+    if (!root)
+        return {
+            ok: false,
+            diagnostics: [diag('assembly/run-root', 'A runner needs an artifact root')],
+        };
+
+    const parsed = parseArtifactDescription(descriptionValue);
+    if (!parsed.ok) return { ok: false, diagnostics: withCategory(parsed.diagnostics) };
+    const description = parsed.value;
+    const execution = description.execution;
+    if (!execution)
+        return {
+            ok: false,
+            diagnostics: [
+                diag(
+                    'assembly/not-runnable',
+                    `Artifact inventory (${description.kind}, state ${description.state}) has no execution descriptor; only built native executables are runnable`,
+                ),
+            ],
+        };
+
+    const commandEntry = description.files.find(
+        (file) => file.path === execution.command && file.role === 'executable',
+    );
+    if (!commandEntry)
+        return {
+            ok: false,
+            diagnostics: [
+                diag(
+                    'assembly/not-runnable',
+                    `Execution command ${JSON.stringify(
+                        execution.command,
+                    )} does not name an inventoried executable`,
+                ),
+            ],
+        };
+
+    const rootPath = resolve(root);
+    const commandPath = join(rootPath, execution.command);
+    try {
+        const stat = lstatSync(commandPath);
+        if (!stat.isFile())
+            return {
+                ok: false,
+                diagnostics: [
+                    diag(
+                        'assembly/run-command',
+                        `Execution command ${JSON.stringify(execution.command)} is not a regular file`,
+                    ),
+                ],
+            };
+        if ((stat.mode & 0o111) === 0)
+            return {
+                ok: false,
+                diagnostics: [
+                    diag(
+                        'assembly/run-command',
+                        `Execution command ${JSON.stringify(execution.command)} is not executable`,
+                    ),
+                ],
+            };
+    } catch (error) {
+        return {
+            ok: false,
+            diagnostics: [
+                diag(
+                    'assembly/run-command',
+                    `Cannot inspect execution command ${JSON.stringify(
+                        execution.command,
+                    )}: ${(error as Error).message}`,
+                ),
+            ],
+        };
+    }
+
+    const cwd = execution.cwd === '.' ? rootPath : join(rootPath, execution.cwd);
+    const normalizedCwd = normalizeRelativePath(execution.cwd, { allowRoot: true });
+    if (isPathProblem(normalizedCwd) || !cwd.startsWith(rootPath))
+        return {
+            ok: false,
+            diagnostics: [
+                diag(
+                    'assembly/run-cwd',
+                    `Execution cwd ${JSON.stringify(execution.cwd)} must stay inside the artifact`,
+                ),
+            ],
+        };
+    try {
+        if (!lstatSync(cwd).isDirectory())
+            return {
+                ok: false,
+                diagnostics: [
+                    diag(
+                        'assembly/run-cwd',
+                        `Execution cwd ${JSON.stringify(execution.cwd)} is not a directory`,
+                    ),
+                ],
+            };
+    } catch {
+        return {
+            ok: false,
+            diagnostics: [
+                diag(
+                    'assembly/run-cwd',
+                    `Execution cwd ${JSON.stringify(execution.cwd)} does not exist in the artifact`,
+                ),
+            ],
+        };
+    }
+
+    const args = [...execution.args, ...(options.args ?? [])];
+    const result = spawnSync(commandPath, args, {
+        cwd,
+        env: options.environment ?? process.env,
+        encoding: 'utf8',
+        timeout: options.timeout ?? 120000,
+        input: options.stdin,
+        maxBuffer: 64 * 1024 * 1024,
+        shell: false,
+    });
+    if (result.error)
+        return {
+            ok: false,
+            diagnostics: [
+                diag(
+                    'assembly/run-failed',
+                    `Cannot run ${JSON.stringify(execution.command)}: ${result.error.message}`,
+                ),
+            ],
+        };
+    return {
+        ok: true,
+        status: result.status,
+        signal: result.signal,
+        stdout: result.stdout ?? '',
+        stderr: result.stderr ?? '',
+        command: execution.command,
+        args,
+        cwd: execution.cwd,
+    };
+}

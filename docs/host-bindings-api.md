@@ -37,7 +37,7 @@ It never invokes a C or Go toolchain, parses platform grammar, resolves packages
 | `profile`               | `c-native` or `go-native`.                                                                                                                                                                                                 |
 | `target`                | Resolved `TargetConfig`. Validation checks it belongs to the profile; callers cannot override it during emission.                                                                                                          |
 | `abiVersion`            | Boundary ABI version. Version 1 is the only supported value.                                                                                                                                                               |
-| `assembly`              | Typed placeholder for stage 3: `{ root, profile, manifest?, files?, assets? }`. Not parsed or read in stage 1.                                                                                                             |
+| `assembly`              | Assembly inputs: `{ root, profile, manifest?, files?, assets? }`. Stage 3 now parses/validates `manifest` during validation (paths only, no I/O); see [host-bindings-assembly.md](host-bindings-assembly.md).              |
 | `languagePolicy`        | Carries `typeErrors: 'strict' \| 'defer'`. Generated bindings need a recoverable valid interface; the policy is recorded, not re-checked here.                                                                             |
 | `sources`               | Optional `SourceRegistry` used to render source-linked diagnostics.                                                                                                                                                        |
 | `authorizedOpaqueTypes` | Nominal identities the caller may expose. Opaque types are rejected otherwise.                                                                                                                                             |
@@ -300,7 +300,8 @@ The Go fixture validates without `go` installed; stage 2 will emit the `bindings
 - Operation signatures are supplied in the table and validated; the validator does not re-check
   them against a `program` declaration. Production callers are responsible for passing checked
   declarations (the fixture builder verifies its own).
-- Assembly inputs are typed but unparsed. TOML parsing, file staging, recipes, artifact
-  inventories and caching remain stages 3–4.
+- Assembly inputs are typed. Stage 3 parses and path-validates the manifest in
+  `validateBoundary`, then emits a declarative recipe and assembles inventories; caching remains
+  stage 4. See [host-bindings-assembly.md](host-bindings-assembly.md).
 - The ABI fingerprint excludes the type-error policy and assembly inputs; the plan assigns those
   to the lowering and assembly keys.

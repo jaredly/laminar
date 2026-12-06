@@ -67,6 +67,44 @@ export type AssemblyInput = {
     assets?: readonly AssemblyAsset[];
 };
 
+/**
+ * The only assembled output kind in version 1. The profile fixes the backend and toolchain;
+ * `output` can never select another environment.
+ */
+export type AssembledOutput = 'executable';
+
+/** A validated `[targets.c-native]` manifest section. Paths are relative to the assembly root. */
+export type AssemblyCNativeSection = {
+    readonly kind: 'c-native';
+    readonly sources: readonly string[];
+    readonly sourceRoots: readonly string[];
+    readonly includeRoots: readonly string[];
+    /** The caller's version-1 binding file, relative to the assembly root. */
+    readonly bindings: string;
+    readonly assets: readonly AssemblyAsset[];
+    readonly output: AssembledOutput;
+};
+
+/** A validated `[targets.go-native]` manifest section. Paths are relative to the assembly root. */
+export type AssemblyGoNativeSection = {
+    readonly kind: 'go-native';
+    /** The module root (containing `go.mod`), relative to the assembly root. */
+    readonly module: string;
+    readonly bindings: string;
+    readonly assets: readonly AssemblyAsset[];
+    readonly output: AssembledOutput;
+};
+
+/**
+ * The caller-selected profile's validated assembly section. Stage 1 never reads files: this is
+ * structural/path validation only. Materialization and fingerprints belong to stage 3.
+ */
+export type ValidatedAssemblySection = {
+    readonly schemaVersion: 1;
+    readonly profile: BoundaryProfile;
+    readonly section: AssemblyCNativeSection | AssemblyGoNativeSection;
+};
+
 /** One authorized hosted operation: the declaration is the typing authority. */
 export type HostedOperationInput = {
     /** Stable operation ID. In IR a call carries this value as `Instance.definition`. */
@@ -330,6 +368,8 @@ export type ValidatedBoundary = {
     readonly ownership: ReadonlyMap<string, OwnershipModel>;
     readonly errors: ReadonlyMap<string, ErrorRow>;
     readonly assembly?: AssemblyInput;
+    /** The selected profile's parsed and path-validated manifest section, when one was supplied. */
+    readonly assemblySection?: ValidatedAssemblySection;
     readonly languagePolicy: BoundaryLanguagePolicy;
     readonly sources?: SourceRegistry;
     readonly adapterId?: string;

@@ -5,6 +5,7 @@ Status: implemented for stage 2 of
 describes the generated C and Go interfaces, generated names, the outcome/lifecycle protocol,
 copy/release ownership, and what stage 3 assembles. It does not describe stage 3 itself: no
 manifest parsing, file staging, toolchain invocation or caching happens in `emitBoundary`.
+Stage 3 is documented in [host-bindings-assembly.md](host-bindings-assembly.md).
 
 See [host-bindings-api.md](host-bindings-api.md) for the stage-1 validated boundary model.
 
