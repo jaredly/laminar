@@ -105,6 +105,11 @@ const sourceMark = (sourceId: string, loc: number | undefined): SourceMark | und
  * problems (unsupported types, missing bindings, and so on) are left to `validateBoundary`.
  */
 export function buildBoundaryFixture(input: BuildBoundaryFixtureInput): BoundaryFixture {
+    if (input.operations.some((operation) => operation.module === input.root))
+        throw new FixtureError(
+            'operation-root',
+            'Hosted declarations belong in a dependency module',
+        );
     const rootText = input.modules[input.root];
     if (rootText === undefined)
         throw new FixtureError('missing-root', `Fixture root ${input.root} is not in modules`);
@@ -241,17 +246,51 @@ export function buildBoundaryFixture(input: BuildBoundaryFixtureInput): Boundary
         exports.push({ definition, ...(loc ? { loc } : {}) });
     }
 
+    // Re-check callers against synthetic checked interfaces, not source implementations.
+    // Building these interfaces uses the ordinary checker above; only compiler callers can
+    // inject them. Keeping non-host definitions preserves ordinary helper implementations.
+    const hostedModules = new Set(input.operations.map((operation) => operation.module));
+    const moduleInterfaces = new Map(
+        [...checked.interfaces].flatMap(([unit, iface]) =>
+            hostedModules.has(unit.source.path) ? [[unit.source.id, iface] as const] : [],
+        ),
+    );
+    const callers = moduleInterfaces.size
+        ? analyzeProgram(root, { ...options, moduleInterfaces })
+        : checked;
+    const originalHostUnits = new Set(
+        [...checked.graph.units.values()]
+            .filter((unit) => hostedModules.has(unit.source.path))
+            .map((unit) => unit.source.id),
+    );
     // Remove hosted-operation bodies. Only the checked signature survives, in the spec's
     // complete operation table; `program.units` never contains an executable host stub.
     const operationImportIds = new Set(operations.map((operation) => operation.id));
     const lowered = lowerCheckedProgram({
-        ...checked,
-        elaborations: checked.elaborations.filter((entry) => !operationImportIds.has(entry.id)),
+        ...callers,
+        analyses: new Map([
+            ...[...checked.analyses].filter(([unit]) => originalHostUnits.has(unit.source.id)),
+            ...callers.analyses,
+        ]),
+        elaborations: [
+            ...callers.elaborations,
+            ...(callers === checked
+                ? []
+                : checked.elaborations.filter((entry) =>
+                      originalHostUnits.has(entry.sourceId ?? ''),
+                  )),
+        ].filter((entry) => !operationImportIds.has(entry.id)),
         imports: [
-            ...checked.imports.filter((entry) => !operationImportIds.has(entry.definition)),
-            ...operationImports,
+            ...new Map(
+                [...checked.imports, ...callers.imports, ...operationImports].map((entry) => [
+                    entry.definition,
+                    entry,
+                ]),
+            ).values(),
         ],
     });
+
+    const program: CheckedProgram = { ...lowered, hostedDeclarations: operationImports };
 
     const spec: BoundarySpec = {
         operations,
@@ -272,11 +311,11 @@ export function buildBoundaryFixture(input: BuildBoundaryFixtureInput): Boundary
     };
 
     return {
-        program: lowered,
+        program,
         operations,
         exports,
         spec,
         sources: checked.graph.sources,
-        validate: () => validateBoundary(lowered, spec),
+        validate: () => validateBoundary(program, spec),
     };
 }

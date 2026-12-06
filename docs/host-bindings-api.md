@@ -7,8 +7,9 @@ the types later stages build on; it does not emit or assemble anything.
 
 Stage 2 generation now consumes this representation: see
 [host-bindings-codegen.md](host-bindings-codegen.md) for `emitBoundary`, the generated C/Go
-interfaces, the outcome/lifecycle protocol and the declarative recipe. Assembly (stage 3),
-manifest parsing, tool invocation and caching still do not exist.
+interfaces, the outcome/lifecycle protocol and the declarative recipe. See
+[host-bindings-assembly.md](host-bindings-assembly.md) for the existing stage-3 assembly API.
+Caching is stage 4.
 
 ## Entry point
 
@@ -18,8 +19,12 @@ import { validateBoundary } from '../src/boundary/index.ts';
 validateBoundary(program: CheckedProgram, spec: BoundarySpec): Validation<ValidatedBoundary>
 ```
 
-`CheckedProgram` is the existing lowered representation (`TypedProgram`, exactly what
-`lowerCheckedProgram` returns). `Validation<T>` is either `{ ok: true, value }` or
+`CheckedProgram` extends the existing lowered `TypedProgram` with
+`hostedDeclarations: readonly IRScheme[]`, the complete checker-produced hosted declaration
+table. This includes unused declarations and is independent of adapter bindings. Validation
+compares every supplied operation signature, including effects, ownership and checked errors,
+against this table, rejects missing/unknown operations and executable hosted bodies, and refuses
+programs whose effects have already been erased. `Validation<T>` is either `{ ok: true, value }` or
 `{ ok: false, diagnostics }`, where each diagnostic uses the compiler's `Diagnostic` shape with a
 stable `code`, a source span when one is known, and an optional structured `path` for nested
 positions.
@@ -40,9 +45,9 @@ It never invokes a C or Go toolchain, parses platform grammar, resolves packages
 | `assembly`              | Assembly inputs: `{ root, profile, manifest?, files?, assets? }`. Stage 3 now parses/validates `manifest` during validation (paths only, no I/O); see [host-bindings-assembly.md](host-bindings-assembly.md).              |
 | `languagePolicy`        | Carries `typeErrors: 'strict' \| 'defer'`. Generated bindings need a recoverable valid interface; the policy is recorded, not re-checked here.                                                                             |
 | `sources`               | Optional `SourceRegistry` used to render source-linked diagnostics.                                                                                                                                                        |
-| `authorizedOpaqueTypes` | Nominal identities the caller may expose. Opaque types are rejected otherwise.                                                                                                                                             |
-| `suspendingEffects`     | Effect names treated as suspending. Defaults to the effects of the tracked suspending builtins: `Channel`, `Sleep`, `Spawn`, `Stdin`.                                                                                      |
-| `generatorVersion`      | Generated binding format version; defaults to 1.                                                                                                                                                                           |
+| `authorizedOpaqueTypes` | Deprecated compatibility input; never permits an opaque transfer. Use checked conversion wrappers.                                                                                                                                             |
+| `suspendingEffects`     | Additional suspending effect names. Compiler-known `Channel`, `Sleep`, `Spawn`, `Stdin` effects are always rejected.                                                                                      |
+| `generatorVersion`      | Generated binding format version; defaults to 1. Other versions are rejected.                                                                                                                                                                           |
 | `adapterId`, `ownerId`  | Opaque identities carried to later artifact stages.                                                                                                                                                                        |
 
 ### `ValidatedBoundary`
@@ -78,14 +83,15 @@ Both directions use exactly this subset:
 
 Rejected with field-qualified diagnostics: open records, recursive nominal shapes, `Char`,
 non-empty tuples, structural unions, function fields, `List`/`Option`/`Chan` and other
-collections, lens/borrow positions, `capture`d function values, linear/opaque resources without
-authorization, residual `needs`, unresolved type parameters and suspending operations/effects.
+collections, lens/borrow positions, `capture`d function values, linear resources and opaque
+values, residual `needs`, unresolved type parameters and suspending operations/effects.
 
-Records are canonicalized by field name, matching the checker's ordered field sequence.
+Records retain the checker's field sequence exactly, including when callers supply an
+explicitly ordered checked structural record.
 Structural records share a wire type only when their ordered field names and shapes are
 identical. A transparent nominal record gets a distinct wire identity keyed by its canonical
 nominal identity plus shape; aliases resolve to the target nominal identity. Opaque values are
-never transferable by default.
+never transferable; owner-authored checked wrappers convert them to public wire records.
 
 ### Outcomes and lifecycle constants
 
@@ -179,17 +185,20 @@ The builder:
    declaration, if a name is missing, or if an operation is also selected as an export;
 4. takes each operation's checked signature (effects, ownership and error row included) into the
    operation table;
-5. removes every hosted-operation body from the lowered program and adds the operation's IR
-   scheme to `program.imports`. The validated program therefore has **no executable host stub**;
+5. supplies synthetic checked module interfaces to a second `analyzeProgram` pass for callers,
+   then removes every hosted-operation body before lowering and adds the operation's IR
+   scheme to `program.imports` and the complete `program.hostedDeclarations` table. The validated
+   program therefore has **no executable host stub**;
    call sites keep the stable operation identity in `Instance.definition` (a `global`
    instruction), exactly what production will supply;
 6. returns `{ program, operations, exports, spec, sources, validate() }`.
 
-Fixture operation declarations are ordinary checked Laminar functions. Their bodies are checked
-for typing and then dropped; they are never lowered, generated or executed. This is a deliberate
-stage-1 choice: it reuses the checker as the signature authority instead of adding a second
-lowering path. Production callers will build the same `HostedOperationInput` table from checked
-platform contracts.
+Fixture modules use ordinary checked Laminar functions to produce their checked interfaces.
+The builder then checks callers against those synthetic interfaces through the compiler-only
+`ModuleGraphOptions.moduleInterfaces` hook. Hosted bodies are checked for typing when producing
+interfaces, then dropped before lowering; no unchecked placeholder can execute as a function.
+Production supplies the same checked declaration schemes and `HostedOperationInput` table from
+its authorized platform contracts. The hook introduces no source syntax or ambient registration.
 
 `fixture.validate()` is a convenience for `validateBoundary(fixture.program, fixture.spec)`.
 
@@ -198,6 +207,7 @@ platform contracts.
 | Input                    | Stage-1 producer                                                  | Future parent producer                                              |
 | ------------------------ | ----------------------------------------------------------------- | ------------------------------------------------------------------- |
 | `program`                | `buildBoundaryFixture` via `analyzeProgram`/`lowerCheckedProgram` | Checked application plus generated checked platform wrappers        |
+| `program.hostedDeclarations` | Complete checked fixture operation schemes | Complete authorized checked platform declaration schemes |
 | `operations[].id`        | Checked definition identity of the fixture declaration            | Canonical package/module/definition identity                        |
 | `operations[].ownerId`   | Fixture-supplied stable test value                                | Package/platform owner identity                                     |
 | `operations[].signature` | Checker-produced concrete function type                           | Authorized checked platform contract after requirement substitution |
@@ -207,7 +217,7 @@ platform contracts.
 | `abiVersion`             | 1                                                                 | Selected host ABI version                                           |
 | `assembly`               | Unused placeholder                                                | Assembly manifest and host input files                              |
 | `languagePolicy`         | Fixture/convenience setting                                       | Parent's `--type-errors` policy                                     |
-| `authorizedOpaqueTypes`  | Explicit test authority                                           | Normal module visibility/package authority                          |
+| Opaque representations | Checked conversion wrappers over public wire records | Owner-authored checked conversion wrappers |
 | `sources`                | Fixture module sources                                            | Parent's source registry                                            |
 
 Production callers must establish platform authority, package privacy, application requirements
@@ -289,17 +299,14 @@ const result = fixture.validate(); // same validated model, different ABI finger
 
 The Go fixture validates without `go` installed; stage 2 will emit the `bindings` package.
 
-## Stage-1 deviations and handoff notes
+## Stage-1 handoff notes
 
-- No synthetic `ModuleGraphOptions` interface injection was needed. Fixture operations are
-  checked declarations whose bodies are removed before lowering; production supplies the same
-  `HostedOperationInput` shape directly. Stage 2 must treat operation identities as host calls
-  and must never emit a local body for them.
-- The `Checker.valueImports()` `native/` filter is unchanged. The fixture adds operation IR
-  schemes explicitly to `program.imports`; no arbitrary native becomes visible to Laminar source.
-- Operation signatures are supplied in the table and validated; the validator does not re-check
-  them against a `program` declaration. Production callers are responsible for passing checked
-  declarations (the fixture builder verifies its own).
+- Synthetic checked module interfaces are injected through the compiler-only
+  `ModuleGraphOptions.moduleInterfaces` hook; it does not admit native names to source.
+- Operation signatures are checked against `program.hostedDeclarations` at the public validator,
+  so later production callers cannot bypass consistency checks by skipping the fixture builder.
+- Production must establish declaration authority and opaque representation visibility. This
+  validator checks structural consistency and never grants package authority.
 - Assembly inputs are typed. Stage 3 parses and path-validates the manifest in
   `validateBoundary`, then emits a declarative recipe and assembles inventories; caching remains
   stage 4. See [host-bindings-assembly.md](host-bindings-assembly.md).

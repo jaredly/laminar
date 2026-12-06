@@ -7,14 +7,17 @@ import type { Diagnostic, Span } from '../diagnostics.ts';
 import type { SourceId, SourceRegistry, SourceUnit } from '../sources.ts';
 import type { TargetConfig } from '../backend/target.ts';
 import type { SemanticEffects, SemanticType } from '../frontend/elaborated.ts';
-import type { TypedProgram } from '../typed-ir/typed-ir.ts';
+import type { IRScheme, TypedProgram } from '../typed-ir/typed-ir.ts';
 
 /**
- * A checked and lowered program: exactly what `lowerCheckedProgram` returns. `TypedProgram`
+ * A checked and lowered program plus its complete hosted declaration table. `TypedProgram`
  * already carries the optional `ints` and `typeAliases` fields that lowering adds; aliasing it
  * here keeps one semantic model instead of duplicating it.
  */
-export type CheckedProgram = TypedProgram;
+export type CheckedProgram = TypedProgram & {
+    /** Complete checked hosted declarations, including unused operations. Not binding metadata. */
+    hostedDeclarations: readonly IRScheme[];
+};
 
 /** A source position in whichever file an input came from (checked program or binding file). */
 export type SourceMark = { sourceId?: SourceId; span: Span };
@@ -188,8 +191,8 @@ export type BoundarySpec = {
     adapterId?: string;
     ownerId?: string;
     /**
-     * Nominal identities the caller is authorized to expose. Opaque values are never
-     * transferable by default; production establishes authority through module visibility.
+     * Deprecated compatibility input. Opaque values always require checked conversion wrappers;
+     * this list never grants a wire representation.
      */
     authorizedOpaqueTypes?: readonly string[];
     /** Effect names treated as suspending in this version. */

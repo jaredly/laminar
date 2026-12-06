@@ -149,8 +149,12 @@ describe('ABI fingerprint', () => {
             generatorVersion: 2,
             bindings: bindingFile(fixture),
         });
-        expect(generator.ok).toBe(true);
-        if (generator.ok)
-            expect(generator.value.abiFingerprint).not.toBe(base.value.abiFingerprint);
+        expect(generator.ok).toBe(false);
+        if (!generator.ok)
+            expect(
+                generator.diagnostics.some(
+                    (diagnostic) => diagnostic.code === 'boundary/unsupported-generator',
+                ),
+            ).toBe(true);
     });
 });

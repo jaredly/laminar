@@ -92,7 +92,7 @@ class WireGraphBuilder {
     }
 
     record(nominalId: string | undefined, fields: { name: string; type: WireTypeId }[]) {
-        const canonicalFields = [...fields].sort((a, b) => compareCodePoints(a.name, b.name));
+        const canonicalFields = [...fields];
         const id = JSON.stringify([
             nominalId === undefined ? 'record' : 'nominal',
             nominalId ?? null,
@@ -245,13 +245,11 @@ function resolveValue(
                     'boundary/resource',
                     'linear/resource values cannot cross the foreign boundary',
                 );
-            if (nominal.opaque && !policy.authorizedOpaqueTypes.has(name))
+            if (nominal.opaque)
                 return fail(
                     'boundary/opaque-transfer',
-                    `opaque type ${name} may not be exposed without caller authority`,
-                    [
-                        'Expose a checked wrapper over a public wire record, or authorize this nominal identity explicitly',
-                    ],
+                    `opaque type ${name} requires an explicit checked conversion wrapper`,
+                    ['Expose a checked wrapper over a public wire record'],
                 );
             if (state.nominals.includes(name))
                 return fail(
@@ -452,7 +450,7 @@ export function checkSignature(
             ),
         );
     // Absent means the supported synchronous convention; only an explicit non-sync fails.
-    if (role.convention === 'suspending')
+    if (role.convention !== undefined && role.convention !== 'sync')
         diagnostics.push(
             diag(
                 'boundary/suspending',
@@ -470,6 +468,15 @@ export function checkSignature(
                 ['signature'],
                 role.loc,
                 [`Suspending effects: ${[...policy.suspendingEffects].join(', ')}`],
+            ),
+        );
+    if (effects?.includes.length)
+        diagnostics.push(
+            diag(
+                'boundary/unresolved-parameter',
+                'effect parameters must be discharged before crossing the boundary',
+                ['signature'],
+                role.loc,
             ),
         );
     if (role.quantified?.length)

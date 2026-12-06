@@ -4,7 +4,7 @@
 import { BackendDiagnostic, targetConfig, targetKey } from '../backend/target.ts';
 import type { TargetConfig } from '../backend/target.ts';
 import type { SemanticEffects } from '../frontend/elaborated.ts';
-import { abiFingerprint, compareCodePoints } from './fingerprint.ts';
+import { abiFingerprint, canonicalJson, compareCodePoints } from './fingerprint.ts';
 import { backendForProfile, resolveBindings } from './bindings.ts';
 import { validateAssemblyManifest } from './assemble/manifest.ts';
 import {
@@ -102,7 +102,7 @@ export function validateBoundary(
             ),
         );
     const generatorVersion = spec.generatorVersion ?? DEFAULT_GENERATOR_VERSION;
-    if (!Number.isInteger(generatorVersion) || generatorVersion < 1)
+    if (!Number.isInteger(generatorVersion) || generatorVersion !== DEFAULT_GENERATOR_VERSION)
         diagnostics.push(
             diag(
                 'boundary/unsupported-generator',
@@ -131,8 +131,40 @@ export function validateBoundary(
 
     const transferPolicy: TransferPolicy = {
         authorizedOpaqueTypes: new Set(spec.authorizedOpaqueTypes ?? []),
-        suspendingEffects: new Set(spec.suspendingEffects ?? DEFAULT_SUSPENDING_EFFECTS),
+        suspendingEffects: new Set([
+            ...DEFAULT_SUSPENDING_EFFECTS,
+            ...(spec.suspendingEffects ?? []),
+        ]),
     };
+
+    // The checked declaration table is independent of adapter bindings, so omitting an
+    // unused operation or rewriting its signature cannot silently change the contract.
+    const declarations = new Map(
+        program.hostedDeclarations.map((entry) => [entry.definition, entry]),
+    );
+    for (const declaration of program.hostedDeclarations) {
+        if (!spec.operations.some((operation) => operation.id === declaration.definition))
+            diagnostics.push(
+                diag(
+                    'boundary/missing-operation',
+                    `Missing checked hosted operation ${JSON.stringify(declaration.definition)}`,
+                ),
+            );
+        if (program.units.some((unit) => unit.definition === declaration.definition))
+            diagnostics.push(
+                diag(
+                    'boundary/host-operation-body',
+                    `Hosted operation ${JSON.stringify(declaration.definition)} must not have an executable body`,
+                ),
+            );
+    }
+    if (program.effectsErased)
+        diagnostics.push(
+            diag(
+                'boundary/erased-effects',
+                'Boundary validation requires checked effect metadata before effect erasure',
+            ),
+        );
 
     // Operations: the complete adapter set, including ones the application never calls.
     const operationChecks = new Map<string, SignatureCheck>();
@@ -159,11 +191,29 @@ export function validateBoundary(
                     operation.loc,
                 ),
             );
+        const declaration = declarations.get(operation.id);
+        if (!declaration)
+            diagnostics.push(
+                diag(
+                    'boundary/unknown-operation',
+                    `No checked hosted declaration ${JSON.stringify(operation.id)}`,
+                    operation.loc,
+                ),
+            );
+        else if (canonicalJson(declaration.type) !== canonicalJson(operation.signature))
+            diagnostics.push(
+                diag(
+                    'boundary/operation-signature',
+                    `Hosted operation ${JSON.stringify(operation.id)} disagrees with its checked signature`,
+                    operation.loc,
+                ),
+            );
         const role: SignatureRole = {
             id: operation.id,
             role: 'operation',
             loc: operation.loc,
             convention: operation.convention,
+            quantified: declaration?.quantified,
         };
         const check = checkSignature(program, operation.signature, role, transferPolicy);
         operationChecks.set(operation.id, check);

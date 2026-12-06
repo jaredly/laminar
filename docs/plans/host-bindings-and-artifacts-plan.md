@@ -1,6 +1,6 @@
 # Plan: host bindings and artifacts
 
-Status: proposed (2026-12-05). Extracted from the
+Status: in progress (2026-12-05); stage 1 gate completed and verified. Extracted from the
 [platforms plan](platforms-plan.md#plan-breakdown-before-implementation) as a bounded prerequisite:
 implement synchronous C/Go host bindings and artifact assembly, then hand the completed machinery
 to the parent for platform integration. Names and schemas below are proposed implementation
@@ -570,6 +570,14 @@ where the runtime supports it, and never becomes an ordinary checked host failur
 ## Implementation sequence
 
 ### 1. Define and validate the internal boundary API
+
+Status: done (2026-12-05). The shared validator and fixture builder preserve checked
+signatures/effects/ownership/errors, enforce the complete hosted declaration table, reject
+opaque transfers even with an authorization hint, and preserve checked record field order.
+Fixtures check callers against synthetic checked module interfaces before ordinary lowering;
+hosted bodies cannot survive into the boundary program. The portable regression corpus is in
+`test/boundary/{fixture,bindings,fingerprint,stage1-gate}.test.ts`; the production input obligations
+and both profile fixtures are documented in [host-bindings-api.md](../host-bindings-api.md).
 
 Implement the specified transfer subset (including closed records), copied-data rules, outcome
 format, version-1 binding schema, synchronous lifecycle and ABI version. Build the checked-program

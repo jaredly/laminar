@@ -37,6 +37,11 @@ function manualSpec(
         exportSymbols?: string[];
     } = {},
 ): BoundarySpec {
+    fixture.program.hostedDeclarations = operations.map((operation) => ({
+        definition: operation.id,
+        quantified: [],
+        type: operation.signature,
+    }));
     const exports = options.exports ?? [];
     return {
         ...fixture.spec,
@@ -387,7 +392,7 @@ fn main() { () }
         expect(result.diagnostics[0]!.message).toContain('parameter 0');
     });
 
-    it('rejects unauthorized opaque transfers and accepts authorized ones', () => {
+    it('requires checked wire wrappers for opaque transfers even with caller authority', () => {
         const fixture = buildFixture({
             modules: {
                 '/app/Console.lm': `type Console := {}
@@ -413,7 +418,7 @@ fn main() { () }
             entry.name.includes('Secret'),
         )!.name;
         fixture.spec.authorizedOpaqueTypes = [secret];
-        expect(validateFixture(fixture).ok).toBe(true);
+        expect(validateFixture(fixture).ok).toBe(false);
     });
 
     it('rejects unsupported types with stable codes', () => {

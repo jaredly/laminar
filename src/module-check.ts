@@ -20,7 +20,7 @@ import { preludeTypes } from './frontend/builtins.ts';
 import { schemaModuleId } from './frontend/schema-library.ts';
 import { builtinSourceBindings } from './frontend/builtin-modules.ts';
 import { isBuiltinTypeName, isPreludeTypeName } from './frontend/type-names.ts';
-import { lowerTypedProgram } from './typed-ir/lower-typed.ts';
+import { importScheme, lowerTypedProgram } from './typed-ir/lower-typed.ts';
 import { isElaboration, type AnalysisDefinition } from './frontend/elaborated.ts';
 import { TypeDiagnostic, mapFlow, mapType, type Ty } from './frontend/types.ts';
 import { Inferencer, type TypeDefinition } from './frontend/infer.ts';
@@ -73,6 +73,39 @@ export function analyzeProgram(root: SourceUnit, options: ModuleGraphOptions = {
         implementation: { types: new Map(), constructors: new Map() },
     };
     for (const unit of graph.order) {
+        const supplied = options.moduleInterfaces?.get(unit.source.id);
+        if (supplied) {
+            if (unit === graph.root || supplied.source.id !== unit.source.id)
+                throw Error('A checked interface must belong to its dependency module');
+            interfaces.set(unit, supplied);
+            const values = new Map<string, string>(),
+                types = new Map<string, string>();
+            const constants = new Set<string>();
+            for (const entry of supplied.exports.values()) {
+                const declaration = decodeDeclarationIdentity(entry.identity);
+                if (!declaration) throw Error('Checked interface has no declaration identity');
+                const name = declaration.path.join('.');
+                (entry.kind === 'value' ? values : types).set(name, entry.identity);
+                if (entry.constant) constants.add(name);
+            }
+            bindings.set(unit, { values, types, constants });
+            for (const value of supplied.checked.values.values()) {
+                const entry = importScheme(value.definition, value.scheme);
+                imports.set(entry.definition, entry);
+            }
+            for (const [name, value] of supplied.checked.types)
+                (metadata.types as Map<string, typeof value>).set(name, value);
+            for (const [name, value] of supplied.checked.constructors)
+                (metadata.constructors as Map<string, typeof value>).set(name, value);
+            for (const [name, value] of supplied.checked.implementation?.types ?? [])
+                (metadata.implementation!.types as Map<string, typeof value>).set(name, value);
+            for (const [name, value] of supplied.checked.implementation?.constructors ?? [])
+                (metadata.implementation!.constructors as Map<string, typeof value>).set(
+                    name,
+                    value,
+                );
+            continue;
+        }
         const errors: Diagnostic[] = [];
         const values = new Map<string, string>(),
             types = new Map<string, string>();

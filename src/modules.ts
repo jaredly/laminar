@@ -4,6 +4,7 @@ import { parseSource } from './parse.ts';
 import { indexDocComments, type DocIndex } from './frontend/doc-comments.ts';
 import { SourceRegistry, type SourceUnit } from './sources.ts';
 import type { Diagnostic } from './diagnostics.ts';
+import type { ModuleInterface } from './module-check.ts';
 import type { ImportItem, TopItem } from './frontend/ast.ts';
 import { declaredInts, declaredMode, type Mode } from './frontend/mode.ts';
 import {
@@ -38,6 +39,8 @@ export type ModuleUnit = {
     docs: DocIndex;
 };
 export type ModuleGraphOptions = {
+    /** Compiler-owned checked module interfaces. No source syntax can register these. */
+    moduleInterfaces?: ReadonlyMap<string, ModuleInterface>;
     host?: ModuleHost;
     sourceRoot?: string;
     mode?: Mode;
