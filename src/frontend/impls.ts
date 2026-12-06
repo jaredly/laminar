@@ -40,7 +40,7 @@ import {
 import { descriptionAt, type DocIndex } from './doc-comments.ts';
 import { parseSource } from '../parse.ts';
 
-type TopItem = Exclude<SourceTopItem, { type: 'import' }>;
+type TopItem = Exclude<SourceTopItem, { type: 'import' } | import('./ast.ts').HeaderItem>;
 
 /** What a file declares by name, each with where it is first declared. */
 export type Names = {
@@ -208,7 +208,13 @@ export function expandImpls(
     docs?: DocIndex,
 ): Expansion {
     const source = raw.map((item) => {
-        if (item.type === 'import')
+        if (
+            item.type === 'import' ||
+            item.type === 'app-header' ||
+            item.type === 'platform-header' ||
+            item.type === 'requires-header' ||
+            item.type === 'exposes-header'
+        )
             throw new TypeDiagnostic(
                 'import-loader-required',
                 item.loc,

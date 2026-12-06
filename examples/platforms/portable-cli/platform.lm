@@ -1,0 +1,3 @@
+platform "local:portable-cli"
+requires { main :: () ={Console.OutputError, !Stdout}> () }
+exposes [Console, Driver]

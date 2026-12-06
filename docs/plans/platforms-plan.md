@@ -1,7 +1,7 @@
 # Plan: platforms across compiler backends
 
-Status: exploratory proposal (2026-12-04). Two requirements are settled: this work follows
-[effects tracking](effects-tracking-plan.md), and only platforms introduce effects after this work
+Status: phases 1–2 implemented (2026-12-06); later phases remain planned. Two requirements are settled:
+this work follows [effects tracking](effects-tracking-plan.md), and only platforms introduce effects after this work
 is complete. No effectful builtins remain. The architecture must also support the `imageDraw`
 use case below, including application-supplied types, type-directed derivation and generated host
 bindings; these need not ship in the initial CLI slice. Exact syntax and implementation choices
@@ -9,8 +9,8 @@ remain proposals. Platform-required names are matched directly in the applicatio
 including imported aliases; there is no application `provides` renaming map. Deferred type errors
 remain available for every backend and for both ordinary and optimized builds, with an explicit
 strict flag to fail the build.
-Examples of manifests, commands and hosted declarations describe proposed interfaces, not features
-available today.
+Larger examples and normal CLI commands remain illustrative; the implemented local synchronous
+package API and declaration syntax are described in phase 2 and the portable CLI example.
 
 ## Plan breakdown before implementation
 
@@ -639,6 +639,14 @@ the final authority model.
 
 ### Phase 1: define a small contract and prove the boundary
 
+Status: done (2026-12-06). The [local CLI prototype](../../examples/platforms/portable-cli/Readme.md)
+checks one application, public `Console` module and effectful entry wrapper through the completed
+boundary API. Ordinary C and Go hosts run identical source and catch the same checked output
+failure (exit 74); both ordinary and optimized builds are covered by `test/platforms/phase1.test.ts`.
+The Go-only selection rejects C before target/toolchain probing. The original prototype used the internal checked fixture bridge; phase 2 now replaces it with
+production package and hosted declarations. The synchronous boundary entry API supplies explicit wrapper
+roots without relying on `compileLibrary` or final-expression execution.
+
 Use the completed [host bindings and artifacts project](host-bindings-and-artifacts-plan.md).
 Write a local CLI platform contract with one entry, output and one checked host failure. Feed its
 checked declarations and wrappers into that project's boundary API, initially through the local
@@ -651,6 +659,18 @@ failure case. A Go-only variant rejects native selection before invoking a compi
 that `compileLibrary` already supports effectful/task entrypoints may remain hidden in the prototype.
 
 ### Phase 2: local package resolution and checked hosted declarations
+
+Status: done (2026-12-06). `src/platform.ts` exposes the toolchain-free local package coordinator.
+Source headers carry the contract (`app`, `platform`, `requires`, `exposes`); required value
+signatures currently use `::`, and required types use `type Config`. The data-only JSON manifest
+selects module/entry inventories and versioned C/native or Go/native adapter symbol maps.
+`hosted name :: signature` is bodyless and accepted only under selected package authority.
+The ordinary checker publishes hosted IR imports and the existing boundary validator/generators
+supply backend wrappers. The portable CLI now uses this production path instead of the fixture
+builder. `test/platforms/phase2.test.ts` covers package authority/privacy, lexical and canonical
+escapes, fixed-name/type-alias requirements, stable identities, adapter selection and complete
+bindings including unused private operations. Normal CLI integration, ambient builtin migration
+and host-input cache integration remain phase 3.
 
 Add manifest/config loading, platform-qualified imports, exposed/private module rules, application
 requirement matching, hosted operation identities and adapter selection. Integrate these with

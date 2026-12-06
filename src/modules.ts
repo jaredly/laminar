@@ -5,7 +5,7 @@ import { indexDocComments, type DocIndex } from './frontend/doc-comments.ts';
 import { SourceRegistry, type SourceUnit } from './sources.ts';
 import type { Diagnostic } from './diagnostics.ts';
 import type { ModuleInterface } from './module-check.ts';
-import type { ImportItem, TopItem } from './frontend/ast.ts';
+import { isHeader, type HeaderItem, type ImportItem, type TopItem } from './frontend/ast.ts';
 import { declaredInts, declaredMode, type Mode } from './frontend/mode.ts';
 import {
     schemaLibrarySource,
@@ -31,8 +31,9 @@ export type ModuleEdge = { item: ImportItem; target: ModuleUnit };
 export type ModuleUnit = {
     source: SourceUnit;
     /** Original AST with imports removed, ready for per-file preparation. */
-    items: Exclude<TopItem, ImportItem>[];
+    items: Exclude<TopItem, ImportItem | HeaderItem>[];
     imports: ModuleEdge[];
+    headers: HeaderItem[];
     /** Capitalized canonical filename, or undefined for a program. */
     typeName?: string;
     /** The file's documentation index, cached with this immutable source snapshot. */
@@ -42,6 +43,14 @@ export type ModuleGraphOptions = {
     /** Compiler-owned checked module interfaces. No source syntax can register these. */
     moduleInterfaces?: ReadonlyMap<string, ModuleInterface>;
     host?: ModuleHost;
+    /** Compiler-selected package authority; source paths alone never grant hosted access. */
+    validateHeaders?: (source: SourceUnit, headers: readonly HeaderItem[]) => void;
+    additionalSources?: readonly SourceUnit[];
+    /** Compiler-only names used while checking a selected package contract. */
+    rootImports?: readonly { source: SourceUnit; alias: string }[];
+    authorizeHosted?: (source: SourceUnit) => boolean;
+    /** Package-aware resolver; called before ordinary slash-path resolution. */
+    resolveImport?: (request: ImportRequest) => SourceUnit | undefined;
     sourceRoot?: string;
     mode?: Mode;
     ints?: 'default' | 'exact';
@@ -221,6 +230,7 @@ export function loadModuleGraph(rootSource: SourceUnit, options: ModuleGraphOpti
             source,
             items: [],
             imports: [],
+            headers: [],
             typeName,
             docs: indexDocComments(source.text, parsed),
         };
@@ -233,11 +243,63 @@ export function loadModuleGraph(rootSource: SourceUnit, options: ModuleGraphOpti
                 related: d.related.map((r) => ({ ...r, sourceId: source.id })),
             })),
         );
-        const items = parsed.items.flatMap((p) => (p.kind === 'valid' ? [p.value] : []));
+        const expandHosted = (items: TopItem[]): TopItem[] =>
+            items.flatMap((item): TopItem[] => {
+                if (item.type === 'impl')
+                    return [{ ...item, items: expandHosted(item.items) as typeof item.items }];
+                if (item.type !== 'decl' || !item.hosted) return [item];
+                if (!options.authorizeHosted?.(source)) {
+                    fail(
+                        'platform/unauthorized-hosted',
+                        'Hosted declarations require selected platform package authority',
+                        source,
+                        item.loc,
+                    );
+                    return [];
+                }
+                if (item.ann.type !== 'fn') {
+                    fail(
+                        'platform/hosted-signature',
+                        'Hosted declarations require a complete function signature',
+                        source,
+                        item.loc,
+                    );
+                    return [];
+                }
+                return [
+                    item,
+                    {
+                        type: 'fn',
+                        name: item.name.text,
+                        args: item.ann.args.map((_, i) => ({
+                            pat: { type: 'id', text: `arg${i}`, loc: item.loc },
+                            loc: item.loc,
+                        })),
+                        body: { type: 'tuple', items: [], loc: item.loc },
+                        hosted: true,
+                        loc: item.loc,
+                    },
+                ];
+            });
+        const items = expandHosted(
+            parsed.items.flatMap((p) => (p.kind === 'valid' ? [p.value] : [])),
+        );
         if (!schemaDerive) {
             const found = findSchemaDerive(items);
             if (found !== undefined) schemaDerive = { source, loc: found.loc };
         }
+        unit.headers = items.filter(isHeader);
+        if (unit.headers.length) {
+            if (options.validateHeaders) options.validateHeaders(source, unit.headers);
+            else
+                fail(
+                    'platform/header-context',
+                    'Platform headers require package resolution',
+                    source,
+                    unit.headers[0]!.loc,
+                );
+        }
+        const bodyItems = items.filter((i) => !isHeader(i));
         if (typeName) {
             if (!items.some((i) => i.type === 'nominal' && i.name.text === typeName))
                 fail(
@@ -246,7 +308,7 @@ export function loadModuleGraph(rootSource: SourceUnit, options: ModuleGraphOpti
                     source,
                     0,
                 );
-            for (const item of items) {
+            for (const item of bodyItems) {
                 if (
                     ![
                         'import',
@@ -268,7 +330,7 @@ export function loadModuleGraph(rootSource: SourceUnit, options: ModuleGraphOpti
                     );
             }
         }
-        if (incoming) {
+        if (incoming || source.id !== rootSource.id) {
             const mode = declaredMode(source.text),
                 integer = declaredInts(source.text);
             const note = (kind: string) => {
@@ -289,8 +351,8 @@ export function loadModuleGraph(rootSource: SourceUnit, options: ModuleGraphOpti
                 fail(
                     'mode-mismatch',
                     `Dependency declares ${mode} mode; program uses ${policy.mode}`,
-                    incoming.source,
-                    incoming.item.loc,
+                    incoming?.source ?? source,
+                    incoming?.item.loc ?? 0,
                     note(mode),
                 );
             if (integer && typeof integer === 'object')
@@ -299,13 +361,13 @@ export function loadModuleGraph(rootSource: SourceUnit, options: ModuleGraphOpti
                 fail(
                     'integer-policy-mismatch',
                     `Dependency declares ${integer} integers; program uses ${ints}`,
-                    incoming.source,
-                    incoming.item.loc,
+                    incoming?.source ?? source,
+                    incoming?.item.loc ?? 0,
                     note('ints'),
                 );
         }
         let nonImport = false;
-        for (const item of items) {
+        for (const item of bodyItems) {
             if (item.type !== 'import') {
                 nonImport = true;
                 unit.items.push(item);
@@ -319,13 +381,18 @@ export function loadModuleGraph(rootSource: SourceUnit, options: ModuleGraphOpti
                     item.loc,
                 );
             try {
-                validateImportPath(item.path);
+                const packageSource = options.resolveImport?.({
+                    path: item.path,
+                    importer: source,
+                    sourceRoot,
+                });
+                if (!packageSource) validateImportPath(item.path);
                 if (item.alias && !typeIdentifier.test(item.alias.text))
                     throw new ModuleHostError(
                         'import-path',
                         'Import aliases must be capitalized type identifiers',
                     );
-                if (!options.host) {
+                if (!options.host && !packageSource) {
                     fail(
                         'import-loader-required',
                         'Imports require an explicit module host',
@@ -334,10 +401,12 @@ export function loadModuleGraph(rootSource: SourceUnit, options: ModuleGraphOpti
                     );
                     continue;
                 }
-                const key = importFilename(item.path, source.path, sourceRoot);
+                const key = packageSource?.id ?? importFilename(item.path, source.path, sourceRoot);
                 let target = resolved.get(key);
                 if (!target) {
-                    target = options.host.load({ path: item.path, importer: source, sourceRoot });
+                    target =
+                        packageSource ??
+                        options.host!.load({ path: item.path, importer: source, sourceRoot });
                     resolved.set(key, target);
                 }
                 stack.push({ source, item });
@@ -355,7 +424,20 @@ export function loadModuleGraph(rootSource: SourceUnit, options: ModuleGraphOpti
         order.push(unit);
         return unit;
     };
+    for (const extra of options.additionalSources ?? []) visit(extra);
+    for (const imported of options.rootImports ?? []) visit(imported.source);
     const root = visit(rootSource);
+    for (const imported of options.rootImports ?? [])
+        root.imports.push({
+            item: {
+                type: 'import',
+                compilerOnly: true,
+                path: imported.alias,
+                alias: { type: 'id', text: imported.alias, loc: 0 },
+                loc: 0,
+            },
+            target: visit(imported.source),
+        });
     if (schemaDerive) {
         if (policy.mode === 'pure') {
             fail(

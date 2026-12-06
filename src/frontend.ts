@@ -32,6 +32,8 @@ import {
     type Linear,
     type RejectsItem,
     type TopItem,
+    type HeaderItem,
+    isHeader,
     type ImportItem,
 } from './frontend/ast.ts';
 import { Checker, type CheckedExpression, type CheckedInterface } from './frontend/check.ts';
@@ -756,6 +758,16 @@ function checkUnit(checker: Checker, unit: Unit): [number, Elaboration][] {
         return [];
     }
     if (unit.kind === 'functions') {
+        if (unit.functions.some((f) => f.item.hosted)) {
+            if (!unit.functions.every((f) => f.item.hosted && f.declaration))
+                throw new TypeDiagnostic(
+                    'platform/hosted-group',
+                    unit.functions[0]!.item.loc,
+                    'Hosted declarations cannot have recursive bodies',
+                );
+            for (const f of unit.functions) checker.declareHosted(f.item, f.declaration!);
+            return [];
+        }
         const members = checker.checkGroup(
             unit.functions.map((f) => ({ ast: f.item, declaration: f.declaration })),
         );
@@ -781,7 +793,7 @@ export function analyzeUnit(
         transform?: (expanded: Expansion) => Expansion;
         rejectionScope?: Scope;
         rejectionTransform?: (expanded: Expansion) => Expansion;
-        items?: readonly Exclude<TopItem, ImportItem>[];
+        items?: readonly Exclude<TopItem, ImportItem | HeaderItem>[];
         typeErrors?: TypeErrorMode;
         poisoned?: ReadonlyMap<string, Diagnostic>;
         /** Imported type identities that publish a schema, with their `schema` member identity. */
@@ -889,7 +901,7 @@ function analyze(
         transform?: (expanded: Expansion) => Expansion;
         rejectionScope?: Scope;
         rejectionTransform?: (expanded: Expansion) => Expansion;
-        items?: readonly Exclude<TopItem, ImportItem>[];
+        items?: readonly Exclude<TopItem, ImportItem | HeaderItem>[];
         typeErrors?: TypeErrorMode;
         /** Imported names that could not be defined, with why. */
         poisoned?: ReadonlyMap<string, Diagnostic>;
@@ -911,7 +923,28 @@ function analyze(
             if (parsed.kind !== 'valid') throw new Error('invalid item passed the parse gate');
             return parsed.value;
         });
-        const imported = parsed.find((item) => item.type === 'import');
+        const findHosted = (items: readonly TopItem[]): Decl | undefined => {
+            for (const item of items) {
+                if (item.type === 'decl' && item.hosted) return item;
+                if (item.type === 'impl') {
+                    const found = findHosted(item.items);
+                    if (found) return found;
+                }
+            }
+        };
+        const unauthorized = findHosted(parsed);
+        if (unauthorized)
+            throw CompileError.of(source, [
+                {
+                    stage: 'usage',
+                    code: 'platform/unauthorized-hosted',
+                    message: 'Hosted declarations require selected platform package authority',
+                    primary: { span: { start: unauthorized.loc, end: unauthorized.loc + 1 } },
+                    related: [],
+                    help: [],
+                },
+            ]);
+        const imported = parsed.find((item) => item.type === 'import' || isHeader(item));
         if (imported)
             throw CompileError.of(source, [
                 {
@@ -924,7 +957,8 @@ function analyze(
                 },
             ]);
         items = parsed.filter(
-            (item): item is Exclude<TopItem, ImportItem> => item.type !== 'import',
+            (item): item is Exclude<TopItem, ImportItem | HeaderItem> =>
+                item.type !== 'import' && !isHeader(item),
         );
     }
     const checker = new Checker(undefined, options.unitId, policy);
@@ -1447,6 +1481,7 @@ function analyze(
         diagnostics,
         tests,
         imports: checker.imports,
+        hostedDeclarations: checker.hostedImports,
         nominalTypes: checker.nominalTypes,
         interface: checker.checkedInterface,
         throwSightings: checker.throwSightingsSnapshot,

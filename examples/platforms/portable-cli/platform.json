@@ -1,0 +1,22 @@
+{
+  "id": "local:portable-cli",
+  "root": ".",
+  "modules": ["Console", "Driver"],
+  "entries": ["platformRun"],
+  "adapters": [
+    {
+      "id": "local:portable-cli/c-native",
+      "profile": "c-native",
+      "abiVersion": 1,
+      "operations": { "Console.line": "host_line" },
+      "exports": { "platformRun": "app_run" }
+    },
+    {
+      "id": "local:portable-cli/go-native",
+      "profile": "go-native",
+      "abiVersion": 1,
+      "operations": { "Console.line": "Line" },
+      "exports": { "platformRun": "Run" }
+    }
+  ]
+}

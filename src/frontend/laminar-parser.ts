@@ -51,6 +51,8 @@ import {
     CatchArms,
     LensCase,
     LinearInterp,
+    HeaderItem,
+    Requirement,
 } from './ast.ts';
 
 export const grammar = new Grammar({
@@ -90,10 +92,15 @@ grammar.add('File', [
 grammar.add('TopItem', [
     // TopItem:1
     option(
+        b('header', 'HeaderItem'),
+        ({ header, node }: { header: HeaderItem; node: Node }): TopItem => header,
+    ),
+    // TopItem:2
+    option(
         b('item', 'ImportItem'),
         ({ item, node }: { item: ImportItem; node: Node }): TopItem => item,
     ),
-    // TopItem:2
+    // TopItem:3
     option(
         list(' ', lit('test'), list('"', b('name', 'chars')), b('body', 'Linear')),
         ({ name, body, node }: { name: Id; body: Linear; node: Node }): TopItem => ({
@@ -103,7 +110,7 @@ grammar.add('TopItem', [
             loc: node.loc,
         }),
     ),
-    // TopItem:3
+    // TopItem:4
     option(
         list(' ', lit('rejects'), list('"', b('code', 'chars')), b('items', 'RejectedItems')),
         ({ code, items, node }: { code: Id; items: RejectedItems; node: Node }): TopItem => ({
@@ -113,7 +120,7 @@ grammar.add('TopItem', [
             loc: node.loc,
         }),
     ),
-    // TopItem:4
+    // TopItem:5
     option(
         list(
             ' ',
@@ -140,7 +147,7 @@ grammar.add('TopItem', [
             loc: node.loc,
         }),
     ),
-    // TopItem:5
+    // TopItem:6
     option(
         b('item', 'FileItem'),
         ({ item, node }: { item: FileItem; node: Node }): TopItem => item,
@@ -257,6 +264,17 @@ grammar.add('Exposures', [
 grammar.add('FileItem', [
     // FileItem:1
     option(
+        list(' ', lit('hosted'), b('name', 'id'), lit('::'), rest('ann', 'Type', false)),
+        ({ name, ann, node }: { name: Id; ann: Type; node: Node }): FileItem => ({
+            type: 'decl',
+            name,
+            ann,
+            hosted: true,
+            loc: node.loc,
+        }),
+    ),
+    // FileItem:2
+    option(
         list(' ', b('name', 'id'), lit('::'), rest('ann', 'Type', false)),
         ({ name, ann, node }: { name: Id; ann: Type; node: Node }): FileItem => ({
             type: 'decl',
@@ -265,17 +283,17 @@ grammar.add('FileItem', [
             loc: node.loc,
         }),
     ),
-    // FileItem:2
+    // FileItem:3
     option(
         b('decl', 'TypeDecl'),
         ({ decl, node }: { decl: TypeDecl; node: Node }): FileItem => decl,
     ),
-    // FileItem:3
+    // FileItem:4
     option(
         b('impl', 'ImplItem'),
         ({ impl, node }: { impl: ImplItem; node: Node }): FileItem => impl,
     ),
-    // FileItem:4
+    // FileItem:5
     option(
         list(
             ' ',
@@ -290,7 +308,7 @@ grammar.add('FileItem', [
             loc: node.loc,
         }),
     ),
-    // FileItem:5
+    // FileItem:6
     option(
         list(' ', lit('derive'), b('name', 'id'), wrapper('{', b('one', 'DeriveClause'))),
         ({ name, one, node }: { name: Id; one: DeriveClause; node: Node }): FileItem => ({
@@ -300,7 +318,7 @@ grammar.add('FileItem', [
             loc: node.loc,
         }),
     ),
-    // FileItem:6
+    // FileItem:7
     option(
         list(' ', lit('derive'), b('name', 'id'), wrapper('{', null)),
         ({ name, node }: { name: Id; node: Node }): FileItem => ({
@@ -310,7 +328,7 @@ grammar.add('FileItem', [
             loc: node.loc,
         }),
     ),
-    // FileItem:7
+    // FileItem:8
     option(
         list(' ', lit('derive'), b('name', 'id')),
         ({ name, node }: { name: Id; node: Node }): FileItem => ({
@@ -320,7 +338,7 @@ grammar.add('FileItem', [
             loc: node.loc,
         }),
     ),
-    // FileItem:8
+    // FileItem:9
     option(
         list(' ', lit('const'), b('name', 'id'), lit('='), rest('value', 'Linear', false)),
         ({ name, value, node }: { name: Id; value: Linear; node: Node }): FileItem => ({
@@ -330,7 +348,7 @@ grammar.add('FileItem', [
             loc: node.loc,
         }),
     ),
-    // FileItem:9
+    // FileItem:10
     option(
         b('linear', 'Linear'),
         ({ linear, node }: { linear: Linear; node: Node }): FileItem => linear,
@@ -3582,6 +3600,101 @@ grammar.add('LinearInterp', [
         ({ value, tail, node }: { value: Linear; tail: Id; node: Node }): LinearInterp => ({
             value,
             tail: tail.text,
+        }),
+    ),
+]);
+
+grammar.add('HeaderItem', [
+    // HeaderItem:1
+    option(
+        list(
+            ' ',
+            lit('app'),
+            wrapper(
+                '{',
+                list(
+                    ':',
+                    b('alias', 'id'),
+                    list(' ', lit('platform'), list('"', b('path', 'chars'))),
+                ),
+            ),
+        ),
+        ({ alias, path, node }: { alias: Id; path: Id; node: Node }): HeaderItem => ({
+            type: 'app-header',
+            alias,
+            path: path.text,
+            loc: node.loc,
+        }),
+    ),
+    // HeaderItem:2
+    option(
+        list(' ', lit('platform'), list('"', b('name', 'chars'))),
+        ({ name, node }: { name: Id; node: Node }): HeaderItem => ({
+            type: 'platform-header',
+            name: name.text,
+            loc: node.loc,
+        }),
+    ),
+    // HeaderItem:3
+    option(
+        list(' ', lit('requires'), wrapper('{', list('\n', many('items', 'Requirement')))),
+        ({ items, node }: { items: Requirement[]; node: Node }): HeaderItem => ({
+            type: 'requires-header',
+            items,
+            loc: node.loc,
+        }),
+    ),
+    // HeaderItem:4
+    option(
+        list(' ', lit('requires'), wrapper('{', b('item', 'Requirement'))),
+        ({ item, node }: { item: Requirement; node: Node }): HeaderItem => ({
+            type: 'requires-header',
+            items: [item],
+            loc: node.loc,
+        }),
+    ),
+    // HeaderItem:5
+    option(
+        list(' ', lit('requires'), wrapper('{', null)),
+        ({ node }: { node: Node }): HeaderItem => ({
+            type: 'requires-header',
+            items: [],
+            loc: node.loc,
+        }),
+    ),
+    // HeaderItem:6
+    option(
+        list(' ', lit('exposes'), b('names', 'Exposures')),
+        ({ names, node }: { names: Exposures; node: Node }): HeaderItem => ({
+            type: 'exposes-header',
+            names,
+            loc: node.loc,
+        }),
+    ),
+]);
+
+grammar.add('Requirement', [
+    // Requirement:1
+    option(
+        list(':', b('name', 'id'), b('ann', 'Type')),
+        ({ name, ann, node }: { name: Id; ann: Type; node: Node }): Requirement => ({
+            kind: 'value',
+            name,
+            ann,
+        }),
+    ),
+    // Requirement:2
+    option(
+        list(' ', lit('type'), b('name', 'id')),
+        ({ name, node }: { name: Id; node: Node }): Requirement => ({ kind: 'type', name }),
+    ),
+    // Requirement:3
+    option(
+        list(' ', b('name', 'id'), lit('::'), rest('ann', 'Type', false)),
+        ({ name, ann, node }: { name: Id; ann: Type; node: Node }): Requirement => ({
+            kind: 'value',
+            name,
+            ann,
         }),
     ),
 ]);

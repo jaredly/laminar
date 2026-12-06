@@ -63,6 +63,10 @@ export function analyzeProgram(root: SourceUnit, options: ModuleGraphOptions = {
             constants: ReadonlySet<string>;
         }
     >();
+    const scopeBindings = new Map<
+        ModuleUnit,
+        { values: ReadonlyMap<string, string>; types: ReadonlyMap<string, string> }
+    >();
     const elaborations: AnalysisDefinition[] = [];
     const imports = new Map<string, IRScheme>();
     // Resolved metadata is needed for transitive types, but gives no source spelling to them.
@@ -600,6 +604,31 @@ export function analyzeProgram(root: SourceUnit, options: ModuleGraphOptions = {
                 ),
                 constants: new Set(originalNames!.constants),
             });
+            const compilerNames = unit.imports
+                .filter((edge) => edge.item.compilerOnly)
+                .map((edge) => edge.item.alias!.text);
+            const sourceVisible = (name: string) =>
+                !compilerNames.some((prefix) => name === prefix || name.startsWith(`${prefix}.`));
+            scopeBindings.set(unit, {
+                values: new Map([
+                    ...[...values].flatMap(([name, identity]) => {
+                        const entry = importedValues.get(identity);
+                        return sourceVisible(name) && entry && !checked.poisoned.has(identity)
+                            ? [[name, entry.definition] as const]
+                            : [];
+                    }),
+                    ...bindings.get(unit)!.values,
+                ]),
+                types: new Map([
+                    ...[...types].filter(
+                        ([name, identity]) =>
+                            sourceVisible(name) &&
+                            metadata.types.has(identity) &&
+                            !checked.poisoned.has(identity),
+                    ),
+                    ...bindings.get(unit)!.types,
+                ]),
+            });
             const named = (definition: AnalysisDefinition): AnalysisDefinition => {
                 if (isElaboration(definition))
                     return {
@@ -835,8 +864,10 @@ export function analyzeProgram(root: SourceUnit, options: ModuleGraphOptions = {
         analyses,
         bindings,
         rootBindings: bindings.get(graph.root)!,
+        rootScope: scopeBindings.get(graph.root)!,
         elaborations,
         imports: [...imports.values()],
+        hostedDeclarations: [...analyses.values()].flatMap((a) => a.hostedDeclarations),
         root: analyses.get(graph.root)!,
     };
 }
@@ -867,6 +898,7 @@ export function lowerCheckedProgram(checked: ReturnType<typeof analyzeProgram>) 
         ]);
         return {
             ...program,
+            hostedDeclarations: checked.hostedDeclarations,
             ints: checked.graph.ints,
             typeAliases: [...checked.analyses.values()].flatMap((a) =>
                 retainedTypeAliases(a.interface, aliasTypes),

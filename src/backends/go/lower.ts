@@ -903,7 +903,10 @@ ${joinCode(
             const errorType = type(abi.error);
             const err = boundaryVar('err');
             const ok = boundaryVar('ok');
-            const lines: string[] = [`var ${err} ${errorType}`, `var ${ok} bool`];
+            const lines: string[] = [`var ${err} ${errorType}`];
+            // Payloadless error rows need only the discriminator, not a conversion guard.
+            if (plan.signature.errors.cases.some((entry) => entry.payload.length > 0))
+                lines.push(`var ${ok} bool`);
             lines.push(`switch ${outcome}.Error.Case {`);
             plan.signature.errors.cases.forEach((entry) => {
                 const concrete = goErrorPayload(abi.error!, entry.name);
@@ -994,7 +997,9 @@ ${joinCode(
             body.push(
                 `if ${failed} {`,
                 `\tvar ${wireErr} ${errorType}`,
-                `\tvar ${ok} bool`,
+                ...(entry.signature.errors.cases.some((casePlan) => casePlan.payload.length > 0)
+                    ? [`\tvar ${ok} bool`]
+                    : []),
                 `\tswitch ${err}.tag {`,
             );
             entry.signature.errors.cases.forEach((casePlan) => {

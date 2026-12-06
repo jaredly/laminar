@@ -123,13 +123,31 @@ export type TypeDecl =
 export const isTypeDecl = <T extends { type: string }>(item: T): item is T & TypeDecl =>
     item.type === 'type-alias' || item.type === 'nominal';
 
+export type Requirement = { kind: 'type'; name: Id } | { kind: 'value'; name: Id; ann: Type };
+export type HeaderItem =
+    | { type: 'app-header'; alias: Id; path: string; loc: Loc }
+    | { type: 'platform-header'; name: string; loc: Loc }
+    | { type: 'requires-header'; items: Requirement[]; loc: Loc }
+    | { type: 'exposes-header'; names: Id[]; loc: Loc };
+export const isHeader = (item: TopItem): item is HeaderItem =>
+    item.type === 'app-header' ||
+    item.type === 'platform-header' ||
+    item.type === 'requires-header' ||
+    item.type === 'exposes-header';
 export type File = TopItem[];
 /** An item of a program. */
 export type FileItem = Linear | Decl | TypeDecl | ImplItem | ConstItem | DeriveItem;
 /** Anything written at the top of a file. */
-export type TopItem = FileItem | TestItem | RejectsItem | ImportItem;
+export type TopItem = FileItem | TestItem | RejectsItem | ImportItem | HeaderItem;
 /** File-only dependency declaration, consumed before preparation and checking. */
-export type ImportItem = { type: 'import'; path: string; alias?: Id; exposing?: Id[]; loc: Loc };
+export type ImportItem = {
+    compilerOnly?: true;
+    type: 'import';
+    path: string;
+    alias?: Id;
+    exposing?: Id[];
+    loc: Loc;
+};
 export type ImportPath = string;
 export type ImportPathToken = string;
 export type Exposures = Id[];
@@ -138,7 +156,10 @@ export type Exposures = Id[];
  * everything after `prepareFile` sees them.
  */
 export type FlatItem = Exclude<FileItem, ImplItem | ConstItem | DeriveItem>;
-export type FlatTopItem = Exclude<TopItem, ImplItem | ConstItem | DeriveItem | ImportItem>;
+export type FlatTopItem = Exclude<
+    TopItem,
+    ImplItem | ConstItem | DeriveItem | ImportItem | HeaderItem
+>;
 /** `impl Name { items }`: the members of a type declared in the same scope. */
 export type ImplItem = { type: 'impl'; name: Id; items: FileItem[]; loc: Loc };
 /** One clause of a `derive` block, such as `wire PublicWire`. */
@@ -164,7 +185,7 @@ export type RejectsItem = {
     items: RejectedItems;
     loc: Loc;
 };
-export type Decl = { type: 'decl'; name: Id; ann: Type; loc: number };
+export type Decl = { type: 'decl'; name: Id; ann: Type; loc: number; hosted?: true };
 
 export type Lens =
     | Id
@@ -300,6 +321,8 @@ export type Linear =
           loc: Loc;
           /** A constant, checked as a function of no arguments that gives its value. */
           constant?: true;
+          /** Compiler-authorized bodyless platform operation. */
+          hosted?: true;
       }
     | { type: 'index'; target: Linear; index: Term; loc: Loc }
     /** Move field `name` out of a variable's record: `r.x`, `r.a.b`. */

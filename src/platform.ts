@@ -1,0 +1,536 @@
+/** Toolchain-free local package checking and adapter selection. */
+import {
+    analyzeProgram,
+    type ModuleGraphOptions,
+    type ModuleHost,
+    ModuleHostError,
+} from './modules.ts';
+import {
+    importFilename,
+    normalizeModulePath,
+    moduleDirectory,
+    typeIdentifier,
+} from './module-path.ts';
+import { SourceRegistry, type SourceUnit } from './sources.ts';
+import { SUPPORTED_ABI_VERSION, type BoundaryProfile } from './boundary/types.ts';
+import { CompileError } from './frontend.ts';
+import { parseSource } from './parse.ts';
+import { isHeader, type HeaderItem } from './frontend/ast.ts';
+import { lowerCheckedProgram } from './modules.ts';
+import type { TargetConfig } from './backend/target.ts';
+import { validateBoundary } from './boundary/validate.ts';
+import type { BindingFileInput, BoundarySpec, AssemblyInput } from './boundary/types.ts';
+
+export type PlatformRequirement =
+    | { kind: 'type'; name: string }
+    | { kind: 'value'; name: string; signature: string };
+export type PlatformAdapter = {
+    id: string;
+    profile: BoundaryProfile;
+    abiVersion: number;
+    operations?: Readonly<Record<string, string>>;
+    exports?: Readonly<Record<string, string>>;
+};
+export type LocalPlatform = {
+    id: string;
+    root: string;
+    exposes: readonly string[];
+    requirements: readonly PlatformRequirement[];
+    adapters: readonly PlatformAdapter[];
+    modules?: readonly string[];
+    entries?: readonly string[];
+};
+function fail(source: SourceUnit, code: string, message: string): never {
+    throw CompileError.inSources(new SourceRegistry([source]), [
+        {
+            stage: 'usage',
+            code: `platform/${code}`,
+            message,
+            primary: { sourceId: source.id, span: { start: 0, end: 1 } },
+            related: [],
+            help: [],
+        },
+    ]);
+}
+/** Data-only config; no build scripts are evaluated. */
+export function loadPlatformConfig(source: SourceUnit): LocalPlatform {
+    let data: any;
+    try {
+        data = JSON.parse(source.text);
+    } catch {
+        fail(source, 'config', 'Invalid platform JSON');
+    }
+    if (data && typeof data === 'object') data = { exposes: [], requirements: [], ...data };
+    if (
+        !data ||
+        typeof data.id !== 'string' ||
+        !data.id ||
+        typeof data.root !== 'string' ||
+        !Array.isArray(data.exposes) ||
+        !data.exposes.every((x: unknown) => typeof x === 'string' && typeIdentifier.test(x)) ||
+        !Array.isArray(data.requirements) ||
+        !data.requirements.every(
+            (x: any) =>
+                x &&
+                typeof x.name === 'string' &&
+                /^[a-zA-Z][a-zA-Z0-9_]*$/.test(x.name) &&
+                (x.kind === 'type' ||
+                    (x.kind === 'value' &&
+                        typeof x.signature === 'string' &&
+                        !/[\r\n]/.test(x.signature))),
+        ) ||
+        ![data.modules, data.entries].every(
+            (list) =>
+                list === undefined ||
+                (Array.isArray(list) && list.every((name) => typeof name === 'string')),
+        ) ||
+        !Array.isArray(data.adapters) ||
+        !data.adapters.every(
+            (x: any) =>
+                x &&
+                typeof x.id === 'string' &&
+                ['c-native', 'go-native'].includes(x.profile) &&
+                Number.isInteger(x.abiVersion) &&
+                [x.operations, x.exports].every(
+                    (map) =>
+                        map === undefined ||
+                        (map &&
+                            typeof map === 'object' &&
+                            !Array.isArray(map) &&
+                            Object.values(map).every(
+                                (symbol) => typeof symbol === 'string' && symbol.length > 0,
+                            )),
+                ),
+        )
+    )
+        fail(source, 'config', 'Invalid local platform contract');
+    for (const names of [
+        data.exposes,
+        data.requirements.map((x: any) => x.name),
+        data.adapters.map((x: any) => x.id),
+    ])
+        if (new Set(names).size !== names.length)
+            fail(source, 'duplicate-binding', 'Duplicate platform binding');
+    return {
+        ...data,
+        root: normalizeModulePath(
+            data.root.startsWith('/') ? data.root : `${moduleDirectory(source.path)}/${data.root}`,
+        ),
+    };
+}
+export function selectPlatformAdapter(
+    platform: LocalPlatform,
+    source: SourceUnit,
+    profile?: BoundaryProfile,
+    id?: string,
+): PlatformAdapter {
+    const candidates = platform.adapters.filter(
+        (a) => (!profile || a.profile === profile) && (!id || a.id === id),
+    );
+    if (candidates.length !== 1)
+        fail(
+            source,
+            candidates.length ? 'ambiguous-adapter' : 'unsupported-adapter',
+            `Select exactly one adapter for ${platform.id}; available: ${platform.adapters.map((a) => `${a.id} (${a.profile})`).join(', ')}`,
+        );
+    const adapter = candidates[0]!;
+    if (adapter.abiVersion !== SUPPORTED_ABI_VERSION)
+        fail(source, 'abi-version', `Unsupported host ABI ${adapter.abiVersion}`);
+    return adapter;
+}
+/** Validate lexical paths and the host's canonical paths, so symlinks cannot grant access. */
+export function platformModuleOptions(
+    platform: LocalPlatform,
+    alias: string,
+    applicationRoot: string,
+    host: ModuleHost,
+    packageSources: readonly SourceUnit[] = [],
+): ModuleGraphOptions {
+    const inside = (path: string, root: string) =>
+        normalizeModulePath(path).startsWith(normalizeModulePath(root).replace(/\/$/, '') + '/');
+    const root = normalizeModulePath(platform.root);
+    const owners = new Map<string, boolean>(packageSources.map((s) => [s.id, true]));
+    return {
+        host,
+        authorizeHosted: (source) => owners.get(source.id) === true,
+        resolveImport(request) {
+            const owned = owners.get(request.importer.id) === true;
+            const match = /^([a-z][a-zA-Z0-9_]*)\.([A-Z][a-zA-Z0-9_']*)$/.exec(request.path);
+            let path = request.path;
+            let sourceRoot = owned ? root : applicationRoot;
+            if (match) {
+                if (match[1] !== alias)
+                    throw new ModuleHostError('import-path', `Unknown package ${match[1]}`);
+                if (!owned && !platform.exposes.includes(match[2]!))
+                    throw new ModuleHostError('import-path', `Private platform module ${match[2]}`);
+                path = match[2]!;
+                sourceRoot = root;
+            }
+            const boundary = match || owned ? root : applicationRoot;
+            const filename = importFilename(path, request.importer.path, sourceRoot);
+            const allowed = (p: string) =>
+                inside(p, boundary) && !(!owned && !match && inside(p, root));
+            if (!allowed(filename))
+                throw new ModuleHostError('import-path', `Import escapes package: ${request.path}`);
+            let loaded = host.load({ ...request, path, sourceRoot });
+            if (!allowed(loaded.path))
+                throw new ModuleHostError(
+                    'import-path',
+                    `Canonical import escapes package: ${request.path}`,
+                );
+            const owner = !!match || owned;
+            if (owner)
+                loaded = {
+                    ...loaded,
+                    id: `package/${encodeURIComponent(platform.id)}/${normalizeModulePath(loaded.path).slice(root.length + 1)}`,
+                };
+            if (owners.has(loaded.id) && owners.get(loaded.id) !== owner)
+                throw new ModuleHostError(
+                    'import-path',
+                    'Canonical module belongs to another package',
+                );
+            owners.set(loaded.id, owner);
+            return loaded;
+        },
+    };
+}
+export function checkPlatformApplication(
+    root: SourceUnit,
+    platform: LocalPlatform,
+    options: ModuleGraphOptions,
+) {
+    const checked = analyzeProgram(root, options);
+    for (const requirement of platform.requirements) {
+        const bindings =
+            requirement.kind === 'value' ? checked.rootScope.values : checked.rootScope.types;
+        if (!bindings.has(requirement.name))
+            fail(
+                root,
+                'missing-requirement',
+                `Application must supply ${requirement.kind} ${requirement.name}`,
+            );
+    }
+    let prefix = 'platformCheck';
+    while (root.text.includes(prefix)) prefix += 'Internal';
+    for (const [i, requirement] of platform.requirements.entries()) {
+        if (requirement.kind !== 'value') continue;
+        const declarations = `${prefix}${i} :: (${requirement.signature}) => ()\nfn ${prefix}${i}(value) { () }\nfn ${prefix}Require${i}() { ${prefix}${i}(${requirement.name}) }`;
+        try {
+            const compared = analyzeProgram(
+                { ...root, text: `${root.text}\n${declarations}\n` },
+                options,
+            );
+            const mismatch = compared.diagnostics.filter(
+                (d) => d.primary?.sourceId === root.id && d.primary.span.start >= root.text.length,
+            );
+            if (mismatch.length) throw CompileError.inSources(compared.graph.sources, mismatch);
+        } catch (error) {
+            if (!(error instanceof CompileError)) throw error;
+            const definition = checked.rootScope.values.get(requirement.name);
+            const entry = checked.elaborations.find((e) => e.id === definition);
+            const loc = entry?.source.loc ?? 0;
+            throw CompileError.inSources(
+                checked.graph.sources,
+                error.diagnostics.map((d) => ({
+                    ...d,
+                    primary:
+                        d.primary?.sourceId === root.id && d.primary.span.start >= root.text.length
+                            ? {
+                                  sourceId: root.id,
+                                  span: { start: loc, end: loc + 1 },
+                                  label: `required ${requirement.name} interface`,
+                              }
+                            : d.primary,
+                })),
+            );
+        }
+    }
+    return checked;
+}
+
+// Source-level package coordinator. Contract semantics live in platform.lm; JSON only selects
+// the local source inventory and adapters. Foreign bindings remain the boundary API's concern.
+
+function headerItems(source: SourceUnit): HeaderItem[] {
+    const parsed = parseSource(source.text);
+    if (parsed.diagnostics.length)
+        throw CompileError.inSources(
+            new SourceRegistry([source]),
+            parsed.diagnostics.map((d) => ({
+                ...d,
+                primary: d.primary && { ...d.primary, sourceId: source.id },
+            })),
+        );
+    const items = parsed.items.flatMap((i) => (i.kind === 'valid' ? [i.value] : []));
+    const headers = items.filter(isHeader);
+    if (headers.some((h, i) => headers.findIndex((other) => other.type === h.type) !== i))
+        fail(source, 'duplicate-header', 'Duplicate package header');
+    if (
+        items.some(
+            (item, i) =>
+                isHeader(item) && items.slice(0, i).some((previous) => !isHeader(previous)),
+        )
+    )
+        fail(source, 'header-position', 'Package headers must precede imports and definitions');
+    return headers;
+}
+
+export type PlatformProjectInput = {
+    root: SourceUnit;
+    /** Host-resolved platform.lm, whose directory is the canonical package root. */
+    contract: SourceUnit;
+    config: SourceUnit;
+    host: ModuleHost;
+    /** Complete module inventory, including private and unused hosted modules. */
+    modules?: readonly string[];
+    profile?: BoundaryProfile;
+    adapterId?: string;
+    /** Source-level entry wrapper names; resolved only in the application root. */
+    exports?: readonly string[];
+    target: TargetConfig;
+    bindings?: BindingFileInput;
+    assembly?: AssemblyInput;
+    mode?: 'pure' | 'dual';
+    typeErrors?: 'strict' | 'defer';
+};
+
+export function preparePlatformProject(input: PlatformProjectInput) {
+    const appHeaders = headerItems(input.root);
+    const app = appHeaders.find((h) => h.type === 'app-header');
+    if (!app || appHeaders.length !== 1 || !/^[a-z][a-zA-Z0-9_]*$/.test(app.alias.text))
+        fail(input.root, 'application-header', 'Application requires exactly one platform alias');
+    if (!app.path.startsWith('./') && !app.path.startsWith('../'))
+        fail(input.root, 'package-path', 'Only local platform paths are supported');
+    const expectedRoot = normalizeModulePath(`${moduleDirectory(input.root.path)}/${app.path}`);
+    if (expectedRoot !== moduleDirectory(input.contract.path))
+        fail(
+            input.root,
+            'package-path',
+            'Resolved contract does not match the selected local platform',
+        );
+    const contractReport = parseSource(input.contract.text);
+    if (contractReport.items.some((item) => item.kind === 'valid' && !isHeader(item.value)))
+        fail(
+            input.contract,
+            'contract-body',
+            'The contract file contains headers only; put implementations in package type modules',
+        );
+    const headers = headerItems(input.contract);
+    const declaration = headers.find((h) => h.type === 'platform-header');
+    const requirements = headers.find((h) => h.type === 'requires-header');
+    const exposes = headers.find((h) => h.type === 'exposes-header');
+    if (!declaration || !requirements || !exposes || headers.length !== 3)
+        fail(
+            input.contract,
+            'contract-header',
+            'Contract requires platform, requires and exposes headers',
+        );
+    const configured = loadPlatformConfig(input.config);
+    if (configured.id !== declaration.name || configured.root !== expectedRoot)
+        fail(
+            input.config,
+            'contract-identity',
+            'Manifest identity/root must match the source contract',
+        );
+    const modules = input.modules ?? configured.modules;
+    const entryNames = input.exports ?? configured.entries;
+    if (!modules || !entryNames)
+        fail(input.config, 'module-inventory', 'Manifest requires module and entry inventories');
+    if (new Set(modules).size !== modules.length || modules.some((m) => !typeIdentifier.test(m)))
+        fail(
+            input.config,
+            'module-inventory',
+            'Module inventory must contain unique type module names',
+        );
+    const platform: LocalPlatform = {
+        ...configured,
+        exposes: exposes.names.map((n) => n.text),
+        requirements: requirements.items.map((r) =>
+            r.kind === 'type'
+                ? { kind: 'type', name: r.name.text }
+                : {
+                      kind: 'value',
+                      name: r.name.text,
+                      signature: input.contract.text.slice(
+                          (r.ann as { loc?: number }).loc ?? 0,
+                          (r.ann as { end?: number }).end,
+                      ),
+                  },
+        ),
+    };
+    if (
+        new Set(platform.exposes).size !== platform.exposes.length ||
+        new Set(platform.requirements.map((r) => r.name)).size !== platform.requirements.length
+    )
+        fail(input.contract, 'duplicate-binding', 'Duplicate contract binding');
+    if (platform.exposes.some((n) => !modules.includes(n)))
+        fail(
+            input.contract,
+            'module-inventory',
+            'Every exposed module must belong to the package inventory',
+        );
+    if (expectedRoot === moduleDirectory(input.root.path))
+        fail(
+            input.root,
+            'package-path',
+            'Application and platform must have separate package roots',
+        );
+    const options = platformModuleOptions(
+        platform,
+        app.alias.text,
+        moduleDirectory(input.root.path),
+        input.host,
+        [input.contract],
+    );
+    const extras = modules.map((name) => {
+        try {
+            return options.resolveImport!({
+                path: `${app.alias.text}.${name}`,
+                importer: input.contract,
+                sourceRoot: expectedRoot,
+            })!;
+        } catch (error) {
+            if (error instanceof ModuleHostError) fail(input.config, error.code, error.message);
+            throw error;
+        }
+    });
+    // Private inventory modules are loaded with compiler package authority, independently of
+    // application imports. They are still invisible to source outside this package.
+    options.additionalSources = extras;
+    options.validateHeaders = (source, found) => {
+        if (source.id !== input.root.id || found.length !== 1 || found[0]?.type !== 'app-header')
+            fail(source, 'header-context', 'Only the application root may select a platform');
+        headerItems(source);
+    };
+    options.mode = input.mode;
+    options.typeErrors = input.typeErrors ?? 'strict';
+    // Contract type names resolve in the platform scope, independently of application
+    // spelling. Fresh compiler-only aliases cannot be named by application source.
+    let contractPrefix = 'PlatformContract';
+    while (input.root.text.includes(contractPrefix)) contractPrefix += 'Internal';
+    options.rootImports = extras.map((source, i) => ({ source, alias: `${contractPrefix}${i}` }));
+    const contractPlatform = {
+        ...platform,
+        requirements: platform.requirements.map((requirement) => {
+            if (requirement.kind === 'type') return requirement;
+            let signature = requirement.signature;
+            for (const [i, name] of modules.entries())
+                signature = signature.replace(
+                    new RegExp(`\\b${name}\\b`, 'g'),
+                    `${contractPrefix}${i}`,
+                );
+            return { ...requirement, signature };
+        }),
+    };
+    const checked = checkPlatformApplication(input.root, contractPlatform, options);
+    const adapter = selectPlatformAdapter(platform, input.config, input.profile, input.adapterId);
+    checked.graph.sources.add(input.contract);
+    checked.graph.sources.add(input.config);
+    const program = lowerCheckedProgram(checked);
+    const hostedNames = new Map<string, string>();
+    const hostedMarks = new Map<
+        string,
+        { sourceId: string; span: { start: number; end: number } }
+    >();
+    for (const [unit, bindings] of checked.bindings) {
+        const mark = (items: readonly import('./frontend/ast.ts').FileItem[], prefix = '') => {
+            for (const item of items) {
+                if (item.type === 'impl') mark(item.items, `${prefix}${item.name.text}.`);
+                if (item.type === 'decl' && item.hosted) {
+                    const name = `${prefix}${item.name.text}`;
+                    const id = bindings.values.get(name);
+                    if (id) {
+                        hostedNames.set(
+                            id,
+                            name.startsWith(`${unit.typeName}.`)
+                                ? name
+                                : `${unit.typeName}.${name}`,
+                        );
+                        hostedMarks.set(id, {
+                            sourceId: unit.source.id,
+                            span: { start: item.loc, end: item.loc + 1 },
+                        });
+                    }
+                }
+            }
+        };
+        mark(
+            unit.items.filter(
+                (i) => i.type !== 'test' && i.type !== 'rejects',
+            ) as import('./frontend/ast.ts').FileItem[],
+        );
+    }
+    const operations = checked.hostedDeclarations.map((entry) => ({
+        id: entry.definition,
+        ownerId: platform.id,
+        signature: entry.type,
+        loc: hostedMarks.get(entry.definition),
+    }));
+    const exports = entryNames.map((name) => {
+        const definition = checked.rootScope.values.get(name);
+        if (!definition) fail(input.root, 'missing-entry', `No application root entry ${name}`);
+        return { definition, loc: { sourceId: input.root.id, span: { start: 0, end: 1 } } };
+    });
+    let bindings = input.bindings;
+    if (!bindings) {
+        const symbols = adapter.operations ?? {};
+        if (
+            Object.keys(symbols).length !== operations.length ||
+            operations.some((op) => !symbols[hostedNames.get(op.id)!])
+        )
+            fail(
+                input.config,
+                'operation-bindings',
+                'Selected adapter must implement every hosted operation exactly once',
+            );
+        const exported = adapter.exports ?? {};
+        if (
+            Object.keys(exported).length !== entryNames.length ||
+            entryNames.some((name) => !exported[name])
+        )
+            fail(
+                input.config,
+                'entry-bindings',
+                'Selected adapter must bind every entry wrapper exactly once',
+            );
+        bindings = {
+            kind: 'parsed',
+            source: input.config,
+            file: {
+                schemaVersion: 1,
+                abiVersion: adapter.abiVersion,
+                hosted: operations.map((op) => ({
+                    operation: op.id,
+                    symbol: symbols[hostedNames.get(op.id)!]!,
+                })),
+                exports: exports.map((entry, i) => ({
+                    definition: entry.definition,
+                    symbol: exported[entryNames[i]!]!,
+                })),
+            },
+        };
+    }
+    const spec: BoundarySpec = {
+        profile: adapter.profile,
+        target: input.target,
+        abiVersion: adapter.abiVersion,
+        ownerId: platform.id,
+        adapterId: adapter.id,
+        operations,
+        exports,
+        sources: checked.graph.sources,
+        languagePolicy: { mode: input.mode ?? 'pure', typeErrors: input.typeErrors ?? 'strict' },
+        ...(bindings ? { bindings } : {}),
+        ...(input.assembly ? { assembly: input.assembly } : {}),
+    };
+    return {
+        checked,
+        platform,
+        adapter,
+        program,
+        operations,
+        exports,
+        spec,
+        validate: () => validateBoundary(program, spec),
+    };
+}

@@ -10,6 +10,7 @@ File {
 
 // Anything written at the top of a file: an item of the program, or a test of it.
 TopItem {
+    header:HeaderItem -> header
     item:ImportItem -> item
     [" " "test" ["\"" name:chars] body:Linear] -> ({type: "test", name: name.text, body, loc: node.loc})
     [" " "rejects" ["\"" code:chars] items:RejectedItems] -> ({type: "rejects", code: code.text, items, loc: node.loc})
@@ -38,6 +39,7 @@ Exposures {
 }
 
 FileItem {
+    [" " "hosted" name:id "::" ...ann:*Type] -> ({type: "decl", name, ann, hosted: true, loc: node.loc})
     [" " name:id "::" ...ann:*Type] -> ({type: "decl", name, ann, loc: node.loc})
     decl:TypeDecl -> decl
     impl:ImplItem -> impl
@@ -774,4 +776,18 @@ LensCase {
 
 LinearInterp {
     ["\"" value:Linear tail:chars] -> ({value, tail: tail.text})
+}
+
+HeaderItem {
+    [" " "app" ["{" [":" alias:id [" " "platform" ["\"" path:chars]]]]] -> ({type: "app-header", alias, path: path.text, loc: node.loc})
+    [" " "platform" ["\"" name:chars]] -> ({type: "platform-header", name: name.text, loc: node.loc})
+    [" " "requires" ["{\n" ...items:Requirement]] -> ({type: "requires-header", items, loc: node.loc})
+    [" " "requires" ["{" item:Requirement]] -> ({type: "requires-header", items: [item], loc: node.loc})
+    [" " "requires" ["{"]] -> ({type: "requires-header", items: [], loc: node.loc})
+    [" " "exposes" names:Exposures] -> ({type: "exposes-header", names, loc: node.loc})
+}
+Requirement {
+    [":" name:id ann:Type] -> ({kind: "value", name, ann})
+    [" " "type" name:id] -> ({kind: "type", name})
+    [" " name:id "::" ...ann:*Type] -> ({kind: "value", name, ann})
 }

@@ -92,6 +92,7 @@ export const syntax: SyntaxDescription = {
     rules: {
         File: [list('\n', many('items', 'TopItem')), b('item', 'TopItem')],
         TopItem: [
+            b('header', 'HeaderItem'),
             b('item', 'ImportItem'),
             list(' ', lit('test'), list('"', b('name', 'chars')), b('body', 'Linear')),
             list(' ', lit('rejects'), list('"', b('code', 'chars')), b('items', 'RejectedItems')),
@@ -132,6 +133,7 @@ export const syntax: SyntaxDescription = {
             wrapper('[', null),
         ],
         FileItem: [
+            list(' ', lit('hosted'), b('name', 'id'), lit('::'), rest('ann', 'Type', false)),
             list(' ', b('name', 'id'), lit('::'), rest('ann', 'Type', false)),
             b('decl', 'TypeDecl'),
             b('impl', 'ImplItem'),
@@ -848,5 +850,29 @@ export const syntax: SyntaxDescription = {
             list(' ', lit('mut'), b('pat', 'Pat'), lit('->'), rest('body', 'Lens', false)),
         ],
         LinearInterp: [list('"', b('value', 'Linear'), b('tail', 'chars'))],
+        HeaderItem: [
+            list(
+                ' ',
+                lit('app'),
+                wrapper(
+                    '{',
+                    list(
+                        ':',
+                        b('alias', 'id'),
+                        list(' ', lit('platform'), list('"', b('path', 'chars'))),
+                    ),
+                ),
+            ),
+            list(' ', lit('platform'), list('"', b('name', 'chars'))),
+            list(' ', lit('requires'), wrapper('{', list('\n', many('items', 'Requirement')))),
+            list(' ', lit('requires'), wrapper('{', b('item', 'Requirement'))),
+            list(' ', lit('requires'), wrapper('{', null)),
+            list(' ', lit('exposes'), b('names', 'Exposures')),
+        ],
+        Requirement: [
+            list(':', b('name', 'id'), b('ann', 'Type')),
+            list(' ', lit('type'), b('name', 'id')),
+            list(' ', b('name', 'id'), lit('::'), rest('ann', 'Type', false)),
+        ],
     },
 };

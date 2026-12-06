@@ -1,0 +1,11 @@
+schema_version = 1
+
+[targets.c-native]
+sources = ["host/c/main.c"]
+bindings = "host/c/bindings.json"
+output = "executable"
+
+[targets.go-native]
+module = "host/go"
+bindings = "host/go/bindings.json"
+output = "executable"

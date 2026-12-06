@@ -263,10 +263,22 @@ export class Checker {
             },
         );
     }
+    get hostedImports(): IRScheme[] {
+        return this.valueImports().filter((entry) => this.hostedDefinitions.has(entry.definition));
+    }
+    private hostedDefinitions = new Set<string>();
+    declareHosted(item: Linear & { type: 'fn' }, declaration: Decl): void {
+        const signature = this.recoverSignature(item, declaration);
+        this.hostedDefinitions.add(signature.id);
+    }
     /** Typed-IR imports: the natives this checker started with, plus every constructor. */
     get imports(): IRScheme[] {
         return [
-            ...this.valueImports().filter((entry) => entry.definition.startsWith('native/')),
+            ...this.valueImports().filter(
+                (entry) =>
+                    entry.definition.startsWith('native/') ||
+                    this.hostedDefinitions.has(entry.definition),
+            ),
             ...this.constructorImports(),
         ];
     }
