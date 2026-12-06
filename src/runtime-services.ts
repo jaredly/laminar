@@ -1,0 +1,335 @@
+/** Compiler-owned runtime service templates. Language values stay in the runtime ABI. */
+import { canonicalJson } from './boundary/fingerprint.ts';
+import { builtinTypes } from './frontend/builtins.ts';
+import { importScheme } from './typed-ir/lower-typed.ts';
+import {
+    mapSemantic,
+    typeKey,
+    ownershipFits,
+    type IRScheme,
+    type TypedProgram,
+} from './typed-ir/typed-ir.ts';
+import { nativeSemantics, type NativeSemantics } from './native-semantics.ts';
+import type { SemanticType } from './frontend/elaborated.ts';
+import { builtinEffects } from './runtime-imports.ts';
+import type { Scheme } from './frontend/types.ts';
+import { decodeDeclarationIdentity } from './frontend/identity.ts';
+
+export const RUNTIME_SERVICE_VERSION = 1;
+export const taskServiceSlots = ['spawn', 'chanNew', 'chanSend', 'chanRecv', 'sleep'] as const;
+export type TaskServiceSlot = (typeof taskServiceSlots)[number];
+export type ServiceBindingInput = { service: string; version: number; effects: readonly string[] };
+export type CompilerServiceBindings = ReadonlyMap<string, { scheme: Scheme; definition: string }>;
+export type RuntimeServiceTable = {
+    schemaVersion: 1;
+    operations: Readonly<Record<string, ServiceBindingInput>>;
+    slots?: Partial<Record<TaskServiceSlot, string>>;
+};
+export type RuntimeServiceBinding = {
+    operation: string;
+    ownerId: string;
+    service: string;
+    version: 1;
+    effects: readonly string[];
+    signature: IRScheme;
+    behavior: NativeSemantics & { scheduler: boolean };
+};
+export type RuntimeAuthority = {
+    schemaVersion: 1;
+    ownerId: string;
+    bindings: readonly RuntimeServiceBinding[];
+    /** Complete selected inventory, independent of executable reachability. */
+    operations: readonly { id: string; implementation: 'service' | 'foreign' }[];
+    slots: Partial<Record<TaskServiceSlot, string>>;
+};
+const taskNames: Record<TaskServiceSlot, string> = {
+    spawn: 'task.spawn',
+    chanNew: 'channel.new',
+    chanSend: 'channel.send',
+    chanRecv: 'channel.receive',
+    sleep: 'clock.sleep',
+};
+/** Stable IDs are independent of platform spelling and canonical operation identity. */
+const services = new Map(
+    Object.keys(builtinEffects).map((name) => [
+        (taskNames as Record<string, string>)[name] ?? `runtime.${name}`,
+        name,
+    ]),
+);
+export function runtimeServiceName(service: string): string | undefined {
+    return services.get(service);
+}
+export function serviceForSlot(slot: TaskServiceSlot): string {
+    return taskNames[slot];
+}
+export function serviceScheme(
+    service: string,
+    effects: readonly string[],
+    linearTypes = false,
+): Scheme {
+    const name = services.get(service);
+    if (!name) throw Error(`Unsupported runtime service ${service}`);
+    const scheme = structuredClone(builtinTypes(linearTypes).get(name)!);
+    const own: readonly string[] = builtinEffects[name] ?? [];
+    if (effects.length !== own.length || new Set(effects).size !== effects.length)
+        throw Error(
+            `Runtime service ${service} requires ${own.length} distinct declared effect slots`,
+        );
+    for (const entry of scheme.effects ?? []) {
+        entry.names = entry.names.map((n) => effects[own.indexOf(n)] ?? n);
+        entry.limits = entry.limits.map((l) => ({
+            ...l,
+            names: l.names.map((n) => effects[own.indexOf(n)] ?? n),
+        }));
+    }
+    return scheme;
+}
+function ownership(type: SemanticType): SemanticType {
+    const normalized = JSON.parse(JSON.stringify(type), (_key, value) => {
+        if (value?.tag === 'plain' && value.value?.tag === 'tuple' && !value.value.items.length)
+            delete value.mode;
+        return value;
+    });
+    return normalized;
+}
+function normalized(type: SemanticType): SemanticType {
+    const ids = new Map<string, string>();
+    return mapSemantic(type, (id) => {
+        if (!ids.has(id)) ids.set(id, `q${ids.size}`);
+        return { tag: 'variable', id: ids.get(id)!, rigid: false };
+    });
+}
+export function validateServiceBinding(binding: RuntimeServiceBinding, checkEffects = true): void {
+    const name = services.get(binding.service);
+    if (!name || binding.version !== RUNTIME_SERVICE_VERSION)
+        throw Error(`Unsupported runtime service ${binding.service}@${binding.version}`);
+    const operationName = binding.operation.split('/definition/')[1];
+    const identity = operationName
+        ? decodeDeclarationIdentity(decodeURIComponent(operationName))
+        : undefined;
+    const prefix = `package/${encodeURIComponent(binding.ownerId)}/`;
+    if (
+        !identity?.sourceId.startsWith(prefix) ||
+        binding.signature.definition !== binding.operation
+    )
+        throw Error('Runtime service operation belongs to another platform');
+    if (binding.effects.some((id) => !decodeDeclarationIdentity(id)?.sourceId.startsWith(prefix)))
+        throw Error('Runtime service effect belongs to another platform');
+    const expected = importScheme(
+        binding.operation,
+        serviceScheme(binding.service, binding.effects),
+    );
+    const type = binding.signature.type;
+    if (
+        type.tag !== 'fn' ||
+        expected.type.tag !== 'fn' ||
+        typeKey(normalized(type)) !== typeKey(normalized(expected.type)) ||
+        !ownershipFits(ownership(expected.type), ownership(type)) ||
+        binding.signature.quantified.length !== expected.quantified.length ||
+        canonicalJson(binding.signature.bounds ?? []) !== canonicalJson(expected.bounds ?? []) ||
+        canonicalJson(binding.signature.rows ?? []) !== canonicalJson(expected.rows ?? [])
+    )
+        throw Error(
+            `Runtime service ${binding.service} signature/ownership does not match its template`,
+        );
+    const semantics = nativeSemantics(`native/${name}`)!;
+    if (
+        canonicalJson(binding.behavior) !==
+        canonicalJson({ ...semantics, scheduler: semantics.category === 'task' })
+    )
+        throw Error('Runtime service execution metadata disagrees with its descriptor');
+    if (!checkEffects) return;
+    const own = type.effects?.names ?? [];
+    if (own.length !== binding.effects.length || binding.effects.some((e) => !own.includes(e)))
+        throw Error(`Runtime service ${binding.service} has extra or missing declared effects`);
+    if (name === 'spawn') {
+        const callback = type.args[0];
+        if (callback?.tag !== 'plain' || callback.value.tag !== 'fn')
+            throw Error('Invalid spawn callback');
+        const from = callback.value.effects,
+            into = type.effects;
+        if (
+            !from ||
+            from.names.length ||
+            from.limits?.length ||
+            !into ||
+            (from.id !== into.id && !into.includes.includes(from.id)) ||
+            from.names.some((e) => !into.names.includes(e))
+        )
+            throw Error('Runtime spawn must propagate every callback effect');
+    } else if (type.effects?.includes.length) throw Error('Runtime service effects must be closed');
+}
+export function createServiceBinding(
+    operation: IRScheme,
+    ownerId: string,
+    input: ServiceBindingInput,
+): RuntimeServiceBinding {
+    const name = services.get(input.service);
+    if (!name || input.version !== 1)
+        throw Error(`Unsupported runtime service ${input.service}@${input.version}`);
+    const semantics = nativeSemantics(`native/${name}`)!;
+    const binding: RuntimeServiceBinding = {
+        operation: operation.definition,
+        ownerId,
+        service: input.service,
+        version: 1,
+        effects: [...input.effects],
+        signature: operation,
+        behavior: { ...semantics, scheduler: semantics.category === 'task' },
+    };
+    validateServiceBinding(binding);
+    return binding;
+}
+export function verifyRuntimeAuthority(program: TypedProgram): void {
+    const authority = program.runtimeAuthority;
+    if (!authority) return;
+    if (authority.schemaVersion !== 1) throw Error('Unsupported runtime authority version');
+    if (new Set(authority.operations.map((o) => o.id)).size !== authority.operations.length)
+        throw Error('Duplicate selected operation inventory');
+    const seen = new Set<string>();
+    for (const binding of authority.bindings) {
+        if (binding.ownerId !== authority.ownerId || seen.has(binding.operation))
+            throw Error('Invalid runtime operation authority');
+        seen.add(binding.operation);
+        validateServiceBinding(binding);
+        const entry = program.imports.find((i) => i.definition === binding.operation);
+        if (
+            entry &&
+            !program.effectsErased &&
+            canonicalJson(entry) !== canonicalJson(binding.signature)
+        )
+            throw Error('Runtime operation changed its checked signature');
+    }
+    const inventory = new Map(authority.operations.map((o) => [o.id, o.implementation]));
+    if (
+        authority.bindings.some((b) => inventory.get(b.operation) !== 'service') ||
+        authority.operations.some((o) => o.implementation === 'service' && !seen.has(o.id))
+    )
+        throw Error('Unbound runtime service operation');
+    for (const entry of program.imports) {
+        if (entry.serviceTemplate) throw Error('Provisional runtime template survived checking');
+        const identity = entry.definition.split('/definition/')[1];
+        if (
+            identity &&
+            decodeDeclarationIdentity(decodeURIComponent(identity))?.sourceId.startsWith(
+                'package/',
+            ) &&
+            !inventory.has(entry.definition)
+        )
+            throw Error('Imported operation is absent from selected platform inventory');
+        if (nativeSemantics(entry.definition)?.category === 'task')
+            throw Error('Ambient task native bypasses platform authority');
+    }
+    for (const [slot, operation] of Object.entries(authority.slots)) {
+        const binding = authority.bindings.find((b) => b.operation === operation);
+        if (
+            !taskServiceSlots.includes(slot as TaskServiceSlot) ||
+            binding?.service !== taskNames[slot as TaskServiceSlot]
+        )
+            throw Error(`Invalid runtime service slot ${slot}`);
+    }
+}
+/** Resolve only a binding retained in this program's checked, instance-local authority. */
+export function runtimeDefinition(program: TypedProgram, definition: string): string {
+    const binding = program.runtimeAuthority?.bindings.find((b) => b.operation === definition);
+    return binding && binding.service !== 'task.spawn'
+        ? `native/${services.get(binding.service)!}`
+        : definition;
+}
+
+/** Spawn uses the compiler's ordinary detached-call instruction, behind a checked wrapper. */
+export function installRuntimeWrappers(program: TypedProgram): TypedProgram {
+    for (const binding of program.runtimeAuthority?.bindings ?? []) {
+        if (binding.service !== 'task.spawn') continue;
+        const type = binding.signature.type;
+        if (type.tag !== 'fn' || type.args[0]?.tag !== 'plain' || type.args[0].value.tag !== 'fn')
+            throw Error('Invalid runtime spawn template');
+        const callback = type.args[0].value;
+        const id = binding.operation,
+            origin = `${id}/runtime`,
+            place = `${id}/task`;
+        const moved = `${id}/callback`,
+            called = `${id}/called`,
+            returned = `${id}/returned`,
+            result = `${id}/closure`;
+        const unit: import('./typed-ir/typed-ir.ts').IRUnit = {
+            id,
+            definition: id,
+            signature: binding.signature,
+            origins: [{ id: origin }],
+            bindings: [
+                {
+                    id: `${id}/binding`,
+                    name: 'task',
+                    place,
+                    path: [],
+                    kind: 'local',
+                    initialType: callback,
+                },
+            ],
+            loans: [],
+            functions: [
+                {
+                    id: `${id}/function`,
+                    origin,
+                    type,
+                    captures: [],
+                    parameters: [
+                        { pattern: { kind: 'bind', type: callback, slot: { place, path: [] } } },
+                    ],
+                    body: {
+                        origin,
+                        instructions: [
+                            {
+                                op: 'move',
+                                slot: { place, path: [] },
+                                origin,
+                                out: { id: moved, type: type.args[0] },
+                            },
+                            {
+                                op: 'call',
+                                callee: moved,
+                                args: [],
+                                detached: true,
+                                taskOperation: id,
+                                origin,
+                                out: { id: called, type: callback.result },
+                            },
+                            {
+                                op: 'bind',
+                                value: called,
+                                origin,
+                                pattern: { kind: 'drop', type: { tag: 'tuple', items: [] } },
+                            },
+                            {
+                                op: 'constant',
+                                value: null,
+                                origin,
+                                out: { id: returned, type: type.result },
+                            },
+                        ],
+                        result: returned,
+                        cleanup: [{ kind: 'drop-place', slot: { place, path: [] } }],
+                    },
+                },
+            ],
+            entry: {
+                origin,
+                instructions: [
+                    {
+                        op: 'closure',
+                        function: `${id}/function`,
+                        captures: [],
+                        origin,
+                        out: { id: result, type: { tag: 'plain', value: type } },
+                    },
+                ],
+                result,
+                cleanup: [],
+            },
+        };
+        program.imports = program.imports.filter((i) => i.definition !== id);
+        program.units.unshift(unit);
+    }
+    return program;
+}

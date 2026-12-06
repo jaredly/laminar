@@ -787,6 +787,7 @@ export function analyzeUnit(
         sources: SourceRegistry;
         policy: Policy;
         legacyEffects?: boolean;
+        serviceBindings?: import('./runtime-services.ts').CompilerServiceBindings;
         unitId?: string;
         interfaces?: readonly CheckedInterface[];
         outer?: Names;
@@ -808,6 +809,7 @@ export function analyzeUnit(
         const result = analyze(source.text, {
             policy: options.policy,
             legacyEffects: options.legacyEffects,
+            serviceBindings: options.serviceBindings,
             unitId: options.unitId ?? unitIdentity(source.id),
             interfaces: options.interfaces,
             outer: options.outer,
@@ -897,6 +899,7 @@ function analyze(
         mode?: Mode;
         policy?: Policy;
         legacyEffects?: boolean;
+        serviceBindings?: import('./runtime-services.ts').CompilerServiceBindings;
         unitId?: string;
         interfaces?: readonly CheckedInterface[];
         outer?: Names;
@@ -970,7 +973,13 @@ function analyze(
                 item.type !== 'import' && !isHeader(item),
         );
     }
-    const checker = new Checker(undefined, options.unitId, policy, options.legacyEffects);
+    const checker = new Checker(
+        undefined,
+        options.unitId,
+        policy,
+        options.legacyEffects,
+        options.serviceBindings,
+    );
     for (const checked of options.interfaces ?? []) checker.importInterface(checked);
     const prepared = prepareFile(
         items,

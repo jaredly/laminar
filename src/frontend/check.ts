@@ -135,18 +135,20 @@ export class Checker {
         /** Where the pure and dual languages differ; the checker consults it in later phases. */
         readonly policy: Policy = pureMode,
         readonly legacyEffects = true,
+        readonly serviceBindings: import('../runtime-services.ts').CompilerServiceBindings = new Map(),
     ) {
         // An explicit environment retains the legacy custom-native API: each supplied name
         // is its native name. Only the default prelude installs public aliases with targets.
-        const bindings =
+        const bindings: Map<string, { scheme: Scheme; definition: string }> =
             environment === undefined
-                ? builtinSourceBindings(policy.linearTypes)
+                ? builtinSourceBindings(policy.linearTypes, legacyEffects)
                 : new Map(
                       [...environment].map(
                           ([name, scheme]) =>
                               [name, { scheme, definition: `native/${name}` }] as const,
                       ),
                   );
+        for (const [name, binding] of serviceBindings) bindings.set(name, binding);
         this.environment = structuredClone(
             new Map([...bindings].map(([name, { scheme }]) => [name, scheme])),
         );
@@ -278,6 +280,9 @@ export class Checker {
             ...this.valueImports().filter(
                 (entry) =>
                     entry.definition.startsWith('native/') ||
+                    [...this.serviceBindings.values()].some(
+                        (b) => b.definition === entry.definition,
+                    ) ||
                     this.hostedDefinitions.has(entry.definition),
             ),
             ...this.constructorImports(),
@@ -289,7 +294,13 @@ export class Checker {
             ...new Map(
                 [...this.environment].map(([name, scheme]) => {
                     const definition = this.definitionIds.get(name)!;
-                    return [definition, importScheme(definition, scheme)];
+                    const entry = importScheme(definition, scheme);
+                    if (
+                        !this.hostedDefinitions.has(definition) &&
+                        [...this.serviceBindings.values()].some((b) => b.definition === definition)
+                    )
+                        entry.serviceTemplate = true;
+                    return [definition, entry];
                 }),
             ).values(),
         ];
@@ -561,7 +572,13 @@ export class Checker {
      * mentions a hidden type. Nothing checked by it is published here.
      */
     fork(unitId: string, hidden?: { values: Set<string>; types: Set<string> }): Checker {
-        const copy = new Checker(this.environment, unitId, this.policy);
+        const copy = new Checker(
+            this.environment,
+            unitId,
+            this.policy,
+            this.legacyEffects,
+            this.serviceBindings,
+        );
         copy.constructors = structuredClone(this.constructors);
         copy.types = structuredClone(this.types);
         copy.implementationTypes = structuredClone(this.implementationTypes);
@@ -717,7 +734,8 @@ export class Checker {
                 ),
             );
             let plainBinders = new Set<number>();
-            if (this.policy.plainBindings) ({ ast, plainBinders } = desugarPlain(ast));
+            if (this.policy.plainBindings)
+                ({ ast, plainBinders } = desugarPlain(ast, this.legacyEffects));
             else {
                 const mut = findMut(ast);
                 if (mut !== undefined)

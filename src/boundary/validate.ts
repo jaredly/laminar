@@ -1,3 +1,4 @@
+import { executionBehavior } from '../execution-behavior.ts';
 // The internal boundary API's validation entrypoint. It is synchronous, deterministic and has
 // no filesystem/network/subprocess access: unsupported shapes, incomplete maps, invalid foreign
 // symbols, ABI/profile mismatches and suspending conventions all fail before any foreign tool.
@@ -129,10 +130,17 @@ export function validateBoundary(
     }
     if (target) checkTargetProfile(spec.profile, target, diagnostics);
 
+    if (program.runtimeAuthority && program.runtimeAuthority.ownerId !== spec.ownerId)
+        diagnostics.push(
+            diag(
+                'boundary/runtime-authority',
+                'Program runtime authority belongs to another selected platform',
+            ),
+        );
     const transferPolicy: TransferPolicy = {
         authorizedOpaqueTypes: new Set(spec.authorizedOpaqueTypes ?? []),
         suspendingEffects: new Set([
-            ...DEFAULT_SUSPENDING_EFFECTS,
+            ...(program.runtimeAuthority ? [] : DEFAULT_SUSPENDING_EFFECTS),
             ...(spec.suspendingEffects ?? []),
         ]),
     };
@@ -143,6 +151,26 @@ export function validateBoundary(
         program.hostedDeclarations.map((entry) => [entry.definition, entry]),
     );
     for (const declaration of program.hostedDeclarations) {
+        const service = program.runtimeAuthority?.bindings.find(
+            (b) => b.operation === declaration.definition,
+        );
+        if (service) {
+            if (canonicalJson(service.signature) !== canonicalJson(declaration))
+                diagnostics.push(
+                    diag(
+                        'boundary/runtime-authority',
+                        'Runtime binding disagrees with its checked declaration',
+                    ),
+                );
+            if (spec.operations.some((o) => o.id === declaration.definition))
+                diagnostics.push(
+                    diag(
+                        'boundary/runtime-operation',
+                        'Runtime services do not use the synchronous foreign wire ABI',
+                    ),
+                );
+            continue;
+        }
         if (!spec.operations.some((operation) => operation.id === declaration.definition))
             diagnostics.push(
                 diag(
@@ -283,6 +311,27 @@ export function validateBoundary(
         const section = validateAssemblyManifest(spec.assembly, spec.profile);
         if (!section.ok) diagnostics.push(...section.diagnostics);
         else assemblySection = section.value;
+    }
+
+    // Production package checking supplies validated authority; legacy low-level fixtures
+    // retain the conservative name fallback until they also supply that metadata.
+    try {
+        const behavior = executionBehavior(
+            program,
+            spec.exports.map((e) => e.definition),
+            operationIds,
+        );
+        if (behavior.suspends || behavior.scheduler || behavior.unknown)
+            diagnostics.push(
+                diag(
+                    'boundary/suspending',
+                    behavior.unknown
+                        ? 'Unknown reachable execution behavior is unsupported at a synchronous boundary'
+                        : 'Reachable runtime services can suspend or require a scheduler; version 1 is synchronous',
+                ),
+            );
+    } catch (error) {
+        diagnostics.push(diag('boundary/runtime-authority', String(error)));
     }
 
     // Bindings: exactly one entry per operation and per selected wrapper.

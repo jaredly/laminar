@@ -1,3 +1,4 @@
+import { runtimeDefinition } from '../../runtime-services.ts';
 import { verifyIR } from '../../verification.ts';
 import { isLocal, mapScope } from '../../backend/imperative/statements.ts';
 import { errorRowMapping, forwardedErrorCleanup } from '../../optimized-ir/errors.ts';
@@ -134,7 +135,7 @@ export function lowerGo(
     if (verifyIR) verifyConcreteProgram(program);
     // Every import reaching Go must be registered, implemented and available on the target.
     const imports = program.semantic.program.imports
-        .map((i) => i.definition)
+        .map((i) => runtimeDefinition(program.semantic.program, i.definition))
         .filter((d) => d.startsWith('native/'));
     imports.forEach((d) =>
         requireImport(d, 'go', program.target, definitionOrigin(program.semantic.program, d)),
@@ -1838,7 +1839,10 @@ ${joinCode(
         const signature = goText`func ${name}(environment any${args}) ${returns(abi)}`;
         const body: Statement[] = [];
         let result: Expr;
-        const op = requireImport(w.definition, 'go').name;
+        const op = requireImport(
+            runtimeDefinition(program.semantic.program, w.definition),
+            'go',
+        ).name;
         const failure = (label: string, payload?: Expr): Statement[] => {
             if (!abi.error) return unsupported('A checked native requires an error ABI');
             const statements: Statement[] = [];
@@ -4147,11 +4151,20 @@ ${joinCode(
                                 'charList',
                                 '[::]',
                                 '[:push:]',
-                            ].includes(requireImport(w.definition, 'go').name) &&
+                            ].includes(
+                                requireImport(
+                                    runtimeDefinition(program.semantic.program, w.definition),
+                                    'go',
+                                ).name,
+                            ) &&
                             // Dividing an Int can panic.
                             !(
-                                ['/', '%'].includes(requireImport(w.definition, 'go').name) &&
-                                isIntegerStorage(layout(nativeParameters(w)[0]!).kind)
+                                ['/', '%'].includes(
+                                    requireImport(
+                                        runtimeDefinition(program.semantic.program, w.definition),
+                                        'go',
+                                    ).name,
+                                ) && isIntegerStorage(layout(nativeParameters(w)[0]!).kind)
                             )
                         ) {
                             values.set(
@@ -4167,7 +4180,13 @@ ${joinCode(
                                         });
                                         return (
                                             simpleNative(
-                                                requireImport(w.definition, 'go').name,
+                                                requireImport(
+                                                    runtimeDefinition(
+                                                        program.semantic.program,
+                                                        w.definition,
+                                                    ),
+                                                    'go',
+                                                ).name,
                                                 args,
                                                 id,
                                                 nativeParameters(w),
@@ -4365,7 +4384,13 @@ ${joinCode(
                                           '',
                                       )})`
                                     : (simpleNative(
-                                          requireImport(w.definition, 'go').name,
+                                          requireImport(
+                                              runtimeDefinition(
+                                                  program.semantic.program,
+                                                  w.definition,
+                                              ),
+                                              'go',
+                                          ).name,
                                           args,
                                           id,
                                           nativeParameters(w),

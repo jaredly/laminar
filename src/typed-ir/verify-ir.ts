@@ -1,3 +1,4 @@
+import { verifyRuntimeAuthority } from '../runtime-services.ts';
 import { isResolvedEffect } from '../effects.ts';
 import type { SemanticEffects } from '../frontend/elaborated.ts';
 import { placeComponent, scalarCopyType } from './place-semantics.ts';
@@ -140,6 +141,11 @@ export type PositionObserver = (
 
 /** Independent typed-IR validation: does not inspect source ASTs, inference state, or evaluator values. */
 export function verifyTypedProgram(program: TypedProgram, observe?: PositionObserver): void {
+    try {
+        verifyRuntimeAuthority(program);
+    } catch (error) {
+        throw new BackendDiagnostic('invalid-ir', String(error));
+    }
     const fail = (message: string, origin?: string): never => {
         throw new BackendDiagnostic('invalid-ir', message, origin);
     };
@@ -1474,11 +1480,30 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
             detached: boolean | undefined,
             out: SemanticFlow,
             origin: string,
+            taskOperation?: string,
         ): Cap | undefined => {
             if (f.args.length !== args.length) fail('Call arity mismatch');
             supplies(ambient, f.needs, origin);
             performs(f.effects, origin);
-            if (detached && checksEffects && current !== 'any' && !current?.names.includes('Spawn'))
+            if (detached && program.runtimeAuthority) {
+                const binding = program.runtimeAuthority.bindings.find(
+                    (b) => b.operation === taskOperation,
+                );
+                if (binding?.service !== 'task.spawn')
+                    fail('Detached task has no authorized spawn operation', origin);
+                const allowed = current === 'any' ? undefined : current?.names;
+                if (
+                    checksEffects &&
+                    current !== 'any' &&
+                    binding!.effects.some((e) => !allowed?.includes(e))
+                )
+                    fail('Spawning performs an unlisted platform effect', origin);
+            } else if (
+                detached &&
+                checksEffects &&
+                current !== 'any' &&
+                !current?.names.includes('Spawn')
+            )
                 fail('Spawning is an effect that is not listed here', origin);
             const effects: { cap: Cap; type: SemanticType }[] = [];
             const lent: SlotRef[] = [];
@@ -1920,6 +1945,7 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
                             i.detached,
                             i.out.type,
                             i.origin,
+                            i.taskOperation,
                         );
                         if (computed) result.cap = computed;
                         break;
@@ -1944,6 +1970,7 @@ export function verifyTypedProgram(program: TypedProgram, observe?: PositionObse
                             i.detached,
                             i.out.type,
                             i.origin,
+                            i.taskOperation,
                         );
                         if (computed) result.cap = computed;
                         break;

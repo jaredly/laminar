@@ -141,11 +141,14 @@ export function builtinMemberBindings(
 /** Source prelude: retained globals, protected syntax natives and qualified members. */
 export function builtinSourceBindings(
     linearTypes = false,
+    legacyTasks = true,
 ): Map<string, { scheme: Scheme; definition: string }> {
     const schemes = builtinTypes(linearTypes);
     return new Map([
         ...builtinSourceInventory.flatMap((entry) =>
-            entry.visibility === 'member'
+            entry.visibility === 'member' ||
+            (!legacyTasks &&
+                ['spawn', 'chanNew', 'chanSend', 'chanRecv', 'sleep'].includes(entry.native))
                 ? []
                 : [
                       [

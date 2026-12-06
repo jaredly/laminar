@@ -211,7 +211,9 @@ export function specializeOptimizedProgram(
     if (verifyIR) verifyTypedProgram(optimized.body);
     // Effects change nothing about a compiled program, so instances never differ by them.
     const input = structuredClone(optimized.body);
+    const runtimeAuthority = structuredClone(input.runtimeAuthority);
     if (eraseEffects(input)) input.effectsErased = true;
+    if (runtimeAuthority) input.runtimeAuthority = runtimeAuthority;
     const detached = structuredClone(input);
     // Layouts are derived from these, so they must say what the specialized program does.
     // That includes the unions a declared one holds; its units keep theirs, which may be open.
@@ -373,6 +375,8 @@ export function specializeOptimizedProgram(
     const lowered = lowerNeeds(
         {
             schemaVersion: 1,
+            ...(input.runtimeAuthority ? { runtimeAuthority: input.runtimeAuthority } : {}),
+            ...(input.effectsErased ? { effectsErased: true as const } : {}),
             ...(retainsOpaque ? { nominalTypes: structuredClone(input.nominalTypes) } : {}),
             imports: input.imports.filter(
                 (i) =>

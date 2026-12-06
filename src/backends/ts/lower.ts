@@ -1,3 +1,4 @@
+import { runtimeDefinition } from '../../runtime-services.ts';
 import { verifyIR } from '../../verification.ts';
 import { cleanupPermissions } from '../../optimized-ir/permissions.ts';
 import { borrowedCompletionOrder } from '../../typed-ir/place-semantics.ts';
@@ -178,8 +179,8 @@ export function lowerOptimizedTs(optimized: OptimizedProgram, options: TsOptions
             (i) =>
                 (i.op === 'call' && i.detached) ||
                 ((i.op === 'global' || i.op === 'native') &&
-                    i.instance.definition.startsWith('native/') &&
-                    taskNatives.has(i.instance.definition.slice(7))),
+                    runtimeDefinition(program, i.instance.definition).startsWith('native/') &&
+                    taskNatives.has(runtimeDefinition(program, i.instance.definition).slice(7))),
         ),
     );
     const suspending = options.suspending ?? detectsTasks;
@@ -275,8 +276,8 @@ export function lowerOptimizedTs(optimized: OptimizedProgram, options: TsOptions
     for (const i of reachable) {
         const task =
             (i.op === 'global' || i.op === 'native') &&
-            i.instance.definition.startsWith('native/') &&
-            taskNatives.has(i.instance.definition.slice(7));
+            runtimeDefinition(program, i.instance.definition).startsWith('native/') &&
+            taskNatives.has(runtimeDefinition(program, i.instance.definition).slice(7));
         if ((i.op === 'call' && i.detached) || task) {
             if (!suspending)
                 throw new BackendDiagnostic(
@@ -285,8 +286,11 @@ export function lowerOptimizedTs(optimized: OptimizedProgram, options: TsOptions
                 );
             if (i.op === 'call' && i.detached) continue;
         }
-        if ((i.op === 'global' || i.op === 'native') && i.instance.definition.startsWith('native/'))
-            requireImport(i.instance.definition, 'ts');
+        if (
+            (i.op === 'global' || i.op === 'native') &&
+            runtimeDefinition(program, i.instance.definition).startsWith('native/')
+        )
+            requireImport(runtimeDefinition(program, i.instance.definition), 'ts');
     }
     const required = new Map<string, Set<string>>([...units].map(([id]) => [id, new Set()]));
 
@@ -418,7 +422,8 @@ export function lowerOptimizedTs(optimized: OptimizedProgram, options: TsOptions
         js,
     );
     const global = (i: Instance): string => {
-        if (i.definition.startsWith('native/')) return native(i);
+        const resolved = runtimeDefinition(program, i.definition);
+        if (resolved.startsWith('native/')) return native({ ...i, definition: resolved });
         const u = units.get(i.definition);
         if (!u) return fail(`Unknown definition ${i.definition}`);
         if (i.type.tag !== 'fn') return fail('Definition is not callable');

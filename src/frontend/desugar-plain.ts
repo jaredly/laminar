@@ -40,7 +40,7 @@ const ids = (pat: Pat): Id[] => {
     }
 };
 
-export function desugarPlain(source: Linear): PlainResult {
+export function desugarPlain(source: Linear, legacySpawn = true): PlainResult {
     const plainBinders = new Set<number>();
     let fresh = 0;
     const bind = (scope: Scope, pat: Pat, mode: Mode): Scope => {
@@ -172,6 +172,7 @@ export function desugarPlain(source: Linear): PlainResult {
                 // closure, so it owns what it captured and the checker's rules for closures
                 // (no borrowing, moves consume) are what make it safe to run elsewhere.
                 if (
+                    legacySpawn &&
                     n.fn.type === 'id' &&
                     n.fn.text === 'spawn' &&
                     !scope.has('spawn') &&

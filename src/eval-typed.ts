@@ -1,3 +1,4 @@
+import { runtimeDefinition } from './runtime-services.ts';
 import { verifyIR } from './verification.ts';
 import {
     markReported,
@@ -1298,7 +1299,7 @@ function* runTypedProgram(
                     break;
                 case 'global':
                     if (
-                        i.instance.definition.startsWith('native/') &&
+                        runtimeDefinition(program, i.instance.definition).startsWith('native/') &&
                         (i.out.type.tag !== 'plain' || i.out.type.value.tag !== 'fn')
                     )
                         throw new BackendDiagnostic(
@@ -1306,10 +1307,13 @@ function* runTypedProgram(
                             'Native constants require an explicit runtime value provider',
                             i.origin,
                         );
-                    result = i.instance.definition.startsWith('native/')
+                    result = runtimeDefinition(program, i.instance.definition).startsWith('native/')
                         ? {
                               kind: 'native',
-                              name: requireImport(i.instance.definition, 'reference').name,
+                              name: requireImport(
+                                  runtimeDefinition(program, i.instance.definition),
+                                  'reference',
+                              ).name,
                               throws:
                                   i.out.type.tag === 'plain' && i.out.type.value.tag === 'fn'
                                       ? i.out.type.value.throws
@@ -1399,7 +1403,10 @@ function* runTypedProgram(
                     if (signature.tag !== 'fn') return error('Native is not callable', i.origin);
                     const fn: NativeValue = {
                         kind: 'native',
-                        name: requireImport(i.instance.definition, 'reference').name,
+                        name: requireImport(
+                            runtimeDefinition(program, i.instance.definition),
+                            'reference',
+                        ).name,
                         throws: signature.throws,
                     };
                     const args = i.args.map((id) => take(f, id));

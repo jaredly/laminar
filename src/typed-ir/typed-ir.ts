@@ -173,6 +173,8 @@ export type Instruction =
           args: ValueId[];
           share?: true;
           detached?: true;
+          /** Checked spawn operation retained when its wrapper is inlined. */
+          taskOperation?: string;
           unwind?: UnwindStep[];
       })
     | (Output & { op: 'move'; slot: SlotRef })
@@ -228,6 +230,8 @@ export type Instruction =
           args: ValueId[];
           share?: true;
           detached?: true;
+          /** Checked spawn operation retained when its wrapper is inlined. */
+          taskOperation?: string;
           unwind?: UnwindStep[];
       })
     /**
@@ -374,6 +378,8 @@ export type IRUnit = {
     entry: IRBlock;
 };
 export type IRScheme = {
+    /** Coordinator-provided provisional task signature, replaced by the checked declaration. */
+    serviceTemplate?: true;
     definition: string;
     linearResult?: true;
     /** Requires the nominal registry even when no source representation is visible. */
@@ -454,6 +460,7 @@ export type IRNominalType = {
     deriveEq?: { loc: number };
 };
 export type TypedProgram = {
+    runtimeAuthority?: import('../runtime-services.ts').RuntimeAuthority;
     /** Source aliases for target presentation; never consulted by semantic checking. */
     typeAliases?: { name: string; type: SemanticType }[];
     schemaVersion: 1;
@@ -545,7 +552,8 @@ export function eraseEffects(value: unknown): boolean {
         delete node.effects;
         erased = true;
     }
-    for (const child of Object.values(node)) erased = eraseEffects(child) || erased;
+    for (const [key, child] of Object.entries(node))
+        if (key !== 'runtimeAuthority') erased = eraseEffects(child) || erased;
     return erased;
 }
 /** A type as text, with everything it says except effects. */

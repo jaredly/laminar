@@ -1,3 +1,16 @@
+import { requireImport } from './runtime-imports.ts';
+import { declarationIdentity, definitionIdentity, unitIdentity } from './frontend/identity.ts';
+import {
+    createServiceBinding,
+    installRuntimeWrappers,
+    serviceForSlot,
+    serviceScheme,
+    taskServiceSlots,
+    type RuntimeServiceTable,
+    type RuntimeAuthority,
+    type TaskServiceSlot,
+} from './runtime-services.ts';
+import { verifyTypedProgram } from './typed-ir/verify-ir.ts';
 /** Toolchain-free local package checking and adapter selection. */
 import {
     analyzeProgram,
@@ -29,6 +42,7 @@ export type PlatformAdapter = {
     profile: BoundaryProfile;
     abiVersion: number;
     operations?: Readonly<Record<string, string>>;
+    runtimeServices?: RuntimeServiceTable;
     exports?: Readonly<Record<string, string>>;
 };
 export type LocalPlatform = {
@@ -111,6 +125,37 @@ export function loadPlatformConfig(source: SourceUnit): LocalPlatform {
     ])
         if (new Set(names).size !== names.length)
             fail(source, 'duplicate-binding', 'Duplicate platform binding');
+    for (const adapter of data.adapters) {
+        const table = adapter.runtimeServices;
+        if (table === undefined) continue;
+        if (
+            !table ||
+            table.schemaVersion !== 1 ||
+            !table.operations ||
+            typeof table.operations !== 'object' ||
+            Array.isArray(table.operations) ||
+            Object.keys(table).some((k) => !['schemaVersion', 'operations', 'slots'].includes(k)) ||
+            Object.values(table.operations).some(
+                (v: any) =>
+                    !v ||
+                    typeof v.service !== 'string' ||
+                    !Number.isInteger(v.version) ||
+                    !Array.isArray(v.effects) ||
+                    !v.effects.every((e: unknown) => typeof e === 'string') ||
+                    Object.keys(v).some((k) => !['service', 'version', 'effects'].includes(k)),
+            ) ||
+            (table.slots !== undefined &&
+                (!table.slots ||
+                    typeof table.slots !== 'object' ||
+                    Array.isArray(table.slots) ||
+                    Object.entries(table.slots).some(
+                        ([k, v]) =>
+                            !taskServiceSlots.includes(k as TaskServiceSlot) ||
+                            typeof v !== 'string',
+                    )))
+        )
+            fail(source, 'runtime-services', 'Invalid versioned runtime service table');
+    }
     return {
         ...data,
         root: normalizeModulePath(
@@ -423,11 +468,76 @@ export function preparePlatformProject(input: PlatformProjectInput) {
             return { ...requirement, signature };
         }),
     };
-    const checked = checkPlatformApplication(input.root, contractPlatform, options);
     const adapter = selectPlatformAdapter(platform, input.config, input.profile, input.adapterId);
+    const runtimeTable = adapter.runtimeServices;
+    // Resolve compiler inputs from the complete canonical inventory before inference. These
+    // names never pass through application scope or foreign symbol maps.
+    const declaredEffects = new Map<string, string>();
+    const declaredOperations = new Map<string, string>();
+    for (const source of extras) {
+        const module = modules[extras.indexOf(source)]!;
+        const walk = (
+            items: readonly import('./frontend/ast.ts').TopItem[],
+            prefix: string[] = [],
+        ) => {
+            for (const item of items) {
+                if (item.type === 'impl') walk(item.items, [...prefix, item.name.text]);
+                if (
+                    (item.type === 'type-alias' && item.effectDeclaration) ||
+                    (item.type === 'decl' && item.hosted)
+                ) {
+                    const path = [...prefix, item.name.text];
+                    const name = path[0] === module ? path.join('.') : [module, ...path].join('.');
+                    const identity = declarationIdentity(source.id, path);
+                    (item.type === 'type-alias' ? declaredEffects : declaredOperations).set(
+                        name,
+                        item.type === 'type-alias'
+                            ? identity
+                            : definitionIdentity(unitIdentity(source.id), identity),
+                    );
+                }
+            }
+        };
+        walk(parseSource(source.text).items.flatMap((i) => (i.kind === 'valid' ? [i.value] : [])));
+    }
+    const resolvedServices = new Map<string, import('./runtime-services.ts').ServiceBindingInput>();
+    for (const [name, binding] of Object.entries(runtimeTable?.operations ?? {})) {
+        const operation = declaredOperations.get(name);
+        if (!operation)
+            fail(input.config, 'runtime-services', `Unknown platform runtime operation ${name}`);
+        const effects = binding.effects.map((name) => {
+            const id = declaredEffects.get(name);
+            if (!id)
+                fail(input.config, 'runtime-services', `Unknown platform runtime effect ${name}`);
+            return id;
+        });
+        try {
+            serviceScheme(binding.service, effects, input.mode === 'dual');
+        } catch (error) {
+            fail(input.config, 'runtime-services', String(error));
+        }
+        resolvedServices.set(operation, { ...binding, effects });
+    }
+    const slots: RuntimeAuthority['slots'] = {};
+    const compilerBindings = new Map<
+        string,
+        { scheme: import('./frontend/types.ts').Scheme; definition: string }
+    >();
+    for (const [slot, name] of Object.entries(runtimeTable?.slots ?? {})) {
+        const operation = declaredOperations.get(name)!;
+        const binding = resolvedServices.get(operation);
+        if (!binding || binding.service !== serviceForSlot(slot as TaskServiceSlot))
+            fail(input.config, 'runtime-services', `Invalid runtime service slot ${slot}`);
+        slots[slot as TaskServiceSlot] = operation;
+        compilerBindings.set(slot, {
+            definition: operation,
+            scheme: serviceScheme(binding.service, binding.effects, input.mode === 'dual'),
+        });
+    }
+    options.serviceBindings = compilerBindings;
+    let checked = checkPlatformApplication(input.root, contractPlatform, options);
     checked.graph.sources.add(input.contract);
     checked.graph.sources.add(input.config);
-    const program = lowerCheckedProgram(checked);
     const hostedNames = new Map<string, string>();
     const hostedMarks = new Map<
         string,
@@ -467,6 +577,57 @@ export function preparePlatformProject(input: PlatformProjectInput) {
         signature: entry.type,
         loc: hostedMarks.get(entry.definition),
     }));
+    const runtimeAuthority: RuntimeAuthority = {
+        schemaVersion: 1,
+        ownerId: platform.id,
+        slots,
+        operations: operations.map((op) => ({
+            id: op.id,
+            implementation: resolvedServices.has(op.id)
+                ? ('service' as const)
+                : ('foreign' as const),
+        })),
+        bindings: [...resolvedServices].map(([id, binding]) => {
+            const declaration = checked.hostedDeclarations.find((d) => d.definition === id);
+            if (!declaration)
+                fail(input.config, 'runtime-services', `Missing checked runtime operation ${id}`);
+            try {
+                const service = createServiceBinding(declaration, platform.id, binding);
+                requireImport(
+                    `native/${service.behavior.name}`,
+                    adapter.profile === 'c-native' ? 'c' : 'go',
+                    input.target,
+                );
+                return service;
+            } catch (error) {
+                fail(input.config, 'runtime-services', String(error));
+            }
+        }),
+    };
+    // Resolve slot aliases from the checked declarations themselves. The initial templates
+    // are only for the declaration cycle; no provisional scheme survives into executable IR.
+    if (compilerBindings.size) {
+        const values = [...checked.analyses.values()].flatMap((a) =>
+            [...a.interface.values]
+                .filter(([name]) => name.startsWith('@'))
+                .map(([, value]) => value),
+        );
+        options.serviceBindings = new Map(
+            [...compilerBindings].map(([name, binding]) => {
+                const value = values.find((v) => v.definition === binding.definition);
+                if (!value) fail(input.config, 'runtime-services', `No checked task slot ${name}`);
+                return [name, { definition: binding.definition, scheme: value.scheme }];
+            }),
+        );
+        checked = checkPlatformApplication(input.root, contractPlatform, options);
+        checked.graph.sources.add(input.contract);
+        checked.graph.sources.add(input.config);
+    }
+    const program = structuredClone(lowerCheckedProgram(checked));
+    program.runtimeAuthority = runtimeAuthority;
+    installRuntimeWrappers(program);
+    verifyTypedProgram(program);
+    const foreignOperations = operations.filter((op) => !resolvedServices.has(op.id));
     const exports = entryNames.map((name) => {
         const definition = checked.rootScope.values.get(name);
         if (!definition) fail(input.root, 'missing-entry', `No application root entry ${name}`);
@@ -476,8 +637,8 @@ export function preparePlatformProject(input: PlatformProjectInput) {
     if (!bindings) {
         const symbols = adapter.operations ?? {};
         if (
-            Object.keys(symbols).length !== operations.length ||
-            operations.some((op) => !symbols[hostedNames.get(op.id)!])
+            Object.keys(symbols).length !== foreignOperations.length ||
+            foreignOperations.some((op) => !symbols[hostedNames.get(op.id)!])
         )
             fail(
                 input.config,
@@ -500,7 +661,7 @@ export function preparePlatformProject(input: PlatformProjectInput) {
             file: {
                 schemaVersion: 1,
                 abiVersion: adapter.abiVersion,
-                hosted: operations.map((op) => ({
+                hosted: foreignOperations.map((op) => ({
                     operation: op.id,
                     symbol: symbols[hostedNames.get(op.id)!]!,
                 })),
@@ -517,7 +678,7 @@ export function preparePlatformProject(input: PlatformProjectInput) {
         abiVersion: adapter.abiVersion,
         ownerId: platform.id,
         adapterId: adapter.id,
-        operations,
+        operations: foreignOperations,
         exports,
         sources: checked.graph.sources,
         languagePolicy: { mode: input.mode ?? 'pure', typeErrors: input.typeErrors ?? 'strict' },
@@ -532,6 +693,7 @@ export function preparePlatformProject(input: PlatformProjectInput) {
         operations,
         exports,
         spec,
+        runtimeAuthority,
         validate: () => validateBoundary(program, spec),
     };
 }

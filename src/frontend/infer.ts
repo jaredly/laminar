@@ -1239,6 +1239,15 @@ export class Inferencer {
         return env.get(name) ?? this.unbound(env, name, loc, near);
     }
     private unbound(env: Env, name: string, loc: number, near: readonly string[]): never {
+        if (
+            this.options.legacyEffects === false &&
+            ['spawn', 'chanNew', 'chanSend', 'chanRecv', 'sleep'].includes(name)
+        )
+            this.error(
+                'platform/unauthorized-task',
+                loc,
+                `Selected platform does not grant ${name}`,
+            );
         const cause = this.options.recovery?.poisoned.get(name);
         if (cause) throw new PoisonedUse(name, loc, cause);
         const members = new Set(

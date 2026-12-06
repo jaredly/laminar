@@ -73,7 +73,12 @@ function expandBlock(b: IRBlock, ids: Set<ValueId>): void {
                 callee: id,
                 args: i.args,
                 ...(i.share ? { share: true as const } : {}),
-                ...(i.detached ? { detached: true as const } : {}),
+                ...(i.detached
+                    ? {
+                          detached: true as const,
+                          ...(i.taskOperation ? { taskOperation: i.taskOperation } : {}),
+                      }
+                    : {}),
                 ...(i.unwind ? { unwind: i.unwind } : {}),
             });
         } else instructions.push(i);

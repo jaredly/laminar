@@ -51,6 +51,7 @@ export type ModuleGraphOptions = {
     rootImports?: readonly { source: SourceUnit; alias: string }[];
     /** Temporary effect-name bridge; selected explicit platforms set this to false. */
     legacyEffects?: boolean;
+    serviceBindings?: import('./runtime-services.ts').CompilerServiceBindings;
     authorizeHosted?: (source: SourceUnit) => boolean;
     /** Package-aware resolver; called before ordinary slash-path resolution. */
     resolveImport?: (request: ImportRequest) => SourceUnit | undefined;

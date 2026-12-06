@@ -1,9 +1,10 @@
 # Plan: platform effects and runtime migration
 
-Status: stage 1 complete (2026-12-06); stages 2–5 pending. Extracted from [platforms](platforms-plan.md) for phase 3,
+Status: stages 1–2 complete (2026-12-06); stages 3–5 pending. Extracted from [platforms](platforms-plan.md) for phase 3,
 after effects tracking and platform phases 1–2. This plan selects the migration contracts and
 implementation sequence. Associated effect declarations and canonical identities are implemented;
-runtime-service routing, compatibility entry migration and command integration remain proposed.
+selected-platform runtime-service routing is implemented; compatibility selection/entry migration
+and command integration remain proposed.
 
 ## Goal and completion boundary
 
@@ -338,6 +339,49 @@ Gate: spawn propagates callback effects in every syntax mode; channels and clean
 semantics. Restricted platforms reject direct calls, detached syntax, dependency aliases and
 first-class escapes. Renaming effects cannot bypass synchronous-boundary rejection. Unsupported
 services and malformed binding templates fail before tools. Existing sync boundary tests pass.
+
+Stage 2 implementation (2026-12-06):
+
+- Adapters accept a data-only `runtimeServices` table with `schemaVersion: 1`, a complete
+  `operations` map and optional `slots`. Each operation entry contains a compiler service ID,
+  `version: 1` and declaration paths for its required `effects`. The coordinator resolves these
+  paths against its canonical package inventory, validates the checked signature, ownership,
+  generic relationships, checked errors, closed own effects and callback propagation, and checks
+  every selected service's backend availability before emission or tool invocation. Runtime values
+  and polymorphic channels never enter the foreign wire ABI.
+- Task slots are `spawn`, `chanNew`, `chanSend`, `chanRecv` and `sleep`; their corresponding
+  service IDs are `task.spawn`, `channel.new`, `channel.send`, `channel.receive` and `clock.sleep`.
+  Slots install compiler-owned checked aliases before application inference. A declaration-cycle
+  pass uses provisional templates; a second pass resolves aliases from the actual checked
+  declarations, and provisional contracts cannot survive into executable IR. Explicit platforms
+  without a slot receive no corresponding ambient task binding. Missing grants remain structural
+  errors under strict and deferred checking, including application dependency helpers.
+- Selected-platform spawn syntax uses the same operation as direct and first-class calls. A
+  compiler-generated checked wrapper invokes the existing detached-call instruction, retaining
+  `taskOperation` authority through optimization and specialization. IR verification checks the
+  binding inventory, signatures, execution metadata, slot kind and detached authorization, and
+  rejects ambient task-native imports under an explicit selection. Generic channel ownership,
+  message transfer, ordering, cleanup and deadlock behavior use the existing runtime machinery.
+- `runtimeAuthority` travels with typed, optimized and specialized IR; its checked contracts remain
+  intact when executable effects are erased. Backend dispatch resolves canonical operations only
+  at the internal runtime implementation boundary. Reference, Go and TS/Bun/Node executions are
+  covered in ordinary and optimized modes; unsupported C task services fail during preparation.
+- Synchronous boundary validation follows reachable operation behavior through referenced helpers,
+  first-class functions, callbacks and lens restore code. Suspension and scheduler requirements
+  come from validated service metadata, independently of effect spelling. Unknown reachable
+  definitions fail conservatively. The old effect-name fallback remains only for low-level callers
+  without resolved authority; production selected-platform projects use the execution analysis.
+- Compatibility convenience APIs still use the temporary legacy bridge. Installing the bundled
+  runtime bindings and threading a resolved selection through those APIs remains Stage 3, together
+  with the rest of compatibility globals and entry/display migration.
+
+Stage 2 verification: 408 tests pass across the effects/task/channel/platform/boundary regression
+set (3 unsupported Emscripten execution cases skipped); another 795 IR/module/impl/provenance tests
+pass (219 existing backend/support skips), including the formerly failing structural-alias case.
+The final focused boundary/platform/service run passes 61 tests, including 14 new service gates,
+and `bunx tsc --noEmit` passes. The broader Stage 1 core run completed with only the already-fixed
+structural-alias failure recorded before its fix; the affected suite passes in the Stage 2 rerun.
+Full final migration tiers remain the Stage 5 gate.
 
 ### Stage 3 Migrate host operations and compatibility entry
 

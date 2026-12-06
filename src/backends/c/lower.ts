@@ -1,3 +1,4 @@
+import { runtimeDefinition } from '../../runtime-services.ts';
 import { verifyIR } from '../../verification.ts';
 import { errorRowMapping, forwardedErrorCleanup } from '../../optimized-ir/errors.ts';
 import { nativeCallOperation } from '../../backend/native-call.ts';
@@ -117,7 +118,7 @@ export function lowerC(
     if (verifyIR) verifyConcreteProgram(program);
     // Every import reaching C must be registered, implemented and available on the target.
     const imports = program.semantic.program.imports
-        .map((i) => i.definition)
+        .map((i) => runtimeDefinition(program.semantic.program, i.definition))
         .filter((d) => d.startsWith('native/'));
     imports.forEach((d) =>
         requireImport(d, 'c', program.target, definitionOrigin(program.semantic.program, d)),
@@ -2162,7 +2163,10 @@ export function lowerC(
                 ...abi.arguments.map((_, i) => cc`(void)arg${i};`),
             ];
             let result: Expr;
-            const op = requireImport(w.definition, 'c').name;
+            const op = requireImport(
+                runtimeDefinition(program.semantic.program, w.definition),
+                'c',
+            ).name;
             const failure = (label: string, payload?: Expr): Statement[] => {
                 if (!abi.error) return unsupported('A checked native requires an error ABI');
                 const statements: Statement[] = [];
@@ -4906,7 +4910,13 @@ export function lowerC(
                                             '',
                                         )})`;
                                     } else {
-                                        const op = requireImport(w.definition, 'c').name;
+                                        const op = requireImport(
+                                            runtimeDefinition(
+                                                program.semantic.program,
+                                                w.definition,
+                                            ),
+                                            'c',
+                                        ).name;
                                         const kind = abi.arguments.length
                                             ? layout(abi.arguments[0]!).kind
                                             : undefined;

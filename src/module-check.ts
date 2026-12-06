@@ -51,7 +51,9 @@ export type ModuleInterface = {
 /** Check each file in its own scope, publishing successful interfaces only. */
 export function analyzeProgram(root: SourceUnit, options: ModuleGraphOptions = {}) {
     const graph = loadModuleGraph(root, options);
-    const builtinNames = new Set(builtinSourceBindings(graph.policy.linearTypes).keys());
+    const builtinNames = new Set(
+        builtinSourceBindings(graph.policy.linearTypes, options.legacyEffects !== false).keys(),
+    );
     const interfaces = new Map<ModuleUnit, ModuleInterface>();
     const analyses = new Map<ModuleUnit, ReturnType<typeof analyzeUnit>>();
     const diagnostics: Diagnostic[] = [];
@@ -429,6 +431,7 @@ export function analyzeProgram(root: SourceUnit, options: ModuleGraphOptions = {
                 sources: graph.sources,
                 policy: graph.policy,
                 legacyEffects: options.legacyEffects,
+                serviceBindings: options.serviceBindings,
                 items: unit.items,
                 interfaces: [
                     metadata,
@@ -679,7 +682,13 @@ export function analyzeProgram(root: SourceUnit, options: ModuleGraphOptions = {
             });
             for (const entry of checked.imports) {
                 const previous = imports.get(entry.definition);
-                if (previous && JSON.stringify(previous) !== JSON.stringify(entry))
+                if (entry.serviceTemplate && previous) continue;
+                if (
+                    previous &&
+                    !previous.serviceTemplate &&
+                    !entry.serviceTemplate &&
+                    JSON.stringify(previous) !== JSON.stringify(entry)
+                )
                     throw Error(`Inconsistent IR import ${entry.definition}`);
                 imports.set(entry.definition, entry);
             }
@@ -860,7 +869,10 @@ export function analyzeProgram(root: SourceUnit, options: ModuleGraphOptions = {
         ...d,
         related: [...d.related, ...(chains.get(graph.units.get(d.primary?.sourceId ?? '')!) ?? [])],
     }));
-    if (options.legacyEffects === false && reported.some((d) => d.code === 'unknown-effect'))
+    if (
+        options.legacyEffects === false &&
+        reported.some((d) => d.code === 'unknown-effect' || d.code.startsWith('platform/'))
+    )
         blocking = true;
     if (reported.length && (!defer || blocking))
         throw CompileError.inSources(graph.sources, reported);
@@ -957,7 +969,13 @@ export function checkProgramTests(
                 const imports = new Map<string, IRScheme>();
                 for (const entry of [...checked.imports, ...test.imports]) {
                     const previous = imports.get(entry.definition);
-                    if (previous && JSON.stringify(previous) !== JSON.stringify(entry))
+                    if (entry.serviceTemplate && previous) continue;
+                    if (
+                        previous &&
+                        !previous.serviceTemplate &&
+                        !entry.serviceTemplate &&
+                        JSON.stringify(previous) !== JSON.stringify(entry)
+                    )
                         throw Error(`Inconsistent test IR import ${entry.definition}`);
                     imports.set(entry.definition, entry);
                 }
