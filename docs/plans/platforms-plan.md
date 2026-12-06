@@ -21,8 +21,14 @@ bindings plans are linked below; the effects/runtime migration breakout is still
 | Plan to extract | Scope | When needed |
 | --- | --- | --- |
 | [Schema derivation](derive-schema-plan.md) | `derive schema`, supported types, schema traversal, typed construction, opacity, metadata/defaults and JS conversion. This capability is useful beyond platforms. | Before the schema and `imageDraw` work in phase 5. |
-| [Host bindings and artifacts](host-bindings-and-artifacts-plan.md) | Hosted implementations, host-callable wrappers, per-backend ABI generation, ownership/errors, resource borrowing, profile manifests and artifact assembly. Keep both directions of the host boundary together. | The basic bindings are needed for phase 1; extend the plan for assembly, async drivers and resources in later phases. |
+| [Host bindings and artifacts](host-bindings-and-artifacts-plan.md) | Standalone synchronous C/Go boundary generation in both directions, including closed records, ownership/errors, assembly specifications, artifact inventories and caching. Validated using checked-program fixtures through the production API. | Complete before platform integration in phases 1–3. Async drivers, wider backends, schema transport and resources remain later work in this parent. |
 | Platform effects and runtime migration | Move every effectful builtin behind platforms; cover task/channel integration, effect identities, the compatibility platform and deferred-error behavior. The completion gate is no builtin introducing effects. | Before the migration in phase 3, after effects tracking. |
+
+The host bindings project can finish without platform syntax or package resolution: it accepts a
+checked program, explicit operation/export identities and a selected assembly specification. Complete
+its implementation sequence, then replace its fixture input builder with this plan's real checked
+platform inputs. Phases 1–3 below describe integration and platform acceptance, rather than instructions
+to alternate between the two plans. Later async/resource extensions do not block that project's completion.
 
 Keep the core language feature in this plan: application/platform headers, package imports and
 visibility, required-name matching (including `import ./Settings as Config`), application-supplied
@@ -432,8 +438,11 @@ platform ABI. Generate per-backend bindings from one shared hosted signature:
 - TypeScript: generated module imports and a driver that bridges completion to the Laminar runtime.
 - Reference: explicit evaluator bindings, sharing the semantic operation IDs.
 
-For the first slice support unit, booleans, specified numeric widths, strings and byte sequences
-with explicit conversion rules. Reject unsupported hosted signature shapes at declaration checking.
+For the first slice support unit, booleans, specified numeric widths, strings, byte sequences and
+closed non-recursive records of supported fields, with explicit conversion and recursive cleanup
+rules. Generate foreign structs independently of internal layouts. Opaque values require owner
+conversion wrappers; record marshalling does not require schema derivation. Reject unsupported
+hosted signature shapes at declaration checking.
 Defer foreign-retained closures, lenses, generic foreign functions and raw pointers. After that,
 add opaque resource handles with documented creation, borrowing, release and shutdown behavior.
 Opacity alone does not enforce release or prevent a dishonest host from retaining a borrowed value.
@@ -630,10 +639,12 @@ the final authority model.
 
 ### Phase 1: define a small contract and prove the boundary
 
-Write a local CLI platform contract with one entry, output and one checked host failure. Specify
-supported hosted types, effects and ownership/completion semantics. Prototype explicit entry roots and
-generated bindings using Go and C/native. Implement two hosts for the same contract immediately,
-so the design is tested against the central multi-backend requirement.
+Use the completed [host bindings and artifacts project](host-bindings-and-artifacts-plan.md).
+Write a local CLI platform contract with one entry, output and one checked host failure. Feed its
+checked declarations and wrappers into that project's boundary API, initially through the local
+prototype and then through the package/contract machinery in phase 2. Implement two hosts for the
+same contract using its existing C/Go generators and assembler. Do not reimplement those facilities
+inside platform checking.
 
 Gate: identical application source and public module identities run on both hosts, including a
 failure case. A Go-only variant rejects native selection before invoking a compiler. No assumption
@@ -657,7 +668,8 @@ or export map, and that required value names are matched directly.
 
 ### Phase 3: assemble artifacts and migrate ambient I/O
 
-Extend builds and cache keys to include host inputs. Introduce an explicit bundled compatibility
+Connect platform-resolved host inputs to the completed assembler, artifact inventory and cache API.
+Verify host-input invalidation through real platform selection. Introduce an explicit bundled compatibility
 platform for existing single-file/CLI behavior, including today's final-expression result display;
 it is a legacy entry adapter, not a requirement on every future platform. Embedding APIs accept a
 resolved platform selection rather than relying on process-global state.
