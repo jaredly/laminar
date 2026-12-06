@@ -55,6 +55,11 @@ import { functionNames } from '../../backend/names.ts';
 import { localNames, takesName } from '../../backend/local-names.ts';
 import { layoutNames, unionTagNames } from '../../backend/type-names.ts';
 import { CNames, importReserved, cScalars } from './names.ts';
+import type {
+    CBoundaryExportPlan,
+    CBoundaryOptions,
+    WireValuePlan,
+} from '../../backend/boundary-plan.ts';
 
 type Completion = (body: Statement[]) => void;
 /**
@@ -101,7 +106,13 @@ export type CExport = { symbol: string; entry: number };
  */
 export function lowerC(
     program: ConcreteProgram,
-    options: { exports?: readonly CExport[]; optimize?: boolean; dispatch?: boolean } = {},
+    options: {
+        exports?: readonly CExport[];
+        optimize?: boolean;
+        dispatch?: boolean;
+        /** Stage-2 synchronous host boundary: generated wire marshalling and entry guards. */
+        boundary?: CBoundaryOptions;
+    } = {},
 ): TranslationUnit {
     if (verifyIR) verifyConcreteProgram(program);
     // Every import reaching C must be registered, implemented and available on the target.
@@ -437,6 +448,14 @@ export function lowerC(
     const declarations: (string | Declaration)[] = [
         ...(usesImport('waitKey') || usesImport('random')
             ? ['#define _POSIX_C_SOURCE 200809L']
+            : []),
+        ...(options.boundary
+            ? [
+                  ...options.boundary.headers.map((header) => `#include "${header}"`),
+                  '#include <string.h>',
+                  'typedef struct { unsigned char *base; size_t length; size_t capacity; } lm_arena;',
+                  'enum { LM_CONV_OK = 0, LM_CONV_INVALID = 1, LM_CONV_ALLOC = 2 };',
+              ]
             : []),
         '#include <stdio.h>',
         '#include <stdlib.h>',
@@ -1301,15 +1320,841 @@ export function lowerC(
                 : [],
         ),
     ]);
+    // Stage-2 host-boundary support. Wire conversions, host calls and guarded entry functions
+    // are generated from the plain marshalling plans; the public header declares the wire types.
+    const boundary = options.boundary;
+    const boundaryHelpers: TranslationUnit['functions'] = [];
+    const boundaryHelperNames = new Map<string, string>();
+    const boundaryHelperTaken = new Set<string>();
+    const cWireType = (plan: WireValuePlan): string => {
+        switch (plan.kind) {
+            case 'unit':
+            case 'bool':
+            case 'u8':
+                return 'uint8_t';
+            case 'u32':
+                return 'uint32_t';
+            case 'int':
+                return 'int64_t';
+            case 'u64':
+                return 'uint64_t';
+            case 'float':
+                return 'double';
+            case 'string':
+            case 'bytes':
+                return 'lm_view';
+            case 'record':
+                return `lm_t_${plan.fingerprint}`;
+        }
+    };
+    const cWireField = (field: { hex: string }): string => `f_${field.hex}`;
+    let wireVariables = 0;
+    const wireVar = (base: string) => `${base}${wireVariables++}`;
+    /** Emit shared UTF-8 and arena helpers on first use. */
+    let arenaHelpers = false;
+    const ensureArenaHelpers = () => {
+        if (arenaHelpers) return;
+        arenaHelpers = true;
+        const names = [
+            'lm_arena',
+            'lm_arena_alloc',
+            'lm_arena_reset',
+            'lm_release_arena',
+            'lm_utf8_valid',
+        ];
+        for (const name of names) boundaryHelperTaken.add(name);
+        declarations.push(
+            'int lm_utf8_valid(const uint8_t *data, uint64_t length);',
+            'void *lm_arena_alloc(lm_arena *arena, size_t length);',
+            'void lm_arena_reset(lm_arena *arena);',
+            'void lm_release_arena(void *context);',
+            'int lm_boundary_code_ok(const char *code);',
+        );
+        boundaryHelpers.push(
+            {
+                signature: 'int lm_utf8_valid(const uint8_t *data, uint64_t length)',
+                body: [
+                    'uint64_t i = 0;',
+                    {
+                        head: 'while (i < length)',
+                        body: [
+                            'uint8_t c = data[i];',
+                            {
+                                head: 'if (c < 0x80)',
+                                body: ['i += 1;', 'continue;'],
+                            },
+                            'uint32_t code;',
+                            'uint64_t need;',
+                            {
+                                head: 'if ((c & 0xE0) == 0xC0)',
+                                body: ['code = c & 0x1Fu;', 'need = 1;'],
+                            },
+                            {
+                                head: 'else if ((c & 0xF0) == 0xE0)',
+                                body: ['code = c & 0x0Fu;', 'need = 2;'],
+                            },
+                            {
+                                head: 'else if ((c & 0xF8) == 0xF0)',
+                                body: ['code = c & 0x07u;', 'need = 3;'],
+                            },
+                            { head: 'else', body: ['return 0;'] },
+                            {
+                                head: 'if (i + need > length - 1)',
+                                body: ['return 0;'],
+                            },
+                            {
+                                head: 'for (uint64_t k = 1; k <= need; k++)',
+                                body: [
+                                    'uint8_t next = data[i + k];',
+                                    { head: 'if ((next & 0xC0) != 0x80)', body: ['return 0;'] },
+                                    'code = (code << 6) | (next & 0x3Fu);',
+                                ],
+                            },
+                            {
+                                head: 'if ((need == 1 && code < 0x80) || (need == 2 && code < 0x800) || (need == 3 && code < 0x10000))',
+                                body: ['return 0;'],
+                            },
+                            {
+                                head: 'if (code > 0x10FFFF || (code >= 0xD800 && code <= 0xDFFF))',
+                                body: ['return 0;'],
+                            },
+                            'i += need + 1;',
+                        ],
+                    },
+                    'return 1;',
+                ],
+            },
+            {
+                signature: 'void *lm_arena_alloc(lm_arena *arena, size_t length)',
+                body: [
+                    { head: 'if (!length)', body: ['return NULL;'] },
+                    {
+                        head: 'if (length > SIZE_MAX - arena->length)',
+                        body: ['return NULL;'],
+                    },
+                    {
+                        head: 'if (arena->length + length > arena->capacity)',
+                        body: [
+                            'size_t capacity = arena->capacity ? arena->capacity : 64;',
+                            {
+                                head: 'while (capacity < arena->length + length)',
+                                body: [
+                                    'capacity = capacity > SIZE_MAX / 2 ? arena->length + length : capacity * 2;',
+                                ],
+                            },
+                            'unsigned char *grown = realloc(arena->base, capacity);',
+                            { head: 'if (!grown)', body: ['return NULL;'] },
+                            'arena->base = grown;',
+                            'arena->capacity = capacity;',
+                        ],
+                    },
+                    'void *result = arena->base + arena->length;',
+                    'arena->length += length;',
+                    'return result;',
+                ],
+            },
+            {
+                signature: 'void lm_arena_reset(lm_arena *arena)',
+                body: [
+                    'free(arena->base);',
+                    'arena->base = NULL;',
+                    'arena->length = 0;',
+                    'arena->capacity = 0;',
+                ],
+            },
+            {
+                signature: 'void lm_release_arena(void *context)',
+                body: [
+                    'lm_arena *arena = context;',
+                    'if (arena) {',
+                    '    lm_arena_reset(arena);',
+                    '    free(arena);',
+                    '}',
+                ],
+            },
+            {
+                signature: 'int lm_boundary_code_ok(const char *code)',
+                body: [
+                    { head: 'if (!code)', body: ['return 0;'] },
+                    'return strcmp(code, "invalid-value") == 0 || strcmp(code, "host-fault") == 0 ||',
+                    '    strcmp(code, "allocation") == 0 || strcmp(code, "panic") == 0 ||',
+                    '    strcmp(code, "deferred-type-error") == 0 || strcmp(code, "lifecycle") == 0;',
+                ],
+            },
+        );
+    };
+    // Arena and UTF-8 support are needed even when no signature mentions a string or bytes:
+    // exported outcomes always use an arena, and host failure messages are validated.
+    if (boundary) ensureArenaHelpers();
+    let stringHelpers: { input: string; output: string } | undefined;
+    const ensureStringHelpers = () => {
+        if (stringHelpers) return stringHelpers;
+        ensureArenaHelpers();
+        const input = wireVar('lm_in_string_');
+        const output = wireVar('lm_out_string_');
+        boundaryHelperTaken.add(input);
+        boundaryHelperTaken.add(output);
+        declarations.push(
+            `int ${input}(lm_view value, String *out);`,
+            `int ${output}(String value, lm_view *out, lm_arena *arena);`,
+        );
+        refs.within(input, () =>
+            boundaryHelpers.push({
+                signature: `int ${input}(lm_view value, String *out)`,
+                body: [
+                    { head: 'if (!value.data && value.length)', body: ['return LM_CONV_INVALID;'] },
+                    {
+                        head: 'if (value.length > (uint64_t)SIZE_MAX)',
+                        body: ['return LM_CONV_INVALID;'],
+                    },
+                    {
+                        head: `if (!${use('lm_utf8_valid')}(value.data, value.length))`,
+                        body: ['return LM_CONV_INVALID;'],
+                    },
+                    `*out = ${use('string_new')}((const char *)value.data, (size_t)value.length);`,
+                    'return LM_CONV_OK;',
+                ],
+            }),
+        );
+        refs.within(output, () =>
+            boundaryHelpers.push({
+                signature: `int ${output}(String value, lm_view *out, lm_arena *arena)`,
+                body: [
+                    'size_t length = value ? value->length : 0;',
+                    'const uint8_t *data = value ? value->bytes : NULL;',
+                    {
+                        head: `if (!${use('lm_utf8_valid')}(data, (uint64_t)length))`,
+                        body: ['return LM_CONV_INVALID;'],
+                    },
+                    `unsigned char *copy = ${use('lm_arena_alloc')}(arena, length);`,
+                    { head: 'if (length && !copy)', body: ['return LM_CONV_ALLOC;'] },
+                    { head: 'if (length)', body: ['memcpy(copy, data, length);'] },
+                    '*out = (lm_view){copy, (uint64_t)length};',
+                    'return LM_CONV_OK;',
+                ],
+            }),
+        );
+        stringHelpers = { input, output };
+        return stringHelpers;
+    };
+    let bytesHelpers: { input: string; output: string } | undefined;
+    const ensureBytesHelpers = () => {
+        if (bytesHelpers) return bytesHelpers;
+        const layoutId = boundary?.bytesLayout;
+        if (layoutId === undefined)
+            return unsupported('Bytes conversion requires a Vector(U8) concrete layout');
+        ensureArenaHelpers();
+        const ctype = type(layoutId);
+        const input = wireVar('lm_in_bytes_');
+        const output = wireVar('lm_out_bytes_');
+        boundaryHelperTaken.add(input);
+        boundaryHelperTaken.add(output);
+        declarations.push(
+            `int ${input}(lm_view value, ${ctype} *out);`,
+            `int ${output}(${ctype} value, lm_view *out, lm_arena *arena);`,
+        );
+        refs.within(input, () =>
+            boundaryHelpers.push({
+                signature: `int ${input}(lm_view value, ${ctype} *out)`,
+                body: [
+                    { head: 'if (!value.data && value.length)', body: ['return LM_CONV_INVALID;'] },
+                    {
+                        head: 'if (value.length > (uint64_t)SIZE_MAX)',
+                        body: ['return LM_CONV_INVALID;'],
+                    },
+                    cc`*out = (${ctype}){0};`,
+                    {
+                        head: 'if (value.length)',
+                        body: [
+                            `uint8_t *elements = ${use('allocate_context')}((size_t)value.length);`,
+                            'memcpy(elements, value.data, (size_t)value.length);',
+                            'out->elements = elements;',
+                            'out->length = (size_t)value.length;',
+                            'out->capacity = (size_t)value.length;',
+                        ],
+                    },
+                    'return LM_CONV_OK;',
+                ],
+            }),
+        );
+        refs.within(output, () =>
+            boundaryHelpers.push({
+                signature: `int ${output}(${ctype} value, lm_view *out, lm_arena *arena)`,
+                body: [
+                    'size_t length = value.length;',
+                    `unsigned char *copy = ${use('lm_arena_alloc')}(arena, length);`,
+                    { head: 'if (length && !copy)', body: ['return LM_CONV_ALLOC;'] },
+                    { head: 'if (length)', body: ['memcpy(copy, value.elements, length);'] },
+                    '*out = (lm_view){copy, (uint64_t)length};',
+                    'return LM_CONV_OK;',
+                ],
+            }),
+        );
+        bytesHelpers = { input, output };
+        return bytesHelpers;
+    };
+    /** Generate (once) the wire<->concrete conversion for one plan at one concrete layout. */
+    const wireHelper = (plan: WireValuePlan, layoutId: string, direction: 'in' | 'out'): string => {
+        const key = `${direction}:${plan.fingerprint}:${layoutId}`;
+        const cached = boundaryHelperNames.get(key);
+        if (cached) return cached;
+        const ctype = type(layoutId);
+        const wtype = cWireType(plan);
+        let name = `lm_${direction === 'in' ? 'from' : 'to'}_wire_${plan.fingerprint}`;
+        while (boundaryHelperTaken.has(name)) name += '_x';
+        boundaryHelperTaken.add(name);
+        boundaryHelperNames.set(key, name);
+        const signature =
+            direction === 'in'
+                ? `int ${name}(${wtype} value, ${ctype} *out)`
+                : `int ${name}(${ctype} value, ${wtype} *out, lm_arena *arena)`;
+        declarations.push(signature + ';');
+        // Keep -Wall -Werror happy for scalar cases that use neither parameter.
+        const body: Statement[] =
+            direction === 'in' ? ['(void)value;'] : ['(void)value;', '(void)arena;'];
+        refs.within(name, () => {
+            const concreteLayout = layout(layoutId);
+            // A nominal record whose variant mentions another nominal type is boxed behind a
+            // one-case union. Unwrap (and re-wrap on input) around the record conversion.
+            if (
+                plan.kind === 'record' &&
+                concreteLayout.kind === 'union' &&
+                concreteLayout.fields.length === 1 &&
+                concreteLayout.fields[0]!.kind !== 'code' &&
+                concreteLayout.fields[0]!.kind !== 'tag' &&
+                concreteLayout.fields[0]!.layout
+            ) {
+                const variant = concreteLayout.fields[0]!;
+                const boxed = variant.kind === 'pointer';
+                const payload = variant.layout!;
+                const payloadType = type(payload);
+                const tag = tagValue(layoutId, 0);
+                const child = wireHelper(plan, payload, direction);
+                if (direction === 'in') {
+                    const value0 = wireVar('payload');
+                    const s = wireVar('status');
+                    body.push(cc`${payloadType} ${value0} = (${payloadType}){0};`);
+                    body.push(cc`int ${s} = ${use(child)}(value, &${value0});`);
+                    // The child releases its own partial value on failure.
+                    body.push({ head: `if (${s})`, body: [cc`return ${s};`] });
+                    if (boxed) {
+                        const box = wireVar('box');
+                        body.push(
+                            cc`${payloadType} *${box} = ${use('allocate_context')}(sizeof *${box});`,
+                            cc`*${box} = ${value0};`,
+                            cc`*out = (${ctype}){.tag = ${tag}, .as.v0 = ${box}};`,
+                        );
+                    } else {
+                        body.push(cc`*out = (${ctype}){.tag = ${tag}, .as.v0 = ${value0}};`);
+                    }
+                    body.push('return LM_CONV_OK;');
+                } else {
+                    const value0 = wireVar('payload');
+                    body.push({
+                        head: `if (value.tag != ${tag})`,
+                        body: ['return LM_CONV_INVALID;'],
+                    });
+                    if (boxed)
+                        body.push(
+                            { head: 'if (!value.as.v0)', body: ['return LM_CONV_INVALID;'] },
+                            cc`${payloadType} ${value0} = *value.as.v0;`,
+                        );
+                    else body.push(cc`${payloadType} ${value0} = value.as.v0;`);
+                    body.push(cc`return ${use(child)}(${value0}, out, arena);`);
+                }
+                return;
+            }
+            if (plan.kind === 'record') {
+                const concrete = layout(layoutId);
+                if (concrete.kind === 'unit' || plan.fields.length === 0) {
+                    // An empty record erases to the unit layout; the wire struct's reserved
+                    // byte must be zero and carries no language data.
+                    if (direction === 'in')
+                        body.push(
+                            {
+                                head: 'if (value.reserved != 0)',
+                                body: ['return LM_CONV_INVALID;'],
+                            },
+                            cc`*out = (${ctype}){0};`,
+                            'return LM_CONV_OK;',
+                        );
+                    else body.push(cc`*out = (${wtype}){0};`, 'return LM_CONV_OK;');
+                    return;
+                }
+                if (concrete.kind !== 'record')
+                    unsupported('Wire record conversion needs a concrete record layout');
+                if (direction === 'in') {
+                    body.push(cc`*out = (${ctype}){0};`);
+                    for (const field of plan.fields) {
+                        const child = concrete.fields[field.concreteIndex];
+                        if (!child || child.kind !== 'value')
+                            return unsupported('Wire record field has no concrete value storage');
+                        const helper = wireHelper(field.plan, child.layout, 'in');
+                        const s = wireVar('status');
+                        const failWith: Statement[] = [];
+                        drop({ expression: cc`*out`, layout: layoutId }, failWith);
+                        failWith.push(cc`*out = (${ctype}){0};`);
+                        body.push(
+                            cc`int ${s} = ${use(helper)}(value.${cWireField(field)}, &out->item${field.concreteIndex});`,
+                            { head: `if (${s})`, body: [...failWith, cc`return ${s};`] },
+                        );
+                    }
+                    body.push('return LM_CONV_OK;');
+                } else {
+                    body.push(cc`*out = (${wtype}){0};`);
+                    for (const field of plan.fields) {
+                        const child = concrete.fields[field.concreteIndex];
+                        if (!child || child.kind !== 'value')
+                            return unsupported('Wire record field has no concrete value storage');
+                        const helper = wireHelper(field.plan, child.layout, 'out');
+                        const s = wireVar('status');
+                        body.push(
+                            cc`int ${s} = ${use(helper)}(value.item${field.concreteIndex}, &out->${cWireField(field)}, arena);`,
+                            { head: `if (${s})`, body: [cc`return ${s};`] },
+                        );
+                    }
+                    body.push('return LM_CONV_OK;');
+                }
+            } else if (plan.kind === 'unit') {
+                if (direction === 'in')
+                    body.push(
+                        { head: 'if (value != 0)', body: ['return LM_CONV_INVALID;'] },
+                        cc`*out = (${ctype}){0};`,
+                        'return LM_CONV_OK;',
+                    );
+                else body.push('*out = 0;', 'return LM_CONV_OK;');
+            } else if (plan.kind === 'bool') {
+                if (direction === 'in')
+                    body.push(
+                        { head: 'if (value > 1)', body: ['return LM_CONV_INVALID;'] },
+                        '*out = value != 0;',
+                        'return LM_CONV_OK;',
+                    );
+                else body.push('*out = value ? 1 : 0;', 'return LM_CONV_OK;');
+            } else if (plan.kind === 'string') {
+                const helpers = ensureStringHelpers();
+                body.push(
+                    direction === 'in'
+                        ? cc`return ${use(helpers.input)}(value, out);`
+                        : cc`return ${use(helpers.output)}(value, out, arena);`,
+                );
+            } else if (plan.kind === 'bytes') {
+                const helpers = ensureBytesHelpers();
+                body.push(
+                    direction === 'in'
+                        ? cc`return ${use(helpers.input)}(value, out);`
+                        : cc`return ${use(helpers.output)}(value, out, arena);`,
+                );
+            } else if (direction === 'in') {
+                body.push('*out = value;', 'return LM_CONV_OK;');
+            } else {
+                body.push('*out = value;', 'return LM_CONV_OK;');
+            }
+        });
+        boundaryHelpers.push({ signature, body });
+        return name;
+    };
+    /** The payload shape of one checked-error case in the concrete union layout. */
+    const errorPayload = (errorLayout: string, caseName: string) => {
+        const union = layout(errorLayout);
+        const index = union.fields.findIndex((field) => field.name === caseName);
+        if (index < 0) return undefined;
+        const variant = union.fields[index]!;
+        if (variant.kind !== 'value' && variant.kind !== 'pointer') return undefined;
+        if (!variant.layout) return undefined;
+        return {
+            index,
+            layout: variant.layout,
+            tag: tagValue(errorLayout, index),
+            boxed: variant.kind === 'pointer',
+        };
+    };
+    const emitHostWrapper = (w: Extract<ConcreteProgram['wrappers'][number], { kind: 'host' }>) => {
+        if (!boundary) return;
+        const plan =
+            boundary.hosts.find((entry) => entry.definition === w.definition) ??
+            unsupported(`Missing host plan for ${w.definition}`);
+        const abi = program.abis.find((entry) => entry.id === w.abi)!;
+        const name = cText`native${nativeCodes.size}`;
+        nativeCodes.set(w.id, name);
+        refs.within(name, () => {
+            const signature = cText`${returns(abi)} ${name}(void *environment${abi.arguments.map((id, i) => cText`, ${type(id)} arg${i}`).join('')})`;
+            declarations.push(signature + ';');
+            const body: Statement[] = [
+                '(void)environment;',
+                ...abi.arguments.map((_, i) => cc`(void)arg${i};`),
+                'lm_instance *instance = lm_current();',
+                {
+                    head: 'if (!instance)',
+                    body: ['lm_boundary_fail("host-fault", "no current instance");'],
+                },
+                'lm_arena inputs = {0};',
+            ];
+            const args: Statement[] = [];
+            plan.signature.parameters.forEach((parameter, index) => {
+                const wire = cWireType(parameter);
+                const value = wireVar('wire');
+                const helper = wireHelper(parameter, abi.arguments[index]!, 'out');
+                const s = wireVar('status');
+                body.push(cc`${wire} ${value} = (${wire}){0};`);
+                body.push(cc`int ${s} = ${use(helper)}(arg${index}, &${value}, &inputs);`, {
+                    head: `if (${s})`,
+                    body: [
+                        'lm_arena_reset(&inputs);',
+                        cc`lm_boundary_fail(${`${s} == LM_CONV_ALLOC ? "allocation" : "invalid-value"`}, "invalid operation argument");`,
+                    ],
+                });
+                if (parameter.kind === 'unit') {
+                    // A unit parameter carries no payload at all.
+                } else if (parameter.kind === 'record') args.push(cc`, &${value}`);
+                else args.push(cc`, ${value}`);
+            });
+            const outcome = wireVar('outcome');
+            const status = wireVar('status');
+            body.push(
+                cc`${plan.outcomeType} ${outcome} = {0};`,
+                cc`lm_status ${status} = instance->host.${plan.symbol}(instance->host.context${joinCode(args, '')}, &${outcome});`,
+                'lm_arena_reset(&inputs);',
+            );
+            const resultType = type(abi.result);
+            const result = wireVar('result');
+            const releaseOutcome: Statement = cc`if (${outcome}.owner.release) ${outcome}.owner.release(${outcome}.owner.context);`;
+            const failHost = (code: string): Statement[] => [
+                releaseOutcome,
+                {
+                    head: `if (${status} == LM_STATUS_FATAL)`,
+                    body: [
+                        `const char *failureCode = ${outcome}.as.failure.code;`,
+                        `const char *failureMessage = ${outcome}.as.failure.message;`,
+                        `if (!${use('lm_boundary_code_ok')}(failureCode)) failureCode = ${JSON.stringify(code)};`,
+                        `if (failureMessage && !${use('lm_utf8_valid')}((const uint8_t *)failureMessage, strlen(failureMessage))) failureMessage = "host operation failed";`,
+                        'lm_boundary_fail(failureCode, failureMessage ? failureMessage : "host operation failed");',
+                    ],
+                },
+                cc`lm_boundary_fail("invalid-value", "invalid host outcome status");`,
+            ];
+            if (abi.error) {
+                const errorType = type(abi.error);
+                const err = wireVar('error');
+                const arms: Statement[] = [];
+                plan.signature.errors.cases.forEach((entry) => {
+                    const concrete = errorPayload(abi.error!, entry.name);
+                    if (!concrete) return;
+                    const arm: Statement[] = [cc`${err}.tag = ${concrete.tag};`];
+                    const box = concrete.boxed ? wireVar('errorBox') : undefined;
+                    if (box)
+                        arm.push(
+                            cc`${type(concrete.layout)} *${box} = ${use('allocate_context')}(sizeof *${box});`,
+                            cc`*${box} = (${type(concrete.layout)}){0};`,
+                            cc`${err}.as.v${concrete.index} = ${box};`,
+                        );
+                    entry.payload.forEach((payload, item) => {
+                        const payloadLayout =
+                            entry.payload.length === 1
+                                ? concrete.layout
+                                : (
+                                      layout(concrete.layout).fields[item] as
+                                          | { layout?: string }
+                                          | undefined
+                                  )?.layout;
+                        if (!payloadLayout) return;
+                        const helper = wireHelper(payload, payloadLayout, 'in');
+                        const s = wireVar('status');
+                        const target = box
+                            ? entry.payload.length === 1
+                                ? cc`*${box}`
+                                : cc`${box}->item${item}`
+                            : entry.payload.length === 1
+                              ? cc`${err}.as.v${concrete.index}`
+                              : cc`${err}.as.v${concrete.index}.item${item}`;
+                        arm.push(
+                            cc`int ${s} = ${use(helper)}(${outcome}.as.declared.error.as.c${entry.discriminator}.v${item}, &${target});`,
+                            {
+                                head: `if (${s})`,
+                                body: [
+                                    releaseOutcome,
+                                    cc`lm_boundary_fail(${`${s} == LM_CONV_ALLOC ? "allocation" : "invalid-value"`}, "invalid declared error");`,
+                                ],
+                            },
+                        );
+                    });
+                    arm.push(
+                        releaseOutcome,
+                        cc`return (${returns(abi)}){.failed = true, .as.error = ${err}};`,
+                    );
+                    arms.push({
+                        head: `if (${outcome}.as.declared.error.tag == ${entry.discriminator})`,
+                        body: arm,
+                    });
+                });
+                body.push(
+                    cc`${errorType} ${err} = (${errorType}){0};`,
+                    {
+                        head: `if (${outcome}.status == LM_STATUS_OK)`,
+                        body: [
+                            cc`${resultType} ${result};`,
+                            ...(() => {
+                                const helper = wireHelper(plan.signature.result, abi.result, 'in');
+                                const s = wireVar('status');
+                                return [
+                                    cc`int ${s} = ${use(helper)}(${outcome}.as.ok.value, &${result});`,
+                                    {
+                                        head: `if (${s})`,
+                                        body: [
+                                            releaseOutcome,
+                                            cc`lm_boundary_fail(${`${s} == LM_CONV_ALLOC ? "allocation" : "invalid-value"`}, "invalid host result");`,
+                                        ],
+                                    },
+                                    releaseOutcome,
+                                    cc`return (${returns(abi)}){.failed = false, .as.ok = ${result}};`,
+                                ];
+                            })(),
+                        ],
+                    },
+                    {
+                        head: `if (${outcome}.status == LM_STATUS_DECLARED_ERROR)`,
+                        body: [
+                            ...arms,
+                            cc`lm_boundary_fail("invalid-value", "invalid declared error tag");`,
+                        ],
+                    },
+                    {
+                        head: 'else',
+                        body: failHost('host-fault'),
+                    },
+                    cc`return (${returns(abi)}){.failed = true, .as.error = ${err}};`,
+                );
+            } else {
+                body.push(
+                    {
+                        head: `if (${status} != LM_STATUS_OK)`,
+                        body: failHost('host-fault'),
+                    },
+                    cc`${resultType} ${result};`,
+                    ...(() => {
+                        const helper = wireHelper(plan.signature.result, abi.result, 'in');
+                        const s = wireVar('status');
+                        return [
+                            cc`int ${s} = ${use(helper)}(${outcome}.as.ok.value, &${result});`,
+                            {
+                                head: `if (${s})`,
+                                body: [
+                                    releaseOutcome,
+                                    cc`lm_boundary_fail(${`${s} == LM_CONV_ALLOC ? "allocation" : "invalid-value"`}, "invalid host result");`,
+                                ],
+                            },
+                            releaseOutcome,
+                            cc`return ${result};`,
+                        ];
+                    })(),
+                );
+            }
+            boundaryHelpers.push({ signature, body });
+        });
+    };
+    const emitBoundaryExport = (entry: CBoundaryExportPlan) => {
+        if (!boundary) return;
+        const code =
+            program.code.find((candidate) => candidate.id === program.entries[entry.entry]) ??
+            unsupported('Missing exported entry code');
+        const abi = program.abis.find((candidate) => candidate.id === code.abi)!;
+        const symbol = entry.symbol;
+        refs.use(symbol);
+        refs.within(symbol, () => {
+            const argsParameter = entry.argsType ? `const ${entry.argsType} *args, ` : '';
+            const signature = `lm_status ${symbol}(lm_instance *instance, ${argsParameter}${entry.outcomeType} *out)`;
+            declarations.push(signature + ';');
+            const body: Statement[] = [
+                { head: 'if (!out)', body: ['return LM_STATUS_FATAL;'] },
+                cc`*out = (${entry.outcomeType}){0};`,
+                {
+                    head: 'if (!instance)',
+                    body: [
+                        cc`out->status = LM_STATUS_LIFECYCLE_ERROR;`,
+                        `out->as.failure = (lm_failure){"lifecycle", "null instance"};`,
+                        'return LM_STATUS_LIFECYCLE_ERROR;',
+                    ],
+                },
+                {
+                    head: 'if (!lm_enter(instance))',
+                    body: [
+                        cc`out->status = LM_STATUS_LIFECYCLE_ERROR;`,
+                        `out->as.failure = (lm_failure){"lifecycle", "entry is not available"};`,
+                        'return LM_STATUS_LIFECYCLE_ERROR;',
+                    ],
+                },
+                'lm_set_current(instance);',
+                'jmp_buf jump;',
+                'instance->jump = &jump;',
+                {
+                    head: 'if (setjmp(jump))',
+                    body: [
+                        'instance->jump = NULL;',
+                        'lm_set_current(NULL);',
+                        'lm_complete(instance, 1);',
+                        cc`out->status = LM_STATUS_FATAL;`,
+                        'out->as.failure = instance->pending;',
+                        'return LM_STATUS_FATAL;',
+                    ],
+                },
+            ];
+            const concreteArgs: Statement[] = [];
+            const callArgs: string[] = [];
+            entry.signature.parameters.forEach((parameter, index) => {
+                const layoutId = abi.arguments[index]!;
+                const value = wireVar('argument');
+                const helper = wireHelper(parameter, layoutId, 'in');
+                const s = wireVar('status');
+                body.push(cc`${type(layoutId)} ${value} = (${type(layoutId)}){0};`);
+                if (entry.argsType) {
+                    body.push(cc`int ${s} = ${use(helper)}(args->a${index}, &${value});`, {
+                        head: `if (${s})`,
+                        body: [
+                            cc`lm_boundary_fail(${`${s} == LM_CONV_ALLOC ? "allocation" : "invalid-value"`}, "invalid entry argument");`,
+                        ],
+                    });
+                } else unsupported('Parameter without an argument struct');
+                callArgs.push(value);
+            });
+            const raised = wireVar('raised');
+            const call = cc`${use(codes.get(code.id)!)}(NULL${callArgs.map((a) => cc`, ${a}`).join('')})`;
+            const finish = (statusExpr: string): Statement[] => [
+                'instance->jump = NULL;',
+                'lm_set_current(NULL);',
+                cc`lm_complete(instance, ${statusExpr} == LM_STATUS_FATAL);`,
+                cc`return ${statusExpr};`,
+            ];
+            const arena = wireVar('arena');
+            const allocateArena: Statement[] = [
+                `lm_arena *${arena} = malloc(sizeof *${arena});`,
+                {
+                    head: `if (!${arena})`,
+                    body: ['lm_boundary_fail("allocation", "output arena allocation failed");'],
+                },
+                cc`*${arena} = (lm_arena){0};`,
+            ];
+            if (abi.error) {
+                const err = wireVar('error');
+                body.push(cc`${returns(abi)} ${raised} = ${call};`);
+                const arms: Statement[] = [];
+                entry.signature.errors.cases.forEach((casePlan) => {
+                    const concrete = errorPayload(abi.error!, casePlan.name);
+                    if (!concrete) return;
+                    const arm: Statement[] = [
+                        ...allocateArena,
+                        `out->as.declared.error.tag = ${casePlan.discriminator};`,
+                    ];
+                    if (concrete.boxed)
+                        arm.push({
+                            head: `if (!${raised}.as.error.as.v${concrete.index})`,
+                            body: [
+                                `lm_release_arena(${arena});`,
+                                'lm_boundary_fail("invalid-value", "null declared error payload");',
+                            ],
+                        });
+                    casePlan.payload.forEach((payload, item) => {
+                        const payloadLayout =
+                            casePlan.payload.length === 1
+                                ? concrete.layout
+                                : (
+                                      layout(concrete.layout).fields[item] as
+                                          | { layout?: string }
+                                          | undefined
+                                  )?.layout;
+                        if (!payloadLayout) return;
+                        const helper = wireHelper(payload, payloadLayout, 'out');
+                        const s = wireVar('status');
+                        const source = concrete.boxed
+                            ? casePlan.payload.length === 1
+                                ? cc`*${raised}.as.error.as.v${concrete.index}`
+                                : cc`${raised}.as.error.as.v${concrete.index}->item${item}`
+                            : casePlan.payload.length === 1
+                              ? cc`${raised}.as.error.as.v${concrete.index}`
+                              : cc`${raised}.as.error.as.v${concrete.index}.item${item}`;
+                        arm.push(
+                            cc`int ${s} = ${use(helper)}(${source}, &out->as.declared.error.as.c${casePlan.discriminator}.v${item}, ${arena});`,
+                            {
+                                head: `if (${s})`,
+                                body: [
+                                    cc`${use('lm_release_arena')}(${arena});`,
+                                    cc`lm_boundary_fail(${`${s} == LM_CONV_ALLOC ? "allocation" : "invalid-value"`}, "invalid declared error");`,
+                                ],
+                            },
+                        );
+                    });
+                    arm.push(
+                        `out->status = LM_STATUS_DECLARED_ERROR;`,
+                        `out->owner.context = ${arena};`,
+                        `out->owner.release = lm_release_arena;`,
+                        ...finish('LM_STATUS_DECLARED_ERROR'),
+                    );
+                    arms.push({
+                        head: `if (${raised}.as.error.tag == ${concrete.tag})`,
+                        body: arm,
+                    });
+                });
+                body.push(
+                    {
+                        head: `if (${raised}.failed)`,
+                        body: [
+                            ...arms,
+                            'lm_boundary_fail("invalid-value", "unknown declared error tag");',
+                        ],
+                    },
+                    ...allocateArena,
+                    cc`${type(abi.result)} ${err} = ${raised}.as.ok;`,
+                );
+                const helper = wireHelper(entry.signature.result, abi.result, 'out');
+                const s = wireVar('status');
+                body.push(
+                    cc`int ${s} = ${use(helper)}(${err}, &out->as.ok.value, ${arena});`,
+                    {
+                        head: `if (${s})`,
+                        body: [
+                            cc`${use('lm_release_arena')}(${arena});`,
+                            cc`lm_boundary_fail(${`${s} == LM_CONV_ALLOC ? "allocation" : "invalid-value"`}, "invalid entry result");`,
+                        ],
+                    },
+                    `out->status = LM_STATUS_OK;`,
+                    `out->owner.context = ${arena};`,
+                    `out->owner.release = lm_release_arena;`,
+                    ...finish('LM_STATUS_OK'),
+                );
+            } else {
+                body.push(cc`${type(abi.result)} ${raised} = ${call};`, ...allocateArena);
+                const helper = wireHelper(entry.signature.result, abi.result, 'out');
+                const s = wireVar('status');
+                body.push(
+                    cc`int ${s} = ${use(helper)}(${raised}, &out->as.ok.value, ${arena});`,
+                    {
+                        head: `if (${s})`,
+                        body: [
+                            cc`${use('lm_release_arena')}(${arena});`,
+                            cc`lm_boundary_fail(${`${s} == LM_CONV_ALLOC ? "allocation" : "invalid-value"`}, "invalid entry result");`,
+                        ],
+                    },
+                    `out->status = LM_STATUS_OK;`,
+                    `out->owner.context = ${arena};`,
+                    `out->owner.release = lm_release_arena;`,
+                    ...finish('LM_STATUS_OK'),
+                );
+            }
+            boundaryHelpers.push({ name: symbol, signature, body });
+        });
+    };
     const nativeCodes = new Map<string, string>();
     for (const w of program.wrappers) {
+        if (w.kind === 'host') {
+            emitHostWrapper(w);
+            continue;
+        }
         if (w.kind !== 'native' || !nativeEntries.has(w.id)) continue;
         const abi = program.abis.find((a) => a.id === w.abi)!;
         const name = cText`native${nativeCodes.size}`;
         nativeCodes.set(w.id, name);
         refs.within(name, () => {
             const signature = cText`${returns(abi)} ${name}(void *environment${abi.arguments.map((id, i) => cText`, ${type(id)} arg${i}`).join('')})`;
-            declarations.push(new Declaration(name, signature + ';'));
+            declarations.push(signature + ';');
             const body: Statement[] = [
                 '(void)environment;',
                 ...abi.arguments.map((_, i) => cc`(void)arg${i};`),
@@ -3220,7 +4065,8 @@ export function lowerC(
                                         ? cc`, .${member(e.field)}=${use(codes.get(w.code)!)}`
                                         : w.kind === 'adapt-lens-result'
                                           ? cc`, .${member(e.field)}=${use(resultAdapters.get(w.id)!)}`
-                                          : w.kind === 'native' && nativeCodes.has(w.id)
+                                          : (w.kind === 'native' || w.kind === 'host') &&
+                                              nativeCodes.has(w.id)
                                             ? cc`, .${member(e.field)}=${use(nativeCodes.get(w.id)!)}`
                                             : '';
                                 })
@@ -4043,7 +4889,15 @@ export function lowerC(
                                                   args.map((a) => cc`, ${a}`),
                                                   '',
                                               )})`;
-                                else if (w?.kind === 'native') {
+                                else if (w?.kind === 'host') {
+                                    // A hosted operation has a generated trampoline that reads
+                                    // the current instance and calls the host table. It always
+                                    // returns its ABI's `returns` shape.
+                                    expr = cc`${wrapperFunction(w.id)}(NULL${joinCode(
+                                        args.map((a) => cc`, ${a}`),
+                                        '',
+                                    )})`;
+                                } else if (w?.kind === 'native') {
                                     if (abi.error) {
                                         expr = cc`${wrapperFunction(w.id)}(NULL${joinCode(
                                             args.map((a) => cc`, ${a}`),
@@ -4301,6 +5155,15 @@ export function lowerC(
             signature:
                 '_Noreturn void laminar_trap(const char *code, const char *message, const char *file, int64_t start, int64_t end)',
             body: [
+                ...(options.boundary
+                    ? [
+                          'lm_instance *trapInstance = lm_current();',
+                          {
+                              head: 'if (trapInstance)',
+                              body: ['lm_boundary_fail("deferred-type-error", message);'],
+                          },
+                      ]
+                    : []),
                 'fflush(stdout);',
                 'fprintf(stderr, "laminar trap [%s]: %s\\n", code, message);',
                 {
@@ -4664,6 +5527,14 @@ export function lowerC(
             { head: 'else', body: ['printf("%.17g", x);'] },
         ],
     });
+    if (options.boundary) {
+        for (const entry of options.boundary.exports) emitBoundaryExport(entry);
+        functions.push(...helpers.slice(emittedHelpers), ...boundaryHelpers);
+        return {
+            declarations: retainedDeclarations(),
+            functions: retainedFunctions(functions),
+        };
+    }
     if (options.exports) {
         // Everything a host export mentions is a root: this code has no owner.
         const unit = libraryExports(options.exports);

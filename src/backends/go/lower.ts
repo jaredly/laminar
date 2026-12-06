@@ -62,6 +62,11 @@ import { derefText, memberText, same, isExpr, type Expr } from '../../backend/im
 import { goTypes, fingerprint } from './types.ts';
 import { loopSelfTailCalls } from './tail-calls.ts';
 import { reachableGo } from './reachable.ts';
+import type {
+    GoBoundaryExportPlan,
+    GoBoundaryOptions,
+    WireValuePlan,
+} from '../../backend/boundary-plan.ts';
 import {
     lowerWritebacks,
     type JoinGroup,
@@ -88,7 +93,14 @@ const unsupported = (message: string): never => {
 };
 
 /** Lower ConcreteProgram to Go syntax tree. */
-export function lowerGo(program: ConcreteProgram, options: { dispatch?: boolean } = {}): GoFile {
+export function lowerGo(
+    program: ConcreteProgram,
+    options: {
+        dispatch?: boolean;
+        /** Stage-2 synchronous host boundary: conversions, host calls and entry run functions. */
+        boundary?: GoBoundaryOptions;
+    } = {},
+): GoFile {
     // Keep references attached to emitted expressions as they are assembled.
     // Local-bearing templates/joins use these helpers; external formatters must
     // supply their input references with format/derive; field names are literals.
@@ -634,6 +646,429 @@ ${joinCode(
             .flatMap((c) => c.entries.map((e) => e.wrapper)),
         ...program.wrappers.flatMap((w) => ('source' in w ? [w.source] : [])),
     ]);
+    // Stage-2 host-boundary support. The generated `bindings` package declares the wire
+    // types, lifecycle and outcome protocol; `program.go` (this file) emits conversions,
+    // host-call glue and the per-export run functions.
+    const boundary = options.boundary;
+    const boundaryHelpers: GoFunction[] = [];
+    const boundaryHelperNames = new Map<string, string>();
+    const boundaryHelperTaken = new Set<string>();
+    let boundaryVariables = 0;
+    const boundaryVar = (base: string) => `${base}${boundaryVariables++}`;
+    const goWireType = (plan: WireValuePlan): string => {
+        switch (plan.kind) {
+            case 'unit':
+                return 'struct{}';
+            case 'bool':
+                return 'bool';
+            case 'u8':
+                return 'uint8';
+            case 'u32':
+                return 'uint32';
+            case 'int':
+                return 'int64';
+            case 'u64':
+                return 'uint64';
+            case 'float':
+                return 'float64';
+            case 'string':
+                return 'string';
+            case 'bytes':
+                return '[]byte';
+            case 'record':
+                return `Lm_${plan.fingerprint}`;
+        }
+    };
+    const goWireField = (plan: { hex: string }): string => `F_${plan.hex}`;
+    const goZeroWire = (plan: WireValuePlan): string => {
+        switch (plan.kind) {
+            case 'unit':
+                return 'struct{}{}';
+            case 'bool':
+                return 'false';
+            case 'string':
+                return '""';
+            case 'bytes':
+                return 'nil';
+            case 'record':
+                return `${goWireType(plan)}{}`;
+            default:
+                return '0';
+        }
+    };
+    if (boundary)
+        declarations.push(
+            new Declaration(
+                'lmBoundaryFailure',
+                'type lmBoundaryFailure struct { code string; message string }',
+            ),
+        );
+    const wireHelper = (plan: WireValuePlan, layoutId: string, direction: 'in' | 'out'): string => {
+        const key = `${direction}:${plan.fingerprint}:${layoutId}`;
+        const cached = boundaryHelperNames.get(key);
+        if (cached) return cached;
+        const concrete = type(layoutId);
+        const wire = goWireType(plan);
+        let name = `lmBoundaryWire${direction === 'in' ? 'In' : 'Out'}_${plan.fingerprint}`;
+        while (boundaryHelperTaken.has(name)) name += 'X';
+        boundaryHelperTaken.add(name);
+        boundaryHelperNames.set(key, name);
+        const signature =
+            direction === 'in'
+                ? `func ${name}(value ${wire}) (${concrete}, bool)`
+                : `func ${name}(value ${concrete}) (${wire}, bool)`;
+        const body: Statement[] = [];
+        const concreteLayout = layout(layoutId);
+        if (
+            plan.kind === 'record' &&
+            concreteLayout.kind === 'union' &&
+            concreteLayout.fields.length === 1 &&
+            concreteLayout.fields[0]!.kind !== 'code' &&
+            concreteLayout.fields[0]!.kind !== 'tag' &&
+            concreteLayout.fields[0]!.layout
+        ) {
+            const variant = concreteLayout.fields[0]!;
+            const boxed = variant.kind === 'pointer';
+            const payload = variant.layout!;
+            const payloadType = type(payload);
+            const tag = tagValue(layoutId, 0);
+            const child = wireHelper(plan, payload, direction);
+            if (direction === 'in') {
+                const value0 = boundaryVar('payload');
+                const ok = boundaryVar('ok');
+                body.push(`${value0}, ${ok} := ${child}(value)`);
+                body.push(`if !${ok} { return ${zero(layoutId)}, false }`);
+                if (boxed) {
+                    body.push(
+                        `${value0}Box := new(${payloadType})`,
+                        `*${value0}Box = ${value0}`,
+                        `return ${type(layoutId)}{tag: ${tag}, v0: ${value0}Box}, true`,
+                    );
+                } else {
+                    body.push(`return ${type(layoutId)}{tag: ${tag}, v0: ${value0}}, true`);
+                }
+            } else {
+                const value0 = boundaryVar('payload');
+                body.push(`if value.tag != ${tag} { return ${goZeroWire(plan)}, false }`);
+                if (boxed) {
+                    body.push(
+                        `if value.v0 == nil { return ${goZeroWire(plan)}, false }`,
+                        `${value0} := *value.v0`,
+                    );
+                } else {
+                    body.push(`${value0} := value.v0`);
+                }
+                body.push(`return ${child}(${value0})`);
+            }
+        } else if (plan.kind === 'record') {
+            const record = layout(layoutId);
+            if (record.kind === 'unit' || plan.fields.length === 0) {
+                // An empty record erases to the unit layout; the wire side is an empty struct.
+                body.push(
+                    direction === 'in'
+                        ? `return ${zero(layoutId)}, true`
+                        : 'return struct{}{}, true',
+                );
+            } else {
+                if (record.kind !== 'record')
+                    unsupported('Wire record conversion needs a concrete record layout');
+                if (direction === 'in') {
+                    const out = boundaryVar('out');
+                    const ok = boundaryVar('ok');
+                    body.push(`var ${out} ${concrete}`, `var ${ok} bool`);
+                    for (const field of plan.fields) {
+                        const child = record.fields[field.concreteIndex];
+                        if (!child || child.kind !== 'value')
+                            return unsupported('Wire record field has no concrete value storage');
+                        const helper = wireHelper(field.plan, child.layout, 'in');
+                        body.push(
+                            `${out}.item${field.concreteIndex}, ${ok} = ${helper}(value.${goWireField(field)})`,
+                            { head: `if !${ok}`, body: [`return ${out}, false`] },
+                        );
+                    }
+                    body.push(`return ${out}, true`);
+                } else {
+                    const out = boundaryVar('out');
+                    const ok = boundaryVar('ok');
+                    body.push(`var ${out} ${wire}`, `var ${ok} bool`);
+                    for (const field of plan.fields) {
+                        const child = record.fields[field.concreteIndex];
+                        if (!child || child.kind !== 'value')
+                            return unsupported('Wire record field has no concrete value storage');
+                        const helper = wireHelper(field.plan, child.layout, 'out');
+                        body.push(
+                            `${out}.${goWireField(field)}, ${ok} = ${helper}(value.item${field.concreteIndex})`,
+                            { head: `if !${ok}`, body: [`return ${out}, false`] },
+                        );
+                    }
+                    body.push(`return ${out}, true`);
+                }
+            }
+        } else if (plan.kind === 'unit') {
+            body.push(
+                direction === 'in' ? `return ${zero(layoutId)}, true` : 'return struct{}{}, true',
+            );
+        } else if (plan.kind === 'string') {
+            body.push(
+                { head: 'if !utf8.ValidString(value)', body: [`return ${zero(layoutId)}, false`] },
+                'return value, true',
+            );
+        } else if (plan.kind === 'bytes') {
+            if (direction === 'in') {
+                const out = boundaryVar('out');
+                body.push(
+                    { head: 'if value == nil', body: [`return ${zero(layoutId)}, true`] },
+                    `${out} := make(${concrete}, len(value))`,
+                    `copy(${out}, value)`,
+                    `return ${out}, true`,
+                );
+            } else body.push('return append([]byte(nil), value...), true');
+        } else {
+            // Scalars and Bool use identical Go spellings on both sides.
+            body.push('return value, true');
+        }
+        boundaryHelpers.push({ signature, body });
+        return name;
+    };
+    /** The concrete union variant index and payload layout of one checked-error case. */
+    const goErrorPayload = (errorLayout: string, caseName: string) => {
+        const union = layout(errorLayout);
+        const index = union.fields.findIndex((field) => field.name === caseName);
+        if (index < 0) return undefined;
+        const variant = union.fields[index]!;
+        if (variant.kind !== 'value' && variant.kind !== 'pointer') return undefined;
+        if (!variant.layout) return undefined;
+        return {
+            index,
+            layout: variant.layout,
+            tag: tagValue(errorLayout, index),
+            boxed: variant.kind === 'pointer',
+        };
+    };
+    const emitGoHostWrapper = (
+        w: Extract<ConcreteProgram['wrappers'][number], { kind: 'host' }>,
+    ) => {
+        if (!boundary) return;
+        const plan =
+            boundary.hosts.find((entry) => entry.definition === w.definition) ??
+            unsupported(`Missing host plan for ${w.definition}`);
+        const abi = program.abis.find((entry) => entry.id === w.abi)!;
+        const name = goText`native${nativeCodes.size}`;
+        nativeCodes.set(w.id, name);
+        const parameters = abi.arguments.map((id, i) => goText`arg${i} ${type(id)}`).join(', ');
+        const signature = goText`func ${name}(_ any${parameters ? goText`, ${parameters}` : ''}) ${returns(abi)}`;
+        const body: Statement[] = [
+            'instance := lmBoundaryCurrentInstance()',
+            {
+                head: 'if instance == nil',
+                body: [
+                    'panic(lmBoundaryFailure{code: "host-fault", message: "no current instance"})',
+                ],
+            },
+        ];
+        const wireArgs: string[] = [];
+        plan.signature.parameters.forEach((parameter, index) => {
+            if (parameter.kind === 'unit') return;
+            const helper = wireHelper(parameter, abi.arguments[index]!, 'out');
+            const value = boundaryVar('wire');
+            const ok = boundaryVar('ok');
+            body.push(`${value}, ${ok} := ${helper}(arg${index})`, {
+                head: `if !${ok}`,
+                body: [
+                    'panic(lmBoundaryFailure{code: "invalid-value", message: "invalid operation argument"})',
+                ],
+            });
+            wireArgs.push(value);
+        });
+        const outcome = boundaryVar('outcome');
+        body.push(
+            `${outcome} := instance.host.${plan.symbol}(${wireArgs.join(', ')})`,
+            `switch ${outcome}.Status {`,
+            'case StatusOk:',
+            ...(() => {
+                const helper = wireHelper(plan.signature.result, abi.result, 'in');
+                const value = boundaryVar('value');
+                const ok = boundaryVar('ok');
+                return [
+                    `\t${value}, ${ok} := ${helper}(${outcome}.Value)`,
+                    `\tif !${ok} { panic(lmBoundaryFailure{code: "invalid-value", message: "invalid host result"}) }`,
+                    abi.error
+                        ? `\treturn ${value}, ${zero(abi.error)}, false`
+                        : `\treturn ${value}`,
+                ];
+            })(),
+        );
+        if (abi.error) {
+            body.push('case StatusDeclaredError:');
+            const errorType = type(abi.error);
+            const err = boundaryVar('err');
+            const ok = boundaryVar('ok');
+            const lines: string[] = [`var ${err} ${errorType}`, `var ${ok} bool`];
+            lines.push(`switch ${outcome}.Error.Case {`);
+            plan.signature.errors.cases.forEach((entry) => {
+                const concrete = goErrorPayload(abi.error!, entry.name);
+                if (!concrete) return;
+                lines.push(`case ${entry.discriminator}:`);
+                lines.push(`\t${err}.tag = ${concrete.tag}`);
+                const box = concrete.boxed ? boundaryVar('errorBox') : undefined;
+                if (box) lines.push(`\t${box} := new(${type(concrete.layout)})`);
+                entry.payload.forEach((payload, item) => {
+                    const payloadLayout =
+                        entry.payload.length === 1
+                            ? concrete.layout
+                            : (() => {
+                                  const field = layout(concrete.layout).fields[item];
+                                  return field && field.kind === 'value' ? field.layout : undefined;
+                              })();
+                    if (!payloadLayout) return;
+                    const helper = wireHelper(payload, payloadLayout, 'in');
+                    const target = box
+                        ? entry.payload.length === 1
+                            ? `*${box}`
+                            : `${box}.item${item}`
+                        : entry.payload.length === 1
+                          ? `${err}.v${concrete.index}`
+                          : `${err}.v${concrete.index}.item${item}`;
+                    lines.push(
+                        `\t${target}, ${ok} = ${helper}(${outcome}.Error.${wireErrorField(entry.discriminator, item)})`,
+                        `\tif !${ok} { panic(lmBoundaryFailure{code: "invalid-value", message: "invalid declared error"}) }`,
+                    );
+                });
+                if (box) lines.push(`\t${err}.v${concrete.index} = ${box}`);
+                lines.push(`\treturn ${zero(abi.result)}, ${err}, true`);
+            });
+            lines.push('default:');
+            lines.push(
+                '\tpanic(lmBoundaryFailure{code: "invalid-value", message: "invalid declared error tag"})',
+            );
+            lines.push('}');
+            body.push('\t' + lines.join('\n\t'));
+        }
+        body.push(
+            'default:',
+            `\tif ${outcome}.Status == StatusFatal {`,
+            `\t\tif ${outcome}.Failure != nil {`,
+            `\t\t\tpanic(lmBoundaryFailure{code: ${outcome}.Failure.Code, message: ${outcome}.Failure.Message})`,
+            '\t\t}',
+            '\t\tpanic(lmBoundaryFailure{code: "host-fault", message: "host operation failed"})',
+            '\t}',
+            '\tpanic(lmBoundaryFailure{code: "invalid-value", message: "invalid host outcome status"})',
+            '}',
+        );
+        boundaryHelpers.push({ signature, body });
+    };
+    const emitGoRun = (entry: GoBoundaryExportPlan) => {
+        if (!boundary) return;
+        const codeId = program.entries[entry.entry];
+        if (!codeId) unsupported('Missing exported entry code');
+        const abi = program.abis.find((candidate) => candidate.id === codeById.get(codeId)!.abi)!;
+        const alias = entry.outcomeAlias;
+        const argsParameter = entry.argsType ? `args ${entry.argsType}` : '';
+        const signature = `func ${entry.runFunction}(${argsParameter}) ${alias}`;
+        const body: Statement[] = [];
+        const callArgs: string[] = [];
+        entry.signature.parameters.forEach((parameter, index) => {
+            const helper = wireHelper(parameter, abi.arguments[index]!, 'in');
+            const value = boundaryVar('argument');
+            const ok = boundaryVar('ok');
+            const source = entry.argsType ? `args.A${index}` : undefined;
+            if (!source) unsupported('Parameter without an argument struct');
+            body.push(`${value}, ${ok} := ${helper}(${source})`, {
+                head: `if !${ok}`,
+                body: [
+                    `return ${alias}{Status: StatusFatal, Failure: &Fatal{Code: "invalid-value", Message: "invalid entry argument"}}`,
+                ],
+            });
+            callArgs.push(value);
+        });
+        const call = String(callCode(codeId, () => 'nil', callArgs));
+        const resultHelper = wireHelper(entry.signature.result, abi.result, 'out');
+        if (abi.error) {
+            const result = boundaryVar('result');
+            const err = boundaryVar('error');
+            const failed = boundaryVar('failed');
+            body.push(`${result}, ${err}, ${failed} := ${call}`);
+            const errorType = `LmE_${entry.signature.errors.fingerprint}`;
+            const wireErr = boundaryVar('wireError');
+            const ok = boundaryVar('ok');
+            body.push(
+                `if ${failed} {`,
+                `\tvar ${wireErr} ${errorType}`,
+                `\tvar ${ok} bool`,
+                `\tswitch ${err}.tag {`,
+            );
+            entry.signature.errors.cases.forEach((casePlan) => {
+                const concrete = goErrorPayload(abi.error!, casePlan.name);
+                if (!concrete) return;
+                body.push(`\tcase ${concrete.tag}:`);
+                body.push(`\t\t${wireErr}.Case = ${casePlan.discriminator}`);
+                if (concrete.boxed)
+                    body.push(
+                        `\t\tif ${err}.v${concrete.index} == nil { return ${alias}{Status: StatusFatal, Failure: &Fatal{Code: "invalid-value", Message: "null declared error payload"}} }`,
+                    );
+                casePlan.payload.forEach((payload, item) => {
+                    const payloadLayout =
+                        casePlan.payload.length === 1
+                            ? concrete.layout
+                            : (() => {
+                                  const field = layout(concrete.layout).fields[item];
+                                  return field && field.kind === 'value' ? field.layout : undefined;
+                              })();
+                    if (!payloadLayout) return;
+                    const helper = wireHelper(payload, payloadLayout, 'out');
+                    const field = `${wireErr}.${wireErrorField(casePlan.discriminator, item)}`;
+                    const source = concrete.boxed
+                        ? casePlan.payload.length === 1
+                            ? `*${err}.v${concrete.index}`
+                            : `${err}.v${concrete.index}.item${item}`
+                        : casePlan.payload.length === 1
+                          ? `${err}.v${concrete.index}`
+                          : `${err}.v${concrete.index}.item${item}`;
+                    body.push(
+                        `\t\t${field}, ${ok} = ${helper}(${source})`,
+                        `\t\tif !${ok} { return ${alias}{Status: StatusFatal, Failure: &Fatal{Code: "invalid-value", Message: "invalid declared error"}} }`,
+                    );
+                });
+                body.push(`\t\treturn ${alias}{Status: StatusDeclaredError, Error: ${wireErr}}`);
+            });
+            body.push(
+                `\tdefault:`,
+                `\t\treturn ${alias}{Status: StatusFatal, Failure: &Fatal{Code: "invalid-value", Message: "invalid declared error tag"}}`,
+                `\t}`,
+                `}`,
+            );
+            const value = boundaryVar('value');
+            const ok2 = boundaryVar('ok');
+            body.push(
+                `${value}, ${ok2} := ${resultHelper}(${result})`,
+                {
+                    head: `if !${ok2}`,
+                    body: [
+                        `return ${alias}{Status: StatusFatal, Failure: &Fatal{Code: "invalid-value", Message: "invalid entry result"}}`,
+                    ],
+                },
+                `return ${alias}{Status: StatusOk, Value: ${value}}`,
+            );
+        } else {
+            const result = boundaryVar('result');
+            body.push(`${result} := ${call}`);
+            const value = boundaryVar('value');
+            const ok = boundaryVar('ok');
+            body.push(
+                `${value}, ${ok} := ${resultHelper}(${result})`,
+                {
+                    head: `if !${ok}`,
+                    body: [
+                        `return ${alias}{Status: StatusFatal, Failure: &Fatal{Code: "invalid-value", Message: "invalid entry result"}}`,
+                    ],
+                },
+                `return ${alias}{Status: StatusOk, Value: ${value}}`,
+            );
+        }
+        boundaryHelpers.push({ signature, body });
+    };
+    const wireErrorField = (discriminator: number, item: number): string =>
+        `C${discriminator}V${item}`;
     const nativeCodes = new Map<string, string>();
     /** `charList` splits a string at code point boundaries into a list, built last first. */
     const charLists = new Map<string, string>();
@@ -1383,6 +1818,10 @@ ${joinCode(
     };
 
     for (const w of program.wrappers) {
+        if (w.kind === 'host') {
+            emitGoHostWrapper(w);
+            continue;
+        }
         if (w.kind !== 'native' || !nativeEntries.has(w.id)) continue;
         const abi = program.abis.find((a) => a.id === w.abi)!;
         const name = goText`native${nativeCodes.size}`;
@@ -3626,7 +4065,10 @@ ${joinCode(
                                 if (w.kind === 'adapt-lens-result') {
                                     return go`, ${field(e.field)}: ${resultAdapters.get(w.id)}`;
                                 }
-                                if (w.kind === 'native' && nativeCodes.has(w.id)) {
+                                if (
+                                    (w.kind === 'native' || w.kind === 'host') &&
+                                    nativeCodes.has(w.id)
+                                ) {
                                     return go`, ${field(e.field)}: ${nativeCodes.get(w.id)}`;
                                 }
                                 return '';
@@ -3906,6 +4348,11 @@ ${joinCode(
                                                 args.map((a) => go`, ${a}`),
                                                 '',
                                             )})`;
+                            } else if (w?.kind === 'host') {
+                                expr = go`${nativeCodes.get(w.id)!}(nil${joinCode(
+                                    args.map((a) => go`, ${a}`),
+                                    '',
+                                )})`;
                             } else if (w?.kind === 'native') {
                                 expr = abi.error
                                     ? go`${nativeCodes.get(w.id)!}(nil${joinCode(
@@ -4758,6 +5205,41 @@ ${joinCode(
               ? l.fields.some((f) => f.kind === 'value' && printedValue(f.layout))
               : true;
     };
+    if (options.boundary) {
+        for (const entry of options.boundary.exports) emitGoRun(entry);
+        boundaryHelpers.push({
+            signature: 'func lmBoundaryPanicInfo(value any) (string, string)',
+            body: [
+                'switch v := value.(type) {',
+                'case lmBoundaryFailure:',
+                '\treturn v.code, v.message',
+                'case laminarDiagnostic:',
+                '\treturn "deferred-type-error", v.message',
+                'default:',
+                '\treturn "panic", "host or runtime panic"',
+                '}',
+            ],
+        });
+        functions.push(...helpers, ...boundaryHelpers);
+        return reachableGo(
+            {
+                packageName: options.boundary.packageName,
+                imports: [
+                    ...new Set([
+                        'fmt',
+                        'math',
+                        'strconv',
+                        'strings',
+                        'unicode/utf8',
+                        ...hostImports,
+                    ]),
+                ],
+                declarations,
+                functions,
+            },
+            [...options.boundary.exports.map((entry) => entry.runFunction), 'lmBoundaryPanicInfo'],
+        );
+    }
     const mainBody: Statement[] = [];
     /** Run one entry and print what it returns. */
     const runEntry = (entry: string, v: Expr, body: Statement[]) => {

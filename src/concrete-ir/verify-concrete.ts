@@ -486,7 +486,7 @@ export function verifyConcreteProgram(p: ConcreteProgram): void {
             ]);
             const source = wrapper(concreteName('wrapper', rawKey));
             if (
-                !['invoke', 'native'].includes(source.kind) ||
+                !['invoke', 'native', 'host'].includes(source.kind) ||
                 w.source !== source.id ||
                 w.from !== from.id ||
                 w.to !== to.id ||
@@ -514,13 +514,18 @@ export function verifyConcreteProgram(p: ConcreteProgram): void {
                 w.ownership !== 'transfer-captures-and-free'
             )
                 fail('Invoke wrapper/code ABI mismatch');
-        } else if (w.kind === 'native') {
+        } else if (w.kind === 'native' || w.kind === 'host') {
+            // Hosted operations reach the same wrapper contract as runtime natives, but name a
+            // hosted definition instead of a runtime import and are marked `host`.
+            const hosted = !!p.hostOperations?.includes(contract.target);
             if (
+                w.kind !== (hosted ? 'host' : 'native') ||
                 w.definition !== contract.target ||
-                !p.semantic.program.imports.some((x) => x.definition === w.definition) ||
+                (!hosted &&
+                    !p.semantic.program.imports.some((x) => x.definition === w.definition)) ||
                 w.ownership !== 'no-environment'
             )
-                fail('Native wrapper contract mismatch');
+                fail('Native/host wrapper contract mismatch');
         } else fail('Invocation uses a disposer');
     }
     for (const c of cs.values()) {

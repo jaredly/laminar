@@ -2,9 +2,13 @@
 
 Status: implemented for stage 1 of
 [host bindings and artifacts](plans/host-bindings-and-artifacts-plan.md) only. This document
-describes the internal input API, its validation rules and the fixture builder. **No C/Go code
-generation, assembly recipe, file parsing, tool invocation or build caching exists yet.** Stage 1
-chooses the types later stages build on; it does not emit or assemble anything.
+describes the internal input API, its validation rules and the fixture builder. Stage 1 chooses
+the types later stages build on; it does not emit or assemble anything.
+
+Stage 2 generation now consumes this representation: see
+[host-bindings-codegen.md](host-bindings-codegen.md) for `emitBoundary`, the generated C/Go
+interfaces, the outcome/lifecycle protocol and the declarative recipe. Assembly (stage 3),
+manifest parsing, tool invocation and caching still do not exist.
 
 ## Entry point
 

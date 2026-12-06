@@ -61,10 +61,17 @@ type Group = {
     record?: CallableLayout;
 };
 
+/**
+ * Stable identities of hosted operations. Their wrappers are `kind: 'host'` so backends
+ * generate host-call glue instead of looking for a runtime import.
+ */
+export type HostOperationSet = ReadonlySet<string>;
+
 /** Materialize representation variants as independently verifiable code and explicit typed callables. */
 export function lowerConcreteProgram(
     input: SpecializedProgram,
     provided?: RepresentationAnalysis,
+    hostOperations: HostOperationSet = new Set(),
 ): ConcreteProgram {
     const semantic = freezeTree(structuredClone(input));
     const analysis = freezeTree(structuredClone(provided ?? inferRepresentations(semantic)));
@@ -333,15 +340,25 @@ export function lowerConcreteProgram(
                   code: codeName(c.target),
                   ownership: 'transfer-captures-and-free',
               }
-            : {
-                  id,
-                  key,
-                  kind: 'native',
-                  abi,
-                  environment,
-                  definition: c.target,
-                  ownership: 'no-environment',
-              };
+            : hostOperations.has(c.target)
+              ? {
+                    id,
+                    key,
+                    kind: 'host',
+                    abi,
+                    environment,
+                    definition: c.target,
+                    ownership: 'no-environment',
+                }
+              : {
+                    id,
+                    key,
+                    kind: 'native',
+                    abi,
+                    environment,
+                    definition: c.target,
+                    ownership: 'no-environment',
+                };
         wrappers.set(id, w);
         return w;
     }
@@ -687,6 +704,7 @@ export function lowerConcreteProgram(
             abis: finished.abis.map((a) => a.id).sort(),
             code: code.map((c) => c.id).sort(),
         },
+        ...(hostOperations.size ? { hostOperations: [...hostOperations].sort() } : {}),
     };
     if (verifyIR) verifyConcreteProgram(output);
     return freezeTree(output);
@@ -699,6 +717,8 @@ export type ConcreteCompileOptions = {
     maxVariants?: number;
     maxWorkItems?: number;
     layoutDefinitions?: readonly NominalLayoutDefinition[];
+    /** Stable identities of hosted operations, whose wrappers become `kind: 'host'`. */
+    hostOperations?: readonly string[];
 };
 
 /** Compatibility facade for generic typed callers. */
@@ -736,5 +756,5 @@ export function compileOptimizedConcreteProgram(
             r.parameters ? [{ unit: semantic.roots[i]!, entry: i, arguments: r.parameters }] : [],
         ),
     });
-    return lowerConcreteProgram(semantic, analysis);
+    return lowerConcreteProgram(semantic, analysis, new Set(options.hostOperations ?? []));
 }

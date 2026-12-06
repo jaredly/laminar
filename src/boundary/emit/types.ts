@@ -1,0 +1,92 @@
+// Stage 2 types: the pure, deterministic result of `emitBoundary`. Nothing here performs I/O;
+// stage 3 consumes the files and the declarative recipe and does the assembling.
+import type { OptimizationOptions } from '../../optimized-ir/optimized-ir.ts';
+import type { AssemblyAsset, BoundaryProfile } from '../types.ts';
+
+/** An explicit additional generated-input fingerprint supplied by the caller. */
+export type GeneratedInputFingerprint = {
+    readonly id: string;
+    readonly fingerprint: string;
+};
+
+/** Emission options: optimization plus caller-known extra generated inputs. */
+export type EmitOptions = {
+    readonly optimization?: OptimizationOptions;
+    readonly additionalFingerprints?: readonly GeneratedInputFingerprint[];
+};
+
+/** Every emitted regular file carries one of the plan's inventory roles. */
+export type EmittedFileRole = 'source' | 'binding' | 'recipe' | 'asset';
+
+export type EmittedFile = {
+    /** Normalized path relative to the artifact root, using `/` separators. */
+    readonly path: string;
+    readonly role: EmittedFileRole;
+    /** Exact file bytes; `text` is the UTF-8 decoding used for generated text files. */
+    readonly bytes: Uint8Array;
+    readonly text: string;
+    /** Lowercase hex SHA-256 of `bytes`. */
+    readonly sha256: string;
+};
+
+export type EmittedFileInventoryEntry = {
+    readonly path: string;
+    readonly role: EmittedFileRole;
+    readonly sha256: string;
+    readonly bytes: number;
+};
+
+export type RecipeGeneratedInput = {
+    readonly path: string;
+    readonly role: EmittedFileRole;
+    readonly sha256: string;
+};
+
+/** One declared host input source root. Stage 3 materializes and fingerprints it. */
+export type RecipeSourceRoot = string;
+
+/**
+ * The declarative assembly recipe. Stage 2 keeps it as a typed object; stage 3 serializes it as
+ * TOML at `build/recipe.json`, stages the declared host inputs and invokes tools. `sources` and
+ * `sourceRoots` include the generated program source, so the recipe is useful even before the
+ * caller supplies host sources.
+ */
+export type AssemblyRecipe = {
+    readonly schemaVersion: 1;
+    readonly profile: BoundaryProfile;
+    readonly targetKey: string;
+    readonly abiVersion: number;
+    readonly generatorVersion: number;
+    readonly abiFingerprint: string;
+    readonly output: 'executable';
+    readonly bindings: string;
+    readonly assets: readonly AssemblyAsset[];
+    readonly generated: readonly RecipeGeneratedInput[];
+    readonly additionalFingerprints: readonly GeneratedInputFingerprint[];
+} & (
+    | {
+          readonly kind: 'c-native';
+          readonly sources: readonly string[];
+          readonly sourceRoots: readonly RecipeSourceRoot[];
+          readonly includeRoots: readonly string[];
+      }
+    | {
+          readonly kind: 'go-native';
+          readonly module: string;
+      }
+);
+
+/**
+ * The complete emission product. It has no output directory, process handle or absolute path:
+ * assembly (stage 3) is the only component allowed to touch the filesystem.
+ */
+export type EmittedBoundary = {
+    readonly profile: BoundaryProfile;
+    readonly targetKey: string;
+    readonly abiVersion: number;
+    readonly generatorVersion: number;
+    readonly abiFingerprint: string;
+    readonly files: readonly EmittedFile[];
+    readonly inventory: readonly EmittedFileInventoryEntry[];
+    readonly recipe: AssemblyRecipe;
+};

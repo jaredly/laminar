@@ -195,16 +195,18 @@ export function lconcrete(program: ConcreteProgram, options: ConcretePrintOption
                             ? words('invoke', name(v.code))
                             : v.kind === 'native'
                               ? words('native', quote(v.definition))
-                              : v.kind === 'adapt-lens-result'
-                                ? words(
-                                      'adapt-lens-result',
-                                      name(v.source),
-                                      quote(v.from),
-                                      '->',
-                                      quote(v.to),
-                                      tuple(v.order),
-                                  )
-                                : words('dispose', tuple(v.captures.map(name))),
+                              : v.kind === 'host'
+                                ? words('host', quote(v.definition))
+                                : v.kind === 'adapt-lens-result'
+                                  ? words(
+                                        'adapt-lens-result',
+                                        name(v.source),
+                                        quote(v.from),
+                                        '->',
+                                        quote(v.to),
+                                        tuple(v.order),
+                                    )
+                                  : words('dispose', tuple(v.captures.map(name))),
                         v.ownership,
                     ),
                 ),

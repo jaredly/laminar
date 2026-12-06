@@ -52,6 +52,18 @@ export {
     SUPPORTED_ABI_VERSION,
 } from './types.ts';
 export { validateBoundary } from './validate.ts';
+export { emitBoundary } from './emit/index.ts';
+export type {
+    AssemblyRecipe,
+    EmitOptions,
+    EmittedBoundary,
+    EmittedFile,
+    EmittedFileInventoryEntry,
+    EmittedFileRole,
+    GeneratedInputFingerprint,
+    RecipeGeneratedInput,
+    RecipeSourceRoot,
+} from './emit/index.ts';
 export {
     canonicalJson,
     canonicalEffects,

@@ -13,10 +13,11 @@ const keywords = new Set(
         ' ',
     ),
 );
-// These predeclared names appear in generated expressions. Shadowing one would
-// change the meaning of that code. min/max, for example, are safe source names.
+// Every predeclared identifier generated program code or the generated host package may
+// mention. Shadowing one changes the meaning of that code; a source definition named
+// `recover`, for example, must not shadow the builtin the lifecycle uses.
 const builtins = new Set(
-    `any append bool byte float64 int len make new nil panic rune string true false uint32`.split(
+    `any append bool byte cap clear close complex copy delete float64 imag int len make max min new nil panic print println real recover rune string true false uint8 uint32 uint64 int64 float32`.split(
         ' ',
     ),
 );

@@ -13,7 +13,7 @@ const tokens = (code: string): string[] =>
         .map((m) => m[0])
         .filter((t) => /^[A-Za-z_]/.test(t) || t === '.');
 
-export function reachableGo(file: GoFile): GoFile {
+export function reachableGo(file: GoFile, extraRoots: readonly string[] = []): GoFile {
     const declarations = file.declarations ?? [];
     const functions = file.functions ?? [];
     const name = (s: string | Declaration) =>
@@ -33,7 +33,7 @@ export function reachableGo(file: GoFile): GoFile {
             ...tokens(f.signature + '\n' + printGoStatements(f.body).join('\n')),
         ]);
     }
-    const roots = ['main', 'init'];
+    const roots = ['main', 'init', ...extraRoots];
     // Initializers are roots even when their result is unused.
     for (const d of declarations)
         if (d instanceof Declaration ? d.root : /^var\b[\s\S]*=/.test(d)) roots.push(name(d)!);

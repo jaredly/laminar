@@ -47,6 +47,13 @@ export type ConcreteWrapper = {
 } & (
     | { kind: 'invoke'; code: string; ownership: 'transfer-captures-and-free' }
     | { kind: 'native'; definition: string; ownership: 'no-environment' }
+    /**
+     * A hosted operation supplied by the foreign host (stage 2 of the host-bindings plan). It
+     * has no Laminar body and no runtime import: `definition` is the stable operation identity
+     * the generated glue dispatches on. Keeping this distinct from `native` is what lets the
+     * backends generate host-call glue rather than a builtin implementation.
+     */
+    | { kind: 'host'; definition: string; ownership: 'no-environment' }
     | {
           kind: 'adapt-lens-result';
           source: string;
@@ -218,4 +225,10 @@ export type ConcreteProgram = {
     entries: string[];
     /** C emitters declare these names before definitions, including pointer-recursive data. */
     forward: { layouts: string[]; abis: string[]; code: string[] };
+    /**
+     * Stable identities of hosted operations (repository boundary lowering). A wrapper whose
+     * target is listed here has `kind: 'host'` instead of `kind: 'native'`. Absent for ordinary
+     * programs, where only runtime natives exist.
+     */
+    hostOperations?: readonly string[];
 };
